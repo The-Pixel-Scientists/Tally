@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Download the report: Word, Excel, a web page, or the Python script that
+// works it out again. Charts go as pictures drawn in the light colours. In a
+// browser the file downloads; the desktop app asks where to save it.
+
+import { DropdownMenu } from 'radix-ui';
+import { useState } from 'react';
+
+import { buttonClassName } from '../fairfold/Button.tsx';
+import { useStore } from '../app/store.tsx';
+import type { ExportFormat } from '../engine/client.ts';
+import { Icon } from '../ui/icons.tsx';
+import { chartImages } from './exportImages.ts';
+import { download, fileName, pickSavePath } from './saveFile.ts';
+
+export const FORMATS: { format: ExportFormat; label: string; ext: string; kind: string; about: string; charts: boolean }[] = [
+  { format: 'docx', label: 'Word document', ext: 'docx', kind: 'Word document', about: 'Headings, tables and charts, ready to edit.', charts: true },
+  { format: 'xlsx', label: 'Excel workbook', ext: 'xlsx', kind: 'Excel workbook', about: 'One sheet for each result, its tables as cells.', charts: false },
+  { format: 'html', label: 'Web page', ext: 'html', kind: 'Web page', about: 'One file that opens in any browser.', charts: true },
+  { format: 'py', label: 'Python script', ext: 'py', kind: 'Python script', about: 'Works every result out again from the data.', charts: false },
+  { format: 'pyzip', label: 'Python script with the engine', ext: 'zip', kind: 'Zip archive', about: 'The script and what it needs, to run anywhere.', charts: false },
+];
+
+export function ExportMenu() {
+  const { engine, file, results, say } = useStore();
+  const [busy, setBusy] = useState<ExportFormat | null>(null);
+  if (!engine || !file) return null;
+
+  async function make(choice: (typeof FORMATS)[number]) {
+    if (!engine || !file || busy) return;
+    setBusy(choice.format);
+    try {
+      const name = `${file.name.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim() || 'output'} output.${choice.ext}`;
+      const path = await pickSavePath(name, { name: choice.kind, extensions: [choice.ext] });
+      if (path === null) return;
+      const images = choice.charts ? await chartImages(results) : undefined;
+      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(path ? { path } : {}) });
+      if (typeof made === 'string') say(`Saved ${fileName(made)}.`, 'success');
+      else {
+        download(made, name);
+        say(`Downloaded ${name}.`, 'success');
+      }
+    } catch (error) {
+      say(error instanceof Error ? error.message : 'The file was not made.', 'danger');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className={buttonClassName('secondary')} aria-busy={busy !== null || undefined}>
+        {busy ? 'Making the file…' : 'Download'}
+        <Icon name="chevron" className="rotate-90" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={4} className="z-50 w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+          {FORMATS.map((f) => (
+            <DropdownMenu.Item
+              key={f.format}
+              onSelect={() => void make(f)}
+              className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken"
+            >
+              <span className="text-sm">
+                {f.label} <span className="text-muted">.{f.ext}</span>
+              </span>
+              <span className="text-xs text-muted">{f.about}</span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}

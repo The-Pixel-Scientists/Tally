@@ -42,6 +42,23 @@ export function httpEngine(info: () => EngineInfo): Engine {
   }
   const f = (id: string) => `/files/${encodeURIComponent(id)}`;
 
+  /** A route that answers with a file rather than JSON. */
+  async function download(path: string, body: unknown): Promise<Blob> {
+    const { state, baseUrl, token } = info();
+    if (state !== 'ready') throw new EngineError('The engine is starting. Try again in a moment.', 503);
+    let response: Response;
+    try {
+      response = await fetch(baseUrl + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch {
+      throw new EngineError('The engine stopped before it answered. It restarts by itself.', 0);
+    }
+    if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new EngineError(data.error ?? `The engine answered ${response.status}.`, response.status, data);
+    }
+    return response.blob();
+  }
+
   return {
     kind: 'engine',
     catalogue: () => call<Catalogue>('GET', '/catalogue'),
@@ -64,6 +81,10 @@ export function httpEngine(info: () => EngineInfo): Engine {
     },
     transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string } }>('POST', `${f(id)}/transform`, body),
     undo: (id, to) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`, to ? { to } : undefined),
+    exportOutput: async (id, request) => {
+      if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/output/export`, request)).saved;
+      return download(`${f(id)}/output/export`, request);
+    },
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },

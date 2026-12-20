@@ -10,6 +10,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { ExportMenu } from './ExportMenu.tsx';
 import { ResultCard } from './ResultCard.tsx';
 
 export function ReportWorkspace() {
@@ -86,7 +87,7 @@ export function ReportWorkspace() {
   return (
     <div className="flex min-h-0 flex-1">
       <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas/50">
-        <WorkspaceHeader eyebrow="Report" title={file?.name ?? 'Results'} meta={<span>{results.length} {results.length === 1 ? 'result' : 'results'}</span>} />
+        <WorkspaceHeader eyebrow="Report" title={file?.name ?? 'Results'} meta={<span>{results.length} {results.length === 1 ? 'result' : 'results'}</span>} actions={<ExportMenu />} />
         <div className="mx-auto flex max-w-5xl flex-col gap-6 px-7 py-6">
           {results.map((r) => (
             <ResultCard

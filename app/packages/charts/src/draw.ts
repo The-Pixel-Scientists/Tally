@@ -123,6 +123,9 @@ function hist(c: HistChart, p: ChartTheme, width: number): Built {
 function heat(c: HeatChart, p: ChartTheme, width: number): Built {
   const cells = c.rows.flatMap((r, i) => c.cols.map((col, j) => ({ r, col, v: c.values[i]?.[j] ?? null })));
   const size = Math.min(64, Math.max(36, (width - 120) / c.cols.length));
+  const mid = (c.min + c.max) / 2;
+  const half = (c.max - c.min) / 2 || 1;
+  const strong = (v: number | null) => v !== null && Math.abs(v - mid) / half > 0.6;
   const plot = render({
     width: Math.min(width, 120 + size * c.cols.length),
     height: 40 + size * c.rows.length,
@@ -134,7 +137,8 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
     color: { type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' },
     marks: [
       Plot.cell(cells, { x: 'col', y: 'r', fill: 'v', inset: 1, rx: 3, tip: { format: { fill: (v: number) => fixed(v, c.decimals) } } }),
-      Plot.text(cells, { x: 'col', y: 'r', text: (d: { v: number | null }) => (d.v === null ? '' : fixed(d.v, c.decimals)), fill: p.ink, fontSize: 11 }),
+      // A strongly coloured cell takes its figure in the surface colour, so it stays legible in either scheme.
+      Plot.text(cells, { x: 'col', y: 'r', text: (d: { v: number | null }) => (d.v === null ? '' : fixed(d.v, c.decimals)), fill: (d: { v: number | null }) => (strong(d.v) ? p.surface : p.ink), fontSize: 11 }),
     ],
   });
   return { plot, legend: [] };

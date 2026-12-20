@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Pictures of the charts for an export. Each chart is drawn again at a fixed
+// width in the light colours, whatever the page shows, with its legend drawn
+// in, and sent as a PNG keyed "<result id>/<block number>", as the engine's
+// export reads them.
+
+import { drawChart, themeFromCss } from '@tally/charts';
+import type { ChartTheme, LegendEntry } from '@tally/charts';
+
+import type { Result } from '../engine/types.ts';
+
+const WIDTH = 720;
+const SCALE = 2;
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** The chart colours of the light scheme, read without a visible change: no frame is drawn in between. */
+export function lightTheme(root: HTMLElement = document.documentElement): ChartTheme {
+  const was = root.getAttribute('data-scheme');
+  if (was !== 'dark') return themeFromCss(root);
+  root.setAttribute('data-scheme', 'light');
+  try {
+    return themeFromCss(root);
+  } finally {
+    root.setAttribute('data-scheme', was);
+  }
+}
+
+/** The chart, with its legend above it, as one standalone SVG document. */
+export function chartSvg(svg: SVGSVGElement, legend: LegendEntry[], theme: ChartTheme): string {
+  const width = Number(svg.getAttribute('width')) || WIDTH;
+  const height = Number(svg.getAttribute('height')) || svg.viewBox.baseVal?.height || 400;
+  const doc = svg.ownerDocument;
+  const out = doc.createElementNS(SVG, 'svg');
+  out.setAttribute('font-family', 'system-ui, -apple-system, "Segoe UI", sans-serif');
+
+  // The legend, in rows of entries that wrap at the chart's width.
+  let x = 0;
+  let y = 0;
+  const row = 20;
+  const items: Element[] = [];
+  for (const entry of legend) {
+    const w = 22 + entry.name.length * 7 + 18;
+    if (x > 0 && x + w > width) {
+      x = 0;
+      y += row;
+    }
+    const mark = doc.createElementNS(SVG, entry.line ? 'line' : 'rect');
+    if (entry.line) {
+      mark.setAttribute('x1', String(x));
+      mark.setAttribute('x2', String(x + 16));
+      mark.setAttribute('y1', String(y + 9));
+      mark.setAttribute('y2', String(y + 9));
+      mark.setAttribute('stroke', entry.colour);
+      mark.setAttribute('stroke-width', '2');
+      if (entry.line === 'dashed') mark.setAttribute('stroke-dasharray', '4 3');
+    } else {
+      mark.setAttribute('x', String(x));
+      mark.setAttribute('y', String(y + 3));
+      mark.setAttribute('width', '12');
+      mark.setAttribute('height', '12');
+      mark.setAttribute('rx', '2');
+      mark.setAttribute('fill', entry.colour);
+    }
+    const label = doc.createElementNS(SVG, 'text');
+    label.setAttribute('x', String(x + 22));
+    label.setAttribute('y', String(y + 13));
+    label.setAttribute('font-size', '12');
+    label.setAttribute('fill', theme.ink);
+    label.textContent = entry.name;
+    items.push(mark, label);
+    x += w;
+  }
+  const top = legend.length ? y + row + 8 : 0;
+
+  out.setAttribute('width', String(width));
+  out.setAttribute('height', String(height + top));
+  out.setAttribute('viewBox', `0 0 ${width} ${height + top}`);
+  const paper = doc.createElementNS(SVG, 'rect');
+  paper.setAttribute('width', '100%');
+  paper.setAttribute('height', '100%');
+  paper.setAttribute('fill', '#ffffff');
+  out.append(paper, ...items);
+  const chart = svg.cloneNode(true) as SVGSVGElement;
+  chart.setAttribute('y', String(top));
+  chart.setAttribute('width', String(width));
+  chart.setAttribute('height', String(height));
+  out.append(chart);
+  return new XMLSerializer().serializeToString(out);
+}
+
+/** An SVG document as a PNG data URL, at twice its size for print. */
+export async function svgToPng(svgText: string, width: number, height: number): Promise<string> {
+  const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
+  try {
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * SCALE);
+    canvas.height = Math.round(height * SCALE);
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('No canvas to draw the chart on.');
+    context.scale(SCALE, SCALE);
+    context.drawImage(image, 0, 0, width, height);
+    return canvas.toDataURL('image/png');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** PNG pictures of every chart in these results. A chart that cannot be drawn is left out; the export says "[Chart: title]" in its place. */
+export async function chartImages(results: Result[]): Promise<Record<string, string>> {
+  const theme = lightTheme();
+  const images: Record<string, string> = {};
+  for (const result of results) {
+    for (const [i, block] of result.blocks.entries()) {
+      if (block.type !== 'chart') continue;
+      try {
+        const drawn = drawChart(block.chart, { theme, width: WIDTH });
+        if (!drawn.svg || !(drawn.svg instanceof SVGSVGElement)) continue;
+        const text = chartSvg(drawn.svg, drawn.legend, theme);
+        const size = /width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)"/.exec(text);
+        images[`${result.id}/${i}`] = await svgToPng(text, Number(size?.[1] ?? WIDTH), Number(size?.[2] ?? 400));
+      } catch {
+        // Left out: the export marks where it would have gone.
+      }
+    }
+  }
+  return images;
+}

@@ -220,6 +220,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       if (left.length === list.length) throw new EngineError('That result has already gone.', 404);
       results.set(id, left);
     },
+    exportOutput: async () => {
+      throw cannot('make Word, Excel or web page files of the output');
+    },
     openPath: async () => {
       throw cannot('open a file by its path');
     },
