@@ -2,7 +2,8 @@
 //
 // Short messages after an action, at the foot of the window. A failure is
 // announced at once; anything else politely. Each closes itself after a while
-// unless the pointer or focus is on it.
+// unless the pointer or focus is on it. While a dialog is open they move to
+// the top of the window, clear of the dialog's buttons at its foot (#115).
 
 import { useEffect, useState } from 'react';
 
@@ -49,7 +50,21 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
   );
 }
 
+/** Whether a dialog is open: watched on the page, since dialogs open from many places. */
+function useDialogOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const look = () => setOpen(document.querySelector('[role="dialog"], [role="alertdialog"]') !== null);
+    look();
+    const watch = new MutationObserver(look);
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['role'] });
+    return () => watch.disconnect();
+  }, []);
+  return open;
+}
+
 export function Toasts() {
+  const dialogOpen = useDialogOpen();
   const { toasts, dismiss, act } = useStore();
   // Ctrl+Z (Cmd+Z) uses the newest Undo, unless the person is typing.
   const undo = toasts.findLast((t) => t.action?.label === 'Undo');
@@ -67,7 +82,10 @@ export function Toasts() {
   const failures = toasts.filter((t) => t.tone === 'danger');
   const others = toasts.filter((t) => t.tone !== 'danger');
   return (
-    <div className="pointer-events-none fixed right-5 bottom-5 z-[60] flex flex-col items-end gap-2 [&_li]:pointer-events-auto">
+    <div
+      data-placement={dialogOpen ? 'top' : 'bottom'}
+      className={cx('pointer-events-none fixed right-5 z-[60] flex flex-col items-end gap-2 [&_li]:pointer-events-auto', dialogOpen ? 'top-5' : 'bottom-5')}
+    >
       <ul role="alert" className="flex flex-col gap-2">
         {failures.map((t) => (
           <One key={t.id} toast={t} onDone={() => dismiss(t.id)} onAct={() => act(t.id)} />
