@@ -270,9 +270,13 @@ def test_the_limits_come_from_this_computers_memory():
     assert memory.upload_limit(1 * GB) == memory.SMALLEST_UPLOAD and memory.upload_limit(256 * GB) == memory.LARGEST_UPLOAD
     assert memory.upload_limit(0) == memory.SMALLEST_UPLOAD                  # memory unknown: the old limit
     assert memory.too_big(100 * memory.MB, "csv", free=8 * GB) is None
-    warn = memory.too_big(1 * GB, "csv", free=4 * GB)
+    assert memory.too_big(1 * GB, "csv", free=4 * GB) is None, "read in pieces, a CSV takes about twice its size"
+    warn = memory.too_big(2 * GB, "csv", free=4 * GB)
     assert warn["needed_bytes"] == 5 * GB and "5.0 GB of memory" in warn["message"] and "4.0 GB free" in warn["message"]
-    assert memory.too_big(300 * memory.MB, "parquet", free=4 * GB)          # Parquet unpacks to far more than its size
+    assert memory.too_big(600 * memory.MB, "parquet", free=4 * GB)          # Parquet unpacks to far more than its size
+    assert memory.too_big(300 * memory.MB, "parquet", free=4 * GB) is None
+    assert memory.needed(1 * GB, "csv") == 5 * GB, "reading it whole still counts for choosing to read it in pieces"
+    assert memory.peak(1 * GB, "xlsx") == memory.needed(1 * GB, "xlsx"), "a kind not measured is taken at reading it whole"
     assert memory.whole_cells(free=16 * GB) == 20_000_000 and memory.whole_cells(free=2 * GB) < 10_000_000 and memory.whole_cells(free=1) == 1_000_000
     assert memory.most_clustered(free=16 * GB) == memory.MOST_CLUSTERED and memory.most_clustered(free=GB // 2) < 10_000
 
@@ -283,14 +287,14 @@ def test_a_file_that_may_not_fit_is_named_before_it_is_opened(client, tmp_path, 
     from tally_engine import memory
 
     path = tmp_path / "big.csv"
-    path.write_text("a,b\n" + "1,2\n" * 50, encoding="utf-8")
+    path.write_text("a,b\n" + "1,2\n" * 400, encoding="utf-8")
     monkeypatch.setattr(memory, "available", lambda: 1000)                 # a computer with almost nothing free
     warned = client.post("/files/open", json={"path": str(path)})
     assert warned.status_code == 409 and "memory" in warned.json()["error"]
     assert warned.json()["too_big"]["available_bytes"] == 1000
     started = client.post("/uploads", json={"fileName": "big.csv", "size": 1000})
     assert started.status_code == 409 and started.json()["too_big"]
-    assert client.post("/files/open", json={"path": str(path), "anyway": True}).json()["file"]["rows"] == 50
+    assert client.post("/files/open", json={"path": str(path), "anyway": True}).json()["file"]["rows"] == 400
     assert client.post("/uploads", json={"fileName": "big.csv", "size": 1000, "anyway": True}).status_code == 200
 
 
