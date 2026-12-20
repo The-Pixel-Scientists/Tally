@@ -54,6 +54,6 @@ decorator.
 - A chart is one of eight kinds the page can draw (bar, hist, box, scatter, line, heat, forest,
   segments). A ninth kind needs a drawing function in the interface and its test.
 - An analysis that would take minutes or a great deal of memory says so and stops (a `Problem`), as
-  hierarchical clustering does past 3,000 cases. A request has five minutes at most.
+  hierarchical clustering does past what this computer's memory allows (up to 10,000 cases, `memory.most_clustered`). A request has five minutes at most.
 - Raise `Problem("...")` with words for the person when their choices cannot be run. Anything else
   that goes wrong reaches them as "Something went wrong" and is logged without its words.

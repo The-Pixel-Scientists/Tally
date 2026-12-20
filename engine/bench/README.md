@@ -31,7 +31,7 @@ Before the speed-ups, a million cases took 21.8 s to open, 15.7 s to check and 1
 - **Memory is the ceiling.** Peak memory is about 3 GB a million cases at 40 variables, some 23 times
   the Parquet file. On a laptop with 8 GB, with the operating system and Tally's window beside it,
   pandas runs out somewhere past two million cases at this width, or about 80 million cells. The
-  300 MB upload limit is reached first for most files.
+  largest file Tally opens is now an eighth of the computer's memory (#65), so on 8 GB it is 1 GB.
 - **The slow steps are the ones that write the whole file**: opening (describing every variable and
   writing Parquet), a Data menu change, the data check, and CSV downloads. Each is a wait the person
   sees, not a failure.
@@ -61,6 +61,6 @@ Before the speed-ups, a million cases took 21.8 s to open, 15.7 s to check and 1
 
 DuckDB would let the grid and simple tables read a file larger than memory. But at the sizes people
 have open it would not speed up the analyses, which are already fast, and the memory goes on copies
-the engine makes of the whole file, which DuckDB would not remove. The one cheaper fix left is to set
-the limits from the computer's own memory (#65). Measure again after those; DuckDB is worth adding if people still need
+the engine makes of the whole file, which DuckDB would not remove. The limits now come from the computer's own
+memory, with a warning before a file that may not fit (#65). Measure again with real files; DuckDB is worth adding if people still need
 files of more than about 80 million cells.

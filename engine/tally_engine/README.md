@@ -20,6 +20,7 @@ is the map of the engine as a whole; this note says which file does what.
 | `results.py` | What an analysis hands back (tables, charts, sentences, notices) and how a number is rounded for each kind of column. |
 | `project.py` | Project files (`.tally`): saving a file with its description and results to one zip, and opening one, someone else's included, without trusting anything in it. |
 | `readers.py` | The formats read without a library: OpenDocument spreadsheets (odfpy is LGPL, so the standard library reads them), JSON and JSON Lines, and a table pasted from the clipboard. |
+| `memory.py` | How much memory the computer has, read with the standard library, and the limits that follow: the largest file, the warning before a file that may not fit, the most cases hierarchical clustering takes. |
 | `export.py` | The results as a Word document, an Excel workbook or a web page. |
 | `replay.py` | The Python script written with every result, and what that script calls: it reads a copy of the data as the page was reading it and runs the same analysis again, so a person can repeat a result on their own machine and keep the script with their work. |
 
@@ -187,5 +188,7 @@ countries that have few cases.
   machine can reach, and never widen `ORIGINS` beyond the interface's own.
 - `expressions.py` must never call `eval` or `exec`, or pass a person's text to pandas' own `eval` or
   `query`. A test feeds it attempts to break out.
-- A file is held in memory while it is worked on. The upload limit (`UPLOAD_LIMIT` in `datasets.py`,
-  300 MB) was set for an eight-gigabyte server; on a desktop it is the person's own memory.
+- A file is held in memory while it is worked on, so the limits come from the computer's own memory
+  (`memory.py`): the largest file is an eighth of it (300 MB to 4 GB), and a file whose estimate
+  would not fit in the memory free now is answered with 409 and `too_big` before it is read. The
+  interface asks the person and sends the request again with `"anyway": true`.
