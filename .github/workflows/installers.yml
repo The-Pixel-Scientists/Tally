@@ -32,6 +32,7 @@ on:
       - .github/workflows/installers.yml
       - scripts/bundle_runtime.py
       - scripts/smoke_runtime.py
+      - engine/tally_engine/__main__.py
       - engine/uv.lock
       - src-tauri/**
       - app/pnpm-lock.yaml
@@ -239,3 +240,58 @@ jobs:
           esac
       - name: Run a test analysis with the installed app's Python
         run: $PY scripts/smoke_runtime.py --search "$ROOTS"
+
+  # What every release carries beside its installers (docs/ARCHITECTURE.md):
+  # a CycloneDX software bill of materials for the engine and for the shell,
+  # the licence inventory of all three parts, and the lockfiles they came
+  # from.
+  records:
+    name: SBOMs, licence inventory and lockfiles
+    needs: ready
+    if: needs.ready.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_CYCLONEDX_VERSION: 0.5.10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      # pnpm runs from inside app/: with no package.json at the root,
+      # Corepack would otherwise fetch the latest pnpm, not app/'s pin.
+      - name: Install the engine's and the interface's packages
+        run: |
+          uv sync --project engine --frozen --all-groups
+          npm install --global --ignore-scripts corepack@0.36.0
+          corepack enable
+          cd app && pnpm install --frozen-lockfile
+      - name: Write the licence inventory
+        run: |
+          mkdir -p "$RUNNER_TEMP/records"
+          python3 scripts/check_licences.py --require python,rust,js --summary "$RUNNER_TEMP/records/licences.json"
+      - name: Write the engine's SBOM from uv.lock
+        run: >-
+          uv export --project engine --frozen --no-dev --format cyclonedx1.5
+          --output-file "$RUNNER_TEMP/records/sbom-engine.cdx.json"
+      - name: Write the shell's SBOM from Cargo.lock
+        run: |
+          cargo install cargo-cyclonedx --version "$CARGO_CYCLONEDX_VERSION" --locked
+          cd src-tauri
+          cargo cyclonedx --format json --override-filename sbom-shell.cdx
+          mv sbom-shell.cdx.json "$RUNNER_TEMP/records/"
+      - name: Copy the lockfiles
+        run: cp engine/uv.lock src-tauri/Cargo.lock app/pnpm-lock.yaml "$RUNNER_TEMP/records/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-records
+          path: ${{ runner.temp }}/records/
+          if-no-files-found: error
+          retention-days: 90

@@ -12,6 +12,9 @@ a bundle resource:
     src-tauri/pyembed/python/python.exe      Windows
     src-tauri/pyembed/runtime.json           what was installed, for the record
 
+The commit being built is written to the installed tally_engine/BUILD, which
+the engine stamps into the scripts it writes.
+
 Development dependencies never reach it. The shell starts the engine with
 `<interpreter> -I -m tally_engine`.
 
@@ -27,6 +30,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -87,6 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--python", help="CPython version; defaults to engine/.python-version, then 3.12")
     parser.add_argument("--out", type=Path, help="defaults to src-tauri/pyembed in the root")
+    parser.add_argument("--commit", help="the commit to stamp into tally_engine/BUILD; defaults to git's HEAD")
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
@@ -143,6 +148,16 @@ def main(argv: list[str] | None = None) -> int:
 
     prune(python_dir)
 
+    # The engine stamps this commit into every script it writes, so a script
+    # from a release can fetch that exact engine. It goes into the installed
+    # package rather than the wheel, which leaves out git-ignored files.
+    commit = args.commit or run(["git", "rev-parse", "HEAD"], cwd=root).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        print(f"not a full commit SHA: {commit!r}", file=sys.stderr)
+        return 1
+    package = Path(run([str(python), "-I", "-c", "import tally_engine, os; print(os.path.dirname(tally_engine.__file__))"]).strip())
+    (package / "BUILD").write_text(commit + "\n", encoding="utf-8")
+
     installed = json.loads(
         run([str(python), "-I", "-c",
              "import json, importlib.metadata as m; "
@@ -151,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     implementation = run([str(python), "-I", "-c", "import sys; print(sys.version.split()[0])"]).strip()
     size = sum(f.stat().st_size for f in python_dir.rglob("*") if f.is_file() and not f.is_symlink())
     record = {
+        "commit": commit,
         "python": implementation,
         "platform": f"{platform.system()}-{platform.machine()}",
         "sizeBytes": size,

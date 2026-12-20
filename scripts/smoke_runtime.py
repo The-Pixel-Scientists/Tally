@@ -3,10 +3,17 @@
 """Run a test analysis with the Python runtime inside an installed Tally.
 
 Finds the bundled interpreter under a folder (an install location, a mounted
-disk image or an extracted AppImage), then runs a Welch t-test and a linear
-regression with it, on fixed data, through SciPy and statsmodels, and checks
-both against the same figures worked out by hand in plain Python. It also
-imports the engine. Nothing here needs the interface or the shell.
+disk image or an extracted AppImage), then:
+
+1. runs a Welch t-test and a linear regression with it, on fixed data,
+   through SciPy and statsmodels, and checks both against the same figures
+   worked out by hand in plain Python;
+2. starts the engine exactly as the shell does (src-tauri/ENGINE.md):
+   `python -I -m tally_engine` with a port, a token and a data folder, then
+   checks /health answers 200 with the token, 401 without it and 421 for a
+   foreign Host, and that the engine exits when its stdin closes.
+
+Nothing here needs the interface or the shell.
 
 Usage:
     python3 scripts/smoke_runtime.py --search FOLDER [FOLDER ...]
@@ -18,9 +25,14 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import http.client
 import os
+import secrets
+import socket
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 NAMES = ("python.exe",) if os.name == "nt" else ("python3",)
@@ -61,6 +73,74 @@ print(f"OLS slope = {fit.params[1]:.4f}, intercept = {fit.params[0]:.4f}")
 """
 
 
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def request(port: int, token: str | None, host: str | None = None) -> int:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    headers = {"Host": host or f"127.0.0.1:{port}"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        connection.request("GET", "/health", headers=headers)
+        return connection.getresponse().status
+    finally:
+        connection.close()
+
+
+def check_engine(python: Path, env: dict[str, str], wait: float) -> list[str]:
+    """Start the engine as the shell does and check its launch contract."""
+    port, token = free_port(), secrets.token_hex(32)
+    with tempfile.TemporaryDirectory() as data:
+        launch = {
+            **env,
+            "TALLY_ENGINE_HOST": "127.0.0.1",
+            "TALLY_ENGINE_PORT": str(port),
+            "TALLY_ENGINE_TOKEN": token,
+            "TALLY_DATA_DIR": data,
+            "PYTHONUNBUFFERED": "1",
+        }
+        engine = subprocess.Popen(
+            [str(python), "-I", "-m", "tally_engine"], cwd=data, env=launch, stdin=subprocess.PIPE
+        )
+        problems: list[str] = []
+        try:
+            started = time.monotonic()
+            status = None
+            while time.monotonic() - started < wait:
+                if engine.poll() is not None:
+                    return [f"the engine exited with status {engine.returncode} before it was ready"]
+                try:
+                    status = request(port, token)
+                    if status == 200:
+                        break
+                except OSError:
+                    pass
+                time.sleep(0.25)
+            if status != 200:
+                return [f"/health did not answer 200 within {wait:.0f} s (last: {status})"]
+            print(f"Engine ready in {time.monotonic() - started:.1f} s")
+            if (got := request(port, None)) != 401:
+                problems.append(f"/health without the token answered {got}, not 401")
+            if (got := request(port, "0" * 64)) != 401:
+                problems.append(f"/health with a wrong token answered {got}, not 401")
+            if (got := request(port, token, host="evil.example")) != 421:
+                problems.append(f"/health with a foreign Host answered {got}, not 421")
+            engine.stdin.close()
+            try:
+                engine.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                problems.append("the engine did not exit within 10 s of its stdin closing")
+        finally:
+            if engine.poll() is None:
+                engine.kill()
+                engine.wait()
+    return problems
+
+
 def find(folders: list[Path]) -> Path:
     found: list[Path] = []
     for folder in folders:
@@ -82,8 +162,9 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--search", type=Path, nargs="+")
     group.add_argument("--python", type=Path)
+    parser.add_argument("--wait", type=float, default=60, help="seconds to wait for /health (the shell waits 60)")
     args = parser.parse_args(argv)
-    python = args.python or find(args.search)
+    python = (args.python or find(args.search)).resolve()
     # Run from an empty folder, with a clean environment, so the analysis can
     # only use what was installed.
     env = {key: value for key, value in os.environ.items() if not key.startswith("PYTHON")}
@@ -92,6 +173,12 @@ def main(argv: list[str] | None = None) -> int:
         print("The test analysis failed in the bundled runtime.", file=sys.stderr)
         return 1
     print("The test analysis passed in the bundled runtime.")
+    problems = check_engine(python, env, args.wait)
+    for problem in problems:
+        print(f"FAIL {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    print("The engine started as the shell starts it and kept its launch contract.")
     return 0
 
 
