@@ -77,9 +77,15 @@ Its stdout and stderr go to the shell's log, one line at a time.
 
 ```bash
 cd src-tauri
-cargo run            # the shell, the stub engine and a placeholder page
+pnpm --dir ../app install   # once
+cargo tauri dev      # the shell, the stub engine and the interface on Vite
 cargo test           # drives the supervisor against the stub; needs python3
 ```
+
+`cargo tauri` is `tauri-cli` (`cargo install tauri-cli --version ^2`).
+To run the real engine instead of the stub, set `TALLY_PYTHON` to the
+engine's environment (`engine/.venv/bin/python` after
+`uv sync --project engine`) and `TALLY_ENGINE_MODULE=tally_engine`.
 
 On Linux, install the WebKitGTK build packages first, as listed in Tauri's
 [prerequisites](https://v2.tauri.app/start/prerequisites/).
