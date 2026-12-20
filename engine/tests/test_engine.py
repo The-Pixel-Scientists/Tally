@@ -143,7 +143,9 @@ def test_the_engine_keeps_files_where_it_is_told(tmp_path, monkeypatch):
 
     monkeypatch.setenv("TALLY_DATA_DIR", str(tmp_path / "data"))
     c = TestClient(app_factory())
-    assert c.get("/health").json() == {"status": "ok", "version": __version__, "storage": "local"}
+    from tally_engine import addons
+
+    assert c.get("/health").json() == {"status": "ok", "version": __version__, "storage": "local", "addons": addons.installed()}
     assert c.get("/catalogue").json()["procedures"]
     f = upload(c, data("binary"))
     kept = [p.name for p in (tmp_path / "data" / "files" / f["id"]).glob("data*.parquet")]
@@ -279,18 +281,21 @@ def test_each_chart_is_described_with_its_data_in_every_export(client):
     assert "<caption>Region</caption>" in page and "<td>North</td>" in page and "Shows the first 2 of 4 bars." in page
     bare = client.post(url, json={"format": "html", "charts": {key: {"description": "<b>bold</b>", "table": None}}}, headers=ME).text
     assert "<p>&lt;b&gt;bold&lt;/b&gt;</p>" in bare and "[Chart:" not in bare and "<details>" not in bare, "no picture: the words stand in its place"
-    before = client.post(url, json={"format": "html"}, headers=ME).text
-    assert "[Chart:" in before and "<details>" not in before
+    own = client.post(url, json={"format": "html"}, headers=ME).text
+    assert "[Chart:" not in own and "<details>" not in own and "A bar chart of region, as a valid percent" in own, "without the page's words, the engine's own stand in"
+    assert "<strong>“1” was the most common answer for region</strong>" in own and "Source: survey · N = 600" in own
 
     word = client.post(url, json={"format": "docx", "images": {key: png}, "charts": charts}, headers=ME).content
     body = zipfile.ZipFile(io.BytesIO(word)).read("word/document.xml").decode()
     assert f'descr="{said["description"]}"' in body and body.count(said["description"]) == 2, "alternative text, and a line under the picture"
     assert all(t in body for t in ("Region", "North", "=South", "Shows the first 2 of 4 bars."))
+    assert "“1” was the most common answer for region" in body and "Source: survey · N = 600" in body
 
     book = load_workbook(io.BytesIO(client.post(url, json={"format": "xlsx", "charts": charts}, headers=ME).content))
     cells = [(c.value, c.data_type) for row in book.worksheets[0].iter_rows() for c in row if c.value is not None]
     values = [v for v, _ in cells]
     assert said["description"] in values and "Shows the first 2 of 4 bars." in values and not any(str(v).startswith("[Chart:") for v in values)
+    assert "“1” was the most common answer for region" in values and "Source: survey · N = 600" in values
     start = values.index(said["description"])
     assert values[start + 1: start + 8] == ["Region", "Region", "Per cent", "North", "31", "=South", "24"]
     assert ("=South", "s") in cells, "a value that looks like a formula stays text"
@@ -814,3 +819,34 @@ def test_undo_keeps_fewer_changes_when_they_would_fill_the_disk(study, files, mo
     meta = files.undo(meta["id"])
     assert "x1" in files.read_frame(meta).columns and "x2" not in files.read_frame(meta).columns
     assert not files.can_undo(meta["id"]) and meta["steps"] == [], "no step is shown that cannot be undone"
+
+
+def test_each_chart_says_its_finding_who_was_counted_and_where_it_came_from(client):
+    """Chart description, version 2 (#78): over each chart its finding in a
+    headline, under it who was counted, and below it the file and the
+    number of cases; the chart in words for those who cannot see it. A
+    difference the test does not find is not given as a finding."""
+    f = upload(client, data("study"), name="Wave one.csv")
+    url = f"/files/{f['id']}"
+    client.post(f"{url}/transform", json={"op": "weight", "var": "wt"}, headers=ME)
+
+    def chart(proc, **slots):
+        result = client.post(f"{url}/run", json={"procedure": proc, "spec": {"slots": slots}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"][0]
+
+    freq = chart("frequencies", vars=["region"])
+    assert freq["version"] == 2 and freq["title"] == "region", "the plain label stays"
+    assert freq["headline"] == "“1” was the most common answer for region" and freq["subtitle"] == "weighted by wt"
+    assert freq["footer"] == {"source": "Wave one", "n": 600}
+    assert freq["description"].startswith("A bar chart of region, as a valid percent of the 600 cases with an answer: “1” 37.8%, “3” 22.3%")
+    spread = chart("frequencies", vars=["age"])
+    assert spread["kind"] == "hist" and "from 18 to 80." in spread["description"] and spread["footer"]["n"] == 592
+    cross = chart("crosstabs", rows=["transport"], cols=["region"])
+    assert cross["headline"] == "The share answering “Walk” was highest among “3” and lowest among “1”" and "22.0% among “3” against 12.1% among “1”" in cross["description"]
+    two = chart("ttest_independent", vars=["score1"], by=["gender"])
+    assert two["headline"] == "score1 was lower for “1” than for “2”" and "(p < .001)" in two["description"]
+    many = chart("anova_oneway", vars=["score1"], by=["region"])
+    assert many["headline"] == "score1 differed between the groups of region, highest for “4”" and many["footer"]["n"] == 600
+    assert chart("ttest_independent", vars=["q1"], by=["gender"])["headline"] == "No clear difference in q1 between “1” and “2”"
+    client.post(f"{url}/transform", json={"op": "select", "expr": "age >= 30"}, headers=ME)
+    assert chart("frequencies", vars=["region"])["subtitle"] == "weighted by wt; cases selected: age >= 30"

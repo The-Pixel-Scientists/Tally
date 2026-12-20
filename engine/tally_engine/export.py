@@ -85,6 +85,15 @@ def chart_words(sent) -> dict[str, dict]:
 DESCRIPTION, CELL, TABLE_ROWS, TABLE_COLS = 2000, 200, 500, 50
 
 
+def source_line(chart: dict) -> str:
+    """Under a chart: where its data came from and how many cases."""
+    f = chart.get("footer") or {}
+    bits = [f"Source: {f['source']}"] if f.get("source") else []
+    if isinstance(f.get("n"), (int, float)):
+        bits.append(f"N = {int(f['n']):,}" + (f" {f['n_label']}" if f.get("n_label") else ""))
+    return " · ".join(bits)
+
+
 def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None, charts: dict[str, dict] | None = None) -> tuple[bytes, str, str]:
     images = images or {}
     charts = charts or {}
@@ -174,6 +183,17 @@ def to_docx(items, meta, images, charts) -> bytes:
                 key = f"{result.get('id')}/{i}"
                 png, said = images.get(key), charts.get(key)
                 drawn = False
+                chart = block["chart"]
+                if chart.get("headline"):
+                    cap = doc.add_paragraph()
+                    cap.add_run(chart["headline"]).bold = True
+                    cap.paragraph_format.space_after = Pt(0)
+                if chart.get("subtitle"):
+                    run = doc.add_paragraph().add_run(chart["subtitle"])
+                    run.font.size = Pt(9)
+                    run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
+                if not (said and said["description"]) and chart.get("description"):
+                    said = {"description": chart["description"], "table": (said or {}).get("table")}
                 if png:
                     try:
                         shape = doc.add_picture(io.BytesIO(png), width=Cm(15))
@@ -189,6 +209,10 @@ def to_docx(items, meta, images, charts) -> bytes:
                 elif not drawn:
                     run = doc.add_paragraph().add_run(f"[Chart: {block['chart'].get('title', '')}]")
                     run.italic = True
+                if source_line(chart):
+                    run = doc.add_paragraph().add_run(source_line(chart))
+                    run.font.size = Pt(8.5)
+                    run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
                 if said and said["table"]:
                     chart_table_docx(doc, said["table"], Pt)
         for line in (result.get("note") or "").split("\n\n"):
@@ -270,6 +294,13 @@ def to_xlsx(items, meta, charts=None) -> bytes:
                 r += 2
             elif kind == "chart":
                 said = (charts or {}).get(f"{result.get('id')}/{i}")
+                chart = block["chart"]
+                if not (said and said["description"]) and chart.get("description"):
+                    said = {"description": chart["description"], "table": (said or {}).get("table")}
+                for text, font in ((chart.get("headline"), Font(bold=True)), (chart.get("subtitle"), Font(color="555555")), (source_line(chart), Font(size=9, color="555555"))):
+                    if text:
+                        ws.cell(r, 1, text).font = font
+                        r += 1
                 if not said:
                     ws.cell(r, 1, f"[Chart: {block['chart'].get('title', '')}]").font = Font(italic=True, color="555555")
                     r += 2
@@ -405,14 +436,20 @@ def to_html(items, meta, images, charts=None) -> str:
             elif kind == "chart":
                 key = f"{result.get('id')}/{i}"
                 png, said = images.get(key), (charts or {}).get(key)
-                title = e(block["chart"].get("title", ""))
-                described = e(said["description"]) if said and said["description"] else ""
+                chart = block["chart"]
+                title = e(chart.get("title", ""))
+                described = e(said["description"]) if said and said["description"] else e(chart.get("description") or "")
+                if chart.get("headline") or chart.get("subtitle"):
+                    out.append("<p class=\"chart-head\">" + (f"<strong>{e(chart['headline'])}</strong>" if chart.get("headline") else "")
+                               + ("<br>" if chart.get("headline") and chart.get("subtitle") else "") + (f"<span class=\"meta\">{e(chart['subtitle'])}</span>" if chart.get("subtitle") else "") + "</p>")
                 if png:
                     out.append(f"<p><img alt=\"{described or 'Chart: ' + title}\" src=\"data:image/png;base64,{base64.b64encode(png).decode('ascii')}\"></p>")
                 elif described:
                     out.append(f"<p>{described}</p>")
                 else:
                     out.append(f"<p class=\"meta\">[Chart: {title}]</p>")
+                if source_line(chart):
+                    out.append(f"<p class=\"fn\">{e(source_line(chart))}</p>")
                 if said and said["table"]:
                     t = said["table"]
                     head = "".join(f"<th scope=\"col\">{e(c)}</th>" for c in t["columns"])

@@ -174,6 +174,29 @@ def context_words(c: dict | None) -> str:
     return "; ".join(bits)
 
 
+def told(chart: dict | None, headline: str | None = None, description: str | None = None, n: float | None = None) -> dict | None:
+    """What an analysis says about its own chart (chart description,
+    version 2): the finding as a headline, the chart in words, and the
+    number of cases behind it."""
+    if chart is None:
+        return None
+    if headline:
+        chart["headline"] = headline
+    if description:
+        chart["description"] = description
+    if n is not None:
+        chart["footer"] = {**(chart.get("footer") or {}), "n": int(round(n))}
+    return chart
+
+
+def listed(pairs: list[tuple[str, float]], suffix: str = "%", most: int = 5, decimals: int = 1) -> str:
+    """“North” 31.0%, “South” 24.0% and 3 more: values for a chart's words."""
+    items = [f"“{k}” {fmt_num(v, decimals)}{suffix}" for k, v in pairs[:most] if v is not None and v == v]
+    if len(pairs) > most:
+        items.append(f"{len(pairs) - most} more")
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
 def stamp_charts(blocks: list[dict], context: dict | None, source: str | None) -> None:
     """Every chart in a result says who was counted and where the data came
     from (chart description, version 2): a subtitle from how the cases were

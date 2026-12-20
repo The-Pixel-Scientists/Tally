@@ -8,7 +8,7 @@ request must carry it ("Authorization: Bearer <token>") and be addressed to
 reaches a route (guard below). The person's files are their own folder
 (storage.py), so no route asks whose they are.
 
-    GET    /health                           {"status": "ok", ...}: the shell polls it until the engine is up
+    GET    /health                           {"status": "ok", "addons": {...}, ...}: the shell polls it until the engine is up
     GET    /catalogue                        the analyses, their dialogs, the goals
     GET    /files                            the person's files
     POST   /files/open                       read a file on this computer, by its path, into a file of Tally's
@@ -57,7 +57,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import chooser, export as exporting, memory, project, quality, readers, replay, transforms
+from . import addons, chooser, export as exporting, memory, project, quality, readers, replay, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -232,7 +232,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     # ------------------------------------------------------------ what there is
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": __version__, "storage": store.kind}
+        return {"status": "ok", "version": __version__, "storage": store.kind, "addons": addons.installed()}
 
     @app.get("/catalogue")
     def catalogue():

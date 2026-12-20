@@ -550,3 +550,31 @@ def test_a_download_is_written_where_the_save_dialog_chose(client, store, tmp_pa
     assert [r.status_code for r in refused] == [400, 400, 404, 400, 400, 400]
     assert "keeps its own files" in refused[3].json()["error"]
     assert not list(store.dir.rglob("x.csv")) and not (out / "r.pdf").exists()
+
+
+def test_an_add_on_is_found_in_the_folders_the_shell_names(tmp_path, monkeypatch):
+    """The shell names the folders an add-on may be installed in; the
+    engine takes those that exist, ahead of its own packages, and says
+    which add-ons it has, with their versions (issue #137). Tried with a
+    made-up add-on, as the real one may or may not be installed here."""
+    import sys
+
+    from tally_engine import addons
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(addons, "KNOWN", ("tally_test_addon",))
+    assert addons.installed() == {"tally_test_addon": None}
+    folder = tmp_path / "addons" / "tally_test_addon"
+    (folder / "tally_test_addon").mkdir(parents=True)
+    (folder / "tally_test_addon" / "__init__.py").write_text("WHERE = 'add-on'\n")
+    (folder / "tally_test_addon-2.0.1.dist-info").mkdir()
+    (folder / "tally_test_addon-2.0.1.dist-info" / "METADATA").write_text("Metadata-Version: 2.1\nName: tally_test_addon\nVersion: 2.0.1\n")
+    missing = tmp_path / "not yet"
+    added = addons.load({"TALLY_ADDONS_PATH": os.pathsep.join([str(missing), str(folder), ""])})
+    assert added == [str(folder)] and sys.path[0] == str(folder) and str(missing) not in sys.path
+    assert addons.load({"TALLY_ADDONS_PATH": str(folder)}) == [], "once only"
+    assert addons.load({}) == []
+    assert addons.installed() == {"tally_test_addon": "2.0.1"}
+    app = TestClient(create_app(LocalStore(tmp_path / "store")))
+    assert app.get("/health").json()["addons"] == {"tally_test_addon": "2.0.1"}
+    assert "tally_test_addon" not in sys.modules, "nothing imports an add-on until a step needs it"

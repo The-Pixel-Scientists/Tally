@@ -32,6 +32,11 @@ dev = [
     "pytest==9.2.0",
     "httpx==0.29.0",
 ]
+# Optional add-on for very large files (#137): not installed with Tally,
+# built and signed on its own, and fetched only if the person wants it.
+duckdb = [
+    "duckdb==2.0.1",
+]
 
 [build-system]
 requires = ["hatchling"]

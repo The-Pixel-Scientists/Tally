@@ -10,6 +10,8 @@ in the environment:
                        as "Authorization: Bearer <token>"
   TALLY_DATA_DIR       optional: the folder the person's files are kept in
                        (storage.py has the default)
+  TALLY_ADDONS_PATH    optional: folders that may each hold an add-on, such
+                       as DuckDB for very large files (addons.py)
 
 The engine stops when its standard input closes, so it goes when the shell
 goes, even if the shell was killed and could not stop it. The shell keeps
@@ -54,6 +56,9 @@ def settings(env=os.environ) -> tuple[str, int, str]:
 
 def main() -> None:
     host, port, token = settings()
+    from . import addons
+
+    addons.load()
     import uvicorn
 
     from .app import create_app
