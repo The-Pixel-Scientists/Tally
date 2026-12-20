@@ -57,6 +57,11 @@ export function httpEngine(info: () => EngineInfo): Engine {
     run: async (id, { procedure, slots, options, keep }: RunRequest) =>
       call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
+    renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
+    duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
+    deleteFile: async (id) => {
+      await call('DELETE', f(id));
+    },
     transform: (id, body) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/transform`, body),
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);

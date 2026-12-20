@@ -13,6 +13,7 @@ import { SkipLink } from '../fairfold/SkipLink.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Workspace } from '../app/store.tsx';
 import { Icon, Kbd, modKey, shortcut } from '../ui/icons.tsx';
+import { FileItem } from './FileItem.tsx';
 import type { IconName } from '../ui/icons.tsx';
 import { TallyMark } from '../ui/TallyMark.tsx';
 
@@ -25,7 +26,7 @@ const workspaces: { id: Workspace; label: string; icon: IconName; key: string }[
 ];
 
 export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferences }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
-  const { workspace, setWorkspace, files, file, openFile, upload, results, engine } = useStore();
+  const { workspace, setWorkspace, files, upload, results, engine } = useStore();
   const picker = useRef<HTMLInputElement>(null);
 
   return (
@@ -111,27 +112,9 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
             />
           </div>
           <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
-            {files.map((f) => {
-              const current = file?.id === f.id;
-              return (
-                <li key={f.id}>
-                  <button
-                    type="button"
-                    aria-current={current ? 'true' : undefined}
-                    onClick={() => void openFile(f.id)}
-                    className={cx(
-                      'flex w-full flex-col rounded-md px-2.5 py-1.5 text-left transition-colors duration-(--motion-fast)',
-                      current ? 'bg-surface shadow-(--shadow-raised) ring-1 ring-divider' : 'hover:bg-sunken',
-                    )}
-                  >
-                    <span className={cx('truncate text-sm', current ? 'font-semibold' : 'text-ink')}>{f.name}</span>
-                    <span className="text-xs text-muted">
-                      {f.rows.toLocaleString('en-GB')} cases · {f.variables} variables
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
+            {files.map((f) => (
+              <FileItem key={f.id} f={f} all={files} />
+            ))}
           </ul>
         </section>
 

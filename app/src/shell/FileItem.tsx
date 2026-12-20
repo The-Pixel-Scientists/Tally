@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// One file in the side column: open it, rename it in place (double-click or
+// F2), copy it, or remove it (Delete, with Undo). Two files with the same
+// name say what differs, so they can be told apart.
+
+import { DropdownMenu } from 'radix-ui';
+import { useEffect, useRef, useState } from 'react';
+
+import { cx } from '../fairfold/cx.ts';
+import { useStore } from '../app/store.tsx';
+import type { FileSummary } from '../engine/types.ts';
+import { Icon } from '../ui/icons.tsx';
+
+const time = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+};
+
+/** What tells this file apart from others with the same name. */
+export function distinguish(f: FileSummary, all: FileSummary[]): string | null {
+  const twins = all.filter((x) => x.id !== f.id && x.name === f.name);
+  if (twins.length === 0) return null;
+  if (twins.every((t) => t.source.file_name !== f.source.file_name) && f.source.file_name) return `from ${f.source.file_name}`;
+  return `opened ${time(f.created_at)}`;
+}
+
+const item = 'flex cursor-default items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
+
+export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
+  const { file, openFile, renameFile, duplicateFile, removeFile } = useStore();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(f.name);
+  const input = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const current = file?.id === f.id;
+  const tell = distinguish(f, all);
+
+  useEffect(() => {
+    if (editing) input.current?.select();
+  }, [editing]);
+
+  const startRename = () => {
+    setName(f.name);
+    setEditing(true);
+  };
+  const finish = (keep: boolean) => {
+    setEditing(false);
+    if (keep && name.trim() && name.trim() !== f.name) void renameFile(f.id, name.trim());
+    requestAnimationFrame(() => button.current?.focus());
+  };
+
+  return (
+    <li className="group relative">
+      {editing ? (
+        <form
+          className="px-1 py-0.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            finish(true);
+          }}
+        >
+          <label className="sr-only" htmlFor={`rename-${f.id}`}>
+            New name for {f.name}
+          </label>
+          <input
+            id={`rename-${f.id}`}
+            ref={input}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => finish(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                finish(false);
+              }
+            }}
+            className="w-full rounded-md border border-edge bg-surface px-2 py-1 text-sm"
+          />
+        </form>
+      ) : (
+        <button
+          ref={button}
+          type="button"
+          aria-current={current ? 'true' : undefined}
+          aria-keyshortcuts="F2 Delete"
+          onClick={() => void openFile(f.id)}
+          onDoubleClick={startRename}
+          onKeyDown={(e) => {
+            if (e.key === 'F2') {
+              e.preventDefault();
+              startRename();
+            } else if (e.key === 'Delete' || (e.key === 'Backspace' && e.metaKey)) {
+              e.preventDefault();
+              removeFile(f.id);
+            }
+          }}
+          className={cx(
+            'flex w-full flex-col rounded-md py-1.5 pr-9 pl-2.5 text-left transition-colors duration-(--motion-fast)',
+            current ? 'bg-surface shadow-(--shadow-raised) ring-1 ring-divider' : 'hover:bg-sunken',
+          )}
+        >
+          <span className={cx('truncate text-sm', current ? 'font-semibold' : 'text-ink')}>{f.name}</span>
+          <span className="truncate text-xs text-muted">
+            {f.rows.toLocaleString('en-GB')} cases · {f.variables} variables
+            {tell && ` · ${tell}`}
+          </span>
+        </button>
+      )}
+      {!editing && (
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            className="absolute top-1.5 right-1.5 inline-flex size-7 items-center justify-center rounded-md text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-sunken hover:text-ink data-[state=open]:opacity-100"
+          >
+            <span aria-hidden="true" className="text-base leading-none">
+              ⋯
+            </span>
+            <span className="sr-only">More for {f.name}</span>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content align="start" sideOffset={4} className="z-50 min-w-44 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+              <DropdownMenu.Item className={item} onSelect={startRename}>
+                Rename
+                <span className="ml-auto text-xs text-muted">F2</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={item} onSelect={() => void duplicateFile(f.id)}>
+                <Icon name="copy" />
+                Make a copy
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="my-1 h-px bg-divider" />
+              <DropdownMenu.Item className={cx(item, 'text-danger data-highlighted:bg-danger-soft')} onSelect={() => removeFile(f.id)}>
+                <Icon name="trash" />
+                Remove
+                <span className="ml-auto text-xs">Delete</span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
+    </li>
+  );
+}

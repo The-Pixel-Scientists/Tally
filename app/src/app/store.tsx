@@ -67,6 +67,10 @@ interface Store {
   openFile: (id: string) => Promise<void>;
   upload: (file: File) => Promise<void>;
   openPath: (path: string) => Promise<void>;
+  renameFile: (id: string, name: string) => Promise<void>;
+  duplicateFile: (id: string) => Promise<void>;
+  /** Takes a file off the list at once, with Undo; the engine deletes it when the toast closes. */
+  removeFile: (id: string) => void;
   /** A file the engine warned may not fit in memory, waiting for the person to say. */
   tooBig: TooBig | null;
   answerTooBig: (open: boolean) => void;
@@ -166,6 +170,73 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       }
     },
     [engine, fail],
+  );
+
+  const renameFile = useCallback(
+    async (id: string, name: string) => {
+      if (!engine) return;
+      try {
+        const renamed = await engine.renameFile(id, name);
+        setFiles((list) => list.map((f) => (f.id === id ? { ...f, name: renamed.name } : f)));
+        setFile((open) => (open?.id === id ? { ...open, name: renamed.name } : open));
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, fail],
+  );
+
+  const duplicateFile = useCallback(
+    async (id: string) => {
+      if (!engine) return;
+      try {
+        const twin = await engine.duplicateFile(id);
+        setFiles(await engine.files());
+        await openFile(twin.id);
+        say(`Made ${twin.name}.`, 'success');
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, fail, openFile, say],
+  );
+
+  const removeFile = useCallback(
+    (id: string) => {
+      if (!engine) return;
+      const at = files.findIndex((f) => f.id === id);
+      const gone = files[at];
+      if (!gone) return;
+      const wasOpen = file?.id === id;
+      const rest = files.filter((f) => f.id !== id);
+      setFiles(rest);
+      if (wasOpen) {
+        const next = rest[Math.min(at, rest.length - 1)];
+        if (next) void openFile(next.id);
+        else {
+          setFile(null);
+          setResults([]);
+        }
+      }
+      say(`Removed ${gone.name} and its results.`, 'neutral', {
+        action: {
+          label: 'Undo',
+          run: () => {
+            setFiles((list) => {
+              if (list.some((f) => f.id === id)) return list;
+              const back = [...list];
+              back.splice(Math.min(at, back.length), 0, gone);
+              return back;
+            });
+            if (wasOpen) void openFile(id);
+          },
+        },
+        onClose: () => {
+          engine.deleteFile(id).catch(fail);
+        },
+      });
+    },
+    [engine, files, file, openFile, say, fail],
   );
 
   useEffect(() => {
@@ -334,8 +405,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

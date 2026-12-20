@@ -122,6 +122,66 @@ describe('Tally', () => {
     expect(screen.getAllByRole('article').length).toBe(5);
   });
 
+  it('renames a file in place from the side column, and Escape leaves it as it was', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    const files = screen.getByRole('region', { name: 'Files' });
+    const item = within(files).getByRole('button', { current: true });
+    const before = item.querySelector('span')!.textContent!;
+
+    item.focus();
+    await user.keyboard('{F2}');
+    const box = within(files).getByRole('textbox', { name: `New name for ${before}` });
+    await user.clear(box);
+    await user.type(box, 'Not this{Escape}');
+    expect(within(files).getByRole('button', { current: true }).textContent).toContain(before);
+
+    await user.click(within(files).getByRole('button', { name: `More for ${before}` }));
+    await user.click(await screen.findByRole('menuitem', { name: /Rename/ }));
+    const again = within(files).getByRole('textbox');
+    await user.clear(again);
+    await user.type(again, 'Survey, wave 2{Enter}');
+    await waitFor(() => expect(within(files).getByRole('button', { current: true }).textContent).toContain('Survey, wave 2'));
+  });
+
+  it('removes a file with Undo, and only tells the engine once the toast closes', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const remove = vi.spyOn(engine, 'deleteFile');
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    const files = screen.getByRole('region', { name: 'Files' });
+    const count = () => within(files).queryAllByRole('listitem').length;
+    const n = count();
+
+    within(files).getByRole('button', { current: true }).focus();
+    await user.keyboard('{Delete}');
+    expect(count()).toBe(n - 1);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(count()).toBe(n);
+    expect(remove).not.toHaveBeenCalled();
+    await screen.findByRole('grid');
+
+    within(files).getByRole('button', { current: true }).focus();
+    await user.keyboard('{Delete}');
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(remove).toHaveBeenCalledOnce();
+    expect(count()).toBe(n - 1);
+  });
+
+  it('tells apart two files with the same name', async () => {
+    const { distinguish } = await import('../shell/FileItem.tsx');
+    const base = { rows: 1, variables: 1, weight: null } as never;
+    const a = { ...(base as object), id: 'a', name: 'survey', created_at: '2026-12-20T09:00:00Z', source: { kind: 'upload', file_name: 'survey.csv', format: 'csv' } } as never;
+    const b = { ...(base as object), id: 'b', name: 'survey', created_at: '2026-12-20T10:30:00Z', source: { kind: 'upload', file_name: 'survey.sav', format: 'sav' } } as never;
+    const c = { ...(base as object), id: 'c', name: 'survey', created_at: '2026-12-20T11:45:00Z', source: { kind: 'upload', file_name: 'survey.sav', format: 'sav' } } as never;
+    const other = { ...(base as object), id: 'd', name: 'other', created_at: '2026-12-20T11:45:00Z', source: { kind: 'upload', file_name: 'x.csv', format: 'csv' } } as never;
+    expect(distinguish(a, [a, b])).toBe('from survey.csv');
+    expect(distinguish(b, [a, b, c])).toMatch(/^opened 20 Dec/);
+    expect(distinguish(other, [a, other])).toBeNull();
+  });
+
   it('asks before opening a file that may not fit in memory', async () => {
     const user = userEvent.setup();
     const base = recordedEngine(recording as unknown as Recording);

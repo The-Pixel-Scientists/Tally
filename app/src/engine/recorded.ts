@@ -35,8 +35,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
 
   const cannot = (what: string) =>
     new EngineError(`Tally is replaying recorded answers and cannot ${what}. That needs the engine, which the desktop app starts for you.`, 400);
+  const removed = new Set<string>();
   const find = (id: string) => {
-    if (id === sample.id) return sample;
+    if (id === sample.id && !removed.has(id)) return sample;
     const own = opened.get(id);
     if (own) return own.file;
     throw new EngineError('That file is not here. It may have been closed.', 404);
@@ -55,7 +56,26 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
   return {
     kind: 'recorded',
     catalogue: async () => copy(recording.catalogue),
-    files: async () => [summary(sample), ...[...opened.values()].map((o) => summary(o.file))],
+    files: async () => [...(removed.has(sample.id) ? [] : [summary(sample)]), ...[...opened.values()].map((o) => summary(o.file))],
+    renameFile: async (id, name) => {
+      const file = find(id);
+      if (!name.trim()) throw new EngineError('Type a name for the file.', 400);
+      file.name = name.trim();
+      return copy(file);
+    },
+    duplicateFile: async (id) => {
+      const own = opened.get(id);
+      if (!own) throw cannot('copy the sample file');
+      const twin = { file: { ...copy(own.file), id: (++made).toString(16).padStart(12, '0'), name: `${own.file.name} (copy)` }, rows: copy(own.rows) };
+      opened.set(twin.file.id, twin);
+      return summary(twin.file);
+    },
+    deleteFile: async (id) => {
+      find(id);
+      if (id === sample.id) removed.add(id);
+      opened.delete(id);
+      results.delete(id);
+    },
     file: async (id) => copy(find(id)),
     rows: async (id, { offset, limit, first = 0, count = 200 }): Promise<RowWindow> => {
       const file = find(id);

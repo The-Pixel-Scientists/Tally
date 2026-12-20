@@ -47,4 +47,8 @@ export interface Engine {
   openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile>;
   /** Reads a file the person chose and keeps it as a data file. */
   upload(file: File, options?: { anyway?: boolean }): Promise<DataFile>;
+  renameFile(id: string, name: string): Promise<DataFile>;
+  duplicateFile(id: string): Promise<FileSummary>;
+  /** Removes a file and its results for good. */
+  deleteFile(id: string): Promise<void>;
 }
