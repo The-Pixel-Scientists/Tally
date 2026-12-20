@@ -58,16 +58,24 @@ def mode() -> str:
     return (os.environ.get("TALLY_DUCKDB") or "auto").strip().lower()
 
 
-def big(meta: dict) -> bool:
-    """Too big to read whole comfortably: more cells than the data check
-    holds as one table on this computer."""
+def cells(meta: dict | None) -> int:
+    return int((meta or {}).get("rows") or 0) * len((meta or {}).get("variables") or [])
+
+
+def big(meta: dict, other: dict | None = None) -> bool:
+    """Too big to read whole comfortably: more cells (with Merge, in the
+    two files together) than the data check holds as one table on this
+    computer."""
     if mode() == "always":
         return True
-    return int(meta.get("rows") or 0) * len(meta.get("variables") or []) > memory.whole_cells()
+    return cells(meta) + cells(other) > memory.whole_cells()
 
 
-def takes(op: str, meta: dict, o: dict) -> bool:
+def takes(op: str, meta: dict, o: dict, other: dict | None = None) -> bool:
     """Whether DuckDB can do this step here exactly as pandas does."""
+    if op == "merge":
+        # Dates come back from DuckDB at another precision; such files stay in pandas.
+        return other is not None and not any(v["type"] == "date" for m in (meta, other) for v in m["variables"])
     if op != "aggregate":
         return False
     from .procedures import design_of_file
@@ -79,10 +87,10 @@ def takes(op: str, meta: dict, o: dict) -> bool:
     return all(isinstance(m, dict) and m.get("fn") in AGG_SQL for m in (o.get("measures") or []))
 
 
-def choose(op: str, meta: dict, o: dict) -> str:
+def choose(op: str, meta: dict, o: dict, other: dict | None = None) -> str:
     """"duckdb" to do the step in DuckDB, "suggest" to do it in pandas and
-    offer the add-on, or "pandas"."""
-    if mode() == "never" or not takes(op, meta, o) or not big(meta):
+    offer the add-on, or "pandas". other: the file Merge brings in."""
+    if mode() == "never" or not takes(op, meta, o, other) or not big(meta, other):
         return "pandas"
     return "duckdb" if installed() else "suggest"
 
@@ -158,3 +166,63 @@ def aggregate(files, meta: dict, o: dict) -> dict:
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (aggregated)"), "df": out.reset_index(drop=True), "known": known},
             "say": f"A new file with {len(out):,} rows was made."}
 
+
+
+def merge(files, meta: dict, other_meta: dict, o: dict) -> dict:
+    """Merge (transforms.merge) done in DuckDB: the two files joined or
+    stacked from their Parquet into a file on disk, then saved a batch of
+    columns at a time (Files.save_pieces), so neither file is ever whole in
+    pandas. Cases keep the order pandas gives them: this file's in file
+    order, each followed by its matches in the other file's order, or the
+    other file's cases after this one's. Keys match as pandas matches
+    them, a missing key with a missing key. Gives what transforms.merge
+    gives, with "pieces" in place of "df"."""
+    import shutil
+    import tempfile
+
+    import pyarrow.parquet as pq
+
+    from .transforms import merge_plan
+
+    plan = merge_plan(meta, other_meta, o)
+    here = [v["name"] for v in meta["variables"]]
+    mine, theirs = str(files.local_parquet(meta)), str(files.local_parquet(other_meta))
+    folder = tempfile.mkdtemp(prefix="tally-merge-")
+    out = f"{folder}/merged.parquet"
+    try:
+        with connect() as con:
+            if plan["how"] == "add_cases":
+                columns = here + plan["new"]
+                left = ", ".join(quote(c) for c in here) + "".join(f", NULL AS {quote(c)}" for c in plan["new"])
+                right = ", ".join(quote(c) if c in plan["other_info"] else f"NULL AS {quote(c)}" for c in columns)
+                sql = (f"SELECT {', '.join(quote(c) for c in columns)} FROM ("
+                       f"SELECT {left}, 0 AS __part, file_row_number AS __row FROM read_parquet(?, file_row_number = true) UNION ALL BY NAME "
+                       f"SELECT {right}, 1 AS __part, file_row_number AS __row FROM read_parquet(?, file_row_number = true)) ORDER BY __part, __row")
+                con.execute(f"COPY ({sql}) TO '{out.replace("'", "''")}' (FORMAT parquet)", [mine, theirs])
+                added = int(other_meta.get("rows") or 0)
+                say = f"{added:,} cases added from {other_meta['name']}; the file now has {int(meta.get('rows') or 0) + added:,}."
+                known = {c: plan["other_info"][c] for c in plan["new"]}
+            else:
+                keys, add = plan["keys"], plan["add"]
+                group = ", ".join(quote(k) for k in keys)
+                twice = f"SELECT 1 FROM read_parquet(?) GROUP BY {group} HAVING count(*) > 1 LIMIT 1"
+                if con.execute(twice, [theirs]).fetchone() and con.execute(twice, [mine]).fetchone():
+                    raise Problem("Both files have more than one case with the same key, so cases cannot be matched one to one or one to many.")
+                if not add:
+                    raise Problem("The other file has no variables this one lacks.")
+                on = " AND ".join(f"l.{quote(k)} IS NOT DISTINCT FROM r.{quote(k)}" for k in keys)
+                columns = here + add
+                sql = (f"SELECT {', '.join('l.' + quote(c) for c in here)}, {', '.join('r.' + quote(c) for c in add)} "
+                       f"FROM read_parquet(?, file_row_number = true) l LEFT JOIN "
+                       f"(SELECT {', '.join(quote(c) for c in keys + add)}, file_row_number AS __rrow FROM read_parquet(?, file_row_number = true)) r "
+                       f"ON {on} ORDER BY l.file_row_number, r.__rrow")
+                con.execute(f"COPY ({sql}) TO '{out.replace("'", "''")}' (FORMAT parquet)", [mine, theirs])
+                matched = con.execute(f"SELECT count(*) FROM read_parquet(?) l WHERE EXISTS (SELECT 1 FROM read_parquet(?) r WHERE {on})", [mine, theirs]).fetchone()[0]
+                say = f"{len(add)} variables added from {other_meta['name']}; {int(matched):,} of {int(meta.get('rows') or 0):,} cases found a match."
+                known = {c: plan["other_info"][c] for c in add}
+        rows = pq.ParquetFile(out).metadata.num_rows
+        return {"pieces": (columns, lambda names: pq.read_table(out, columns=list(names)).to_pandas(), rows), "known": known, "say": say,
+                "cleanup": lambda: shutil.rmtree(folder, ignore_errors=True)}
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise

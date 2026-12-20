@@ -751,11 +751,44 @@ class Files:
         from the data, keeping labels and the rest by name. keep_undo: the
         file as it was is kept for Undo, and step (what was done, in the
         person's words) is added to the file's steps."""
-        p = self.paths(meta["id"])
         df = tidy_frame(df)
         info = {v["name"]: v for v in meta.get("variables", [])}
         info.update(known or {})
         meta["variables"] = build_variables(df, info)
+        return self._settle(meta, len(df), lambda path: write_parquet(df, path), keep_undo, step)
+
+    def save_pieces(self, meta: dict, columns: list[str], take: Callable, rows: int, *, known: dict | None = None, step: dict | None = None, batch: int = 8) -> dict:
+        """save() for data too big to hold whole in pandas, given as
+        take(names), which gives those columns with every case (as a DuckDB
+        step leaves them, duck.py). Each batch of columns is tidied,
+        described and made a compact Arrow column, as Files.adopt does, so
+        the same data gives the same file and description as save()."""
+        import pyarrow as pa
+
+        info = {v["name"]: v for v in meta.get("variables", [])}
+        info.update(known or {})
+        variables, arrays, empties = [], [], {}
+        for i in range(0, len(columns), batch):
+            got = take(columns[i:i + batch])
+            if len(got) != rows:
+                raise Problem("The data changed while it was being saved. Try again.")
+            frame = tidy_frame(got.reset_index(drop=True))
+            del got
+            variables += build_variables(frame, info)
+            for n in frame.columns:
+                arrays.append(pa.Table.from_pandas(frame[[n]], preserve_index=False).column(0))
+                empties[n] = frame[n].iloc[:0]
+            del frame
+        table = pa.Table.from_arrays(arrays, names=list(columns))
+        table = table.replace_schema_metadata(pa.Table.from_pandas(pd.DataFrame(empties), preserve_index=False).schema.metadata)
+        meta["variables"] = variables
+        return self._settle(meta, rows, lambda path: write_table(table, path), True, step)
+
+    def _settle(self, meta: dict, rows: int, write: Callable, keep_undo: bool, step: dict | None) -> dict:
+        """The rest of a save, once the variables are described: what
+        hangs on variables that have gone, then the data written under a new
+        tag, the step, and the description."""
+        p = self.paths(meta["id"])
         names = {v["name"] for v in meta["variables"]}
         if meta.get("weight") not in names:
             meta["weight"] = None
@@ -767,10 +800,10 @@ class Files:
         meta["design"] = design
         meta["split"] = [s for s in meta.get("split") or [] if s in names]
         meta["sets"] = [s for s in meta.get("sets") or [] if all(v in names for v in s.get("vars", []))]
-        meta["rows"] = int(len(df))
+        meta["rows"] = int(rows)
         meta["changed_at"] = iso()
         meta["tag"] = new_id()[:12]
-        meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), lambda path: write_parquet(df, path))
+        meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), write)
         if keep_undo:               # only once the new data is safely written
             self.record_step(meta, step)
         else:
