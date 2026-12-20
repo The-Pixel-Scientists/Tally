@@ -190,15 +190,53 @@ export interface LineChart {
   title: string;
   x_label: string;
   y_label: string;
-  x: number[];
-  series: { name: string; values: (number | null)[]; step?: boolean }[];
+  x: (number | string)[];
+  x_type?: 'number' | 'category';
+  series: { name: string; values: (number | null)[]; step?: boolean; dashed?: boolean; lo?: (number | null)[]; hi?: (number | null)[] }[];
   suffix: string;
   decimals: number;
   y_min?: number;
   y_max?: number;
 }
 
-export type Chart = BarChart | BoxChart | HistChart | HeatChart | LineChart;
+export interface ScatterChart {
+  kind: 'scatter';
+  title: string;
+  x_label: string;
+  y_label: string;
+  /** [x, y] or [x, y, group index]. */
+  points: number[][];
+  groups?: string[];
+  lines?: { name: string; points: [number, number][] }[];
+  labels?: string[];
+  /** Larger values sit lower, as in a funnel plot. */
+  flip_y?: boolean;
+  note?: string;
+}
+
+export interface SegmentsChart {
+  kind: 'segments';
+  title: string;
+  y_label: string;
+  /** Each segment is a path of [x, y] points (a dendrogram's joins). */
+  segments: [number, number][][];
+  leaves: string[];
+  leaf_step: number;
+  leaf_start: number;
+  cut?: number | null;
+  note?: string;
+}
+
+export interface ForestChart {
+  kind: 'forest';
+  title: string;
+  x_label: string;
+  rows: { label: string; est: number; lo: number; hi: number; weight?: number; summary?: boolean }[];
+  ref: number;
+  log: boolean;
+}
+
+export type Chart = BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart;
 
 export type Block =
   | { type: 'sentence'; text: string }

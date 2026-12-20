@@ -8,12 +8,12 @@
 import * as Plot from '@observablehq/plot';
 import { useEffect, useRef, useState } from 'react';
 
-import type { BarChart, BoxChart, Chart, HeatChart, HistChart, LineChart } from '../engine/types.ts';
+import type { BarChart, BoxChart, Chart, ForestChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from '../engine/types.ts';
 import { fixed } from './format.ts';
 import { usePalette } from './palette.ts';
 import type { ChartPalette } from './palette.ts';
 
-type Built = { plot: (Element & { legend?: unknown }) | null; legend: { name: string; colour: string }[] };
+type Built = { plot: (Element & { legend?: unknown }) | null; legend: { name: string; colour: string; line?: 'solid' | 'dashed' }[] };
 
 const MAX_SERIES = 8;
 
@@ -118,32 +118,144 @@ function heat(c: HeatChart, p: ChartPalette, width: number): Built {
 
 function line(c: LineChart, p: ChartPalette, width: number): Built {
   const series = c.series.slice(0, MAX_SERIES);
-  const many = series.length > 1;
-  const rows = series.flatMap((s) => c.x.map((x, i) => ({ x, y: s.values[i] ?? null, series: s.name, step: s.step })));
-  const colour = Object.fromEntries(series.map((s, i) => [s.name, many ? p.series[i]! : p.mark]));
+  // A dashed series is a reference (chance, a fitted curve): it stays muted
+  // and out of the colour order, so it never repaints the real ones.
+  const solid = series.filter((s) => !s.dashed);
+  const many = solid.length > 1;
+  const category = c.x_type === 'category';
+  const rows = series.flatMap((s) =>
+    c.x.map((x, i) => ({ x, y: s.values[i] ?? null, lo: s.lo?.[i] ?? null, hi: s.hi?.[i] ?? null, series: s.name })),
+  );
+  const colour = Object.fromEntries(series.map((s) => [s.name, s.dashed ? p.muted : many ? p.series[solid.indexOf(s)]! : p.mark]));
+  const marks: Plot.Markish[] = [Plot.gridY({ stroke: p.grid, strokeOpacity: 1 })];
+  for (const s of series) {
+    const mine = rows.filter((r) => r.series === s.name);
+    if (s.lo && s.hi) marks.push(Plot.areaY(mine.filter((r) => r.lo !== null && r.hi !== null), { x: 'x', y1: 'lo', y2: 'hi', fill: colour[s.name], fillOpacity: 0.14, curve: s.step ? 'step-after' : 'linear' }));
+    marks.push(Plot.line(mine, { x: 'x', y: 'y', stroke: colour[s.name], strokeWidth: s.dashed ? 1.5 : 2, strokeDasharray: s.dashed ? '4 4' : undefined, curve: s.step ? 'step-after' : 'linear' }));
+    if (category && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
+  }
+  marks.push(
+    Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
+    Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', channels: { Group: 'series' }, format: { y: (v: number) => `${fixed(v, Math.max(1, c.decimals))}${c.suffix}`, x: true } })),
+  );
   const plot = Plot.plot({
     width,
     height: 300,
     marginLeft: 52,
     style: { color: p.muted, background: 'transparent' },
-    x: { label: axisLabel(c.x_label) },
+    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: 0.3 } : { label: axisLabel(c.x_label) },
     y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, tickFormat: (v: number) => `${v}${c.suffix}` },
-    marks: [
-      Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
-      ...series.map((s) =>
-        Plot.line(
-          rows.filter((r) => r.series === s.name),
-          { x: 'x', y: 'y', stroke: colour[s.name], strokeWidth: 2, curve: s.step ? 'step-after' : 'linear' },
-        ),
-      ),
-      Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-      Plot.tip(rows, Plot.pointer({ x: 'x', y: 'y', channels: { Group: 'series' }, format: { y: (v: number) => `${fixed(v, Math.max(1, c.decimals))}${c.suffix}`, x: true } })),
-    ],
+    marks,
   });
-  return { plot, legend: many ? series.map((s) => ({ name: s.name, colour: colour[s.name]! })) : [] };
+  const legend = series.length > 1 ? series.map((s) => ({ name: s.name, colour: colour[s.name]!, line: s.dashed ? ('dashed' as const) : ('solid' as const) })) : [];
+  return { plot, legend };
 }
 
-function build(chart: Chart, palette: ChartPalette, width: number): Built {
+function scatter(c: ScatterChart, p: ChartPalette, width: number): Built {
+  const groups = (c.groups ?? []).slice(0, MAX_SERIES);
+  const grouped = groups.length > 0;
+  const pts = c.points.map(([x, y, g], i) => ({ x, y, group: grouped ? (groups[g ?? 0] ?? 'Other') : '', label: c.labels?.[i] }));
+  const dense = pts.length > 400;
+  const colour = (name: string) => (grouped ? (p.series[groups.indexOf(name)] ?? p.muted) : p.mark);
+  const lines = (c.lines ?? []).flatMap((l) => l.points.map(([x, y]) => ({ x, y, name: l.name })));
+  const channels: Record<string, string> = {};
+  if (grouped) channels.Group = 'group';
+  if (c.labels) channels.Case = 'label';
+  const plot = Plot.plot({
+    width: Math.min(width, 640),
+    height: Math.min(420, Math.max(280, Math.min(width, 640) * 0.66)),
+    marginLeft: 56,
+    style: { color: p.muted, background: 'transparent' },
+    x: { label: axisLabel(c.x_label), nice: true },
+    y: { label: axisLabel(c.y_label), nice: true, reverse: c.flip_y ?? false },
+    marks: [
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.dot(pts, {
+        x: 'x',
+        y: 'y',
+        r: dense ? 2.5 : 4,
+        fill: (d: (typeof pts)[number]) => colour(d.group),
+        fillOpacity: dense ? 0.55 : 0.85,
+        stroke: dense ? 'none' : p.surface,
+        strokeWidth: 1,
+        channels,
+        tip: true,
+      }),
+      // The first line is the estimate and is solid; any others are limits.
+      Plot.line(lines.filter((l) => l.name === c.lines?.[0]?.name), { x: 'x', y: 'y', stroke: p.ink, strokeWidth: 1.5 }),
+      Plot.line(lines.filter((l) => l.name !== c.lines?.[0]?.name), { x: 'x', y: 'y', z: 'name', stroke: p.ink, strokeWidth: 1.25, strokeDasharray: '4 4' }),
+    ],
+  });
+  const legend = [
+    ...groups.map((g) => ({ name: g, colour: colour(g) })),
+    ...(c.lines ?? []).map((l, i) => ({ name: l.name, colour: p.ink, line: i === 0 ? ('solid' as const) : ('dashed' as const) })),
+  ];
+  return { plot, legend };
+}
+
+function segments(c: SegmentsChart, p: ChartPalette, width: number): Built {
+  const paths = c.segments.flatMap((seg, i) => seg.map(([x, y]) => ({ x, y, i })));
+  const ticks = c.leaves.map((_, i) => c.leaf_start + i * c.leaf_step);
+  const span = c.leaf_start * 2 + (c.leaves.length - 1) * c.leaf_step;
+  const leafAt = new Map(ticks.map((t, i) => [t, c.leaves[i]!]));
+  const marks: Plot.Markish[] = [
+    Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
+    Plot.line(paths, { x: 'x', y: 'y', z: 'i', stroke: p.mark, strokeWidth: 1.5 }),
+  ];
+  if (c.cut != null) marks.push(Plot.ruleY([c.cut], { stroke: p.series[1], strokeWidth: 1.5, strokeDasharray: '5 4' }));
+  const plot = Plot.plot({
+    width,
+    height: 320,
+    marginLeft: 56,
+    marginBottom: c.leaves.some((l) => l.length > 3) ? 56 : 36,
+    style: { color: p.muted, background: 'transparent' },
+    x: { domain: [0, span], ticks, tickFormat: (v: number) => leafAt.get(v) ?? '', tickRotate: c.leaves.length > 24 || c.leaves.some((l) => l.length > 3) ? -60 : 0, label: null, tickSize: 0 },
+    y: { label: axisLabel(c.y_label), nice: true },
+    marks,
+  });
+  return { plot, legend: c.cut != null ? [{ name: 'Where the clusters are cut', colour: p.series[1]!, line: 'dashed' as const }] : [] };
+}
+
+function forest(c: ForestChart, p: ChartPalette, width: number): Built {
+  const rows = c.rows.map((r, i) => ({ ...r, key: `${i}`, name: r.label }));
+  const weights = rows.map((r) => r.weight ?? 0);
+  const top = Math.max(...weights, 0);
+  const plain = rows.filter((r) => !r.summary);
+  const pooled = rows.filter((r) => r.summary);
+  const fmt = (v: number) => fixed(v, 2);
+  const tipChannels = { Estimate: 'est', From: 'lo', To: 'hi' };
+  const marks: Plot.Markish[] = [
+    Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+    Plot.ruleX([c.ref], { stroke: p.muted, strokeDasharray: '4 4' }),
+    Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 1.5 }),
+    Plot.dot(plain, {
+      y: 'key',
+      x: 'est',
+      symbol: 'square',
+      r: (d: (typeof rows)[number]) => (top > 0 ? 3 + 5 * Math.sqrt((d.weight ?? 0) / top) : 4.5),
+      fill: p.mark,
+      channels: { Row: 'name', ...tipChannels },
+      tip: { format: { y: false, x: false, r: false, Estimate: fmt, From: fmt, To: fmt } },
+    }),
+    Plot.dot(pooled, { y: 'key', x: 'est', symbol: 'diamond2', r: 7, fill: p.series[0], channels: { Row: 'name', ...tipChannels }, tip: { format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } } }),
+  ];
+  const label = new Map(rows.map((r) => [r.key, r.label]));
+  const longest = Math.max(...rows.map((r) => r.label.length), 4);
+  const plot = Plot.plot({
+    width,
+    height: Math.max(140, rows.length * (rows.length > 24 ? 16 : 26) + 56),
+    marginLeft: Math.min(220, 16 + longest * 6.5),
+    style: { color: p.muted, background: 'transparent' },
+    x: { type: c.log ? 'log' : 'linear', label: axisLabel(c.x_label), nice: !c.log, tickFormat: c.log ? '~g' : undefined, ticks: c.log ? 6 : undefined },
+    y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => label.get(k) ?? '', label: null, tickSize: 0, padding: 0.4 },
+    marks,
+  });
+  return { plot, legend: pooled.length > 0 ? [{ name: pooled[0]!.label, colour: p.series[0]! }] : [] };
+}
+
+/** Draws a chart, or returns no plot for a kind Tally does not know. */
+export function build(chart: Chart, palette: ChartPalette, width: number): Built {
   switch (chart.kind) {
     case 'bar':
       return bar(chart, palette, width);
@@ -155,6 +267,12 @@ function build(chart: Chart, palette: ChartPalette, width: number): Built {
       return heat(chart, palette, width);
     case 'line':
       return line(chart, palette, width);
+    case 'scatter':
+      return scatter(chart, palette, width);
+    case 'segments':
+      return segments(chart, palette, width);
+    case 'forest':
+      return forest(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }
@@ -194,7 +312,11 @@ export function ResultChart({ chart }: { chart: Chart }) {
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Legend">
             {legend.map((l) => (
               <li key={l.name} className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: l.colour }} />
+                {l.line ? (
+                  <span aria-hidden="true" className="w-4 border-t-2" style={{ borderColor: l.colour, borderTopStyle: l.line }} />
+                ) : (
+                  <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: l.colour }} />
+                )}
                 {l.name}
               </li>
             ))}
@@ -202,6 +324,7 @@ export function ResultChart({ chart }: { chart: Chart }) {
         )}
       </figcaption>
       <div ref={holder} className="tally-chart min-h-10 w-full text-muted" />
+      {'note' in chart && chart.note ? <p className="text-xs text-muted">{chart.note}</p> : null}
     </figure>
   );
 }

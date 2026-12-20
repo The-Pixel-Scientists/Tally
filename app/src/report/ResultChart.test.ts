@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Every chart kind the engine sends is drawn. A kind that falls through to
+// "no plot" shows the person a title over an empty space, so it fails here.
+
+import { describe, expect, it } from 'vitest';
+
+import type { Chart } from '../engine/types.ts';
+import { build } from './ResultChart.tsx';
+import type { ChartPalette } from './palette.ts';
+
+const palette: ChartPalette = {
+  series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
+  mark: '#33363b',
+  ink: '#111111',
+  muted: '#666666',
+  grid: '#eeeeee',
+  surface: '#ffffff',
+  diverge: ['#257de0', '#eeeeee', '#ec4647'],
+};
+
+const charts: Chart[] = [
+  { kind: 'bar', title: 'Bar', x_label: '', y_label: '', categories: ['a', 'b'], series: [{ name: 'n', values: [1, 2] }], stacked: false, horizontal: false, suffix: '', decimals: 0 },
+  { kind: 'box', title: 'Box', x_label: '', y_label: '', groups: [{ name: 'a', q1: 1, median: 2, q3: 3, lo: 0, hi: 4, mean: 2, n: 9, outliers: [] }] },
+  { kind: 'hist', title: 'Hist', x_label: '', y_label: '', bins: [{ x0: 0, x1: 1, count: 3 }] },
+  { kind: 'heat', title: 'Heat', rows: ['a'], cols: ['a'], values: [[1]], min: -1, max: 1, decimals: 2 },
+  { kind: 'line', title: 'Line', x_label: '', y_label: '', x: [0, 1], series: [{ name: 'Model', values: [0, 1] }, { name: 'Chance', values: [0, 1], dashed: true }], suffix: '', decimals: 2 },
+  { kind: 'line', title: 'Means', x_label: '', y_label: '', x: ['a', 'b'], x_type: 'category', series: [{ name: 'm', values: [1, 2], lo: [0, 1], hi: [2, 3] }], suffix: '', decimals: 2 },
+  { kind: 'scatter', title: 'Scatter', x_label: 'x', y_label: 'y', points: [[1, 2], [2, 3]], lines: [{ name: 'Line of best fit', points: [[1, 2], [2, 3]] }] },
+  { kind: 'scatter', title: 'Groups', x_label: '', y_label: '', points: [[1, 2, 0], [2, 3, 1]], groups: ['a', 'b'], flip_y: true },
+  { kind: 'segments', title: 'Dendrogram', y_label: 'Distance', segments: [[[5, 0], [5, 1], [15, 1], [15, 0]]], leaves: ['1', '2'], leaf_step: 10, leaf_start: 5, cut: 0.5 },
+  { kind: 'forest', title: 'Forest', x_label: 'Odds ratio', rows: [{ label: 'age', est: 1.2, lo: 0.9, hi: 1.6 }, { label: 'Pooled', est: 1.1, lo: 1, hi: 1.3, summary: true }], ref: 1, log: true },
+];
+
+describe('charts', () => {
+  it.each(charts.map((c) => [c.title, c] as const))('draws %s', (_, chart) => {
+    const built = build(chart, palette, 600);
+    expect(built.plot).not.toBeNull();
+    expect(built.plot?.querySelector('g')).not.toBeNull();
+  });
+
+  it('keeps a dashed reference line out of the series colours', () => {
+    const legend = build(charts[4]!, palette, 600).legend;
+    expect(legend).toEqual([
+      { name: 'Model', colour: palette.mark, line: 'solid' },
+      { name: 'Chance', colour: palette.muted, line: 'dashed' },
+    ]);
+  });
+
+  it('colours scatter groups in the fixed series order', () => {
+    const legend = build(charts[7]!, palette, 600).legend;
+    expect(legend.map((l) => l.colour)).toEqual([palette.series[0], palette.series[1]]);
+  });
+});
