@@ -22,6 +22,7 @@ only when an analysis reads the file (Dataset.frame).
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import io
 import json
@@ -165,8 +166,11 @@ def tidy_frame(df: pd.DataFrame) -> pd.DataFrame:
             # Text and nothing else, the usual case: the same as the general
             # way below, done on the whole column at once (a million cases
             # took seconds a column the other way).
+            # Kept as pandas' own text type, as the stored file reads back,
+            # not as one Python object a value: a column of a million
+            # answers takes tens of megabytes rather than hundreds.
             blank = s.isna().to_numpy() | s.str.strip().eq("").fillna(False).to_numpy(dtype=bool)
-            s = s.astype(object).where(~blank, None)
+            s = s.astype("str").where(~blank)
         else:
             if s.map(lambda v: isinstance(v, (dt.date, dt.datetime, pd.Timestamp)) or v is None or (isinstance(v, float) and math.isnan(v))).all() and s.notna().any():
                 s = pd.to_datetime(s, errors="coerce")
@@ -266,12 +270,33 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
 
 # ---------------------------------------------------------------- reading a file someone uploads
 
+SEPARATORS = ",;\t| "
+
+
+def _separator(path: str, encoding: str) -> str:
+    """The character between values, from the file's first lines: comma,
+    semicolon, tab, bar or space, whichever splits every line alike; comma
+    when none does (a file of one column). Found here rather than by
+    pandas' own guess, which reads only the first line, may pick any
+    character (a one-column file headed "Country" was split at its "y"),
+    and needs pandas' slow Python reader, which held about seven times the
+    file in memory."""
+    with open(path, encoding=encoding, newline="") as f:
+        sample = f.read(64 * 1024)
+    if len(sample) == 64 * 1024 and "\n" in sample:
+        sample = sample[: sample.rindex("\n")]
+    try:
+        return csv.Sniffer().sniff(sample, delimiters=SEPARATORS).delimiter
+    except csv.Error:
+        return ","
+
+
 def _read_text_table(path: str, ext: str) -> pd.DataFrame:
     last = None
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
         try:
-            sep = "\t" if ext == "tsv" else None
-            return pd.read_csv(path, sep=sep, engine="python" if sep is None else "c", encoding=enc)
+            sep = "\t" if ext == "tsv" else _separator(path, enc)
+            return pd.read_csv(path, sep=sep, engine="c", encoding=enc)
         except UnicodeDecodeError as e:
             last = e
         except pd.errors.EmptyDataError:
@@ -752,7 +777,6 @@ def csv_bytes(df: pd.DataFrame, labelled: dict) -> bytes:
     pandas: text is always quoted, a missing value is left empty, a date is
     written as 2026-12-20 and a whole number with no ".0". Numbers are
     written in full, so a column of identifiers stays readable."""
-    import csv
 
     import pyarrow as pa
     import pyarrow.csv as pacsv

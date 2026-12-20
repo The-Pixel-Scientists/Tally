@@ -5,11 +5,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { Chart } from '../engine/types.ts';
-import { build, logTicks } from './ResultChart.tsx';
-import type { ChartPalette } from './palette.ts';
+import type { Chart } from './types.ts';
+import { chartTable, describeChart, TABLE_ROWS } from './describe.ts';
+import { build, drawChart, logTicks } from './draw.ts';
+import type { ChartTheme } from './theme.ts';
 
-const palette: ChartPalette = {
+const palette: ChartTheme = {
   series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
   mark: '#33363b',
   ink: '#111111',
@@ -57,5 +58,43 @@ describe('charts', () => {
     expect(logTicks(0.02, 40)).toEqual([0.1, 1, 10]);
     expect(logTicks(0.9, 1.3).length).toBeGreaterThanOrEqual(3);
     expect(logTicks(0.9, 1.3).every((t) => t >= 0.9 && t <= 1.3)).toBe(true);
+  });
+
+  it('draws into a document it is given, and names the chart for screen readers', () => {
+    // Another document with a window of its own, as a frame's is.
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const own = frame.contentDocument!;
+    const drawn = drawChart(charts[0]!, { theme: palette, width: 500, document: own });
+    expect(drawn.svg?.ownerDocument).toBe(own);
+    expect(drawn.svg?.getAttribute('role')).toBe('img');
+    expect(drawn.svg?.getAttribute('aria-label')).toMatch(/^Bar\./);
+    frame.remove();
+  });
+
+  it('returns no drawing for a kind it does not know', () => {
+    expect(drawChart({ kind: 'sankey', title: 'New' } as unknown as Chart, { theme: palette, width: 500 }).svg).toBeNull();
+  });
+
+  it.each(charts.map((c) => [c.title, c] as const))('describes %s in words and gives its figures as a table', (_, chart) => {
+    expect(describeChart(chart).length).toBeGreaterThan(20);
+    const table = chartTable(chart)!;
+    expect(table.rows.length).toBeGreaterThan(0);
+    expect(table.rows.every((r) => r.length === table.columns.length)).toBe(true);
+  });
+
+  it('names the highest and lowest bar, in the engine’s number format', () => {
+    const bar = { ...charts[0]!, categories: ['North', 'South', 'East'], series: [{ name: '%', values: [28.75, 19.7, 25.25] }], decimals: 1, suffix: '%', x_label: 'Region', y_label: 'Valid percent' } as Chart;
+    expect(describeChart(bar)).toBe('Bar chart of Valid percent by Region, 3 categories. Highest: North, 28.8%. Lowest: South, 19.7%.');
+  });
+
+  it('uses the engine’s own description when it sends one', () => {
+    expect(describeChart({ ...charts[0]!, description: 'Written by the engine.' } as unknown as Chart)).toBe('Written by the engine.');
+  });
+
+  it('says when a table holds only part of a long chart', () => {
+    const points = Array.from({ length: TABLE_ROWS + 5 }, (_, i) => [i, i]);
+    const table = chartTable({ kind: 'scatter', title: 'Many', x_label: 'x', y_label: 'y', points } as Chart)!;
+    expect(table.rows.length).toBe(TABLE_ROWS);
+    expect(table.note).toBe(`The first ${TABLE_ROWS} of ${TABLE_ROWS + 5} points.`);
   });
 });

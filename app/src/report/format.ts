@@ -4,6 +4,7 @@
 // format_value in the engine (engine/tally_engine), so the screen, Word and
 // Excel show one number one way.
 
+import { fixed } from '@tally/charts';
 import type { Cell, ColumnFormat, TableBlock } from '../engine/types.ts';
 
 function commas(text: string): string {
@@ -14,19 +15,7 @@ function commas(text: string): string {
   return (negative ? '-' : '') + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (dot < 0 ? '' : s.slice(dot));
 }
 
-/** v to d decimal places, an exact half going to the even neighbour as Python rounds it. */
-export function fixed(v: number, d: number): string {
-  const a = Math.abs(v);
-  let s = a.toFixed(d);
-  if (a < 1e15) {
-    const long = a.toFixed(Math.min(100, d + 25));
-    if (/^50*$/.test(long.slice(long.length - 25))) {
-      const kept = long.slice(0, long.length - 25).replace(/\.$/, '');
-      if (Number(kept.charAt(kept.length - 1)) % 2 === 0) s = kept;
-    }
-  }
-  return (v < 0 ? '-' : '') + s;
-}
+export { fixed };
 
 export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat | 'num2' | 'num4' = 'num'): string {
   if (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v))) return '';
