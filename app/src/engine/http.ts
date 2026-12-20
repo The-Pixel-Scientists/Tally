@@ -7,7 +7,7 @@
 
 import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
-import type { Catalogue, Check, DataFile, FileSummary, Result, RowWindow, RunRequest, Suggestion } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
 
 export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped';
 
@@ -69,7 +69,11 @@ export function httpEngine(info: () => EngineInfo): Engine {
       return call<RowWindow>('GET', `${f(id)}/rows?${q}`);
     },
     check: async (id) => (await call<{ check: Check }>('GET', `${f(id)}/check`)).check,
-    results: async (id) => (await call<{ results: Result[] }>('GET', `${f(id)}/output`)).results,
+    output: async (id) => (await call<{ results: OutputItem[] }>('GET', `${f(id)}/output`)).results,
+    addToOutput: (id, item) => call<{ item: OwnItem; results: OutputItem[] }>('POST', `${f(id)}/output`, item),
+    reorderOutput: async (id, order) => (await call<{ results: OutputItem[] }>('PATCH', `${f(id)}/output`, { order })).results,
+    editOutputItem: async (id, itemId, change) => (await call<{ item: OutputItem }>('PATCH', `${f(id)}/output/${itemId}`, change)).item,
+    replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[] }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
     // The engine takes the dialog's answers as a spec: { slots, options }.
     run: async (id, { procedure, slots, options, keep }: RunRequest) =>
       call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),

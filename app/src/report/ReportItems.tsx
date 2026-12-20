@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The pieces of the Report the person writes and arranges themselves:
+// headings and notes among the results, a note under a result, buttons that
+// move an item up or down, and running another file's Report on this one.
+
+import { DropdownMenu } from 'radix-ui';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+
+import { Button, buttonClassName } from '../fairfold/Button.tsx';
+import { cx } from '../fairfold/cx.ts';
+import { useStore } from '../app/store.tsx';
+import type { OwnItem } from '../engine/types.ts';
+import { Icon } from '../ui/icons.tsx';
+
+const quietButton = 'inline-flex min-h-control min-w-control items-center justify-center gap-1.5 rounded-md px-2 text-sm text-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';
+
+/**
+ * Words being typed: one line for a heading, several for a note. Enter saves
+ * a heading; a note saves with Ctrl+Enter or the button. Escape leaves it as
+ * it was.
+ */
+export function TextEditor({
+  label,
+  initial = '',
+  lines,
+  saveLabel = 'Save',
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  initial?: string;
+  lines: 'one' | 'many';
+  saveLabel?: string;
+  /** Resolves true when the words were kept, and the editor closes. */
+  onSave: (text: string) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
+
+  async function save() {
+    if (busy) return;
+    setBusy(true);
+    const kept = await onSave(text);
+    setBusy(false);
+    if (!kept) field.current?.focus();
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      onCancel();
+    } else if (e.key === 'Enter' && (lines === 'one' || e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void save();
+    }
+  }
+
+  const common = {
+    id,
+    ref: field,
+    value: text,
+    onChange: (e: { target: { value: string } }) => setText(e.target.value),
+    onKeyDown,
+    className: 'w-full rounded-md border border-edge bg-surface px-3 py-2 text-body text-ink outline-none focus-visible:border-accent focus-visible:ring-4 focus-visible:ring-accent-soft',
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      {lines === 'one' ? <input {...common} type="text" maxLength={200} /> : <textarea {...common} rows={4} maxLength={4000} />}
+      <div className="flex items-center gap-2">
+        <Button variant="primary" onClick={() => void save()} aria-busy={busy || undefined}>
+          {saveLabel}
+        </Button>
+        <Button variant="quiet" onClick={onCancel}>
+          Cancel
+        </Button>
+        {lines === 'many' && <span className="text-xs text-muted">Ctrl+Enter saves</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Move up and Move down, for an item of the Report. Alt+Up and Alt+Down do the same from the item. */
+export function MoveButtons({ name, at, count, onMove }: { name: string; at: number; count: number; onMove: (to: number) => void }) {
+  return (
+    <>
+      <button type="button" className={quietButton} disabled={at === 0} onClick={() => onMove(at - 1)} aria-keyshortcuts="Alt+ArrowUp">
+        <Icon name="chevron" className="-rotate-90" />
+        <span className="sr-only">Move {name} up</span>
+      </button>
+      <button type="button" className={quietButton} disabled={at === count - 1} onClick={() => onMove(at + 1)} aria-keyshortcuts="Alt+ArrowDown">
+        <Icon name="chevron" className="rotate-90" />
+        <span className="sr-only">Move {name} down</span>
+      </button>
+    </>
+  );
+}
+
+/** A heading or a note of the person's own, among the results. */
+export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: ReactNode; onDelete: () => void }) {
+  const { editReportItem } = useStore();
+  const [editing, setEditing] = useState(false);
+  const name = item.kind === 'heading' ? `the heading “${item.text}”` : 'the note';
+
+  return (
+    <div className={cx('group/own flex flex-col gap-2', item.kind === 'heading' ? 'pt-4' : 'rounded-lg border border-divider bg-surface px-7 py-5')}>
+      {editing ? (
+        <TextEditor
+          label={item.kind === 'heading' ? 'Heading' : 'Note'}
+          initial={item.text}
+          lines={item.kind === 'heading' ? 'one' : 'many'}
+          onSave={async (text) => {
+            const kept = await editReportItem(item.id, { text });
+            if (kept) setEditing(false);
+            return kept;
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          {item.kind === 'heading' ? (
+            <h2 className="text-2xl font-semibold tracking-tight text-balance">{item.text}</h2>
+          ) : (
+            <p className="max-w-3xl text-body whitespace-pre-line">{item.text}</p>
+          )}
+          <div className="flex gap-1">
+            {tools}
+            <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={`Edit ${name}`}>
+              Edit
+            </button>
+            <button type="button" onClick={onDelete} className={cx(quietButton, 'hover:bg-danger-soft hover:text-danger')}>
+              <Icon name="trash" />
+              <span className="sr-only">Remove {name}</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The person's own note under a result: shown when there is one, with a button to add one when not. */
+export function ResultNote({ id, title, note }: { id: string; title: string; note: string | undefined }) {
+  const { editReportItem } = useStore();
+  const [editing, setEditing] = useState(false);
+
+  if (editing)
+    return (
+      <TextEditor
+        label={`Note on ${title}`}
+        initial={note ?? ''}
+        lines="many"
+        saveLabel={note ? 'Save' : 'Add the note'}
+        onSave={async (text) => {
+          const kept = await editReportItem(id, { note: text });
+          if (kept) setEditing(false);
+          return kept;
+        }}
+        onCancel={() => setEditing(false)}
+      />
+    );
+
+  if (!note)
+    return (
+      <div>
+        <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={`Add a note on ${title}`}>
+          <Icon name="plus" />
+          Add a note
+        </button>
+      </div>
+    );
+
+  return (
+    <aside aria-label={`Your note on ${title}`} className="flex flex-wrap items-start justify-between gap-3 border-l-4 border-accent bg-accent-soft/40 py-2 pr-2 pl-4">
+      <p className="max-w-3xl text-body whitespace-pre-line">{note}</p>
+      <div className="flex gap-1">
+        <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={`Edit the note on ${title}`}>
+          Edit
+        </button>
+        <button type="button" className={cx(quietButton, 'hover:bg-danger-soft hover:text-danger')} onClick={() => void editReportItem(id, { note: '' })}>
+          <Icon name="trash" />
+          <span className="sr-only">Remove the note on {title}</span>
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/** Runs another file's Report on this file: the same analyses, headings and notes. */
+export function ReplayMenu() {
+  const { files, file, replayReport } = useStore();
+  const [busy, setBusy] = useState(false);
+  const others = files.filter((f) => f.id !== file?.id);
+  if (!file || others.length === 0) return null;
+
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className={buttonClassName('secondary')} aria-busy={busy || undefined}>
+        {busy ? 'Running…' : 'Repeat from'}
+        <Icon name="chevron" className="rotate-90" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={4} className="z-50 w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+          <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">Run another file's analyses, headings and notes on {file.name}</DropdownMenu.Label>
+          {others.map((f) => (
+            <DropdownMenu.Item
+              key={f.id}
+              onSelect={() => {
+                setBusy(true);
+                void replayReport(f.id).finally(() => setBusy(false));
+              }}
+              className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken"
+            >
+              <span className="text-sm">{f.name}</span>
+              <span className="text-xs text-muted">
+                {f.rows.toLocaleString('en-GB')} cases · {f.variables} variables
+              </span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}

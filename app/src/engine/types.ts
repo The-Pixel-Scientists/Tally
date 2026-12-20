@@ -173,6 +173,29 @@ export interface Result {
   script: string;
   spec: { slots: Record<string, string[]>; options: Record<string, OptionValue> };
   seconds: number;
+  /** The person's own note under the result. */
+  note?: string;
+  kind?: undefined;
+}
+
+/** A heading or a note of the person's own, placed among the results in the Report. */
+export interface OwnItem {
+  id: string;
+  kind: 'heading' | 'note';
+  text: string;
+  at: string;
+}
+
+/** What the Report holds, in the person's order: results, and their own headings and notes. */
+export type OutputItem = Result | OwnItem;
+
+export const isResult = (item: OutputItem): item is Result => item.kind === undefined;
+
+/** A result another file's Report holds that could not be run on this one. */
+export interface Skipped {
+  id: string;
+  title: string;
+  reason: string;
 }
 
 export interface Suggestion {

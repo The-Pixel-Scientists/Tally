@@ -4,10 +4,12 @@
 // the script that repeats it.
 
 import { forwardRef, useState } from 'react';
+import type { KeyboardEventHandler, ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Block, Result } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
+import { ResultNote } from './ReportItems.tsx';
 import { ResultChart } from './ResultChart.tsx';
 import { ResultTable } from './ResultTable.tsx';
 
@@ -28,7 +30,7 @@ function BlockView({ block, lead }: { block: Block; lead: boolean }) {
   }
 }
 
-export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean }>(function ResultCard({ result, onDelete, highlight }, ref) {
+export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean; tools?: ReactNode; onKeyDown?: KeyboardEventHandler }>(function ResultCard({ result, onDelete, highlight, tools, onKeyDown }, ref) {
   const [copied, setCopied] = useState(false);
   const vars = Object.values(result.spec.slots).flat();
   const firstSentence = result.blocks.findIndex((b) => b.type === 'sentence');
@@ -38,6 +40,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
       ref={ref}
       id={`result-${result.id}`}
       tabIndex={-1}
+      onKeyDown={onKeyDown}
       aria-labelledby={`result-${result.id}-title`}
       className={cx(
         'flex scroll-mt-6 flex-col gap-6 rounded-lg border bg-surface p-7 shadow-(--shadow-raised) transition-[border-color,box-shadow] duration-(--motion-normal) outline-none',
@@ -56,6 +59,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
           </p>
         </div>
         <div className="flex gap-1">
+          {tools}
           <button
             type="button"
             onClick={() => {
@@ -79,6 +83,8 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
       {result.blocks.map((block, i) => (
         <BlockView key={i} block={block} lead={i === firstSentence} />
       ))}
+
+      <ResultNote id={result.id} title={result.title} note={result.note} />
 
       <details className="group rounded-md border border-divider bg-canvas">
         <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-muted hover:text-ink">

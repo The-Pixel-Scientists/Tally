@@ -28,10 +28,10 @@ describe('recorded engine', () => {
 
   it('replays a recorded analysis and keeps it', async () => {
     const e = engine();
-    const before = (await e.results(FILE)).length;
+    const before = (await e.output(FILE)).length;
     const { result } = await e.run(FILE, { procedure: 'crosstabs', slots: { rows: ['worry'], cols: ['gender'] }, options: {} });
     expect(result.title).toBe('Crosstabs');
-    expect(await e.results(FILE)).toHaveLength(before + 1);
+    expect(await e.output(FILE)).toHaveLength(before + 1);
   });
 
   it('says plainly when an analysis has no recording', async () => {

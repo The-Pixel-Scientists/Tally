@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Every kept result for the open file, newest last, with an outline to move
-// between them.
+// The open file's Report: its results in the person's order, with headings
+// and notes of their own among them, and an outline to move between them.
+// Items move with their up and down buttons or Alt+Up and Alt+Down; another
+// file's Report can be run again on this one.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
+import { isResult } from '../engine/types.ts';
+import type { OutputItem, OwnItem } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
+import { MoveButtons, OwnItemView, ReplayMenu, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
 
 export function ReportWorkspace() {
-  const { results, file, focusResult, deleteResult, setWorkspace } = useStore();
+  const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, moveReportItem } = useStore();
+  // A heading or note being written, and the item it will follow (null: at the top).
+  const [adding, setAdding] = useState<{ kind: OwnItem['kind']; after: string | null } | null>(null);
   const cards = useRef(new Map<string, HTMLElement>());
   const scroller = useRef<HTMLDivElement>(null);
   const outline = useRef<HTMLElement>(null);
@@ -25,15 +33,15 @@ export function ReportWorkspace() {
     const box = scroller.current;
     if (!box) return;
     const top = box.getBoundingClientRect().top + 96;
-    let seen: string | null = results[0]?.id ?? null;
-    for (const r of results) {
+    let seen: string | null = output[0]?.id ?? null;
+    for (const r of output) {
       const el = cards.current.get(r.id);
       if (el && el.getBoundingClientRect().top <= top) seen = r.id;
     }
     // At the very end, the last result is the one being read.
-    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) seen = results.at(-1)?.id ?? seen;
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) seen = output.at(-1)?.id ?? seen;
     setCurrent(seen);
-  }, [results]);
+  }, [output]);
 
   useEffect(() => {
     const box = scroller.current;
@@ -60,8 +68,8 @@ export function ReportWorkspace() {
   }, [focusResult, results.length]);
 
   function remove(id: string) {
-    const at = results.findIndex((r) => r.id === id);
-    const next = results[at + 1] ?? results[at - 1];
+    const at = output.findIndex((r) => r.id === id);
+    const next = output[at + 1] ?? output[at - 1];
     void deleteResult(id);
     // Focus goes to the neighbour, or to the outline when nothing is left.
     requestAnimationFrame(() => {
@@ -71,60 +79,166 @@ export function ReportWorkspace() {
     });
   }
 
-  if (results.length === 0) {
+  function jump(id: string) {
+    const el = cards.current.get(id);
+    el?.scrollIntoView({ block: 'start' });
+    el?.focus({ preventScroll: true });
+    setCurrent(id);
+  }
+
+  // Moving keeps the item in view and focused, so Alt+Up can be pressed again.
+  function move(id: string, to: number) {
+    void moveReportItem(id, to);
+    requestAnimationFrame(() => {
+      const el = cards.current.get(id);
+      el?.scrollIntoView({ block: 'nearest' });
+      el?.focus({ preventScroll: true });
+    });
+  }
+
+  function onItemKey(e: KeyboardEvent, id: string, at: number) {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target !== e.currentTarget) return;
+    e.preventDefault();
+    move(id, e.key === 'ArrowUp' ? at - 1 : at + 1);
+  }
+
+  /** Opens the editor for a new heading or note just after the item being read. */
+  function startAdding(kind: OwnItem['kind']) {
+    setAdding({ kind, after: current ?? output.at(-1)?.id ?? null });
+  }
+
+  const label = (item: OutputItem) => (isResult(item) ? item.title : item.kind === 'heading' ? `the heading “${item.text}”` : 'the note');
+
+  const composer = adding && (
+    <div className="rounded-lg border border-edge bg-surface px-7 py-5">
+      <TextEditor
+        label={adding.kind === 'heading' ? 'New heading' : 'New note'}
+        lines={adding.kind === 'heading' ? 'one' : 'many'}
+        saveLabel={adding.kind === 'heading' ? 'Add the heading' : 'Add the note'}
+        onSave={async (text) => {
+          const made = await addToReport(adding.kind, text, adding.after ?? undefined);
+          if (!made) return false;
+          setAdding(null);
+          // The new item goes to the top when it was asked for there.
+          if (adding.after === null && output.length > 0) await moveReportItem(made.id, 0);
+          requestAnimationFrame(() => cards.current.get(made.id)?.focus());
+          return true;
+        }}
+        onCancel={() => setAdding(null)}
+      />
+    </div>
+  );
+
+  if (output.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
         <Icon name="report" className="size-8 text-muted" />
         <h1 className="text-xl font-semibold">No results yet</h1>
-        <p className="max-w-sm text-muted">Each analysis you run is kept here with its tables, charts and the script that repeats it.</p>
-        <Button variant="primary" onClick={() => setWorkspace('analyse')}>
-          Choose an analysis
-        </Button>
+        <p className="max-w-sm text-muted">Each analysis you run is kept here with its tables, charts and the script that repeats it. You can also repeat the analyses of another file on this one.</p>
+        <div className="flex gap-2">
+          <Button variant="primary" onClick={() => setWorkspace('analyse')}>
+            Choose an analysis
+          </Button>
+          <ReplayMenu />
+        </div>
       </div>
     );
   }
 
+  const count = output.length;
+  const resultCount = results.length;
+
   return (
     <div className="flex min-h-0 flex-1">
       <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas/50">
-        <WorkspaceHeader eyebrow="Report" title={file?.name ?? 'Results'} meta={<span>{results.length} {results.length === 1 ? 'result' : 'results'}</span>} actions={<ExportMenu />} />
+        <WorkspaceHeader
+          eyebrow="Report"
+          title={file?.name ?? 'Results'}
+          meta={<span>{resultCount} {resultCount === 1 ? 'result' : 'results'}</span>}
+          actions={
+            <>
+              <Button onClick={() => startAdding('heading')}>
+                <Icon name="plus" />
+                Heading
+              </Button>
+              <Button onClick={() => startAdding('note')}>
+                <Icon name="plus" />
+                Note
+              </Button>
+              <ReplayMenu />
+              <ExportMenu />
+            </>
+          }
+        />
         <div className="mx-auto flex max-w-5xl flex-col gap-6 px-7 py-6">
-          {results.map((r) => (
-            <ResultCard
-              key={r.id}
-              result={r}
-              highlight={r.id === focusResult}
-              onDelete={() => remove(r.id)}
-              ref={(el) => {
-                if (el) cards.current.set(r.id, el);
-                else cards.current.delete(r.id);
-              }}
-            />
-          ))}
+          {adding?.after === null && composer}
+          {output.map((r, at) => {
+            const tools = <MoveButtons name={label(r)} at={at} count={count} onMove={(to) => move(r.id, to)} />;
+            const keep = (el: HTMLElement | null) => {
+              if (el) cards.current.set(r.id, el);
+              else cards.current.delete(r.id);
+            };
+            return (
+              <Fragment key={r.id}>
+                {isResult(r) ? (
+                  <ResultCard result={r} highlight={r.id === focusResult} onDelete={() => remove(r.id)} tools={tools} ref={keep} onKeyDown={(e) => onItemKey(e, r.id, at)} />
+                ) : (
+                  <section
+                    ref={keep}
+                    id={`result-${r.id}`}
+                    tabIndex={-1}
+                    aria-label={r.kind === 'heading' ? r.text : 'Your note'}
+                    onKeyDown={(e) => onItemKey(e, r.id, at)}
+                    className="scroll-mt-6 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-accent-soft"
+                  >
+                    <OwnItemView item={r} tools={tools} onDelete={() => remove(r.id)} />
+                  </section>
+                )}
+                {adding?.after === r.id && composer}
+              </Fragment>
+            );
+          })}
         </div>
       </div>
       <nav ref={outline} tabIndex={-1} aria-label="Results" className="hidden outline-none w-60 shrink-0 flex-col gap-1 overflow-y-auto border-l border-divider px-3 py-5 xl:flex">
         <h2 className="px-2 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">Outline</h2>
         <ol className="flex flex-col gap-px">
-          {results.map((r, i) => (
-            <li key={r.id}>
-              <a
-                href={`#result-${r.id}`}
-                aria-current={r.id === current ? 'location' : undefined}
-                onClick={(e) => {
-                  e.preventDefault();
-                  const el = cards.current.get(r.id);
-                  el?.scrollIntoView({ block: 'start' });
-                  el?.focus({ preventScroll: true });
-                  setCurrent(r.id);
-                }}
-                className={cx('flex gap-2 rounded-md px-2 py-1.5 text-sm text-ink no-underline hover:bg-sunken hover:text-ink', r.id === current && 'bg-accent-soft font-semibold')}
-              >
-                <span className="w-4 text-right text-muted">{i + 1}</span>
-                <span className="flex-1">{r.title}</span>
-              </a>
-            </li>
-          ))}
+          {output.map((r) => {
+            if (!isResult(r)) {
+              // Headings stand over the results that follow them; notes are not listed.
+              if (r.kind !== 'heading') return null;
+              return (
+                <li key={r.id} className="px-2 pt-3 pb-1 text-xs font-semibold">
+                  <a
+                    href={`#result-${r.id}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      jump(r.id);
+                    }}
+                    className="text-muted no-underline hover:text-ink"
+                  >
+                    {r.text}
+                  </a>
+                </li>
+              );
+            }
+            return (
+              <li key={r.id}>
+                <a
+                  href={`#result-${r.id}`}
+                  aria-current={r.id === current ? 'location' : undefined}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    jump(r.id);
+                  }}
+                  className={cx('flex gap-2 rounded-md px-2 py-1.5 text-sm text-ink no-underline hover:bg-sunken hover:text-ink', r.id === current && 'bg-accent-soft font-semibold')}
+                >
+                  <span className="w-4 text-right text-muted">{results.indexOf(r) + 1}</span>
+                  <span className="flex-1">{r.title}</span>
+                </a>
+              </li>
+            );
+          })}
         </ol>
       </nav>
     </div>
