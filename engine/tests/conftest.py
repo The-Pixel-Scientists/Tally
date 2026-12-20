@@ -80,8 +80,9 @@ def run_again(files, meta: dict, result: dict) -> None:
     analysis and the choices). The two results must be the same, every
     number to 12 significant figures (same_figures). So a script from the page is held to the page's own answer for
     every analysis and option the tests use, not for a chosen few."""
-    copy = Path(_COPIES.name) / f"{meta['id']}-{meta.get('tag', '')}.parquet"
+    copy = Path(_COPIES.name) / f"{meta['id']}-{meta.get('tag', '')}" / replay.data_name(meta["name"])   # named as the script asks for it
     if not copy.is_file():
+        copy.parent.mkdir(exist_ok=True)
         copy.write_bytes(export_frame(files.read_frame(meta), meta, "parquet", False)[0])
     again = replay.replay(copy, result["reading"], result["procedure"], result["spec"]).result
     why = same_figures(again["blocks"], result["blocks"])
@@ -157,3 +158,19 @@ def ref(*path):
     for p in path:
         node = node[p]
     return node
+
+
+def figures_only(blocks: list[dict], *keys: str) -> list[dict]:
+    """The blocks with each chart's subtitle or footer source set aside: the
+    words that say which file it was and how its cases were counted, for
+    comparing the figures of two files that differ only in that."""
+    import copy
+
+    out = copy.deepcopy(blocks)
+    for b in out:
+        if b.get("type") == "chart":
+            if "subtitle" in keys:
+                b["chart"].pop("subtitle", None)
+            if "source" in keys:
+                (b["chart"].get("footer") or {}).pop("source", None)
+    return out

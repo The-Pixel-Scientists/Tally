@@ -46,7 +46,7 @@ import pandas as pd
 from .. import survey
 from ..datasets import Problem, apply_missing, base_of_file, code_key, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
-from ..results import Result
+from ..results import Result, stamp_charts
 
 FAMILIES = [
     ("describe", "Describe"),
@@ -629,6 +629,9 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             if result is None:
                 result = Result(r.title, proc.id)
                 result.code = r.code
+            for block in r.blocks:
+                if block.get("type") == "chart":
+                    block["chart"]["group"] = note           # for its subtitle (results.stamp_charts)
             result.heading(note)
             result.extend(r)
         if result is None:
@@ -664,4 +667,5 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         # every variable the person's choices name: in a box, or as the value of an option
         named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}
         out["reading"] = reading_of(meta, used, named)
+    stamp_charts(out["blocks"], out.get("context"), meta.get("name") if meta is not None else None)
     return out

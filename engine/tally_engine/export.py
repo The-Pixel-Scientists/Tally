@@ -12,7 +12,7 @@ import html
 import io
 
 from .datasets import Problem, formulas_as_text
-from .results import COUNT_WHOLE_FROM, format_value
+from .results import COUNT_WHOLE_FROM, context_words, format_value
 
 TITLE = "Tally output"
 
@@ -43,20 +43,7 @@ def table_cells(block: dict) -> list[list[str]]:
 
 
 def describe_context(result: dict) -> str:
-    c = result.get("context") or {}
-    bits = []
-    if c.get("weight") and c.get("kind") == "frequency":
-        bits.append(f"cases counted by {c['weight']}")
-    elif c.get("weight"):
-        design = [f"{word} {c[key]}" for key, word in (("strata", "strata"), ("cluster", "clusters")) if c.get(key)]
-        bits.append(f"weighted by {c['weight']}" + (f" ({', '.join(design)})" if design else ""))
-    if c.get("base") == "asked":
-        bits.append("percentages of everyone asked")
-    if c.get("filter"):
-        bits.append(f"cases selected: {c['filter']}")
-    if c.get("split"):
-        bits.append("split by " + ", ".join(c["split"]))
-    return "; ".join(bits)
+    return context_words(result.get("context"))
 
 
 def own(item: dict) -> str | None:

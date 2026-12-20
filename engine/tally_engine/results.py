@@ -155,6 +155,47 @@ class Result:
         return {"title": self.title, "procedure": self.procedure, "blocks": answer_first(self.blocks), "code": self.code}
 
 
+def context_words(c: dict | None) -> str:
+    """How the cases were counted, in words: the weight, the base, the cases
+    selected and the split. Under a chart, above a result in a download."""
+    c = c or {}
+    bits = []
+    if c.get("weight") and c.get("kind") == "frequency":
+        bits.append(f"cases counted by {c['weight']}")
+    elif c.get("weight"):
+        design = [f"{word} {c[key]}" for key, word in (("strata", "strata"), ("cluster", "clusters")) if c.get(key)]
+        bits.append(f"weighted by {c['weight']}" + (f" ({', '.join(design)})" if design else ""))
+    if c.get("base") == "asked":
+        bits.append("percentages of everyone asked")
+    if c.get("filter"):
+        bits.append(f"cases selected: {c['filter']}")
+    if c.get("split"):
+        bits.append("split by " + ", ".join(c["split"]))
+    return "; ".join(bits)
+
+
+def stamp_charts(blocks: list[dict], context: dict | None, source: str | None) -> None:
+    """Every chart in a result says who was counted and where the data came
+    from (chart description, version 2): a subtitle from how the cases were
+    counted, with the group for a split file, and a footer naming the file.
+    A chart's own headline, description and number of cases are the
+    analysis's to give."""
+    for block in blocks:
+        if block.get("type") != "chart":
+            continue
+        chart = block["chart"]
+        group = chart.pop("group", None)
+        words = context_words({k: v for k, v in (context or {}).items() if k != "split"})
+        subtitle = "; ".join(x for x in (group, words) if x)
+        chart["version"] = 2
+        if subtitle:
+            chart["subtitle"] = subtitle
+        if source:
+            chart["footer"] = {**(chart.get("footer") or {}), "source": source}
+        elif chart.get("footer") and not chart["footer"].get("source"):
+            chart.pop("footer")
+
+
 def answer_first(blocks: list[dict]) -> list[dict]:
     """A result with one finding opens with it: the sentence in plain words
     goes above the tables it was written from, so a reader has the answer

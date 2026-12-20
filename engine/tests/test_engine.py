@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import data
+from conftest import data, figures_only
 from pathlib import Path
 
 from tally_engine import chooser, datasets, transforms
@@ -322,7 +322,8 @@ def test_a_kept_result_runs_again_on_another_file(client):
     again = [client.post(f"/files/{b['id']}/run", json={"procedure": r["procedure"], "spec": r["spec"]}, headers=ME) for r in kept]
     assert [r.status_code for r in again] == [200, 200, 200, 400]
     for was, now in zip(kept[:3], again[:3]):
-        assert now.json()["result"]["blocks"] == was["blocks"], was["procedure"]
+        assert figures_only(now.json()["result"]["blocks"], "source") == figures_only(was["blocks"], "source"), was["procedure"]
+        assert {c["chart"]["footer"]["source"] for c in now.json()["result"]["blocks"] if c["type"] == "chart"} <= {"second wave"}
         assert now.json()["result"]["spec"] == was["spec"]
     assert "income" in again[3].json()["error"], "the variable the second file lacks is named, for the page to pass on"
     there = client.get(f"/files/{b['id']}/output", headers=ME).json()["results"]
@@ -349,7 +350,7 @@ def test_the_whole_output_runs_again_on_another_file_and_says_what_it_could_not(
     out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()
     assert [r.get("kind") or r["procedure"] for r in out["results"]] == ["heading", "frequencies", "ttest_independent"]
     assert out["skipped"] == [{"id": ran[1]["id"], "title": ran[1]["title"], "reason": out["skipped"][0]["reason"]}] and "income" in out["skipped"][0]["reason"]
-    assert out["results"][1]["blocks"] == ran[0]["blocks"] and out["results"][2]["note"] == "Women score higher."
+    assert figures_only(out["results"][1]["blocks"], "source") == figures_only(ran[0]["blocks"], "source") and out["results"][2]["note"] == "Women score higher."
     assert out["results"][0]["id"] != head["id"] and out["results"][1]["id"] != ran[0]["id"], "each is a new item of this file's"
     assert client.get(f"/files/{b['id']}/output", headers=ME).json()["results"] == out["results"]
     after = client.get(f"/files/{b['id']}", headers=ME).json()["file"]
