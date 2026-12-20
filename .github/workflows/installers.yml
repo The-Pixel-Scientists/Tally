@@ -26,15 +26,11 @@ name: Installers
 on:
   push:
     branches: [main]
+  # On a pull request, only when it carries the "installers" label: the
+  # builds take four runners for about half an hour, and the repository's
+  # runners are shared by every branch.
   pull_request:
-    paths:
-      - .github/workflows/installers.yml
-      - scripts/bundle_runtime.py
-      - scripts/smoke_runtime.py
-      - engine/tally_engine/__main__.py
-      - engine/uv.lock
-      - src-tauri/**
-      - app/pnpm-lock.yaml
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   # release.yml calls this with release: true to build signed updater files.
   workflow_call:
@@ -51,9 +47,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch or pull request replaces a run in
+# progress. A release is its own tag, so nothing replaces it.
 concurrency:
-  group: installers-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: installers-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 defaults:
   run:
@@ -67,6 +65,12 @@ env:
 jobs:
   ready:
     name: Check the shell and engine are in place
+    # A pull request builds only with the "installers" label, and a label
+    # event only when that label is the one added.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'installers') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'installers'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
