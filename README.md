@@ -33,8 +33,12 @@ says when, with v1.0 planned for 11 June 2027.
 - **Report it.** Tables and charts ready for publication, exported to Word,
   Excel, PDF or a web page.
 
-Tally has no AI features, no accounts and no telemetry. The only network
-call it makes is a check for updates, which you can switch off.
+Tally has no AI built in, no accounts and no telemetry. The only network
+call it makes is a check for updates, which you can switch off. If you want
+an assistant, an optional MCP server is planned
+([#128](https://github.com/The-Pixel-Scientists/Tally/issues/128)) so you can
+bring your own: it is off until you switch it on, and it shares results and
+summaries, never raw rows.
 
 ## How it is built
 
