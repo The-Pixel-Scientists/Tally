@@ -1,3 +1,5 @@
+<img src="src-tauri/icons/icon.png" width="96" height="96" alt="">
+
 # Tally
 
 Open source desktop statistics for Windows, macOS and Linux, made by The

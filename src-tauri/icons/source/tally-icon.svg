@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Tally app icon, detailed drawing for 48 px and up. Copyright 2026 Aaron Ions Gardner. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#17181b" stroke="#ffffff" stroke-opacity="0.12" stroke-width="6"/>
+  <g fill="#f7f7f5">
+    <rect x="289" y="480" width="82" height="244" rx="41"/>
+    <rect x="411" y="300" width="82" height="424" rx="41"/>
+    <rect x="533" y="380" width="82" height="344" rx="41"/>
+    <rect x="655" y="540" width="82" height="184" rx="41"/>
+  </g>
+  <g stroke-linecap="round">
+    <line x1="240" y1="620" x2="786" y2="420" stroke="#17181b" stroke-width="106"/>
+    <line x1="240" y1="620" x2="786" y2="420" stroke="#338ced" stroke-width="62"/>
+  </g>
+</svg>
