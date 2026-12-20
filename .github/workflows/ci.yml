@@ -1,0 +1,254 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Checks for every pull request and every push to main (issue #11): the
+# repository's own scripts; dependency licences against licence-policy.json;
+# a DCO sign-off on every commit in a pull request; gitleaks over the whole
+# history; OSV-Scanner over every lockfile; the engine's tests, including
+# every analysis against its R reference figures, on Windows, macOS and
+# Linux; and the interface's typecheck, tests and build. Every night the
+# licence check and the vulnerability scan run again, so a new advisory
+# against an unchanged lockfile is caught.
+#
+# A part's jobs switch on once its lockfile is in the repository:
+# engine/uv.lock, app/pnpm-lock.yaml and src-tauri/Cargo.lock. The licence
+# check is then told to require it, so a part can never drop out quietly.
+#
+# Hardening, as in Fairfold: actions are pinned by commit SHA; every
+# downloaded tool is checked against a committed SHA-256 (or, for Go tools,
+# against the Go checksum database); jobs read the repository only and
+# receive no secrets.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_VERSION: 0.14.0
+  GITLEAKS_VERSION: 8.30.1
+  OSV_SCANNER_VERSION: 2.8.0
+  # The engine and the interface pin their own versions; these are the floors.
+  NODE_VERSION: '22'
+
+jobs:
+  parts:
+    name: Find the parts present
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      engine: ${{ steps.find.outputs.engine }}
+      app: ${{ steps.find.outputs.app }}
+      shell: ${{ steps.find.outputs.shell }}
+      require: ${{ steps.find.outputs.require }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for each part's lockfile
+        id: find
+        run: |
+          require=()
+          present() { [ -f "$1" ] && echo true || echo false; }
+          engine=$(present engine/uv.lock)
+          app=$(present app/pnpm-lock.yaml)
+          shell=$(present src-tauri/Cargo.lock)
+          [ "$engine" = true ] && require+=(python)
+          [ "$shell" = true ] && require+=(rust)
+          [ "$app" = true ] && require+=(js)
+          {
+            echo "engine=$engine"
+            echo "app=$app"
+            echo "shell=$shell"
+            echo "require=$(IFS=,; echo "${require[*]}")"
+          } >> "$GITHUB_OUTPUT"
+          echo "Engine: $engine, interface: $app, shell: $shell" >> "$GITHUB_STEP_SUMMARY"
+
+  scripts:
+    name: Repository scripts
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the scripts' tests
+        run: python3 -m unittest discover --start-directory scripts/tests --verbose
+      - name: Check the shell scripts with ShellCheck
+        run: shellcheck .github/scripts/*.sh
+
+  licences:
+    name: Licences
+    needs: parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: needs.parts.outputs.engine == 'true'
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Install the engine's environment
+        if: needs.parts.outputs.engine == 'true'
+        run: uv sync --project engine --frozen --all-groups
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.parts.outputs.app == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install the interface's packages
+        if: needs.parts.outputs.app == 'true'
+        run: |
+          npm install --global --ignore-scripts corepack@0.36.0
+          corepack enable
+          pnpm --dir app install --frozen-lockfile
+      - name: Check dependency licences
+        env:
+          REQUIRE: ${{ needs.parts.outputs.require }}
+        run: python3 scripts/check_licences.py --require "$REQUIRE" --summary "$RUNNER_TEMP/licences.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: licence-inventory
+          path: ${{ runner.temp }}/licences.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  dco:
+    name: DCO sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Check every commit in the pull request is signed off by its author
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/check_dco.py "$BASE" "$HEAD"
+
+  gitleaks:
+    name: gitleaks
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          bash .github/scripts/fetch-tool.sh \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            "$RUNNER_TEMP/tools"
+          tar -xzf "$RUNNER_TEMP/tools/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -C "$RUNNER_TEMP/tools" gitleaks
+      - name: Scan the history for secrets
+        run: >-
+          "$RUNNER_TEMP/tools/gitleaks" git --no-banner --redact --exit-code 1
+          --config .gitleaks.toml .
+
+  vulnerabilities:
+    name: Vulnerabilities (OSV-Scanner)
+    needs: parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      # `go install` checks the module against the Go checksum database.
+      - name: Install OSV-Scanner
+        run: |
+          GOBIN="$RUNNER_TEMP/tools" go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@v${OSV_SCANNER_VERSION}"
+      - name: Scan every lockfile against the OSV database
+        run: |
+          lockfiles=()
+          for file in engine/uv.lock src-tauri/Cargo.lock app/pnpm-lock.yaml; do
+            [ -f "$file" ] && lockfiles+=(--lockfile "$file")
+          done
+          if [ ${#lockfiles[@]} -eq 0 ]; then
+            echo "No lockfiles yet, so nothing to scan."
+            exit 0
+          fi
+          config=()
+          [ -f osv-scanner.toml ] && config=(--config osv-scanner.toml)
+          "$RUNNER_TEMP/tools/osv-scanner" scan source "${config[@]}" "${lockfiles[@]}"
+
+  engine:
+    name: Engine tests (${{ matrix.os }})
+    needs: parts
+    if: needs.parts.outputs.engine == 'true' && github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --project engine --frozen --all-groups
+      - name: Run the engine's tests, every analysis against R
+        working-directory: engine
+        run: uv run --frozen python -m pytest
+
+  interface:
+    name: Interface typecheck, tests and build
+    needs: parts
+    if: needs.parts.outputs.app == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Enable pnpm through Corepack
+        run: |
+          npm install --global --ignore-scripts corepack@0.36.0
+          corepack enable
+      - name: Install dependencies
+        run: pnpm --dir app install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --dir app typecheck
+      - name: Unit, contrast and accessibility tests
+        run: pnpm --dir app test
+      - name: Build
+        run: pnpm --dir app build

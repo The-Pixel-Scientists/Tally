@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Dependency updates arrive as one batched pull request a month for each
+# ecosystem, and only for releases at least 7 days old, as in Fairfold.
+# Security fixes follow SECURITY.md, outside this schedule. Major versions
+# are upgraded by hand.
+#
+# Entries for the engine (uv), the shell (cargo) and the interface (npm) join
+# once their lockfiles are in the repository. A change to a pinned engine
+# library always gets a line-by-line review (CONTRIBUTING.md).
+
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ['*']
