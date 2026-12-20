@@ -77,6 +77,10 @@ objects that grew). Measured on 20 December 2026:
   (#64): at a million cases, 25.6 s fell to 3.7 s. Labels are looked up once a distinct value
   rather than once a case. The values read back exactly as before; the text changes a little:
   text is always in quotes, and a whole number is written 3 rather than 3.0.
+- Opening reads a CSV with pandas' fast reader, the separator found by Tally itself, and keeps text
+  as pandas' own compact text type while it is tidied (#110). At a million cases opening fell from
+  11.3 s to 5.0 s and the peak from 2.8 GB to 1.9 GB; a CSV's opening peak fell from about 3.3 GB to
+  1.4 GB. The next steps, a batch at a time, are in #110.
 
 ## What comes next, and why not DuckDB yet
 
