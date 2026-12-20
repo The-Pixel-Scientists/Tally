@@ -130,7 +130,7 @@ function Overview() {
               <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
                 {list.slice(0, 5).map((p) => (
                   <li key={p.id}>
-                    <button type="button" onClick={() => chooseProcedure(p.id)} className="text-left text-muted underline decoration-divider underline-offset-[0.22em] hover:text-ink hover:decoration-current">
+                    <button type="button" onClick={() => chooseProcedure(p.id)} className="min-h-6 text-left text-muted underline decoration-divider underline-offset-[0.22em] hover:text-ink hover:decoration-current">
                       {p.title}
                     </button>
                   </li>

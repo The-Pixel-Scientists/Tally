@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// An accessibility pass over every workspace and dialog, in the light and
+// dark schemes, with axe-core against WCAG 2.2 AA. It runs against the real
+// engine with the study file open and one result in the Report.
+
+import { resolve } from 'node:path';
+
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+import { TOKEN } from '../playwright.config.ts';
+
+const H = { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' };
+
+async function engine<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
+  return page.evaluate(
+    async ({ method, path, body, headers }) => {
+      const r = await fetch(`/engine${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
+      return r.json();
+    },
+    { method, path, body, headers: H },
+  ) as Promise<T>;
+}
+
+/** Fails with every rule broken, where it was broken, and why. */
+async function check(page: Page, where: string) {
+  // Colours are judged as they end up, not part way through a dialog's fade.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  const found = violations.map((v) => `${v.id} (${v.impact}): ${v.help}\n${v.nodes.map((n) => `  ${n.target.join(' ')}: ${n.failureSummary?.split('\n').slice(1, 2).join(' ').trim()}`).join('\n')}`);
+  expect(found, `${where}:\n${found.join('\n')}`).toEqual([]);
+}
+
+let fileId: string | undefined;
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`${scheme} scheme`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript((scheme) => {
+        localStorage.setItem('tally.mode', 'expert');
+        localStorage.setItem('colour-scheme', scheme);
+      }, scheme);
+      await page.goto('/');
+      await expect(page.getByText('Engine ready')).toBeVisible();
+      const files = (await engine<{ files: { id: string; name: string }[] }>(page, 'GET', '/files')).files;
+      fileId = files.find((f) => f.name === 'a11y study')?.id;
+      if (!fileId) {
+        await page.locator('input[type=file]').first().setInputFiles(resolve('../engine/tests/data/study.csv'));
+        await expect.poll(async () => (await engine<{ files: { id: string; name: string }[] }>(page, 'GET', '/files')).files.length).toBeGreaterThan(files.length);
+        const now = (await engine<{ files: { id: string; name: string }[] }>(page, 'GET', '/files')).files;
+        fileId = now.find((f) => !files.some((g) => g.id === f.id))!.id;
+        await engine(page, 'PATCH', `/files/${fileId}`, { name: 'a11y study' });
+        await engine(page, 'POST', `/files/${fileId}/run`, { procedure: 'crosstabs', spec: { slots: { rows: ['region'], cols: ['gender'] }, options: {} } });
+        await page.reload();
+        await expect(page.getByText('Engine ready')).toBeVisible();
+      }
+      await page.getByRole('button', { name: /^a11y study \d/ }).click();
+      await expect(page.getByRole('heading', { name: 'a11y study', level: 1 })).toBeVisible();
+    });
+
+    test('Data: cases, variables, data check and steps', async ({ page }) => {
+      await page.getByRole('grid').getByRole('gridcell').first().waitFor();
+      await check(page, 'Cases');
+      for (const tab of ['Variables', 'Data check', 'Steps']) {
+        await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
+        await check(page, tab);
+      }
+    });
+
+    test('Analyse: the list and a dialog with its preview', async ({ page }) => {
+      await page.keyboard.press('Control+2');
+      await check(page, 'Analyse overview');
+      await page.getByRole('navigation', { name: 'Analyses' }).getByRole('button', { name: /^Crosstabs/ }).click();
+      await check(page, 'Crosstabs dialog');
+    });
+
+    test('Report with a result', async ({ page }) => {
+      await page.keyboard.press('Control+3');
+      await page.locator('article .tally-chart svg').first().waitFor();
+      await check(page, 'Report');
+    });
+
+    test('Preferences, shortcuts and the command palette', async ({ page }) => {
+      await page.keyboard.press('Control+,');
+      await page.getByRole('dialog', { name: 'Preferences' }).waitFor();
+      await check(page, 'Preferences');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+/');
+      await page.getByRole('dialog').waitFor();
+      await check(page, 'Keyboard shortcuts');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+k');
+      await page.getByRole('dialog', { name: 'Find anything' }).waitFor();
+      await check(page, 'Command palette');
+    });
+  });
+}

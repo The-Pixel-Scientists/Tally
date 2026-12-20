@@ -335,6 +335,8 @@ export function drawChart(chart: Chart, { theme, width, document }: DrawOptions)
     const built = build(chart, theme, width);
     if (built.plot) {
       built.plot.setAttribute('role', 'img');
+      // Plot labels its mark groups for its own use; on a plain group the label is not allowed, and the picture is named as a whole.
+      for (const g of built.plot.querySelectorAll('g[aria-label]')) if (!g.hasAttribute('role')) g.removeAttribute('aria-label');
       built.plot.setAttribute('aria-label', `${chart.title}. ${describeChart(chart)}`);
     }
     return { svg: built.plot, legend: built.legend };

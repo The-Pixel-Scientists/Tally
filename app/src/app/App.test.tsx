@@ -116,9 +116,9 @@ describe('Tally', () => {
     const user = userEvent.setup();
     start();
     await screen.findByRole('grid');
-    await user.click(await screen.findByRole('tab', { name: 'Data check: 2 to look at' }));
+    await user.click(await screen.findByRole('tab', { name: 'Data check 2 to look at' }));
     await user.click(await screen.findByRole('button', { name: 'Weight cases by wt' }));
-    expect(await screen.findByRole('tab', { name: 'Data check: 1 to look at' })).toBeTruthy();
+    expect(await screen.findByRole('tab', { name: 'Data check 1 to look at' })).toBeTruthy();
   });
 
   it('cancels a long analysis where the engine can, and keeps the person in the dialog', async () => {
