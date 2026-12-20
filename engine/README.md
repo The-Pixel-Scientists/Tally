@@ -13,7 +13,8 @@ belonged to running a shared web service has been taken out.
 - **Opens a data file** (CSV, Excel, OpenDocument, SPSS, Stata, SAS, Parquet, JSON) or a pasted table and keeps it as Parquet with a note of
   what each variable is: its label, measure, value labels and missing codes.
 - **Changes it** through the Data menu (Compute, Recode, Select cases, Weight cases, Split, Aggregate,
-  Merge and the rest), each change undoable.
+  Merge and the rest), each change kept as a step and undoable,
+  up to the last twenty.
 - **Checks it** for the faults that most often spoil an analysis (unmarked "don't know" codes, repeated
   cases, numbers stored as text), with fixed rules rather than a model's judgement.
 - **Runs 55 analyses**, from frequencies to mixed models, survival and time series, each checked against

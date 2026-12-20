@@ -26,10 +26,12 @@ ENGINE = Path(__file__).resolve().parent.parent
 
 
 def data_in(base: Path) -> Path:
-    """The one data file a file's folder holds (named for its last save)."""
-    found = list(base.glob("data*.parquet"))
-    assert len(found) == 1, found
-    return found[0]
+    """The data file a file's description names (each save writes a new
+    one; those Undo can bring back stay beside it)."""
+    tag = json.loads((base / "meta.json").read_text())["tag"]
+    found = base / f"data-{tag}.parquet"
+    assert found.is_file(), list(base.glob("data*.parquet"))
+    return found
 
 
 # ---------------------------------------------------------------- the folder
@@ -41,10 +43,12 @@ def test_open_change_undo_and_delete_in_the_persons_own_folder(client, store):
     assert not [p for p in store.dir.rglob("*") if "users" in p.parts], "no per-person folders"
     assert not (store.dir / "staging").exists() or not any((store.dir / "staging").iterdir()), "an upload leaves nothing behind"
     url = f"/files/{f['id']}"
+    first = data_in(base)
     client.post(f"{url}/transform", json={"op": "compute", "target": "twice", "expr": "age * 2"})
-    assert (base / "undo" / "data.parquet").is_file()
+    assert first.is_file() and data_in(base) != first and len(list((base / "undo").iterdir())) == 1
     back = client.post(f"{url}/undo").json()["file"]
-    assert "twice" not in {v["name"] for v in back["variables"]} and not (base / "undo").exists()
+    assert "twice" not in {v["name"] for v in back["variables"]} and data_in(base) == first
+    assert not list((base / "undo").glob("*")) and list(base.glob("data*.parquet")) == [first], "nothing is left once there is nothing to undo"
     client.post(f"{url}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}})
     assert (base / "output.json").is_file()
     assert client.delete(url).status_code == 200 and not base.exists()
@@ -187,8 +191,8 @@ def test_the_engine_starts_as_the_shell_starts_it_and_goes_with_it(tmp_path):
 
 def test_a_change_that_fails_while_writing_leaves_the_file_as_it_was(client, store, monkeypatch):
     """The data is written beside the file and moved into place only when
-    whole; the undo copy is a second name for the old file, not a copy read
-    through memory."""
+    whole, and a change that fails leaves nothing to undo; Undo brings back
+    the old file itself, never a copy read through memory."""
     from tally_engine import datasets
 
     f = upload(client, data("binary"))
@@ -206,13 +210,15 @@ def test_a_change_that_fails_while_writing_leaves_the_file_as_it_was(client, sto
         failed = client.post(f"/files/{f['id']}/transform", json=change)
         assert failed.status_code == 500, change
         assert data_in(base).read_bytes() == before and not list(base.glob("*.part"))
+        assert client.get(f"/files/{f['id']}").json()["file"]["can_undo"] is False, "a change that failed is not a step"
     monkeypatch.undo()
     assert data_in(base).read_bytes() == before and not list(base.glob("*.part"))
     assert client.get(f"/files/{f['id']}/rows?limit=3").status_code == 200
+    kept = data_in(base)
     client.post(f"/files/{f['id']}/transform", json={"op": "compute", "target": "d", "expr": "a + b"})
-    assert (base / "undo" / "data.parquet").read_bytes() == before and data_in(base).read_bytes() != before
+    assert kept.read_bytes() == before and data_in(base).read_bytes() != before
     client.post(f"/files/{f['id']}/undo")
-    assert data_in(base).read_bytes() == before and not (base / "undo").exists()
+    assert data_in(base) == kept and kept.read_bytes() == before
 
 
 # ---------------------------------------------------------------- downloads

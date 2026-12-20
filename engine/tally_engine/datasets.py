@@ -53,6 +53,9 @@ OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav
          "Parquet and JSON files.")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+UNDO_RE = re.compile(r"^\d{6}\.json$")
+UNDO_LEVELS = 20                    # changes Undo can take back
+UNDO_BYTES = 2 * 1024 ** 3          # and at most this much earlier data kept on disk for it
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 MEASURES = ("nominal", "ordinal", "scale")
 FILE_TYPES = {
@@ -518,11 +521,16 @@ class Paths:
     @property
     def output(self): return f"{self.base}/output.json"
     @property
-    def prev_data(self): return f"{self.base}/undo/data.parquet"
-    @property
-    def prev_meta(self): return f"{self.base}/undo/meta.json"
-    @property
     def check(self): return f"{self.base}/check.json"
+
+
+def add_step(meta: dict, step: dict | None) -> None:
+    """A change, as the file's list of steps shows it: newest last, as many
+    as Undo can take back."""
+    step = step or {}
+    meta["steps"] = (list(meta.get("steps") or []) + [{
+        "id": new_id()[:12], "op": str(step.get("op") or "change"), "say": str(step.get("say") or "Data changed."), "at": iso(),
+    }])[-UNDO_LEVELS:]
 
 
 def write_parquet(df: pd.DataFrame, path: str) -> None:
@@ -609,10 +617,13 @@ class Files:
         an undo replaced, once nothing has it open (Windows will not delete
         an open file, so one that is busy is left for the next time)."""
         base = self.paths(meta["id"]).base
-        keep = self.data_key(meta).rsplit("/", 1)[-1]
+        keep = {self.data_key(meta).rsplit("/", 1)[-1]}
+        for key in self._snapshots(meta["id"]):           # the data Undo would bring back
+            kept = json.loads(self.store.read(key) or b"{}")
+            keep.add(self.paths(meta["id"]).data_for(kept.get("tag")).rsplit("/", 1)[-1])
         for key in self.store.list(base + "/"):
             name = key.rsplit("/", 1)[-1]
-            if key.count("/") == base.count("/") + 1 and name.startswith("data") and name.endswith(".parquet") and name != keep:
+            if key.count("/") == base.count("/") + 1 and name.startswith("data") and name.endswith(".parquet") and name not in keep:
                 try:
                     self.store.delete_prefix(key)
                 except OSError:
@@ -677,17 +688,12 @@ class Files:
             return pf.read_row_groups(groups, columns=cols).slice(skip, limit).to_pandas()[cols]
 
     # -- writing
-    def save(self, meta: dict, df: pd.DataFrame, *, keep_undo: bool = True, known: dict | None = None) -> dict:
+    def save(self, meta: dict, df: pd.DataFrame, *, keep_undo: bool = True, known: dict | None = None, step: dict | None = None) -> dict:
         """Write the data and its description. Variables are described again
-        from the data, keeping labels and the rest by name."""
+        from the data, keeping labels and the rest by name. keep_undo: the
+        file as it was is kept for Undo, and step (what was done, in the
+        person's words) is added to the file's steps."""
         p = self.paths(meta["id"])
-        old_key = self.data_key(meta)
-        if keep_undo and self.store.size(p.meta) is not None and self.store.size(old_key) is not None:
-            old_meta = self.store.read(p.meta)
-            if old_meta is not None:
-                # The data's undo copy is the same file under a second name, never read into memory.
-                self.store.keep_copy(old_key, p.prev_data)
-                self.store.write(p.prev_meta, old_meta, "application/json")
         df = tidy_frame(df)
         info = {v["name"]: v for v in meta.get("variables", [])}
         info.update(known or {})
@@ -707,11 +713,15 @@ class Files:
         meta["changed_at"] = iso()
         meta["tag"] = new_id()[:12]
         meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), lambda path: write_parquet(df, path))
+        if keep_undo:               # only once the new data is safely written
+            self.record_step(meta, step)
+        else:
+            meta["steps"] = []
         self.write_meta(meta)
         self._sweep(meta)
         return meta
 
-    def save_columns(self, meta: dict, cols: pd.DataFrame, *, known: dict | None = None) -> dict:
+    def save_columns(self, meta: dict, cols: pd.DataFrame, *, known: dict | None = None, step: dict | None = None) -> dict:
         """Write a change that touched only these columns (each replaced, or
         added at the end): the rest of the file is copied across by Arrow
         from the stored file, never through pandas, and only these
@@ -721,19 +731,13 @@ class Files:
         import pyarrow.parquet as pq
 
         p = self.paths(meta["id"])
-        old_key = self.data_key(meta)
         if len(cols) != int(meta.get("rows", -1)):
             raise ValueError("save_columns needs every case")
-        if self.store.size(p.meta) is not None and self.store.size(old_key) is not None:
-            old_meta = self.store.read(p.meta)
-            if old_meta is not None:
-                self.store.keep_copy(old_key, p.prev_data)
-                self.store.write(p.prev_meta, old_meta, "application/json")
+        table = pq.read_table(self.local_parquet(meta))
         cols = tidy_frame(cols)
         info = {v["name"]: v for v in meta.get("variables", [])}
         info.update(known or {})
         described = {v["name"]: v for v in build_variables(cols, info)}
-        table = pq.read_table(self.local_parquet(meta))
         empty = table.schema.empty_table().to_pandas()
         for name in cols.columns:
             column = pa.Table.from_pandas(cols[[name]], preserve_index=False).column(0)
@@ -753,6 +757,7 @@ class Files:
         meta["tag"] = new_id()[:12]
 
         meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), lambda path: write_table(table, path))
+        self.record_step(meta, step)
         self.write_meta(meta)
         self._sweep(meta)
         return meta
@@ -823,7 +828,7 @@ class Files:
             "id": new_id(), "name": clean_name(name) or "Untitled",
             "created_at": t, "opened_at": t, "changed_at": t,
             "source": source or {"kind": "made"}, "variables": variables, "weight": None, "design": None, "filter": None, "split": [], "sets": [],
-            "rows": int(rows), "tag": new_id()[:12],
+            "rows": int(rows), "tag": new_id()[:12], "steps": [],
         }
         meta["bytes"] = self.store.write_with(self.paths(meta["id"]).data_for(meta["tag"]), lambda path: write_table(table, path))
         self.write_meta(meta)
@@ -839,45 +844,79 @@ class Files:
         meta.update(extra)
         return self.save(meta, df, keep_undo=False, known=variables_known)
 
-    def keep_description(self, file_id: str) -> None:
-        """Before a change to the description alone (the weight, the cases in
-        use, a label): keep the description as it stands, so Undo takes back
-        this change and no earlier one. The data has not changed, so any
-        older copy of it goes."""
+    # -- undo
+    def _snapshots(self, file_id: str) -> list[str]:
+        base = self.paths(file_id).base
+        return sorted(k for k in self.store.list(f"{base}/undo/") if UNDO_RE.match(k.rsplit("/", 1)[-1]))
+
+    def snapshot(self, file_id: str) -> None:
+        """Before a change: keep the description as it stands, for Undo. Its
+        data file stays where it is (each save writes a new one), and is
+        kept while a kept description names it. The newest UNDO_LEVELS are
+        kept, fewer when the data they hold would pass UNDO_BYTES; always
+        at least the newest."""
         p = self.paths(file_id)
         old = self.store.read(p.meta)
         if old is None:
             return
-        self.store.delete_prefix(f"{p.base}/undo")
-        self.store.write(p.prev_meta, old, "application/json")
+        kept = self._snapshots(file_id)
+        seq = int(kept[-1].rsplit("/", 1)[-1][:6]) + 1 if kept else 1
+        self.store.write(f"{p.base}/undo/{seq:06d}.json", old, "application/json")
+        kept = self._snapshots(file_id)
+        current = json.loads(old).get("tag")
+        while len(kept) > 1:
+            sizes, seen = 0, {current}
+            for key in kept:
+                tag = (json.loads(self.store.read(key) or b"{}")).get("tag")
+                if tag not in seen:
+                    seen.add(tag)
+                    sizes += self.store.size(p.data_for(tag)) or 0
+            if len(kept) <= UNDO_LEVELS and sizes <= UNDO_BYTES:
+                break
+            self.store.delete_prefix(kept.pop(0))
 
-    def undo(self, file_id: str) -> dict:
-        """Take back the last change, and only that one. The copy of the data
-        is there only when that change touched the data."""
-        p = self.paths(file_id)
-        old_meta = self.store.read(p.prev_meta)
-        if old_meta is None:
+    def record_step(self, meta: dict, step: dict | None) -> None:
+        """A change is about to be written in meta: keep the file as it
+        stands for Undo, and add the change to meta's steps. The steps are
+        never more than the changes Undo can take back."""
+        self.snapshot(meta["id"])
+        add_step(meta, step)
+        meta["steps"] = meta["steps"][-len(self._snapshots(meta["id"])):]
+
+    def undo(self, file_id: str, to: str | None = None) -> dict:
+        """Take back the newest change; with to (a step's id), that step and
+        every one after it. A rename, and saving as a project, are not
+        changes, and stay."""
+        kept = self._snapshots(file_id)
+        if not kept:
             raise Problem("There is nothing to undo.")
-        meta = json.loads(old_meta)
-        now_meta = self.store.read(p.meta)
-        if now_meta is not None:
-            current = json.loads(now_meta)
-            meta["name"] = current.get("name") or meta["name"]      # a rename is not a change to undo
-            if current.get("project"):                              # nor is saving it as a project
-                meta["project"] = current["project"]
+        current = self.read_meta(file_id)
+        levels = 1
+        if to is not None:
+            ids = [s.get("id") for s in current.get("steps") or []]
+            if to not in ids:
+                raise Problem("That step is not there to undo.", 404)
+            levels = len(ids) - ids.index(to)
+            if levels > len(kept):
+                raise Problem("That step is too far back to undo.")
+        meta = json.loads(self.store.read(kept[-levels]))
+        meta["name"] = current.get("name") or meta["name"]
+        if current.get("project"):
+            meta["project"] = current["project"]
         meta["changed_at"] = iso()
         meta["opened_at"] = iso()
-        # The undo copy is only there when the change touched the data. Its own name may still be there
-        # too, if a read had it open when the change was saved: then that is the very same file.
         if self.store.size(self.data_key(meta)) is None:
-            self.store.move(p.prev_data, self.data_key(meta))
+            raise Problem("The data from before that change is no longer there, so it cannot be undone.")
+        left = len(kept) - levels
+        meta["steps"] = (meta.get("steps") or [])[-left:] if left else []    # the steps the changes still kept can undo
         self.write_meta(meta)
+        for key in kept[-levels:]:
+            self.store.delete_prefix(key)
         self._sweep(meta)
-        self.store.delete_prefix(f"{p.base}/undo")
         return meta
 
     def can_undo(self, file_id: str) -> bool:
-        return self.store.size(self.paths(file_id).prev_meta) is not None
+        return bool(self._snapshots(file_id))
 
     def opened(self, meta: dict) -> dict:
         """Note when the file was last opened, for the list of recent files:
@@ -899,6 +938,7 @@ class Files:
         new["created_at"] = new["opened_at"] = new["changed_at"] = iso()
         new["source"] = {"kind": "copy", "of": meta["name"]}
         new.pop("project", None)      # a copy is not the project it came from
+        new["steps"] = []             # nor has it anything to undo
         new["base"] = base_of_file(meta)
         src, dst = self.paths(file_id), self.paths(new["id"])
         if not self.store.keep_copy(self.data_key(meta), dst.data_for(new.get("tag"))):

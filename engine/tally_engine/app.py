@@ -25,7 +25,7 @@ reaches a route (guard below). The person's files are their own folder
     GET    /files/<id>/check                 the data check: what is worth a look before analysing
     GET    /files/<id>/download              as CSV, Excel, SPSS or Parquet
     POST   /files/<id>/transform             Compute, Recode, Select cases ...
-    POST   /files/<id>/undo
+    POST   /files/<id>/undo                  take back the last change, or {"to": a step's id} and all after it
     POST   /files/<id>/suggest               which analysis fits these variables
     POST   /files/<id>/run                   run an analysis; kept in the output
     POST   /run                              an analysis that needs no file
@@ -371,7 +371,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     # ------------------------------------------------------------ one file
     def describe(files: Files, meta: dict) -> dict:
-        return {**meta, "base": base_of_file(meta), "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
+        return {**meta, "base": base_of_file(meta), "steps": meta.get("steps") or [], "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
 
     @app.post("/files/{file_id}/save")
     async def save_project(file_id: str, request: Request):
@@ -485,11 +485,19 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/undo")
-    def undo(file_id: str, request: Request):
+    async def undo(file_id: str, request: Request):
+        """Take back the newest change, or with {"to": a step's id} that
+        step and every one after it."""
         files = files_for(request)
-        files.read_meta(file_id)
-        meta = files.undo(file_id)
-        return {"file": describe(files, meta), "say": "The last change was undone."}
+        data = await body(request) if await request.body() else {}
+        to = data.get("to") if isinstance(data, dict) else None
+        if to is not None and not isinstance(to, str):
+            raise Problem("Say which step to go back to.")
+        before = len(files.read_meta(file_id).get("steps") or [])
+        meta = await run_in_threadpool(files.undo, file_id, to)
+        gone = before - len(meta.get("steps") or [])
+        say = "The last change was undone." if gone <= 1 else f"The last {gone} changes were undone."
+        return {"file": describe(files, meta), "say": say}
 
     @app.post("/files/{file_id}/suggest")
     async def suggest(file_id: str, request: Request):
