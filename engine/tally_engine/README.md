@@ -19,6 +19,7 @@ is the map of the engine as a whole; this note says which file does what.
 | `chooser.py` | "What do you want to find out?": from a goal and the variables put forward to the analysis that fits, with the reason in plain words. |
 | `results.py` | What an analysis hands back (tables, charts, sentences, notices) and how a number is rounded for each kind of column. |
 | `project.py` | Project files (`.tally`): saving a file with its description and results to one zip, and opening one, someone else's included, without trusting anything in it. |
+| `readers.py` | The formats read without a library: OpenDocument spreadsheets (odfpy is LGPL, so the standard library reads them), JSON and JSON Lines, and a table pasted from the clipboard. |
 | `export.py` | The results as a Word document, an Excel workbook or a web page. |
 | `replay.py` | The Python script written with every result, and what that script calls: it reads a copy of the data as the page was reading it and runs the same analysis again, so a person can repeat a result on their own machine and keep the script with their work. |
 

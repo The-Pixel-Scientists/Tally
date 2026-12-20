@@ -20,6 +20,8 @@ a minute and need no R.
 - `test_project.py`: project files. A round trip keeps the labels, missing codes, weight, filter and
   results and gives the same figures; Save goes back to the same place and says when there is more to
   save; and a damaged, newer, oversized or hostile project is refused plainly or tamed.
+- `test_readers.py`: OpenDocument spreadsheets (hand-made and one LibreOffice saved), JSON in its usual
+  shapes, a pasted table, and each refused plainly when it is not what it says.
 - `test_design.py`: the ways of handling weighted data, compared with R
   (`reference/design_reference.json`). Strata and clusters across every weighted analysis; cases left
   out by a filter, a split or a missing value; a stratum with one cluster; a frequency weight against
