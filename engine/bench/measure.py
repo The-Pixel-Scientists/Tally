@@ -1,9 +1,10 @@
 """How far the engine goes before a file is too big: time and peak memory
 for the steps a person takes on a file, at growing sizes.
 
-    uv run python bench/measure.py [--rows 100000,500000,1000000] [--cols 40]
+    uv run python bench/measure.py [--rows 100000,500000,1000000] [--cols 40] [--format csv]
 
-Each size runs in a fresh process, so its peak memory is its own. The data
+Each size runs in a fresh process, so its peak memory is its own: the
+engine's alone, as the file is made by another. The data
 is made up: a third of the columns numbers, a third codes from 1 to 5, a
 third short text, and a weight. Results go to stdout as a Markdown table.
 Not a test: it takes minutes and its figures depend on the machine.
@@ -24,19 +25,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def one(rows: int, cols: int, folder: str) -> dict:
-    import resource
-
+def make(rows: int, cols: int, path: str) -> None:
+    """The made-up file, written by a process of its own so that making it
+    does not count in the engine's peak memory."""
     import numpy as np
     import pandas as pd
 
-    sys.path.insert(0, str(HERE.parent))
-    from fastapi.testclient import TestClient
-
-    from tally_engine.app import create_app
-    from tally_engine.storage import LocalStore
-
-    out: dict = {"rows": rows, "cols": cols}
     rng = np.random.default_rng(1)
     third = max(1, (cols - 1) // 3)
     df = pd.DataFrame({f"n{i}": rng.normal(50, 10, rows) for i in range(third)})
@@ -46,10 +40,23 @@ def one(rows: int, cols: int, folder: str) -> dict:
     for i in range(cols - 1 - 2 * third):
         df[f"t{i}"] = words[rng.integers(0, 5, rows)]
     df["wt"] = rng.uniform(0.5, 2, rows)
-    path = os.path.join(folder, "big.parquet")
-    df.to_parquet(path)
-    out["file_mb"] = round(os.path.getsize(path) / 1e6, 1)
-    del df
+    if path.endswith(".csv"):
+        df.to_csv(path, index=False)
+    else:
+        df.to_parquet(path)
+
+
+def one(rows: int, cols: int, path: str, folder: str) -> dict:
+    import resource
+
+    sys.path.insert(0, str(HERE.parent))
+    from fastapi.testclient import TestClient
+
+    from tally_engine.app import create_app
+    from tally_engine.storage import LocalStore
+
+    out: dict = {"rows": rows, "cols": cols, "file_mb": round(os.path.getsize(path) / 1e6, 1)}
+    third = max(1, (cols - 1) // 3)
 
     def peak_mb():
         return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024   # kilobytes on Linux
@@ -68,7 +75,7 @@ def one(rows: int, cols: int, folder: str) -> dict:
         out[name] = {"s": round(time.perf_counter() - t, 2), "ok": ok, "peak_mb": round(peak_mb()), **({"note": note} if note else {})}
         return r if ok else None
 
-    opened = step("open", lambda: c.post("/files/open", json={"path": path}))
+    opened = step("open", lambda: c.post("/files/open", json={"path": path, "anyway": True}))
     if opened is None:
         return out
     fid = opened.json()["file"]["id"]
@@ -91,23 +98,31 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", default="100000,500000,1000000,2000000")
     ap.add_argument("--cols", type=int, default=40)
-    ap.add_argument("--one", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--format", default="parquet", choices=["parquet", "csv"], help="the kind of file opened")
+    ap.add_argument("--one", help=argparse.SUPPRESS)
+    ap.add_argument("--make", help=argparse.SUPPRESS)
     args = ap.parse_args()
+    if args.make:
+        make(int(args.rows), args.cols, args.make)
+        return
     if args.one:
         with tempfile.TemporaryDirectory() as folder:
-            print(json.dumps(one(int(args.rows), args.cols, folder)))
+            print(json.dumps(one(int(args.rows), args.cols, args.one, folder)))
         return
     results = []
     for rows in [int(r) for r in args.rows.split(",")]:
-        ran = subprocess.run([sys.executable, __file__, "--one", "--rows", str(rows), "--cols", str(args.cols)], capture_output=True, text=True)
-        if ran.returncode != 0:
-            results.append({"rows": rows, "cols": args.cols, "failed": (ran.stderr.strip().splitlines() or ["killed"])[-1][:120]})
-        else:
-            results.append(json.loads(ran.stdout.strip().splitlines()[-1]))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, f"big.{args.format}")
+            subprocess.run([sys.executable, __file__, "--make", path, "--rows", str(rows), "--cols", str(args.cols)], check=True)
+            ran = subprocess.run([sys.executable, __file__, "--one", path, "--rows", str(rows), "--cols", str(args.cols)], capture_output=True, text=True)
+            if ran.returncode != 0:
+                results.append({"rows": rows, "cols": args.cols, "failed": (ran.stderr.strip().splitlines() or ["killed"])[-1][:120]})
+            else:
+                results.append(json.loads(ran.stdout.strip().splitlines()[-1]))
         print(json.dumps(results[-1]), file=sys.stderr, flush=True)
     steps = ["open", "window", "check", "frequencies", "descriptives", "crosstabs", "compute", "weight", "crosstabs_weighted", "regression", "download_csv"]
     print(f"Machine: {platform.platform()}, Python {platform.python_version()}, {os.cpu_count()} CPUs\n")
-    print("| Cases | Vars | Parquet MB | " + " | ".join(steps) + " | Peak MB |")
+    print(f"| Cases | Vars | {args.format.title()} MB | " + " | ".join(steps) + " | Peak MB |")
     print("|" + "---|" * (len(steps) + 4))
     for r in results:
         if "failed" in r:

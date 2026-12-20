@@ -21,14 +21,21 @@ import sys
 MB = 1024 * 1024
 GB = 1024 * MB
 
-# How many bytes of memory the engine uses, at its peak, for each byte of a
-# file of each kind (bench/README.md; the compressed kinds are estimates
-# from their usual compression).
+# How many bytes of memory reading a file of each kind whole takes, for each
+# byte of the file (bench/README.md; the compressed kinds are estimates from
+# their usual compression). Past half the memory free, the file is read a
+# batch of columns at a time instead (datasets.read_in_pieces).
 PER_BYTE = {
     "csv": 5, "tsv": 5, "txt": 5, "json": 6, "jsonl": 6, "ndjson": 6,
     "sav": 9, "por": 9, "dta": 9, "sas7bdat": 9, "xpt": 9,
     "zsav": 15, "parquet": 15, "xlsx": 40, "xlsm": 40, "ods": 40,
 }
+# The most a file of each kind took at its peak through everything a person
+# does with it (opening, the data check, a change, analyses, a download),
+# over the memory the engine held before, with about a fifth more for
+# safety: measured with bench/measure.py up to 10 million cases (#23).
+# Kinds not measured are taken at reading them whole.
+PEAK_PER_BYTE = {"csv": 2.5, "tsv": 2.5, "txt": 2.5, "parquet": 7}
 SMALLEST_UPLOAD = 300 * MB          # what the shared server allowed: never less
 LARGEST_UPLOAD = 4 * GB
 MOST_CLUSTERED = 10_000             # hierarchical clustering: past this it takes minutes
@@ -91,15 +98,22 @@ def upload_limit(memory: int | None = None) -> int:
 
 
 def needed(size: int, ext: str) -> int:
-    """About how much memory opening a file of this size and kind takes."""
+    """About how much memory reading a file of this size and kind whole takes."""
     return size * PER_BYTE.get(ext.lower(), 10)
+
+
+def peak(size: int, ext: str) -> int:
+    """About the most memory working on a file of this size and kind takes,
+    read in pieces where it would not fit whole."""
+    ext = ext.lower()
+    return int(size * PEAK_PER_BYTE[ext]) if ext in PEAK_PER_BYTE else needed(size, ext)
 
 
 def too_big(size: int, ext: str, free: int | None = None) -> dict | None:
     """None when a file should fit; otherwise what to tell the person
     before it is opened: the estimate, the memory free and a message."""
     free = available() if free is None else free
-    want = needed(size, ext)
+    want = peak(size, ext)
     if not free or want <= free * 0.8:
         return None
     return {

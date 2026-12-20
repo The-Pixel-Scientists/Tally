@@ -24,6 +24,38 @@ The machine: Linux, 4 CPUs, 15 GB, Python 3.12. Each file has 40 variables: 13 m
 
 Before the speed-ups, a million cases took 21.8 s to open, 15.7 s to check and 13.9 s for a Compute.
 
+## Measured again after lazy loading (20 December 2026, #23)
+
+After the work in #110 (changes on their own columns, a file read a batch of columns at a time,
+downloads from disk), the same steps up to ten million cases. The file is now made by a process of
+its own, so the peak is the engine's alone; it includes about 0.4 GB the engine holds before it
+opens anything.
+
+| Cases | Parquet MB | Open | Data window | Data check | Frequencies | Crosstabs, weighted | Regression | Compute | CSV download | Peak memory |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1,000,000 | 126 | 4.2 s | 0.02 s | 7.6 s | 0.13 s | 0.67 s | 0.62 s | 2.0 s | 3.6 s | 1.5 GB |
+| 2,000,000 | 252 | 11.3 s | 0.03 s | 18.2 s | 0.26 s | 1.22 s | 1.22 s | 4.6 s | 6.8 s | 2.3 GB |
+| 5,000,000 | 629 | 33.3 s | 0.03 s | 47.6 s | 0.50 s | 3.17 s | 2.78 s | 11.0 s | 16.8 s | 4.2 GB |
+| 10,000,000 | 1,258 | 76.6 s | 0.04 s | 108.5 s | 0.98 s | 7.66 s | 7.83 s | 22.2 s | 38.6 s | 8.1 GB |
+
+The same data opened from CSV (`--format csv`):
+
+| Cases | CSV MB | Open | Data check | Compute | Peak memory |
+|---|---|---|---|---|---|
+| 1,000,000 | 383 | 5.1 s | 7.7 s | 2.9 s | 1.1 GB |
+| 2,000,000 | 766 | 11.7 s | 18.2 s | 4.9 s | 2.1 GB |
+| 5,000,000 | 1,914 | 51.8 s | 58.0 s | 11.4 s | 4.2 GB |
+
+- At two million cases the peak fell from 6.0 GB to 2.3 GB, and ten million cases (400 million
+  cells) now open and analyse on a 16 GB computer.
+- Beyond what the engine holds before, the peak is about 6 times a Parquet file and about twice a
+  CSV. The warning before a file opens (`memory.too_big`) now uses these figures, with a fifth more
+  for safety (`memory.PEAK_PER_BYTE`): before, it took a 300 MB Parquet file to need 4.5 GB, and now
+  2.1 GB. Kinds not measured this way (SPSS, Stata, Excel and the rest) keep the older estimate.
+- The data check is now the slowest step, then opening. Neither is a failure, and both are a wait
+  the person sees. DuckDB, which #23 suggested for the grid and simple tables, is not needed for
+  now: the Data view reads only its window, and the analyses read only their columns.
+
 ## Memory over time and low-power laptops
 
 `leaks.py` opens a file, runs six analyses, makes and undoes a change, downloads, saves a project and
@@ -41,18 +73,18 @@ objects that grew). Measured on 20 December 2026:
 - **Low-power laptops.** With the engine held to two cores the timings above barely change (opening
   is single-threaded). Idle, the engine takes about 175 MB, is ready in under two seconds, and uses
   next to no processor. On a 4 GB laptop, with about 1.5 to 2 GB free beside the system and Tally's
-  window, files up to about 500,000 cases at 40 variables (20 million cells) work; a larger one gets
-  the warning before it opens (#65). A slower processor than this server's makes each step two or
+  window, files up to about a million cases at 40 variables (40 million cells) work, twice what they
+  did before #110; a larger one gets the warning before it opens (#65). A slower processor than this server's makes each step two or
   three times as long.
 
 ## What it means
 
 - **The analyses are not the problem.** Even at two million cases every analysis tried answers in under
   two seconds, and the Data view's window (100 cases) in a fifth of a second.
-- **Memory is the ceiling.** Peak memory is about 3 GB a million cases at 40 variables, some 23 times
-  the Parquet file. On a laptop with 8 GB, with the operating system and Tally's window beside it,
-  pandas runs out somewhere past two million cases at this width, or about 80 million cells. The
-  largest file Tally opens is now an eighth of the computer's memory (#65), so on 8 GB it is 1 GB.
+- **Memory is the ceiling.** It was about 3 GB a million cases at 40 variables, some 23 times the
+  Parquet file; after #110 it is about 6 times (see above). On a laptop with 8 GB, with the operating
+  system and Tally's window beside it, that is about five million cases at this width. The largest
+  file Tally opens is an eighth of the computer's memory (#65), so on 8 GB it is 1 GB.
 - **The slow steps are the ones that write the whole file**: opening (describing every variable and
   writing Parquet), a Data menu change, the data check, and CSV downloads. Each is a wait the person
   sees, not a failure.
