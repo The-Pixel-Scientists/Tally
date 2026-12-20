@@ -4,6 +4,7 @@
 pub mod addons;
 pub mod engine;
 pub mod files;
+pub mod guard;
 pub mod log;
 pub mod menu;
 pub mod update;
@@ -56,11 +57,13 @@ pub fn run() {
                 )
                 .build(),
         )
+        .on_window_event(guard::on_window_event)
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .setup(|app| {
             log::init_for(app.handle());
             log::shell(format!("Tally {} starting", app.package_info().version));
             app.manage(files::Files::load(app.handle()));
+            app.manage(guard::Guard::default());
             app.manage(update::Updates::load(app.handle()));
             if let Some(updater) = update::plugin() {
                 app.handle().plugin(updater)?;
@@ -102,6 +105,8 @@ pub fn run() {
             files::save_picked_file,
             log::log_folder,
             log::open_log_folder,
+            guard::set_unsaved,
+            guard::close_window,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,
@@ -115,6 +120,12 @@ pub fn run() {
 
     app.run(|app, event| {
         match event {
+            // Quitting waits while a window holds unsaved work (#157).
+            RunEvent::ExitRequested { api, .. } => {
+                if guard::hold_exit(app) {
+                    api.prevent_exit();
+                }
+            }
             RunEvent::Exit => {
                 if let Some(supervisor) = app.try_state::<Supervisor>() {
                     supervisor.shutdown();
