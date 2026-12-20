@@ -29,11 +29,25 @@ export class EngineError extends Error {
   }
 }
 
+export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped';
+
+export interface EngineLife {
+  current(): { state: EngineState; message?: string | null };
+  watch(listener: (now: { state: EngineState; message?: string | null }) => void): () => void;
+  restart(): Promise<void>;
+}
+
 export interface Engine {
   /** "engine" for the real one, "recorded" for the replayed answers. */
   readonly kind: 'engine' | 'recorded';
   /** Stops a long analysis. Only the desktop app can: it restarts the engine, and the files stay. */
   cancel?: () => Promise<void>;
+  /**
+   * Where the engine starts, stops and restarts on its own (the desktop app):
+   * its state now, a way to follow it, and a way to try again after it failed.
+   * Absent where the engine is always there.
+   */
+  life?: EngineLife;
   catalogue(): Promise<Catalogue>;
   files(): Promise<FileSummary[]>;
   file(id: string): Promise<DataFile>;

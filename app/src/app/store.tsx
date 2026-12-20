@@ -10,6 +10,7 @@ import { connectEngine } from '../engine/index.ts';
 import { tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import type { Engine } from '../engine/index.ts';
+import type { EngineState } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
 import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Result, RunRequest, Step } from '../engine/types.ts';
 
@@ -105,6 +106,14 @@ interface Store {
   act: (id: number) => void;
   dismiss: (id: number) => void;
   loading: boolean;
+  /** The engine's state: always ready where it cannot change. */
+  engineState: EngineState;
+  /** Why the engine failed or stopped, when the shell says. */
+  engineMessage: string | null;
+  /** The name of a file being opened, while the engine reads it. */
+  opening: string | null;
+  /** Asks the engine for the catalogue and files again, after they failed to load. */
+  retryLoad: () => void;
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -139,6 +148,13 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [focusResult, setFocusResult] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [loading, setLoading] = useState(true);
+  const [life, setLife] = useState<{ state: EngineState; message?: string | null }>({ state: 'starting' });
+  const [opening, setOpening] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
+  const retryLoad = useCallback(() => {
+    setLoading(true);
+    setTries((n) => n + 1);
+  }, []);
 
   // The toasts as last set, so closing one can run its callbacks outside a state update.
   const shown = useRef<Toast[]>([]);
@@ -260,18 +276,39 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, files, file, openFile, say, fail],
   );
 
+  // Follow the engine where it starts and restarts on its own (the desktop
+  // app). Its first start after installing can take a while.
   useEffect(() => {
     if (!engine) return;
+    if (!engine.life) {
+      setLife({ state: 'ready' });
+      return;
+    }
+    setLife(engine.life.current());
+    return engine.life.watch(setLife);
+  }, [engine]);
+  const ready = life.state === 'ready';
+  const loaded = useRef(false);
+  const opener = useRef(openFile);
+  opener.current = openFile;
+  const failer = useRef(fail);
+  failer.current = fail;
+
+  // The catalogue and the files, once the engine is ready: at the first ready,
+  // or the next one after a failure, or when the person tries again.
+  useEffect(() => {
+    if (!engine || !ready || loaded.current) return;
     let live = true;
     void (async () => {
       try {
         const [cat, list] = await Promise.all([engine.catalogue(), engine.files()]);
         if (!live) return;
+        loaded.current = true;
         setCatalogue(cat);
         setFiles(list);
-        if (list[0]) await openFile(list[0].id);
+        if (list[0]) await opener.current(list[0].id);
       } catch (error) {
-        fail(error);
+        if (live) failer.current(error);
       } finally {
         if (live) setLoading(false);
       }
@@ -279,7 +316,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     return () => {
       live = false;
     };
-  }, [engine, openFile, fail]);
+  }, [engine, ready, tries]);
 
   const [waiting, setWaiting] = useState<TooBig | null>(null);
   const answerTooBig = useCallback(
@@ -294,6 +331,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const upload = useCallback(
     async (chosen: File, anyway = false) => {
       if (!engine) return;
+      setOpening(chosen.name);
       try {
         const next = await engine.upload(chosen, { anyway });
         setFiles(await engine.files());
@@ -305,6 +343,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const big = tooBig(error);
         if (big && !anyway) setWaiting({ name: chosen.name, message: big.message, open: () => void upload(chosen, true) });
         else fail(error);
+      } finally {
+        setOpening(null);
       }
     },
     [engine, fail, say],
@@ -313,6 +353,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const openPath = useCallback(
     async (path: string, anyway = false) => {
       if (!engine) return;
+      setOpening(path.split(/[\\/]/).at(-1) ?? path);
       try {
         const next = await engine.openPath(path, { anyway });
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
@@ -325,6 +366,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const big = tooBig(error);
         if (big && !anyway) setWaiting({ name: path.split(/[\\/]/).at(-1) ?? path, message: big.message, open: () => void openPath(path, true) });
         else fail(error);
+      } finally {
+        setOpening(null);
       }
     },
     [engine, fail, say],
@@ -572,8 +615,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

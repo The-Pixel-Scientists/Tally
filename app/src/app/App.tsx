@@ -19,6 +19,7 @@ import { StoreProvider, useStore } from './store.tsx';
 import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
 import { learnt } from './hints.ts';
+import { EngineWait } from '../shell/EngineWait.tsx';
 
 const byKey: Record<string, Workspace> = { '1': 'data', '2': 'analyse', '3': 'report' };
 
@@ -105,9 +106,7 @@ function Window() {
     <>
       <Shell onPalette={() => setPalette(true)} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {loading ? (
-          <p className="m-auto text-muted" role="status">
-            Starting Tally…
-          </p>
+          <EngineWait />
         ) : workspace === 'data' ? (
           <DataWorkspace />
         ) : workspace === 'analyse' ? (

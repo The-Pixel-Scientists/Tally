@@ -18,6 +18,8 @@ import type { IconName } from '../ui/icons.tsx';
 import { TallyMark } from '../ui/TallyMark.tsx';
 import { hintAfterClick } from '../app/hints.ts';
 import { ShortcutHint } from './ShortcutHint.tsx';
+import { Working } from './EngineWait.tsx';
+import type { EngineState } from '../engine/client.ts';
 
 export const MAIN_ID = 'workspace';
 
@@ -28,7 +30,7 @@ const workspaces: { id: Workspace; label: string; icon: IconName; key: string }[
 ];
 
 export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferences }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
-  const { workspace, setWorkspace, files, upload, results, engine } = useStore();
+  const { workspace, setWorkspace, files, upload, results, engine, engineState, opening } = useStore();
   const picker = useRef<HTMLInputElement>(null);
 
   return (
@@ -119,16 +121,22 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
               }}
             />
           </div>
-          <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+          <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto" aria-busy={opening !== null || undefined}>
             {files.map((f) => (
               <FileItem key={f.id} f={f} all={files} />
             ))}
+            {opening !== null && (
+              <li className="flex flex-col gap-1.5 rounded-md px-2.5 py-2" role="status">
+                <span className="truncate text-sm font-medium">Opening {opening}…</span>
+                <Working label={`Opening ${opening}`} />
+              </li>
+            )}
           </ul>
         </section>
 
         <div className="flex flex-col gap-3 px-1">
           <ShortcutHint />
-          <EngineStatus kind={engine?.kind} />
+          <EngineStatus kind={engine?.kind} state={engineState} />
           <button type="button" onClick={onShortcuts} className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
             <Kbd>?</Kbd>
             Keyboard shortcuts
@@ -138,8 +146,8 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
             <Kbd>,</Kbd>
             Preferences
           </button>
-          {/* Fairfold's switch, fitted to the side column: the legend is read out but not shown. */}
-          <ColourSchemeSwitch className="[&_label]:gap-1 [&_label]:px-2 [&_legend]:sr-only" />
+          {/* Fairfold's switch, fitted to the side column whatever the font and scale: the three choices share its width, and the legend is read out but not shown. */}
+          <ColourSchemeSwitch className="min-w-0 [&_label]:min-w-0 [&_label]:flex-1 [&_label]:justify-center [&_label]:gap-1 [&_label]:px-1.5 [&_label]:text-xs [&_legend]:sr-only [&>div]:flex [&>div]:w-full" />
         </div>
       </aside>
 
@@ -156,13 +164,17 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
   );
 }
 
-function EngineStatus({ kind }: { kind: 'engine' | 'recorded' | undefined }) {
+function EngineStatus({ kind, state }: { kind: 'engine' | 'recorded' | undefined; state: EngineState }) {
   const words =
-    kind === undefined
-      ? { dot: 'bg-muted', title: 'Starting the engine', note: '' }
-      : kind === 'engine'
-        ? { dot: 'bg-success', title: 'Engine ready', note: 'Running on this computer' }
-        : { dot: 'bg-warning', title: 'Recorded answers', note: 'Six analyses replay a sample' };
+    kind === 'recorded'
+      ? { dot: 'bg-warning', title: 'Recorded answers', note: 'Six analyses replay a sample' }
+      : kind === undefined || state === 'starting'
+        ? { dot: 'bg-muted animate-pulse', title: 'Starting the engine', note: '' }
+        : state === 'restarting'
+          ? { dot: 'bg-warning animate-pulse', title: 'Restarting the engine', note: '' }
+          : state === 'ready'
+            ? { dot: 'bg-success', title: 'Engine ready', note: 'Running on this computer' }
+            : { dot: 'bg-danger', title: 'Engine stopped', note: 'See the workspace to try again' };
   return (
     <p className="flex items-start gap-2 px-1.5 text-xs" role="status">
       <span aria-hidden="true" className={cx('mt-1 size-2 shrink-0 rounded-full', words.dot)} />

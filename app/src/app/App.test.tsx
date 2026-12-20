@@ -2,12 +2,13 @@
 //
 // The window as a person meets it, on the recorded answers.
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
 import { EngineError } from '../engine/client.ts';
+import type { Engine, EngineState } from '../engine/client.ts';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import { App } from './App.tsx';
@@ -432,5 +433,68 @@ describe('Tally', () => {
     await user.click(within(list).getAllByRole('button', { name: /^Frequencies/ })[0]!);
     expect(((await screen.findByRole('checkbox', { name: /95% confidence intervals/ })) as HTMLInputElement).checked).toBe(true);
     expect(JSON.parse(localStorage.getItem('tally.presets')!).frequencies[0]).toMatchObject({ name: 'With intervals', start: true, options: { ci: true } });
+  });
+
+  it('waits for the engine to start before loading, and loads the analyses once it is ready', async () => {
+    const user = userEvent.setup();
+    const listeners = new Set<(now: { state: EngineState }) => void>();
+    let now: { state: EngineState } = { state: 'starting' };
+    const recorded = recordedEngine(recording as unknown as Recording);
+    const catalogue = vi.fn(() => (now.state === 'ready' ? recorded.catalogue() : Promise.reject(new Error('The engine is starting. Try again in a moment.'))));
+    const engine: Engine = {
+      ...recorded,
+      kind: 'engine',
+      catalogue,
+      life: {
+        current: () => now,
+        watch: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        restart: async () => undefined,
+      },
+    };
+    render(<App engine={engine} />);
+    expect(await screen.findByText('Starting Tally…')).toBeTruthy();
+    expect(screen.getAllByText('Starting the engine').length).toBeGreaterThan(0);
+    expect(catalogue).not.toHaveBeenCalled();
+    now = { state: 'ready' };
+    act(() => listeners.forEach((l) => l(now)));
+    await screen.findByRole('grid');
+    expect(screen.getByText('Engine ready')).toBeTruthy();
+    await user.keyboard('{Control>}2{/Control}');
+    expect(screen.getByRole('navigation', { name: 'Analyses' })).toBeTruthy();
+  });
+
+  it('says when the engine failed, and offers to try again', async () => {
+    const restart = vi.fn(async () => undefined);
+    const engine: Engine = {
+      ...recordedEngine(recording as unknown as Recording),
+      life: { current: () => ({ state: 'failed', message: 'The engine stopped four times in a minute.' }), watch: () => () => undefined, restart },
+    };
+    const user = userEvent.setup();
+    render(<App engine={engine} />);
+    expect(await screen.findByText('The engine stopped four times in a minute.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(restart).toHaveBeenCalled();
+  });
+
+  it('shows a file as opening while the engine reads it', async () => {
+    let finish: (() => void) | undefined;
+    const recorded = recordedEngine(recording as unknown as Recording);
+    const engine: Engine = {
+      ...recorded,
+      upload: (file, options) =>
+        new Promise((done) => {
+          finish = () => done(recorded.upload(file, options));
+        }),
+    };
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    await userEvent.upload(input, new File(['a,b\n1,2\n'], 'wave.csv', { type: 'text/csv' }));
+    expect(await screen.findByRole('progressbar', { name: 'Opening wave.csv' })).toBeTruthy();
+    finish!();
+    await waitFor(() => expect(screen.queryByRole('progressbar', { name: 'Opening wave.csv' })).toBeNull());
   });
 });

@@ -9,12 +9,16 @@ import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
 import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
 
-export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped';
+import type { EngineState } from './client.ts';
+
+export type { EngineState } from './client.ts';
 
 export interface EngineInfo {
   state: EngineState;
   baseUrl: string;
   token: string;
+  /** Why the engine failed or stopped, when it did. */
+  message?: string | null;
 }
 
 const CHUNK = 8 * 1024 * 1024;

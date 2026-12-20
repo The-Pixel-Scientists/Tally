@@ -13,12 +13,29 @@ import type { Recording } from './recorded.ts';
 export async function connectEngine(): Promise<Engine> {
   if ('__TAURI_INTERNALS__' in globalThis) {
     const [{ invoke }, { listen }] = await Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/api/event')]);
-    let info = await invoke<EngineInfo>('engine_info');
+    let info: EngineInfo | null = null;
+    const listeners = new Set<(now: EngineInfo) => void>();
     // The shell sends engine://status on every change of state, port or token.
+    // Listen first, so a change while asking for the state now is not lost.
     await listen<EngineInfo>('engine://status', (event) => {
       info = event.payload;
+      for (const listener of listeners) listener(event.payload);
     });
-    return { ...httpEngine(() => info), cancel: () => invoke<void>('engine_cancel') };
+    const asked = await invoke<EngineInfo>('engine_info');
+    info ??= asked;
+    const now = () => info ?? asked;
+    return {
+      ...httpEngine(now),
+      cancel: () => invoke<void>('engine_cancel'),
+      life: {
+        current: now,
+        watch(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        restart: () => invoke<void>('engine_restart'),
+      },
+    };
   }
   // pnpm dev:engine: a real engine started by hand, reached through Vite's proxy.
   const token = import.meta.env['VITE_ENGINE_TOKEN'] as string | undefined;

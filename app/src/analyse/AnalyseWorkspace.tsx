@@ -22,6 +22,7 @@ import { PreviewPanel } from './PreviewPanel.tsx';
 import { Presets } from './Presets.tsx';
 import { startingOptions } from './presets.ts';
 import { usePreview } from './usePreview.ts';
+import { NotLoaded } from '../shell/EngineWait.tsx';
 
 export { RECORDED } from './spec.ts';
 
@@ -43,7 +44,7 @@ export function AnalyseWorkspace() {
       .filter((g) => g.procedures.length > 0);
   }, [catalogue, query]);
 
-  if (!catalogue) return null;
+  if (!catalogue) return <NotLoaded what="The list of analyses" />;
   if (mode !== 'expert') {
     // Basic mode can still open one analysis in full, from the guide or the
     // command palette, without changing the person's preference.
