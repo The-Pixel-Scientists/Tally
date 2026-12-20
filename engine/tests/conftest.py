@@ -5,6 +5,7 @@ on that file and read numbers out of the result."""
 from __future__ import annotations
 
 import json
+import math
 import sys
 import tempfile
 from pathlib import Path
@@ -37,19 +38,54 @@ def files(store, tmp_path):
 _COPIES = tempfile.TemporaryDirectory()
 
 
+CLOSE = 1e-12          # relative: about the last three of a double's 16 figures
+
+
+def same_figures(a, b, path: str = "") -> str | None:
+    """None when two results are the same: every word, kind and count
+    exactly, and every number with a fraction to 12 significant figures
+    (more than the engine ever shows). Otherwise where they first differ.
+
+    Not bit for bit: the same sums done again can differ in the last
+    figure or two when NumPy and BLAS add in another order, which they do
+    with memory laid out differently, on some processors only (Intel
+    Macs, issue #118). That is not a different answer."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        if a.keys() != b.keys():
+            return f"{path}: keys {sorted(a)} against {sorted(b)}"
+        for k in a:
+            if (why := same_figures(a[k], b[k], f"{path}.{k}")):
+                return why
+        return None
+    if isinstance(a, list) and isinstance(b, list):
+        if len(a) != len(b):
+            return f"{path}: {len(a)} items against {len(b)}"
+        for i, (x, y) in enumerate(zip(a, b)):
+            if (why := same_figures(x, y, f"{path}[{i}]")):
+                return why
+        return None
+    if isinstance(a, float) and isinstance(b, float):
+        if a == b or (math.isnan(a) and math.isnan(b)) or abs(a - b) <= CLOSE * max(abs(a), abs(b)):
+            return None
+        return f"{path}: {a!r} against {b!r}"
+    if type(a) is not type(b) or a != b:
+        return f"{path}: {a!r} against {b!r}"
+    return None
+
+
 def run_again(files, meta: dict, result: dict) -> None:
     """Every analysis a test runs is run a second time the way a downloaded
     script runs it (engine/replay.py): from the data as a person downloads
     it and the three things the script holds (the reading of the file, the
-    analysis and the choices). The two results must be the same to the last
-    figure. So a script from the page is held to the page's own answer for
+    analysis and the choices). The two results must be the same, every
+    number to 12 significant figures (same_figures). So a script from the page is held to the page's own answer for
     every analysis and option the tests use, not for a chosen few."""
     copy = Path(_COPIES.name) / f"{meta['id']}-{meta.get('tag', '')}.parquet"
     if not copy.is_file():
         copy.write_bytes(export_frame(files.read_frame(meta), meta, "parquet", False)[0])
     again = replay.replay(copy, result["reading"], result["procedure"], result["spec"]).result
-    assert json.dumps(again["blocks"], sort_keys=True) == json.dumps(result["blocks"], sort_keys=True), \
-        f"{result['procedure']}: the script a person downloads does not give the result the page gave"
+    why = same_figures(again["blocks"], result["blocks"])
+    assert why is None, f"{result['procedure']}: the script a person downloads does not give the result the page gave ({why})"
 
 
 class Study:

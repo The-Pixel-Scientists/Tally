@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data
+from conftest import same_figures, data
 from tally_engine import replay
 from test_engine import ME, client, upload  # noqa: F401  (client is a fixture)
 
@@ -59,7 +59,7 @@ def keep_data(client, fid: str, folder: Path, fmt: str = "parquet") -> Path:
 
 
 def same(a, b) -> bool:
-    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    return same_figures(a, b) is None
 
 
 def test_every_result_comes_with_a_script_that_gives_its_figures(client, tmp_path, monkeypatch):
@@ -322,3 +322,17 @@ def test_the_script_says_what_it_needs_so_uv_can_run_it(monkeypatch):
     text = replay.script([run], "A file", bundled=True)
     assert "uv run" in text and "pip install -r requirements.txt" in text
     ast.parse(text)
+
+
+def test_a_script_is_held_to_twelve_figures_and_every_word():
+    """Run again, the same sums may differ in the last figure or two when
+    the processor adds in another order (an Intel Mac, #118); anything more
+    is a different answer, and so is any change of words or shape."""
+    page = [{"type": "table", "rows": [{"hi": 2.5113921460198427, "n": 40, "label": "Wales"}], "text": "p = 0.032"}]
+    assert same(page, [{"type": "table", "rows": [{"hi": 2.5113921460198423, "n": 40, "label": "Wales"}], "text": "p = 0.032"}])
+    for other in ([{"type": "table", "rows": [{"hi": 2.5113921460, "n": 40, "label": "Wales"}], "text": "p = 0.032"}],
+                  [{"type": "table", "rows": [{"hi": 2.5113921460198427, "n": 41, "label": "Wales"}], "text": "p = 0.032"}],
+                  [{"type": "table", "rows": [{"hi": 2.5113921460198427, "n": 40, "label": "Wales"}], "text": "p = 0.033"}],
+                  [{"type": "table", "rows": [{"hi": 2.5113921460198427, "n": 40.0, "label": "Wales"}], "text": "p = 0.032"}],
+                  [{"type": "table", "rows": [], "text": "p = 0.032"}]):
+        assert not same(page, other), other
