@@ -77,6 +77,34 @@ def prune(python_dir: Path) -> None:
             path.unlink()
 
 
+# pyarrow parts the engine never loads (#49): Arrow Flight (RPC), the S3
+# filesystem (loaded on demand by Arrow, never by Tally, which reads only
+# local files), C++ headers and sources, and its C++ test module. About 60
+# MB on Linux. The engine's whole test suite runs on the pruned runtime.
+PYARROW_DROP = ("flight", "arrow_s3", "_pyarrow_cpp_tests")
+PYARROW_DROP_DIRS = ("include", "src")
+
+
+def prune_pyarrow(python_dir: Path) -> None:
+    for pyarrow in python_dir.rglob("site-packages/pyarrow"):
+        for name in PYARROW_DROP_DIRS:
+            shutil.rmtree(pyarrow / name, ignore_errors=True)
+        for path in list(pyarrow.iterdir()):
+            if path.is_file() and any(part in path.name for part in PYARROW_DROP):
+                path.unlink()
+        # Linux wheels hold three identical copies of some libraries
+        # (libX.so, libX.so.N and libX.so.N.M.P); the extensions load the
+        # middle one, by its soname.
+        for path in list(pyarrow.glob("lib*.so*")):
+            match = re.fullmatch(r"(lib.+?\.so)((?:\.\d+)*)", path.name)
+            if not match or match.group(2).count(".") == 1:
+                continue  # the soname itself, or not a library
+            base = match.group(1)
+            sonames = [p for p in pyarrow.glob(f"{base}.*") if re.fullmatch(re.escape(base) + r"\.\d+", p.name)]
+            if len(sonames) == 1 and sonames[0].read_bytes() == path.read_bytes():
+                path.unlink()
+
+
 def python_version(engine: Path, override: str | None) -> str:
     if override:
         return override
@@ -150,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         run([*common, "--no-deps", str(built[0])])
 
     prune(python_dir)
+    prune_pyarrow(python_dir)
     linked = [p for p in python_dir.rglob("*") if p.is_file() and not p.is_symlink() and p.stat().st_nlink > 1]
     if linked:
         print(f"{len(linked)} files in the runtime are hard links, e.g. {linked[0]}", file=sys.stderr)
