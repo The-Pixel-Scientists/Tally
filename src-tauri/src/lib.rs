@@ -46,6 +46,16 @@ pub fn run() {
             files::open_from_system(app, files::paths_from_args(args, Path::new(&cwd)));
         }))
         .plugin(tauri_plugin_dialog::init())
+        // Windows open where and at the size they were last closed (#149).
+        // Visibility is left alone, so a window never comes back hidden.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .setup(|app| {
             log::init_for(app.handle());
