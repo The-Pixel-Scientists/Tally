@@ -52,7 +52,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import chooser, export as exporting, project, quality, readers, replay, transforms
+from . import chooser, export as exporting, memory, project, quality, readers, replay, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -169,7 +169,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             "procedures": [p.to_dict() for p in procs.values()],
             "goals": chooser.goals(),
             "functions": [{"name": a, "example": b, "about": c} for a, b, c in FUNCTION_HELP],
-            "limits": {"upload_bytes": UPLOAD_LIMIT, "file_types": sorted(FILE_TYPES)},
+            "limits": {"upload_bytes": UPLOAD_LIMIT, "memory_bytes": memory.total(), "file_types": sorted(FILE_TYPES)},
         }
 
     @app.get("/files")
@@ -188,14 +188,27 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if not isinstance(size, int) or size < 1:
             raise Problem("That file is empty. Choose another file.")
         if size > UPLOAD_LIMIT:
-            raise Problem(f"The file must be {UPLOAD_LIMIT // (1024 * 1024)} MB or smaller.")
+            raise Problem(f"That file is {memory.gb(size)}. On this computer Tally opens files of up to "
+                          f"{memory.gb(UPLOAD_LIMIT)}, an eighth of its memory, because the work on a file "
+                          f"takes several times its size. Open a smaller part of it (fewer columns or rows).")
         return name, size
+
+    def warn_if_too_big(name: str, size: int, data: dict) -> None:
+        """Before a file is read: one that may not fit in the memory free
+        now is not opened until the person says to open it anyway, so they
+        hear it before Tally runs out, not after."""
+        if data.get("anyway") is True:
+            return
+        warning = memory.too_big(size, name.rsplit(".", 1)[-1])
+        if warning:
+            raise Problem(warning.pop("message"), 409, too_big=warning)
 
     @app.post("/uploads")
     async def start_upload(request: Request):
         files = files_for(request)
         data = await body(request)
-        _name, size = check_upload(data)
+        name, size = check_upload(data)
+        warn_if_too_big(name, size, data)
         upload = secrets.token_hex(12)
         store.write(f"staging/{upload}/started", b"")
         return {"id": upload, "url": f"uploads/{upload}/chunk", "direct": False, "size": size}
@@ -285,7 +298,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                         return {"file": f, "already_open": True}
                 return {"file": summary(project.open_project(files, path))}
             return await run_in_threadpool(work_project)
-        check_upload({"fileName": os.path.basename(path), "size": os.path.getsize(path)})
+        name, size = check_upload({"fileName": os.path.basename(path), "size": os.path.getsize(path)})
+        warn_if_too_big(name, size, data)
 
         def work():
             return {"file": summary(take_in(files, path, os.path.basename(path), data))}

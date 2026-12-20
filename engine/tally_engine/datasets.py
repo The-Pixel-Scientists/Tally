@@ -37,10 +37,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import readers
+from . import memory, readers
 from .storage import now
 
-UPLOAD_LIMIT = 300 * 1024 * 1024
+UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
 # Cases to a block in the stored file. The Data view shows a hundred cases at
 # a time, and read_window opens only the blocks those cases are in, so a look
 # at the data costs the same in a file of a million cases as in one of a

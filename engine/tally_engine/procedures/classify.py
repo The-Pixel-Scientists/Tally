@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from .. import memory
 from ..datasets import Problem
 from ..models import auc, roc_points
 from ..results import Result, bar_chart, col, fmt_num, fmt_p, line_chart, scatter_chart, significant
@@ -117,8 +118,11 @@ def hierarchical(ctx, slots, o):
     df = ctx.frame(names + ([lab] if lab else []), numeric=names)
     X = df[names].to_numpy(dtype="float64")
     n = len(X)
-    if n > 3000:
-        raise Problem(f"This file has {n:,} complete cases, and hierarchical clustering here takes up to 3,000. Use k-means, or select a sample of cases under Data.")
+    most = memory.most_clustered()
+    if n > most:
+        raise Problem(f"This file has {n:,} complete cases, and on this computer hierarchical clustering takes up to {most:,}: "
+                      f"it compares every pair of cases, which takes memory and time that grow with the square of the number. "
+                      f"Use k-means, or select a sample of cases under Data.")
     if n < k + 1:
         raise Problem("There are too few complete cases for that many clusters.")
     Z = standardise(X) if o["standardise"] else X

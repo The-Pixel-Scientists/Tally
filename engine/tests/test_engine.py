@@ -280,7 +280,10 @@ def test_a_kept_result_runs_again_on_another_file(client):
 def test_only_some_kinds_of_file_are_taken(client):
     r = client.post("/uploads", json={"fileName": "virus.exe", "size": 10}, headers=ME)
     assert r.status_code == 400 and "CSV, Excel" in r.json()["error"]
-    assert client.post("/uploads", json={"fileName": "big.csv", "size": 301 * 1024 * 1024}, headers=ME).status_code == 400
+    from tally_engine.datasets import UPLOAD_LIMIT
+
+    over = client.post("/uploads", json={"fileName": "big.csv", "size": UPLOAD_LIMIT + 1}, headers=ME)
+    assert over.status_code == 400 and "an eighth of its memory" in over.json()["error"]
 
 
 def test_data_menu_changes_and_undo(client):
