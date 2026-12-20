@@ -1,0 +1,35 @@
+# Roadmap
+
+Where Tally is today and where it is going next. The detail lives in GitHub:
+every planned piece of work is an
+[issue](https://github.com/The-Pixel-Scientists/Tally/issues), grouped into a
+[milestone](https://github.com/The-Pixel-Scientists/Tally/milestones) for
+each phase. This page is the summary. These are plans, and dates can move.
+When one does, the milestone changes first and this page follows.
+
+Last updated 20 December 2026.
+
+## In one minute
+
+- **Done:** the [plan](PLAN.md).
+- **Now:** setting up the repository.
+- **Next:** Foundations, from 11 January 2027.
+- **v1.0:** 11 June 2027.
+
+## Phases
+
+Each phase ends at a gate. The next phase does not start until the gate is
+passed.
+
+| Phase | Dates | What it delivers | Release | Gate |
+| --- | --- | --- | --- | --- |
+| Foundations | 11 January to 5 February 2027 | The engine as a package of its own with local storage, the Tauri shell, the runtime locked with uv, and signed installers that open a file and show it in a grid | v0.0, internal | Installs clean on all three systems |
+| Interface | 8 February to 19 March 2027 | The Data, Analyse and Report workspaces in the Fairfold style: variables, data changes, data check, test chooser, dialogs drawn from the engine, results and charts | v0.5, beta | All 55 analyses run and match R |
+| Desktop depth | 22 March to 30 April 2027 | Project files, files larger than memory, more formats, chart and PDF export, several windows, native menus, the updater, scripts that run with `uv run` | v0.9 | Large files stay responsive |
+| Polish and release | 3 May to 11 June 2027 | Independent accessibility and security testing, performance, user guides and sample data, store listings | v1.0 | Accessibility and security audits pass |
+
+## After v1.0
+
+Raking and post-stratification, confirmatory factor analysis, Bayesian
+versions of the common tests, translations, a plugin system and a link to
+the Fairfold warehouse snapshot. These are parked until v1.0 ships.

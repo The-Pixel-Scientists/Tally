@@ -1,0 +1,59 @@
+# Architecture
+
+Tally is three parts in one installer: an interface, a small native shell
+and a Python engine that runs as its own process.
+
+```
+Interface  <-- commands and events -->  Shell  <-- HTTP on this machine only -->  Engine
+(web view)                              (Tauri 2, Rust)                           (Python)
+                                           |                                         |
+                                     update check                              reads and writes
+                                           v                                         v
+                                    GitHub Releases                       Files on this computer
+```
+
+## The parts
+
+| Part | Built with | What it does |
+| --- | --- | --- |
+| Interface | React 19, Vite, Tailwind 4, Radix, Fairfold's tokens and components, TanStack Table and Virtual, Observable Plot | The Data, Analyse and Report workspaces. Draws each analysis's dialog from the engine's description of it |
+| Shell | Tauri 2 | Windows, menus and file dialogs. Starts the engine, stops it to cancel a long analysis, restarts it if it fails, and checks for signed updates |
+| Engine | Python, FastAPI, pandas, NumPy, SciPy, statsmodels, scikit-learn, pyarrow, pyreadstat, openpyxl, python-docx | Reads files, applies data changes, runs analyses, and returns tables, charts, a plain sentence and a script that repeats the result |
+
+## How the parts talk
+
+The interface calls the engine over HTTP on an address on the machine itself
+that nothing outside can reach. The shell picks a free port at each launch
+and hands both sides a one-time token. The calls are the ones Stats Studio's
+web page makes, so one engine serves the web and the desktop.
+
+## Decisions
+
+- **Reuse the engine, do not rewrite it.** A validated engine is worth more
+  than a newer data library: every figure would need checking against R
+  again.
+- **Permissive libraries only in the engine.** Where a GPL library would
+  have helped, the method is written out.
+- **A separate engine process.** A failed model never closes the window, and
+  the engine stays the same program the web version runs.
+- **Tauri, not Electron.** Smaller installers, at the cost of testing
+  WebKitGTK on Linux with care. The interface avoids WebGL. Electron is the
+  fallback if Linux testing goes badly.
+- **uv for the runtime.** It fetches a relocatable Python, installs pinned
+  and hashed packages into it, and runs the scripts Tally writes.
+
+## Project files
+
+A project is one `.tally` file: a zip holding the data as Parquet, the
+variable metadata, each kept result with what it was given, and its script.
+
+## Packaging
+
+| System | Installer | Signing |
+| --- | --- | --- |
+| Windows 10 and 11 | NSIS `.exe`, per user, no admin rights; MSI for IT teams | Authenticode |
+| macOS 12 and later | Universal `.dmg` | Developer ID, notarised |
+| Linux | AppImage, `.deb`, `.rpm` | Signed checksums |
+
+Every release carries a software bill of materials, a licence inventory and
+its lockfiles.

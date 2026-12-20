@@ -1,1 +1,67 @@
 # Tally
+
+Open source desktop statistics for Windows, macOS and Linux, made by The
+Pixel Scientists.
+
+Tally is for people who use SPSS, jamovi or JASP today. You open a data
+file, say what you want to find out, pick the variables, and get tables,
+charts and a plain sentence. It installs from one file, works offline, and
+your data never leaves your computer.
+
+## Status
+
+Tally is at the planning stage. There is nothing to install yet. The
+[plan](docs/PLAN.md) says what it will be and the [roadmap](docs/ROADMAP.md)
+says when, with v1.0 planned for 11 June 2027.
+
+## What it will do
+
+- **Open your data.** CSV, Excel, SPSS, Stata, SAS and Parquet files, with
+  variable labels, value labels and missing-value codes kept.
+- **Check it.** A data check flags the faults that most often spoil an
+  analysis, and fixes many of them in one click.
+- **Help you choose.** Say what you want to find out and Tally suggests the
+  analysis.
+- **Run it.** 55 analyses in 11 families, from frequencies and crosstabs to
+  regression, mixed models, survival and factor analysis. Survey weights,
+  strata and clusters are followed throughout.
+- **Trust it.** Every analysis is checked against R before each release.
+- **Repeat it.** Every result comes with a Python script that produces the
+  same figures again.
+- **Report it.** Tables and charts ready for publication, exported to Word,
+  Excel, PDF or a web page.
+
+Tally has no AI features, no accounts and no telemetry. The only network
+call it makes is a check for updates, which you can switch off.
+
+## How it is built
+
+Three parts in one installer:
+
+- **Engine.** Python, with pandas, SciPy, statsmodels and scikit-learn. It
+  began as Stats Studio, a statistics tool built for the Global Safety
+  Evidence Centre. [uv](https://docs.astral.sh/uv/) locks and builds its
+  runtime.
+- **Shell.** [Tauri 2](https://v2.tauri.app/), which starts and stops the
+  engine and provides windows, menus, file dialogs and updates.
+- **Interface.** React, Tailwind and Radix, in the
+  [Fairfold](https://github.com/The-Pixel-Scientists/Fairfold) style: ink on
+  paper, one accent colour, light and dark schemes, and WCAG 2.2 AA.
+
+[Architecture](docs/ARCHITECTURE.md) has the detail.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems through
+[SECURITY.md](SECURITY.md), never in a public issue.
+
+## Licence
+
+The software is licensed under the
+[GNU Affero General Public License v3.0 or later](LICENSE). Documentation in
+`docs/` is licensed under [CC BY 4.0](LICENSE-docs). [NOTICE](NOTICE) lists
+anything adopted from another project.
+
+Using Tally, and owning the results you produce with it, carries no
+obligation. The licence's conditions apply only to people who distribute a
+changed version.
