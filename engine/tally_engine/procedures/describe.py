@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem, code_key, missing_mask
-from ..results import (Result, bar_chart, box_chart, col, fmt_n, fmt_num, fmt_p, histogram, scatter_chart, significant, size_word)
+from ..results import (Result, bar_chart, box_chart, col, fmt_n, fmt_num, fmt_p, histogram, listed, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 ANY = ("number", "text", "date")
@@ -194,12 +194,18 @@ def frequencies(ctx, slots, o):
             res.table(f"{ctx.short(name)}: statistics", [col("n", "Valid N", "int"), col("mean", "Mean"), col("median", "Median"), col("sd", "Std. deviation"), col("min", "Minimum", "auto"),
                                                         col("max", "Maximum", "auto"), col("q1", "25th percentile"), col("q3", "75th percentile")], [d])
         if o["chart"] == "bar" and len(shown) <= 40:
-            res.chart(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": of_valid, "values": [100 * v / w_valid for v in shown["sum"]]}],
-                                y_label=of_valid, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18))
+            ranked = [(ctx.vlabel(name, v), 100 * w / w_valid) for v, w in grouped["sum"].sort_values(ascending=False, kind="mergesort").items()]
+            res.chart(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": of_valid, "values": [100 * v / w_valid for v in shown["sum"]]}],
+                                     y_label=of_valid, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18),
+                           headline=f"“{ranked[0][0]}” was the most common answer for {ctx.short(name)}",
+                           description=f"A bar chart of {ctx.short(name)}, as a {of_valid.lower()} of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}.",
+                           n=n_valid))
         elif o["chart"] == "bar" and var["type"] == "number":
             h = histogram(ctx.label(name), valid[name].to_numpy(), x_label=ctx.short(name), weights=ctx.w(valid) if ctx.weighted else None, normal=False)
             if h:
-                res.chart(h)
+                res.chart(told(h, headline=f"How {ctx.short(name)} is spread across {fmt_n(len(valid))} cases",
+                               description=f"A histogram of {ctx.short(name)} for the {fmt_n(len(valid))} cases with a value, from {float(valid[name].min()):,.6g} to {float(valid[name].max()):,.6g}.",
+                               n=len(valid)))
     res.code = ctx.code_intro(slots["vars"], ctx.counted_codes(slots["vars"])) + "\n".join(
         (f"counts = df.groupby({n!r})[{ctx.weight!r}].sum()" if ctx.weighted else f"counts = df[{n!r}].value_counts().sort_index()") + f"\nprint(pd.DataFrame({{'count': counts, 'valid %': 100 * counts / counts.sum()}}))"
         for n in slots["vars"]) + "\n"
@@ -651,7 +657,21 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     if o["chart"] and R <= 12 and C <= 8:
         with np.errstate(divide="ignore", invalid="ignore"):
             share = 100 * table / ct[None, :]
-        res.chart(bar_chart(title, rl, [{"name": cl[j], "values": [float(share[i, j]) for i in range(R)]} for j in range(C)], y_label=f"% within {ctx.short(cname, 30)}", suffix="%", horizontal=max(len(x) for x in rl) > 18))
+        res.chart(told(bar_chart(title, rl, [{"name": cl[j], "values": [float(share[i, j]) for i in range(R)]} for j in range(C)], y_label=f"% within {ctx.short(cname, 30)}", suffix="%", horizontal=max(len(x) for x in rl) > 18),
+                       **crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), float(counts.sum()))))
+
+
+def crosstab_words(share, rl: list[str], cl: list[str], rname: str, cname: str, n: float) -> dict:
+    """A crosstab's chart in words: the answer whose share differs most
+    between the groups, where it was highest and where lowest."""
+    spread = [(float(np.nanmax(row) - np.nanmin(row)), i) for i, row in enumerate(share) if np.isfinite(row).any()]
+    out = {"n": n, "description": f"Grouped bars: the % giving each answer for {rname}, within each group of {cname} ({len(cl)} groups, {len(rl)} answers)."}
+    if spread and len(cl) > 1:
+        _, i = max(spread)
+        hi, lo = int(np.nanargmax(share[i])), int(np.nanargmin(share[i]))
+        out["headline"] = f"The share answering “{rl[i]}” was highest among “{cl[hi]}” and lowest among “{cl[lo]}”"
+        out["description"] += f" The biggest difference is for “{rl[i]}”: {fmt_num(float(share[i, hi]), 1)}% among “{cl[hi]}” against {fmt_num(float(share[i, lo]), 1)}% among “{cl[lo]}”."
+    return out
 
 
 MOST_GROUPS_COMPARED = 6        # fifteen pairs; more than that is a table nobody reads
@@ -847,8 +867,13 @@ def multiple_response(ctx, slots, o):
             g_rows.append(row)
         res.table(f"% of cases choosing each option, by {ctx.short(by)}", cols, g_rows, spanner=ctx.short(by))
         if o["chart"] and len(options) <= 15 and len(blev) <= 6:
-            res.chart(bar_chart(f"% of cases choosing each option, by {ctx.short(by)}", [l for l, _ in options], [{"name": ctx.vlabel(by, b), "values": [r[f"g{j}"] for r in g_rows]} for j, b in enumerate(blev)], y_label="% of cases", suffix="%", horizontal=True))
+            res.chart(told(bar_chart(f"% of cases choosing each option, by {ctx.short(by)}", [l for l, _ in options], [{"name": ctx.vlabel(by, b), "values": [r[f"g{j}"] for r in g_rows]} for j, b in enumerate(blev)], y_label="% of cases", suffix="%", horizontal=True),
+                           headline=f"“{top['option']}” was chosen most often",
+                           description=f"Grouped bars: the % of cases choosing each of {len(options)} options, for each group of {ctx.short(by)}.", n=int(any_answer.sum())))
     elif o["chart"] and len(options) <= 40:
-        res.chart(bar_chart("% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True))
+        ranked = sorted(((r["option"], r["pct_cases"]) for r in rows[:-1]), key=lambda x: -(x[1] or 0))
+        res.chart(told(bar_chart("% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True),
+                       headline=f"“{top['option']}” was chosen most often",
+                       description=f"A bar chart of the % of the {fmt_n(cases)} cases that answered choosing each option: {listed(ranked)}.", n=int(any_answer.sum())))
     res.code = ctx.code_intro(names) + (f"ticked = df[{names!r}].eq({o['counted']!r} if isinstance({o['counted']!r}, str) and not {o['counted']!r}.replace('.', '').isdigit() else float({o['counted']!r}))\nanswered = ticked.any(axis=1)\nprint(100 * ticked[answered].mean())  # % of cases\n")
     return res

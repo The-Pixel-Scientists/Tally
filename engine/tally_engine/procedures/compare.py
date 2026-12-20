@@ -12,7 +12,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import build_design, emm, fit_ols, pairwise
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, line_chart, significant, size_word
+from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 from .describe import describe_numbers, small_base_notice, weights_note
 
@@ -93,8 +93,14 @@ def means(ctx, slots, o):
             a = oneway_anova(df[name].to_numpy(dtype="float64"), df[by[0]].to_numpy(), None)
             res.table(f"{ctx.short(name)}: ANOVA table", ANOVA_COLS, anova_rows(a), ["Unweighted." if ctx.weighted else "", f"Eta squared = {a['eta2']:.3f}"])
         if o["chart"] and len(by) == 1 and len(rows) <= 31:
-            res.chart(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],
-                                y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]))
+            shown = [r for r in rows[:-1] if r.get("mean") is not None and r["mean"] == r["mean"]]
+            top = max(shown, key=lambda r: r["mean"]) if shown else None
+            res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],
+                                     y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
+                           headline=f"{ctx.short(name)} was highest on average for “{top['g0']}”" if top and len(shown) > 1 else None,
+                           description=f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: "
+                                       + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=2) + ".",
+                           n=sum(r.get("n") or 0 for r in rows[:-1])))
     res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', 'mean', 'std']))\n"
     return res
 
@@ -188,8 +194,12 @@ def ttest_independent(ctx, slots, o):
             res.sentence(f"There was no significant difference in {ctx.short(name)} between “{la}” (M = {fmt_num(m1)}, SD = {fmt_num(s1)}) and “{lb}” (M = {fmt_num(m2)}, SD = {fmt_num(s2)}), "
                          f"{kind}({fmt_num(dfree, 1) if dfree % 1 else int(dfree)}) = {fmt_num(main_t)}, {fmt_p(main_p)}, d = {fmt_num(d)}.")
         if o["chart"]:
-            res.chart(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by)}", [la, lb], [{"name": "Mean", "values": [m1, m2]}], y_label=f"Mean of {ctx.short(name, 40)}", decimals=2,
-                                errors=[[[rows[0].get("ci_lo"), rows[0].get("ci_hi")], [rows[1].get("ci_lo"), rows[1].get("ci_hi")]]]))
+            res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by)}", [la, lb], [{"name": "Mean", "values": [m1, m2]}], y_label=f"Mean of {ctx.short(name, 40)}", decimals=2,
+                                     errors=[[[rows[0].get("ci_lo"), rows[0].get("ci_hi")], [rows[1].get("ci_lo"), rows[1].get("ci_hi")]]]),
+                           headline=(f"{ctx.short(name)} was {'higher' if m1 > m2 else 'lower'} for “{la}” than for “{lb}”" if significant(main_p)
+                                     else f"No clear difference in {ctx.short(name)} between “{la}” and “{lb}”"),
+                           description=f"Two bars with 95% confidence intervals: the mean of {ctx.short(name)} is {fmt_num(m1)} for “{la}” and {fmt_num(m2)} for “{lb}” ({fmt_p(main_p)}).",
+                           n=(rows[0].get("n") or 0) + (rows[1].get("n") or 0)))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.ttest_ind(groups[0], groups[1], equal_var=False))  # Welch\n"
     return res
@@ -228,8 +238,11 @@ def ttest_paired(ctx, slots, o):
     else:
         res.sentence(f"There was no significant difference between {ctx.short(a)} (M = {fmt_num(da['mean'])}, SD = {fmt_num(da['sd'])}) and {ctx.short(b)} (M = {fmt_num(db['mean'])}, SD = {fmt_num(db['sd'])}), t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)}.")
     if o["chart"]:
-        res.chart(bar_chart("Means of the two measures", [ctx.short(a, 40), ctx.short(b, 40)], [{"name": "Mean", "values": [da["mean"], db["mean"]]}], y_label="Mean", decimals=2,
-                            errors=[[[da.get("ci_lo"), da.get("ci_hi")], [db.get("ci_lo"), db.get("ci_hi")]]]))
+        res.chart(told(bar_chart("Means of the two measures", [ctx.short(a, 40), ctx.short(b, 40)], [{"name": "Mean", "values": [da["mean"], db["mean"]]}], y_label="Mean", decimals=2,
+                                 errors=[[[da.get("ci_lo"), da.get("ci_hi")], [db.get("ci_lo"), db.get("ci_hi")]]]),
+                       headline=(f"{ctx.short(a)} was {direction(da['mean'], db['mean'])} {ctx.short(b)}" if significant(p) else f"No clear difference between {ctx.short(a)} and {ctx.short(b)}"),
+                       description=f"Two bars with 95% confidence intervals: the mean of {ctx.short(a)} is {fmt_num(da['mean'])} and of {ctx.short(b)} {fmt_num(db['mean'])}, for the same {fmt_n(dfree + 1)} cases ({fmt_p(p)}).",
+                       n=dfree + 1))
     res.code = ctx.code_intro([a, b]) + f"from scipy import stats\npair = df[[{a!r}, {b!r}]].dropna()\nprint(stats.ttest_rel(pair[{a!r}], pair[{b!r}]))\n"
     return res
 
@@ -390,8 +403,13 @@ def anova_oneway(ctx, slots, o):
         else:
             res.sentence(f"{ctx.short(name)} did not differ significantly between the groups of {ctx.short(by)}, {stat}, {fmt_p(p)}, {'R²' if ctx.weighted else 'η²'} = {fmt_num(eta)}.")
         if o["chart"]:
-            res.chart(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by)}", labels, [{"name": "Mean", "values": [r["mean"] for r in rows]}], y_label=f"Mean of {ctx.short(name, 40)}", decimals=2,
-                                errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows]], horizontal=len(labels) > 8))
+            res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by)}", labels, [{"name": "Mean", "values": [r["mean"] for r in rows]}], y_label=f"Mean of {ctx.short(name, 40)}", decimals=2,
+                                     errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows]], horizontal=len(labels) > 8),
+                           headline=(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, highest for “{hi['group']}”" if significant(p)
+                                     else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
+                           description=f"A bar chart of the mean of {ctx.short(name)} for each of {len(labels)} groups of {ctx.short(by)}, with 95% confidence intervals: "
+                                       + listed(sorted(((lab, r["mean"]) for lab, r in zip(labels, rows) if r.get("mean") is not None), key=lambda x: -x[1]), suffix="", decimals=2) + f" ({fmt_p(p)}).",
+                           n=sum(r.get("n") or 0 for r in rows)))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\nprint(stats.tukey_hsd(*groups))\n"
     return res
