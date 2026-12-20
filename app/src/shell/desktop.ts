@@ -35,7 +35,7 @@ export async function newWindow(): Promise<void> {
  * Follows the shell's menus: File > Open sends a path, the View menu sends
  * an action. Returns a function that stops listening.
  */
-export async function listenToShell(handlers: { open: (path: string) => void; pending: () => void; menu: (action: MenuAction) => void; saveAs: (path: string) => void }): Promise<() => void> {
+export async function listenToShell(handlers: { open: (path: string) => void; pending: () => void; menu: (action: MenuAction) => void; saveAs: (path: string) => void; closeRequested: (quitting: boolean) => void }): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
   const stops = await Promise.all([
     listen<{ path: string }>('file://open', (e) => handlers.open(e.payload.path)),
@@ -43,6 +43,8 @@ export async function listenToShell(handlers: { open: (path: string) => void; pe
     listen('file://pending', () => handlers.pending()),
     // File > Save As: the shell has already asked where, and the path ends .tally.
     listen<{ path: string }>('file://save-as', (e) => handlers.saveAs(e.payload.path)),
+    // Closing this window, or quitting, while it said it holds unsaved work (#157).
+    listen<{ quitting: boolean }>('window://close-requested', (e) => handlers.closeRequested(e.payload.quitting === true)),
   ]);
   return () => stops.forEach((stop) => stop());
 }
@@ -88,3 +90,15 @@ export const desktopAddons: AddonApi = {
     return invoke<AddonStatus | void>('remove_addon', { name });
   },
 };
+
+/** Tells the shell whether this window holds unsaved work, so closing it or quitting asks first (#157). */
+export async function setWindowUnsaved(unsaved: boolean): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('set_unsaved', { unsaved });
+}
+
+/** Lets this window close after the person answered; quit carries a quit on to the other windows. */
+export async function closeWindow(quit: boolean): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('close_window', { quit });
+}

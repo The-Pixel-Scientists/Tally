@@ -32,7 +32,7 @@ export function DataWorkspace() {
 }
 
 function OpenFile({ file }: { file: DataFile }) {
-  const { transform, steps } = useStore();
+  const { transform, steps, unsaved } = useStore();
   const [labels, setLabels] = useState(true);
   const [tab, setTab] = useState('cases');
   const { check, error } = useCheck(file);
@@ -61,7 +61,7 @@ function OpenFile({ file }: { file: DataFile }) {
             {file.project && (
               <>
                 <span aria-hidden="true">·</span>
-                <span title={file.project.path}>{file.unsaved ? 'Changed since it was saved' : `Saved as ${file.project.path.split(/[\\/]/).at(-1)}`}</span>
+                <span title={file.project.path}>{unsaved ? 'Changed since it was saved' : `Saved as ${file.project.path.split(/[\\/]/).at(-1)}`}</span>
               </>
             )}
             <FileState icon="weight" label="Weight" value={weightWords(file)} onClear={() => void transform({ op: 'weight', var: null })} clear="Turn off weighting" />

@@ -13,18 +13,21 @@ import { CommandPalette } from '../shell/CommandPalette.tsx';
 import { DropAndPaste } from '../shell/DropAndPaste.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { Toasts } from '../shell/Toasts.tsx';
-import { inDesktop, listenToShell, pickDataFile, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenToShell, pickDataFile, setWindowUnsaved, takePendingOpens } from '../shell/desktop.ts';
 import { shortcutGroups } from '../shell/shortcuts.ts';
 import { StoreProvider, useStore } from './store.tsx';
 import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
 import { learnt } from './hints.ts';
 import { EngineWait } from '../shell/EngineWait.tsx';
+import { CloseAsk } from '../shell/CloseAsk.tsx';
 
 const byKey: Record<string, Workspace> = { '1': 'data', '2': 'analyse', '3': 'report' };
 
 function Window() {
-  const { workspace, setWorkspace, loading, openPath, say, saveProject } = useStore();
+  const { workspace, setWorkspace, loading, openPath, say, saveProject, unsaved } = useStore();
+  // Set while the shell holds a close or quit for the person's answer (#157).
+  const [closing, setClosing] = useState<boolean | null>(null);
   // The shell's listeners are set once; they reach the newest save through this.
   const saveRef = useRef(saveProject);
   saveRef.current = saveProject;
@@ -59,6 +62,7 @@ function Window() {
       open: (path) => void openPath(path),
       pending: openPending,
       saveAs: (path) => void saveRef.current({ path }),
+      closeRequested: (quitting) => setClosing(quitting),
       menu: (action) => {
         if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
@@ -75,6 +79,12 @@ function Window() {
       stop?.();
     };
   }, [desktop, openPath, setWorkspace, say]);
+
+  // The shell holds closing and quitting while this window has unsaved work (#157).
+  useEffect(() => {
+    if (!desktop) return;
+    void setWindowUnsaved(unsaved === true).catch(() => undefined);
+  }, [desktop, unsaved]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -128,6 +138,14 @@ function Window() {
       <DropAndPaste />
       <FirstOpen />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
+      <CloseAsk
+        quitting={closing}
+        onAnswer={(close) => {
+          const quit = closing === true;
+          setClosing(null);
+          if (close) void closeWindow(quit).catch((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger'));
+        }}
+      />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
       <Toasts />
     </>

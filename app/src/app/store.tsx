@@ -114,7 +114,9 @@ interface Store {
   /** The name of a file being opened, while the engine reads it. */
   opening: string | null;
   /** Saves the open file as a .tally project (#22). */
-  saveProject: (how?: { as?: boolean; path?: string }) => Promise<void>;
+  saveProject: (how?: { as?: boolean; path?: string }) => Promise<boolean>;
+  /** Whether the open file changed since it was saved as a project; null when it never was. */
+  unsaved: boolean | null;
   /** Asks the engine for the catalogue and files again, after they failed to load. */
   retryLoad: () => void;
 }
@@ -376,6 +378,23 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, fail, say],
   );
 
+  // Whether the open file has unsaved work (#157). The engine compares the
+  // file, its steps and its Report with the saved project; it is asked again
+  // a moment after the Report changes, without reloading the file itself.
+  const [unsaved, setUnsaved] = useState<boolean | null>(null);
+  useEffect(() => setUnsaved(file?.unsaved ?? null), [file]);
+  useEffect(() => {
+    if (!engine || !file?.project) return;
+    const id = file.id;
+    const t = setTimeout(() => {
+      engine.file(id).then(
+        (now) => setUnsaved(now.unsaved ?? null),
+        () => undefined,
+      );
+    }, 300);
+    return () => clearTimeout(t);
+  }, [engine, file, output]);
+
   /**
    * Saves the open file as a .tally project (#22). Save goes where it was
    * last saved, or asks where the first time; Save As asks every time,
@@ -385,7 +404,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     async (how: { as?: boolean; path?: string } = {}) => {
       if (!engine || !file) {
         say('Open a file first, then save it as a project.');
-        return;
+        return false;
       }
       let path = how.path ?? (how.as ? undefined : file.project?.path);
       if (!path) {
@@ -395,9 +414,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         });
         if (picked === undefined) {
           say('Saving a project needs the desktop app, which can choose where it goes.');
-          return;
+          return false;
         }
-        if (!picked) return;
+        if (!picked) return false;
         path = picked;
       }
       try {
@@ -406,8 +425,10 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFiles(await engine.files());
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         say(`Saved ${path.split(/[\\/]/).at(-1) ?? path}.`, 'success');
+        return true;
       } catch (error) {
         fail(error);
+        return false;
       }
     },
     [engine, file, fail, say],
@@ -655,8 +676,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
