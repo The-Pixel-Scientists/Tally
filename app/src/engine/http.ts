@@ -56,6 +56,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },
+    openPath: async (path) => (await call<{ file: DataFile }>('POST', '/files/open', { path })).file,
     upload: async (file) => {
       const form = new FormData();
       form.append('file', file);

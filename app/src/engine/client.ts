@@ -29,6 +29,8 @@ export interface Engine {
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string }>;
   deleteResult(id: string, resultId: string): Promise<void>;
+  /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
+  openPath(path: string): Promise<DataFile>;
   /** Reads a file the person chose and keeps it as a data file. */
   upload(file: File): Promise<DataFile>;
 }

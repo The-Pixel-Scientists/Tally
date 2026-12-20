@@ -125,6 +125,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       if (left.length === list.length) throw new EngineError('That result has already gone.', 404);
       results.set(id, left);
     },
+    openPath: async () => {
+      throw cannot('open a file by its path');
+    },
     upload: async (file) => {
       if (!/\.(csv|tsv|txt)$/i.test(file.name)) throw cannot(`read ${file.name.split('.').pop()?.toUpperCase() ?? 'that'} files; it reads CSV only`);
       const id = `Opened${(++made).toString(16).padStart(16, '0')}`;
