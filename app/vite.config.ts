@@ -12,7 +12,14 @@ export default defineConfig({
   // public/scheme.js comes from Fairfold with the rest of src/fairfold/.
   publicDir: 'src/fairfold/public',
   clearScreen: false,
-  server: { port: 5173, strictPort: true },
+  server: {
+    port: 5173,
+    strictPort: true,
+    // pnpm dev:engine passes calls under /engine to an engine started by hand.
+    proxy: process.env['TALLY_ENGINE_URL']
+      ? { '/engine': { target: process.env['TALLY_ENGINE_URL'], changeOrigin: true, rewrite: (path) => path.replace(/^\/engine/, '') } }
+      : undefined,
+  },
   // A desktop app loads from disk, so one larger chunk costs nothing on a network.
   build: { target: 'es2023', outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1200 },
   test: {

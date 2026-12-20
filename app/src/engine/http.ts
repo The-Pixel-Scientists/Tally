@@ -17,12 +17,14 @@ export interface EngineInfo {
   token: string;
 }
 
+const CHUNK = 8 * 1024 * 1024;
+
 export function httpEngine(info: () => EngineInfo): Engine {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     const { state, baseUrl, token } = info();
     if (state !== 'ready') throw new EngineError('The engine is starting. Try again in a moment.', 503);
-    const init: RequestInit = { method, headers: { Authorization: `Bearer ${token}` } };
-    if (body instanceof FormData) init.body = body;
+    const init: RequestInit = { method, headers: { Authorization: `Bearer ${token}`, ...headers } };
+    if (body instanceof Blob) init.body = body;
     else if (body !== undefined) {
       init.body = JSON.stringify(body);
       init.headers = { ...init.headers, 'Content-Type': 'application/json' };
@@ -34,7 +36,8 @@ export function httpEngine(info: () => EngineInfo): Engine {
       throw new EngineError('The engine stopped before it answered. It restarts by itself.', 0);
     }
     const data = (await response.json().catch(() => ({}))) as { error?: string };
-    if (!response.ok) throw new EngineError(data.error ?? `The engine answered ${response.status}.`, response.status);
+    // 308 is the engine's "send the rest" during an upload.
+    if (!response.ok && response.status !== 308) throw new EngineError(data.error ?? `The engine answered ${response.status}.`, response.status);
     return data as T;
   }
   const f = (id: string) => `/files/${encodeURIComponent(id)}`;
@@ -50,17 +53,28 @@ export function httpEngine(info: () => EngineInfo): Engine {
     },
     check: async (id) => (await call<{ check: Check }>('GET', `${f(id)}/check`)).check,
     results: async (id) => (await call<{ results: Result[] }>('GET', `${f(id)}/output`)).results,
-    run: async (id, request: RunRequest) => (await call<{ result: Result }>('POST', `${f(id)}/run`, request)).result,
+    // The engine takes the dialog's answers as a spec: { slots, options }.
+    run: async (id, { procedure, slots, options, keep }: RunRequest) =>
+      (await call<{ result: Result }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true })).result,
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
     transform: (id, body) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/transform`, body),
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },
-    openPath: async (path) => (await call<{ file: DataFile }>('POST', '/files/open', { path })).file,
+    openPath: async (path) => {
+      const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/open', { path });
+      return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
+    },
+    // In pieces, as the engine takes a file it cannot read from a path.
     upload: async (file) => {
-      const form = new FormData();
-      form.append('file', file);
-      return (await call<{ file: DataFile }>('POST', '/uploads', form)).file;
+      const about = { fileName: file.name, size: file.size };
+      const { id } = await call<{ id: string }>('POST', '/uploads', about);
+      for (let start = 0; start < file.size; start += CHUNK) {
+        const end = Math.min(file.size, start + CHUNK) - 1;
+        await call('PUT', `/uploads/${id}/chunk`, file.slice(start, end + 1), { 'Content-Range': `bytes ${start}-${end}/${file.size}` });
+      }
+      const { file: kept } = await call<{ file: { id: string } }>('POST', `/uploads/${id}/finish`, about);
+      return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
     },
   };
 }

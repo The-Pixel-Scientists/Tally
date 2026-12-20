@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { httpEngine } from './http.ts';
+
+const ready = { state: 'ready' as const, baseUrl: 'http://127.0.0.1:4000', token: 't0k' };
+
+function stubFetch(answer: (url: string, init: RequestInit) => [number, unknown]) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    const [status, body] = answer(url, init);
+    return new Response(JSON.stringify(body), { status });
+  });
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('httpEngine', () => {
+  it('sends the token on every call and reads the latest one', async () => {
+    let info = ready;
+    const calls = stubFetch(() => [200, { files: [] }]);
+    const engine = httpEngine(() => info);
+    await engine.files();
+    info = { ...ready, baseUrl: 'http://127.0.0.1:5000', token: 'new' };
+    await engine.files();
+    expect(calls.map((c) => [c.url, (c.init.headers as Record<string, string>)['Authorization']])).toEqual([
+      ['http://127.0.0.1:4000/files', 'Bearer t0k'],
+      ['http://127.0.0.1:5000/files', 'Bearer new'],
+    ]);
+  });
+
+  it('says the engine is starting rather than calling it', async () => {
+    const engine = httpEngine(() => ({ ...ready, state: 'restarting' }));
+    await expect(engine.files()).rejects.toThrow(/starting/);
+  });
+
+  it('passes the engine’s own words on a refusal', async () => {
+    stubFetch(() => [400, { error: 'Type a name for the file.' }]);
+    await expect(httpEngine(() => ready).file('x')).rejects.toThrow('Type a name for the file.');
+  });
+
+  it('uploads in pieces with their byte ranges, then opens the kept file', async () => {
+    const calls = stubFetch((url) => {
+      if (url.endsWith('/uploads')) return [200, { id: 'abc' }];
+      if (url.includes('/chunk')) return [308, {}];
+      if (url.endsWith('/finish')) return [200, { file: { id: 'F1' } }];
+      return [200, { file: { id: 'F1', name: 'big' } }];
+    });
+    const bytes = new Uint8Array(9 * 1024 * 1024 + 5);
+    const file = await httpEngine(() => ready).upload(new File([bytes], 'big.csv'));
+    expect(file.id).toBe('F1');
+    const ranges = calls.filter((c) => c.url.includes('/chunk')).map((c) => (c.init.headers as Record<string, string>)['Content-Range']);
+    expect(ranges).toEqual([`bytes 0-8388607/${bytes.length}`, `bytes 8388608-${bytes.length - 1}/${bytes.length}`]);
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ fileName: 'big.csv', size: bytes.length });
+  });
+
+  it('opens a file by its path', async () => {
+    const calls = stubFetch((url) => [200, url.endsWith('/open') ? { file: { id: 'F2' } } : { file: { id: 'F2', name: 'survey' } }]);
+    expect((await httpEngine(() => ready).openPath('/home/me/survey.sav')).name).toBe('survey');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ path: '/home/me/survey.sav' });
+  });
+});
+
+describe('httpEngine run', () => {
+  it('sends the dialog’s answers as the engine’s spec', async () => {
+    const calls = stubFetch(() => [200, { result: { id: 'r1' } }]);
+    await httpEngine(() => ready).run('F', { procedure: 'frequencies', slots: { vars: ['region'] }, options: { chart: 'bar' } });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ procedure: 'frequencies', spec: { slots: { vars: ['region'] }, options: { chart: 'bar' } }, keep: true });
+  });
+});

@@ -44,7 +44,7 @@ export function score(text: string, query: string): number {
   return total;
 }
 
-export function CommandPalette({ open, onOpenChange, onOpenFile }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void }) {
+export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void; onShortcuts: () => void }) {
   const { catalogue, file, setWorkspace, chooseProcedure, results } = useStore();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -59,6 +59,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile }: { open: boole
     ];
     const actions: Command[] = [
       { id: 'open', group: 'Actions', title: 'Open a file…', detail: 'CSV, SPSS, Stata, SAS, Excel or Parquet', icon: 'open', words: 'import upload load', run: onOpenFile },
+      { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: onShortcuts },
       { id: 'scheme-dark', group: 'Actions', title: 'Use the dark appearance', icon: 'chevron', words: 'theme night', run: () => setSchemeChoice('dark') },
       { id: 'scheme-light', group: 'Actions', title: 'Use the light appearance', icon: 'chevron', words: 'theme day', run: () => setSchemeChoice('light') },
       { id: 'scheme-device', group: 'Actions', title: "Follow the device's appearance", icon: 'chevron', words: 'theme system', run: () => setSchemeChoice('device') },
@@ -82,7 +83,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile }: { open: boole
       run: () => setWorkspace('data'),
     }));
     return [...go, ...actions, ...analyses, ...variables];
-  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile]);
+  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts]);
 
   const shown = useMemo(() => {
     if (!query.trim()) return commands.filter((c) => c.group !== 'Variables').slice(0, 14);

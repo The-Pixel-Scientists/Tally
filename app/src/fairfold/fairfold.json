@@ -41,6 +41,10 @@
       "sha256": "a3533f83e3d998231d4c4e39655fc876a4b78c8d3210509d9cadc6c49076467e"
     },
     {
+      "path": "src/dialog/ShortcutsDialog.tsx",
+      "sha256": "1018050452a3af671b49d5466280e25da4361758dc689379850ac9201a0ff9ed"
+    },
+    {
       "path": "src/data/Tabs.tsx",
       "sha256": "0b814cf0f9be448f6fe2e78748096bb283123ca8230784992f5353566f531124"
     },

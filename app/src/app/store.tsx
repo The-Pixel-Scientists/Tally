@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
+import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import type { Engine } from '../engine/index.ts';
 import type { Catalogue, DataFile, FileSummary, Result, RunRequest } from '../engine/types.ts';
 
@@ -32,6 +33,7 @@ interface Store {
   focusResult: string | null;
   openFile: (id: string) => Promise<void>;
   upload: (file: File) => Promise<void>;
+  openPath: (path: string) => Promise<void>;
   run: (request: RunRequest) => Promise<Result | null>;
   deleteResult: (id: string) => Promise<void>;
   transform: (body: Record<string, unknown>) => Promise<void>;
@@ -129,6 +131,24 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, fail, say],
   );
 
+  const openPath = useCallback(
+    async (path: string) => {
+      if (!engine) return;
+      try {
+        const next = await engine.openPath(path);
+        if (inDesktop()) void addRecentFile(path).catch(() => undefined);
+        setFiles(await engine.files());
+        setFile(next);
+        setResults([]);
+        setWorkspace('data');
+        say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, fail, say],
+  );
+
   const run = useCallback(
     async (request: RunRequest) => {
       if (!engine || !file) return null;
@@ -179,8 +199,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, []);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, run, deleteResult, transform, toasts, say, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, run, deleteResult, transform, toasts, say, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, deleteResult, transform, toasts, say, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, deleteResult, transform, toasts, say, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

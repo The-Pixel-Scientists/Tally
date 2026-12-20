@@ -27,6 +27,7 @@ export const FILES = [
   'src/EmptyState.tsx',
   'src/dialog/Dialog.tsx',
   'src/dialog/nonce.ts',
+  'src/dialog/ShortcutsDialog.tsx',
   'src/data/Tabs.tsx',
   'src/layout/Notice.tsx',
   'src/layout/Tag.tsx',

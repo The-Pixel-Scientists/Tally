@@ -24,7 +24,7 @@ const workspaces: { id: Workspace; label: string; icon: IconName; key: string }[
   { id: 'report', label: 'Report', icon: 'report', key: '3' },
 ];
 
-export function Shell({ children, onPalette }: { children: ReactNode; onPalette: () => void }) {
+export function Shell({ children, onPalette, onOpenFile, onShortcuts }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onShortcuts: () => void }) {
   const { workspace, setWorkspace, files, file, openFile, upload, results, engine } = useStore();
   const picker = useRef<HTMLInputElement>(null);
 
@@ -90,7 +90,7 @@ export function Shell({ children, onPalette }: { children: ReactNode; onPalette:
             </h2>
             <button
               type="button"
-              onClick={() => picker.current?.click()}
+              onClick={onOpenFile}
               className="inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink"
             >
               <Icon name="plus" />
@@ -137,6 +137,10 @@ export function Shell({ children, onPalette }: { children: ReactNode; onPalette:
 
         <div className="flex flex-col gap-3 px-1">
           <EngineStatus kind={engine?.kind} />
+          <button type="button" onClick={onShortcuts} className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
+            <Kbd>?</Kbd>
+            Keyboard shortcuts
+          </button>
           {/* Fairfold's switch, fitted to the side column: the legend is read out but not shown. */}
           <ColourSchemeSwitch className="[&_label]:gap-1 [&_label]:px-2 [&_legend]:sr-only" />
         </div>

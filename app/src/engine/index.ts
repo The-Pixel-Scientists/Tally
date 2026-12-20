@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Picks the engine. Inside the Tauri shell the real engine answers; in a plain
-// browser (pnpm dev on its own, or a test) the recorded answers do.
+// browser (pnpm dev on its own, or a test) the recorded answers do, unless
+// pnpm dev:engine points the page at an engine started by hand.
 
 import type { Engine } from './client.ts';
 import { httpEngine } from './http.ts';
@@ -19,6 +20,9 @@ export async function connectEngine(): Promise<Engine> {
     });
     return httpEngine(() => info);
   }
+  // pnpm dev:engine: a real engine started by hand, reached through Vite's proxy.
+  const token = import.meta.env['VITE_ENGINE_TOKEN'] as string | undefined;
+  if (token) return httpEngine(() => ({ state: 'ready', baseUrl: '/engine', token }));
   const recording = (await import('../../fixtures/recorded-engine.json')).default as unknown as Recording;
   return recordedEngine(recording);
 }
