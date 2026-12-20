@@ -7,7 +7,7 @@
 
 import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
-import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
 
 import type { EngineState } from './client.ts';
 
@@ -87,6 +87,16 @@ export function httpEngine(info: () => EngineInfo): Engine {
       call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
+    assistant: () => call<Assistant>('GET', '/assistant'),
+    setAssistant: async (enabled) => {
+      await call<{ enabled: boolean }>('PUT', '/assistant', { enabled });
+      return call<Assistant>('GET', '/assistant');
+    },
+    assistantActivity: async () => {
+      // The engine lists them oldest first; the newest come first here.
+      const { activity } = await call<{ activity: AssistantCall[] }>('GET', '/assistant/activity');
+      return [...activity].reverse();
+    },
     saveProject: async (id, path) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, path ? { path } : {})).file,
     duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
     deleteFile: async (id) => {
