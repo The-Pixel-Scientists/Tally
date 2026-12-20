@@ -46,6 +46,15 @@ web page makes, so one engine serves the web and the desktop.
 - **uv for the runtime.** It fetches a relocatable Python, installs pinned
   and hashed packages into it, and runs the scripts Tally writes.
 
+## Charts and reports
+
+The engine describes a chart as data and never draws it. A chart package in
+the interface turns each description into SVG, and every export starts from
+that SVG: the web page report uses it as it is, the shell turns it into PNG
+with resvg and into tagged PDF with Typst, and the engine places it in Word
+and slide files. The package knows nothing about the app, so it can be used
+outside it. The [report and chart studio](STUDIO.md) sets out the plan.
+
 ## Project files
 
 A project is one `.tally` file: a zip holding the data as Parquet, the
