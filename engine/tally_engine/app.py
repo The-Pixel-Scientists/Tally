@@ -12,6 +12,7 @@ reaches a route (guard below). The person's files are their own folder
     GET    /catalogue                        the analyses, their dialogs, the goals
     GET    /files                            the person's files
     POST   /files/open                       read a file on this computer, by its path, into a file of Tally's
+    POST   /files/paste                      a table pasted from the clipboard into a new file
     POST   /uploads                          start an upload (for a file the interface holds, not a path)
     PUT    /uploads/<id>/chunk               one piece of it
     POST   /uploads/<id>/finish              read the upload into a file
@@ -51,8 +52,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import chooser, export as exporting, project, quality, replay, transforms
-from .datasets import (FILE_TYPES, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
+from . import chooser, export as exporting, project, quality, readers, replay, transforms
+from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_upload, summary)
 from .expressions import FUNCTION_HELP
 from .procedures import FAMILIES, load_all, run as run_procedure
@@ -183,7 +184,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None,
         if not name:
             raise Problem("Choose a file.")
         if ext not in FILE_TYPES:
-            raise Problem("Tally opens CSV, Excel (.xlsx), SPSS (.sav, .zsav, .por), Stata (.dta), SAS (.sas7bdat, .xpt) and Parquet files.")
+            raise Problem(OPENS)
         if not isinstance(size, int) or size < 1:
             raise Problem("That file is empty. Choose another file.")
         if size > UPLOAD_LIMIT:
@@ -253,7 +254,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None,
         """A data file read into a new file of Tally's: from an upload, or
         straight from the person's disk."""
         df, known, details = read_upload(path, name, data.get("sheet"))
-        if details["format"] in ("CSV", "tab-separated text", "text", "Excel"):
+        if details["format"] in ("CSV", "tab-separated text", "text", "Excel", "OpenDocument spreadsheet", "JSON", "JSON Lines"):
             df = maybe_dates(df)
         df, variables = adopt_frame(df, known)
         if not len(df):
@@ -288,6 +289,30 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None,
 
         def work():
             return {"file": summary(take_in(files, path, os.path.basename(path), data))}
+        return await run_in_threadpool(work)
+
+    @app.post("/files/paste")
+    async def paste(request: Request):
+        """A table pasted from the clipboard: tab-separated as a spreadsheet
+        copies it, or commas. The first row names the columns."""
+        files = files_for(request)
+        data = await body(request)
+        text = data.get("text")
+        if not isinstance(text, str):
+            raise Problem("There is nothing on the clipboard to make a table from.")
+        if len(text) > UPLOAD_LIMIT:
+            raise Problem(f"That is more than {UPLOAD_LIMIT // (1024 * 1024)} MB of text. Save it as a file and open that.")
+
+        def work():
+            try:
+                df = readers.read_pasted(text)
+            except readers.ReadError as e:
+                raise Problem(str(e)) from None
+            df, variables = adopt_frame(maybe_dates(df))
+            if not len(df):
+                raise Problem("That text has column names but no rows of data.")
+            name = clean_name(data.get("name")) or "Pasted data"
+            return {"file": summary(files.create(name, df, {v["name"]: v for v in variables}, {"kind": "pasted"}))}
         return await run_in_threadpool(work)
 
     # ------------------------------------------------------------ one file

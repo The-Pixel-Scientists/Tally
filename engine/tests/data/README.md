@@ -5,6 +5,8 @@ person, survey or grant is in any of these files.
 
 - `study.csv`: 600 made-up survey respondents (region, gender, age, income, six agreement questions,
   three scores, a weight, a time to an event and so on). Most analyses are tested on it.
+- `study50.ods`: the first 50 cases of `study.csv`, saved by LibreOffice Calc, so the OpenDocument
+  reader is tested on the layout a real spreadsheet program writes.
 - `binary.csv`, `gaps.csv`, `series.csv`, `studies.csv`: smaller sets for the analyses that need
   another shape: yes-or-no outcomes, values missing on purpose, a monthly series of twelve years, and
   fourteen studies for meta-analysis.

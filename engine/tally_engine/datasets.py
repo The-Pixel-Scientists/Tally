@@ -37,6 +37,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import readers
 from .storage import now
 
 UPLOAD_LIMIT = 300 * 1024 * 1024
@@ -46,6 +47,8 @@ UPLOAD_LIMIT = 300 * 1024 * 1024
 # thousand.
 ROW_GROUP = 20_000
 MAX_VARIABLES = 5000
+OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), Stata (.dta), SAS (.sas7bdat, .xpt), "
+         "Parquet and JSON files.")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 MEASURES = ("nominal", "ordinal", "scale")
@@ -53,6 +56,7 @@ FILE_TYPES = {
     "csv": "CSV", "tsv": "tab-separated text", "txt": "text", "xlsx": "Excel", "xlsm": "Excel",
     "sav": "SPSS", "zsav": "SPSS", "por": "SPSS portable", "dta": "Stata",
     "sas7bdat": "SAS", "xpt": "SAS transport", "parquet": "Parquet",
+    "ods": "OpenDocument spreadsheet", "json": "JSON", "jsonl": "JSON Lines", "ndjson": "JSON Lines",
 }
 
 
@@ -275,7 +279,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None) -> tuple[pd
     of each variable by its original name, details for the file's source)."""
     ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
     if ext not in FILE_TYPES:
-        raise Problem("Tally opens CSV, Excel (.xlsx), SPSS (.sav, .zsav, .por), Stata (.dta), SAS (.sas7bdat, .xpt) and Parquet files.")
+        raise Problem(OPENS)
     known: dict[str, dict] = {}
     details: dict = {"format": FILE_TYPES[ext]}
     try:
@@ -289,6 +293,11 @@ def read_upload(path: str, file_name: str, sheet: str | None = None) -> tuple[pd
             df = pd.read_excel(book, sheet_name=use)
         elif ext == "parquet":
             df = pd.read_parquet(path)
+        elif ext == "ods":
+            df, more = readers.read_ods(path, sheet)
+            details.update(more)
+        elif ext in ("json", "jsonl", "ndjson"):
+            df = readers.read_json(path, lines=ext != "json")
         else:
             import pyreadstat
 
@@ -320,6 +329,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None) -> tuple[pd
                 known[col] = k
     except Problem:
         raise
+    except readers.ReadError as e:
+        raise Problem(str(e))
     except Exception as e:  # a damaged or mislabelled file
         raise Problem(f"That file could not be read as {FILE_TYPES[ext]}: {str(e)[:200]}")
     if df.shape[1] == 0:
