@@ -13,6 +13,9 @@ import { useStore } from '../app/store.tsx';
 import type { Mode } from '../app/store.tsx';
 import { ModeChoice } from '../analyse/ModeChoice.tsx';
 import { setHintsOn, useHintsOn } from '../app/hints.ts';
+import { AddonSettings } from './AddonSettings.tsx';
+import { desktopAddons, inDesktop } from './desktop.ts';
+import type { AddonApi } from './desktop.ts';
 import { FONTS, SIZES, setReading, useReading } from '../app/reading.ts';
 import type { ReadingFont, ReadingSize } from '../app/reading.ts';
 
@@ -39,7 +42,7 @@ export function FirstOpen() {
   );
 }
 
-export function PreferencesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function PreferencesDialog({ open, onOpenChange, addons = inDesktop() ? desktopAddons : null }: { open: boolean; onOpenChange: (open: boolean) => void; addons?: AddonApi | null }) {
   const { mode, setMode, say } = useStore();
   return (
     <Dialog
@@ -76,6 +79,7 @@ export function PreferencesDialog({ open, onOpenChange }: { open: boolean; onOpe
         </section>
         <ReadingSettings />
         <ShortcutSettings />
+        {addons && <AddonSettings api={addons} />}
       </div>
     </Dialog>
   );

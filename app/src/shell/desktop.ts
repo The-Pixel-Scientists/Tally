@@ -44,3 +44,45 @@ export async function listenToShell(handlers: { open: (path: string) => void; pe
   ]);
   return () => stops.forEach((stop) => stop());
 }
+
+/** An optional part of Tally the person installs only if they want it (#137). */
+export interface AddonStatus {
+  name: string;
+  installed: boolean;
+  /** Came with Tally's installer, so it cannot be removed here. */
+  bundled: boolean;
+  version: string | null;
+  canDownload: boolean;
+  /** Why it cannot be downloaded, when it cannot. */
+  reason?: string | null;
+}
+
+export interface AddonApi {
+  status: (name: string) => Promise<AddonStatus>;
+  install: (name: string, progress: (received: number, total: number | null) => void) => Promise<AddonStatus>;
+  remove: (name: string) => Promise<AddonStatus | void>;
+}
+
+/** The shell's add-on commands (src-tauri/ENGINE.md). Installing or removing restarts the engine. */
+export const desktopAddons: AddonApi = {
+  async status(name) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<AddonStatus>('addon_status', { name });
+  },
+  async install(name, progress) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const { listen } = await import('@tauri-apps/api/event');
+    const stop = await listen<{ name: string; received: number; total: number | null }>('addon://progress', (e) => {
+      if (e.payload.name === name) progress(e.payload.received, e.payload.total);
+    });
+    try {
+      return await invoke<AddonStatus>('install_addon', { name });
+    } finally {
+      stop();
+    }
+  },
+  async remove(name) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<AddonStatus | void>('remove_addon', { name });
+  },
+};
