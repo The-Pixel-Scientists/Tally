@@ -14,7 +14,7 @@ from .. import survey
 from ..datasets import Problem
 from ..models import FAMILIES, GlmFit, auc, build_design, fit_glm, fit_linear, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
 from ..results import Result, bar_chart, col, fmt_num, fmt_p, forest_chart, histogram, line_chart, scatter_chart, significant, size_word
-from . import WEIGHT_COL as W, Opt, Slot, procedure
+from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .describe import weights_note
 
 CAT = ("nominal", "ordinal")
@@ -206,6 +206,7 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
              Opt("diagnostics", "Checks: collinearity (VIF), Durbin-Watson, unusual cases", "check", True), Opt("chart", "Residual charts", "check", True)],
     about="Ordinary least squares with standardised coefficients, confidence intervals and the usual checks. With a weight on it is the survey-weighted regression with standard errors that allow for the weighting. "
           "It also takes a cluster for the standard errors, fixed effects, and robust (HC3) standard errors.",
+    one_of=ONE_PREDICTOR,
 )
 def regression_linear(ctx, slots, o):
     need_predictors(slots)
@@ -320,6 +321,7 @@ def hosmer_lemeshow(y, p, groups: int = 10) -> tuple[float, int, float]:
     slots=[Slot("dependent", "Outcome (two categories)", measures=("nominal", "ordinal", "scale"), types=("number", "text"))] + PREDICTORS + MODEL_EXTRAS,
     options=[Opt("event", "Category to predict (empty: the higher one)", "text", "", levels_of="dependent"), Opt("chart", "Charts: odds ratios and ROC curve", "check", True)],
     about="Odds ratios with confidence intervals, model fit, a classification table, the Hosmer-Lemeshow test and the area under the ROC curve. It also takes a cluster for the standard errors, and fixed effects.",
+    one_of=ONE_PREDICTOR,
 )
 def regression_logistic(ctx, slots, o):
     need_predictors(slots)
@@ -395,6 +397,7 @@ def regression_logistic(ctx, slots, o):
                                                                    ("logit", "Yes or no, coded 0 and 1 (logit)"), ("probit", "Yes or no, coded 0 and 1 (probit)"), ("gaussian", "An ordinary measure (normal)"))),
              Opt("chart", "Chart of the ratios", "check", True)],
     about="Poisson, negative binomial, gamma, logit, probit and normal models, with rate or odds ratios where they apply. Each also takes a cluster for the standard errors, and fixed effects.",
+    one_of=ONE_PREDICTOR,
 )
 def glm(ctx, slots, o):
     need_predictors(slots)
@@ -503,6 +506,7 @@ FEW_CLUSTERS = "The sample has too few clusters to test a model with this many c
     slots=[Slot("dependent", "Outcome (categories)", measures=CAT, types=("number", "text"))] + PREDICTORS,
     options=[Opt("reference", "Reference category (empty: the first)", "text", "", levels_of="dependent")],
     about="Each outcome category is compared with a reference category; the ratios are relative risk ratios. With a survey weight the standard errors allow for the weighting and the file's strata and clusters.",
+    one_of=ONE_PREDICTOR,
 )
 def regression_multinomial(ctx, slots, o):
     import statsmodels.api as sm
@@ -582,6 +586,7 @@ def regression_multinomial(ctx, slots, o):
     slots=[Slot("dependent", "Outcome (ordered categories)", measures=("ordinal", "nominal", "scale"), types=("number",))] + PREDICTORS,
     options=[Opt("link", "Link", "select", "logit", (("logit", "Logit (proportional odds)"), ("probit", "Probit")))],
     about="The proportional odds model: one set of odds ratios for being in a higher category, whichever cut-point is taken. With a survey weight the standard errors allow for the weighting and the file's strata and clusters.",
+    one_of=ONE_PREDICTOR,
 )
 def regression_ordinal(ctx, slots, o):
     from statsmodels.miscmodels.ordinal_model import OrderedModel
@@ -755,6 +760,7 @@ def mixed(ctx, slots, o):
              Opt("structure", "How a cluster's cases relate", "select", "exchangeable", (("exchangeable", "All equally alike (exchangeable)"), ("independence", "Unrelated (independence)"), ("ar1", "Nearer in order, more alike (AR 1)")))],
     weights="ignored",
     about="Population-averaged models with robust standard errors that allow for cases in the same cluster being alike.",
+    one_of=ONE_PREDICTOR,
 )
 def gee(ctx, slots, o):
     import statsmodels.api as sm
