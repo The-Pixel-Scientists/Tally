@@ -85,6 +85,7 @@ files itself.
 | Event `file://save-as` | `{ path }`, to the front window, after File > Save As (Ctrl+Shift+S); the path ends `.tally` |
 | Event `file://pending` | Nothing. Files the system asked Tally to open are waiting: call `take_pending_opens` |
 | `invoke("take_pending_opens")` | The waiting paths, each once. Call it when the page starts and on `file://pending` |
+| `invoke("pick_save_path", { name, filters })` | The path chosen in the system's save dialog, or `null`. `filters` is `[{ name, extensions }]`; the first filter's extension is added if the user typed none. The engine writes the file |
 | `invoke("recent_files")` | Recent files, newest first, at most 10 |
 | `invoke("add_recent_file", { path })` | Nothing. Adds a file the interface opened or saved to File > Open Recent |
 
