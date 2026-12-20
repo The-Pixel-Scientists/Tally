@@ -10,7 +10,7 @@ import { connectEngine } from '../engine/index.ts';
 import { tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import type { Engine } from '../engine/index.ts';
-import type { Catalogue, DataFile, FileSummary, Result, RunRequest } from '../engine/types.ts';
+import type { Catalogue, DataFile, FileSummary, OptionValue, Result, RunRequest } from '../engine/types.ts';
 
 export type Workspace = 'data' | 'analyse' | 'report';
 
@@ -22,6 +22,22 @@ export interface Toast {
   action?: { label: string; run: () => void };
   /** Runs when the toast closes any other way: timed out or dismissed. */
   onClose?: () => void;
+}
+
+export type Mode = 'basic' | 'expert';
+
+/** Where Basic mode has got to, kept while the person flips to Expert and back. */
+export interface Guide {
+  step: 'goal' | 'variables' | 'look' | 'choose';
+  goal: string | null;
+  slots: Record<string, string[]>;
+}
+
+/** Answers to fill a dialog with when it opens, such as Basic mode's choice. */
+export interface Draft {
+  procedure: string;
+  slots: Record<string, string[]>;
+  options: Record<string, OptionValue>;
 }
 
 export interface TooBig {
@@ -39,7 +55,12 @@ interface Store {
   workspace: Workspace;
   setWorkspace: (w: Workspace) => void;
   procedureId: string | null;
-  chooseProcedure: (id: string | null) => void;
+  chooseProcedure: (id: string | null, draft?: Omit<Draft, 'procedure'>) => void;
+  draft: Draft | null;
+  mode: Mode;
+  setMode: (mode: Mode) => void;
+  guide: Guide;
+  setGuide: (guide: Guide) => void;
   /** A result to scroll to once the Report shows. */
   focusResult: string | null;
   openFile: (id: string) => Promise<void>;
@@ -62,6 +83,16 @@ interface Store {
 }
 
 const StoreContext = createContext<Store | null>(null);
+
+const MODE_KEY = 'tally.mode';
+function readMode(): Mode | null {
+  try {
+    const kept = localStorage.getItem(MODE_KEY);
+    return kept === 'basic' || kept === 'expert' ? kept : null;
+  } catch {
+    return null;
+  }
+}
 
 export function useStore(): Store {
   const store = useContext(StoreContext);
@@ -283,14 +314,31 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail, say],
   );
 
-  const chooseProcedure = useCallback((id: string | null) => {
-    setProcedureId(id);
-    if (id) setWorkspace('analyse');
+  const [mode, setModeState] = useState<Mode>(() => (readMode() ?? 'basic'));
+  const setMode = useCallback((next: Mode) => {
+    setModeState(next);
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // Private windows may refuse storage; the mode still holds for now.
+    }
   }, []);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const chooseProcedure = useCallback((id: string | null, filled?: Omit<Draft, 'procedure'>) => {
+    setProcedureId(id);
+    setDraft(id && filled ? { procedure: id, ...filled } : null);
+    // Naming one analysis is the Expert route, wherever it came from.
+    if (id) {
+      setWorkspace('analyse');
+      setMode('expert');
+    }
+  }, [setMode]);
+
+  const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

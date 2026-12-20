@@ -4,7 +4,7 @@
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
 import { EngineError } from '../engine/client.ts';
@@ -23,6 +23,8 @@ beforeAll(() => {
   Element.prototype.scrollIntoView ??= () => {};
   Element.prototype.scrollTo ??= () => {};
 });
+
+beforeEach(() => localStorage.clear());
 
 const start = () => render(<App engine={recordedEngine(recording as unknown as Recording)} />);
 
@@ -53,6 +55,7 @@ describe('Tally', () => {
     start();
     await screen.findByRole('grid');
     await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('radio', { name: 'Expert' }));
     await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
     await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
     await user.keyboard('region{Enter}');
@@ -72,6 +75,7 @@ describe('Tally', () => {
     render(<App engine={engine} />);
     await screen.findByRole('grid');
     await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('radio', { name: 'Expert' }));
     await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
     await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
     await user.keyboard('region{Enter}');
@@ -128,5 +132,55 @@ describe('Tally', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Open anyway' }));
     await waitFor(() => expect(upload).toHaveBeenLastCalledWith(csv, { anyway: true }));
     expect(await screen.findByRole('heading', { name: 'huge', level: 1 })).toBeTruthy();
+  });
+
+  it('walks from a question to the recommended test in Basic mode, and runs it', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.getByRole('radio', { name: 'Basic' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'What do you want to find out?', level: 1 })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    expect(screen.getByRole('heading', { name: 'Compare groups', level: 1 })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+
+    expect(screen.getByRole('heading', { name: 'Check these variables first', level: 1 })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: /How .*gender.* is measured/i })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+
+    const best = await screen.findByRole('region', { name: /t-test/i });
+    expect(within(best).getByText('Recommended')).toBeTruthy();
+    await user.click(within(best).getByRole('button', { name: /^Run / }));
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
+  });
+
+  it('carries a Basic recommendation into Expert, and keeps Basic’s place on the way back', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    const best = await screen.findByRole('region', { name: /t-test/i });
+    await user.click(within(best).getByRole('button', { name: 'Adjust settings in Expert' }));
+
+    expect(screen.getByRole('radio', { name: 'Expert' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Ready to run.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Remove / }).length).toBeGreaterThanOrEqual(2);
+
+    await user.click(screen.getByRole('radio', { name: 'Basic' }));
+    expect(screen.getByRole('heading', { name: 'The test that fits', level: 1 })).toBeTruthy();
+    expect(localStorage.getItem('tally.mode')).toBe('basic');
   });
 });

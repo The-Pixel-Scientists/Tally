@@ -39,3 +39,6 @@ export function slotLimit(slot: Slot): string {
   if (slot.max === null) return slot.min === 0 ? 'Optional' : slot.min > 1 ? `At least ${slot.min}` : 'One or more';
   return slot.min === 0 ? `Optional, up to ${slot.max}` : `${slot.min} to ${slot.max}`;
 }
+
+/** The analyses the recorded answers can replay. */
+export const RECORDED = new Set(['frequencies', 'ttest_independent', 'crosstabs', 'explore', 'correlations', 'kaplan_meier', 'power']);

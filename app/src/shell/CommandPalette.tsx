@@ -45,7 +45,7 @@ export function score(text: string, query: string): number {
 }
 
 export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void; onShortcuts: () => void }) {
-  const { catalogue, file, setWorkspace, chooseProcedure, results } = useStore();
+  const { catalogue, file, setWorkspace, chooseProcedure, results, setMode } = useStore();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listId = useId();
@@ -59,6 +59,8 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts }: 
     ];
     const actions: Command[] = [
       { id: 'open', group: 'Actions', title: 'Open a file…', detail: 'CSV, SPSS, Stata, SAS, Excel or Parquet', icon: 'open', words: 'import upload load', run: onOpenFile },
+      { id: 'mode-basic', group: 'Actions', title: 'Basic mode: walk me to the right test', icon: 'analyse', words: 'guide wizard chooser beginner which test', run: () => { setMode('basic'); setWorkspace('analyse'); } },
+      { id: 'mode-expert', group: 'Actions', title: 'Expert mode: choose analyses myself', icon: 'analyse', words: 'advanced full catalogue', run: () => { setMode('expert'); setWorkspace('analyse'); } },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: onShortcuts },
       { id: 'scheme-dark', group: 'Actions', title: 'Use the dark appearance', icon: 'chevron', words: 'theme night', run: () => setSchemeChoice('dark') },
       { id: 'scheme-light', group: 'Actions', title: 'Use the light appearance', icon: 'chevron', words: 'theme day', run: () => setSchemeChoice('light') },
@@ -83,7 +85,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts }: 
       run: () => setWorkspace('data'),
     }));
     return [...go, ...actions, ...analyses, ...variables];
-  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts]);
+  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, setMode]);
 
   const shown = useMemo(() => {
     if (!query.trim()) return commands.filter((c) => c.group !== 'Variables').slice(0, 14);

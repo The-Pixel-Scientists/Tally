@@ -14,14 +14,15 @@ import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
-import { defaults, missing, shown } from './spec.ts';
+import { defaults, missing, RECORDED, shown } from './spec.ts';
+import { Guide } from './Guide.tsx';
+import { ModeSwitch } from './ModeSwitch.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 
-/** The analyses the recorded answers can replay. */
-export const RECORDED = new Set(['frequencies', 'ttest_independent', 'crosstabs', 'explore', 'correlations', 'kaplan_meier', 'power']);
+export { RECORDED } from './spec.ts';
 
 export function AnalyseWorkspace() {
-  const { catalogue, procedureId, chooseProcedure, engine } = useStore();
+  const { catalogue, procedureId, chooseProcedure, engine, mode } = useStore();
   const [query, setQuery] = useState('');
   const procedure = catalogue?.procedures.find((p) => p.id === procedureId) ?? null;
 
@@ -39,11 +40,13 @@ export function AnalyseWorkspace() {
   }, [catalogue, query]);
 
   if (!catalogue) return null;
+  if (mode === 'basic') return <Guide />;
 
   return (
     <div className="flex min-h-0 flex-1">
       <nav aria-label="Analyses" className="flex w-72 shrink-0 flex-col border-r border-divider bg-canvas/40">
-        <div className="border-b border-divider p-3">
+        <div className="flex flex-col gap-2 border-b border-divider p-3">
+          <ModeSwitch className="self-start" />
           <label className="flex min-h-control items-center gap-2 rounded-md border border-edge bg-surface px-2.5 shadow-(--shadow-raised) focus-within:outline-(length:--focus-ring-width) focus-within:outline-offset-(length:--focus-ring-offset) focus-within:outline-focus focus-within:outline-solid">
             <Icon name="search" className="text-muted" />
             <span className="sr-only">Find an analysis</span>
@@ -126,9 +129,10 @@ function Overview() {
 }
 
 function ProcedureDialog({ procedure }: { procedure: Procedure }) {
-  const { file, run, cancelRun, engine } = useStore();
-  const [slots, setSlots] = useState<Record<string, string[]>>({});
-  const [options, setOptions] = useState<Record<string, OptionValue>>(() => defaults(procedure));
+  const { file, run, cancelRun, engine, draft } = useStore();
+  const filled = draft?.procedure === procedure.id ? draft : null;
+  const [slots, setSlots] = useState<Record<string, string[]>>(() => structuredClone(filled?.slots ?? {}));
+  const [options, setOptions] = useState<Record<string, OptionValue>>(() => ({ ...defaults(procedure), ...structuredClone(filled?.options ?? {}) }));
   const [running, setRunning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
