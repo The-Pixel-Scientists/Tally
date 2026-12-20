@@ -27,6 +27,7 @@ The engine gets these environment variables:
 | `TALLY_ENGINE_PORT` | A free port the shell picked for this launch |
 | `TALLY_ENGINE_TOKEN` | 64 hex characters from the operating system's random source, new at every launch |
 | `TALLY_DATA_DIR` | The app's data folder, which the shell creates |
+| `TALLY_ADDONS_PATH` | Folders that may hold an optional add-on, separated by `os.pathsep`. Add those that exist to the front of `sys.path` before importing an add-on (#137) |
 | `PYTHONUNBUFFERED` | `1`, so log lines arrive as they are written |
 
 Its stdout and stderr go to the shell's log, one line at a time.
@@ -86,6 +87,9 @@ files itself.
 | Event `file://pending` | Nothing. Files the system asked Tally to open are waiting: call `take_pending_opens` |
 | `invoke("take_pending_opens")` | The waiting paths, each once. Call it when the page starts and on `file://pending` |
 | `invoke("pick_save_path", { name, filters })` | The path chosen in the system's save dialog, or `null`. `filters` is `[{ name, extensions }]`; the first filter's extension is added if the user typed none. The engine writes the file |
+| `invoke("addon_status", { name: "duckdb" })` | `{ name, installed, bundled, version, canDownload, reason }` |
+| `invoke("install_addon", { name: "duckdb" })` | Fetches, checks and installs the add-on, restarts the engine, and returns the new status. Progress arrives as `addon://progress` `{ name, received, total }` |
+| `invoke("remove_addon", { name: "duckdb" })` | Removes a downloaded copy and restarts the engine |
 | `invoke("recent_files")` | Recent files, newest first, at most 10 |
 | `invoke("add_recent_file", { path })` | Nothing. Adds a file the interface opened or saved to File > Open Recent |
 

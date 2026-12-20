@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Tally shell: one window, and the engine running beside it.
 
+pub mod addons;
 pub mod engine;
 pub mod files;
 pub mod menu;
@@ -79,7 +80,10 @@ pub fn run() {
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,
-            update::install_update
+            update::install_update,
+            addons::addon_status,
+            addons::install_addon,
+            addons::remove_addon
         ])
         .build(tauri::generate_context!())
         .expect("Tally could not start");
@@ -141,6 +145,10 @@ fn engine_command(app: &tauri::AppHandle) -> Result<EngineCommand, Box<dyn std::
     }
 
     let mut env = Vec::new();
+    // Folders that may hold an add-on, whether they exist yet or not; the
+    // engine adds those that do to sys.path (#137).
+    let addons = std::env::join_paths(addons::search_path(app))?;
+    env.push(("TALLY_ADDONS_PATH".into(), addons));
     if let Ok(data) = app.path().app_data_dir() {
         std::fs::create_dir_all(&data)?;
         env.push(("TALLY_DATA_DIR".into(), data.into_os_string()));

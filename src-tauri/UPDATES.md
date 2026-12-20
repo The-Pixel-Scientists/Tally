@@ -74,3 +74,25 @@ upgrade keeps them.
 In-app updates use the same installers: on Windows the updater stops the
 engine, starts the installer quietly and Tally exits; on macOS and Linux it
 replaces the app and restarts it.
+
+## Add-ons
+
+Optional parts, such as DuckDB for very large files (#137), are not in the
+base install. The interface offers one when a file would benefit, or from
+Preferences, and the shell fetches it only when the user agrees:
+
+1. `addons.json` from the running version's release
+   (`releases/download/v<version>/addons.json`), so the add-on always
+   matches the bundled Python;
+2. the archive for this system, `tally-addon-<name>_<version>_<platform>.tar.gz`;
+3. its SHA-256 and its signature, made with the updater's key; both must
+   match or nothing is installed;
+4. unpacked into `<app data>/addons/<name>/<version>/`, refusing links and
+   any path outside that folder, and only if its `addon.json` names this
+   add-on, this Tally version and this system;
+5. the engine restarts and finds it through `TALLY_ADDONS_PATH`.
+
+Copies for older Tally versions are removed once the new one is in. The
+"full" installers carry add-ons in `pyembed/addons/<name>/`, so a locked-down
+network needs no download. An organisation policy that switches off update
+checks also switches off add-on downloads.
