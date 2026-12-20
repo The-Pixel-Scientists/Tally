@@ -70,6 +70,10 @@ export function httpEngine(info: () => EngineInfo): Engine {
     file: async (id) => (await call<{ file: DataFile }>('GET', f(id))).file,
     rows: (id, w) => {
       const q = new URLSearchParams({ offset: String(w.offset), limit: String(w.limit), first: String(w.first ?? 0), count: String(w.count ?? 200) });
+      if (w.sort) {
+        q.set('sort', String(w.sort.by));
+        if (w.sort.desc) q.set('desc', '1');
+      }
       return call<RowWindow>('GET', `${f(id)}/rows?${q}`);
     },
     check: async (id) => (await call<{ check: Check }>('GET', `${f(id)}/check`)).check,

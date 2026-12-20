@@ -42,10 +42,17 @@ export function SortButton({ label, sort, sortKey, onSort, alignEnd }: { label: 
       className={cx('group/sort -mx-1 inline-flex items-center gap-1 rounded-sm px-1 hover:text-ink', alignEnd && 'flex-row-reverse', dir && 'text-ink')}
     >
       {label}
-      <svg aria-hidden="true" viewBox="0 0 10 12" className={cx('size-2.5 shrink-0', dir ? 'opacity-100' : 'opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60')} fill="currentColor">
-        {dir !== 'desc' && <path d="M5 1 8.5 5h-7z" />}
-        {dir !== 'asc' && <path d="M5 11 1.5 7h7z" />}
-      </svg>
+      <SortMark dir={dir} />
     </button>
+  );
+}
+
+/** The arrow beside a sorted heading; a faint pair on hover where the column is not sorted. */
+export function SortMark({ dir }: { dir: SortDir | null }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 10 12" className={cx('size-2.5 shrink-0', dir ? 'opacity-100' : 'opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60')} fill="currentColor">
+      {dir !== 'desc' && <path d="M5 1 8.5 5h-7z" />}
+      {dir !== 'asc' && <path d="M5 11 1.5 7h7z" />}
+    </svg>
   );
 }

@@ -130,22 +130,40 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       results.delete(id);
     },
     file: async (id) => copy(find(id)),
-    rows: async (id, { offset, limit, first = 0, count = 200 }): Promise<RowWindow> => {
+    rows: async (id, { offset, limit, first = 0, count = 200, sort }): Promise<RowWindow> => {
       const file = find(id);
       const own = opened.get(id);
       const all = own ? own.file.variables.map((v) => v.name) : sampleCols;
       const cols = all.slice(first, first + Math.min(200, Math.max(1, count)));
       const at = cols.map((name) => all.indexOf(name));
       const source = own ? own.rows : recording.rows.rows;
-      const rows: Cell[][] = [];
-      const start = Math.max(0, offset);
-      // The recording holds the first hundred cases of the sample; later windows repeat them.
-      for (let i = start; i < Math.min(file.rows, start + Math.min(500, Math.max(1, limit))); i++) {
-        const row = source[own ? i : i % source.length]!;
-        const fixed = edits.get(id);
-        rows.push(at.map((k, j) => (fixed?.has(`${i}:${cols[j]}`) ? fixed.get(`${i}:${cols[j]}`)! : (row[k] ?? null))));
+      const fixed = edits.get(id);
+      // The recording holds the first hundred cases of the sample; later cases repeat them.
+      const value = (i: number, k: number) => {
+        const key = `${i}:${all[k]}`;
+        return fixed?.has(key) ? fixed.get(key)! : (source[own ? i : i % source.length]![k] ?? null);
+      };
+      let order: number[] | null = null;
+      if (sort) {
+        if (!Number.isInteger(sort.by) || sort.by < 0 || sort.by >= all.length) throw new EngineError('There is no variable at that position.', 400);
+        const missing = (v: Cell) => v === null || v === '';
+        order = Array.from({ length: file.rows }, (_, i) => i).sort((a, b) => {
+          const x = value(a, sort.by);
+          const y = value(b, sort.by);
+          if (missing(x) || missing(y)) return missing(x) === missing(y) ? a - b : missing(x) ? 1 : -1;
+          const by = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+          return (sort.desc ? -by : by) || a - b;
+        });
       }
-      return { offset: start, total: file.rows, cols, rows };
+      const rows: Cell[][] = [];
+      const cases: number[] = [];
+      const start = Math.max(0, offset);
+      for (let p = start; p < Math.min(file.rows, start + Math.min(500, Math.max(1, limit))); p++) {
+        const i = order ? order[p]! : p;
+        cases.push(i + 1);
+        rows.push(at.map((k) => value(i, k)));
+      }
+      return { offset: start, total: file.rows, cols, rows, case: cases, ...(sort ? { sort: { by: sort.by, desc: sort.desc } } : {}) };
     },
     check: async (id): Promise<Check> => {
       const file = find(id);

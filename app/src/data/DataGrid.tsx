@@ -15,6 +15,8 @@ import { useStore } from '../app/store.tsx';
 import type { Cell, DataFile } from '../engine/types.ts';
 import { MeasureIcon } from '../ui/icons.tsx';
 import { cellText } from './labels.ts';
+import { ariaSort, nextSort, SortMark } from '../ui/SortHeading.tsx';
+import type { Sort } from '../ui/SortHeading.tsx';
 
 const ROW = 30;
 const PAGE = 200;
@@ -31,6 +33,10 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const { engine, say, transform } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<Map<number, Cell[][]>>(new Map());
+  // Each loaded row's case number in the file, so a sorted view shows and changes the right case.
+  const [cases, setCases] = useState<Map<number, number[]>>(new Map());
+  // The order the cases are shown in (#154): a view only, which the engine works out.
+  const [sort, setSort] = useState<Sort | null>(null);
   const asked = useRef(new Set<number>());
   const [active, setActive] = useState<[number, number]>([0, 0]);
   const [editing, setEditing] = useState<{ text: string } | null>(null);
@@ -45,10 +51,16 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     setEditing(null);
     scroller.current?.scrollTo({ top: 0, left: 0 });
   }, [file.id]);
+  const sortBy = sort ? cols.indexOf(sort.key) : -1;
+  // A sort by a variable the file no longer has is dropped.
+  useEffect(() => {
+    if (sort && sortBy < 0) setSort(null);
+  }, [sort, sortBy]);
   useEffect(() => {
     setPages(new Map());
+    setCases(new Map());
     asked.current = new Set();
-  }, [file]);
+  }, [file, sort]);
 
   const rows = useVirtualizer({ count: file.rows, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 12 });
   const columns = useVirtualizer({ horizontal: true, count: cols.length, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4 });
@@ -57,8 +69,18 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     (page: number) => {
       if (!engine || asked.current.has(page)) return;
       asked.current.add(page);
-      engine.rows(file.id, { offset: page * PAGE, limit: PAGE, first: 0, count: cols.length }).then(
-        (w) => setPages((m) => new Map(m).set(page, w.rows)),
+      const order = sort && sortBy >= 0 ? { by: sortBy, desc: sort.dir === 'desc' } : undefined;
+      engine.rows(file.id, { offset: page * PAGE, limit: PAGE, first: 0, count: cols.length, sort: order }).then(
+        (w) => {
+          if (order && !w.sort) {
+            // An engine from before sorting: say so rather than show the file's order as sorted.
+            setSort(null);
+            say('This version of the engine cannot sort the cases yet.');
+            return;
+          }
+          setPages((m) => new Map(m).set(page, w.rows));
+          if (w.case) setCases((m) => new Map(m).set(page, w.case!));
+        },
         (error: unknown) => {
           asked.current.delete(page);
           say(error instanceof Error ? error.message : 'The rows did not load.', 'danger');
@@ -66,7 +88,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       );
     },
     // A new copy of the file means it changed: the rows in view are asked for again.
-    [engine, file, cols.length, say],
+    [engine, file, cols.length, say, sort, sortBy],
   );
 
   const virtualRows = rows.getVirtualItems();
@@ -77,6 +99,8 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   }, [firstPage, lastPage, need]);
 
   const cell = (r: number, c: number): Cell | undefined => pages.get(Math.floor(r / PAGE))?.[r % PAGE]?.[c];
+  /** The case number shown in row r, from 1: the row's own place unless the view is sorted. */
+  const caseOf = (r: number): number => cases.get(Math.floor(r / PAGE))?.[r % PAGE] ?? r + 1;
 
   const goTo = (target: [number, number]) => {
     const to: [number, number] = [Math.min(file.rows - 1, Math.max(0, target[0])), Math.min(cols.length - 1, Math.max(0, target[1]))];
@@ -100,7 +124,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       return;
     }
     setSaving(true);
-    const ok = await transform({ op: 'cells', cells: [{ row: r, var: name, value: text }] });
+    const ok = await transform({ op: 'cells', cells: [{ row: caseOf(r) - 1, var: name, value: text }] });
     setSaving(false);
     if (ok && then) goTo(then);
     if (!ok) setEditing({ text });
@@ -133,12 +157,20 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     }
     if ((event.key === 'Delete' || event.key === 'Backspace') && raw(r, c) !== '') {
       event.preventDefault();
-      void transform({ op: 'cells', cells: [{ row: r, var: cols[c], value: '' }] });
+      void transform({ op: 'cells', cells: [{ row: caseOf(r) - 1, var: cols[c], value: '' }] });
       return;
     }
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && pages.has(Math.floor(r / PAGE))) {
       event.preventDefault();
       setEditing({ text: event.key });
+      return;
+    }
+    // Sorting from the keyboard (#154): Alt+↑ sorts the active column ascending, Alt+↓ descending, pressed again for file order.
+    if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      const dir = event.key === 'ArrowUp' ? 'asc' : 'desc';
+      const key = cols[c]!;
+      setSort(sort?.key === key && sort.dir === dir ? null : { key, dir });
       return;
     }
     const screen = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 300) / ROW) - 2);
@@ -175,7 +207,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       className="tally-reading relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:-outline-offset-3"
     >
       <p id="grid-how" className="sr-only">
-        Press Enter or start typing to change a value, Delete to clear it.
+        Press Enter or start typing to change a value, Delete to clear it. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.
       </p>
       <div style={{ height: rows.getTotalSize() + ROW + 1, width: total }} className="relative">
         {/* Column headings stay in view at the top. */}
@@ -191,12 +223,22 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                   key={col.key}
                   role="columnheader"
                   aria-colindex={col.index + 2}
+                  aria-sort={ariaSort(sort, v.name)}
                   title={v.label || undefined}
-                  className={cx('absolute top-0 flex h-full items-center gap-1.5 border-r border-divider px-3 text-sm font-semibold', active[1] === col.index && 'bg-accent-soft')}
+                  className={cx('absolute top-0 flex h-full items-center border-r border-divider text-sm font-semibold', active[1] === col.index && 'bg-accent-soft')}
                   style={{ left: col.start, width: col.size }}
                 >
-                  <MeasureIcon measure={v.measure} />
-                  <span className="truncate">{v.name}</span>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setSort(nextSort(sort, v.name))}
+                    aria-label={`${v.name}: ${sort?.key === v.name ? (sort.dir === 'asc' ? 'sorted ascending. Sort descending' : 'sorted descending. Back to file order') : 'sort ascending'}`}
+                    className="group/sort flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-sunken"
+                  >
+                    <MeasureIcon measure={v.measure} />
+                    <span className="truncate">{v.name}</span>
+                    <SortMark dir={sort?.key === v.name ? sort.dir : null} />
+                  </button>
                 </div>
               );
             })}
@@ -219,7 +261,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                 className={cx('sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted', active[0] === row.index && 'bg-accent-soft font-semibold text-ink')}
                 style={{ width: NUMBER_COL }}
               >
-                {row.index + 1}
+                {loaded ? caseOf(row.index) : sort ? '' : row.index + 1}
               </div>
               <div className="relative" style={{ width: columns.getTotalSize() }}>
                 {columns.getVirtualItems().map((col) => {

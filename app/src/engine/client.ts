@@ -51,7 +51,8 @@ export interface Engine {
   catalogue(): Promise<Catalogue>;
   files(): Promise<FileSummary[]>;
   file(id: string): Promise<DataFile>;
-  rows(id: string, window: { offset: number; limit: number; first?: number; count?: number }): Promise<RowWindow>;
+  /** A window of cases. With sort, in that variable's order (by its position), a view only. */
+  rows(id: string, window: { offset: number; limit: number; first?: number; count?: number; sort?: { by: number; desc: boolean } }): Promise<RowWindow>;
   check(id: string): Promise<Check>;
   /** The Report: results with the person's own headings and notes, in their order. */
   output(id: string): Promise<OutputItem[]>;

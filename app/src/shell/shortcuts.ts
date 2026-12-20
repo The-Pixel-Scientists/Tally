@@ -31,6 +31,8 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
         { keys: [mod, 'Home'], does: 'Go to the first case' },
         { keys: ['Page Up'], does: 'Move up a screenful' },
         { keys: ['Page Down'], does: 'Move down a screenful' },
+        { keys: [isMac ? '⌥' : 'Alt', '↑'], does: 'Sort the cases by this column, ascending' },
+        { keys: [isMac ? '⌥' : 'Alt', '↓'], does: 'Sort the cases by this column, descending' },
       ],
     },
     {

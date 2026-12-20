@@ -121,6 +121,10 @@ export interface RowWindow {
   total: number;
   cols: string[];
   rows: Cell[][];
+  /** Each row's case number in the file, from 1. Sorted windows depend on it. */
+  case?: number[];
+  /** Echoed when the window is sorted; an engine that cannot sort leaves it out. */
+  sort?: { by: number; desc: boolean };
 }
 
 export interface Finding {
