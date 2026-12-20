@@ -160,6 +160,12 @@ def tidy_frame(df: pd.DataFrame) -> pd.DataFrame:
             s = pd.to_numeric(s, errors="coerce").astype("float64")
         elif isinstance(s.dtype, pd.CategoricalDtype):
             s = s.astype("str").where(s.notna(), None)
+        elif pd.api.types.infer_dtype(s, skipna=True) == "string":
+            # Text and nothing else, the usual case: the same as the general
+            # way below, done on the whole column at once (a million cases
+            # took seconds a column the other way).
+            blank = s.isna().to_numpy() | s.str.strip().eq("").fillna(False).to_numpy(dtype=bool)
+            s = s.astype(object).where(~blank, None)
         else:
             if s.map(lambda v: isinstance(v, (dt.date, dt.datetime, pd.Timestamp)) or v is None or (isinstance(v, float) and math.isnan(v))).all() and s.notna().any():
                 s = pd.to_datetime(s, errors="coerce")
