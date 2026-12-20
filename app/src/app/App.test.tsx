@@ -497,4 +497,18 @@ describe('Tally', () => {
     finish!();
     await waitFor(() => expect(screen.queryByRole('progressbar', { name: 'Opening wave.csv' })).toBeNull());
   });
+
+  it('sorts the variables with a click on a heading', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('tab', { name: /^Variables/ }));
+    const names = () => screen.getAllByRole('rowheader').map((c) => c.textContent?.replace(', change its description', ''));
+    const before = names();
+    await user.click(screen.getByRole('button', { name: /^Name: sort ascending/ }));
+    await user.click(screen.getByRole('button', { name: /^Name: sorted ascending/ }));
+    expect(names()).toEqual([...before].sort((a, b) => b!.localeCompare(a!, 'en-GB', { numeric: true, sensitivity: 'base' })));
+    await user.click(screen.getByRole('button', { name: /^Name: sorted descending/ }));
+    expect(names()).toEqual(before);
+  });
 });

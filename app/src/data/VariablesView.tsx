@@ -5,30 +5,49 @@
 
 import { useState } from 'react';
 
-import type { DataFile } from '../engine/types.ts';
+import { cx } from '../fairfold/cx.ts';
+import type { DataFile, Variable } from '../engine/types.ts';
+import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
+import type { Sort } from '../ui/SortHeading.tsx';
 import { MeasureIcon, measureWords } from '../ui/icons.tsx';
 import { VariableEditor } from './VariableEditor.tsx';
 
 const typeWords = { number: 'Number', text: 'Text', date: 'Date' } as const;
+const measureOrder = { nominal: 0, ordinal: 1, scale: 2 } as const;
+
+/** The columns; those with a value sort with a click on the heading (#154). File order is the default. */
+const COLUMNS: { key: string; label: string; end?: boolean; value?: (v: Variable) => unknown }[] = [
+  { key: 'name', label: 'Name', value: (v) => v.name },
+  { key: 'label', label: 'Label', value: (v) => v.label },
+  { key: 'type', label: 'Type', value: (v) => typeWords[v.type] },
+  { key: 'measure', label: 'Measure', value: (v) => measureOrder[v.measure] },
+  { key: 'labels', label: 'Value labels' },
+  { key: 'valid', label: 'Valid', end: true, value: (v) => v.stats.valid },
+  { key: 'distinct', label: 'Distinct', end: true, value: (v) => v.stats.distinct },
+  { key: 'range', label: 'Range' },
+];
 
 export function VariablesView({ file }: { file: DataFile }) {
   const [editing, setEditing] = useState<string | null>(null);
   const variable = file.variables.find((v) => v.name === editing);
+  const [sort, setSort] = useState<Sort | null>(null);
+  const column = COLUMNS.find((c) => c.key === sort?.key);
+  const shown = sort && column ? sortPositions(file.variables.length, (i) => column.value?.(file.variables[i]!), sort.dir).map((i) => file.variables[i]!) : file.variables;
   return (
     <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
       <table className="w-full border-separate border-spacing-0 text-sm">
         <caption className="sr-only">Variables in {file.name}</caption>
         <thead>
           <tr className="text-left text-xs tracking-wide text-muted uppercase">
-            {['Name', 'Label', 'Type', 'Measure', 'Value labels', 'Valid', 'Distinct', 'Range'].map((h) => (
-              <th key={h} scope="col" className="sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold first:pl-0">
-                {h}
+            {COLUMNS.map((c) => (
+              <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold first:pl-0', c.end && 'text-right')}>
+                {c.value ? <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={c.end} /> : c.label}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {file.variables.map((v) => {
+          {shown.map((v) => {
             const labels = Object.entries(v.values);
             return (
               <tr key={v.name} className="align-top hover:bg-canvas">

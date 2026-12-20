@@ -13,9 +13,14 @@ import { cx } from '../fairfold/cx.ts';
 import type { TableBlock } from '../engine/types.ts';
 import { SideScroll } from '../ui/SideScroll.tsx';
 import { tableCells } from './format.ts';
+import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
+import type { Sort } from '../ui/SortHeading.tsx';
 
 export function ResultTable({ block }: { block: TableBlock }) {
   const cells = tableCells(block);
+  const [sort, setSort] = useState<Sort | null>(null);
+  const sortable = canSort(block);
+  const order = sortable && sort ? sortedRows(block, sort) : block.rows.map((_, r) => r);
   // The first column names the rows, so it reads from the left whatever it holds.
   const numeric = block.columns.map((c, i) => i > 0 && c.format !== 'text');
   const titleId = useId();
@@ -46,24 +51,32 @@ export function ResultTable({ block }: { block: TableBlock }) {
               </tr>
             )}
             <tr>
-              {block.columns.map((c, i) => (
-                <th
-                  key={c.key}
-                  scope="col"
-                  className={cx(
-                    'border-b-2 border-ink/80 px-4 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
-                    numeric[i] ? 'text-right' : 'text-left',
-                    // The first column names the rows, so it stays put while the rest scroll.
-                    i === 0 && 'sticky left-0 z-10 bg-surface',
-                  )}
-                >
-                  {c.label}
-                </th>
-              ))}
+              {block.columns.map((c, i) => {
+                return (
+                  <th
+                    key={c.key}
+                    scope="col"
+                    aria-sort={ariaSort(sort, c.key)}
+                    className={cx(
+                      'border-b-2 border-ink/80 px-4 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
+                      numeric[i] ? 'text-right' : 'text-left',
+                      // The first column names the rows, so it stays put while the rest scroll.
+                      i === 0 && 'sticky left-0 z-10 bg-surface',
+                    )}
+                  >
+                    {sortable ? (
+                      <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={numeric[i]} />
+                    ) : (
+                      c.label
+                    )}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
-            {cells.map((row, r) => {
+            {order.map((r) => {
+              const row = cells[r]!;
               const total = block.rows[r]?.['_total'] === true;
               const firstTotal = total && block.rows[r - 1]?.['_total'] !== true;
               const groupStart = block.columns[0]?.merge && row[0] !== '' && r > 0;
@@ -122,4 +135,23 @@ function CopyTable({ block }: { block: TableBlock }) {
       <span aria-live="polite">{copied ? 'Copied' : 'Copy table'}</span>
     </button>
   );
+}
+
+/**
+ * A result table sorts by a click on its column headings (#154): ascending,
+ * then descending, then back to the order the engine gave. Not a
+ * table with merged cells, whose groups a sort would break, nor one too
+ * short to need it. Totals stay at the foot.
+ */
+export function canSort(block: TableBlock): boolean {
+  return !block.columns.some((c) => c.merge) && block.rows.filter((r) => r['_total'] !== true).length >= 3;
+}
+
+/** Row positions in the sorted order: missing values last either way, ties in the engine's order, totals at the foot. */
+export function sortedRows(block: TableBlock, { key, dir }: Sort): number[] {
+  const all = block.rows.map((_, r) => r);
+  const body = all.filter((r) => block.rows[r]!['_total'] !== true);
+  const totals = all.filter((r) => block.rows[r]!['_total'] === true);
+  const sorted = sortPositions(body.length, (i) => block.rows[body[i]!]![key], dir).map((i) => body[i]!);
+  return [...sorted, ...totals];
 }
