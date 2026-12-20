@@ -5,7 +5,9 @@ The figures here come from measuring (bench/README.md): the engine needs
 about 1.9 GB a million cases at 40 variables, which is some 15 times the
 Parquet file and about 5 times the same data as CSV. A file whose estimate
 would not fit in the memory free now is not refused: the person is told
-before it is opened, and may open it anyway.
+before it is opened, and may open it anyway. One that would take more than
+half the memory free to read is read a batch of columns at a time
+(datasets.read_in_pieces), which needs a fraction of it.
 
 Read with the standard library alone: /proc/meminfo on Linux, the
 GlobalMemoryStatusEx call on Windows, and on macOS the total from sysconf

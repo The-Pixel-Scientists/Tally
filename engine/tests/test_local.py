@@ -463,3 +463,46 @@ def test_opening_a_batch_of_columns_at_a_time_matches_the_whole_file_way(store, 
         pd.testing.assert_frame_equal(files.read_frame(batched), files.read_frame(whole))
         assert batched["variables"] == whole["variables"] and batched["rows"] == whole["rows"]
         assert {k for k in batched if k not in ("id", "tag", "bytes", "created_at", "opened_at", "changed_at")} == {k for k in whole if k not in ("id", "tag", "bytes", "created_at", "opened_at", "changed_at")}
+
+
+def test_a_file_too_big_to_read_whole_is_read_a_batch_of_columns_at_a_time(client, store, tmp_path, monkeypatch):
+    """When reading a file whole would take more than half the memory free,
+    it is read a few columns at a time, a pass over the file for each. The
+    file Tally keeps, its description and where it came from are the same
+    as reading it whole (#110)."""
+    import numpy as np
+    import pyreadstat
+
+    from tally_engine import datasets, memory
+
+    DATA = Path(__file__).resolve().parent / "data"
+    rng = np.random.default_rng(4)
+    frame = pd.DataFrame({"id": np.arange(1, 301), "score": rng.normal(50, 10, 300).round(3), "group": rng.integers(1, 4, 300).astype(float),
+                          "town": rng.choice(["Leeds", "Hull", " ", "York"], 300), "when": rng.choice(["2026-01-05", "2026-02-11"], 300)})
+    paths = [DATA / "study.csv", DATA / "gaps.csv", DATA / "series.csv"]
+    frame.to_csv(tmp_path / "semi.csv", sep=";", index=False)
+    frame.set_index("id").to_parquet(tmp_path / "indexed.parquet")
+    numbers = frame.drop(columns=["when"])
+    pyreadstat.write_sav(numbers, str(tmp_path / "survey.sav"), column_labels={"score": "Test score"},
+                         variable_value_labels={"group": {1.0: "A", 2.0: "B", 3.0: "C"}}, missing_ranges={"group": [3.0]})
+    pyreadstat.write_dta(numbers, str(tmp_path / "survey.dta"))
+    paths += [tmp_path / "semi.csv", tmp_path / "indexed.parquet", tmp_path / "survey.sav", tmp_path / "survey.dta"]
+    files = datasets.Files(store)
+    for path in paths:
+        whole = client.post("/files/open", json={"path": str(path)}).json()["file"]
+        monkeypatch.setattr(memory, "available", lambda: 1000)                # nothing free: read in pieces
+        read = []
+        real = datasets.read_in_pieces
+
+        def spy(*a):
+            got = real(*a)
+            read.append(got is not None)
+            return got
+        monkeypatch.setattr(datasets, "read_in_pieces", spy)
+        monkeypatch.setattr("tally_engine.app.read_in_pieces", spy)
+        pieces = client.post("/files/open", json={"path": str(path), "anyway": True}).json()["file"]
+        monkeypatch.undo()
+        assert read == [True], path.name
+        a, b = files.read_meta(pieces["id"]), files.read_meta(whole["id"])
+        pd.testing.assert_frame_equal(files.read_frame(a), files.read_frame(b), obj=path.name)
+        assert a["variables"] == b["variables"] and a["source"] == b["source"], path.name

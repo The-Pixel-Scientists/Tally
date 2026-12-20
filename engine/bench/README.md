@@ -92,6 +92,10 @@ objects that grew). Measured on 20 December 2026:
   tidied, described and turned into compact Arrow columns, and each column is tidied and described
   once instead of twice. Peak at a million cases: 1.5 GB, down from 2.8 GB before #110; it is now
   set by reading the file itself.
+- A file whose reading would take more than half the memory free is read a batch of columns at a
+  time, a pass over the file for each (CSV, Parquet, SPSS, Stata, SAS). At a million cases by 40
+  variables, opening then takes about 0.3 GB above the engine's own, against about 0.9 GB read
+  whole, and twice the time (10 s for the CSV, 6 s for Parquet). The result is the same file.
 
 ## What comes next, and why not DuckDB yet
 
