@@ -16,7 +16,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import survey
+from . import duck, survey
 from .datasets import BASES, NAME_RE, Problem, apply_missing, clean_name, code_key, missing_mask
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
@@ -567,6 +567,24 @@ AGG_WEIGHTED = {
 }
 
 
+def aggregate_measure(meta, info, m, taken) -> tuple[str, str, str]:
+    """One summary Aggregate is asked for: the variable, the summary and
+    the new variable's name, not one of those already taken. Shared by the
+    pandas way and the DuckDB add-on (duck.py), so both name and refuse
+    things alike."""
+    (n,) = _need(meta, m.get("var"))
+    fn = m.get("fn")
+    if fn not in AGG:
+        raise Problem("Choose a summary: mean, median, sum and so on.")
+    if info[n]["type"] != "number" and fn not in ("n", "first", "last"):
+        raise Problem(f"{n} is not a number, so it has no {AGG[fn][0].lower()}.")
+    name = f"{n}_{fn}"
+    k = 2
+    while name in taken:
+        name, k = f"{n}_{fn}_{k}", k + 1
+    return n, fn, name
+
+
 def aggregate(meta, df, o):
     """One row per group, with summaries of other variables: a new file.
     The file is read as an analysis reads it: its marked codes set aside,
@@ -620,16 +638,7 @@ def aggregate(meta, df, o):
         known["N_weighted"] = {"label": f"Weighted number of cases (sum of {weight})", "measure": "scale"}
     weighted_any = False
     for m in measures:
-        (n,) = _need(meta, m.get("var"))
-        fn = m.get("fn")
-        if fn not in AGG:
-            raise Problem("Choose a summary: mean, median, sum and so on.")
-        if info[n]["type"] != "number" and fn not in ("n", "first", "last"):
-            raise Problem(f"{n} is not a number, so it has no {AGG[fn][0].lower()}.")
-        name = f"{n}_{fn}"
-        k = 2
-        while name in out.columns:
-            name, k = f"{n}_{fn}_{k}", k + 1
+        n, fn, name = aggregate_measure(meta, info, m, set(out.columns))
         if wcol and fn in AGG_WEIGHTED and n != weight:
             weighted_any = True
             have = clean[by + [n, wcol]].dropna(subset=by + [n])
@@ -863,8 +872,11 @@ def apply(files, file_id: str, op: str, o: dict) -> dict:
         narrow = narrow_change(files, meta, op, o)
         if narrow is not None:
             return narrow
-    df = files.read_frame(meta) if needs_data else None
-    if op == "merge":
+    way = duck.choose(op, meta, o)          # a big file may go to the DuckDB add-on (duck.py)
+    df = files.read_frame(meta) if needs_data and way != "duckdb" else None
+    if way == "duckdb":
+        res = duck.aggregate(files, meta, o)
+    elif op == "merge":
         other_meta = files.read_meta(str(o.get("other") or ""))
         res = merge(meta, df, o, other_meta, files.read_frame(other_meta))
     elif df is None and op in ("variable",):
@@ -872,6 +884,8 @@ def apply(files, file_id: str, op: str, o: dict) -> dict:
     else:
         res = OPS[op](meta, df, o)
     out = {"say": res.get("say", "Done.")}
+    if way == "suggest":
+        out["suggest"] = "duckdb"       # done in pandas; the add-on would take less memory and time
     if "new_file" in res:
         nf = res["new_file"]
         made = files.create(nf["name"], nf["df"], nf.get("known"), {"kind": "made", "from": meta["name"]})
