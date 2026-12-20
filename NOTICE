@@ -20,3 +20,24 @@ engine/ (the Tally engine)
   Gardner, released here under this repository's licence. Changes since:
   the cloud storage, the survey-wave library and the web service's
   deployment were removed, and the package was renamed tally_engine.
+
+app/src/fairfold/
+  Design tokens, base styles and components copied unchanged from Fairfold
+  (https://github.com/The-Pixel-Scientists/Fairfold, packages/ui), at the
+  commit named in app/src/fairfold/fairfold.json.
+  Copyright 2026 the PixelGrant contributors.
+  GNU Affero General Public License, version 3 or later.
+
+app/src/fairfold/fonts/atkinson-hyperlegible-next-latin.woff2
+  Atkinson Hyperlegible Next
+  (https://github.com/googlefonts/atkinson-hyperlegible-next), by the Braille
+  Institute, as subset by Fairfold.
+  Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors.
+  SIL Open Font License, Version 1.1 (see fonts/OFL.txt beside the file).
+
+app/fixtures/recorded-engine.json, app/src/report/format.ts,
+app/src/engine/recorded.ts
+  Recorded answers on made-up data, the table number formats and the
+  engine stand-in, adopted from Stats Studio.
+  Copyright 2026 Aaron Ions Gardner.
+  GNU Affero General Public License, version 3 or later.

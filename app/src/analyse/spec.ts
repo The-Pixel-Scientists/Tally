@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The rules an analysis dialog follows, read from the engine's description of
+// the procedure: which variables fit a slot, which options show, and whether
+// the analysis is ready to run.
+
+import type { OptionValue, Procedure, ProcedureOption, Slot, Variable } from '../engine/types.ts';
+
+export function fits(slot: Slot, v: Variable): boolean {
+  return slot.measures.includes(v.measure) && slot.types.includes(v.type);
+}
+
+export function defaults(p: Procedure): Record<string, OptionValue> {
+  return Object.fromEntries(p.options.map((o) => [o.id, structuredClone(o.default)]));
+}
+
+export function shown(option: ProcedureOption, values: Record<string, OptionValue>): boolean {
+  if (!option.show_if) return true;
+  return Object.entries(option.show_if).every(([id, allowed]) => allowed.some((a) => a === values[id]));
+}
+
+/** What still stops the analysis running, in words, or nothing when it can run. */
+export function missing(p: Procedure, slots: Record<string, string[]>): string | null {
+  for (const slot of p.slots) {
+    const n = slots[slot.id]?.length ?? 0;
+    if (n < slot.min) {
+      const more = slot.min - n;
+      return `Add ${more === 1 && slot.min === 1 ? 'a variable' : `${more} more ${more === 1 ? 'variable' : 'variables'}`} to ${slot.label}.`;
+    }
+  }
+  return null;
+}
+
+export function slotLimit(slot: Slot): string {
+  if (slot.max === 1) return slot.min === 0 ? 'Optional, one variable' : 'One variable';
+  if (slot.max === null) return slot.min === 0 ? 'Optional' : slot.min > 1 ? `At least ${slot.min}` : 'One or more';
+  return slot.min === 0 ? `Optional, up to ${slot.max}` : `${slot.min} to ${slot.max}`;
+}

@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The window: a side column with the workspaces and the open files, and the
+// workspace on a sheet beside it, as Fairfold's AppShell lays out a page. It
+// fills the window and never scrolls itself; each workspace scrolls inside.
+
+import { useRef } from 'react';
+import type { ReactNode } from 'react';
+
+import { cx } from '../fairfold/cx.ts';
+import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
+import { SkipLink } from '../fairfold/SkipLink.tsx';
+import { useStore } from '../app/store.tsx';
+import type { Workspace } from '../app/store.tsx';
+import { Icon, Kbd, modKey, shortcut } from '../ui/icons.tsx';
+import type { IconName } from '../ui/icons.tsx';
+import { TallyMark } from '../ui/TallyMark.tsx';
+
+export const MAIN_ID = 'workspace';
+
+const workspaces: { id: Workspace; label: string; icon: IconName; key: string }[] = [
+  { id: 'data', label: 'Data', icon: 'data', key: '1' },
+  { id: 'analyse', label: 'Analyse', icon: 'analyse', key: '2' },
+  { id: 'report', label: 'Report', icon: 'report', key: '3' },
+];
+
+export function Shell({ children, onPalette, onOpenFile, onShortcuts }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onShortcuts: () => void }) {
+  const { workspace, setWorkspace, files, file, openFile, upload, results, engine } = useStore();
+  const picker = useRef<HTMLInputElement>(null);
+
+  return (
+    <div data-density="compact" className="fixed inset-0 grid grid-cols-[var(--sidebar-width)_minmax(0,1fr)] bg-canvas text-ink">
+      <SkipLink targetId={MAIN_ID}>Skip to the workspace</SkipLink>
+      <aside className="flex min-h-0 flex-col gap-5 px-3 pt-3 pb-3">
+        <p className="flex items-center gap-2.5 px-2 pt-1 text-lg font-semibold tracking-tight">
+          <TallyMark />
+          Tally
+        </p>
+
+        <button
+          type="button"
+          onClick={onPalette}
+          className="flex min-h-control items-center gap-2 rounded-md border border-divider bg-surface px-2.5 text-left text-sm text-muted shadow-(--shadow-raised) transition-colors duration-(--motion-fast) hover:border-edge hover:text-ink"
+        >
+          <Icon name="search" />
+          <span className="flex-1">Find anything</span>
+          <span className="flex gap-0.5">
+            <Kbd>{modKey}</Kbd>
+            <Kbd>K</Kbd>
+          </span>
+        </button>
+
+        <nav aria-label="Workspaces">
+          <ul className="flex flex-col gap-0.5">
+            {workspaces.map((w) => {
+              const current = workspace === w.id;
+              return (
+                <li key={w.id}>
+                  <button
+                    type="button"
+                    aria-current={current ? 'page' : undefined}
+                    onClick={() => setWorkspace(w.id)}
+                    className={cx(
+                      'flex min-h-control w-full items-center gap-2.5 rounded-md px-2.5 text-body transition-colors duration-(--motion-fast)',
+                      current ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:bg-sunken hover:text-ink',
+                    )}
+                  >
+                    <Icon name={w.icon} />
+                    <span className="flex-1 text-left">{w.label}</span>
+                    {w.id === 'report' && results.length > 0 && (
+                      <span className="rounded-full bg-surface px-1.5 text-xs font-medium text-muted ring-1 ring-divider">
+                        {results.length}
+                        <span className="sr-only"> results</span>
+                      </span>
+                    )}
+                    <span className="hidden text-xs text-muted lg:inline" aria-hidden="true">
+                      {shortcut(w.key)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <section aria-labelledby="files-heading" className="flex min-h-0 flex-1 flex-col gap-1.5">
+          <div className="flex items-center justify-between px-2.5">
+            <h2 id="files-heading" className="text-xs font-semibold tracking-wide text-muted uppercase">
+              Files
+            </h2>
+            <button
+              type="button"
+              onClick={onOpenFile}
+              className="inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink"
+            >
+              <Icon name="plus" />
+              <span className="sr-only">Open a file</span>
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              accept=".csv,.tsv,.txt,.sav,.zsav,.dta,.xlsx,.parquet"
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(event) => {
+                const chosen = event.target.files?.[0];
+                if (chosen) void upload(chosen);
+                event.target.value = '';
+              }}
+            />
+          </div>
+          <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+            {files.map((f) => {
+              const current = file?.id === f.id;
+              return (
+                <li key={f.id}>
+                  <button
+                    type="button"
+                    aria-current={current ? 'true' : undefined}
+                    onClick={() => void openFile(f.id)}
+                    className={cx(
+                      'flex w-full flex-col rounded-md px-2.5 py-1.5 text-left transition-colors duration-(--motion-fast)',
+                      current ? 'bg-surface shadow-(--shadow-raised) ring-1 ring-divider' : 'hover:bg-sunken',
+                    )}
+                  >
+                    <span className={cx('truncate text-sm', current ? 'font-semibold' : 'text-ink')}>{f.name}</span>
+                    <span className="text-xs text-muted">
+                      {f.rows.toLocaleString('en-GB')} cases · {f.variables} variables
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <div className="flex flex-col gap-3 px-1">
+          <EngineStatus kind={engine?.kind} />
+          <button type="button" onClick={onShortcuts} className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
+            <Kbd>?</Kbd>
+            Keyboard shortcuts
+          </button>
+          {/* Fairfold's switch, fitted to the side column: the legend is read out but not shown. */}
+          <ColourSchemeSwitch className="[&_label]:gap-1 [&_label]:px-2 [&_legend]:sr-only" />
+        </div>
+      </aside>
+
+      <div className="flex min-h-0 min-w-0 flex-col py-3 pr-3">
+        <main
+          id={MAIN_ID}
+          tabIndex={-1}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-raised)"
+        >
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function EngineStatus({ kind }: { kind: 'engine' | 'recorded' | undefined }) {
+  const words =
+    kind === undefined
+      ? { dot: 'bg-muted', title: 'Starting the engine', note: '' }
+      : kind === 'engine'
+        ? { dot: 'bg-success', title: 'Engine ready', note: 'Running on this computer' }
+        : { dot: 'bg-warning', title: 'Recorded answers', note: 'Six analyses replay a sample' };
+  return (
+    <p className="flex items-start gap-2 px-1.5 text-xs" role="status">
+      <span aria-hidden="true" className={cx('mt-1 size-2 shrink-0 rounded-full', words.dot)} />
+      <span className="flex flex-col">
+        <span className="font-medium text-ink">{words.title}</span>
+        {words.note && <span className="text-muted">{words.note}</span>}
+      </span>
+    </p>
+  );
+}

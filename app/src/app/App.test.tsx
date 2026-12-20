@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The window as a person meets it, on the recorded answers.
+
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+
+import recording from '../../fixtures/recorded-engine.json';
+import { recordedEngine } from '../engine/recorded.ts';
+import type { Recording } from '../engine/recorded.ts';
+import { App } from './App.tsx';
+
+beforeAll(() => {
+  // jsdom has neither; the grid and charts only need them to exist.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  window.matchMedia ??= vi.fn().mockReturnValue({ matches: false, addEventListener() {}, removeEventListener() {} });
+  Element.prototype.scrollIntoView ??= () => {};
+  Element.prototype.scrollTo ??= () => {};
+});
+
+const start = () => render(<App engine={recordedEngine(recording as unknown as Recording)} />);
+
+describe('Tally', () => {
+  it('opens the sample file in the Data workspace', async () => {
+    start();
+    expect(await screen.findByRole('heading', { name: 'Sample survey', level: 1 })).toBeTruthy();
+    expect(screen.getByRole('grid', { name: 'Cases in Sample survey' })).toBeTruthy();
+    expect(screen.getByText('Recorded answers')).toBeTruthy();
+  });
+
+  it('finds an analysis from the command palette and draws its dialog', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}k{/Control}');
+    const palette = await screen.findByRole('dialog', { name: 'Find anything' });
+    await user.keyboard('crosstabs');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: /differ between groups/ })).toBeTruthy();
+    expect(palette.isConnected).toBe(false);
+    expect(screen.getByRole('group', { name: /Rows/ })).toBeTruthy();
+    expect(screen.getByText('Add a variable to Rows.')).toBeTruthy();
+  });
+
+  it('runs a recorded analysis and shows it in the Report', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
+    await user.keyboard('region{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Run Frequencies' }));
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
+    const last = screen.getAllByRole('article').at(-1)!;
+    expect(within(last).getByText(/most common answer for Region/)).toBeTruthy();
+    expect(within(last).getByRole('table', { name: 'Region' })).toBeTruthy();
+  });
+
+  it('cancels a long analysis where the engine can, and keeps the person in the dialog', async () => {
+    const user = userEvent.setup();
+    const base = recordedEngine(recording as unknown as Recording);
+    let stop: (reason: Error) => void = () => {};
+    const cancel = vi.fn(async () => stop(new Error('The engine restarted.')));
+    const engine = { ...base, cancel, run: () => new Promise<never>((_, reject) => (stop = reject)) };
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
+    await user.keyboard('region{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Run Frequencies' }));
+    expect(await screen.findByRole('button', { name: 'Running…' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/Stopped the analysis/)).toBeTruthy();
+    expect(screen.queryByText('The engine restarted.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run Frequencies' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+});

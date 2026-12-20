@@ -116,10 +116,10 @@ def main(argv: list[str] | None = None) -> int:
         # interpreters, so nothing on this machine leaks in.
         installs = scratch / "pythons"
         run(["uv", "python", "install", version, "--install-dir", str(installs), "--no-bin"])
-        # uv also adds a minor-version alias as a link; take the real folder.
-        candidates = [
-            p for p in installs.iterdir() if p.is_dir() and not p.is_symlink() and interpreter(p).exists()
-        ]
+        # uv also adds a minor-version alias: a symlink on macOS and Linux, a
+        # junction on Windows (which is_symlink does not see). Both resolve to
+        # the real folder, so count each folder once.
+        candidates = sorted({p.resolve() for p in installs.iterdir() if p.is_dir() and interpreter(p).exists()})
         if len(candidates) != 1:
             print(f"expected one Python in {installs}, found {len(candidates)}", file=sys.stderr)
             return 1

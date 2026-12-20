@@ -56,7 +56,18 @@
     "EPL-1.0",
     "UNLICENSED"
   ],
-  "exceptions": [],
+  "exceptions": [
+    {
+      "ecosystem": "js",
+      "package": "robust-predicates",
+      "version": "3.0.3",
+      "licence": "Unlicense",
+      "scope": "all",
+      "reason": "Pulled in by @observablehq/plot through d3-delaunay for Voronoi marks. Tally's charts do not use those marks, so the bundler drops it from the shipped app; the exception covers the lockfile entry and any future use. Unlicense is a public-domain dedication with no conditions.",
+      "approver": "Aaron Gardner",
+      "date": "2026-12-20"
+    }
+  ],
   "tools": [
     {
       "name": "gitleaks",

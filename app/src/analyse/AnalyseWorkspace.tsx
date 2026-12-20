@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Choose an analysis and fill in its dialog. The list and every dialog come
+// from the engine's catalogue, so a new analysis in the engine appears here
+// with no change to the interface.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import { Button } from '../fairfold/Button.tsx';
+import { cx } from '../fairfold/cx.ts';
+import { Notice } from '../fairfold/layout/Notice.tsx';
+import { useStore } from '../app/store.tsx';
+import type { OptionValue, Procedure } from '../engine/types.ts';
+import { Icon, Kbd, modKey } from '../ui/icons.tsx';
+import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { OptionField } from './OptionField.tsx';
+import { defaults, missing, shown } from './spec.ts';
+import { SlotPicker } from './SlotPicker.tsx';
+
+/** The analyses the recorded answers can replay. */
+export const RECORDED = new Set(['frequencies', 'ttest_independent', 'crosstabs', 'explore', 'correlations', 'kaplan_meier', 'power']);
+
+export function AnalyseWorkspace() {
+  const { catalogue, procedureId, chooseProcedure, engine } = useStore();
+  const [query, setQuery] = useState('');
+  const procedure = catalogue?.procedures.find((p) => p.id === procedureId) ?? null;
+
+  const groups = useMemo(() => {
+    if (!catalogue) return [];
+    const q = query.trim().toLowerCase();
+    return catalogue.families
+      .map((f) => ({
+        family: f,
+        procedures: catalogue.procedures.filter(
+          (p) => p.family === f.id && (!q || p.title.toLowerCase().includes(q) || p.question.toLowerCase().includes(q)),
+        ),
+      }))
+      .filter((g) => g.procedures.length > 0);
+  }, [catalogue, query]);
+
+  if (!catalogue) return null;
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <nav aria-label="Analyses" className="flex w-72 shrink-0 flex-col border-r border-divider bg-canvas/40">
+        <div className="border-b border-divider p-3">
+          <label className="flex min-h-control items-center gap-2 rounded-md border border-edge bg-surface px-2.5 shadow-(--shadow-raised) focus-within:outline-(length:--focus-ring-width) focus-within:outline-offset-(length:--focus-ring-offset) focus-within:outline-focus focus-within:outline-solid">
+            <Icon name="search" className="text-muted" />
+            <span className="sr-only">Find an analysis</span>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Find among ${catalogue.procedures.length} analyses`} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" />
+          </label>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+          {groups.map(({ family, procedures }) => (
+            <section key={family.id} aria-labelledby={`family-${family.id}`} className="mb-4">
+              <h2 id={`family-${family.id}`} className="px-2.5 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
+                {family.label}
+              </h2>
+              <ul className="flex flex-col gap-px">
+                {procedures.map((p) => {
+                  const current = p.id === procedureId;
+                  const replay = engine?.kind === 'recorded' && RECORDED.has(p.id);
+                  return (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        aria-current={current ? 'true' : undefined}
+                        onClick={() => chooseProcedure(p.id)}
+                        className={cx(
+                          'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors duration-(--motion-fast)',
+                          current ? 'bg-surface font-semibold text-ink shadow-(--shadow-raised) ring-1 ring-divider' : 'text-ink hover:bg-sunken',
+                        )}
+                      >
+                        <span className="flex-1">{p.title}</span>
+                        {replay && (
+                          <span className="size-1.5 rounded-full bg-success" title="Has a recorded answer">
+                            <span className="sr-only">Has a recorded answer</span>
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+          {groups.length === 0 && <p className="px-2.5 text-sm text-muted">No analysis matches “{query}”.</p>}
+        </div>
+      </nav>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{procedure ? <ProcedureDialog key={procedure.id} procedure={procedure} /> : <Overview />}</div>
+    </div>
+  );
+}
+
+function Overview() {
+  const { catalogue, chooseProcedure } = useStore();
+  if (!catalogue) return null;
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <WorkspaceHeader eyebrow="Analyse" title="What do you want to find out?" meta={<span>Choose an analysis on the left, or press <Kbd>{modKey}</Kbd> <Kbd>K</Kbd> and type its name.</span>} />
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3 px-7 py-6">
+        {catalogue.families.map((f) => {
+          const list = catalogue.procedures.filter((p) => p.family === f.id);
+          return (
+            <li key={f.id} className="flex flex-col gap-2 rounded-lg border border-divider bg-surface p-4 shadow-(--shadow-raised)">
+              <h2 className="flex items-baseline justify-between font-semibold">
+                {f.label}
+                <span className="text-xs font-normal text-muted">{list.length}</span>
+              </h2>
+              <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
+                {list.slice(0, 5).map((p) => (
+                  <li key={p.id}>
+                    <button type="button" onClick={() => chooseProcedure(p.id)} className="text-left text-muted underline decoration-divider underline-offset-[0.22em] hover:text-ink hover:decoration-current">
+                      {p.title}
+                    </button>
+                  </li>
+                ))}
+                {list.length > 5 && <li className="text-muted">and {list.length - 5} more</li>}
+              </ul>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function ProcedureDialog({ procedure }: { procedure: Procedure }) {
+  const { file, run, cancelRun, engine } = useStore();
+  const [slots, setSlots] = useState<Record<string, string[]>>({});
+  const [options, setOptions] = useState<Record<string, OptionValue>>(() => defaults(procedure));
+  const [running, setRunning] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  const variables = file?.variables ?? [];
+  const needs = procedure.needs_file && !file ? 'Open a file first.' : missing(procedure, slots);
+  const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
+
+  async function submit() {
+    setRunning(true);
+    await run({ procedure: procedure.id, slots, options });
+    setRunning(false);
+  }
+
+  const visible = procedure.options.filter((o) => shown(o, options));
+
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && running && cancelRun) {
+          e.preventDefault();
+          cancelRun();
+        }
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          e.currentTarget.requestSubmit();
+        }
+      }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!needs && !running) void submit();
+      }}
+    >
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <header className="flex flex-col gap-1 px-7 pt-6 pb-5">
+          <p className="text-xs font-semibold tracking-wide text-muted uppercase">{procedure.title}</p>
+          <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight outline-none">
+            {procedure.question}
+          </h1>
+          <p className="max-w-2xl text-muted">{procedure.about}</p>
+        </header>
+
+        <div className="grid gap-x-10 gap-y-8 px-7 pb-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          {procedure.slots.length > 0 && (
+            <section aria-labelledby="slots-heading" className="flex flex-col gap-5">
+              <h2 id="slots-heading" className="border-b border-divider pb-2 text-sm font-semibold tracking-wide text-muted uppercase">
+                Variables
+              </h2>
+              {procedure.slots.map((slot) => (
+                <SlotPicker key={slot.id} slot={slot} variables={variables} chosen={slots[slot.id] ?? []} onChange={(names) => setSlots((s) => ({ ...s, [slot.id]: names }))} />
+              ))}
+            </section>
+          )}
+          {visible.length > 0 && (
+            <section aria-labelledby="options-heading" className="flex flex-col gap-4">
+              <h2 id="options-heading" className="border-b border-divider pb-2 text-sm font-semibold tracking-wide text-muted uppercase">
+                Options
+              </h2>
+              {visible.map((option) => {
+                const levelsName = option.levels_of ? slots[option.levels_of]?.[0] : undefined;
+                return (
+                  <OptionField
+                    key={option.id}
+                    option={option}
+                    value={options[option.id] ?? null}
+                    onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))}
+                    levels={levelsName ? variables.find((v) => v.name === levelsName) : undefined}
+                  />
+                );
+              })}
+            </section>
+          )}
+        </div>
+        {procedure.weights !== 'none' && file?.weight && (
+          <div className="px-7 pb-6">
+            <Notice tone="info" title={procedure.weights === 'survey' ? `Weighted by ${file.weight}` : `${file.weight} is not used here`}>
+              {procedure.weights === 'survey' ? 'Counts, percentages and estimates use the weight.' : 'This analysis treats every case the same.'}
+            </Notice>
+          </div>
+        )}
+      </div>
+
+      <footer className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-divider bg-canvas/60 px-7 py-3">
+        <p className="mr-auto text-sm text-muted" role="status">
+          {needs ?? (cannotReplay ? 'There is no recorded answer for this analysis. It runs once the engine is connected.' : 'Ready to run.')}
+        </p>
+        <Button
+          variant="quiet"
+          onClick={() => {
+            setSlots({});
+            setOptions(defaults(procedure));
+          }}
+        >
+          Reset
+        </Button>
+        {running && cancelRun && (
+          <Button type="button" aria-keyshortcuts="Escape" onClick={cancelRun}>
+            Cancel
+          </Button>
+        )}
+        <Button variant="primary" type="submit" aria-disabled={needs !== null || running || undefined} aria-keyshortcuts={`${modKey === '⌘' ? 'Meta' : 'Control'}+Enter`}>
+          <Icon name="run" />
+          {running ? 'Running…' : `Run ${procedure.title}`}
+        </Button>
+      </footer>
+    </form>
+  );
+}

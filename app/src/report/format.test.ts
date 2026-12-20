@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { describe, expect, it } from 'vitest';
+
+import { fixed, formatValue, tableCells } from './format.ts';
+
+describe('formatValue', () => {
+  it.each([
+    [0.0004, 'p', '<.001'],
+    [0.0123, 'p', '.012'],
+    [1, 'p', '1.000'],
+    [28.8333, 'pct', '28.8%'],
+    [173, 'n', '173'],
+    [12.5, 'n', '12.5'],
+    [1234567, 'int', '1,234,567'],
+    [-4.0567, 'num', '-4.057'],
+    [151362.4, 'num', '151,362.40'],
+    [585.53, 'num1', '585.5'],
+    [600, 'auto', '600'],
+    [0.00001234, 'num', '1.23e-05'],
+    [2, 'text', '2'],
+  ] as const)('shows %s as %s → %s', (value, format, text) => {
+    expect(formatValue(value, format)).toBe(text);
+  });
+
+  it('rounds an exact half to the even neighbour, as Python does', () => {
+    expect(fixed(0.125, 2)).toBe('0.12');
+    expect(fixed(0.375, 2)).toBe('0.38');
+  });
+
+  it('leaves empty cells empty', () => {
+    expect(formatValue(null)).toBe('');
+    expect(formatValue(Number.NaN)).toBe('');
+  });
+
+  it('blanks repeats in a merged column and lets a row set its own format', () => {
+    const cells = tableCells({
+      type: 'table',
+      title: '',
+      columns: [
+        { key: 'row', label: '', format: 'text', merge: true },
+        { key: 'c0', label: '', format: 'auto' },
+      ],
+      rows: [
+        { row: 'North', _format: 'n', c0: 115 },
+        { row: 'North', _format: 'pct', c0: 40.07 },
+      ],
+    });
+    expect(cells).toEqual([
+      ['North', '115'],
+      ['', '40.1%'],
+    ]);
+  });
+});

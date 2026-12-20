@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// What the Tauri shell offers the page (src-tauri/ENGINE.md): native file
+// dialogs, menu actions and file opening. In a plain browser none of it is
+// there, and the page uses its own file input and shortcuts instead.
+
+export type MenuAction = 'workspace-data' | 'workspace-analyse' | 'workspace-report' | 'find' | 'shortcuts' | 'save';
+
+export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
+
+/** The shell's native Open dialog: a path, or null when the person cancels. */
+export async function pickDataFile(): Promise<string | null> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string | null>('pick_data_file_command');
+}
+
+/** Paths the system asked the app to open before the page was listening. */
+export async function takePendingOpens(): Promise<string[]> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return (await invoke<string[] | null>('take_pending_opens')) ?? [];
+}
+
+/** Adds a path to the File menu's recent files. */
+export async function addRecentFile(path: string): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('add_recent_file', { path });
+}
+
+export async function newWindow(): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('new_window_command');
+}
+
+/**
+ * Follows the shell's menus: File > Open sends a path, the View menu sends
+ * an action. Returns a function that stops listening.
+ */
+export async function listenToShell(handlers: { open: (path: string) => void; pending: () => void; menu: (action: MenuAction) => void }): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  const stops = await Promise.all([
+    listen<{ path: string }>('file://open', (e) => handlers.open(e.payload.path)),
+    listen<{ action: MenuAction }>('menu', (e) => handlers.menu(e.payload.action)),
+    listen('file://pending', () => handlers.pending()),
+  ]);
+  return () => stops.forEach((stop) => stop());
+}

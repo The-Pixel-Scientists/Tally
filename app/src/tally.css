@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/*
+ * Tally's additions to Fairfold's tokens. Fairfold keeps colour for status and
+ * focus; a statistics app also needs colour for series in a chart, so these
+ * add a categorical set, a diverging pair for correlations, and chart ink.
+ *
+ * The series colours are a fixed order, checked for colour-blind separation
+ * against Fairfold's light surface (#ffffff) and dark surface (#18191c). Four
+ * light ones fall under 3:1 against the surface, so every chart sits beside
+ * its table and carries a legend in words. tokens.test.ts holds the dark set
+ * to 3:1 and the chart ink to the text contrast.
+ */
+
+@theme static {
+  --color-series-1: #257de0;
+  --color-series-2: #f47230;
+  --color-series-3: #00b894;
+  --color-series-4: #f2a600;
+  --color-series-5: #ee7fac;
+  --color-series-6: #008a17;
+  --color-series-7: #6a4ce2;
+  --color-series-8: #ec4647;
+
+  /* Diverging: blue for positive, red for negative, grey for nothing. */
+  --color-diverge-low: #c8423f;
+  --color-diverge-mid: #efefec;
+  --color-diverge-high: #2a6fc9;
+
+  /* Chart chrome: gridlines recede, single-series bars are ink. */
+  --color-grid: #e5e5e1;
+  --color-mark: #33363b;
+}
+
+@layer theme {
+  :root[data-scheme='dark'] {
+    --color-series-1: #338ced;
+    --color-series-2: #e76624;
+    --color-series-3: #00a888;
+    --color-series-4: #d28e05;
+    --color-series-5: #e24d8b;
+    --color-series-6: #0aac23;
+    --color-series-7: #9887ef;
+    --color-series-8: #eb6263;
+
+    --color-diverge-low: #e0716e;
+    --color-diverge-mid: #2a2b2f;
+    --color-diverge-high: #5c9cf0;
+
+    --color-grid: #2a2b2f;
+    --color-mark: #b4b6bb;
+  }
+}
+
+/* A desktop app: the window holds the layout, and panels scroll inside it. */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    /* clip, not hidden: nothing, not even scrollIntoView, may scroll the window itself. */
+    overflow: clip;
+  }
+
+  body {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Observable Plot draws with currentColor; these settle its type and lines. */
+.tally-chart svg {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  overflow: visible;
+  background: transparent;
+}
+
+.tally-chart [aria-label='tip'] {
+  --plot-background: var(--color-surface);
+}
+
+.tally-chart [aria-label^='y-grid'] line,
+.tally-chart [aria-label^='x-grid'] line {
+  stroke: var(--color-grid);
+  stroke-opacity: 1;
+}
+
+/* Scripts in results. */
+.tally-code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.35rem;
+  tab-size: 4;
+}

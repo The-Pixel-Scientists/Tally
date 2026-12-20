@@ -120,7 +120,7 @@ jobs:
         run: |
           npm install --global --ignore-scripts corepack@0.36.0
           corepack enable
-          pnpm --dir app install --frozen-lockfile
+          (cd app && pnpm install --frozen-lockfile)
       - name: Check dependency licences
         env:
           REQUIRE: ${{ needs.parts.outputs.require }}
@@ -245,13 +245,13 @@ jobs:
           npm install --global --ignore-scripts corepack@0.36.0
           corepack enable
       - name: Install dependencies
-        run: pnpm --dir app install --frozen-lockfile
+        run: (cd app && pnpm install --frozen-lockfile)
       - name: Typecheck
-        run: pnpm --dir app typecheck
+        run: cd app && pnpm typecheck
       - name: Unit, contrast and accessibility tests
-        run: pnpm --dir app test
+        run: cd app && pnpm test
       - name: Build
-        run: pnpm --dir app build
+        run: cd app && pnpm build
 
   shell:
     name: Shell format, lint and tests

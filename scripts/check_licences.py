@@ -540,7 +540,8 @@ def js_packages(root: Path) -> list[Package]:
     directory = root / "app"
 
     def listing(*extra: str) -> dict[tuple[str, str], str]:
-        data = json.loads(run(["pnpm", "--dir", str(directory), "licenses", "list", "--json", *extra], cwd=root))
+        # Run inside app/, so Corepack picks the pnpm that app/package.json names.
+        data = json.loads(run(["pnpm", "licenses", "list", "--json", *extra], cwd=directory))
         found: dict[tuple[str, str], str] = {}
         for group, entries in data.items():
             for entry in entries:

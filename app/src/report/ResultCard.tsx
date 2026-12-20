@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// One kept result: the plain sentence first, then its tables and charts, and
+// the script that repeats it.
+
+import { forwardRef, useState } from 'react';
+
+import { cx } from '../fairfold/cx.ts';
+import type { Block, Result } from '../engine/types.ts';
+import { Icon } from '../ui/icons.tsx';
+import { ResultChart } from './ResultChart.tsx';
+import { ResultTable } from './ResultTable.tsx';
+
+const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function BlockView({ block, lead }: { block: Block; lead: boolean }) {
+  switch (block.type) {
+    case 'sentence':
+      return <p className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
+    case 'note':
+      return <p className="max-w-3xl text-sm text-muted">{block.text}</p>;
+    case 'table':
+      return <ResultTable block={block} />;
+    case 'chart':
+      return <ResultChart chart={block.chart} />;
+    default:
+      return null;
+  }
+}
+
+export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean }>(function ResultCard({ result, onDelete, highlight }, ref) {
+  const [copied, setCopied] = useState(false);
+  const vars = Object.values(result.spec.slots).flat();
+  const firstSentence = result.blocks.findIndex((b) => b.type === 'sentence');
+
+  return (
+    <article
+      ref={ref}
+      id={`result-${result.id}`}
+      tabIndex={-1}
+      aria-labelledby={`result-${result.id}-title`}
+      className={cx(
+        'flex scroll-mt-6 flex-col gap-6 rounded-lg border bg-surface p-7 shadow-(--shadow-raised) transition-[border-color,box-shadow] duration-(--motion-normal) outline-none',
+        highlight ? 'border-edge ring-4 ring-accent-soft' : 'border-divider',
+      )}
+    >
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-0.5">
+          <h2 id={`result-${result.id}-title`} className="text-xl font-semibold tracking-tight">
+            {result.title}
+          </h2>
+          <p className="text-sm text-muted">
+            {vars.length > 0 && <>{vars.join(', ')} · </>}
+            {when(result.at)}
+            {result.seconds > 0 && <> · {result.seconds < 1 ? 'under a second' : `${result.seconds.toFixed(1)} s`}</>}
+          </p>
+        </div>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(result.script).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1600);
+              });
+            }}
+            className="inline-flex min-h-control items-center gap-1.5 rounded-md px-2.5 text-sm text-muted hover:bg-sunken hover:text-ink"
+          >
+            <Icon name={copied ? 'check' : 'copy'} />
+            <span aria-live="polite">{copied ? 'Copied' : 'Copy script'}</span>
+          </button>
+          <button type="button" onClick={onDelete} className="inline-flex min-h-control min-w-control items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger">
+            <Icon name="trash" />
+            <span className="sr-only">Delete {result.title}</span>
+          </button>
+        </div>
+      </header>
+
+      {result.blocks.map((block, i) => (
+        <BlockView key={i} block={block} lead={i === firstSentence} />
+      ))}
+
+      <details className="group rounded-md border border-divider bg-canvas">
+        <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-muted hover:text-ink">
+          <Icon name="chevron" className="transition-transform duration-(--motion-fast) group-open:rotate-90" />
+          <Icon name="code" />
+          Python that repeats this result
+        </summary>
+        <pre className="tally-code max-h-96 overflow-auto border-t border-divider px-4 py-3 text-ink">{result.code}</pre>
+      </details>
+    </article>
+  );
+});
