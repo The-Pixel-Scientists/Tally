@@ -180,6 +180,53 @@ pub fn save_as<R: Runtime>(app: &AppHandle<R>, label: String) {
         });
 }
 
+/// A file type offered in a save dialog.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Filter {
+    pub name: String,
+    pub extensions: Vec<String>,
+}
+
+/// Shows the system's save dialog, for exports. Returns the path chosen,
+/// with the first filter's extension added if the user typed none, or
+/// nothing if they cancelled. The engine writes the file itself.
+#[tauri::command]
+pub async fn pick_save_path<R: Runtime>(
+    app: AppHandle<R>,
+    name: Option<String>,
+    filters: Option<Vec<Filter>>,
+) -> Option<PathBuf> {
+    let filters = filters.unwrap_or_default();
+    let mut dialog = app.dialog().file().set_title("Save");
+    if let Some(name) = &name {
+        dialog = dialog.set_file_name(name);
+    }
+    for f in &filters {
+        let exts: Vec<&str> = f.extensions.iter().map(String::as_str).collect();
+        dialog = dialog.add_filter(&f.name, &exts);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    dialog.save_file(move |file| {
+        let _ = tx.send(file.and_then(|f| f.into_path().ok()));
+    });
+    let path = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .ok()
+        .flatten()?;
+    let default_ext = filters.first().and_then(|f| f.extensions.first()).cloned();
+    Some(with_extension(path, default_ext.as_deref()))
+}
+
+/// Adds `ext` when the path has no extension.
+pub fn with_extension(mut path: PathBuf, ext: Option<&str>) -> PathBuf {
+    if path.extension().is_none() {
+        if let Some(ext) = ext {
+            path.set_extension(ext);
+        }
+    }
+    path
+}
+
 /// The recent files list, newest first.
 #[tauri::command]
 pub fn recent_files(files: tauri::State<'_, Files>) -> Vec<PathBuf> {
@@ -236,6 +283,22 @@ mod tests {
         fs::write(&file, b"not json").unwrap();
         assert_eq!(Recent::load(&file), Recent::default());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn save_paths_get_the_filter_extension_only_when_missing() {
+        assert_eq!(
+            with_extension(PathBuf::from("/out/report"), Some("docx")),
+            PathBuf::from("/out/report.docx")
+        );
+        assert_eq!(
+            with_extension(PathBuf::from("/out/report.xlsx"), Some("docx")),
+            PathBuf::from("/out/report.xlsx")
+        );
+        assert_eq!(
+            with_extension(PathBuf::from("/out/report"), None),
+            PathBuf::from("/out/report")
+        );
     }
 
     #[test]

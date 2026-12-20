@@ -75,6 +75,7 @@ pub fn run() {
             files::recent_files,
             files::add_recent_file,
             files::take_pending_opens,
+            files::pick_save_path,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,
