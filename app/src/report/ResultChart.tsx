@@ -3,7 +3,7 @@
 // A chart from a result, drawn by @tally/charts (packages/charts) at the
 // width of its card in the current colour scheme, with its legend in words.
 
-import { drawChart } from '@tally/charts';
+import { chartTable, describeChart, drawChart } from '@tally/charts';
 import type { Chart, LegendEntry } from '@tally/charts';
 import { useEffect, useRef, useState } from 'react';
 
@@ -54,6 +54,59 @@ export function ResultChart({ chart }: { chart: Chart }) {
       </figcaption>
       <div ref={holder} className="tally-chart min-h-10 w-full text-muted" />
       {'note' in chart && chart.note ? <p className="text-xs text-muted">{chart.note}</p> : null}
+      <Behind chart={chart} />
     </figure>
+  );
+}
+
+/** The words and numbers behind the chart, one keypress away for anyone who cannot see it. */
+function Behind({ chart }: { chart: Chart }) {
+  const table = chartTable(chart);
+  return (
+    <details className="group rounded-md text-sm">
+      <summary className="inline-flex min-h-target cursor-pointer items-center gap-1.5 rounded-md px-1 text-muted marker:content-none hover:text-ink">
+        <span aria-hidden="true" className="inline-block transition-transform duration-(--motion-fast) group-open:rotate-90">
+          ›
+        </span>
+        Description and data
+      </summary>
+      <div className="flex flex-col gap-3 pt-2 pl-4">
+        <p>{describeChart(chart)}</p>
+        {table && (
+          <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={`Data for ${chart.title}`}>
+            <table className="border-collapse text-sm tabular-nums">
+              <caption className="sr-only">Figures in the chart: {table.caption}</caption>
+              <thead>
+                <tr>
+                  {table.columns.map((c, i) => (
+                    <th key={i} scope="col" className={`border-b border-ink px-3 py-1.5 text-xs font-semibold text-muted ${i === 0 ? 'text-left' : 'text-right'}`}>
+                      {c}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {table.rows.map((r, ri) => (
+                  <tr key={ri} className="border-b border-divider">
+                    {r.map((cell, ci) =>
+                      ci === 0 ? (
+                        <th key={ci} scope="row" className="px-3 py-1.5 text-left font-normal">
+                          {cell}
+                        </th>
+                      ) : (
+                        <td key={ci} className="px-3 py-1.5 text-right">
+                          {cell}
+                        </td>
+                      ),
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {table.note && <p className="pt-1 text-xs text-muted">{table.note}</p>}
+          </div>
+        )}
+      </div>
+    </details>
   );
 }

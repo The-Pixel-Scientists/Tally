@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
+import { chartTable, describeChart, TABLE_ROWS } from './describe.ts';
 import { build, drawChart, logTicks } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
@@ -72,5 +73,28 @@ describe('charts', () => {
 
   it('returns no drawing for a kind it does not know', () => {
     expect(drawChart({ kind: 'sankey', title: 'New' } as unknown as Chart, { theme: palette, width: 500 }).svg).toBeNull();
+  });
+
+  it.each(charts.map((c) => [c.title, c] as const))('describes %s in words and gives its figures as a table', (_, chart) => {
+    expect(describeChart(chart).length).toBeGreaterThan(20);
+    const table = chartTable(chart)!;
+    expect(table.rows.length).toBeGreaterThan(0);
+    expect(table.rows.every((r) => r.length === table.columns.length)).toBe(true);
+  });
+
+  it('names the highest and lowest bar, in the engine’s number format', () => {
+    const bar = { ...charts[0]!, categories: ['North', 'South', 'East'], series: [{ name: '%', values: [28.75, 19.7, 25.25] }], decimals: 1, suffix: '%', x_label: 'Region', y_label: 'Valid percent' } as Chart;
+    expect(describeChart(bar)).toBe('Bar chart of Valid percent by Region, 3 categories. Highest: North, 28.8%. Lowest: South, 19.7%.');
+  });
+
+  it('uses the engine’s own description when it sends one', () => {
+    expect(describeChart({ ...charts[0]!, description: 'Written by the engine.' } as unknown as Chart)).toBe('Written by the engine.');
+  });
+
+  it('says when a table holds only part of a long chart', () => {
+    const points = Array.from({ length: TABLE_ROWS + 5 }, (_, i) => [i, i]);
+    const table = chartTable({ kind: 'scatter', title: 'Many', x_label: 'x', y_label: 'y', points } as Chart)!;
+    expect(table.rows.length).toBe(TABLE_ROWS);
+    expect(table.note).toBe(`The first ${TABLE_ROWS} of ${TABLE_ROWS + 5} points.`);
   });
 });

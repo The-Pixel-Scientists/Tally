@@ -8,6 +8,7 @@
 
 import * as Plot from '@observablehq/plot';
 
+import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
 import type { BarChart, BoxChart, Chart, ForestChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
@@ -330,7 +331,7 @@ export function drawChart(chart: Chart, { theme, width, document }: DrawOptions)
     const built = build(chart, theme, width);
     if (built.plot) {
       built.plot.setAttribute('role', 'img');
-      built.plot.setAttribute('aria-label', `${chart.title}. The figures are in the table.`);
+      built.plot.setAttribute('aria-label', `${chart.title}. ${describeChart(chart)}`);
     }
     return { svg: built.plot, legend: built.legend };
   } finally {
