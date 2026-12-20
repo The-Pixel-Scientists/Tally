@@ -61,6 +61,15 @@ Its stdout and stderr go to the shell's log, one line at a time.
   Requests in flight fail.
 - At exit, closes the engine's stdin, waits up to 3 seconds, then kills it.
 
+## Files the system opens
+
+`.tally` files are associated with Tally in every installer. Opening one
+(or starting Tally with paths on its command line) while Tally runs hands
+the paths to the running app, which brings its front window up; only one
+copy of Tally, and so one engine, runs at a time. The shell adds the paths
+to the recent list and queues them for the interface; it never reads the
+files itself.
+
 ## What the interface sees
 
 | Call | Returns |
@@ -69,6 +78,19 @@ Its stdout and stderr go to the shell's log, one line at a time.
 | `invoke("engine_cancel")` | Nothing. The next `ready` status has the new address and token |
 | `invoke("engine_restart")` | Nothing. Tries again after `failed` |
 | Event `engine://status` | The same object as `engine_info`, at every change |
+| `invoke("pick_data_file_command")` | The path picked in the system's Open dialog, or `null` |
+| `invoke("new_window_command")` | Nothing. Opens another window on the same engine |
+| Event `file://open` | `{ path }`, to the front window, after File > Open (Ctrl+O) |
+| Event `menu` | `{ action }`, to the front window: `workspace-data`, `workspace-analyse`, `workspace-report`, `find`, `shortcuts`, `save` or `preferences` |
+| Event `file://save-as` | `{ path }`, to the front window, after File > Save As (Ctrl+Shift+S); the path ends `.tally` |
+| Event `file://pending` | Nothing. Files the system asked Tally to open are waiting: call `take_pending_opens` |
+| `invoke("take_pending_opens")` | The waiting paths, each once. Call it when the page starts and on `file://pending` |
+| `invoke("recent_files")` | Recent files, newest first, at most 10 |
+| `invoke("add_recent_file", { path })` | Nothing. Adds a file the interface opened or saved to File > Open Recent |
+
+The shell owns Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Shift+N, Ctrl+W, Ctrl+/, Ctrl+,
+(Cmd on a Mac) and Quit, so the interface should not bind those in the page. The View menu
+items carry no shortcut, so the page's own Ctrl+1 to 3 and Ctrl+K fire once.
 
 `state` is one of `starting`, `ready`, `restarting`, `failed` and `stopped`.
 `baseUrl` and `token` are set only while the state is `ready`.
@@ -77,9 +99,15 @@ Its stdout and stderr go to the shell's log, one line at a time.
 
 ```bash
 cd src-tauri
-cargo run            # the shell, the stub engine and a placeholder page
+pnpm --dir ../app install   # once (Tauri runs its own build hooks from the repository root)
+cargo tauri dev      # the shell, the stub engine and the interface on Vite
 cargo test           # drives the supervisor against the stub; needs python3
 ```
+
+`cargo tauri` is `tauri-cli` (`cargo install tauri-cli --version ^2`).
+To run the real engine instead of the stub, set `TALLY_PYTHON` to the
+engine's environment (`engine/.venv/bin/python` after
+`uv sync --project engine`) and `TALLY_ENGINE_MODULE=tally_engine`.
 
 On Linux, install the WebKitGTK build packages first, as listed in Tauri's
 [prerequisites](https://v2.tauri.app/start/prerequisites/).

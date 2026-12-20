@@ -301,11 +301,10 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         df, known, details = read_upload(path, name, data.get("sheet"))
         if details["format"] in ("CSV", "tab-separated text", "text", "Excel", "OpenDocument spreadsheet", "JSON", "JSON Lines"):
             df = maybe_dates(df)
-        df, variables = adopt_frame(df, known)
         if not len(df):
             raise Problem("That file has column names but no rows of data.")
         title = clean_name(data.get("name") or re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
-        return files.create(title, df, {v["name"]: v for v in variables}, {"kind": "upload", "file_name": name, **details})
+        return files.adopt(title, df, known, {"kind": "upload", "file_name": name, **details})
 
     @app.post("/files/open")
     async def open_path(request: Request):
@@ -354,11 +353,11 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 df = readers.read_pasted(text)
             except readers.ReadError as e:
                 raise Problem(str(e)) from None
-            df, variables = adopt_frame(maybe_dates(df))
+            df = maybe_dates(df)
             if not len(df):
                 raise Problem("That text has column names but no rows of data.")
             name = clean_name(data.get("name")) or "Pasted data"
-            return {"file": summary(files.create(name, df, {v["name"]: v for v in variables}, {"kind": "pasted"}))}
+            return {"file": summary(files.adopt(name, df, None, {"kind": "pasted"}))}
         return await run_in_threadpool(work)
 
     # ------------------------------------------------------------ one file

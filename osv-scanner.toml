@@ -1,0 +1,21 @@
+# Advisories OSV-Scanner may pass over, each with its reason and a date
+# after which it fails again so it is looked at afresh.
+
+# zvariant, zbus_names and zvariant_derive are marked unmaintained (not
+# vulnerable): zbus 6 absorbed them. The shell gets them through
+# tauri-plugin-single-instance, which still uses zbus 5 on Linux. Drop these
+# once the plugin moves to zbus 6.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for zvariant, via tauri-plugin-single-instance's zbus 5; no fix until the plugin moves to zbus 6"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for zbus_names, via tauri-plugin-single-instance's zbus 5; no fix until the plugin moves to zbus 6"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for zvariant_derive, via tauri-plugin-single-instance's zbus 5; no fix until the plugin moves to zbus 6"

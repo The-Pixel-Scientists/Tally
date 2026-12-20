@@ -86,7 +86,12 @@ objects that grew). Measured on 20 December 2026:
   writes only the new one, the rest of the file copied across by Arrow: at a million cases it fell
   from 5.0 s to 1.9 s, with the same file and description as before. The data check reads a file
   whole only when that fits in a quarter of the memory free, and otherwise a batch of variables at
-  a time. Peak at a million cases: 1.7 GB, set now by opening (#110).
+  a time. Recode, Bins, Rank, Standardise, Count, Indicator variables, Read as numbers and Tidy
+  text work on their own columns the same way.
+- Opening takes the file a few columns at a time: each batch is taken out of the data just read,
+  tidied, described and turned into compact Arrow columns, and each column is tidied and described
+  once instead of twice. Peak at a million cases: 1.5 GB, down from 2.8 GB before #110; it is now
+  set by reading the file itself.
 
 ## What comes next, and why not DuckDB yet
 
