@@ -4,6 +4,7 @@ dist/
 build/
 coverage/
 target/
+src-tauri/gen/
 *.tsbuildinfo
 
 # Python
