@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/*
+ * Tally's stylesheet: Fairfold's, then Tally's own additions. Fairfold's
+ * files under fairfold/ are copies; change them in Fairfold (app/README.md).
+ */
+
+@import './fairfold/styles.css';
+@import './tally.css';
+
+@source '.';
+@source not './**/*.test.{ts,tsx}';

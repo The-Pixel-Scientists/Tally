@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { Tabs as Primitive } from 'radix-ui';
+import { useState } from 'react';
+
+import { cx } from '../fairfold/cx.ts';
+import { useStore } from '../app/store.tsx';
+import { Icon } from '../ui/icons.tsx';
+import type { IconName } from '../ui/icons.tsx';
+import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { CheckView } from './CheckView.tsx';
+import { DataGrid } from './DataGrid.tsx';
+import { VariablesView } from './VariablesView.tsx';
+
+// Fairfold's Tabs puts each panel in normal flow; the grid needs the panel to
+// fill the sheet, so the same look is drawn here on Radix's own tabs.
+const tabClass = cx(
+  'relative flex min-h-control shrink-0 items-center gap-1.5 px-1 text-body whitespace-nowrap text-muted',
+  'transition-colors duration-(--motion-fast) ease-standard hover:text-ink',
+  'aria-selected:font-semibold aria-selected:text-ink focus-visible:-outline-offset-2',
+  "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:content-['']",
+  'aria-selected:after:bg-accent',
+);
+
+export function DataWorkspace() {
+  const { file, transform } = useStore();
+  const [labels, setLabels] = useState(true);
+  const [tab, setTab] = useState('cases');
+  if (!file) return <EmptyData />;
+
+  const tabs: { id: string; label: string; icon: IconName }[] = [
+    { id: 'cases', label: 'Cases', icon: 'data' },
+    { id: 'variables', label: 'Variables', icon: 'table' },
+    { id: 'check', label: 'Data check', icon: 'check' },
+  ];
+
+  return (
+    <Primitive.Root value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
+      <WorkspaceHeader
+        eyebrow="Data"
+        title={file.name}
+        meta={
+          <>
+            <span>{file.rows.toLocaleString('en-GB')} cases</span>
+            <span aria-hidden="true">·</span>
+            <span>{file.variables.length} variables</span>
+            <span aria-hidden="true">·</span>
+            <span>{file.source.format}</span>
+            <FileState icon="weight" label="Weight" value={file.weight} onClear={() => void transform({ op: 'weight', var: null })} />
+            <FileState icon="filter" label="Filter" value={file.filter?.expr ?? null} onClear={() => void transform({ op: 'select', mode: 'all' })} />
+            <FileState icon="split" label="Split by" value={file.split.length ? file.split.join(', ') : null} onClear={() => void transform({ op: 'split', vars: [] })} />
+          </>
+        }
+        actions={
+          tab === 'cases' && (
+            <label className="inline-flex min-h-control cursor-pointer items-center gap-2 text-sm">
+              <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} className="size-4 accent-(--color-accent)" />
+              Show value labels
+            </label>
+          )
+        }
+      >
+        <Primitive.List aria-label="Views of the file" className="-mb-px flex gap-x-5">
+          {tabs.map((t) => (
+            <Primitive.Trigger key={t.id} value={t.id} className={tabClass}>
+              <Icon name={t.icon} />
+              {t.label}
+            </Primitive.Trigger>
+          ))}
+        </Primitive.List>
+      </WorkspaceHeader>
+      <Primitive.Content value="cases" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+        <DataGrid file={file} labels={labels} />
+      </Primitive.Content>
+      <Primitive.Content value="variables" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+        <VariablesView file={file} />
+      </Primitive.Content>
+      <Primitive.Content value="check" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+        <CheckView file={file} />
+      </Primitive.Content>
+    </Primitive.Root>
+  );
+}
+
+function FileState({ icon, label, value, onClear }: { icon: IconName; label: string; value: string | null; onClear: () => void }) {
+  if (!value) return null;
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-info-soft py-0.5 pr-1 pl-2 text-xs font-medium text-info">
+      <Icon name={icon} className="size-3.5" />
+      {label} {value}
+      <button type="button" onClick={onClear} className="inline-flex size-5 items-center justify-center rounded-full hover:bg-info/15">
+        <Icon name="close" className="size-3" />
+        <span className="sr-only">
+          Clear {label.toLowerCase()}
+        </span>
+      </button>
+    </span>
+  );
+}
+
+function EmptyData() {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
+      <Icon name="open" className="size-8 text-muted" />
+      <h1 className="text-xl font-semibold">Open a file to begin</h1>
+      <p className="max-w-sm text-muted">CSV, SPSS, Stata, SAS, Excel and Parquet files open here. Use the plus beside Files.</p>
+    </div>
+  );
+}

@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// A table from a result, set as a statistics table is set: figures to the
+// right in tabular numerals, a merged first column, totals ruled off, and the
+// group a crosstab's columns belong to spanning them.
+
+import { cx } from '../fairfold/cx.ts';
+import type { TableBlock } from '../engine/types.ts';
+import { tableCells } from './format.ts';
+
+export function ResultTable({ block }: { block: TableBlock }) {
+  const cells = tableCells(block);
+  // The first column names the rows, so it reads from the left whatever it holds.
+  const numeric = block.columns.map((c, i) => i > 0 && c.format !== 'text');
+  const spannerFrom = block.spanner ? block.columns.findIndex((c, i) => i > 0 && c.format !== 'text') : -1;
+
+  return (
+    <figure className="flex flex-col gap-2">
+      <div className="overflow-x-auto">
+        <table className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
+          <caption className="pb-2 text-left font-semibold text-ink">{block.title}</caption>
+          <thead>
+            {block.spanner && spannerFrom > 0 && (
+              <tr>
+                <td colSpan={spannerFrom} />
+                <th scope="colgroup" colSpan={block.columns.length - spannerFrom} className="border-b border-divider px-3 pb-1 text-center text-xs font-semibold text-muted">
+                  {block.spanner}
+                </th>
+              </tr>
+            )}
+            <tr>
+              {block.columns.map((c, i) => (
+                <th
+                  key={c.key}
+                  scope="col"
+                  className={cx('border-b-2 border-ink/80 px-4 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0', numeric[i] ? 'text-right' : 'text-left')}
+                >
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {cells.map((row, r) => {
+              const total = block.rows[r]?.['_total'] === true;
+              const firstTotal = total && block.rows[r - 1]?.['_total'] !== true;
+              const groupStart = block.columns[0]?.merge && row[0] !== '' && r > 0;
+              return (
+                <tr key={r} className={cx('hover:bg-canvas', total && 'font-semibold')}>
+                  {row.map((text, i) => {
+                    const Cell = i === 0 ? 'th' : 'td';
+                    return (
+                      <Cell
+                        key={i}
+                        {...(i === 0 ? { scope: 'row' } : {})}
+                        className={cx(
+                          'px-4 py-1.5 whitespace-nowrap first:pl-0',
+                          i === 0 ? 'text-left font-medium' : '',
+                          numeric[i] ? 'text-right' : 'text-left',
+                          firstTotal ? 'border-t border-ink/60' : groupStart ? 'border-t border-divider' : '',
+                        )}
+                      >
+                        {text}
+                      </Cell>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {block.footnotes && block.footnotes.length > 0 && (
+        <figcaption className="flex flex-col gap-0.5 border-t border-divider pt-2 text-xs text-muted">
+          {block.footnotes.map((note) => (
+            <p key={note}>{note}</p>
+          ))}
+        </figcaption>
+      )}
+    </figure>
+  );
+}

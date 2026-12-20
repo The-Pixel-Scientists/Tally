@@ -14,4 +14,27 @@ Third-party notices
 Any code or data adopted from another project is listed here with its
 source, copyright holder and licence.
 
-None yet.
+app/src/fairfold/
+  Design tokens, base styles and components copied unchanged from Fairfold
+  (https://github.com/The-Pixel-Scientists/Fairfold, packages/ui), at the
+  commit named in app/src/fairfold/fairfold.json.
+  Copyright 2026 the PixelGrant contributors.
+  GNU Affero General Public License, version 3 or later.
+
+app/src/fairfold/fonts/atkinson-hyperlegible-next-latin.woff2
+  Atkinson Hyperlegible Next
+  (https://github.com/googlefonts/atkinson-hyperlegible-next), by the Braille
+  Institute, as subset by Fairfold.
+  Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors.
+  SIL Open Font License, Version 1.1 (see fonts/OFL.txt beside the file).
+
+app/fixtures/recorded-engine.json
+  Answers recorded from Stats Studio's engine on made-up data
+  (tools/test/fake-stats.json in the Global Safety Evidence Centre
+  repository, Lloyd's Register Foundation), used with the Foundation's
+  agreement. See app/fixtures/README.md.
+
+app/src/report/format.ts, app/src/engine/recorded.ts
+  Ported from Stats Studio's page and test stand-in (tools/admin/
+  stats-charts.js and tools/test/fake-stats.mjs in the same repository),
+  with the same agreement.

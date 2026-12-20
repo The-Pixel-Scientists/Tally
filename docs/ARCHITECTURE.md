@@ -20,6 +20,9 @@ Interface  <-- commands and events -->  Shell  <-- HTTP on this machine only -->
 | Shell | Tauri 2 | Windows, menus and file dialogs. Starts the engine, stops it to cancel a long analysis, restarts it if it fails, and checks for signed updates |
 | Engine | Python, FastAPI, pandas, NumPy, SciPy, statsmodels, scikit-learn, pyarrow, pyreadstat, openpyxl, python-docx | Reads files, applies data changes, runs analyses, and returns tables, charts, a plain sentence and a script that repeats the result |
 
+The interface lives in `app/`. It takes Fairfold's tokens and components as a
+pinned, unedited copy (`app/README.md` says why and how to update it).
+
 ## How the parts talk
 
 The interface calls the engine over HTTP on an address on the machine itself
