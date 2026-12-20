@@ -23,6 +23,7 @@ only when an analysis reads the file (Dataset.frame).
 from __future__ import annotations
 
 import csv
+import hashlib
 import datetime as dt
 import io
 import json
@@ -523,6 +524,13 @@ class Paths:
     @property
     def check(self): return f"{self.base}/check.json"
 
+    def order(self, tag: str | None, name: str, desc: bool) -> str:
+        """The cases in order of one variable (Files.case_order), kept for
+        this save of the data only. The variable is named by a hash, so no
+        name from someone's data is part of a file name."""
+        h = hashlib.sha256(name.encode("utf-8")).hexdigest()[:16]
+        return f"{self.base}/order-{tag if tag and TAG_RE.match(tag) else '0'}-{h}-{'d' if desc else 'a'}.npy"
+
 
 def add_step(meta: dict, step: dict | None) -> None:
     """A change, as the file's list of steps shows it: newest last, as many
@@ -623,7 +631,8 @@ class Files:
             keep.add(self.paths(meta["id"]).data_for(kept.get("tag")).rsplit("/", 1)[-1])
         for key in self.store.list(base + "/"):
             name = key.rsplit("/", 1)[-1]
-            if key.count("/") == base.count("/") + 1 and name.startswith("data") and name.endswith(".parquet") and name not in keep:
+            stale_order = name.startswith("order-") and not name.startswith(f"order-{meta.get('tag') if meta.get('tag') and TAG_RE.match(meta['tag']) else '0'}-")
+            if key.count("/") == base.count("/") + 1 and (stale_order or name.startswith("data") and name.endswith(".parquet") and name not in keep):
                 try:
                     self.store.delete_prefix(key)
                 except OSError:
@@ -686,6 +695,55 @@ class Files:
             if not groups:
                 return pf.schema_arrow.empty_table().select(cols).to_pandas()[cols]
             return pf.read_row_groups(groups, columns=cols).slice(skip, limit).to_pandas()[cols]
+
+    def case_order(self, meta: dict, name: str, desc: bool = False) -> np.ndarray:
+        """The positions of the cases sorted by one variable, for the Data
+        view's sorted columns: missing values last whichever way it is
+        sorted, and ties in file order (a stable sort both ways). Worked out
+        once for each save of the data and kept beside it, so scrolling a
+        sorted view sorts nothing. The order is a view only: the file and
+        its steps are untouched."""
+        key = self.paths(meta["id"]).order(meta.get("tag"), name, desc)
+        raw = self.store.read(key)
+        if raw:
+            try:
+                kept = np.load(io.BytesIO(raw), allow_pickle=False)
+                if kept.shape == (int(meta.get("rows") or 0),):
+                    return kept
+            except ValueError:
+                pass
+        s = self.read_frame(meta, [name])[name]
+        missing = s.isna().to_numpy()
+        if s.dtype == object or pd.api.types.is_string_dtype(s):
+            s = s.where(~missing, None).astype("object").map(lambda v: v if v is None else str(v))
+            missing = missing | (s == "").to_numpy()
+        rank = pd.Series(s).where(~missing).rank(method="dense").to_numpy()
+        key_ = np.where(missing, np.inf, -rank if desc else rank)
+        order = np.argsort(key_, kind="stable").astype(np.int64)
+        buf = io.BytesIO()
+        np.save(buf, order, allow_pickle=False)
+        self.store.write(key, buf.getvalue(), "application/octet-stream")
+        return order
+
+    def read_cases(self, meta: dict, columns: list[str], positions: np.ndarray) -> pd.DataFrame:
+        """These cases, by position and in this order, for these variables:
+        only the blocks of the file the cases are in are read."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        names = [v["name"] for v in meta["variables"]]
+        cols = [c for c in columns if c in names]
+        positions = np.asarray(positions, dtype=np.int64)
+        with pq.ParquetFile(self.local_parquet(meta)) as pf:
+            if not len(positions):
+                return pf.schema_arrow.empty_table().select(cols).to_pandas()[cols]
+            starts = np.cumsum([0] + [pf.metadata.row_group(i).num_rows for i in range(pf.metadata.num_row_groups)])
+            group_of = np.searchsorted(starts, positions, side="right") - 1
+            wanted = sorted(set(group_of.tolist()))
+            table = pa.concat_tables([pf.read_row_group(g, columns=cols) for g in wanted])
+            first = {g: int(sum(int(starts[w + 1] - starts[w]) for w in wanted[:k])) for k, g in enumerate(wanted)}
+            at = np.array([first[g] + int(p - starts[g]) for g, p in zip(group_of.tolist(), positions.tolist())], dtype=np.int64)
+            return table.take(pa.array(at)).to_pandas()[cols]
 
     # -- writing
     def save(self, meta: dict, df: pd.DataFrame, *, keep_undo: bool = True, known: dict | None = None, step: dict | None = None) -> dict:

@@ -924,3 +924,50 @@ def test_scales_classify_time_series_and_planning_say_their_findings(client):
     assert forest["footer"]["n"] == 600 and forest["footer"]["n_label"] == "studies"
     balance = charts("propensity", treatment=["satisfied"], covariates=["age", "income"])[0]
     assert balance["headline"].startswith("Every variable was balanced after matching") and balance["footer"]["n"] == 328
+
+
+def test_the_data_view_sorts_by_a_column_without_changing_the_file(client, monkeypatch):
+    """Issue #154: the cases grid sorts by a column header. The engine
+    gives the cases in that variable's order, missing values last both
+    ways and ties in file order, with each case's own number, and leaves
+    the file and its steps alone. The order is kept until the data
+    changes."""
+    from tally_engine import datasets
+
+    monkeypatch.setattr(datasets, "ROW_GROUP", 100)
+    n = 450
+    rng = np.random.default_rng(3)
+    x = rng.integers(0, 20, n).astype(float)
+    x[rng.choice(n, 30, replace=False)] = np.nan
+    words = rng.choice(["pear", "apple", "fig", ""], n)
+    f = upload(client, pd.DataFrame({"case": np.arange(1, n + 1), "x": x, "w": words}), "sorting.csv")
+    url = f"/files/{f['id']}"
+    before = client.get(url, headers=ME).json()["file"]
+
+    def whole(sort, desc):
+        got, offset = [], 0
+        while offset < n:
+            page = client.get(f"{url}/rows?offset={offset}&limit=128&first=0&count=3&sort={sort}&desc={desc}", headers=ME).json()
+            assert page["case"] == [r[0] for r in page["rows"]] and page["sort"] == {"by": sort, "desc": bool(desc)}
+            got += page["rows"]
+            offset += 128
+        return got
+
+    frame = pd.DataFrame({"case": np.arange(1, n + 1), "x": x, "w": np.where(words == "", None, words)})
+    for col, sort in (("x", 1), ("w", 2)):
+        for desc in (0, 1):
+            seen = frame[frame[col].notna()].sort_values(col, ascending=not desc, kind="stable")
+            want = seen["case"].tolist() + frame[frame[col].isna()]["case"].tolist()
+            assert [r[0] for r in whole(sort, desc)] == want, (col, desc)
+
+    plain = client.get(f"{url}/rows?offset=5&limit=3", headers=ME).json()
+    assert plain["case"] == [6, 7, 8] and "sort" not in plain
+    after = client.get(url, headers=ME).json()["file"]
+    assert after.get("steps") == before.get("steps") and after["rows"] == n
+
+    # a change to the data makes the kept order stale
+    r = client.post(f"{url}/transform", json={"op": "compute", "target": "x", "expr": "0 - x"}, headers=ME)
+    assert r.status_code == 200, r.text
+    first = client.get(f"{url}/rows?offset=0&limit=1&sort=1", headers=ME).json()
+    assert first["rows"][0][1] == -19.0
+    assert client.get(f"{url}/rows?sort=99", headers=ME).status_code == 400
