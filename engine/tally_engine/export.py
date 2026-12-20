@@ -70,20 +70,49 @@ def counted(items: list[dict]) -> str:
     return f"{n} result{'s' if n != 1 else ''}"
 
 
-def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None) -> tuple[bytes, str, str]:
+def chart_words(sent) -> dict[str, dict]:
+    """What the page says about each chart it drew, by "<result id>/<block>":
+    {description, table: {caption, columns, rows, note?} | None}, the same
+    words and table the app shows under the chart. Anything not of that
+    shape is left out, and each part is cut to a sensible size."""
+    def text(v, most):
+        return v[:most] if isinstance(v, str) else ""
+
+    out: dict[str, dict] = {}
+    if not isinstance(sent, dict):
+        return out
+    for key, v in list(sent.items())[:300]:
+        if not isinstance(v, dict) or not isinstance(v.get("description"), str):
+            continue
+        table = v.get("table")
+        if isinstance(table, dict) and isinstance(table.get("columns"), list) and isinstance(table.get("rows"), list):
+            columns = [text(c, CELL) for c in table["columns"][:TABLE_COLS]]
+            rows = [[text(c, CELL) for c in row[:len(columns)]] for row in table["rows"][:TABLE_ROWS] if isinstance(row, list)]
+            table = {"caption": text(table.get("caption"), CELL), "columns": columns, "rows": rows, "note": text(table.get("note"), DESCRIPTION)}
+        else:
+            table = None
+        out[str(key)] = {"description": text(v["description"], DESCRIPTION).strip(), "table": table}
+    return out
+
+
+DESCRIPTION, CELL, TABLE_ROWS, TABLE_COLS = 2000, 200, 500, 50
+
+
+def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None, charts: dict[str, dict] | None = None) -> tuple[bytes, str, str]:
     images = images or {}
+    charts = charts or {}
     if fmt == "docx":
-        return to_docx(items, meta, images), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+        return to_docx(items, meta, images, charts), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
     if fmt == "xlsx":
-        return to_xlsx(items, meta), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
+        return to_xlsx(items, meta, charts), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "html":
-        return to_html(items, meta, images).encode("utf-8"), "text/html; charset=utf-8", "html"
+        return to_html(items, meta, images, charts).encode("utf-8"), "text/html; charset=utf-8", "html"
     raise Problem("Output downloads as Word (docx), Excel (xlsx) or a web page (html).")
 
 
 # ---------------------------------------------------------------- Word
 
-def to_docx(items, meta, images) -> bytes:
+def to_docx(items, meta, images, charts) -> bytes:
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt, RGBColor
@@ -155,15 +184,26 @@ def to_docx(items, meta, images) -> bytes:
                     run.font.size = Pt(8.5)
                 doc.add_paragraph()
             elif kind == "chart":
-                png = images.get(f"{result.get('id')}/{i}")
+                key = f"{result.get('id')}/{i}"
+                png, said = images.get(key), charts.get(key)
+                drawn = False
                 if png:
                     try:
-                        doc.add_picture(io.BytesIO(png), width=Cm(15))
-                        continue
+                        shape = doc.add_picture(io.BytesIO(png), width=Cm(15))
+                        drawn = True
+                        if said and said["description"]:
+                            shape._inline.docPr.set("descr", said["description"])     # read out by a screen reader
                     except Exception:
                         pass
-                run = doc.add_paragraph().add_run(f"[Chart: {block['chart'].get('title', '')}]")
-                run.italic = True
+                if said and said["description"]:
+                    run = doc.add_paragraph().add_run(said["description"])
+                    run.italic = True
+                    run.font.size = Pt(9 if drawn else 10.5)
+                elif not drawn:
+                    run = doc.add_paragraph().add_run(f"[Chart: {block['chart'].get('title', '')}]")
+                    run.italic = True
+                if said and said["table"]:
+                    chart_table_docx(doc, said["table"], Pt)
         for line in (result.get("note") or "").split("\n\n"):
             if line:
                 doc.add_paragraph(line)
@@ -172,12 +212,38 @@ def to_docx(items, meta, images) -> bytes:
     return out.getvalue()
 
 
+def chart_table_docx(doc, table: dict, Pt) -> None:
+    """The data behind a chart, small, under it."""
+    if table["caption"]:
+        cap = doc.add_paragraph()
+        run = cap.add_run(table["caption"])
+        run.bold = True
+        run.font.size = Pt(8.5)
+        cap.paragraph_format.space_after = Pt(2)
+    cols = table["columns"]
+    if cols:
+        grid = doc.add_table(rows=1 + len(table["rows"]), cols=len(cols))
+        grid.style = "Table Grid"
+        for r, line in enumerate([cols] + table["rows"]):
+            for j in range(len(cols)):
+                cell = grid.rows[r].cells[j]
+                cell.text = line[j] if j < len(line) else ""
+                for par in cell.paragraphs:
+                    for run in par.runs:
+                        run.font.size = Pt(8)
+                        run.bold = r == 0
+    if table["note"]:
+        run = doc.add_paragraph().add_run(table["note"])
+        run.italic = True
+        run.font.size = Pt(8)
+
+
 # ---------------------------------------------------------------- Excel
 
 EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num4": "0.0000", "n": "#,##0.#", "auto": "General"}
 
 
-def to_xlsx(items, meta) -> bytes:
+def to_xlsx(items, meta, charts=None) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
@@ -205,7 +271,7 @@ def to_xlsx(items, meta) -> bytes:
         ws.cell(r + 1, 1, f"File: {meta.get('name', '')}" + (f"; {note}" if note else "")).font = Font(italic=True, color="555555")
         r += 3
         widths: dict[int, int] = {}
-        for block in result.get("blocks", []):
+        for i, block in enumerate(result.get("blocks", [])):
             kind = block.get("type")
             if kind == "heading":
                 ws.cell(r, 1, block["text"]).font = Font(bold=True, size=12)
@@ -216,8 +282,27 @@ def to_xlsx(items, meta) -> bytes:
                 c.font = Font(italic=kind == "notice")
                 r += 2
             elif kind == "chart":
-                ws.cell(r, 1, f"[Chart: {block['chart'].get('title', '')}]").font = Font(italic=True, color="555555")
-                r += 2
+                said = (charts or {}).get(f"{result.get('id')}/{i}")
+                if not said:
+                    ws.cell(r, 1, f"[Chart: {block['chart'].get('title', '')}]").font = Font(italic=True, color="555555")
+                    r += 2
+                    continue
+                if said["description"]:
+                    ws.cell(r, 1, said["description"]).font = Font(italic=True)
+                    r += 1
+                table = said["table"]
+                if table:
+                    if table["caption"]:
+                        ws.cell(r, 1, table["caption"]).font = Font(bold=True)
+                        r += 1
+                    for n_line, line in enumerate([table["columns"]] + table["rows"]):
+                        for j, v in enumerate(line, start=1):
+                            ws.cell(r, j, v).font = Font(bold=n_line == 0)
+                        r += 1
+                    if table["note"]:
+                        ws.cell(r, 1, table["note"]).font = Font(italic=True, size=9, color="555555")
+                        r += 1
+                r += 1
             elif kind == "table":
                 ws.cell(r, 1, block["title"]).font = Font(bold=True)
                 r += 1
@@ -294,7 +379,7 @@ th,td{padding:.28rem .7rem;border-bottom:1px solid #ddd;text-align:right;vertica
 .wrap{overflow-x:auto}@media print{h2{break-before:auto}table{break-inside:avoid}}"""
 
 
-def to_html(items, meta, images) -> str:
+def to_html(items, meta, images, charts=None) -> str:
     import base64
 
     e = html.escape
@@ -331,12 +416,23 @@ def to_html(items, meta, images) -> str:
                 out.append(f"<div class=\"wrap\"><table><caption>{e(block['title'])}</caption><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
                 out.extend(f"<p class=\"fn\">{e(f)}</p>" for f in block.get("footnotes") or [])
             elif kind == "chart":
-                png = images.get(f"{result.get('id')}/{i}")
+                key = f"{result.get('id')}/{i}"
+                png, said = images.get(key), (charts or {}).get(key)
                 title = e(block["chart"].get("title", ""))
+                described = e(said["description"]) if said and said["description"] else ""
                 if png:
-                    out.append(f"<p><img alt=\"Chart: {title}\" src=\"data:image/png;base64,{base64.b64encode(png).decode('ascii')}\"></p>")
+                    out.append(f"<p><img alt=\"{described or 'Chart: ' + title}\" src=\"data:image/png;base64,{base64.b64encode(png).decode('ascii')}\"></p>")
+                elif described:
+                    out.append(f"<p>{described}</p>")
                 else:
                     out.append(f"<p class=\"meta\">[Chart: {title}]</p>")
+                if said and said["table"]:
+                    t = said["table"]
+                    head = "".join(f"<th scope=\"col\">{e(c)}</th>" for c in t["columns"])
+                    rows = "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in row) + "</tr>" for row in t["rows"])
+                    caption = f"<caption>{e(t['caption'])}</caption>" if t["caption"] else ""
+                    note = f"<p class=\"fn\">{e(t['note'])}</p>" if t["note"] else ""
+                    out.append(f"<details><summary>Data behind the chart</summary><div class=\"wrap\"><table>{caption}<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{note}</details>")
         out.extend(f"<p class=\"note\">{e(line)}</p>" for line in (result.get("note") or "").split("\n\n") if line)
     out.append("</body></html>")
     return "".join(out)

@@ -764,7 +764,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     async def export_output(file_id: str, request: Request):
         """The output as Word, Excel, a web page or a Python script that works
         it out again. The page sends the charts it has drawn as PNG pictures
-        (images: {"<result id>/<block>": data URL})."""
+        (images: {"<result id>/<block>": data URL}), and the words and table
+        it shows under each (charts: {"<result id>/<block>": {description,
+        table: {caption, columns, rows, note?} | null}})."""
         files = files_for(request)
         data = await body(request)
         path = data.get("path")
@@ -795,7 +797,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                         continue
                     if png[:8] == b"\x89PNG\r\n\x1a\n":
                         images[str(key)] = png
-            out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images)
+            charts = exporting.chart_words(data.get("charts"))
+            out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts)
             return send(files, out, ctype, f"{name} output.{ext}", path)
         return await run_in_threadpool(work)
 

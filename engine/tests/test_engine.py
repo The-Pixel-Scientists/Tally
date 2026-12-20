@@ -253,6 +253,57 @@ def test_an_export_takes_chart_pictures_from_the_page(client):
     assert word.status_code == 200 and b"media/image" in word.content
 
 
+def test_each_chart_is_described_with_its_data_in_every_export(client):
+    """The page sends the words and the table it shows under each chart.
+    Word gives the picture that description as its alternative text and
+    puts the table under it; the web page does the same with a "Data
+    behind the chart" section; Excel, which has no pictures, has them in
+    place of the chart. Without them each export is as before."""
+    import base64
+    import zipfile
+
+    from openpyxl import load_workbook
+
+    f = upload(client, data("study"))
+    result = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = [i for i, b in enumerate(result["blocks"]) if b["type"] == "chart"][0]
+    key = f"{result['id']}/{at}"
+    png = "data:image/png;base64," + base64.b64encode(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")).decode()
+    said = {"description": "A bar chart: North has the most people, at 31%.",
+            "table": {"caption": "Region", "columns": ["Region", "Per cent"], "rows": [["North", "31"], ["=South", "24"]], "note": "Shows the first 2 of 4 bars."}}
+    charts = {key: said, "x/1": {"description": 5}, "y/2": "words"}
+    url = f"/files/{f['id']}/output/export"
+
+    page = client.post(url, json={"format": "html", "images": {key: png}, "charts": charts}, headers=ME).text
+    assert f'alt="{said["description"]}"' in page and "<summary>Data behind the chart</summary>" in page
+    assert "<caption>Region</caption>" in page and "<td>North</td>" in page and "Shows the first 2 of 4 bars." in page
+    bare = client.post(url, json={"format": "html", "charts": {key: {"description": "<b>bold</b>", "table": None}}}, headers=ME).text
+    assert "<p>&lt;b&gt;bold&lt;/b&gt;</p>" in bare and "[Chart:" not in bare and "<details>" not in bare, "no picture: the words stand in its place"
+    before = client.post(url, json={"format": "html"}, headers=ME).text
+    assert "[Chart:" in before and "<details>" not in before
+
+    word = client.post(url, json={"format": "docx", "images": {key: png}, "charts": charts}, headers=ME).content
+    body = zipfile.ZipFile(io.BytesIO(word)).read("word/document.xml").decode()
+    assert f'descr="{said["description"]}"' in body and body.count(said["description"]) == 2, "alternative text, and a line under the picture"
+    assert all(t in body for t in ("Region", "North", "=South", "Shows the first 2 of 4 bars."))
+
+    book = load_workbook(io.BytesIO(client.post(url, json={"format": "xlsx", "charts": charts}, headers=ME).content))
+    cells = [(c.value, c.data_type) for row in book.worksheets[0].iter_rows() for c in row if c.value is not None]
+    values = [v for v, _ in cells]
+    assert said["description"] in values and "Shows the first 2 of 4 bars." in values and not any(str(v).startswith("[Chart:") for v in values)
+    start = values.index(said["description"])
+    assert values[start + 1: start + 8] == ["Region", "Region", "Per cent", "North", "31", "=South", "24"]
+    assert ("=South", "s") in cells, "a value that looks like a formula stays text"
+
+    long = {key: {"description": "x" * 5000, "table": {"caption": "c", "columns": ["a"] * 80, "rows": [["1"] * 80] * 900}}}
+    assert client.post(url, json={"format": "xlsx", "charts": long}, headers=ME).status_code == 200
+    from tally_engine.export import chart_words
+
+    cut = chart_words(long)[key]
+    assert len(cut["description"]) == 2000 and len(cut["table"]["columns"]) == 50 and len(cut["table"]["rows"]) == 500 and len(cut["table"]["rows"][0]) == 50
+    assert chart_words(charts).keys() == {key} and chart_words("nonsense") == {}
+
+
 def test_a_kept_result_runs_again_on_another_file(client):
     """The page's "Run these on another file" posts each kept result's analysis and spec to the other
     file as they were kept. So a kept spec must be one the run call takes, and give the same answer on
