@@ -179,6 +179,13 @@ impl Updates {
         }
     }
 
+    /// Whether the network may be used at all, ignoring the user's own
+    /// update switch: an organisation policy or a build with no key stops
+    /// add-on downloads too.
+    pub fn decided_any(&self) -> Decided {
+        decide(PUBKEY.is_some(), self.policy_off, None)
+    }
+
     fn decided(&self) -> Decided {
         let user = self.settings.lock().ok().and_then(|s| s.check_for_updates);
         decide(PUBKEY.is_some(), self.policy_off, user)
@@ -233,7 +240,7 @@ pub fn check_after_launch<R: Runtime>(app: &AppHandle<R>) {
                     let _ = app.emit(AVAILABLE_EVENT, info);
                 }
                 Ok(None) => {}
-                Err(e) => eprintln!("tally: update check failed: {e}"),
+                Err(e) => crate::log::shell(format!("update check failed: {e}")),
             }
         });
 }

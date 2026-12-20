@@ -174,10 +174,11 @@ def context_words(c: dict | None) -> str:
     return "; ".join(bits)
 
 
-def told(chart: dict | None, headline: str | None = None, description: str | None = None, n: float | None = None) -> dict | None:
+def told(chart: dict | None, headline: str | None = None, description: str | None = None, n: float | None = None, n_label: str | None = None) -> dict | None:
     """What an analysis says about its own chart (chart description,
     version 2): the finding as a headline, the chart in words, and the
-    number of cases behind it."""
+    number of cases behind it, with what they are when they are not
+    cases (periods of a time series, studies in a meta-analysis)."""
     if chart is None:
         return None
     if headline:
@@ -185,7 +186,7 @@ def told(chart: dict | None, headline: str | None = None, description: str | Non
     if description:
         chart["description"] = description
     if n is not None:
-        chart["footer"] = {**(chart.get("footer") or {}), "n": int(round(n))}
+        chart["footer"] = {**(chart.get("footer") or {}), "n": int(round(n))} | ({"n_label": n_label} if n_label else {})
     return chart
 
 

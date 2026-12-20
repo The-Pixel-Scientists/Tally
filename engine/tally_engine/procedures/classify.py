@@ -13,7 +13,7 @@ from scipy import stats
 from .. import memory
 from ..datasets import Problem
 from ..models import auc, roc_points
-from ..results import Result, bar_chart, col, fmt_num, fmt_p, line_chart, scatter_chart, significant
+from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, line_chart, listed, scatter_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .compare import oneway_anova
 from .predict import binary_outcome
@@ -92,7 +92,11 @@ def kmeans(ctx, slots, o):
     top = sorted(rows, key=lambda r: -(r["eta"] or 0))[:3]
     res.sentence(f"The {len(X):,} cases were sorted into {k} clusters holding {', '.join(f'{c:,}' for c in np.bincount(labels))} cases" + (f" (average silhouette {fmt_num(sil)})" if sil is not None else "") + f". The clusters differed most on {', '.join(r['variable'] for r in top)}.")
     if o["chart"]:
-        res.chart(cluster_chart(ctx, names, standardise(X), labels, k))
+        sizes = np.bincount(labels)
+        res.chart(told(cluster_chart(ctx, names, standardise(X), labels, k),
+                       f"{fmt_n(len(X))} cases sorted into {k} clusters of " + ", ".join(fmt_n(c) for c in sizes[:-1]) + f" and {fmt_n(sizes[-1])}",
+                       f"The standardised mean of each of the {len(names)} variables in each cluster, largest cluster first. A bar above zero means the cluster scores above the overall average.",
+                       n=len(X)))
     if o["save"]:
         res.save = [{"name": "Cluster", "label": f"K-means cluster ({k})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(k)}}]
     res.code = ctx.code_intro(names) + f"from sklearn.cluster import KMeans\nd = df[{names!r}].dropna()\nz = (d - d.mean()) / d.std()\nkm = KMeans(n_clusters={k}, n_init=10, random_state={int(o['seed'])}).fit(z)\nprint(d.groupby(km.labels_).mean())\n"
@@ -144,9 +148,12 @@ def hierarchical(ctx, slots, o):
         case_labels = [str(ctx.vlabel(lab, v)) for v in df[lab]] if lab else [str(i + 1) for i in range(n)]
         dn = dendrogram(link, no_plot=True, truncate_mode="lastp" if n > 60 else None, p=40, labels=case_labels if n <= 60 else None)
         segs = [[[float(x), float(y)] for x, y in zip(ic, dc)] for ic, dc in zip(dn["icoord"], dn["dcoord"])]
-        res.chart({"kind": "segments", "title": "Dendrogram", "y_label": "Distance", "segments": segs, "leaves": [str(l) for l in dn["ivl"]], "leaf_step": 10, "leaf_start": 5,
+        res.chart(told({"kind": "segments", "title": "Dendrogram", "y_label": "Distance", "segments": segs, "leaves": [str(l) for l in dn["ivl"]], "leaf_step": 10, "leaf_start": 5,
                    "cut": float((link[-kk, 2] + link[-kk + 1, 2]) / 2) if kk > 1 and len(link) >= kk else None,
-                   "note": "Each bottom label in brackets is a branch holding that many cases." if n > 60 else ""})
+                   "note": "Each bottom label in brackets is a branch holding that many cases." if n > 60 else ""},
+                       f"{fmt_n(n)} cases joined up into {kk} clusters",
+                       f"A tree of how the cases joined, from single cases at the bottom to one group at the top. The height of each join is the distance between the groups it joined, and a line marks the cut into {kk} clusters.",
+                       n=n))
     if o["save"]:
         res.save = [{"name": "Cluster", "label": f"Hierarchical cluster ({kk})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(kk)}}]
     res.code = ctx.code_intro(names) + f"from scipy.cluster.hierarchy import fcluster, linkage\nd = df[{names!r}].dropna()\nz = (d - d.mean()) / d.std()\nlink = linkage(z, method={o['method']!r})\nprint(pd.Series(fcluster(link, {k}, 'maxclust')).value_counts())\n"
@@ -243,7 +250,10 @@ def discriminant(ctx, slots, o):
                  f"{acc_cv:.1f}% of cases were classified correctly on cross-validation (chance: {100 * sizes.max() / n:.1f}%), and {ctx.short(best, 40)} followed the first function most closely.")
     if o["chart"] and m >= 1:
         y2 = scores[:, 1] if m > 1 else np.zeros(n)
-        res.chart(scatter_chart("Cases on the discriminant functions", scores[:, 0], y2, x_label="Function 1", y_label="Function 2" if m > 1 else "", groups=codes, group_names=labels))
+        res.chart(told(scatter_chart("Cases on the discriminant functions", scores[:, 0], y2, x_label="Function 1", y_label="Function 2" if m > 1 else "", groups=codes, group_names=labels),
+                       f"The measures told the groups of {ctx.short(g_name, 40)} apart" if significant(f1["p"]) else f"No clear way to tell the groups of {ctx.short(g_name, 40)} apart on these measures",
+                       f"Each case placed on the {'first two discriminant functions' if m > 1 else 'discriminant function'}, coloured by its group of {ctx.short(g_name, 40)}."
+                       f" Groups that sit apart are easy to tell apart; {acc_cv:.1f}% of cases were classified correctly on cross-validation.", n=n))
     res.code = ctx.code_intro([g_name] + names) + f"from sklearn.discriminant_analysis import LinearDiscriminantAnalysis\nd = df[{[g_name] + names!r}].dropna()\nlda = LinearDiscriminantAnalysis().fit(d[{names!r}], d[{g_name!r}])\nprint(lda.scalings_)\nprint(lda.score(d[{names!r}], d[{g_name!r}]))  # scikit-learn pools the covariance a little differently, so a case or two may differ\n"
     return res
 
@@ -343,7 +353,11 @@ def tree(ctx, slots, o):
         r2, r2_cv = 1 - float(((y - pred) ** 2).sum()) / sst, 1 - float(((y - pred_cv) ** 2).sum()) / sst
         res.table("Accuracy", [col("what", "", "text"), col("value", "R squared")], [{"what": "On the cases the tree was built from", "value": r2}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": r2_cv}])
         res.sentence(f"A tree with {int(t.n_leaves)} end groups explained {100 * max(r2_cv, 0):.1f}% of the variation in {ctx.short(y_name, 40)} among held-back cases. The first split was on {names[t.feature[0]] if t.feature[0] >= 0 else 'nothing'}.")
-    res.chart(bar_chart("Importance of each predictor", [nm for v_, nm in imp if v_ > 0][:15], [{"name": "Importance", "values": [100 * float(v_) for v_, nm in imp if v_ > 0][:15]}], suffix="%", horizontal=True, decimals=1))
+    used = [(nm, 100 * float(v_)) for v_, nm in imp if v_ > 0]
+    res.chart(told(bar_chart("Importance of each predictor", [nm for nm, v_ in used][:15], [{"name": "Importance", "values": [v_ for nm, v_ in used][:15]}], suffix="%", horizontal=True, decimals=1),
+                   f"{used[0][0]} did most of the tree's work ({used[0][1]:.1f}%)" if used else "The tree made no splits",
+                   "Each predictor's share of the tree's total improvement, adding up to 100%: " + listed(used) + "." if used else "No predictor improved on a single group.",
+                   n=n))
     res.code = ctx.code_intro([y_name] + covs + factors) + (f"from sklearn.tree import {'DecisionTreeClassifier' if classify else 'DecisionTreeRegressor'}, export_text\nd = df[{[y_name] + covs + factors!r}].dropna()\nX = pd.get_dummies(d[{covs + factors!r}], columns={factors!r})\n"
                                                              f"model = {'DecisionTreeClassifier' if classify else 'DecisionTreeRegressor'}(max_depth={int(o['depth'])}, min_samples_leaf={leaf}, random_state={int(o['seed'])}).fit(X, d[{y_name!r}])\nprint(export_text(model, feature_names=list(X.columns)))\n")
     return res
@@ -388,10 +402,10 @@ def roc(ctx, slots, o):
         best = int(np.argmax(j))
         cut = thr[best] if best < len(thr) else float("nan")
         rows.append({"test": ctx.short(name, 40), "auc": a, "se": se, "lo": max(0.0, a - 1.959964 * se), "hi": min(1.0, a + 1.959964 * se), "p": float(2 * stats.norm.sf(abs(z))), "n1": int(y.sum()), "n0": int(len(y) - y.sum()),
-                     "cut": float(-cut if flipped else cut), "dir": "at or below" if flipped else "at or above", "sens": 100 * pts[best][1], "spec": 100 * (1 - pts[best][0]), "_yes": yes})
+                     "cut": float(-cut if flipped else cut), "_word": None, "dir": "at or below" if flipped else "at or above", "sens": 100 * pts[best][1], "spec": 100 * (1 - pts[best][0]), "_yes": yes})
         thin = roc_points(y, s)
         curves.append({"name": ctx.short(name, 30), "points": thin})
-        word = "outstanding" if a >= 0.9 else "excellent" if a >= 0.8 else "acceptable" if a >= 0.7 else "poor" if a >= 0.6 else "little better than chance"
+        word = rows[-1]["_word"] = "outstanding" if a >= 0.9 else "excellent" if a >= 0.8 else "acceptable" if a >= 0.7 else "poor" if a >= 0.6 else "little better than chance"
         res.sentence(f"{ctx.short(name, 40)} picked out “{yes}” with {word} accuracy, AUC = {fmt_num(a, 3)}, 95% CI [{fmt_num(rows[-1]['lo'], 3)}, {fmt_num(rows[-1]['hi'], 3)}], {fmt_p(rows[-1]['p'])}. "
                      f"The best cut-off was a score {rows[-1]['dir']} {rows[-1]['cut']:g} (sensitivity {rows[-1]['sens']:.1f}%, specificity {rows[-1]['spec']:.1f}%)." + (" Lower scores went with the outcome." if flipped else ""))
     res.blocks.insert(0, Result("").table("Area under the curve", [col("test", "", "text"), col("auc", "AUC", "num4"), col("se", "Std. error", "num4"), col("lo", "95% CI from", "num4"), col("hi", "to", "num4"), col("p", "p (against 0.5)", "p"), col("n1", f"With the outcome", "int"), col("n0", "Without", "int")],
@@ -402,6 +416,12 @@ def roc(ctx, slots, o):
         grid = [i / 100 for i in range(101)]
         series = [{"name": c["name"], "values": [float(np.interp(g, [p[0] for p in c["points"]], [p[1] for p in c["points"]])) for g in grid]} for c in curves]
         series.append({"name": "Chance", "values": grid, "dashed": True})
-        res.chart(line_chart("ROC curve", grid, series, x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1))
+        top = max(rows, key=lambda r: r["auc"])
+        res.chart(told(line_chart("ROC curve", grid, series, x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1),
+                       (f"{top['test']} picked out “{top['_yes']}” with {top['_word']} accuracy (AUC = {fmt_num(top['auc'], 3)})" if len(rows) == 1
+                        else f"Of the {len(rows)} scores, {top['test']} had the largest area under the curve ({fmt_num(top['auc'], 3)})"),
+                       f"The share of “{top['_yes']}” cases picked out (sensitivity) against the share of others wrongly picked out, at every cut-off"
+                       + (f", for each of the {len(rows)} scores" if len(rows) > 1 else "") + ". The dashed line is chance; a curve nearer the top left picks out the cases better.",
+                       n=top["n1"] + top["n0"] if len(rows) == 1 else None))
     res.code = ctx.code_intro(tests + [state]) + f"from sklearn.metrics import roc_auc_score, roc_curve\nd = df[[{tests[0]!r}, {state!r}]].dropna()\ny = (d[{state!r}] == d[{state!r}].max()).astype(int)\nprint(roc_auc_score(y, d[{tests[0]!r}]))\n"
     return res

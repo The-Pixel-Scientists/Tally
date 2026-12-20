@@ -850,3 +850,133 @@ def test_each_chart_says_its_finding_who_was_counted_and_where_it_came_from(clie
     assert chart("ttest_independent", vars=["q1"], by=["gender"])["headline"] == "No clear difference in q1 between “1” and “2”"
     client.post(f"{url}/transform", json={"op": "select", "expr": "age >= 30"}, headers=ME)
     assert chart("frequencies", vars=["region"])["subtitle"] == "weighted by wt; cases selected: age >= 30"
+
+
+def test_relationships_and_models_say_their_findings_without_ranking_unlike_units(client):
+    """Chart description, version 2, for Relationships and Predict: a
+    relationship the test does not find is not headlined as one, and a
+    model's terms are named by which way they move the outcome, not ranked
+    against each other, as their units differ."""
+    f = upload(client, data("study"), name="Wave one.csv")
+
+    def charts(proc, options=None, **slots):
+        result = client.post(f"/files/{f['id']}/run", json={"procedure": proc, "spec": {"slots": slots, "options": options or {}}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"]
+
+    pair = charts("correlations", vars=["score1", "age"])[0]
+    assert pair["headline"] == "age tended to rise as score1 rose" and "r = 0.17, p < .001" in pair["description"] and pair["footer"]["n"] == 592
+    grid = charts("correlations", vars=["score1", "score2", "age", "q1"])[0]
+    assert grid["headline"] == "score1 and score2 were the most closely related" and "n" not in grid["footer"], "pairwise: no one number of cases"
+    resid, spread = charts("regression_linear", dependent=["score1"], covariates=["age", "income"])
+    assert resid["headline"] == "What the model of score1 missed, case by case" and resid["footer"]["n"] == spread["footer"]["n"] == 572
+    forest, roc = charts("regression_logistic", dependent=["satisfied"], covariates=["age", "score1"])
+    assert forest["headline"] == "age and score1 raised the odds of “1”" and "2 of the 2 intervals miss 1." in forest["description"]
+    assert roc["headline"] == "How well the model told “1” from “0”: AUC 0.705"
+    one = charts("glm", {"family": "poisson"}, dependent=["visits"], covariates=["age"])[0]
+    assert one["headline"] == "age raised visits (rate ratio 1.01)" and "each of the 1 term in" in one["description"]
+
+
+def test_tests_without_assumptions_survival_and_gaps_say_their_findings(client):
+    """Chart description, version 2, for Non-parametric tests, Missing data
+    and Time to event."""
+    f = upload(client, data("study"), name="Wave one.csv")
+
+    def chart(proc, **slots):
+        result = client.post(f"/files/{f['id']}/run", json={"procedure": proc, "spec": {"slots": slots}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"][0]
+
+    assert chart("chisquare_gof", vars=["region"])["headline"] == "“4” was furthest from what was expected for region"
+    assert chart("normality", vars=["age"])["footer"]["n"] == 592
+    mw = chart("mann_whitney", vars=["score1"], by=["gender"])
+    assert mw["headline"] == "score1 was lower for “1” than for “2”" and "the median is 58.60 for “1” and 61.50 for “2”" in mw["description"]
+    assert chart("kruskal_wallis", vars=["score1"], by=["region"])["headline"] == "score1 differed between the groups of region"
+    km = chart("kaplan_meier", time=["time"], event=["event"], by=["gender"])
+    assert km["headline"] == "How long cases went without the event, by gender" and "483 of 600 cases had the event." in km["description"] and km["footer"]["n"] == 600
+    cox = chart("cox", time=["time"], event=["event"], covariates=["age"])
+    assert cox["headline"] == "age raised the hazard of the event (hazard ratio 1.01)" and cox["footer"]["n"] == 592, "the cases with every variable"
+    gaps = chart("missing_analysis", vars=["age", "income", "q1"])
+    assert gaps["headline"].endswith("%") and "had the most missing" in gaps["headline"] and gaps["footer"]["n"] == 600
+
+
+def test_scales_classify_time_series_and_planning_say_their_findings(client):
+    """Chart description, version 2, for the last four families: a time
+    series counts periods and a meta-analysis studies, not cases."""
+    f = upload(client, data("study"), name="Wave one.csv")
+
+    def charts(proc, options=None, **slots):
+        result = client.post(f"/files/{f['id']}/run", json={"procedure": proc, "spec": {"slots": slots, "options": options or {}}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"]
+
+    rel = charts("reliability", {"chart": True}, items=["q1", "q2", "q3", "q4", "q5", "q6"])[0]
+    assert rel["headline"] == "The 6 items formed a scale of questionable reliability (α = 0.68)" and rel["footer"]["n"] == 590
+    assert charts("factor", {"chart": True}, vars=["q1", "q2", "q3", "q4", "q5", "q6"])[0]["headline"] == "2 components explained 67.3% of the variance"
+    assert charts("kmeans", vars=["score1", "score2", "age"])[0]["headline"] == "577 cases sorted into 3 clusters of 204, 196 and 177"
+    tree = charts("tree", dependent=["satisfied"], covariates=["age", "income", "score1"])[0]
+    assert tree["headline"] == "age did most of the tree's work (79.0%)" and "“score1” 19.2%" in tree["description"]
+    assert charts("roc", tests=["score1", "age"], state=["satisfied"])[0]["headline"] == "Of the 2 scores, age had the largest area under the curve (0.690)"
+    acf = charts("autocorrelation", series=["score1"])[0]
+    assert acf["headline"] == "No autocorrelations stood out from zero" and acf["footer"]["n_label"] == "periods"
+    # a real monthly series, whose trend does not end on a half (56.725 rounds
+    # either way, depending on how the processor adds up: issue #118)
+    s = upload(client, data("series"), name="Monthly.csv")
+
+    def series_charts(proc):
+        result = client.post(f"/files/{s['id']}/run", json={"procedure": proc, "spec": {"slots": {"series": ["sales"], "time": ["month"]}}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"]
+
+    trend, season, _ = series_charts("decomposition")
+    assert trend["headline"] == "The trend rose from 209.15 to 310.72" and season["headline"] == "A strong season, highest at position 1 of 12 and lowest at 9"
+    assert series_charts("arima")[0]["headline"].startswith("The forecast for 2026-12-01 is ")
+    assert series_charts("autocorrelation")[1]["headline"] == "Partial autocorrelations stood out at lags 1, 2, 4, 8, 9, 10, 13"
+    assert charts("power")[0]["headline"] == "64 cases in each group give 80.1% power"
+    forest = charts("meta_analysis", effect=["score1"], se=["wt"])[0]
+    assert forest["footer"]["n"] == 600 and forest["footer"]["n_label"] == "studies"
+    balance = charts("propensity", treatment=["satisfied"], covariates=["age", "income"])[0]
+    assert balance["headline"].startswith("Every variable was balanced after matching") and balance["footer"]["n"] == 328
+
+
+def test_the_data_view_sorts_by_a_column_without_changing_the_file(client, monkeypatch):
+    """Issue #154: the cases grid sorts by a column header. The engine
+    gives the cases in that variable's order, missing values last both
+    ways and ties in file order, with each case's own number, and leaves
+    the file and its steps alone. The order is kept until the data
+    changes."""
+    from tally_engine import datasets
+
+    monkeypatch.setattr(datasets, "ROW_GROUP", 100)
+    n = 450
+    rng = np.random.default_rng(3)
+    x = rng.integers(0, 20, n).astype(float)
+    x[rng.choice(n, 30, replace=False)] = np.nan
+    words = rng.choice(["pear", "apple", "fig", ""], n)
+    f = upload(client, pd.DataFrame({"case": np.arange(1, n + 1), "x": x, "w": words}), "sorting.csv")
+    url = f"/files/{f['id']}"
+    before = client.get(url, headers=ME).json()["file"]
+
+    def whole(sort, desc):
+        got, offset = [], 0
+        while offset < n:
+            page = client.get(f"{url}/rows?offset={offset}&limit=128&first=0&count=3&sort={sort}&desc={desc}", headers=ME).json()
+            assert page["case"] == [r[0] for r in page["rows"]] and page["sort"] == {"by": sort, "desc": bool(desc)}
+            got += page["rows"]
+            offset += 128
+        return got
+
+    frame = pd.DataFrame({"case": np.arange(1, n + 1), "x": x, "w": np.where(words == "", None, words)})
+    for col, sort in (("x", 1), ("w", 2)):
+        for desc in (0, 1):
+            seen = frame[frame[col].notna()].sort_values(col, ascending=not desc, kind="stable")
+            want = seen["case"].tolist() + frame[frame[col].isna()]["case"].tolist()
+            assert [r[0] for r in whole(sort, desc)] == want, (col, desc)
+
+    plain = client.get(f"{url}/rows?offset=5&limit=3", headers=ME).json()
+    assert plain["case"] == [6, 7, 8] and "sort" not in plain
+    after = client.get(url, headers=ME).json()["file"]
+    assert after.get("steps") == before.get("steps") and after["rows"] == n
+
+    # a change to the data makes the kept order stale
+    r = client.post(f"{url}/transform", json={"op": "compute", "target": "x", "expr": "0 - x"}, headers=ME)
+    assert r.status_code == 200, r.text
+    first = client.get(f"{url}/rows?offset=0&limit=1&sort=1", headers=ME).json()
+    assert first["rows"][0][1] == -19.0
+    assert client.get(f"{url}/rows?sort=99", headers=ME).status_code == 400

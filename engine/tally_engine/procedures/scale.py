@@ -10,7 +10,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, col, fmt_num, fmt_p, heat_chart, line_chart, scatter_chart, significant
+from ..results import Result, col, fmt_num, fmt_p, heat_chart, line_chart, scatter_chart, significant, told
 from . import Opt, Slot, procedure
 
 NUM = ("scale", "ordinal")
@@ -85,7 +85,11 @@ def reliability(ctx, slots, o):
         text += f" Leaving out {ctx.short(best[1], 40)} would raise it to {fmt_num(best[0])}."
     res.sentence(text)
     if o["chart"] and k <= 40:
-        res.chart(heat_chart("Correlations between items", [ctx.short(v, 24) for v in names], [ctx.short(v, 24) for v in names], R.tolist()))
+        off = R[~np.eye(k, dtype=bool)]
+        res.chart(told(heat_chart("Correlations between items", [ctx.short(v, 24) for v in names], [ctx.short(v, 24) for v in names], R.tolist()),
+                       f"The {k} items formed a scale of {alpha_word(alpha)} reliability (α = {fmt_num(alpha)})",
+                       f"A grid of the correlation between each pair of the {k} items, from {fmt_num(float(off.min()))} to {fmt_num(float(off.max()))}"
+                       f" (average {fmt_num(rbar)}). Items that belong together correlate positively.", n=n))
     res.code = ctx.code_intro(names) + f"items = df[{names!r}].dropna()\nk = items.shape[1]\nalpha = k / (k - 1) * (1 - items.var(ddof=1).sum() / items.sum(axis=1).var(ddof=1))\nprint(alpha)\n"
     return res
 
@@ -242,7 +246,9 @@ def factor(ctx, slots, o):
     res.sentence(f"{m} {word.lower()}{'s' if m != 1 else ''} explained {vals[:m].sum() / p * 100:.1f}% of the variance in the {p} variables (KMO = {fmt_num(kb['kmo'])}; Bartlett's χ²({kb['df']}) = {fmt_num(kb['chi'])}, {fmt_p(kb['p'])}). "
                  + ("; ".join(groups).capitalize() + "." if groups else ""))
     if o["chart"]:
-        res.chart(line_chart("Scree plot", [str(j + 1) for j in range(p)], [{"name": "Eigenvalue", "values": [float(v) for v in vals]}, {"name": "1", "values": [1.0] * p, "dashed": True}], x_label=word, y_label="Eigenvalue"))
+        res.chart(told(line_chart("Scree plot", [str(j + 1) for j in range(p)], [{"name": "Eigenvalue", "values": [float(v) for v in vals]}, {"name": "1", "values": [1.0] * p, "dashed": True}], x_label=word, y_label="Eigenvalue"),
+                       f"{m} {word.lower()}{'s' if m != 1 else ''} explained {vals[:m].sum() / p * 100:.1f}% of the variance",
+                       f"The eigenvalue of each of the {p} possible {word.lower()}s, largest first, with a dashed line at 1, the usual cut-off. {m} {'were' if m != 1 else 'was'} kept.", n=n))
     if o["save"]:
         Z = (X - X.mean(axis=0)) / sd
         struct = Lr @ phi if phi is not None else Lr
@@ -305,7 +311,10 @@ def correspondence(ctx, slots, o):
     if o["chart"] and d2 == 2:
         x = np.r_[F[:, 0], G[:, 0]]
         y = np.r_[F[:, 1], G[:, 1]]
-        res.chart(scatter_chart("Map of the categories", x, y, x_label=f"Dimension 1 ({inertia[0] / inertia.sum() * 100:.1f}%)", y_label=f"Dimension 2 ({inertia[1] / inertia.sum() * 100:.1f}%)",
-                                groups=[0] * len(rl) + [1] * len(cl), group_names=[ctx.short(a, 30), ctx.short(b, 30)], labels=rlab + clab))
+        res.chart(told(scatter_chart("Map of the categories", x, y, x_label=f"Dimension 1 ({inertia[0] / inertia.sum() * 100:.1f}%)", y_label=f"Dimension 2 ({inertia[1] / inertia.sum() * 100:.1f}%)",
+                                groups=[0] * len(rl) + [1] * len(cl), group_names=[ctx.short(a, 30), ctx.short(b, 30)], labels=rlab + clab),
+                       f"The first two dimensions hold {cum[1]:.1f}% of the association between {ctx.short(a, 40)} and {ctx.short(b, 40)}",
+                       f"The {len(rl)} categories of {ctx.short(a, 40)} and the {len(cl)} of {ctx.short(b, 40)} placed on the first two dimensions."
+                       " Categories near each other, and far from the centre, tend to go together.", n=len(df)))
     res.code = ctx.code_intro([a, b]) + (f"N = pd.crosstab(df[{a!r}], df[{b!r}]).to_numpy(dtype=float)\nP = N / N.sum()\nr, c = P.sum(1), P.sum(0)\nS = (P - np.outer(r, c)) / np.sqrt(np.outer(r, c))\nU, sv, Vt = np.linalg.svd(S, full_matrices=False)\nprint(sv ** 2)                       # inertia of each dimension\nprint(U * sv / np.sqrt(r)[:, None])  # row coordinates\n")
     return res

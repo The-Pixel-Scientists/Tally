@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The Tally shell: one window, and the engine running beside it.
 
+pub mod addons;
 pub mod engine;
 pub mod files;
+pub mod guard;
+pub mod log;
 pub mod menu;
 pub mod update;
 
@@ -44,9 +47,23 @@ pub fn run() {
             files::open_from_system(app, files::paths_from_args(args, Path::new(&cwd)));
         }))
         .plugin(tauri_plugin_dialog::init())
+        // Windows open where and at the size they were last closed (#149).
+        // Visibility is left alone, so a window never comes back hidden.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
+        .on_window_event(guard::on_window_event)
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .setup(|app| {
+            log::init_for(app.handle());
+            log::shell(format!("Tally {} starting", app.package_info().version));
             app.manage(files::Files::load(app.handle()));
+            app.manage(guard::Guard::default());
             app.manage(update::Updates::load(app.handle()));
             if let Some(updater) = update::plugin() {
                 app.handle().plugin(updater)?;
@@ -61,6 +78,15 @@ pub fn run() {
             let command = engine_command(app.handle())?;
             let handle = app.handle().clone();
             let supervisor = Supervisor::start(command, Config::default(), move |status| {
+                log::shell(format!(
+                    "engine {:?}{}",
+                    status.state,
+                    status
+                        .message
+                        .as_deref()
+                        .map(|m| format!(": {m}"))
+                        .unwrap_or_default()
+                ));
                 let _ = handle.emit(STATUS_EVENT, status);
             });
             app.manage(supervisor);
@@ -76,16 +102,30 @@ pub fn run() {
             files::add_recent_file,
             files::take_pending_opens,
             files::pick_save_path,
+            files::save_picked_file,
+            log::log_folder,
+            log::open_log_folder,
+            guard::set_unsaved,
+            guard::close_window,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,
-            update::install_update
+            update::install_update,
+            addons::addon_status,
+            addons::install_addon,
+            addons::remove_addon
         ])
         .build(tauri::generate_context!())
         .expect("Tally could not start");
 
     app.run(|app, event| {
         match event {
+            // Quitting waits while a window holds unsaved work (#157).
+            RunEvent::ExitRequested { api, .. } => {
+                if guard::hold_exit(app) {
+                    api.prevent_exit();
+                }
+            }
             RunEvent::Exit => {
                 if let Some(supervisor) = app.try_state::<Supervisor>() {
                     supervisor.shutdown();
@@ -141,6 +181,10 @@ fn engine_command(app: &tauri::AppHandle) -> Result<EngineCommand, Box<dyn std::
     }
 
     let mut env = Vec::new();
+    // Folders that may hold an add-on, whether they exist yet or not; the
+    // engine adds those that do to sys.path (#137).
+    let addons = std::env::join_paths(addons::search_path(app))?;
+    env.push(("TALLY_ADDONS_PATH".into(), addons));
     if let Ok(data) = app.path().app_data_dir() {
         std::fs::create_dir_all(&data)?;
         env.push(("TALLY_DATA_DIR".into(), data.into_os_string()));

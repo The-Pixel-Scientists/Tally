@@ -11,7 +11,17 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, col, fmt_num, fmt_p, line_chart, significant
+from ..results import (
+    Result,
+    bar_chart,
+    col,
+    fmt_n,
+    fmt_num,
+    fmt_p,
+    line_chart,
+    significant,
+    told,
+)
 from . import Opt, Slot, procedure
 
 SERIES = Slot("series", "The series (one value for each period)", measures=("scale", "ordinal"))
@@ -73,11 +83,16 @@ def ljung_box(resid: np.ndarray, lags: int, fitted_params: int = 0) -> tuple[flo
 
 
 def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label):
+    """Observed, fitted and forecast values, which say the last forecast
+    as their headline (chart description, version 2)."""
     n, h = len(y), len(mean)
     pad_h, pad_n = [None] * h, [None] * n
     series = [{"name": "Observed", "values": [float(v) for v in y] + pad_h}, {"name": "Fitted", "values": [None if v != v else float(v) for v in fitted] + pad_h, "dashed": True},
               {"name": "Forecast", "values": pad_n[:-1] + [float(y[-1])] + [float(v) for v in mean], "lo": pad_n[:-1] + [float(y[-1])] + [float(v) for v in lo], "hi": pad_n[:-1] + [float(y[-1])] + [float(v) for v in hi]}]
-    return line_chart(title, labels + flabels, series, y_label=y_label)
+    return told(line_chart(title, labels + flabels, series, y_label=y_label),
+                f"The forecast for {flabels[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))})",
+                f"{y_label} over the {fmt_n(n)} observed periods, with the model's fitted values dashed, then a forecast for the next {h} with its 95% interval shaded.",
+                n=n, n_label="periods")
 
 
 @procedure(
@@ -109,7 +124,11 @@ def autocorrelation(ctx, slots, o):
     big = [r["lag"] for r in rows if abs(r["acf"]) > bound]
     res.sentence(f"The series {'was' if significant(rows[-1]['p']) else 'was not significantly'} autocorrelated over {lags} lags (Ljung-Box Q = {fmt_num(rows[-1]['q'])}, {fmt_p(rows[-1]['p'])})." + (f" Lags beyond the bounds: {', '.join(str(b) for b in big[:12])}." if big else ""))
     for key, title in (("acf", "Autocorrelations"), ("pacf", "Partial autocorrelations")):
-        res.chart(bar_chart(title, [str(r["lag"]) for r in rows], [{"name": title, "values": [r[key] for r in rows]}], x_label="Lag", decimals=2, studio=False) | {"bounds": [-bound, bound]})
+        beyond = [r["lag"] for r in rows if abs(r[key]) > bound]
+        res.chart(told(bar_chart(title, [str(r["lag"]) for r in rows], [{"name": title, "values": [r[key] for r in rows]}], x_label="Lag", decimals=2, studio=False) | {"bounds": [-bound, bound]},
+                       (f"{title} stood out at lag{'s' if len(beyond) > 1 else ''} " + ", ".join(str(b) for b in beyond[:8]) + (" and more" if len(beyond) > 8 else "")) if beyond else f"No {title.lower()} stood out from zero",
+                       f"The {title.lower()[:-1]} of {ctx.short(name, 40)}" + (" (differenced)" if o["difference"] else "") + f" at each lag from 1 to {lags}. Bars beyond the lines at ±{bound:.3f} differ from zero at the 5% level.",
+                       n=n, n_label="periods"))
     res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.stattools import acf, pacf\ny = df[{name!r}].dropna()\nprint(acf(y, nlags={lags}))\nprint(pacf(y, nlags={lags}, method='ywm'))\n"
     return res
 
@@ -149,9 +168,18 @@ def decomposition(ctx, slots, o):
     res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "
                  f"highest at position {hi + 1} of {period} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{fmt_num(seas[hi])}) and lowest at position {lo + 1} ({fmt_num(seas[lo])}).")
     nn = lambda arr: [None if v != v else float(v) for v in arr]
-    res.chart(line_chart("Observed and trend", labels, [{"name": "Observed", "values": nn(y)}, {"name": "Trend", "values": nn(d.trend)}], y_label=ctx.short(name, 40)))
-    res.chart(line_chart("Seasonal pattern", labels, [{"name": "Season", "values": nn(d.seasonal)}], y_label="Seasonal effect" if o["model"] == "additive" else "Seasonal factor"))
-    res.chart(line_chart("What is left over", labels, [{"name": "Remainder", "values": nn(d.resid)}], y_label="Remainder"))
+    word = "strong" if strength > 0.64 else "moderate" if strength > 0.4 else "weak"
+    who = ctx.short(name, 40)
+    res.chart(told(line_chart("Observed and trend", labels, [{"name": "Observed", "values": nn(y)}, {"name": "Trend", "values": nn(d.trend)}], y_label=who),
+                   f"The trend {'rose' if change > 0 else 'fell'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}",
+                   f"{who} in each of the {fmt_n(len(y))} periods, with the trend: a moving average over each season of {period}.", n=len(y), n_label="periods"))
+    res.chart(told(line_chart("Seasonal pattern", labels, [{"name": "Season", "values": nn(d.seasonal)}], y_label="Seasonal effect" if o["model"] == "additive" else "Seasonal factor"),
+                   f"A {word} season, highest at position {hi + 1} of {period} and lowest at {lo + 1}",
+                   f"The seasonal {'effect' if o['model'] == 'additive' else 'factor'} in each period, repeating every {period}. "
+                   + ("It is added to the trend." if o["model"] == "additive" else "It multiplies the trend: 1.1 means 10% above it."), n=len(y), n_label="periods"))
+    res.chart(told(line_chart("What is left over", labels, [{"name": "Remainder", "values": nn(d.resid)}], y_label="Remainder"),
+                   "What the trend and season leave unexplained",
+                   "The remainder in each period once the trend and season are taken out. A pattern left here is something the decomposition missed.", n=len(y), n_label="periods"))
     res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.seasonal import seasonal_decompose\nd = seasonal_decompose(df[{name!r}].dropna().to_numpy(), model={o['model']!r}, period={period})\nprint(d.seasonal[:{period}])\n"
     return res
 

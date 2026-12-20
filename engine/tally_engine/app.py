@@ -457,13 +457,18 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         return {"file": summary(files.duplicate(file_id))}
 
     @app.get("/files/{file_id}/rows")
-    def rows(file_id: str, request: Request, offset: int = 0, limit: int = 200, first: int = 0, count: int = 60):
+    def rows(file_id: str, request: Request, offset: int = 0, limit: int = 200, first: int = 0, count: int = 60, sort: int | None = None, desc: int = 0):
         """A window of the data: `limit` cases from `offset`, and `count`
         variables from the one at position `first`. The Data view asks for
         a window at a time as the person scrolls, so only that much of the
         file is read (Files.read_window). Variables are asked for by
         position, not by name, so that no name from someone's data is ever
-        part of an address (addresses are kept in request logs)."""
+        part of an address (addresses are kept in request logs).
+
+        `sort` (a variable's position) and `desc=1` show the cases in that
+        variable's order, missing values last and ties in file order
+        (Files.case_order). It is a view: the file is not changed. `case`
+        gives each row's own case number, counted from 1."""
         files = files_for(request)
         meta = files.read_meta(file_id)
         names = [v["name"] for v in meta["variables"]]
@@ -471,8 +476,19 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         want = names[first: first + max(1, min(200, count))]
         offset = max(0, offset)
         limit = max(1, min(1000, limit))
-        df = files.read_window(meta, want, offset, limit)
-        return {"offset": offset, "total": meta["rows"], "cols": want, "rows": [[json_value(v) for v in row] for row in df.itertuples(index=False, name=None)]}
+        if sort is None:
+            df = files.read_window(meta, want, offset, limit)
+            case = list(range(offset + 1, offset + len(df) + 1))
+        else:
+            if not 0 <= sort < len(names):
+                raise Problem("There is no variable at that position to sort by.", 400)
+            at = files.case_order(meta, names[sort], bool(desc))[offset: offset + limit]
+            df = files.read_cases(meta, want, at)
+            case = [int(p) + 1 for p in at]
+        answer = {"offset": offset, "total": meta["rows"], "cols": want, "case": case, "rows": [[json_value(v) for v in row] for row in df.itertuples(index=False, name=None)]}
+        if sort is not None:
+            answer["sort"] = {"by": sort, "desc": bool(desc)}
+        return answer
 
     @app.get("/files/{file_id}/check")
     def check(file_id: str, request: Request):

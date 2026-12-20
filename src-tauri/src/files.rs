@@ -9,6 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -67,6 +68,50 @@ pub struct Files {
     recent: Mutex<Recent>,
     /// Paths the system asked us to open before a window could take them.
     pending: Mutex<Vec<PathBuf>>,
+    /// Paths the save dialog returned, each usable once by
+    /// `save_picked_file` within [`PICK_LIFETIME`].
+    picked: Mutex<Vec<(PathBuf, Instant)>>,
+}
+
+/// How long a path from the save dialog stays writable.
+pub const PICK_LIFETIME: Duration = Duration::from_secs(5 * 60);
+
+/// Largest file the page may save through the shell.
+const MAX_SAVE: usize = 256 * 1024 * 1024;
+
+impl Files {
+    fn remember_pick(&self, path: PathBuf) {
+        let mut picked = self.picked.lock().unwrap_or_else(|p| p.into_inner());
+        picked.retain(|(_, at)| at.elapsed() < PICK_LIFETIME);
+        picked.push((path, Instant::now()));
+    }
+
+    /// Takes `path` off the list if the dialog returned it recently.
+    fn take_pick(&self, path: &Path) -> bool {
+        let mut picked = self.picked.lock().unwrap_or_else(|p| p.into_inner());
+        picked.retain(|(_, at)| at.elapsed() < PICK_LIFETIME);
+        match picked.iter().position(|(p, _)| p == path) {
+            Some(i) => {
+                picked.remove(i);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Writes `bytes` beside `path`, then moves the file into place, so a
+/// half-written file never sits at the path.
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.tally-saving"));
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
 }
 
 fn recent_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
@@ -84,6 +129,7 @@ impl Files {
         Self {
             recent: Mutex::new(recent),
             pending: Mutex::default(),
+            picked: Mutex::default(),
         }
     }
 
@@ -102,7 +148,7 @@ pub fn add_recent<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
     recent.add(path);
     if let Some(file) = recent_file(app) {
         if let Err(e) = recent.save(&file) {
-            eprintln!("tally: could not save the recent files list: {e}");
+            crate::log::shell(format!("could not save the recent files list: {e}"));
         }
     }
     drop(recent);
@@ -214,7 +260,39 @@ pub async fn pick_save_path<R: Runtime>(
         .ok()
         .flatten()?;
     let default_ext = filters.first().and_then(|f| f.extensions.first()).cloned();
-    Some(with_extension(path, default_ext.as_deref()))
+    let path = with_extension(path, default_ext.as_deref());
+    app.state::<Files>().remember_pick(path.clone());
+    Some(path)
+}
+
+/// Saves something the page made itself, such as a chart as SVG or PNG, to
+/// a path the save dialog returned in this run, once, within five minutes.
+/// `data` is base64. Refuses any other path, so this is never a general
+/// way to write files.
+#[tauri::command]
+pub async fn save_picked_file<R: Runtime>(
+    app: AppHandle<R>,
+    path: PathBuf,
+    data: String,
+) -> Result<PathBuf, String> {
+    if !app.state::<Files>().take_pick(&path) {
+        return Err("Tally can only save to a place you just chose in the save dialog.".into());
+    }
+    if data.len() > MAX_SAVE / 3 * 4 + 4 {
+        return Err("That is larger than Tally can save this way.".into());
+    }
+    let bytes = {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD
+            .decode(data.trim())
+            .map_err(|_| "The data to save was not in the expected form.".to_string())?
+    };
+    let target = path.clone();
+    tauri::async_runtime::spawn_blocking(move || write_atomically(&target, &bytes))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Could not save the file: {e}"))?;
+    Ok(path)
 }
 
 /// Adds `ext` when the path has no extension.
@@ -299,6 +377,29 @@ mod tests {
             with_extension(PathBuf::from("/out/report"), None),
             PathBuf::from("/out/report")
         );
+    }
+
+    #[test]
+    fn a_picked_path_is_writable_once() {
+        let files = Files::default();
+        let path = PathBuf::from("/out/chart.svg");
+        assert!(!files.take_pick(&path));
+        files.remember_pick(path.clone());
+        assert!(!files.take_pick(Path::new("/out/other.svg")));
+        assert!(files.take_pick(&path));
+        assert!(!files.take_pick(&path), "a picked path works only once");
+    }
+
+    #[test]
+    fn writes_land_whole_and_leave_no_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("tally-save-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("chart.svg");
+        fs::write(&path, b"old").unwrap();
+        write_atomically(&path, b"<svg/>").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"<svg/>");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

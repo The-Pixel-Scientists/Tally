@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, box_chart, col, fmt_num, fmt_p, histogram, significant, size_word
+from ..results import Result, bar_chart, box_chart, col, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, told
 from . import Opt, Slot, procedure
 from .compare import two_groups
 from .describe import proportion_ci
@@ -79,7 +79,10 @@ def chisquare_gof(ctx, slots, o):
         res.sentence(f"The categories of {ctx.short(name)} {'did not occur' if significant(p) else 'occurred'} {'as expected' if share else 'equally often'}"
                      + (f"{'' if significant(p) else ' (no significant departure)'}, χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
                      + (f" “{big['cat']}” was the furthest from expected ({int(big['obs']):,} against {big['exp']:,.1f})." if significant(p) else ""))
-        res.chart(bar_chart(f"{ctx.short(name)}: observed and expected", [r["cat"] for r in rows[:-1]], [{"name": "Observed", "values": [r["obs"] for r in rows[:-1]]}, {"name": "Expected", "values": [r["exp"] for r in rows[:-1]]}], y_label="Count", decimals=0))
+        res.chart(told(bar_chart(f"{ctx.short(name)}: observed and expected", [r["cat"] for r in rows[:-1]], [{"name": "Observed", "values": [r["obs"] for r in rows[:-1]]}, {"name": "Expected", "values": [r["exp"] for r in rows[:-1]]}], y_label="Count", decimals=0),
+                       headline=(f"“{big['cat']}” was furthest from what was expected for {ctx.short(name)}" if significant(p) else f"{ctx.short(name)} occurred {'as expected' if share else 'about equally often'}"),
+                       description=f"Pairs of bars for each of {len(rows) - 1} categories of {ctx.short(name)}: the count observed beside the count expected ({fmt_p(p)}).",
+                       n=float(obs.sum())))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\ncounts = df[{n0!r}].value_counts().sort_index()\nprint(stats.chisquare(counts))\n"
     return res
@@ -177,9 +180,12 @@ def normality(ctx, slots, o):
                                           ["Kolmogorov-Smirnov p values use Lilliefors' correction and are not reported below .001 or above .2 exactly.", "Shapiro-Wilk is given for up to 5,000 cases."]).blocks[0])
     if o["chart"]:
         for name in slots["vars"][:6]:
-            h = histogram(ctx.short(name), ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64"), x_label=ctx.short(name))
+            x = ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64")
+            h = histogram(ctx.short(name), x, x_label=ctx.short(name))
             if h:
-                res.chart(h)
+                res.chart(told(h, headline=f"How {ctx.short(name)} is spread, beside a normal curve",
+                               description=f"A histogram of {ctx.short(name)} for {fmt_n(int(np.isfinite(x).sum()))} cases, with the normal curve of the same mean and spread drawn over it.",
+                               n=int(np.isfinite(x).sum())))
     res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nfrom statsmodels.stats.diagnostic import lilliefors\nx = df[{slots['vars'][0]!r}].dropna()\nprint(stats.shapiro(x))\nprint(lilliefors(x))\n"
     return res
 
@@ -223,7 +229,11 @@ def mann_whitney(ctx, slots, o):
         else:
             res.sentence(f"There was no significant difference in {ctx.short(name)} between “{la}” (Mdn = {fmt_num(m1)}) and “{lb}” (Mdn = {fmt_num(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)}.")
         if o["chart"]:
-            res.chart(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", [(la, x1), (lb, x2)], y_label=ctx.short(name), x_label=ctx.short(by)))
+            res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", [(la, x1), (lb, x2)], y_label=ctx.short(name), x_label=ctx.short(by)),
+                           headline=(f"{ctx.short(name)} was {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” than for “{lb}”" if significant(t.pvalue)
+                                     else f"No clear difference in {ctx.short(name)} between “{la}” and “{lb}”"),
+                           description=f"Two box plots of {ctx.short(name)}: the median is {fmt_num(m1)} for “{la}” and {fmt_num(m2)} for “{lb}”; each box spans the middle half of the cases ({fmt_p(float(t.pvalue))}).",
+                           n=n1 + n2))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.mannwhitneyu(groups[0], groups[1], alternative='two-sided'))\n"
     return res
@@ -287,7 +297,10 @@ def kruskal_wallis(ctx, slots, o):
         else:
             res.sentence(f"{ctx.short(name)} did not differ significantly between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}.")
         if o["chart"] and k <= 30:
-            res.chart(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", list(zip(labels, groups)), y_label=ctx.short(name), x_label=ctx.short(by)))
+            res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", list(zip(labels, groups)), y_label=ctx.short(name), x_label=ctx.short(by)),
+                           headline=(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}" if significant(p) else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
+                           description=f"Box plots of {ctx.short(name)} for each of {k} groups of {ctx.short(by)}: each box spans the middle half of the group's cases, with a line at its median ({fmt_p(p)}).",
+                           n=sum(len(g) for g in groups)))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.kruskal(*groups))\n"
     return res

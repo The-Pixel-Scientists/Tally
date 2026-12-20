@@ -12,7 +12,7 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..models import build_design
-from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, significant
+from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .predict import reference_note
 
@@ -145,7 +145,12 @@ def kaplan_meier_proc(ctx, slots, o):
             vals = [100.0 if j < 0 else float(km["s"][j]) * 100 for j in idx]
             vals = [v if g <= km["tmax"] else None for v, g in zip(vals, grid)]
             series.append({"name": labels[i], "values": vals, "step": True})
-        res.chart(line_chart("Survival curves", [float(g) for g in grid], series, x_label=ctx.short(t_name), y_label="Still without the event", numeric_x=True, suffix="%", decimals=0, studio=False, y_min=0, y_max=100))
+        res.chart(told(line_chart("Survival curves", [float(g) for g in grid], series, x_label=ctx.short(t_name), y_label="Still without the event", numeric_x=True, suffix="%", decimals=0, studio=False, y_min=0, y_max=100),
+                       headline=(f"How long cases went without the event, by {ctx.short(by)}" if by else "How long cases went without the event"),
+                       description=f"Kaplan-Meier {'curves' if len(kms) > 1 else 'curve'}: the % of cases still without the event over {ctx.short(t_name)}"
+                                   + (f", one step line for each of {len(kms)} groups of {ctx.short(by)}." if by else ", as a step line.")
+                                   + f" {sum(km['events'] for km in kms):,} of {sum(km['n'] for km in kms):,} cases had the event.",
+                       n=sum(km["n"] for km in kms)))
     res.code = ctx.code_intro([t_name, e_name] + ([by] if by else [])) + (f"import statsmodels.api as sm\nd = df[{[t_name, e_name] + ([by] if by else [])!r}].dropna()\nevent = (d[{e_name!r}] == d[{e_name!r}].max()).astype(int)\nprint(sm.SurvfitRight(d[{t_name!r}], event).summary())\n"
                                                                            + (f"print(sm.duration.survdiff(d[{t_name!r}], event, d[{by!r}]))  # log-rank: chi-square, p\n" if by else ""))
     return res
@@ -204,7 +209,10 @@ def cox(ctx, slots, o):
     plr = float(stats.chi2.sf(lr, p))
     res.sentence(f"The model was {'significant' if significant(plr) else 'not significant'}, likelihood-ratio χ²({p}) = {fmt_num(lr)}, {fmt_p(plr)}, concordance = {fmt_num(conc, 3)}. " + ("Significant predictors: " + "; ".join(sig[:6]) + "." if sig else "No single predictor was significant on its own."))
     if o["chart"]:
-        res.chart(forest_chart("Hazard ratios with 95% confidence intervals", [{"label": x["term"], "est": x["exp"], "lo": x["exp_lo"], "hi": x["exp_hi"]} for x in rows if x["exp_hi"] < 1e6], x_label="Hazard ratio (log scale)", ref=1.0, log=True))
+        from .predict import ratio_words
+
+        res.chart(told(forest_chart("Hazard ratios with 95% confidence intervals", [{"label": x["term"], "est": x["exp"], "lo": x["exp_lo"], "hi": x["exp_hi"]} for x in rows if x["exp_hi"] < 1e6], x_label="Hazard ratio (log scale)", ref=1.0, log=True),
+                       **ratio_words(rows, "Hazard ratio", "the hazard of the event", n)))
     terms = " + ".join(covs + [f"C({x})" for x in factors])
     res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == d[{e_name!r}].max()).astype(int)\nprint(smf.phreg('{t_name} ~ {terms}', d, status=status, ties='efron').fit().summary())\n"
     return res

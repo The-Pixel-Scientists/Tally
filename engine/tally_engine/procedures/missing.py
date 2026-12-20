@@ -11,7 +11,7 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..models import fit_ols
-from ..results import Result, bar_chart, col, fmt_num, fmt_p, significant
+from ..results import Result, bar_chart, col, fmt_num, fmt_p, listed, significant, told
 from . import Opt, Slot, procedure
 
 NUM = ("scale", "ordinal")
@@ -123,7 +123,10 @@ def missing_analysis(ctx, slots, o):
     res.sentence(text)
     if o["chart"] and miss.any().any():
         top = sorted(rows, key=lambda r: -r["pct"])[:30]
-        res.chart(bar_chart("Share missing", [r["variable"] for r in top], [{"name": "% missing", "values": [r["pct"] for r in top]}], suffix="%", horizontal=True, decimals=1))
+        res.chart(told(bar_chart("Share missing", [r["variable"] for r in top], [{"name": "% missing", "values": [r["pct"] for r in top]}], suffix="%", horizontal=True, decimals=1),
+                       headline=f"{top[0]['variable']} had the most missing, at {fmt_num(top[0]['pct'], 1)}%",
+                       description=f"A bar chart of the % of cases missing each variable, most first: {listed([(r['variable'], r['pct']) for r in top])}.",
+                       n=len(miss)))
     res.code = ctx.code_intro(names) + f"d = df[{names!r}]\nprint(d.isna().mean() * 100)                      # % missing\nprint(d.isna().value_counts().head(12))            # patterns\n"
     return res
 

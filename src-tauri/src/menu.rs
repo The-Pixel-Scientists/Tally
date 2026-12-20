@@ -41,6 +41,7 @@ const OPEN: &str = "open";
 const NEW_WINDOW: &str = "new-window";
 const SAVE_AS: &str = "save-as";
 const CLEAR_RECENT: &str = "clear-recent";
+const SHOW_LOGS: &str = "show-logs";
 const RECENT_PREFIX: &str = "recent:";
 
 #[derive(Clone, Debug, Serialize)]
@@ -155,11 +156,14 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&action("find")?)
         .build()?;
 
-    let help = SubmenuBuilder::new(app, "Help").item(&item(
-        "shortcuts",
-        "Keyboard Shortcuts",
-        Some("CmdOrCtrl+/"),
-    )?);
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&item(
+            "shortcuts",
+            "Keyboard Shortcuts",
+            Some("CmdOrCtrl+/"),
+        )?)
+        .separator()
+        .item(&item(SHOW_LOGS, "Show Log Folder", None)?);
     #[cfg(not(target_os = "macos"))]
     let help = help.separator().about(Some(about.clone()));
 
@@ -195,7 +199,7 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     match id {
         NEW_WINDOW => {
             if let Err(e) = new_window(app) {
-                eprintln!("tally: could not open a window: {e}");
+                crate::log::shell(format!("could not open a window: {e}"));
             }
         }
         OPEN => {
@@ -214,6 +218,7 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             }
         }
         CLEAR_RECENT => crate::files::clear_recent(app),
+        SHOW_LOGS => crate::log::open_folder(app),
         other if other.starts_with(RECENT_PREFIX) => {
             let index: Option<usize> = other[RECENT_PREFIX.len()..].parse().ok();
             let recent = app.state::<Files>().recent();
@@ -243,7 +248,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         Ok(menu) => {
             let _ = app.set_menu(menu);
         }
-        Err(e) => eprintln!("tally: could not rebuild the menu: {e}"),
+        Err(e) => crate::log::shell(format!("could not rebuild the menu: {e}")),
     }
 }
 
