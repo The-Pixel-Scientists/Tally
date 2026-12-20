@@ -56,7 +56,9 @@ written by others, and a link to the Fairfold warehouse snapshot.
 
 ## Out of scope on purpose
 
-- No AI features. Plain sentences come from templates.
+- No AI built in. Plain sentences come from templates. People can bring
+  their own assistant through an optional MCP server (#128), off by default,
+  which shares results and summaries, never raw rows.
 - No telemetry and no accounts. The only network call is the update check,
   which can be switched off.
 
