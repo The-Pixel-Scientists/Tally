@@ -24,6 +24,23 @@ belonged to running a shared web service has been taken out.
   screen's to the last digit.
 - **Exports** results as Word, Excel, a web page or Python.
 
+## Running it
+
+The desktop shell starts it as `python -m tally_engine`, with the port and a one-time token in the
+environment; `tally_engine/__main__.py` lists the settings. With the token set, every request must
+carry it and be addressed to `127.0.0.1` or `localhost` on that port.
+
+The person's files are kept in a folder of their own: `TALLY_DATA_DIR` if the shell sets it, and
+otherwise the system's usual place for application data (`%LOCALAPPDATA%\Tally\engine` on
+Windows, `~/Library/Application Support/Tally/engine` on a Mac, `~/.local/share/Tally/engine` on
+Linux). Nothing in it is deleted except by the person.
+
+For development, an unguarded engine on this machine only:
+
+```
+uv run uvicorn tally_engine.app:app_factory --factory --port 8090
+```
+
 ## What is here
 
 - `tally_engine/`: the engine. Its `README.md` says which file does what, and

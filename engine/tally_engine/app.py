@@ -1,16 +1,21 @@
 """The engine's HTTP API.
 
-Tally's interface is the only caller: the desktop shell starts the engine on
-an address on this machine and hands both sides a token. Until the local
-storage work lands (issue #5), a caller still names whose files it means in
-the X-Stats-User header, as the web version this engine came from did.
+Tally's interface is the only caller. The desktop shell starts the engine
+(python -m tally_engine, __main__.py) on an address on this machine, picks
+the port and hands both sides a one-time token. With a token set, every
+request must carry it ("Authorization: Bearer <token>") and be addressed to
+127.0.0.1 or localhost on that port; anything else is refused before it
+reaches a route (guard below). The person's files are their own folder
+(storage.py), so no route asks whose they are.
 
+    GET    /health                           {"status": "ok", ...}: the shell polls it until the engine is up
     GET    /catalogue                        the analyses, their dialogs, the goals
     GET    /files                            the person's files
-    POST   /uploads                          start an upload
-    PUT    /uploads/<id>/chunk               (a local run only) one piece of it
+    POST   /files/open                       read a file on this computer, by its path, into a file of Tally's
+    POST   /uploads                          start an upload (for a file the interface holds, not a path)
+    PUT    /uploads/<id>/chunk               one piece of it
     POST   /uploads/<id>/finish              read the upload into a file
-    GET    /files/<id>                       its description (and moves the 30 days on)
+    GET    /files/<id>                       its description
     PATCH  /files/<id>                       rename
     DELETE /files/<id>
     POST   /files/<id>/duplicate
@@ -41,17 +46,18 @@ import time
 import traceback
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import chooser, export as exporting, quality, replay, transforms
-from .datasets import (FILE_TYPES, RETENTION_DAYS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
+from .datasets import (FILE_TYPES, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_upload, summary)
 from .expressions import FUNCTION_HELP
 from .procedures import FAMILIES, load_all, run as run_procedure
-from .storage import create_store
+from . import __version__
+from .storage import cache_dir as engine_cache_dir, create_store
 
-EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}$")
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
 
@@ -72,16 +78,50 @@ def raised_at(e: BaseException) -> str:
     return " < ".join(f"{os.path.basename(f.filename)}:{f.lineno} ({f.name})" for f in reversed(ours[-4:])) or "an unknown place"
 
 
-def create_app(store=None) -> FastAPI:
+# The interface's own addresses: the Tauri web view on each system, and Vite's
+# development server.
+ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:5173"]
+
+
+class Guard:
+    """Lets a request through only with the launch's token, addressed to this
+    machine on the engine's own port. The Host check stops a web page in the
+    person's browser from reaching the engine by pointing a name of its own
+    at 127.0.0.1 (DNS rebinding); the token stops everything else. CORS sits
+    outside this, so a browser's preflight (which carries no token) is
+    answered there, and only for the interface's own origins."""
+
+    def __init__(self, app, token: str, port: int | None):
+        self.app = app
+        self.token = f"Bearer {token}".encode("latin-1")
+        self.hosts = {f"127.0.0.1:{port}".encode(), f"localhost:{port}".encode()} if port else None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = dict(scope.get("headers") or [])
+        if self.hosts is not None and headers.get(b"host", b"").lower() not in self.hosts:
+            return await JSONResponse({"error": "Misdirected request."}, status_code=421)(scope, receive, send)
+        if not secrets.compare_digest(headers.get(b"authorization", b""), self.token):
+            return await JSONResponse({"error": "Not allowed."}, status_code=401)(scope, receive, send)
+        return await self.app(scope, receive, send)
+
+
+def create_app(store=None, *, token: str | None = None, port: int | None = None, cache_dir: str | None = None) -> FastAPI:
+    """token and port: the launch's, from __main__.py. Without a token (the
+    tests, and a run by hand for development) nothing is guarded, so never
+    serve an unguarded app on an address another machine can reach."""
     app = FastAPI(title="Tally engine", docs_url=None, redoc_url=None, openapi_url=None)
     store = store or create_store()
-    cache_dir = os.environ.get("STATS_CACHE_DIR")
+    store.delete_prefix("staging")      # uploads a closed or crashed run left half done
+    the_files = Files(store, str(cache_dir or engine_cache_dir()))
+    if token:
+        app.add_middleware(Guard, token=token, port=port)
+    app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "Content-Range"],
+                       expose_headers=["Content-Disposition", "X-File-Bytes", "Range"])
 
-    def files_for(request: Request) -> Files:
-        email = (request.headers.get("x-stats-user") or "").strip().lower()
-        if not EMAIL_RE.match(email):
-            raise Problem("Say whose files these are.", 401)
-        return Files(store, email, cache_dir)
+    def files_for(_request: Request) -> Files:
+        return the_files
 
     @app.exception_handler(Problem)
     async def problem(_request, e: Problem):
@@ -117,7 +157,7 @@ def create_app(store=None) -> FastAPI:
     # ------------------------------------------------------------ what there is
     @app.get("/health")
     def health():
-        return {"ok": True, "storage": store.kind}
+        return {"status": "ok", "version": __version__, "storage": store.kind}
 
     @app.get("/catalogue")
     def catalogue():
@@ -127,12 +167,12 @@ def create_app(store=None) -> FastAPI:
             "procedures": [p.to_dict() for p in procs.values()],
             "goals": chooser.goals(),
             "functions": [{"name": a, "example": b, "about": c} for a, b, c in FUNCTION_HELP],
-            "limits": {"upload_bytes": UPLOAD_LIMIT, "retention_days": RETENTION_DAYS, "file_types": sorted(FILE_TYPES)},
+            "limits": {"upload_bytes": UPLOAD_LIMIT, "file_types": sorted(FILE_TYPES)},
         }
 
     @app.get("/files")
     def list_files(request: Request):
-        return {"files": files_for(request).list(), "retention_days": RETENTION_DAYS}
+        return {"files": files_for(request).list()}
 
     # ------------------------------------------------------------ uploads
     def check_upload(data: dict) -> tuple[str, int]:
@@ -155,13 +195,11 @@ def create_app(store=None) -> FastAPI:
         data = await body(request)
         _name, size = check_upload(data)
         upload = secrets.token_hex(12)
-        # Whose upload it is, so that nobody else can finish it (the folder's
-        # code, never the address).
-        store.write(f"staging/{upload}/owner", files.root.encode("utf-8"))
+        store.write(f"staging/{upload}/started", b"")
         return {"id": upload, "url": f"uploads/{upload}/chunk", "direct": False, "size": size}
 
     def own_upload(files: Files, upload: str) -> bool:
-        return bool(UPLOAD_RE.match(upload)) and store.read(f"staging/{upload}/owner") == files.root.encode("utf-8")
+        return bool(UPLOAD_RE.match(upload)) and store.size(f"staging/{upload}/started") is not None
 
     @app.put("/uploads/{upload}/chunk")
     async def upload_chunk(upload: str, request: Request):
@@ -205,22 +243,45 @@ def create_app(store=None) -> FastAPI:
                 path = os.path.join(tmp, "upload." + name.rsplit(".", 1)[-1].lower())
                 store.download_to(key, path)
                 try:
-                    df, known, details = read_upload(path, name, data.get("sheet"))
+                    return {"file": summary(take_in(files, path, name, data))}
                 finally:
                     store.delete_prefix(f"staging/{upload}")
-            if details["format"] in ("CSV", "tab-separated text", "text", "Excel"):
-                df = maybe_dates(df)
-            df, variables = adopt_frame(df, known)
-            if not len(df):
-                raise Problem("That file has column names but no rows of data.")
-            title = clean_name(data.get("name") or re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
-            meta = files.create(title, df, {v["name"]: v for v in variables}, {"kind": "upload", "file_name": name, **details})
-            return {"file": summary(meta)}
+        return await run_in_threadpool(work)
+
+    def take_in(files: Files, path: str, name: str, data: dict) -> dict:
+        """A data file read into a new file of Tally's: from an upload, or
+        straight from the person's disk."""
+        df, known, details = read_upload(path, name, data.get("sheet"))
+        if details["format"] in ("CSV", "tab-separated text", "text", "Excel"):
+            df = maybe_dates(df)
+        df, variables = adopt_frame(df, known)
+        if not len(df):
+            raise Problem("That file has column names but no rows of data.")
+        title = clean_name(data.get("name") or re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
+        return files.create(title, df, {v["name"]: v for v in variables}, {"kind": "upload", "file_name": name, **details})
+
+    @app.post("/files/open")
+    async def open_path(request: Request):
+        """A file on this computer, chosen in the shell's Open dialog. It is
+        read where it is and copied into Tally's folder; the original is never
+        changed. Its full path is not kept, only its name."""
+        files = files_for(request)
+        data = await body(request)
+        given = data.get("path")
+        if not isinstance(given, str) or not given.strip():
+            raise Problem("Choose a file.")
+        path = os.path.abspath(os.path.expanduser(given))
+        if not os.path.isfile(path):
+            raise Problem("That file is not there. It may have been moved or deleted.", 404)
+        check_upload({"fileName": os.path.basename(path), "size": os.path.getsize(path)})
+
+        def work():
+            return {"file": summary(take_in(files, path, os.path.basename(path), data))}
         return await run_in_threadpool(work)
 
     # ------------------------------------------------------------ one file
     def describe(files: Files, meta: dict) -> dict:
-        return {**meta, "base": base_of_file(meta), "can_undo": files.can_undo(meta["id"]), "delete_after": summary(meta)["delete_after"]}
+        return {**meta, "base": base_of_file(meta), "can_undo": files.can_undo(meta["id"])}
 
     @app.get("/files/{file_id}")
     def get_file(file_id: str, request: Request):
@@ -427,5 +488,8 @@ def create_app(store=None) -> FastAPI:
 
 
 def app_factory() -> FastAPI:
+    """An unguarded app for development: uvicorn tally_engine.app:app_factory
+    --factory --port 8090. It listens on 127.0.0.1 unless told otherwise;
+    keep it that way."""
     logging.basicConfig(level=logging.INFO)
     return create_app()

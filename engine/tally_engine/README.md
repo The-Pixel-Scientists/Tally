@@ -7,8 +7,9 @@ is the map of the engine as a whole; this note says which file does what.
 
 | File | What it does |
 |---|---|
-| `app.py` | Every address the engine answers, listed in its opening comment. Also catches an unplanned error and logs it without its words. |
-| `storage.py` | Where files are kept: a folder on disk. The layout is set out at the top. |
+| `__main__.py` | How the desktop shell starts the engine (`python -m tally_engine`): the port, token and folders it is handed, and stopping when the shell goes. |
+| `app.py` | Every address the engine answers, listed in its opening comment; the guard that lets only the interface in. Also catches an unplanned error and logs it without its words. |
+| `storage.py` | Where files are kept: a folder on the person's own disk. The layout, and where the folder is on each system, are set out at the top. |
 | `datasets.py` | A data file as Tally keeps it (Parquet for the data, `meta.json` for what each variable is), reading an upload (CSV, Excel, SPSS, Stata, SAS, Parquet), a person's list of files, Undo, and downloads. |
 | `transforms.py` | Everything under the Data menu: Compute, Recode, Select cases, Weight, Base for percentages, Split, Sort, Aggregate, Merge and the rest. The data check's remedies are here too, as ordinary changes. |
 | `quality.py` | The data check: what in a file is worth a look before it is analysed (codes for "no answer" left unmarked, repeated or empty cases, numbers stored as text and so on). Fixed rules, listed at the top of the file; no model decides anything. |
@@ -176,9 +177,12 @@ countries that have few cases.
   check. Each rule in `quality.py` says in a comment what it leaves alone and why (an age of 99, a
   household's number shared on purpose, a phone number, a person's weight in kilograms, an answer
   labelled "Other" under the number 97, Namibia's country code NA, a survey weight's long tail).
-- Every route starts by asking who the person is (`files_for`), and every file is read through that
-  person's own `Files`. A route that reads the store any other way could hand one person another's
-  file.
+- Every route reads files through `files_for` and so through `Files`, which checks each file's id
+  before it becomes part of a path. A route that reads the store any other way could be led outside
+  the person's folder.
+- With a token set, `Guard` in `app.py` refuses any request without it or addressed to another host,
+  before a route runs. Never serve an unguarded app (`app_factory`, the tests) on an address another
+  machine can reach, and never widen `ORIGINS` beyond the interface's own.
 - `expressions.py` must never call `eval` or `exec`, or pass a person's text to pandas' own `eval` or
   `query`. A test feeds it attempts to break out.
 - A file is held in memory while it is worked on. The upload limit (`UPLOAD_LIMIT` in `datasets.py`,
