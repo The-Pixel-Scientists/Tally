@@ -69,6 +69,14 @@ Its stdout and stderr go to the shell's log, one line at a time.
 | `invoke("engine_cancel")` | Nothing. The next `ready` status has the new address and token |
 | `invoke("engine_restart")` | Nothing. Tries again after `failed` |
 | Event `engine://status` | The same object as `engine_info`, at every change |
+| `invoke("pick_data_file_command")` | The path picked in the system's Open dialog, or `null` |
+| `invoke("new_window_command")` | Nothing. Opens another window on the same engine |
+| Event `file://open` | `{ path }`, to the front window, after File > Open (Ctrl+O) |
+| Event `menu` | `{ action }`, to the front window: `workspace-data`, `workspace-analyse`, `workspace-report`, `find` or `shortcuts` |
+
+The shell owns Ctrl+O, Ctrl+Shift+N, Ctrl+W, Ctrl+/ (Cmd on a Mac) and
+Quit, so the interface should not bind those in the page. The View menu
+items carry no shortcut, so the page's own Ctrl+1 to 3 and Ctrl+K fire once.
 
 `state` is one of `starting`, `ready`, `restarting`, `failed` and `stopped`.
 `baseUrl` and `token` are set only while the state is `ready`.

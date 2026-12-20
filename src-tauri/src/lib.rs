@@ -2,6 +2,7 @@
 //! The Tally shell: one window, and the engine running beside it.
 
 pub mod engine;
+pub mod menu;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -35,6 +36,9 @@ pub fn run() {
     nvidia_workaround();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .menu(menu::build)
+        .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .setup(|app| {
             let command = engine_command(app.handle())?;
             let handle = app.handle().clone();
@@ -47,7 +51,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             engine_info,
             engine_cancel,
-            engine_restart
+            engine_restart,
+            menu::pick_data_file_command,
+            menu::new_window_command
         ])
         .build(tauri::generate_context!())
         .expect("Tally could not start");
