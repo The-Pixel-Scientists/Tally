@@ -434,3 +434,32 @@ def test_changes_on_their_own_columns_match_the_whole_file_way(store, monkeypatc
             continue
         pd.testing.assert_frame_equal(a, b, obj=op)
         assert va == vb, op
+
+
+def test_opening_a_batch_of_columns_at_a_time_matches_the_whole_file_way(store, tmp_path):
+    """Files.adopt takes a file just read a few columns at a time. The file
+    and its description are the same as adopting it whole and saving it."""
+    import numpy as np
+
+    from tally_engine import datasets
+    from tally_engine.datasets import adopt_frame, maybe_dates, read_upload
+
+    DATA = Path(__file__).resolve().parent / "data"
+    mixed = pd.DataFrame({
+        "a b": [1, 2, 3, 4], "a_b": [True, False, None, True], "3rd": ["x", " ", None, "y"],
+        "when": pd.to_datetime(["2026-01-01", None, "2026-03-01", "2026-04-01"]).tz_localize("UTC"),
+        "cat": pd.Categorical(["lo", "hi", None, "lo"]), "odd": pd.Series([1, "two", 3.5, None], dtype=object),
+        "price": [1.5, np.nan, 2.25, 3.0], 7: ["n", "u", "m", "s"],
+    })
+    frames = [(mixed, {"price": {"label": "Price paid", "values": {"1.5": "cheap"}}})]
+    for name in ("study.csv", "gaps.csv", "series.csv", "study50.ods"):
+        df, known, details = read_upload(str(DATA / name), name)
+        frames.append((maybe_dates(df) if details["format"] != "SPSS" else df, known))
+    for df, known in frames:
+        files = datasets.Files(store)
+        whole_df, variables = adopt_frame(df.copy(), known)
+        whole = files.create("x", whole_df, {v["name"]: v for v in variables}, {"kind": "upload"})
+        batched = files.adopt("x", df.copy(), known, {"kind": "upload"}, batch=3)
+        pd.testing.assert_frame_equal(files.read_frame(batched), files.read_frame(whole))
+        assert batched["variables"] == whole["variables"] and batched["rows"] == whole["rows"]
+        assert {k for k in batched if k not in ("id", "tag", "bytes", "created_at", "opened_at", "changed_at")} == {k for k in whole if k not in ("id", "tag", "bytes", "created_at", "opened_at", "changed_at")}
