@@ -77,10 +77,11 @@ function Window() {
         e.preventDefault();
         setPalette((open) => !open);
       } else if (!desktop && key === 'o') {
-        // The shell's File menu owns Ctrl+O, Ctrl+W, Ctrl+Shift+N and Ctrl+/ in the desktop app.
+        // The shell's menus own Ctrl+O, Ctrl+W, Ctrl+Shift+N, Ctrl+, and Ctrl+/ in the desktop app.
         e.preventDefault();
         openFile();
-      } else if (key === ',') {
+      } else if (!desktop && key === ',') {
+        // The shell's menu owns Ctrl+, in the desktop app and sends 'preferences'.
         e.preventDefault();
         setPreferences(true);
       } else if (!desktop && key === '/') {
