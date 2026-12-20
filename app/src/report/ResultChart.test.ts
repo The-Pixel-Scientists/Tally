@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Chart } from '../engine/types.ts';
-import { build } from './ResultChart.tsx';
+import { build, logTicks } from './ResultChart.tsx';
 import type { ChartPalette } from './palette.ts';
 
 const palette: ChartPalette = {
@@ -50,5 +50,12 @@ describe('charts', () => {
   it('colours scatter groups in the fixed series order', () => {
     const legend = build(charts[7]!, palette, 600).legend;
     expect(legend.map((l) => l.colour)).toEqual([palette.series[0], palette.series[1]]);
+  });
+
+  it('labels every tick on a log axis', () => {
+    expect(logTicks(0.45, 3.2)).toEqual([0.5, 1, 2]);
+    expect(logTicks(0.02, 40)).toEqual([0.1, 1, 10]);
+    expect(logTicks(0.9, 1.3).length).toBeGreaterThanOrEqual(3);
+    expect(logTicks(0.9, 1.3).every((t) => t >= 0.9 && t <= 1.3)).toBe(true);
   });
 });

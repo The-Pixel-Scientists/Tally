@@ -83,4 +83,31 @@ describe('Tally', () => {
     expect(screen.getByRole('button', { name: 'Run Frequencies' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
+
+  it('removes a result with Undo, and only tells the engine once the toast closes', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const remove = vi.spyOn(engine, 'deleteResult');
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}3{/Control}');
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(6));
+    const title = within(screen.getAllByRole('article')[0]!).getByRole('heading').textContent!;
+
+    await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
+    expect(screen.getAllByRole('article').length).toBe(5);
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getAllByRole('article').length).toBe(6);
+    expect(within(screen.getAllByRole('article')[0]!).getByRole('heading').textContent).toBe(title);
+
+    await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
+    await user.keyboard('{Control>}z{/Control}');
+    expect(screen.getAllByRole('article').length).toBe(6);
+
+    await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(remove).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole('article').length).toBe(5);
+  });
 });

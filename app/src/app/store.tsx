@@ -17,6 +17,10 @@ export interface Toast {
   id: number;
   tone: 'neutral' | 'danger' | 'success';
   text: string;
+  /** A button on the toast, such as Undo. Using it closes the toast without onClose. */
+  action?: { label: string; run: () => void };
+  /** Runs when the toast closes any other way: timed out or dismissed. */
+  onClose?: () => void;
 }
 
 interface Store {
@@ -40,7 +44,9 @@ interface Store {
   deleteResult: (id: string) => Promise<void>;
   transform: (body: Record<string, unknown>) => Promise<void>;
   toasts: Toast[];
-  say: (text: string, tone?: Toast['tone']) => void;
+  say: (text: string, tone?: Toast['tone'], extra?: Pick<Toast, 'action' | 'onClose'>) => void;
+  /** Uses a toast's action and closes it. */
+  act: (id: number) => void;
   dismiss: (id: number) => void;
   loading: boolean;
 }
@@ -67,13 +73,38 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const say = useCallback((text: string, tone: Toast['tone'] = 'neutral') => {
-    const id = ++toastId;
-    setToasts((list) => [...list.slice(-2), { id, tone, text }]);
+  // The toasts as last set, so closing one can run its callbacks outside a state update.
+  const shown = useRef<Toast[]>([]);
+  const setShown = useCallback((next: Toast[]) => {
+    shown.current = next;
+    setToasts(next);
   }, []);
-  const dismiss = useCallback((id: number) => {
-    setToasts((list) => list.filter((t) => t.id !== id));
-  }, []);
+  const dismiss = useCallback(
+    (id: number) => {
+      const toast = shown.current.find((t) => t.id === id);
+      setShown(shown.current.filter((t) => t.id !== id));
+      toast?.onClose?.();
+    },
+    [setShown],
+  );
+  const act = useCallback(
+    (id: number) => {
+      const toast = shown.current.find((t) => t.id === id);
+      setShown(shown.current.filter((t) => t.id !== id));
+      toast?.action?.run();
+    },
+    [setShown],
+  );
+  const say = useCallback(
+    (text: string, tone: Toast['tone'] = 'neutral', extra: Pick<Toast, 'action' | 'onClose'> = {}) => {
+      const id = ++toastId;
+      // Keep three at most; one pushed out closes as if it timed out.
+      const out = shown.current.slice(0, -2);
+      setShown([...shown.current.slice(-2), { id, tone, text, ...extra }]);
+      for (const t of out) t.onClose?.();
+    },
+    [setShown],
+  );
   const fail = useCallback((error: unknown) => say(error instanceof Error ? error.message : String(error), 'danger'), [say]);
 
   useEffect(() => {
@@ -188,14 +219,30 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const deleteResult = useCallback(
     async (id: string) => {
       if (!engine || !file) return;
-      try {
-        await engine.deleteResult(file.id, id);
-        setResults((list) => list.filter((r) => r.id !== id));
-      } catch (error) {
-        fail(error);
-      }
+      // The result leaves the page at once but stays in the engine until the
+      // toast closes, so Undo only has to put it back.
+      const at = results.findIndex((r) => r.id === id);
+      const removed = results[at];
+      if (!removed) return;
+      const fileId = file.id;
+      setResults((list) => list.filter((r) => r.id !== id));
+      say(`Removed “${removed.title}”.`, 'neutral', {
+        action: {
+          label: 'Undo',
+          run: () =>
+            setResults((list) => {
+              if (list.some((r) => r.id === id)) return list;
+              const next = [...list];
+              next.splice(Math.min(at, next.length), 0, removed);
+              return next;
+            }),
+        },
+        onClose: () => {
+          engine.deleteResult(fileId, id).catch(fail);
+        },
+      });
     },
-    [engine, file, fail],
+    [engine, file, results, fail, say],
   );
 
   const transform = useCallback(
@@ -218,8 +265,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, []);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
