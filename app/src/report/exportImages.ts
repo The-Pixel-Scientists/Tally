@@ -5,8 +5,8 @@
 // in, and sent as a PNG keyed "<result id>/<block number>", as the engine's
 // export reads them.
 
-import { drawChart, themeFromCss } from '@tally/charts';
-import type { ChartTheme, LegendEntry } from '@tally/charts';
+import { chartTable, describeChart, drawChart, themeFromCss } from '@tally/charts';
+import type { ChartTable, ChartTheme, LegendEntry } from '@tally/charts';
 
 import type { Result } from '../engine/types.ts';
 
@@ -129,4 +129,15 @@ export async function chartImages(results: Result[]): Promise<Record<string, str
     }
   }
   return images;
+}
+
+/** What an export says about each chart, keyed as the pictures are: the text description and the data behind it, as the app shows them under the chart (#80). */
+export function chartTexts(results: Result[]): Record<string, { description: string; table: ChartTable | null }> {
+  const texts: Record<string, { description: string; table: ChartTable | null }> = {};
+  for (const result of results)
+    for (const [i, block] of result.blocks.entries()) {
+      if (block.type !== 'chart') continue;
+      texts[`${result.id}/${i}`] = { description: describeChart(block.chart), table: chartTable(block.chart) };
+    }
+  return texts;
 }

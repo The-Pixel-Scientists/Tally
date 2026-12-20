@@ -4,6 +4,7 @@
 // over HTTP (http.ts), which the Tauri shell starts, and the recorded answers
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
+import type { ChartTable } from '@tally/charts';
 import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
@@ -59,7 +60,7 @@ export interface Engine {
   deleteResult(id: string, resultId: string): Promise<void>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
-  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; path?: string }): Promise<Blob | string>;
+  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; charts?: Record<string, { description: string; table: ChartTable | null }>; path?: string }): Promise<Blob | string>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
   openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile>;

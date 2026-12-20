@@ -70,7 +70,12 @@ describe('Download', () => {
     await user.keyboard('{Control>}3{/Control}');
     await user.click(await screen.findByRole('button', { name: /^Download/ }));
     await user.click(await screen.findByRole('menuitem', { name: /^Word document/ }));
-    await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'docx', images: { 'r1/2': 'data:image/png;base64,AAAA' } }));
+    await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'docx', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object) }));
+    // Each chart goes with the description and data table the app shows under it (#80).
+    const charts = Object.values(made.mock.calls[0]![1].charts!);
+    expect(charts).toHaveLength(8);
+    for (const c of charts) expect(c.description.length).toBeGreaterThan(10);
+    expect(charts.some((c) => c.table && c.table.rows.length > 0)).toBe(true);
     await waitFor(() => expect(clicked).toHaveBeenCalledWith('Sample survey output.docx'));
     expect(await screen.findByText('Downloaded Sample survey output.docx.')).toBeTruthy();
   });
