@@ -402,6 +402,14 @@ class Paths:
     def check(self): return f"{self.base}/check.json"
 
 
+def write_parquet(df: pd.DataFrame, path: str) -> None:
+    """The data as the store keeps it, written straight to a file."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    pq.write_table(pa.Table.from_pandas(df, preserve_index=False), path, compression="zstd", row_group_size=ROW_GROUP)
+
+
 def to_parquet_bytes(df: pd.DataFrame) -> bytes:
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -532,11 +540,12 @@ class Files:
         """Write the data and its description. Variables are described again
         from the data, keeping labels and the rest by name."""
         p = self.paths(meta["id"])
-        if keep_undo and self.store.size(p.meta) is not None:
-            old_meta, old_data = self.store.read(p.meta), self.store.read(p.data)
-            if old_meta is not None and old_data is not None:
+        if keep_undo and self.store.size(p.meta) is not None and self.store.size(p.data) is not None:
+            old_meta = self.store.read(p.meta)
+            if old_meta is not None:
+                # The data's undo copy is the same file under a second name, never read into memory.
+                self.store.keep_copy(p.data, p.prev_data)
                 self.store.write(p.prev_meta, old_meta, "application/json")
-                self.store.write(p.prev_data, old_data)
         df = tidy_frame(df)
         info = {v["name"]: v for v in meta.get("variables", [])}
         info.update(known or {})
@@ -555,9 +564,7 @@ class Files:
         meta["rows"] = int(len(df))
         meta["changed_at"] = iso()
         meta["tag"] = new_id()[:12]
-        data = to_parquet_bytes(df)
-        meta["bytes"] = len(data)
-        self.store.write(p.data, data)
+        meta["bytes"] = self.store.write_with(p.data, lambda path: write_parquet(df, path))
         self.write_meta(meta)
         return meta
 
@@ -587,7 +594,7 @@ class Files:
         """Take back the last change, and only that one. The copy of the data
         is there only when that change touched the data."""
         p = self.paths(file_id)
-        old_meta, old_data = self.store.read(p.prev_meta), self.store.read(p.prev_data)
+        old_meta = self.store.read(p.prev_meta)
         if old_meta is None:
             raise Problem("There is nothing to undo.")
         meta = json.loads(old_meta)
@@ -599,8 +606,7 @@ class Files:
                 meta["project"] = current["project"]
         meta["changed_at"] = iso()
         meta["opened_at"] = iso()
-        if old_data is not None:
-            self.store.write(p.data, old_data)
+        self.store.move(p.prev_data, p.data)      # only there when the change touched the data
         self.write_meta(meta)
         self.store.delete_prefix(f"{p.base}/undo")
         return meta
@@ -630,10 +636,8 @@ class Files:
         new.pop("project", None)      # a copy is not the project it came from
         new["base"] = base_of_file(meta)
         src, dst = self.paths(file_id), self.paths(new["id"])
-        data = self.store.read(src.data)
-        if data is None:
+        if not self.store.keep_copy(src.data, dst.data):
             raise Problem("That file's data is not here.", 404)
-        self.store.write(dst.data, data)
         self.write_meta(new)
         return new
 
