@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Report a bug
+description: Something in Tally does not work as it should.
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        Please use made-up data only. Do not paste real data about people,
+        or a file that holds it, into this issue, its screenshots or its
+        logs.
+
+        If the problem could expose someone's data or let an update be
+        tampered with, do not open an issue. Report it privately through the
+        [security policy](https://github.com/The-Pixel-Scientists/Tally/security/policy) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, including any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected to happen
+      description: For a wrong figure, say what you expected and where that figure comes from (for example R, with the code).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem.
+      placeholder: |
+        1. Open a CSV file with ...
+        2. Choose Compare groups, then ...
+        3. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Tally is affected?
+      options:
+        - Opening or saving data
+        - Preparing data (compute, recode, merge and so on)
+        - Data check
+        - An analysis or its figures
+        - Charts
+        - Report and exports
+        - Scripts
+        - Installing or updating
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release (for example v0.5.0), shown under Help, About Tally.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: System details
+      description: The version of your operating system. On Linux, the distribution and your graphics card.
+      placeholder: Windows 11 24H2
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots or other context. Check they hold no real data about people first.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I have searched the existing issues and this is not a duplicate.
+          required: true
+        - label: This issue holds no real data about people, passwords, keys or other secrets.
+          required: true

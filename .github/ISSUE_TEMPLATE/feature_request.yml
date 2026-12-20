@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Suggest a feature
+description: Ask for something new in Tally, or a change to how something works.
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion.
+
+        You can check what is already planned in the
+        [roadmap](https://github.com/The-Pixel-Scientists/Tally/blob/main/docs/ROADMAP.md).
+        For a new analysis, say which method you mean and which R function
+        gives the figures it should match.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: How you would like Tally to help. Describe the outcome rather than a particular screen if you are not sure.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Opening or saving data
+        - Preparing data (compute, recode, merge and so on)
+        - Data check
+        - A new analysis
+        - An existing analysis
+        - Charts
+        - Report and exports
+        - Scripts
+        - Installing or updating
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do now
+      description: Any workaround you use today, or other tools you use for this.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I have searched the existing issues and the roadmap, and this is not already planned.
+          required: true
+        - label: This issue holds no real data about people, passwords, keys or other secrets.
+          required: true
