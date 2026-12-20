@@ -7,6 +7,14 @@ or a web process spinning a CPU core. See Tauri's
 This check needs a real machine with an NVIDIA card; a virtual machine or a
 cloud runner does not count, because they draw in software.
 
+## What the shell does already
+
+When NVIDIA's own driver is loaded (`/proc/driver/nvidia/version` exists),
+the shell sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before the window opens,
+the cure most often reported. Setting that variable yourself, to anything,
+overrides it: run once with `WEBKIT_DISABLE_DMABUF_RENDERER=0` to test
+without the workaround.
+
 ## Machines
 
 Test each that you can reach, and note the driver version (`nvidia-smi`):
@@ -36,9 +44,11 @@ Ubuntu 24.04 LTS and Fedora's current release cover most users.
 
 ## Deciding
 
-- All pass: keep Tauri; close #12.
-- Fails, and one variable cures it on every NVIDIA machine: the shell sets
-  that variable itself when it finds an NVIDIA driver, and we keep Tauri.
+- All pass with `WEBKIT_DISABLE_DMABUF_RENDERER=0`: keep Tauri, remove
+  the workaround, close #12.
+- All pass only with the workaround: keep Tauri and the workaround, close #12.
+- Fails, and another variable cures it on every NVIDIA machine: the shell
+  sets that one too, and we keep Tauri.
 - Fails with no cure: open an issue to move to Electron, as the plan allows.
 
 Record the results, with driver versions, on issue #12.
