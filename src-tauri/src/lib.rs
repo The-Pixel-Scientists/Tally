@@ -31,6 +31,9 @@ fn engine_restart(supervisor: tauri::State<'_, Supervisor>) {
 }
 
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    nvidia_workaround();
+
     let app = tauri::Builder::default()
         .setup(|app| {
             let command = engine_command(app.handle())?;
@@ -122,4 +125,18 @@ fn stub_script(resources: Option<&Path>) -> Result<PathBuf, String> {
         }
     }
     Err("the stub engine is missing from this build".into())
+}
+
+/// WebKitGTK's DMA-BUF renderer draws a blank or flickering window with
+/// some NVIDIA drivers (issue #12; see LINUX-GRAPHICS.md). Until that is
+/// checked on real hardware, turn it off when NVIDIA's own driver is loaded.
+/// Setting `WEBKIT_DISABLE_DMABUF_RENDERER` yourself, to anything, wins.
+#[cfg(target_os = "linux")]
+fn nvidia_workaround() {
+    const VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    if std::env::var_os(VAR).is_none() && Path::new("/proc/driver/nvidia/version").exists() {
+        // Runs before Tauri starts any thread, so nothing reads the
+        // environment while it changes.
+        std::env::set_var(VAR, "1");
+    }
 }
