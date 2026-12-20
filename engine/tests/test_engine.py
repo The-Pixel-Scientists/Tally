@@ -896,3 +896,31 @@ def test_tests_without_assumptions_survival_and_gaps_say_their_findings(client):
     assert cox["headline"] == "age raised the hazard of the event (hazard ratio 1.01)" and cox["footer"]["n"] == 592, "the cases with every variable"
     gaps = chart("missing_analysis", vars=["age", "income", "q1"])
     assert gaps["headline"].endswith("%") and "had the most missing" in gaps["headline"] and gaps["footer"]["n"] == 600
+
+
+def test_scales_classify_time_series_and_planning_say_their_findings(client):
+    """Chart description, version 2, for the last four families: a time
+    series counts periods and a meta-analysis studies, not cases."""
+    f = upload(client, data("study"), name="Wave one.csv")
+
+    def charts(proc, options=None, **slots):
+        result = client.post(f"/files/{f['id']}/run", json={"procedure": proc, "spec": {"slots": slots, "options": options or {}}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"]
+
+    rel = charts("reliability", {"chart": True}, items=["q1", "q2", "q3", "q4", "q5", "q6"])[0]
+    assert rel["headline"] == "The 6 items formed a scale of questionable reliability (α = 0.68)" and rel["footer"]["n"] == 590
+    assert charts("factor", {"chart": True}, vars=["q1", "q2", "q3", "q4", "q5", "q6"])[0]["headline"] == "2 components explained 67.3% of the variance"
+    assert charts("kmeans", vars=["score1", "score2", "age"])[0]["headline"] == "577 cases sorted into 3 clusters of 204, 196 and 177"
+    tree = charts("tree", dependent=["satisfied"], covariates=["age", "income", "score1"])[0]
+    assert tree["headline"] == "age did most of the tree's work (79.0%)" and "“score1” 19.2%" in tree["description"]
+    assert charts("roc", tests=["score1", "age"], state=["satisfied"])[0]["headline"] == "Of the 2 scores, age had the largest area under the curve (0.690)"
+    acf = charts("autocorrelation", series=["score1"])[0]
+    assert acf["headline"] == "No autocorrelations stood out from zero" and acf["footer"]["n_label"] == "periods"
+    trend, season, _ = charts("decomposition", series=["score1"])
+    assert trend["headline"] == "The trend rose from 56.73 to 61.53" and season["headline"].startswith("A weak season")
+    assert charts("arima", series=["score1"])[0]["headline"].startswith("The forecast for 612 is 60.40")
+    assert charts("power")[0]["headline"] == "64 cases in each group give 80.1% power"
+    forest = charts("meta_analysis", effect=["score1"], se=["wt"])[0]
+    assert forest["footer"]["n"] == 600 and forest["footer"]["n_label"] == "studies"
+    balance = charts("propensity", treatment=["satisfied"], covariates=["age", "income"])[0]
+    assert balance["headline"].startswith("Every variable was balanced after matching") and balance["footer"]["n"] == 328

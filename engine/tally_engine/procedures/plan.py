@@ -11,7 +11,7 @@ from scipy import optimize, stats
 
 from ..datasets import Problem
 from ..models import build_design, fit_glm
-from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, scatter_chart, significant, size_word
+from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, scatter_chart, significant, size_word, told
 from . import Opt, Slot, procedure
 from .predict import binary_outcome
 
@@ -164,8 +164,11 @@ def power(ctx, slots, o):
     start = {"correlation": 5, "chisquare": 2}.get(test, 3) * deff
     grid = np.unique(np.linspace(start, max(top, start + 1), 60).round())
     grid = grid[grid / deff >= start / deff]
-    res.chart(line_chart("Power by sample size", [float(g) for g in grid], [{"name": "Power", "values": [100 * power_of(test, es, float(g) / deff, alpha, **kw) for g in grid]}, {"name": "80%", "values": [80.0] * len(grid), "dashed": True}],
-                         x_label=f"Cases {where}", y_label="Power", numeric_x=True, suffix="%", decimals=0, studio=False, y_min=0, y_max=100))
+    res.chart(told(line_chart("Power by sample size", [float(g) for g in grid], [{"name": "Power", "values": [100 * power_of(test, es, float(g) / deff, alpha, **kw) for g in grid]}, {"name": "80%", "values": [80.0] * len(grid), "dashed": True}],
+                         x_label=f"Cases {where}", y_label="Power", numeric_x=True, suffix="%", decimals=0, studio=False, y_min=0, y_max=100),
+                   (f"The smallest effect {n:,.0f} cases {where} could detect is {es_name} = {es:.3g}" if o["solve"] == "effect"
+                    else f"{n:,.0f} cases {where} give {achieved * 100:.1f}% power"),
+                   f"The power to detect {es_name} = {es:.3g} at the {alpha:g} level for each number of cases {where} from {grid[0]:,.0f} to {grid[-1]:,.0f}, with a dashed line at the usual 80%."))
     sm = {"ttest_ind": f"TTestIndPower().solve_power(effect_size={es:.4g}, nobs1=None, alpha={alpha}, power={pw}, ratio={kw.get('ratio', 1.0)})", "ttest_paired": f"TTestPower().solve_power(effect_size={es:.4g}, nobs=None, alpha={alpha}, power={pw})",
           "anova": f"FTestAnovaPower().solve_power(effect_size={es:.4g}, nobs=None, alpha={alpha}, power={pw}, k_groups={kw.get('k', 3)})  # total cases", "proportions": f"NormalIndPower().solve_power(effect_size={es:.4g}, nobs1=None, alpha={alpha}, power={pw}, ratio={kw.get('ratio', 1.0)})",
           "chisquare": f"GofChisquarePower().solve_power(effect_size={es:.4g}, nobs=None, alpha={alpha}, power={pw}, n_bins={kw.get('df', 1) + 1})", "correlation": f"NormalIndPower().solve_power(effect_size=np.arctanh({es:.4g}), nobs1=None, alpha={alpha}, power={pw}, ratio=0) + 3  # Fisher z approximation"}[test]
@@ -276,10 +279,17 @@ def meta_analysis(ctx, slots, o):
                  f"{', a significant effect' if significant(m['p']) else ', not significant'}. Disagreement between studies was {hetero} (I² = {m['I2']:.0f}%, Q({m['Q_df']}) = {fmt_num(m['Q'])}, {fmt_p(m['Q_p'])}).")
     if o["chart"]:
         frows = [{"label": r["study"], "est": r["est"], "lo": r["lo"], "hi": r["hi"], "weight": r["w"]} for r in srows[:60]] + [{"label": f"Pooled ({model_name.lower()})", "est": tr(m["est"]), "lo": tr(m["lo"]), "hi": tr(m["hi"]), "summary": True}]
-        res.chart(forest_chart("Forest plot", frows, x_label=f"{unit} with 95% confidence interval" + (" (log scale)" if o["exp"] else ""), ref=1.0 if o["exp"] else 0.0, log=bool(o["exp"])))
+        res.chart(told(forest_chart("Forest plot", frows, x_label=f"{unit} with 95% confidence interval" + (" (log scale)" if o["exp"] else ""), ref=1.0 if o["exp"] else 0.0, log=bool(o["exp"])),
+                       f"Across {k} studies the pooled {unit.lower()} was {fmt_num(tr(m['est']))}" if significant(m["p"]) else f"No clear pooled {unit.lower()} across the {k} studies",
+                       f"Each study's {unit.lower()} with its 95% confidence interval" + (", the first 60 of them," if k > 60 else "") + f" and the pooled result at the foot, against a line at {1 if o['exp'] else 0} for no effect."
+                       f" Disagreement between studies was {hetero} (I² = {m['I2']:.0f}%).", n=k, n_label="studies"))
         top = float(se.max())
-        res.chart(scatter_chart("Funnel plot", y, se, x_label="Effect" + (" (log ratio)" if o["exp"] else ""), y_label="Standard error", labels=labels,
-                                lines=[{"name": "Pooled", "points": [[m["est"], 0.0], [m["est"], top]]}, {"name": "95% limits", "points": [[m["est"] - 1.959964 * top, top], [m["est"], 0.0], [m["est"] + 1.959964 * top, top]]}]) | {"flip_y": True})
+        res.chart(told(scatter_chart("Funnel plot", y, se, x_label="Effect" + (" (log ratio)" if o["exp"] else ""), y_label="Standard error", labels=labels,
+                                lines=[{"name": "Pooled", "points": [[m["est"], 0.0], [m["est"], top]]}, {"name": "95% limits", "points": [[m["est"] - 1.959964 * top, top], [m["est"], 0.0], [m["est"] + 1.959964 * top, top]]}]) | {"flip_y": True},
+                       ("Small studies reported different effects from large ones" if significant(eg["p"]) else "No clear sign that small studies differ from large ones") if eg and k >= 10
+                       else "How each study's effect sits against its precision",
+                       "Each study's effect against its standard error, the most precise at the top. Without small-study bias the points form a symmetrical funnel around the pooled effect."
+                       + ("" if eg and k >= 10 else " With fewer than ten studies the shape says little."), n=k, n_label="studies"))
     res.code = ctx.code_intro([e_name, s_name]) + f"from statsmodels.stats.meta_analysis import combine_effects\nd = df[[{e_name!r}, {s_name!r}]].dropna()\nprint(combine_effects(d[{e_name!r}], d[{s_name!r}] ** 2, method_re='{'dl' if o['model'] == 'dl' else 'iterated'}').summary_frame())\n"
     return res
 
@@ -365,7 +375,12 @@ def propensity(ctx, slots, o):
     if o["chart"]:
         from ..results import bar_chart
 
-        res.chart(bar_chart("Standardised differences before and after matching", [r["term"] for r in brows], [{"name": "Before", "values": [abs(r["smd_before"]) for r in brows]}, {"name": "After", "values": [abs(r["smd_after"]) for r in brows]}], y_label="Absolute standardised difference", decimals=2, horizontal=True))
+        worst = max(brows, key=lambda r: abs(r["smd_after"]))
+        res.chart(told(bar_chart("Standardised differences before and after matching", [r["term"] for r in brows], [{"name": "Before", "values": [abs(r["smd_before"]) for r in brows]}, {"name": "After", "values": [abs(r["smd_after"]) for r in brows]}], y_label="Absolute standardised difference", decimals=2, horizontal=True),
+                       f"Every variable was balanced after matching (largest difference {fmt_num(abs(worst['smd_after']))})" if abs(worst["smd_after"]) < 0.1
+                       else f"{ctx.short(worst['term'], 40)} was still out of balance after matching ({fmt_num(abs(worst['smd_after']))})",
+                       f"How far apart the treated and untreated cases were on the propensity score and each of the {len(brows) - 1} variable{'s' if len(brows) > 2 else ''}, in standard deviations, before and after matching."
+                       " Below 0.1 is usually taken as balanced.", n=2 * len(pairs)))
     if o["save"]:
         full = ctx.files.read_frame(ctx.meta)
         keep = full.loc[df.index[np.r_[mt, mc]]].copy()
