@@ -730,23 +730,96 @@ def formulas_as_text(book) -> None:
                     c.data_type = "s"
 
 
+def with_labels(s: pd.Series, values: dict, as_text: bool = False) -> pd.Series:
+    """Each code replaced by its label, looked up once a distinct value
+    rather than once a case. A code with no label stays as it is, or, with
+    as_text, is written as the number it is (3, not 3.0)."""
+    def keep(v):
+        if not as_text:
+            return v
+        return code_key(v) if isinstance(v, (float, np.floating, int, np.integer)) else str(v)
+    lookup = {v: values.get(code_key(v), keep(v)) for v in s.dropna().unique()}
+    out = s.map(lookup)
+    return out.astype(object).where(s.notna(), None) if as_text else out
+
+
+CSV_BATCH = 100_000
+
+
+def csv_bytes(df: pd.DataFrame, labelled: dict) -> bytes:
+    """The data as CSV, with a byte order mark so Excel reads it as UTF-8.
+    pyarrow writes it a batch of cases at a time, several times faster than
+    pandas: text is always quoted, a missing value is left empty, a date is
+    written as 2026-12-20 and a whole number with no ".0". Numbers are
+    written in full, so a column of identifiers stays readable."""
+    import csv
+
+    import pyarrow as pa
+    import pyarrow.csv as pacsv
+
+    out = io.BytesIO()
+    out.write(b"\xef\xbb\xbf")
+    head = io.StringIO()
+    csv.writer(head, lineterminator="\n").writerow([str(c) for c in df.columns])
+    out.write(head.getvalue().encode("utf-8"))
+    whole = {}
+    for col in df.columns:
+        s = df[col]
+        if (labelled.get(col) or {}).get("values"):
+            continue
+        if pd.api.types.is_float_dtype(s):
+            v = s.to_numpy(dtype="float64", na_value=np.nan)
+            ok = v[~np.isnan(v)]
+            whole[col] = bool(len(ok)) and bool(np.all(np.isfinite(ok))) and bool(np.all(ok == np.floor(ok))) and bool(np.all(np.abs(ok) < 2**53))
+    options = pacsv.WriteOptions(include_header=False, quoting_style="needed")
+    writer = None
+    for start in range(0, max(len(df), 1), CSV_BATCH):
+        part = df.iloc[start:start + CSV_BATCH]
+        arrays, names = [], []
+        for col in df.columns:
+            s = part[col]
+            values = (labelled.get(col) or {}).get("values")
+            if values:
+                arrays.append(pa.array(with_labels(s, values, as_text=True), type=pa.string()))
+            elif pd.api.types.is_datetime64_any_dtype(s):
+                arrays.append(pa.array(s.dt.tz_localize(None) if s.dt.tz is not None else s).cast(pa.date32(), safe=False))
+            elif whole.get(col):
+                arrays.append(pa.array(s.astype("Int64"), type=pa.int64()))
+            elif pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
+                arrays.append(pa.array(s))
+            else:
+                try:
+                    arrays.append(pa.array(s, type=pa.string(), from_pandas=True))
+                except (pa.ArrowInvalid, pa.ArrowTypeError):     # not all text: written as Python writes each
+                    arrays.append(pa.array(s.astype(object).where(s.notna(), None).map(lambda x: x if x is None else str(x)), type=pa.string()))
+            names.append(str(col))
+        table = pa.Table.from_arrays(arrays, names=names)
+        if writer is None:
+            writer = pacsv.CSVWriter(out, table.schema, write_options=options)
+        if len(part):
+            writer.write_table(table)
+    if writer is not None:
+        writer.close()
+    return out.getvalue()
+
+
 def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[bytes, str, str]:
     """The file as bytes for a download: (data, content type, extension)."""
     by_name = {v["name"]: v for v in meta["variables"]}
     if fmt == "parquet":
         labels = False
-    if fmt in ("csv", "xlsx") and labels:
+    if fmt == "xlsx" and labels:
         df = df.copy()
         for col in df.columns:
             values = by_name[col].get("values") or {}
             if values:
-                df[col] = df[col].map(lambda x, values=values: values.get(code_key(x), x) if x is not None and not (isinstance(x, float) and math.isnan(x)) else x)
+                df[col] = with_labels(df[col], values)
     if fmt == "parquet":
         # An exact copy: every number, and which columns are text and which are dates. What a script that
         # runs an analysis again reads (replay.py).
         return to_parquet_bytes(df), "application/vnd.apache.parquet", "parquet"
     if fmt == "csv":
-        return df.to_csv(index=False, date_format="%Y-%m-%d").encode("utf-8-sig"), "text/csv; charset=utf-8", "csv"
+        return csv_bytes(df, by_name if labels else {}), "text/csv; charset=utf-8", "csv"
     if fmt == "xlsx":
         if len(df) > 1_048_575:
             raise Problem("That file has more rows than an Excel sheet can hold. Download it as CSV or SPSS.")

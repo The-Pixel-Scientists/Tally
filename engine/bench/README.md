@@ -52,12 +52,15 @@ Before the speed-ups, a million cases took 21.8 s to open, 15.7 s to check and 1
   read that has the old file open never stands in a save's way, on Windows either. Measured again
   at a million cases after both: open 11.3 s, check 9.0 s, Compute 5.8 s, peak 2.8 GB, so the
   speed is the same and the gain is disk space and fewer writes.
+- A CSV download is written by pyarrow a batch of cases at a time instead of by pandas all at once
+  (#64): at a million cases, 25.6 s fell to 3.7 s. Labels are looked up once a distinct value
+  rather than once a case. The values read back exactly as before; the text changes a little:
+  text is always in quotes, and a whole number is written 3 rather than 3.0.
 
 ## What comes next, and why not DuckDB yet
 
 DuckDB would let the grid and simple tables read a file larger than memory. But at the sizes people
 have open it would not speed up the analyses, which are already fast, and the memory goes on copies
-the engine makes of the whole file, which DuckDB would not remove. Cheaper fixes come first, each
-an issue of its own: write CSV downloads in batches (#64), and set the limits from the computer's
-own memory (#65). Measure again after those; DuckDB is worth adding if people still need
+the engine makes of the whole file, which DuckDB would not remove. The one cheaper fix left is to set
+the limits from the computer's own memory (#65). Measure again after those; DuckDB is worth adding if people still need
 files of more than about 80 million cells.
