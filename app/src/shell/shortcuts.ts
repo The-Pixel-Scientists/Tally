@@ -18,6 +18,7 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
         { keys: [mod, '3'], does: 'Go to Report' },
         { keys: [mod, 'O'], does: 'Open a file' },
         ...(desktop ? [{ keys: [mod, 'Shift', 'N'], does: 'Open a new window' }] : []),
+        { keys: [mod, ','], does: 'Open Preferences' },
         { keys: [mod, '/'], does: 'Show these shortcuts' },
       ],
     },

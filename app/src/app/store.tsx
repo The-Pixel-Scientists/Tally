@@ -26,7 +26,7 @@ export interface Toast {
 
 export type Mode = 'basic' | 'expert';
 
-/** Where Basic mode has got to, kept while the person flips to Expert and back. */
+/** Where Basic mode has got to, kept while the person looks at a dialog in full and comes back. */
 export interface Guide {
   step: 'goal' | 'variables' | 'look' | 'choose';
   goal: string | null;
@@ -57,7 +57,8 @@ interface Store {
   procedureId: string | null;
   chooseProcedure: (id: string | null, draft?: Omit<Draft, 'procedure'>) => void;
   draft: Draft | null;
-  mode: Mode;
+  /** Null until the person has chosen, on first open. */
+  mode: Mode | null;
   setMode: (mode: Mode) => void;
   guide: Guide;
   setGuide: (guide: Guide) => void;
@@ -314,7 +315,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail, say],
   );
 
-  const [mode, setModeState] = useState<Mode>(() => (readMode() ?? 'basic'));
+  const [mode, setModeState] = useState<Mode | null>(readMode);
   const setMode = useCallback((next: Mode) => {
     setModeState(next);
     try {
@@ -327,12 +328,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const chooseProcedure = useCallback((id: string | null, filled?: Omit<Draft, 'procedure'>) => {
     setProcedureId(id);
     setDraft(id && filled ? { procedure: id, ...filled } : null);
-    // Naming one analysis is the Expert route, wherever it came from.
-    if (id) {
-      setWorkspace('analyse');
-      setMode('expert');
-    }
-  }, [setMode]);
+    if (id) setWorkspace('analyse');
+  }, []);
 
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 

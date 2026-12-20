@@ -4,9 +4,9 @@
 // says what they want to find out and which variables are involved, looks
 // over those variables (how each is measured decides the test, so a wrong
 // measure is worth catching here), and the engine's chooser recommends the
-// test, with its reason in words. Expert mode is the full catalogue; the
-// person can flip to it at any step, and a recommendation opens there filled
-// in.
+// test, with its reason in words. Expert mode is the full catalogue. The
+// mode is a preference; from here, a recommendation's full settings open
+// filled in, and Back returns to the guide where it was.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -16,10 +16,9 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
 import type { Check, Goal, Measure, Slot, Suggestion, Variable } from '../engine/types.ts';
-import { Icon, MeasureIcon, measureWords } from '../ui/icons.tsx';
+import { Icon, MeasureIcon, measureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { defaults, missing, RECORDED } from './spec.ts';
-import { ModeSwitch } from './ModeSwitch.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 
 const STEPS: { id: GuideState['step']; label: string }[] = [
@@ -76,8 +75,7 @@ export function Guide() {
           eyebrow="Analyse"
           title={title}
           headingRef={heading}
-          actions={<ModeSwitch />}
-          meta={<span>Tally walks you to the right test. Switch to Expert to choose any of the {catalogue.procedures.length} analyses yourself.</span>}
+          meta={<span>Tally walks you to the right test. To choose among all {catalogue.procedures.length} analyses yourself, switch to Expert in Preferences.</span>}
         >
           <ol aria-label="Steps" className="flex flex-wrap gap-x-1 gap-y-2 pb-3">
             {STEPS.map((s, i) => {
@@ -299,7 +297,7 @@ function Choose({ goal }: { goal: Goal }) {
   if (!featured) {
     return (
       <Notice tone="info" title="No test fits these variables yet">
-        Go back and change the variables, or switch to Expert and choose an analysis yourself.
+        Go back and change the variables, or press {modKey} K and choose an analysis by name.
       </Notice>
     );
   }
@@ -347,7 +345,7 @@ function Choose({ goal }: { goal: Goal }) {
               Set it up
             </Button>
           )}
-          <Button onClick={() => expert(featured)}>Adjust settings in Expert</Button>
+          <Button onClick={() => expert(featured)}>Adjust its settings</Button>
           {needs && <span className="text-sm text-muted">{needs}</span>}
         </div>
       </section>

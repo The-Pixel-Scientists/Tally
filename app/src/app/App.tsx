@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
+import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { ShortcutsDialog } from '../fairfold/dialog/ShortcutsDialog.tsx';
 
 import { AnalyseWorkspace } from '../analyse/AnalyseWorkspace.tsx';
@@ -23,6 +24,7 @@ function Window() {
   const { workspace, setWorkspace, loading, openPath, say } = useStore();
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
+  const [preferences, setPreferences] = useState(false);
   const desktop = inDesktop();
 
   // In the desktop app the shell's native dialog gives a path the engine reads
@@ -53,6 +55,7 @@ function Window() {
       menu: (action) => {
         if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
+        else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') say('Saving a project comes with the .tally project file (issue #22).');
         else setWorkspace(action.replace('workspace-', '') as Workspace);
       },
@@ -77,6 +80,9 @@ function Window() {
         // The shell's File menu owns Ctrl+O, Ctrl+W, Ctrl+Shift+N and Ctrl+/ in the desktop app.
         e.preventDefault();
         openFile();
+      } else if (key === ',') {
+        e.preventDefault();
+        setPreferences(true);
       } else if (!desktop && key === '/') {
         e.preventDefault();
         setShortcuts(true);
@@ -91,7 +97,7 @@ function Window() {
 
   return (
     <>
-      <Shell onPalette={() => setPalette(true)} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)}>
+      <Shell onPalette={() => setPalette(true)} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {loading ? (
           <p className="m-auto text-muted" role="status">
             Starting Tally…
@@ -104,8 +110,10 @@ function Window() {
           <ReportWorkspace />
         )}
       </Shell>
-      <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} />
+      <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)} />
       <TooBigDialog />
+      <FirstOpen />
+      <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
       <Toasts />
     </>

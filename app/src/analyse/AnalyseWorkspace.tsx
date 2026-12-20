@@ -16,7 +16,6 @@ import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, shown } from './spec.ts';
 import { Guide } from './Guide.tsx';
-import { ModeSwitch } from './ModeSwitch.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 
 export { RECORDED } from './spec.ts';
@@ -40,13 +39,25 @@ export function AnalyseWorkspace() {
   }, [catalogue, query]);
 
   if (!catalogue) return null;
-  if (mode === 'basic') return <Guide />;
+  if (mode !== 'expert') {
+    // Basic mode can still open one analysis in full, from the guide or the
+    // command palette, without changing the person's preference.
+    if (!procedure) return <Guide />;
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-3 border-b border-divider bg-canvas/40 px-4 py-2">
+          <Button onClick={() => chooseProcedure(null)}>Back to the guide</Button>
+          <span className="text-sm text-muted">All of this analysis's settings. The guide keeps your place.</span>
+        </div>
+        <ProcedureDialog key={procedure.id} procedure={procedure} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1">
       <nav aria-label="Analyses" className="flex w-72 shrink-0 flex-col border-r border-divider bg-canvas/40">
-        <div className="flex flex-col gap-2 border-b border-divider p-3">
-          <ModeSwitch className="self-start" />
+        <div className="border-b border-divider p-3">
           <label className="flex min-h-control items-center gap-2 rounded-md border border-edge bg-surface px-2.5 shadow-(--shadow-raised) focus-within:outline-(length:--focus-ring-width) focus-within:outline-offset-(length:--focus-ring-offset) focus-within:outline-focus focus-within:outline-solid">
             <Icon name="search" className="text-muted" />
             <span className="sr-only">Find an analysis</span>
