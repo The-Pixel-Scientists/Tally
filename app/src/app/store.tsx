@@ -78,7 +78,10 @@ interface Store {
   /** Stops the analysis in progress, where the engine can. Null where it cannot. */
   cancelRun: (() => void) | null;
   deleteResult: (id: string) => Promise<void>;
-  transform: (body: Record<string, unknown>) => Promise<void>;
+  /** Changes the open file. Resolves true when the engine took the change. */
+  transform: (body: Record<string, unknown>) => Promise<boolean>;
+  /** Takes back the last change to the open file. */
+  undoChange: () => Promise<void>;
   toasts: Toast[];
   say: (text: string, tone?: Toast['tone'], extra?: Pick<Toast, 'action' | 'onClose'>) => void;
   /** Uses a toast's action and closes it. */
@@ -372,15 +375,48 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, results, fail, say],
   );
 
+  // The engine keeps one step back, so only the newest change's Undo works.
+  const lastChange = useRef(0);
+  const undoChange = useCallback(async () => {
+    if (!engine || !file) return;
+    try {
+      lastChange.current += 1;
+      const { file: back, say: words } = await engine.undo(file.id);
+      setFile(back);
+      say(words, 'success');
+    } catch (error) {
+      fail(error);
+    }
+  }, [engine, file, fail, say]);
+
   const transform = useCallback(
     async (body: Record<string, unknown>) => {
-      if (!engine || !file) return;
+      if (!engine || !file) return false;
       try {
         const { file: next, say: words } = await engine.transform(file.id, body);
+        const change = ++lastChange.current;
+        const id = file.id;
         setFile(next);
-        say(words, 'success');
+        say(words, 'success', {
+          action: {
+            label: 'Undo',
+            run: () => {
+              if (change !== lastChange.current) {
+                say('Only the last change can be undone.', 'neutral');
+                return;
+              }
+              lastChange.current += 1;
+              engine.undo(id).then(({ file: back, say: told }) => {
+                setFile((open) => (open?.id === id ? back : open));
+                say(told, 'success');
+              }, fail);
+            },
+          },
+        });
+        return true;
       } catch (error) {
         fail(error);
+        return false;
       }
     },
     [engine, file, fail, say],
@@ -405,8 +441,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, undoChange, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, transform, undoChange, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

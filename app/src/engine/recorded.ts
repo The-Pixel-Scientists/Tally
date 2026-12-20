@@ -32,6 +32,10 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
   const opened = new Map<string, { file: DataFile; rows: Cell[][] }>();
   const results = new Map<string, Result[]>([[sample.id, options.keepResults === false ? [] : copy(recording.results)]]);
   let made = 0x100;
+  // Typed corrections, kept over the recorded rows, and the state before the last change (the engine keeps one step too).
+  const edits = new Map<string, Map<string, Cell>>();
+  let sampleCols = [...recording.rows.cols];
+  const before = new Map<string, { file: DataFile; edits: Map<string, Cell>; cols: string[] }>();
 
   const cannot = (what: string) =>
     new EngineError(`Tally is replaying recorded answers and cannot ${what}. That needs the engine, which the desktop app starts for you.`, 400);
@@ -52,6 +56,54 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     source: file.source,
     weight: file.weight,
   });
+
+  const setCells = (id: string, file: DataFile, cells: unknown): DataFile => {
+    const list = Array.isArray(cells) ? (cells as { row: number; var: string; value: unknown }[]) : [];
+    if (list.length === 0) throw new EngineError('Nothing to change.', 400);
+    const fixed = edits.get(id) ?? new Map<string, Cell>();
+    for (const e of list) {
+      const v = file.variables.find((x) => x.name === e.var);
+      if (!v || !Number.isInteger(e.row) || e.row < 0 || e.row >= file.rows) throw new EngineError('That cell is not in this file.', 400);
+      const raw = e.value == null ? '' : String(e.value).trim();
+      let value: Cell = raw === '' ? null : raw;
+      if (raw !== '' && v.type === 'number') {
+        const n = Number(raw);
+        if (!Number.isFinite(n)) throw new EngineError(`${v.name} holds numbers; “${raw}” is not one.`, 400);
+        value = n;
+      }
+      fixed.set(`${e.row}:${v.name}`, value);
+    }
+    edits.set(id, fixed);
+    file.changed_at = now();
+    return copy(file);
+  };
+
+  const editVariable = (id: string, file: DataFile, o: Record<string, unknown>) => {
+    const v = file.variables.find((x) => x.name === o['name']);
+    if (!v) throw new EngineError('That variable is not in this file.', 400);
+    if (typeof o['label'] === 'string') v.label = o['label'].trim();
+    if (o['measure'] === 'nominal' || o['measure'] === 'ordinal' || o['measure'] === 'scale') {
+      if (o['measure'] === 'scale' && v.type === 'text') throw new EngineError('Text cannot be a scale variable.', 400);
+      v.measure = o['measure'];
+    }
+    if (o['values'] && typeof o['values'] === 'object') v.values = Object.fromEntries(Object.entries(o['values'] as Record<string, string>).filter(([k, l]) => k.trim() && l.trim()));
+    if (Array.isArray(o['missing'])) v.missing = (o['missing'] as (string | number)[]).filter((m) => m !== '' && m != null);
+    const rename = typeof o['rename'] === 'string' ? o['rename'].trim() : '';
+    let say = `${v.name} updated.`;
+    if (rename && rename !== v.name) {
+      if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(rename)) throw new EngineError('A name starts with a letter and holds letters, digits, dots and underscores.', 400);
+      if (file.variables.some((x) => x.name === rename)) throw new EngineError(`There is already a variable called ${rename}.`, 400);
+      say = `${v.name} renamed ${rename}.`;
+      if (file.weight === v.name) file.weight = rename;
+      file.split = file.split.map((s) => (s === v.name ? rename : s));
+      const fixed = edits.get(id);
+      if (fixed) edits.set(id, new Map([...fixed].map(([k, c]) => [k.endsWith(`:${v.name}`) ? `${k.slice(0, k.indexOf(':'))}:${rename}` : k, c])));
+      if (file === sample) sampleCols = sampleCols.map((c) => (c === v.name ? rename : c));
+      v.name = rename;
+    }
+    file.changed_at = now();
+    return { file: copy(file), say };
+  };
 
   return {
     kind: 'recorded',
@@ -80,7 +132,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     rows: async (id, { offset, limit, first = 0, count = 200 }): Promise<RowWindow> => {
       const file = find(id);
       const own = opened.get(id);
-      const all = own ? own.file.variables.map((v) => v.name) : recording.rows.cols;
+      const all = own ? own.file.variables.map((v) => v.name) : sampleCols;
       const cols = all.slice(first, first + Math.min(200, Math.max(1, count)));
       const at = cols.map((name) => all.indexOf(name));
       const source = own ? own.rows : recording.rows.rows;
@@ -89,7 +141,8 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       // The recording holds the first hundred cases of the sample; later windows repeat them.
       for (let i = start; i < Math.min(file.rows, start + Math.min(500, Math.max(1, limit))); i++) {
         const row = source[own ? i : i % source.length]!;
-        rows.push(at.map((k) => row[k] ?? null));
+        const fixed = edits.get(id);
+        rows.push(at.map((k, j) => (fixed?.has(`${i}:${cols[j]}`) ? fixed.get(`${i}:${cols[j]}`)! : (row[k] ?? null))));
       }
       return { offset: start, total: file.rows, cols, rows };
     },
@@ -124,6 +177,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     transform: async (id, body) => {
       const file = find(id);
       const op = body['op'];
+      before.set(id, { file: copy(file), edits: new Map(edits.get(id)), cols: sampleCols });
+      if (op === 'cells') return { file: setCells(id, file, body['cells']), say: `${(body['cells'] as unknown[]).length === 1 ? '1 value' : `${(body['cells'] as unknown[]).length} values`} changed.` };
+      if (op === 'variable') return editVariable(id, file, body);
       if (op === 'weight') {
         file.weight = typeof body['var'] === 'string' && body['var'] ? body['var'] : null;
         return { file: copy(file), say: file.weight ? `Cases are weighted by ${file.weight}.` : 'Cases are not weighted.' };
@@ -137,7 +193,18 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
         file.filter = body['mode'] === 'all' || !expr ? null : { expr };
         return { file: copy(file), say: file.filter ? 'The condition is set (recorded answers do not count the cases).' : 'All cases are in use.' };
       }
+      before.delete(id);
       throw cannot('change the data');
+    },
+    undo: async (id) => {
+      const file = find(id);
+      const last = before.get(id);
+      if (!last) throw new EngineError('There is nothing to undo.', 400);
+      before.delete(id);
+      Object.assign(file, last.file, { name: file.name, changed_at: now() });
+      edits.set(id, last.edits);
+      if (file === sample) sampleCols = last.cols;
+      return { file: copy(file), say: 'The last change was undone.' };
     },
     deleteResult: async (id, resultId) => {
       const list = results.get(id) ?? [];

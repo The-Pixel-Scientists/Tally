@@ -41,6 +41,8 @@ export interface Engine {
   run(id: string, request: RunRequest): Promise<{ result: Result; file?: DataFile }>;
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string }>;
+  /** Takes back the last change to the file, and only that one. */
+  undo(id: string): Promise<{ file: DataFile; say: string }>;
   deleteResult(id: string, resultId: string): Promise<void>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
