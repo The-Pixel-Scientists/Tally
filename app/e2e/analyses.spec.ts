@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 
 import { tableCells } from '../src/report/format.ts';
 import type { Catalogue, Procedure, ProcedureOption, Result, TableBlock } from '../src/engine/types.ts';
@@ -149,8 +149,10 @@ for (const c of CASES) {
     for (const slot of p.slots) if (c.slots[slot.id]?.length) await addVariables(page, slot.label, c.slots[slot.id]!);
     for (const option of ordered(p, c.options)) await setOption(page, option, c.options[option.id]);
 
-    const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/engine\/(files\/[^/]+\/)?run$/.test(r.url()));
-    const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/engine\/(files\/[^/]+\/)?run$/.test(r.url()));
+    // The run the button makes, not the dialog's preview, which keeps nothing.
+    const isRun = (r: Request) => r.method() === 'POST' && /\/engine\/(files\/[^/]+\/)?run$/.test(r.url()) && (r.postDataJSON() as { keep?: boolean }).keep !== false;
+    const sent = page.waitForRequest(isRun);
+    const answered = page.waitForResponse((r) => isRun(r.request()));
     await page.getByRole('button', { name: `Run ${p.title}` }).click();
 
     // The page asked for the run the engine test holds to R.

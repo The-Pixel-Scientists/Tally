@@ -31,7 +31,7 @@ export function contextWords(c: ResultContext | undefined): string[] {
   return words;
 }
 
-function BlockView({ block, lead }: { block: Block; lead: boolean }) {
+export function BlockView({ block, lead }: { block: Block; lead: boolean }) {
   switch (block.type) {
     case 'sentence':
       return <p className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;

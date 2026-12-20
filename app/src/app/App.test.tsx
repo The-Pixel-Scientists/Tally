@@ -73,6 +73,38 @@ describe('Tally', () => {
     expect(within(last).getByRole('region', { name: /^Data for / })).toBeTruthy();
   });
 
+  it('previews the result as the choices change on a small file, and keeps nothing until it is run', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const run = vi.spyOn(engine, 'run');
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    const kept = (await engine.output('SampleSurveyFile000001')).length;
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
+    expect(screen.queryByRole('heading', { name: 'Preview' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
+    await user.keyboard('region{Enter}');
+    const preview = (await screen.findByRole('heading', { name: 'Preview' })).closest('section')!;
+    expect(await within(preview).findByRole('table', { name: 'Region' })).toBeTruthy();
+    expect(within(preview).getByText(/Nothing is kept until you run it/)).toBeTruthy();
+    expect(run).toHaveBeenLastCalledWith('SampleSurveyFile000001', expect.objectContaining({ procedure: 'frequencies', keep: false }));
+    expect(await engine.output('SampleSurveyFile000001')).toHaveLength(kept);
+    // Running it keeps it, as ever.
+    await user.click(screen.getByRole('button', { name: 'Run Frequencies' }));
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(kept + 1));
+  });
+
+  it('gives no preview while new variables would be saved', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}2{/Control}');
+    await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^K-means/ }));
+    await user.click(screen.getByRole('checkbox', { name: /^Save/ }));
+    expect(await screen.findByText(/No preview while new variables or a new file would be saved/)).toBeTruthy();
+  });
+
   it('cancels a long analysis where the engine can, and keeps the person in the dialog', async () => {
     const user = userEvent.setup();
     const base = recordedEngine(recording as unknown as Recording);
