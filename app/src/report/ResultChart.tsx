@@ -217,6 +217,27 @@ function segments(c: SegmentsChart, p: ChartPalette, width: number): Built {
   return { plot, legend: c.cut != null ? [{ name: 'Where the clusters are cut', colour: p.series[1]!, line: 'dashed' as const }] : [] };
 }
 
+/** Ticks for a log axis that can all be labelled: powers of ten, then 1-2-5 steps, then finer over a short span. */
+export function logTicks(lo: number, hi: number): number[] {
+  if (!(lo > 0) || !(hi > lo)) return [];
+  const pick = (steps: number[]) => {
+    const out: number[] = [];
+    for (let k = Math.floor(Math.log10(lo)) - 1; k <= Math.ceil(Math.log10(hi)); k++) {
+      for (const s of steps) {
+        const v = Number((s * 10 ** k).toPrecision(6));
+        if (v >= lo && v <= hi) out.push(v);
+      }
+    }
+    return out;
+  };
+  // The coarsest set of steps that gives at least three ticks.
+  for (const steps of [[1], [1, 2, 5], [1, 1.5, 2, 3, 5, 7], [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9]]) {
+    const ticks = pick(steps);
+    if (ticks.length >= 3) return ticks;
+  }
+  return pick([1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.5, 3, 4, 5, 6, 7, 8, 9]);
+}
+
 function forest(c: ForestChart, p: ChartPalette, width: number): Built {
   const rows = c.rows.map((r, i) => ({ ...r, key: `${i}`, name: r.label }));
   const weights = rows.map((r) => r.weight ?? 0);
@@ -225,8 +246,9 @@ function forest(c: ForestChart, p: ChartPalette, width: number): Built {
   const pooled = rows.filter((r) => r.summary);
   const fmt = (v: number) => fixed(v, 2);
   const tipChannels = { Estimate: 'est', From: 'lo', To: 'hi' };
+  const ticks = c.log ? logTicks(Math.min(c.ref, ...rows.map((r) => r.lo)), Math.max(c.ref, ...rows.map((r) => r.hi))) : undefined;
   const marks: Plot.Markish[] = [
-    Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+    ticks ? Plot.gridX(ticks, { stroke: p.grid, strokeOpacity: 1 }) : Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
     Plot.ruleX([c.ref], { stroke: p.muted, strokeDasharray: '4 4' }),
     Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 1.5 }),
     Plot.dot(plain, {
@@ -247,7 +269,7 @@ function forest(c: ForestChart, p: ChartPalette, width: number): Built {
     height: Math.max(140, rows.length * (rows.length > 24 ? 16 : 26) + 56),
     marginLeft: Math.min(220, 16 + longest * 6.5),
     style: { color: p.muted, background: 'transparent' },
-    x: { type: c.log ? 'log' : 'linear', label: axisLabel(c.x_label), nice: !c.log, tickFormat: c.log ? '~g' : undefined, ticks: c.log ? 6 : undefined },
+    x: { type: c.log ? 'log' : 'linear', label: axisLabel(c.x_label), nice: !c.log, tickFormat: c.log ? '~g' : undefined, ticks },
     y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => label.get(k) ?? '', label: null, tickSize: 0, padding: 0.4 },
     marks,
   });

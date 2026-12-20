@@ -71,7 +71,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
           </button>
           <button type="button" onClick={onDelete} className="inline-flex min-h-control min-w-control items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger">
             <Icon name="trash" />
-            <span className="sr-only">Delete {result.title}</span>
+            <span className="sr-only">Remove {result.title}</span>
           </button>
         </div>
       </header>

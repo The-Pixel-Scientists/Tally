@@ -23,6 +23,12 @@ describe('analysis rules', () => {
     expect(missing(procedure('frequencies'), { vars: ['region'] })).toBeNull();
   });
 
+  it('asks for one of a group of optional boxes when the engine says one is needed', () => {
+    const p = { ...procedure('regression_linear'), one_of: [{ slots: ['covariates', 'factors'], message: 'Add at least one predictor.' }] };
+    expect(missing(p, { dependent: ['score1'] })).toBe('Add at least one predictor.');
+    expect(missing(p, { dependent: ['score1'], factors: ['region'] })).toBeNull();
+  });
+
   it('starts every option at its default', () => {
     expect(defaults(procedure('frequencies'))).toEqual({ chart: 'bar', order: 'value', ci: false, statistics: false });
   });
