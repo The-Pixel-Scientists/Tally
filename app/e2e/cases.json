@@ -1,0 +1,956 @@
+[
+ {
+  "procedure": "anova_factorial",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "score1"
+   ],
+   "factors": [
+    "region",
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_compare.py::test_factorial_anova_type_three"
+ },
+ {
+  "procedure": "anova_oneway",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "region"
+   ]
+  },
+  "options": {
+   "posthoc": "tukey"
+  },
+  "checked_by": "engine/tests/test_compare.py::test_one_way_anova"
+ },
+ {
+  "procedure": "anova_repeated",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "measures": [
+    "score1",
+    "score2",
+    "score3"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_compare.py::test_repeated_measures"
+ },
+ {
+  "procedure": "arima",
+  "file": "series.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "series": [
+    "sales"
+   ],
+   "time": [
+    "month"
+   ]
+  },
+  "options": {
+   "p": 1,
+   "d": 1,
+   "q": 1,
+   "horizon": 6
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_arima"
+ },
+ {
+  "procedure": "autocorrelation",
+  "file": "series.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "series": [
+    "sales"
+   ],
+   "time": [
+    "month"
+   ]
+  },
+  "options": {
+   "lags": 12
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_autocorrelation"
+ },
+ {
+  "procedure": "binomial_test",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "satisfied"
+   ]
+  },
+  "options": {
+   "proportion": 0.6
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_binomial"
+ },
+ {
+  "procedure": "chisquare_gof",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "transport"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_goodness_of_fit"
+ },
+ {
+  "procedure": "cochran_q",
+  "file": "binary.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "measures": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_cochran_and_mcnemar"
+ },
+ {
+  "procedure": "correlations",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1",
+    "age"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_predict.py::test_pearson"
+ },
+ {
+  "procedure": "correspondence",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "row": [
+    "region"
+   ],
+   "column": [
+    "transport"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_correspondence"
+ },
+ {
+  "procedure": "cox",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "time": [
+    "time"
+   ],
+   "event": [
+    "event"
+   ],
+   "covariates": [
+    "age"
+   ],
+   "factors": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_cox"
+ },
+ {
+  "procedure": "crosstabs",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "rows": [
+    "region"
+   ],
+   "cols": [
+    "satisfied"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_describe.py::test_crosstab_chi_square"
+ },
+ {
+  "procedure": "decomposition",
+  "file": "series.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "series": [
+    "sales"
+   ],
+   "time": [
+    "month"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_decomposition"
+ },
+ {
+  "procedure": "descriptives",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "income"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_describe.py::test_descriptives"
+ },
+ {
+  "procedure": "discriminant",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "group": [
+    "region"
+   ],
+   "vars": [
+    "score1",
+    "score2",
+    "age"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_discriminant"
+ },
+ {
+  "procedure": "explore",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "income"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_describe.py::test_explore"
+ },
+ {
+  "procedure": "factor",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6"
+   ]
+  },
+  "options": {
+   "hide": 0,
+   "count": "fixed",
+   "n": 2
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_principal_components"
+ },
+ {
+  "procedure": "frequencies",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "region"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_describe.py::test_frequencies"
+ },
+ {
+  "procedure": "friedman",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "measures": [
+    "score1",
+    "score2",
+    "score3"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_wilcoxon_and_friedman"
+ },
+ {
+  "procedure": "gee",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "score1"
+   ],
+   "covariates": [
+    "age"
+   ],
+   "factors": [
+    "gender"
+   ],
+   "cluster": [
+    "clinic"
+   ]
+  },
+  "options": {
+   "structure": "independence"
+  },
+  "checked_by": "engine/tests/test_predict.py::test_gee"
+ },
+ {
+  "procedure": "glm",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "visits"
+   ],
+   "covariates": [
+    "age"
+   ],
+   "factors": [
+    "gender"
+   ],
+   "cluster": [
+    "clinic"
+   ]
+  },
+  "options": {
+   "family": "poisson"
+  },
+  "checked_by": "engine/tests/test_design.py::test_clustered_standard_errors"
+ },
+ {
+  "procedure": "hierarchical",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1",
+    "score2",
+    "age"
+   ]
+  },
+  "options": {
+   "k": 3
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_clusters"
+ },
+ {
+  "procedure": "kaplan_meier",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "time": [
+    "time"
+   ],
+   "event": [
+    "event"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_kaplan_meier"
+ },
+ {
+  "procedure": "kmeans",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1",
+    "score2",
+    "age"
+   ]
+  },
+  "options": {
+   "k": 3
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_clusters"
+ },
+ {
+  "procedure": "kruskal_wallis",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "region"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_kruskal_wallis_and_dunn"
+ },
+ {
+  "procedure": "mann_whitney",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_mann_whitney"
+ },
+ {
+  "procedure": "manova",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependents": [
+    "score1",
+    "score2",
+    "score3"
+   ],
+   "factors": [
+    "region",
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_compare.py::test_manova"
+ },
+ {
+  "procedure": "mcnemar",
+  "file": "binary.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "first": [
+    "a"
+   ],
+   "second": [
+    "b"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_cochran_and_mcnemar"
+ },
+ {
+  "procedure": "means",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "region"
+   ]
+  },
+  "options": {
+   "anova": true
+  },
+  "checked_by": "engine/tests/test_compare.py::test_means_table"
+ },
+ {
+  "procedure": "median_test",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "region"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_median_test"
+ },
+ {
+  "procedure": "mediation",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "x": [
+    "age"
+   ],
+   "m": [
+    "score1"
+   ],
+   "y": [
+    "score2"
+   ]
+  },
+  "options": {
+   "samples": 1000
+  },
+  "checked_by": "engine/tests/test_predict.py::test_mediation"
+ },
+ {
+  "procedure": "meta_analysis",
+  "file": "studies.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "effect": [
+    "yi"
+   ],
+   "se": [
+    "sei"
+   ],
+   "study": [
+    "study"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_meta_analysis"
+ },
+ {
+  "procedure": "missing_analysis",
+  "file": "gaps.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1",
+    "score2",
+    "income"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_em_and_little"
+ },
+ {
+  "procedure": "mixed",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "score1"
+   ],
+   "covariates": [
+    "age"
+   ],
+   "factors": [
+    "gender"
+   ],
+   "cluster": [
+    "clinic"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_predict.py::test_mixed_model"
+ },
+ {
+  "procedure": "moderation",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "x": [
+    "age"
+   ],
+   "w": [
+    "score1"
+   ],
+   "y": [
+    "score3"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_predict.py::test_moderation"
+ },
+ {
+  "procedure": "multiple_imputation",
+  "file": "gaps.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1",
+    "score2",
+    "income"
+   ],
+   "dependent": [
+    "score2"
+   ]
+  },
+  "options": {
+   "m": 5
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_multiple_imputation"
+ },
+ {
+  "procedure": "multiple_response",
+  "file": "binary.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_describe.py::test_tables_and_multiple_response"
+ },
+ {
+  "procedure": "normality",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_runs_and_normality"
+ },
+ {
+  "procedure": "partial_correlation",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1",
+    "score2"
+   ],
+   "controls": [
+    "age",
+    "income"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_predict.py::test_partial_correlation"
+ },
+ {
+  "procedure": "power",
+  "file": null,
+  "known": false,
+  "weight": null,
+  "slots": {},
+  "options": {
+   "test": "ttest_ind",
+   "solve": "n",
+   "effect": 0.5,
+   "power": 0.8
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_power_needs_no_file"
+ },
+ {
+  "procedure": "propensity",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "treatment": [
+    "satisfied"
+   ],
+   "covariates": [
+    "age",
+    "score1"
+   ],
+   "factors": [
+    "gender"
+   ],
+   "outcome": [
+    "score3"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_propensity_matching"
+ },
+ {
+  "procedure": "regression_linear",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "score1"
+   ],
+   "covariates": [
+    "age",
+    "income"
+   ],
+   "factors": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_design.py::test_clustered_standard_errors"
+ },
+ {
+  "procedure": "regression_logistic",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "satisfied"
+   ],
+   "covariates": [
+    "age",
+    "score1"
+   ],
+   "factors": [
+    "gender"
+   ],
+   "cluster": [
+    "clinic"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_design.py::test_clustered_standard_errors"
+ },
+ {
+  "procedure": "regression_multinomial",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "transport"
+   ],
+   "covariates": [
+    "age"
+   ],
+   "factors": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_predict.py::test_multinomial"
+ },
+ {
+  "procedure": "regression_ordinal",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "worry"
+   ],
+   "covariates": [
+    "age"
+   ],
+   "factors": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_predict.py::test_ordinal"
+ },
+ {
+  "procedure": "reliability",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "items": [
+    "q1",
+    "q2",
+    "q3"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_reliability"
+ },
+ {
+  "procedure": "roc",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "tests": [
+    "score1"
+   ],
+   "state": [
+    "satisfied"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_roc"
+ },
+ {
+  "procedure": "runs_test",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_runs_and_normality"
+ },
+ {
+  "procedure": "smoothing",
+  "file": "series.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "series": [
+    "sales"
+   ],
+   "time": [
+    "month"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_smoothing"
+ },
+ {
+  "procedure": "tables",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "rows": [
+    "region"
+   ],
+   "cols": [
+    "gender"
+   ],
+   "summary": [
+    "score1"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_describe.py::test_tables_and_multiple_response"
+ },
+ {
+  "procedure": "tree",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "satisfied"
+   ],
+   "covariates": [
+    "age",
+    "score1"
+   ],
+   "factors": [
+    "gender",
+    "region"
+   ]
+  },
+  "options": {
+   "depth": 2
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_tree"
+ },
+ {
+  "procedure": "ttest_independent",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_compare.py::test_independent_t"
+ },
+ {
+  "procedure": "ttest_one",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ]
+  },
+  "options": {
+   "value": 60
+  },
+  "checked_by": "engine/tests/test_compare.py::test_one_sample_t"
+ },
+ {
+  "procedure": "ttest_paired",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "first": [
+    "score1"
+   ],
+   "second": [
+    "score2"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_compare.py::test_paired_t"
+ },
+ {
+  "procedure": "wilcoxon",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "first": [
+    "score1"
+   ],
+   "second": [
+    "score2"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_other_families.py::test_wilcoxon_and_friedman"
+ }
+]
