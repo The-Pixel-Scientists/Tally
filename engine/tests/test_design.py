@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import HERE, data
+from conftest import HERE, data, figures_only
 from tally_engine import survey
 from tally_engine.procedures import load_all
 from test_compare import KNOWN, close
@@ -268,14 +268,16 @@ def test_a_frequency_weight_gives_what_the_written_out_file_gives(study):
         a, b = weighted.run(proc, options, **slots), written_out.run(proc, options, **slots)
         said = [x for x in a.result["blocks"] if not (x["type"] == "notice" and "frequency weight" in x["text"])]
         assert len(said) == len(a.result["blocks"]) - 1, f"{proc}: the result says a frequency weight is on"
-        assert json.dumps(said, sort_keys=True) == json.dumps(b.result["blocks"], sort_keys=True), proc
+        assert json.dumps(figures_only(said, "subtitle"), sort_keys=True) == json.dumps(figures_only(b.result["blocks"], "subtitle"), sort_keys=True), proc
+        charts = [x["chart"] for x in said if x["type"] == "chart"]
+        assert all(c["subtitle"] == "cases counted by k" for c in charts) and not any("subtitle" in x["chart"] for x in b.result["blocks"] if x["type"] == "chart"), f"{proc}: each chart says how its cases were counted"
         assert a.result["context"]["weight"] == "k" and a.result["context"]["kind"] == "frequency"
         assert a.result["reading"]["design"] == {"kind": "frequency", "strata": None, "cluster": None}
     # A split file, and a variable saved from an analysis, with labels that now repeat.
     weighted.meta["split"] = ["gender"]; weighted.files.write_meta(weighted.meta)
     written_out.meta["split"] = ["gender"]; written_out.files.write_meta(written_out.meta)
     a, b = weighted.run("descriptives", vars=["score1"]), written_out.run("descriptives", vars=["score1"])
-    assert json.dumps(a.result["blocks"][1:], sort_keys=True) == json.dumps(b.result["blocks"], sort_keys=True)
+    assert json.dumps(figures_only(a.result["blocks"][1:], "subtitle"), sort_keys=True) == json.dumps(figures_only(b.result["blocks"], "subtitle"), sort_keys=True)
     weighted.meta["split"] = []; weighted.files.write_meta(weighted.meta)
     kept = weighted.run_keeping("kmeans", {"k": 3, "seed": 5, "save": True}, vars=["q1", "q2", "q3"])
     saved = weighted.files.read_frame(weighted.files.read_meta(weighted.meta["id"]))
