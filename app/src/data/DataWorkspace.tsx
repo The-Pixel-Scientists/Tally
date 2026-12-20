@@ -10,7 +10,7 @@ import type { IconName } from '../ui/icons.tsx';
 import type { DataFile } from '../engine/types.ts';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ChangeMenu } from './ChangeMenu.tsx';
-import { CheckView } from './CheckView.tsx';
+import { CheckView, checkCount, useCheck } from './CheckView.tsx';
 import { DataGrid } from './DataGrid.tsx';
 import { StepsView } from './StepsView.tsx';
 import { VariablesView } from './VariablesView.tsx';
@@ -26,10 +26,18 @@ const tabClass = cx(
 );
 
 export function DataWorkspace() {
-  const { file, transform, steps } = useStore();
+  const { file } = useStore();
+  if (!file) return <EmptyData />;
+  return <OpenFile file={file} />;
+}
+
+function OpenFile({ file }: { file: DataFile }) {
+  const { transform, steps } = useStore();
   const [labels, setLabels] = useState(true);
   const [tab, setTab] = useState('cases');
-  if (!file) return <EmptyData />;
+  const { check, error } = useCheck(file);
+  const count = checkCount(check);
+  const fixes = check?.counts.fix ?? 0;
 
   const tabs: { id: string; label: string; icon: IconName }[] = [
     { id: 'cases', label: 'Cases', icon: 'data' },
@@ -70,9 +78,14 @@ export function DataWorkspace() {
       >
         <Primitive.List aria-label="Views of the file" className="-mb-px flex gap-x-5">
           {tabs.map((t) => (
-            <Primitive.Trigger key={t.id} value={t.id} className={tabClass}>
+            <Primitive.Trigger key={t.id} value={t.id} className={tabClass} aria-label={t.id === 'check' && count > 0 ? `Data check: ${count} to ${fixes > 0 ? `look at, ${fixes} of them to fix` : 'look at'}` : undefined}>
               <Icon name={t.icon} />
               {t.label}
+              {t.id === 'check' && count > 0 && (
+                <span aria-hidden="true" className={cx('rounded-full px-1.5 text-xs font-semibold tabular-nums', fixes > 0 ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning')}>
+                  {count}
+                </span>
+              )}
             </Primitive.Trigger>
           ))}
         </Primitive.List>
@@ -84,7 +97,7 @@ export function DataWorkspace() {
         <VariablesView file={file} />
       </Primitive.Content>
       <Primitive.Content value="check" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
-        <CheckView file={file} />
+        <CheckView check={check} error={error} />
       </Primitive.Content>
       <Primitive.Content value="steps" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <StepsView file={file} />

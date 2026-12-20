@@ -17,8 +17,12 @@ const levels = {
   note: { tone: 'info', word: 'Note' },
 } as const;
 
-export function CheckView({ file }: { file: DataFile }) {
-  const { engine, transform } = useStore();
+/**
+ * The engine's check of the file, asked again whenever the file changes, so
+ * the count on the file's bar and the list agree with the data (#15).
+ */
+export function useCheck(file: DataFile): { check: Check | null; error: string | null } {
+  const { engine } = useStore();
   const [check, setCheck] = useState<Check | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +37,15 @@ export function CheckView({ file }: { file: DataFile }) {
     return () => {
       live = false;
     };
-  }, [engine, file.id, file.weight]);
+  }, [engine, file.id, file.changed_at, file.weight]);
+  return { check, error };
+}
+
+/** What the file's bar counts: the findings to fix or look at, not the notes. */
+export const checkCount = (check: Check | null) => (check ? check.counts.fix + check.counts.look : 0);
+
+export function CheckView({ check, error }: { check: Check | null; error: string | null }) {
+  const { transform } = useStore();
 
   if (error) return <div className="px-7 py-6"><Notice tone="warning" title="The data check is not available">{error}</Notice></div>;
   if (!check) return <p className="px-7 py-6 text-muted">Checking the file…</p>;

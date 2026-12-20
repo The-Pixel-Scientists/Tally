@@ -6,7 +6,7 @@
 
 export { build, drawChart, logTicks } from './draw.ts';
 export type { DrawOptions, Drawn, LegendEntry } from './draw.ts';
-export { chartTable, describeChart, TABLE_ROWS } from './describe.ts';
+export { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
 export type { ChartTable } from './describe.ts';
 export { fixed } from './number.ts';
 export { themeFromCss } from './theme.ts';

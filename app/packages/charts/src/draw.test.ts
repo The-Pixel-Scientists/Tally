@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
-import { chartTable, describeChart, TABLE_ROWS } from './describe.ts';
+import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
 import { build, drawChart, logTicks } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
@@ -96,5 +96,21 @@ describe('charts', () => {
     const table = chartTable({ kind: 'scatter', title: 'Many', x_label: 'x', y_label: 'y', points } as Chart)!;
     expect(table.rows.length).toBe(TABLE_ROWS);
     expect(table.note).toBe(`The first ${TABLE_ROWS} of ${TABLE_ROWS + 5} points.`);
+  });
+});
+
+describe('chart words, version 2 (#78)', () => {
+  const bar = { kind: 'bar', title: 'worry by gender', x_label: 'worry', y_label: '%', categories: ['Yes', 'No'], series: [{ name: 'Women', values: [60, 40] }], stacked: false, horizontal: false, suffix: '%', decimals: 0 } as Chart;
+
+  it('writes the source alone until the engine gives the cases behind the chart', () => {
+    expect(chartFooter(bar)).toBeNull();
+    expect(chartFooter({ ...bar, version: 2, footer: { source: 'Survey 2024' } })).toBe('Source: Survey 2024');
+    expect(chartFooter({ ...bar, footer: { source: 'Survey 2024', n: 1234 } })).toBe('Source: Survey 2024 · N = 1,234');
+    expect(chartFooter({ ...bar, footer: { source: 'Survey 2024', n: 1234, n_label: 'respondents' } })).toBe('Source: Survey 2024 · N = 1,234 respondents');
+  });
+
+  it("takes the engine's own description over its own wording", () => {
+    expect(describeChart({ ...bar, description: 'Women said yes more often than no.' })).toBe('Women said yes more often than no.');
+    expect(describeChart(bar)).toMatch(/^Bar chart of %/);
   });
 });

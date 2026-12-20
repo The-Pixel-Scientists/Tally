@@ -93,7 +93,7 @@ export function chartTable(chart: Chart): ChartTable | null {
 
 /** What the chart shows, in a sentence or two. */
 export function describeChart(chart: Chart): string {
-  const own = (chart as { description?: unknown }).description;
+  const own = chart.description;
   if (typeof own === 'string' && own.trim()) return own;
   switch (chart.kind) {
     case 'bar': {
@@ -130,4 +130,12 @@ export function describeChart(chart: Chart): string {
     default:
       return (chart as { title?: string }).title ?? '';
   }
+}
+
+/** The line under a chart: its source and, when the engine gives it, the cases behind it. Null when the chart has no footer. */
+export function chartFooter(chart: Chart): string | null {
+  const f = chart.footer;
+  if (!f?.source) return null;
+  if (typeof f.n !== 'number' || !Number.isFinite(f.n)) return `Source: ${f.source}`;
+  return `Source: ${f.source} · N = ${f.n.toLocaleString('en-GB')}${f.n_label ? ` ${f.n_label}` : ''}`;
 }
