@@ -9,6 +9,9 @@ reaches a route (guard below). The person's files are their own folder
 (storage.py), so no route asks whose they are.
 
     GET    /health                           {"status": "ok", "addons": {...}, ...}: the shell polls it until the engine is up
+    GET    /assistant                        whether an assistant may connect over MCP, and the command to connect it
+    PUT    /assistant                        switch it on or off: {"enabled": true}
+    GET    /assistant/activity               what a connected assistant has asked for
     GET    /catalogue                        the analyses, their dialogs, the goals
     GET    /files                            the person's files
     POST   /files/open                       read a file on this computer, by its path, into a file of Tally's
@@ -50,6 +53,7 @@ import re
 import secrets
 import tempfile
 import time
+import sys
 import traceback
 
 from fastapi import FastAPI, Request
@@ -57,7 +61,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, chooser, export as exporting, memory, project, quality, readers, replay, transforms
+from . import addons, assistant, chooser, export as exporting, memory, project, quality, readers, replay, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -233,6 +237,28 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     @app.get("/health")
     def health():
         return {"status": "ok", "version": __version__, "storage": store.kind, "addons": addons.installed()}
+
+    @app.get("/assistant")
+    def assistant_settings():
+        """The assistant connection (assistant.py): whether it is on, and
+        what to paste into an assistant's app to connect it."""
+        command, args = sys.executable, ["-I", "-m", "tally_engine.assistant"]
+        env = {"TALLY_DATA_DIR": str(store.dir)} if getattr(store, "dir", None) else {}
+        return {**assistant.settings(store), "command": command, "args": args, "env": env,
+                "config": {"mcpServers": {"tally": {"command": command, "args": args, "env": env}}}}
+
+    @app.put("/assistant")
+    async def assistant_switch(request: Request):
+        """Switch the assistant connection on or off: {"enabled": true}."""
+        data = await body(request)
+        if not isinstance(data.get("enabled"), bool):
+            raise Problem("Say whether the assistant connection is on: enabled, true or false.")
+        return {**assistant.set_settings(store, data["enabled"])}
+
+    @app.get("/assistant/activity")
+    def assistant_activity():
+        """What a connected assistant has asked Tally for, newest last."""
+        return {"activity": assistant.activity(store)}
 
     @app.get("/catalogue")
     def catalogue():
