@@ -91,6 +91,12 @@ export const desktopAddons: AddonApi = {
   },
 };
 
+/** Opens the folder holding Tally's log in the file manager, for a bug report (#147). */
+export async function openLogFolder(): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('open_log_folder');
+}
+
 /** Tells the shell whether this window holds unsaved work, so closing it or quitting asks first (#157). */
 export async function setWindowUnsaved(unsaved: boolean): Promise<void> {
   const { invoke } = await import('@tauri-apps/api/core');
