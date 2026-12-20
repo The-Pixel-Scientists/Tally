@@ -34,6 +34,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("save", "Save"),
+    ("preferences", "Preferences…"),
 ];
 
 const OPEN: &str = "open";
@@ -138,8 +139,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .cut()
         .copy()
         .paste()
-        .select_all()
-        .build()?;
+        .select_all();
+    // Preferences sit in the app menu on macOS, at the foot of Edit elsewhere.
+    #[cfg(not(target_os = "macos"))]
+    let edit = edit
+        .separator()
+        .item(&item("preferences", "Preferences…", Some("CmdOrCtrl+,"))?);
+    let edit = edit.build()?;
 
     let view = SubmenuBuilder::new(app, "View")
         .item(&action("workspace-data")?)
@@ -162,6 +168,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     {
         let app_menu = SubmenuBuilder::new(app, "Tally")
             .about(Some(about))
+            .separator()
+            .item(&item("preferences", "Preferences…", Some("CmdOrCtrl+,"))?)
             .separator()
             .services()
             .separator()
