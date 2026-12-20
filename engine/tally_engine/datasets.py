@@ -2,7 +2,7 @@
 meta.json that says what each variable is.
 
 meta.json:
-  id, name, owner, created_at, opened_at, changed_at, rows, bytes
+  id, name, created_at, opened_at, changed_at, rows, bytes
   source      {"kind": "upload" | "copy" | "made", "file_name": ...}
   variables   [{name, label, type: number | text | date,
                 measure: nominal | ordinal | scale,
@@ -23,7 +23,6 @@ only when an analysis reads the file (Dataset.frame).
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import io
 import json
 import keyword
@@ -40,7 +39,6 @@ import pandas as pd
 
 from .storage import now
 
-RETENTION_DAYS = 30
 UPLOAD_LIMIT = 300 * 1024 * 1024
 # Cases to a block in the stored file. The Data view shows a hundred cases at
 # a time, and read_window opens only the blocks those cases are in, so a look
@@ -73,11 +71,6 @@ def iso(t: dt.datetime | None = None) -> str:
 
 def parse_iso(s: str) -> dt.datetime:
     return dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
-
-
-def person_key(email: str) -> str:
-    """The folder a person's files are kept under: a hash, never the address."""
-    return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()[:32]
 
 
 def new_id() -> str:
@@ -402,12 +395,12 @@ def to_parquet_bytes(df: pd.DataFrame) -> bytes:
 
 
 class Files:
-    """One person's files in the store."""
+    """The person's files in the store. Tally runs for one person on their
+    own computer, so there is one set of files and no owner to check."""
 
-    def __init__(self, store, email: str, cache_dir: str | None = None):
+    def __init__(self, store, cache_dir: str | None = None):
         self.store = store
-        self.email = email.strip().lower()
-        self.root = f"users/{person_key(self.email)}/files"
+        self.root = "files"
         self.cache_dir = Path(cache_dir or os.path.join(tempfile.gettempdir(), "tally-engine-cache"))
 
     def paths(self, file_id: str) -> Paths:
@@ -419,12 +412,8 @@ class Files:
     def read_meta(self, file_id: str) -> dict:
         raw = self.store.read(self.paths(file_id).meta)
         if raw is None:
-            raise Problem("That file is not here. It may have been deleted after 30 days unopened.", 404)
-        meta = json.loads(raw)
-        if expired(meta):
-            self.delete(file_id)
-            raise Problem("That file was deleted after 30 days unopened.", 404)
-        return meta
+            raise Problem("That file is not here.", 404)
+        return json.loads(raw)
 
     def write_meta(self, meta: dict) -> None:
         self.store.write(self.paths(meta["id"]).meta, json.dumps(meta, ensure_ascii=False).encode("utf-8"), "application/json")
@@ -442,9 +431,6 @@ class Files:
                 meta = json.loads(raw)
             except ValueError:
                 continue
-            if expired(meta):
-                self.delete(meta["id"])
-                continue
             out.append(summary(meta))
         out.sort(key=lambda f: f["opened_at"], reverse=True)
         return out
@@ -453,7 +439,7 @@ class Files:
     def _cache_path(self, meta: dict) -> Path:
         # "tag" changes with every save of the data; older files have only the time.
         stamp = meta.get("tag") or re.sub(r"[^0-9A-Za-z]", "", meta.get("changed_at", ""))
-        return self.cache_dir / person_key(self.email) / f"{meta['id']}-{stamp}.parquet"
+        return self.cache_dir / f"{meta['id']}-{stamp}.parquet"
 
     def local_parquet(self, meta: dict) -> str:
         """The data file on this machine's disk, fetched once per change."""
@@ -561,7 +547,7 @@ class Files:
     def create(self, name: str, df: pd.DataFrame, variables_known: dict | None = None, source: dict | None = None, **extra) -> dict:
         t = iso()
         meta = {
-            "id": new_id(), "name": clean_name(name) or "Untitled", "owner": self.email,
+            "id": new_id(), "name": clean_name(name) or "Untitled",
             "created_at": t, "opened_at": t, "changed_at": t,
             "source": source or {"kind": "made"}, "variables": [], "weight": None, "design": None, "filter": None, "split": [], "sets": [],
         }
@@ -603,12 +589,12 @@ class Files:
         return self.store.size(self.paths(file_id).prev_meta) is not None
 
     def opened(self, meta: dict) -> dict:
-        """Move the 30 days on: at most once an hour, so reading a file does
-        not rewrite it every time."""
+        """Note when the file was last opened, for the list of recent files:
+        at most once an hour, so reading a file does not rewrite it every
+        time."""
         if (now() - parse_iso(meta["opened_at"])).total_seconds() > 3600:
             meta["opened_at"] = iso()
             self.write_meta(meta)
-            self.store.touch_prefix(self.paths(meta["id"]).base)
         return meta
 
     def delete(self, file_id: str) -> None:
@@ -653,19 +639,10 @@ class Files:
         self.store.write(self.paths(file_id).check, json.dumps(answer, ensure_ascii=False).encode("utf-8"), "application/json")
 
 
-def expired(meta: dict) -> bool:
-    try:
-        return (now() - parse_iso(meta["opened_at"])).days >= RETENTION_DAYS
-    except (KeyError, ValueError):
-        return False
-
-
 def summary(meta: dict) -> dict:
-    opened = parse_iso(meta["opened_at"])
     return {
         "id": meta["id"], "name": meta["name"], "rows": meta.get("rows", 0), "variables": len(meta.get("variables", [])),
         "bytes": meta.get("bytes", 0), "created_at": meta["created_at"], "opened_at": meta["opened_at"],
-        "delete_after": iso(opened + dt.timedelta(days=RETENTION_DAYS)),
         "source": meta.get("source", {}), "weight": meta.get("weight"),
     }
 

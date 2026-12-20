@@ -24,6 +24,23 @@ belonged to running a shared web service has been taken out.
   screen's to the last digit.
 - **Exports** results as Word, Excel, a web page or Python.
 
+## Running it
+
+The desktop shell starts it as `python -m tally_engine`, with the port and a one-time token in the
+environment; `tally_engine/__main__.py` lists the settings. With the token set, every request must
+carry it and be addressed to `127.0.0.1` or `localhost` on that port.
+
+The person's files are kept in a folder of their own: `TALLY_DATA_DIR` if the shell sets it, and
+otherwise the system's usual place for application data (`%LOCALAPPDATA%\Tally\engine` on
+Windows, `~/Library/Application Support/Tally/engine` on a Mac, `~/.local/share/Tally/engine` on
+Linux). Nothing in it is deleted except by the person.
+
+For development, an unguarded engine on this machine only:
+
+```
+uv run uvicorn tally_engine.app:app_factory --factory --port 8090
+```
+
 ## What is here
 
 - `tally_engine/`: the engine. Its `README.md` says which file does what, and
@@ -47,9 +64,27 @@ scripts and the exports. It takes about a minute and needs no R: R's figures are
 
 ## Moving versions
 
-Every library is pinned. A small change in SciPy or statsmodels can move a figure in the fourth decimal
-place, and the R checks will say so. Move versions together, run the checks, and look into any figure
-that moves before loosening nothing.
+The libraries the engine imports are pinned to one version each in `pyproject.toml`, and `uv.lock`
+locks everything beneath them, with hashes. The installers build the bundled runtime from the lock
+(`uv export --frozen --no-dev`), so what the tests ran on is what ships. A small change in SciPy or
+statsmodels can move a figure in the fourth decimal place, and the R checks will say so.
+
+To move versions:
+
+1. Change the pins in `pyproject.toml` together: NumPy, SciPy, pandas, statsmodels and scikit-learn
+   lean on one another, so move them as a set.
+2. `uv lock` to work the rest out again, then `uv sync --all-groups`.
+3. `uv run python -m pytest`. Every analysis is compared with R's figures here, and CI runs the same
+   on Windows, macOS and Linux.
+4. If a figure moves, find out why before anything else: a corrected method is a reason to update
+   the R figures (`tests/reference/README.md`); a wobble is a reason not to move. Never loosen a
+   tolerance to get a test through.
+5. Run `python3 scripts/check_licences.py` from the repository's root: a new version can bring a new
+   licence, and the engine takes only permissive ones.
+6. Say in the pull request which versions moved and whether any figure did.
+
+To check the lock is in step with `pyproject.toml` without changing it: `uv lock --check`. A build
+from the lock alone: `uv sync --frozen`.
 
 ## Watch out for
 
