@@ -117,7 +117,7 @@ jobs:
         run: |
           npm install --global --ignore-scripts corepack@0.36.0
           corepack enable
-          pnpm --dir app install --frozen-lockfile
+          (cd app && pnpm install --frozen-lockfile)
       # The runners' Rust is current stable; the shell can pin its own in
       # src-tauri/rust-toolchain.toml, which cargo then fetches.
       - name: Install the Tauri CLI
