@@ -143,7 +143,9 @@ def test_the_engine_keeps_files_where_it_is_told(tmp_path, monkeypatch):
 
     monkeypatch.setenv("TALLY_DATA_DIR", str(tmp_path / "data"))
     c = TestClient(app_factory())
-    assert c.get("/health").json() == {"status": "ok", "version": __version__, "storage": "local", "addons": {"duckdb": None}}
+    from tally_engine import addons
+
+    assert c.get("/health").json() == {"status": "ok", "version": __version__, "storage": "local", "addons": addons.installed()}
     assert c.get("/catalogue").json()["procedures"]
     f = upload(c, data("binary"))
     kept = [p.name for p in (tmp_path / "data" / "files" / f["id"]).glob("data*.parquet")]
