@@ -118,7 +118,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           mkdir -p records/build
-          mv dist/runtime-*.json dist/sizes-*.json records/build/
+          mv dist/runtime-*.json dist/sizes-*.json dist/native-libraries-*.json records/build/
           python3 scripts/release_manifest.py --dir dist --tag "$TAG" --repo "$REPO" \
             --notes "See the release notes at https://github.com/$REPO/releases/tag/$TAG" \
             --out dist/latest.json --addons-out dist/addons.json

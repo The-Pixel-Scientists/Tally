@@ -41,3 +41,15 @@ app/src/engine/recorded.ts
   engine stand-in, adopted from Stats Studio.
   Copyright 2026 Aaron Ions Gardner.
   GNU Affero General Public License, version 3 or later.
+
+The bundled Python runtime (installers only)
+  The installers carry Python and the engine's dependencies, each under its
+  own licence; every release lists them in licences.json and the SBOMs.
+  Some of those packages bring native libraries from other projects:
+  OpenBLAS (BSD-3-Clause), the GCC runtime libraries libgfortran, libgcc
+  and libgomp (GPL-3.0-or-later WITH GCC-exception-3.1), libquadmath
+  (LGPL-2.1-or-later, dynamically linked and replaceable), LLVM's libomp
+  (Apache-2.0 WITH LLVM-exception) and, on Windows, the Microsoft Visual
+  C++ runtime (redistributable under Microsoft's terms). Each release
+  lists them per system in native-libraries-*.json
+  (scripts/native_libraries.py).

@@ -212,6 +212,9 @@ jobs:
             cp "$archive.sig" "$out/${base}_${NAME}.app.tar.gz.sig"
           done
           cp src-tauri/pyembed/runtime.json "$out/runtime-$NAME.json"
+          # Libraries from other projects inside the wheels (#51), for the
+          # release's licence records.
+          $PY scripts/native_libraries.py --out "$out/native-libraries-$NAME.json"
           $PY - "$out" "$NAME" <<'PY'
           import json, os, sys
           from pathlib import Path
