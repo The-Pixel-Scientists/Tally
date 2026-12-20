@@ -72,6 +72,24 @@ def attachment(data: bytes, content_type: str, file_name: str) -> StreamingRespo
     return StreamingResponse(pieces, media_type=content_type, headers={"Content-Disposition": f'attachment; filename="{file_name}"', "Cache-Control": "no-store", "X-File-Bytes": str(len(data))})
 
 
+def attachment_file(path: str, content_type: str, file_name: str) -> StreamingResponse:
+    """A file on disk to download, sent in pieces and deleted once sent (or
+    once the download is abandoned)."""
+    size = os.path.getsize(path)
+
+    def pieces():
+        try:
+            with open(path, "rb") as f:
+                while chunk := f.read(1024 * 1024):
+                    yield chunk
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return StreamingResponse(pieces(), media_type=content_type, headers={"Content-Disposition": f'attachment; filename="{file_name}"', "Cache-Control": "no-store", "X-File-Bytes": str(size)})
+
+
 def raised_at(e: BaseException) -> str:
     """Where an error came from: the last few steps inside this code, as
     file:line (function), innermost first."""
@@ -283,11 +301,10 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         df, known, details = read_upload(path, name, data.get("sheet"))
         if details["format"] in ("CSV", "tab-separated text", "text", "Excel", "OpenDocument spreadsheet", "JSON", "JSON Lines"):
             df = maybe_dates(df)
-        df, variables = adopt_frame(df, known)
         if not len(df):
             raise Problem("That file has column names but no rows of data.")
         title = clean_name(data.get("name") or re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
-        return files.create(title, df, {v["name"]: v for v in variables}, {"kind": "upload", "file_name": name, **details})
+        return files.adopt(title, df, known, {"kind": "upload", "file_name": name, **details})
 
     @app.post("/files/open")
     async def open_path(request: Request):
@@ -336,11 +353,11 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 df = readers.read_pasted(text)
             except readers.ReadError as e:
                 raise Problem(str(e)) from None
-            df, variables = adopt_frame(maybe_dates(df))
+            df = maybe_dates(df)
             if not len(df):
                 raise Problem("That text has column names but no rows of data.")
             name = clean_name(data.get("name")) or "Pasted data"
-            return {"file": summary(files.create(name, df, {v["name"]: v for v in variables}, {"kind": "pasted"}))}
+            return {"file": summary(files.adopt(name, df, None, {"kind": "pasted"}))}
         return await run_in_threadpool(work)
 
     # ------------------------------------------------------------ one file
@@ -418,7 +435,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if kept and kept.get("signature") == quality.signature(meta) and kept.get("rules") == quality.RULES:
             return {"check": kept}
         names = [v["name"] for v in meta["variables"]]
-        if int(meta.get("rows") or 0) * len(names) <= quality.WHOLE:
+        if int(meta.get("rows") or 0) * len(names) <= min(quality.WHOLE, memory.whole_cells()):
             table = files.read_frame(meta)
         else:               # a very large file: a batch of variables at a time
             table = quality.Columns(names, meta["rows"], lambda wanted: files.read_frame(meta, list(wanted)))
@@ -432,8 +449,19 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
         files = files_for(request)
         meta = files.read_meta(file_id)
-        data, ctype, ext = export_frame(files.read_frame(meta), meta, format, bool(labels))
         name = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", meta["name"]).strip() or "data"
+        if format == "csv":
+            # Read and written a batch of cases at a time, through a file
+            # beside the data, so the whole file is never in memory.
+            out = tempfile.NamedTemporaryFile(prefix="download-", suffix=".csv", delete=False)
+            try:
+                with out:
+                    files.write_csv_to(meta, bool(labels), out)
+                return attachment_file(out.name, "text/csv; charset=utf-8", f"{name}.csv")
+            except BaseException:
+                os.unlink(out.name)
+                raise
+        data, ctype, ext = export_frame(files.read_frame(meta), meta, format, bool(labels))
         return attachment(data, ctype, f"{name}.{ext}")
 
     @app.post("/files/{file_id}/transform")

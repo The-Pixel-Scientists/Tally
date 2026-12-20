@@ -81,6 +81,17 @@ objects that grew). Measured on 20 December 2026:
   as pandas' own compact text type while it is tidied (#110). At a million cases opening fell from
   11.3 s to 5.0 s and the peak from 2.8 GB to 1.9 GB; a CSV's opening peak fell from about 3.3 GB to
   1.4 GB. The next steps, a batch at a time, are in #110.
+- A CSV download reads the file a batch of cases at a time and writes through a temporary file, so
+  neither the data nor the CSV is held whole. Compute reads only the variables its formulas name and
+  writes only the new one, the rest of the file copied across by Arrow: at a million cases it fell
+  from 5.0 s to 1.9 s, with the same file and description as before. The data check reads a file
+  whole only when that fits in a quarter of the memory free, and otherwise a batch of variables at
+  a time. Recode, Bins, Rank, Standardise, Count, Indicator variables, Read as numbers and Tidy
+  text work on their own columns the same way.
+- Opening takes the file a few columns at a time: each batch is taken out of the data just read,
+  tidied, described and turned into compact Arrow columns, and each column is tidied and described
+  once instead of twice. Peak at a million cases: 1.5 GB, down from 2.8 GB before #110; it is now
+  set by reading the file itself.
 
 ## What comes next, and why not DuckDB yet
 

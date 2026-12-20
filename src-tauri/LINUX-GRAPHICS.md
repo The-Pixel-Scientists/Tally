@@ -31,9 +31,10 @@ Ubuntu 24.04 LTS and Fedora's current release cover most users.
 1. Build the AppImage from the shell's pull request, or take it from the
    CI artifacts once those exist: `cd src-tauri && cargo tauri build -b appimage`.
 2. Start it from a terminal so the log shows.
-3. Check the window draws, text is sharp, and the buttons respond.
-4. Press "Run a 30 second job", then "Cancel it". The engine line should go
-   to `restarting` and back to `ready` within a few seconds.
+3. Check the window draws the Tally interface: the Data, Analyse and
+   Report list on the left, sharp text, and "Engine ready" at the bottom
+   left. A white, black or empty window is a failure.
+4. Click round the three workspaces and the Light and Dark buttons.
 5. Resize the window quickly and drag it between screens.
 6. Watch `top` for a `WebKitWebProcess` using a whole core while idle.
 7. If anything fails, run again with each of these, one at a time, and note

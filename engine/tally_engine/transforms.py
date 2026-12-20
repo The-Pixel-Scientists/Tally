@@ -796,6 +796,60 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base"}
 
 
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "dummies", "as_numbers", "tidy_text"}
+
+
+def _named(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return [v for v in value if isinstance(v, str)]
+    return []
+
+
+def narrow_change(files, meta: dict, op: str, o: dict) -> dict | None:
+    """A change that reads some variables and writes some (Compute, Recode,
+    Bins and the like) done on those columns alone, not the whole file:
+    read them, run the change exactly as on the whole file, and write just
+    the columns it gives back (Files.save_columns). The rest of the file
+    never passes through memory as a data frame.
+
+    None, and the whole-file way runs instead (with its own messages), when
+    the change's variables cannot be told in advance, or when what came
+    back is not those columns plus new ones: a new name that is already a
+    variable the narrow read left out, say."""
+    import copy
+
+    from .expressions import FormulaError, names_used
+
+    have = _vars(meta)
+    if op == "compute":
+        try:
+            wanted = names_used(str(o.get("expr") or "")) + (names_used(str(o["if"])) if o.get("if") else [])
+        except FormulaError:
+            return None
+        wanted.append(str(o.get("target") or "").strip())
+    else:
+        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into"))
+    cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]
+    df = files.read_frame(meta, cols)
+    work = copy.deepcopy(meta)
+    res = OPS[op](work, df, o)
+    out = res.get("df")
+    if "new_file" in res or out is None or len(out) != len(df) or not out.index.equals(df.index):
+        return None
+    added = [c for c in out.columns if c not in cols]
+    lowered = {n.lower() for n in have}
+    if [c for c in out.columns if c in cols] != cols or any(c.lower() in lowered for c in added):
+        return None
+    told = set(res.get("known") or {})
+    changed = [c for c in cols if c in told or not out[c].equals(df[c])] + added
+    if not changed:
+        return None
+    work = files.save_columns(work, out[changed], known=res.get("known"))
+    return {"say": res.get("say", "Done."), "meta": work}
+
+
 def apply(files, file_id: str, op: str, o: dict) -> dict:
     """Run one change on a file and save it. Returns {"meta", "say"} and,
     when the change made another file, {"new_file": its summary}."""
@@ -804,6 +858,10 @@ def apply(files, file_id: str, op: str, o: dict) -> dict:
     meta = files.read_meta(file_id)
     o = o if isinstance(o, dict) else {}
     needs_data = op not in META_ONLY and not (op == "variable" and not o.get("rename") and "type" not in o) and not (op == "select" and o.get("mode") == "all")
+    if op in COLUMN_OPS:
+        narrow = narrow_change(files, meta, op, o)
+        if narrow is not None:
+            return narrow
     df = files.read_frame(meta) if needs_data else None
     if op == "merge":
         other_meta = files.read_meta(str(o.get("other") or ""))
