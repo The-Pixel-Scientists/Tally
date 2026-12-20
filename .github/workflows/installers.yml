@@ -122,6 +122,9 @@ jobs:
       - name: Install the Linux build libraries
         if: runner.os == 'Linux'
         run: |
+          # Tally needs nothing from Microsoft's package archive, and an outage
+          # there (403 on its index) would otherwise fail the update.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm file
@@ -365,6 +368,9 @@ jobs:
               app=$(basename "$(ls -d /Applications/*.app | grep -i tally | head -1)")
               echo "ROOTS=/Applications/$app" >> "$GITHUB_ENV" ;;
             deb)
+              # Tally needs nothing from Microsoft's package archive, and an outage
+              # there (403 on its index) would otherwise fail the update.
+              sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
               sudo apt-get update
               sudo apt-get install --yes ./installers/*.deb
               echo "ROOTS=$(ls -d /usr/lib/*[Tt]ally*)" >> "$GITHUB_ENV" ;;
@@ -442,6 +448,9 @@ jobs:
               hdiutil detach "$mount"
               root=$(ls -d /Applications/*.app | grep -i tally | head -1) ;;
             deb)
+              # Tally needs nothing from Microsoft's package archive, and an outage
+              # there (403 on its index) would otherwise fail the update.
+              sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
               sudo apt-get update
               sudo apt-get install --yes ./older/*.deb
               root=$(ls -d /usr/lib/*[Tt]ally*) ;;
