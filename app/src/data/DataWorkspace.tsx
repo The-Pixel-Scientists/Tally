@@ -8,8 +8,10 @@ import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { ChangeMenu } from './ChangeMenu.tsx';
 import { CheckView } from './CheckView.tsx';
 import { DataGrid } from './DataGrid.tsx';
+import { StepsView } from './StepsView.tsx';
 import { VariablesView } from './VariablesView.tsx';
 
 // Fairfold's Tabs puts each panel in normal flow; the grid needs the panel to
@@ -23,7 +25,7 @@ const tabClass = cx(
 );
 
 export function DataWorkspace() {
-  const { file, transform } = useStore();
+  const { file, transform, steps } = useStore();
   const [labels, setLabels] = useState(true);
   const [tab, setTab] = useState('cases');
   if (!file) return <EmptyData />;
@@ -32,6 +34,7 @@ export function DataWorkspace() {
     { id: 'cases', label: 'Cases', icon: 'data' },
     { id: 'variables', label: 'Variables', icon: 'table' },
     { id: 'check', label: 'Data check', icon: 'check' },
+    { id: 'steps', label: steps.length ? `Steps (${steps.length})` : 'Steps', icon: 'steps' },
   ];
 
   return (
@@ -52,12 +55,15 @@ export function DataWorkspace() {
           </>
         }
         actions={
-          tab === 'cases' && (
-            <label className="inline-flex min-h-control cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} className="size-4 accent-(--color-accent)" />
-              Show value labels
-            </label>
-          )
+          <div className="flex items-center gap-4">
+            {tab === 'cases' && (
+              <label className="inline-flex min-h-control cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} className="size-4 accent-(--color-accent)" />
+                Show value labels
+              </label>
+            )}
+            <ChangeMenu file={file} />
+          </div>
         }
       >
         <Primitive.List aria-label="Views of the file" className="-mb-px flex gap-x-5">
@@ -77,6 +83,9 @@ export function DataWorkspace() {
       </Primitive.Content>
       <Primitive.Content value="check" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <CheckView file={file} />
+      </Primitive.Content>
+      <Primitive.Content value="steps" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+        <StepsView file={file} />
       </Primitive.Content>
     </Primitive.Root>
   );

@@ -45,6 +45,7 @@ const paths = {
   filter: <path d="M2.5 3h11l-4.25 5.25v4.5l-2.5 1.25V8.25z" />,
   split: <path d="M8 2.5v4M8 6.5l-4.5 4M8 6.5l4.5 4M3.5 10.5v3M12.5 10.5v3" />,
   code: <path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5" />,
+  steps: <path d="M6 4h7.5M6 8h7.5M6 12h7.5M2.75 4h.5M2.75 8h.5M2.75 12h.5" />,
   check: <path d="m3.5 8.5 3 3 6-7" />,
   table: (
     <>
