@@ -14,14 +14,14 @@ import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
-import { defaults, missing, shown } from './spec.ts';
+import { defaults, missing, RECORDED, shown } from './spec.ts';
+import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 
-/** The analyses the recorded answers can replay. */
-export const RECORDED = new Set(['frequencies', 'ttest_independent', 'crosstabs', 'explore', 'correlations', 'kaplan_meier', 'power']);
+export { RECORDED } from './spec.ts';
 
 export function AnalyseWorkspace() {
-  const { catalogue, procedureId, chooseProcedure, engine } = useStore();
+  const { catalogue, procedureId, chooseProcedure, engine, mode } = useStore();
   const [query, setQuery] = useState('');
   const procedure = catalogue?.procedures.find((p) => p.id === procedureId) ?? null;
 
@@ -39,6 +39,20 @@ export function AnalyseWorkspace() {
   }, [catalogue, query]);
 
   if (!catalogue) return null;
+  if (mode !== 'expert') {
+    // Basic mode can still open one analysis in full, from the guide or the
+    // command palette, without changing the person's preference.
+    if (!procedure) return <Guide />;
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-3 border-b border-divider bg-canvas/40 px-4 py-2">
+          <Button onClick={() => chooseProcedure(null)}>Back to the guide</Button>
+          <span className="text-sm text-muted">All of this analysis's settings. The guide keeps your place.</span>
+        </div>
+        <ProcedureDialog key={procedure.id} procedure={procedure} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -126,9 +140,10 @@ function Overview() {
 }
 
 function ProcedureDialog({ procedure }: { procedure: Procedure }) {
-  const { file, run, cancelRun, engine } = useStore();
-  const [slots, setSlots] = useState<Record<string, string[]>>({});
-  const [options, setOptions] = useState<Record<string, OptionValue>>(() => defaults(procedure));
+  const { file, run, cancelRun, engine, draft } = useStore();
+  const filled = draft?.procedure === procedure.id ? draft : null;
+  const [slots, setSlots] = useState<Record<string, string[]>>(() => structuredClone(filled?.slots ?? {}));
+  const [options, setOptions] = useState<Record<string, OptionValue>>(() => ({ ...defaults(procedure), ...structuredClone(filled?.options ?? {}) }));
   const [running, setRunning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 

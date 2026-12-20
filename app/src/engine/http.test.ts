@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { tooBig } from './client.ts';
 import { httpEngine } from './http.ts';
 
 const ready = { state: 'ready' as const, baseUrl: 'http://127.0.0.1:4000', token: 't0k' };
@@ -76,5 +77,19 @@ describe('httpEngine run', () => {
     const out = await httpEngine(() => ready).run('F', { procedure: 'hierarchical', slots: { vars: ['q1'] }, options: { save: true } });
     expect(out.result.id).toBe('r1');
     expect(out.file?.changed_at).toBe('later');
+  });
+
+  it('sends anyway only when asked, and keeps the engine’s too_big answer', async () => {
+    const calls = stubFetch((url) =>
+      url.endsWith('/open') && calls.length === 1
+        ? [409, { error: 'This file may not fit.', too_big: { needed_bytes: 9, available_bytes: 4 } }]
+        : [200, { file: { id: 'F2', name: 'big' } }],
+    );
+    const engine = httpEngine(() => ready);
+    const error = await engine.openPath('/data/big.sav').catch((e: unknown) => e);
+    expect(tooBig(error)).toEqual({ message: 'This file may not fit.', neededBytes: 9, availableBytes: 4 });
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ path: '/data/big.sav' });
+    await engine.openPath('/data/big.sav', { anyway: true });
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ path: '/data/big.sav', anyway: true });
   });
 });

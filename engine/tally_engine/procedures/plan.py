@@ -298,6 +298,7 @@ def smd(x: np.ndarray, t: np.ndarray, sd: float) -> float:
              Opt("save", "Make a new file of the matched cases", "check", False), Opt("chart", "Chart of balance before and after", "check", True)],
     weights="ignored", split=False,
     about="Estimates each case's chance of being treated from the things you name, pairs every treated case with the untreated case whose chance is nearest (one to one, without reuse), and shows how alike the two groups then are.",
+    one_of=[(("covariates", "factors"), "Name at least one thing to balance.")],
 )
 def propensity(ctx, slots, o):
     t_name, covs, factors = slots["treatment"][0], slots["covariates"], slots["factors"]

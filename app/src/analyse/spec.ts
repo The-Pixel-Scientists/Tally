@@ -28,6 +28,9 @@ export function missing(p: Procedure, slots: Record<string, string[]>): string |
       return `Add ${more === 1 && slot.min === 1 ? 'a variable' : `${more} more ${more === 1 ? 'variable' : 'variables'}`} to ${slot.label}.`;
     }
   }
+  for (const rule of p.one_of ?? []) {
+    if (rule.slots.every((id) => (slots[id]?.length ?? 0) === 0)) return rule.message;
+  }
   return null;
 }
 
@@ -36,3 +39,6 @@ export function slotLimit(slot: Slot): string {
   if (slot.max === null) return slot.min === 0 ? 'Optional' : slot.min > 1 ? `At least ${slot.min}` : 'One or more';
   return slot.min === 0 ? `Optional, up to ${slot.max}` : `${slot.min} to ${slot.max}`;
 }
+
+/** The analyses the recorded answers can replay. */
+export const RECORDED = new Set(['frequencies', 'ttest_independent', 'crosstabs', 'explore', 'correlations', 'kaplan_meier', 'power']);

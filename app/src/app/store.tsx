@@ -7,9 +7,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
+import { tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import type { Engine } from '../engine/index.ts';
-import type { Catalogue, DataFile, FileSummary, Result, RunRequest } from '../engine/types.ts';
+import type { Catalogue, DataFile, FileSummary, OptionValue, Result, RunRequest } from '../engine/types.ts';
 
 export type Workspace = 'data' | 'analyse' | 'report';
 
@@ -17,6 +18,32 @@ export interface Toast {
   id: number;
   tone: 'neutral' | 'danger' | 'success';
   text: string;
+  /** A button on the toast, such as Undo. Using it closes the toast without onClose. */
+  action?: { label: string; run: () => void };
+  /** Runs when the toast closes any other way: timed out or dismissed. */
+  onClose?: () => void;
+}
+
+export type Mode = 'basic' | 'expert';
+
+/** Where Basic mode has got to, kept while the person looks at a dialog in full and comes back. */
+export interface Guide {
+  step: 'goal' | 'variables' | 'look' | 'choose';
+  goal: string | null;
+  slots: Record<string, string[]>;
+}
+
+/** Answers to fill a dialog with when it opens, such as Basic mode's choice. */
+export interface Draft {
+  procedure: string;
+  slots: Record<string, string[]>;
+  options: Record<string, OptionValue>;
+}
+
+export interface TooBig {
+  name: string;
+  message: string;
+  open: () => void;
 }
 
 interface Store {
@@ -28,24 +55,45 @@ interface Store {
   workspace: Workspace;
   setWorkspace: (w: Workspace) => void;
   procedureId: string | null;
-  chooseProcedure: (id: string | null) => void;
+  chooseProcedure: (id: string | null, draft?: Omit<Draft, 'procedure'>) => void;
+  draft: Draft | null;
+  /** Null until the person has chosen, on first open. */
+  mode: Mode | null;
+  setMode: (mode: Mode) => void;
+  guide: Guide;
+  setGuide: (guide: Guide) => void;
   /** A result to scroll to once the Report shows. */
   focusResult: string | null;
   openFile: (id: string) => Promise<void>;
   upload: (file: File) => Promise<void>;
   openPath: (path: string) => Promise<void>;
+  /** A file the engine warned may not fit in memory, waiting for the person to say. */
+  tooBig: TooBig | null;
+  answerTooBig: (open: boolean) => void;
   run: (request: RunRequest) => Promise<Result | null>;
   /** Stops the analysis in progress, where the engine can. Null where it cannot. */
   cancelRun: (() => void) | null;
   deleteResult: (id: string) => Promise<void>;
   transform: (body: Record<string, unknown>) => Promise<void>;
   toasts: Toast[];
-  say: (text: string, tone?: Toast['tone']) => void;
+  say: (text: string, tone?: Toast['tone'], extra?: Pick<Toast, 'action' | 'onClose'>) => void;
+  /** Uses a toast's action and closes it. */
+  act: (id: number) => void;
   dismiss: (id: number) => void;
   loading: boolean;
 }
 
 const StoreContext = createContext<Store | null>(null);
+
+const MODE_KEY = 'tally.mode';
+function readMode(): Mode | null {
+  try {
+    const kept = localStorage.getItem(MODE_KEY);
+    return kept === 'basic' || kept === 'expert' ? kept : null;
+  } catch {
+    return null;
+  }
+}
 
 export function useStore(): Store {
   const store = useContext(StoreContext);
@@ -67,13 +115,38 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const say = useCallback((text: string, tone: Toast['tone'] = 'neutral') => {
-    const id = ++toastId;
-    setToasts((list) => [...list.slice(-2), { id, tone, text }]);
+  // The toasts as last set, so closing one can run its callbacks outside a state update.
+  const shown = useRef<Toast[]>([]);
+  const setShown = useCallback((next: Toast[]) => {
+    shown.current = next;
+    setToasts(next);
   }, []);
-  const dismiss = useCallback((id: number) => {
-    setToasts((list) => list.filter((t) => t.id !== id));
-  }, []);
+  const dismiss = useCallback(
+    (id: number) => {
+      const toast = shown.current.find((t) => t.id === id);
+      setShown(shown.current.filter((t) => t.id !== id));
+      toast?.onClose?.();
+    },
+    [setShown],
+  );
+  const act = useCallback(
+    (id: number) => {
+      const toast = shown.current.find((t) => t.id === id);
+      setShown(shown.current.filter((t) => t.id !== id));
+      toast?.action?.run();
+    },
+    [setShown],
+  );
+  const say = useCallback(
+    (text: string, tone: Toast['tone'] = 'neutral', extra: Pick<Toast, 'action' | 'onClose'> = {}) => {
+      const id = ++toastId;
+      // Keep three at most; one pushed out closes as if it timed out.
+      const out = shown.current.slice(0, -2);
+      setShown([...shown.current.slice(-2), { id, tone, text, ...extra }]);
+      for (const t of out) t.onClose?.();
+    },
+    [setShown],
+  );
   const fail = useCallback((error: unknown) => say(error instanceof Error ? error.message : String(error), 'danger'), [say]);
 
   useEffect(() => {
@@ -116,28 +189,40 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     };
   }, [engine, openFile, fail]);
 
+  const [waiting, setWaiting] = useState<TooBig | null>(null);
+  const answerTooBig = useCallback(
+    (open: boolean) => {
+      const asked = waiting;
+      setWaiting(null);
+      if (open) asked?.open();
+    },
+    [waiting],
+  );
+
   const upload = useCallback(
-    async (chosen: File) => {
+    async (chosen: File, anyway = false) => {
       if (!engine) return;
       try {
-        const next = await engine.upload(chosen);
+        const next = await engine.upload(chosen, { anyway });
         setFiles(await engine.files());
         setFile(next);
         setResults([]);
         setWorkspace('data');
         say(`Opened ${chosen.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
       } catch (error) {
-        fail(error);
+        const big = tooBig(error);
+        if (big && !anyway) setWaiting({ name: chosen.name, message: big.message, open: () => void upload(chosen, true) });
+        else fail(error);
       }
     },
     [engine, fail, say],
   );
 
   const openPath = useCallback(
-    async (path: string) => {
+    async (path: string, anyway = false) => {
       if (!engine) return;
       try {
-        const next = await engine.openPath(path);
+        const next = await engine.openPath(path, { anyway });
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         setFiles(await engine.files());
         setFile(next);
@@ -145,7 +230,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setWorkspace('data');
         say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
       } catch (error) {
-        fail(error);
+        const big = tooBig(error);
+        if (big && !anyway) setWaiting({ name: path.split(/[\\/]/).at(-1) ?? path, message: big.message, open: () => void openPath(path, true) });
+        else fail(error);
       }
     },
     [engine, fail, say],
@@ -188,14 +275,30 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const deleteResult = useCallback(
     async (id: string) => {
       if (!engine || !file) return;
-      try {
-        await engine.deleteResult(file.id, id);
-        setResults((list) => list.filter((r) => r.id !== id));
-      } catch (error) {
-        fail(error);
-      }
+      // The result leaves the page at once but stays in the engine until the
+      // toast closes, so Undo only has to put it back.
+      const at = results.findIndex((r) => r.id === id);
+      const removed = results[at];
+      if (!removed) return;
+      const fileId = file.id;
+      setResults((list) => list.filter((r) => r.id !== id));
+      say(`Removed “${removed.title}”.`, 'neutral', {
+        action: {
+          label: 'Undo',
+          run: () =>
+            setResults((list) => {
+              if (list.some((r) => r.id === id)) return list;
+              const next = [...list];
+              next.splice(Math.min(at, next.length), 0, removed);
+              return next;
+            }),
+        },
+        onClose: () => {
+          engine.deleteResult(fileId, id).catch(fail);
+        },
+      });
     },
-    [engine, file, fail],
+    [engine, file, results, fail, say],
   );
 
   const transform = useCallback(
@@ -212,14 +315,27 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail, say],
   );
 
-  const chooseProcedure = useCallback((id: string | null) => {
+  const [mode, setModeState] = useState<Mode | null>(readMode);
+  const setMode = useCallback((next: Mode) => {
+    setModeState(next);
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // Private windows may refuse storage; the mode still holds for now.
+    }
+  }, []);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const chooseProcedure = useCallback((id: string | null, filled?: Omit<Draft, 'procedure'>) => {
     setProcedureId(id);
+    setDraft(id && filled ? { procedure: id, ...filled } : null);
     if (id) setWorkspace('analyse');
   }, []);
 
+  const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
+
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

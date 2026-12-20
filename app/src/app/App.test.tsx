@@ -4,9 +4,10 @@
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
+import { EngineError } from '../engine/client.ts';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import { App } from './App.tsx';
@@ -21,6 +22,12 @@ beforeAll(() => {
   window.matchMedia ??= vi.fn().mockReturnValue({ matches: false, addEventListener() {}, removeEventListener() {} });
   Element.prototype.scrollIntoView ??= () => {};
   Element.prototype.scrollTo ??= () => {};
+});
+
+// Most tests start as someone who has already chosen Expert on first open.
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem('tally.mode', 'expert');
 });
 
 const start = () => render(<App engine={recordedEngine(recording as unknown as Recording)} />);
@@ -82,5 +89,128 @@ describe('Tally', () => {
     expect(screen.queryByText('The engine restarted.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Run Frequencies' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
+  it('removes a result with Undo, and only tells the engine once the toast closes', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const remove = vi.spyOn(engine, 'deleteResult');
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}3{/Control}');
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(6));
+    const title = within(screen.getAllByRole('article')[0]!).getByRole('heading').textContent!;
+
+    await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
+    expect(screen.getAllByRole('article').length).toBe(5);
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getAllByRole('article').length).toBe(6);
+    expect(within(screen.getAllByRole('article')[0]!).getByRole('heading').textContent).toBe(title);
+
+    await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
+    await user.keyboard('{Control>}z{/Control}');
+    expect(screen.getAllByRole('article').length).toBe(6);
+
+    await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(remove).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole('article').length).toBe(5);
+  });
+
+  it('asks before opening a file that may not fit in memory', async () => {
+    const user = userEvent.setup();
+    const base = recordedEngine(recording as unknown as Recording);
+    const upload = vi.fn(async (file: File, options?: { anyway?: boolean }) => {
+      if (!options?.anyway) throw new EngineError('This file needs about 6 GB and this computer has 3 GB free.', 409, { too_big: { needed_bytes: 6e9, available_bytes: 3e9 } });
+      return base.upload(file);
+    });
+    const { container } = render(<App engine={{ ...base, upload }} />);
+    await screen.findByRole('grid');
+    const csv = new File(['a,b\n1,2\n'], 'huge.csv', { type: 'text/csv' });
+    await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!, csv);
+    const dialog = await screen.findByRole('dialog', { name: 'Open huge.csv?' });
+    expect(within(dialog).getByText(/about 6 GB/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Open anyway' }));
+    await waitFor(() => expect(upload).toHaveBeenLastCalledWith(csv, { anyway: true }));
+    expect(await screen.findByRole('heading', { name: 'huge', level: 1 })).toBeTruthy();
+  });
+
+  it('walks from a question to the recommended test in Basic mode, and runs it', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.getByRole('heading', { name: 'What do you want to find out?', level: 1 })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    expect(screen.getByRole('heading', { name: 'Compare groups', level: 1 })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+
+    expect(screen.getByRole('heading', { name: 'Check these variables first', level: 1 })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: /How .*gender.* is measured/i })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+
+    const best = await screen.findByRole('region', { name: /t-test/i });
+    expect(within(best).getByText('Recommended')).toBeTruthy();
+    await user.click(within(best).getByRole('button', { name: /^Run / }));
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
+  });
+
+  it('opens a recommendation’s full settings from Basic, and comes back to the guide', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    const best = await screen.findByRole('region', { name: /t-test/i });
+    await user.click(within(best).getByRole('button', { name: 'Adjust its settings' }));
+
+    expect(screen.getByText('Ready to run.')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Analyses' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Back to the guide' }));
+    expect(screen.getByRole('heading', { name: 'The test that fits', level: 1 })).toBeTruthy();
+    expect(localStorage.getItem('tally.mode')).toBe('basic');
+  });
+
+  it('asks for a mode on first open and keeps the answer', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    start();
+    const welcome = await screen.findByRole('dialog', { name: 'Welcome to Tally' });
+    await user.keyboard('{Escape}');
+    expect(welcome.isConnected).toBe(true);
+    await user.click(within(welcome).getByRole('radio', { name: /^Expert/ }));
+    await user.click(within(welcome).getByRole('button', { name: 'Start in Expert' }));
+    expect(screen.queryByRole('dialog', { name: 'Welcome to Tally' })).toBeNull();
+    expect(localStorage.getItem('tally.mode')).toBe('expert');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.getByRole('navigation', { name: 'Analyses' })).toBeTruthy();
+  });
+
+  it('changes the mode in Preferences', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>},{/Control}');
+    const prefs = await screen.findByRole('dialog', { name: 'Preferences' });
+    expect(within(prefs).getByRole('radio', { name: /^Expert/ }).getAttribute('aria-checked')).toBe('true');
+    await user.click(within(prefs).getByRole('radio', { name: /^Basic/ }));
+    await user.click(within(prefs).getByRole('button', { name: 'Done' }));
+    expect(localStorage.getItem('tally.mode')).toBe('basic');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.getByRole('heading', { name: 'What do you want to find out?', level: 1 })).toBeTruthy();
   });
 });

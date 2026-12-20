@@ -14,7 +14,7 @@ from .. import memory
 from ..datasets import Problem
 from ..models import auc, roc_points
 from ..results import Result, bar_chart, col, fmt_num, fmt_p, line_chart, scatter_chart, significant
-from . import Opt, Slot, procedure
+from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .compare import oneway_anova
 from .predict import binary_outcome
 
@@ -258,6 +258,7 @@ def discriminant(ctx, slots, o):
              Opt("depth", "Deepest the tree may go", "number", 3, min=1, max=8), Opt("leaf", "Fewest cases in an end group", "number", 20, min=1, max=100000), Opt("seed", "Random seed", "number", 1, min=0, max=999999)],
     weights="ignored",
     about="A classification and regression tree (CART): splits the cases in two again and again by whichever predictor separates the outcome best. Accuracy is also checked on cases held back from building the tree.",
+    one_of=ONE_PREDICTOR,
 )
 def tree(ctx, slots, o):
     from sklearn.model_selection import cross_val_predict

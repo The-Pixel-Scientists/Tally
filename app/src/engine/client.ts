@@ -6,10 +6,20 @@
 
 import type { Catalogue, Check, DataFile, FileSummary, Result, RowWindow, RunRequest, Suggestion } from './types.ts';
 
+/** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
+export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
+  if (!(error instanceof EngineError) || error.status !== 409) return null;
+  const t = error.detail['too_big'] as { needed_bytes?: number; available_bytes?: number } | undefined;
+  if (!t) return null;
+  return { message: error.message, neededBytes: t.needed_bytes ?? 0, availableBytes: t.available_bytes ?? 0 };
+}
+
 export class EngineError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** The rest of the engine's answer, such as `too_big`. */
+    readonly detail: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'EngineError';
@@ -33,7 +43,8 @@ export interface Engine {
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string }>;
   deleteResult(id: string, resultId: string): Promise<void>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
-  openPath(path: string): Promise<DataFile>;
+  /** `anyway` opens a file the engine warned may not fit in memory. */
+  openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile>;
   /** Reads a file the person chose and keeps it as a data file. */
-  upload(file: File): Promise<DataFile>;
+  upload(file: File, options?: { anyway?: boolean }): Promise<DataFile>;
 }

@@ -280,3 +280,23 @@ def test_a_file_that_may_not_fit_is_named_before_it_is_opened(client, tmp_path, 
     assert started.status_code == 409 and started.json()["too_big"]
     assert client.post("/files/open", json={"path": str(path), "anyway": True}).json()["file"]["rows"] == 50
     assert client.post("/uploads", json={"fileName": "big.csv", "size": 1000, "anyway": True}).status_code == 200
+
+
+# ---------------------------------------------------------------- the catalogue's rules
+
+def test_the_catalogue_says_when_one_of_two_boxes_must_be_filled(client):
+    """Predictors that are measures and predictors that are groups are each
+    optional, but a model needs one of them. The catalogue says so, so the
+    interface can explain it before Run, and the engine says the same if it
+    is asked anyway (issue #58)."""
+    from test_engine import data
+
+    procs = {p["id"]: p for p in client.get("/catalogue").json()["procedures"]}
+    needing = {"regression_linear", "regression_logistic", "glm", "regression_multinomial", "regression_ordinal", "gee", "tree", "cox", "propensity"}
+    assert {i for i, p in procs.items() if p["one_of"]} == needing
+    assert all(p["one_of"] == [{"slots": ["covariates", "factors"], "message": p["one_of"][0]["message"]}] for i, p in procs.items() if i in needing)
+    assert procs["mixed"]["one_of"] == []                       # a model with no predictors is a fair question there
+    f = upload(client, data("study"))
+    for pid in ("regression_linear", "tree"):
+        got = client.post(f"/files/{f['id']}/run", json={"procedure": pid, "spec": {"slots": {"dependent": ["score1"]}}})
+        assert got.status_code == 400 and got.json()["error"] == "Add at least one predictor."

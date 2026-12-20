@@ -35,9 +35,9 @@ export function httpEngine(info: () => EngineInfo): Engine {
     } catch {
       throw new EngineError('The engine stopped before it answered. It restarts by itself.', 0);
     }
-    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    const data = (await response.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
     // 308 is the engine's "send the rest" during an upload.
-    if (!response.ok && response.status !== 308) throw new EngineError(data.error ?? `The engine answered ${response.status}.`, response.status);
+    if (!response.ok && response.status !== 308) throw new EngineError(data.error ?? `The engine answered ${response.status}.`, response.status, data);
     return data as T;
   }
   const f = (id: string) => `/files/${encodeURIComponent(id)}`;
@@ -61,14 +61,14 @@ export function httpEngine(info: () => EngineInfo): Engine {
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },
-    openPath: async (path) => {
-      const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/open', { path });
+    openPath: async (path, { anyway } = {}) => {
+      const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/open', anyway ? { path, anyway } : { path });
       return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
     },
     // In pieces, as the engine takes a file it cannot read from a path.
-    upload: async (file) => {
+    upload: async (file, { anyway } = {}) => {
       const about = { fileName: file.name, size: file.size };
-      const { id } = await call<{ id: string }>('POST', '/uploads', about);
+      const { id } = await call<{ id: string }>('POST', '/uploads', anyway ? { ...about, anyway } : about);
       for (let start = 0; start < file.size; start += CHUNK) {
         const end = Math.min(file.size, start + CHUNK) - 1;
         await call('PUT', `/uploads/${id}/chunk`, file.slice(start, end + 1), { 'Content-Range': `bytes ${start}-${end}/${file.size}` });
