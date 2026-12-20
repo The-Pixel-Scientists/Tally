@@ -4,6 +4,7 @@
 pub mod addons;
 pub mod engine;
 pub mod files;
+pub mod log;
 pub mod menu;
 pub mod update;
 
@@ -47,6 +48,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .setup(|app| {
+            log::init_for(app.handle());
+            log::shell(format!("Tally {} starting", app.package_info().version));
             app.manage(files::Files::load(app.handle()));
             app.manage(update::Updates::load(app.handle()));
             if let Some(updater) = update::plugin() {
@@ -62,6 +65,15 @@ pub fn run() {
             let command = engine_command(app.handle())?;
             let handle = app.handle().clone();
             let supervisor = Supervisor::start(command, Config::default(), move |status| {
+                log::shell(format!(
+                    "engine {:?}{}",
+                    status.state,
+                    status
+                        .message
+                        .as_deref()
+                        .map(|m| format!(": {m}"))
+                        .unwrap_or_default()
+                ));
                 let _ = handle.emit(STATUS_EVENT, status);
             });
             app.manage(supervisor);
@@ -78,6 +90,8 @@ pub fn run() {
             files::take_pending_opens,
             files::pick_save_path,
             files::save_picked_file,
+            log::log_folder,
+            log::open_log_folder,
             update::update_status,
             update::set_update_checks,
             update::check_for_updates,

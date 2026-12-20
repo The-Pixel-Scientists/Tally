@@ -280,7 +280,7 @@ fn supervise(inner: &Inner) {
                 inner.lock().cancel = false;
             }
             Outcome::Failed(message) => {
-                eprintln!("tally: engine failed: {message}");
+                crate::log::shell(format!("engine failed: {message}"));
                 let now = Instant::now();
                 crashes.push_back(now);
                 while crashes
@@ -427,13 +427,13 @@ impl Engine {
     }
 }
 
-/// Copies the engine's output to the shell's stderr, a line at a time.
+/// Copies the engine's output to the log, a line at a time.
 fn forward_output(stream: impl Read + Send + 'static) {
     let _ = thread::Builder::new()
         .name("engine-output".into())
         .spawn(move || {
             for line in BufReader::new(stream).lines().map_while(Result::ok) {
-                eprintln!("[engine] {line}");
+                crate::log::line("engine", &line);
             }
         });
 }
