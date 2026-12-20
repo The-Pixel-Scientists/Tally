@@ -5,7 +5,13 @@
 
 import { chartFooter, chartTable, describeChart, drawChart } from '@tally/charts';
 import type { Chart, LegendEntry } from '@tally/charts';
+import { DropdownMenu } from 'radix-ui';
 import { useEffect, useRef, useState } from 'react';
+
+import { useStore } from '../app/store.tsx';
+import { Icon } from '../ui/icons.tsx';
+import { chartPicture, svgToPng } from './exportImages.ts';
+import { saveMade } from './saveFile.ts';
 
 import { usePalette } from './palette.ts';
 
@@ -61,7 +67,10 @@ export function ResultChart({ chart }: { chart: Chart }) {
       {'note' in chart && chart.note ? <p className="text-xs text-muted">{chart.note}</p> : null}
       {!chart.headline && chart.subtitle && <p className="text-xs text-muted">{chart.subtitle}</p>}
       {footer && <p className="text-xs text-muted">{footer}</p>}
-      <Behind chart={chart} />
+      <div className="flex flex-wrap items-start gap-x-2">
+        <Behind chart={chart} />
+        <SaveChart chart={chart} />
+      </div>
     </figure>
   );
 }
@@ -115,5 +124,57 @@ function Behind({ chart }: { chart: Chart }) {
         )}
       </div>
     </details>
+  );
+}
+
+const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim().slice(0, 80) || 'chart';
+
+/** Saves the chart as a picture: SVG to edit or scale, PNG at twice its size to paste (#25). Drawn in the light colours, legend included. */
+function SaveChart({ chart }: { chart: Chart }) {
+  const { say } = useStore();
+  const [busy, setBusy] = useState(false);
+
+  async function save(format: 'svg' | 'png') {
+    setBusy(true);
+    try {
+      const picture = chartPicture(chart);
+      if (!picture) throw new Error('This chart could not be drawn as a picture.');
+      const blob =
+        format === 'svg'
+          ? new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${picture.svg}`], { type: 'image/svg+xml' })
+          : await (await fetch(await svgToPng(picture.svg, picture.width, picture.height))).blob();
+      const name = `${fileSafe(chart.headline ?? chart.title)}.${format}`;
+      const told = await saveMade(blob, name, format === 'svg' ? { name: 'SVG picture', extensions: ['svg'] } : { name: 'PNG picture', extensions: ['png'] });
+      if (told) say(told, 'success');
+    } catch (error) {
+      say(error instanceof Error ? error.message : 'The picture was not saved.', 'danger');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-sm text-muted hover:text-ink" aria-busy={busy || undefined}>
+        Save chart
+        <Icon name="chevron" className="size-3.5 rotate-90" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="start" sideOffset={4} className="z-50 w-64 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+          <DropdownMenu.Item onSelect={() => void save('svg')} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
+            <span className="text-sm">
+              SVG picture <span className="text-muted">.svg</span>
+            </span>
+            <span className="text-xs text-muted">Sharp at any size; edits in Inkscape or Illustrator.</span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => void save('png')} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
+            <span className="text-sm">
+              PNG picture <span className="text-muted">.png</span>
+            </span>
+            <span className="text-xs text-muted">At twice screen size, for documents and slides.</span>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
