@@ -50,6 +50,7 @@ MAX_VARIABLES = 5000
 OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), Stata (.dta), SAS (.sas7bdat, .xpt), "
          "Parquet and JSON files.")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
+TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 MEASURES = ("nominal", "ordinal", "scale")
 FILE_TYPES = {
@@ -388,8 +389,10 @@ def adopt_frame(df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple
 class Paths:
     base: str
 
-    @property
-    def data(self): return f"{self.base}/data.parquet"
+    def data_for(self, tag: str | None) -> str:
+        """The data, under a name of its own for each save (the file's tag);
+        "data.parquet" for a file saved before names carried the tag."""
+        return f"{self.base}/data-{tag}.parquet" if tag and TAG_RE.match(tag) else f"{self.base}/data.parquet"
     @property
     def meta(self): return f"{self.base}/meta.json"
     @property
@@ -423,10 +426,9 @@ class Files:
     """The person's files in the store. Tally runs for one person on their
     own computer, so there is one set of files and no owner to check."""
 
-    def __init__(self, store, cache_dir: str | None = None):
+    def __init__(self, store):
         self.store = store
         self.root = "files"
-        self.cache_dir = Path(cache_dir or os.path.join(tempfile.gettempdir(), "tally-engine-cache"))
 
     def paths(self, file_id: str) -> Paths:
         if not ID_RE.match(file_id or ""):
@@ -461,48 +463,32 @@ class Files:
         return out
 
     # -- data
-    def _cache_path(self, meta: dict) -> Path:
-        # "tag" changes with every save of the data; older files have only the time.
-        stamp = meta.get("tag") or re.sub(r"[^0-9A-Za-z]", "", meta.get("changed_at", ""))
-        return self.cache_dir / f"{meta['id']}-{stamp}.parquet"
+    def data_key(self, meta: dict) -> str:
+        return self.paths(meta["id"]).data_for(meta.get("tag"))
 
     def local_parquet(self, meta: dict) -> str:
-        """The data file on this machine's disk, fetched once per change."""
-        p = self._cache_path(meta)
-        if not p.is_file():
-            p.parent.mkdir(parents=True, exist_ok=True)
-            for old in p.parent.glob(f"{meta['id']}-*.parquet"):
-                if old != p:      # another request may have fetched it this moment, and be about to open it
-                    old.unlink(missing_ok=True)
-            self._trim_cache()
-            # A name of its own for each fetch: the page asks for a file's cases and its data check
-            # together, and two fetches written to one name lose it from under each other.
-            fd, tmp = tempfile.mkstemp(dir=p.parent, suffix=".part")
-            os.close(fd)
-            try:
-                if not self.store.download_to(self.paths(meta["id"]).data, tmp):
-                    raise Problem("That file's data is not here.", 404)
-                try:
-                    os.replace(tmp, p)
-                except PermissionError:      # Windows refuses while another request is putting the same data there
-                    if not p.is_file():
-                        raise
-            finally:
-                Path(tmp).unlink(missing_ok=True)      # still there unless it was moved into place
-        return str(p)
+        """The data file itself, read where it is kept. Each save writes the
+        data under a new name (its tag) and the description then points at
+        it, so a read that has the old file open is never in the way of a
+        save, on Windows either, and never sees half of one."""
+        path = self.store.local_path(self.data_key(meta))
+        if path is None or not path.is_file():
+            raise Problem("That file's data is not here.", 404)
+        return str(path)
 
-    def _trim_cache(self, keep_bytes: int = 600 * 1024 * 1024) -> None:
-        found = []
-        for f in self.cache_dir.rglob("*.parquet"):
-            try:
-                found.append((f.stat(), f))
-            except FileNotFoundError:      # another request deleted it since the scan began
-                continue
-        total = 0
-        for stat, f in sorted(found, key=lambda x: x[0].st_mtime, reverse=True):
-            total += stat.st_size
-            if total > keep_bytes:
-                f.unlink(missing_ok=True)
+    def _sweep(self, meta: dict) -> None:
+        """Data files no description points at any more: the one a save or
+        an undo replaced, once nothing has it open (Windows will not delete
+        an open file, so one that is busy is left for the next time)."""
+        base = self.paths(meta["id"]).base
+        keep = self.data_key(meta).rsplit("/", 1)[-1]
+        for key in self.store.list(base + "/"):
+            name = key.rsplit("/", 1)[-1]
+            if key.count("/") == base.count("/") + 1 and name.startswith("data") and name.endswith(".parquet") and name != keep:
+                try:
+                    self.store.delete_prefix(key)
+                except OSError:
+                    pass
 
     def read_frame(self, meta: dict, columns: list[str] | None = None) -> pd.DataFrame:
         import pyarrow.parquet as pq
@@ -540,11 +526,12 @@ class Files:
         """Write the data and its description. Variables are described again
         from the data, keeping labels and the rest by name."""
         p = self.paths(meta["id"])
-        if keep_undo and self.store.size(p.meta) is not None and self.store.size(p.data) is not None:
+        old_key = self.data_key(meta)
+        if keep_undo and self.store.size(p.meta) is not None and self.store.size(old_key) is not None:
             old_meta = self.store.read(p.meta)
             if old_meta is not None:
                 # The data's undo copy is the same file under a second name, never read into memory.
-                self.store.keep_copy(p.data, p.prev_data)
+                self.store.keep_copy(old_key, p.prev_data)
                 self.store.write(p.prev_meta, old_meta, "application/json")
         df = tidy_frame(df)
         info = {v["name"]: v for v in meta.get("variables", [])}
@@ -564,8 +551,9 @@ class Files:
         meta["rows"] = int(len(df))
         meta["changed_at"] = iso()
         meta["tag"] = new_id()[:12]
-        meta["bytes"] = self.store.write_with(p.data, lambda path: write_parquet(df, path))
+        meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), lambda path: write_parquet(df, path))
         self.write_meta(meta)
+        self._sweep(meta)
         return meta
 
     def create(self, name: str, df: pd.DataFrame, variables_known: dict | None = None, source: dict | None = None, **extra) -> dict:
@@ -606,8 +594,12 @@ class Files:
                 meta["project"] = current["project"]
         meta["changed_at"] = iso()
         meta["opened_at"] = iso()
-        self.store.move(p.prev_data, p.data)      # only there when the change touched the data
+        # The undo copy is only there when the change touched the data. Its own name may still be there
+        # too, if a read had it open when the change was saved: then that is the very same file.
+        if self.store.size(self.data_key(meta)) is None:
+            self.store.move(p.prev_data, self.data_key(meta))
         self.write_meta(meta)
+        self._sweep(meta)
         self.store.delete_prefix(f"{p.base}/undo")
         return meta
 
@@ -636,7 +628,7 @@ class Files:
         new.pop("project", None)      # a copy is not the project it came from
         new["base"] = base_of_file(meta)
         src, dst = self.paths(file_id), self.paths(new["id"])
-        if not self.store.keep_copy(src.data, dst.data):
+        if not self.store.keep_copy(self.data_key(meta), dst.data_for(new.get("tag"))):
             raise Problem("That file's data is not here.", 404)
         self.write_meta(new)
         return new

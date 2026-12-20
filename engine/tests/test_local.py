@@ -23,12 +23,19 @@ from test_engine import client, upload  # noqa: F401  (client is a fixture)
 ENGINE = Path(__file__).resolve().parent.parent
 
 
+def data_in(base: Path) -> Path:
+    """The one data file a file's folder holds (named for its last save)."""
+    found = list(base.glob("data*.parquet"))
+    assert len(found) == 1, found
+    return found[0]
+
+
 # ---------------------------------------------------------------- the folder
 
 def test_open_change_undo_and_delete_in_the_persons_own_folder(client, store):
     f = upload(client, data("study"))
     base = store.dir / "files" / f["id"]
-    assert (base / "data.parquet").is_file() and (base / "meta.json").is_file()
+    assert data_in(base).is_file() and (base / "meta.json").is_file()
     assert not [p for p in store.dir.rglob("*") if "users" in p.parts], "no per-person folders"
     assert not (store.dir / "staging").exists() or not any((store.dir / "staging").iterdir()), "an upload leaves nothing behind"
     url = f"/files/{f['id']}"
@@ -57,7 +64,7 @@ def test_a_file_stays_however_long_it_is_left(client, monkeypatch):
 def test_a_half_done_upload_is_cleared_at_the_next_start(tmp_path):
     store = LocalStore(tmp_path / "store")
     store.write("staging/0123456789abcdef01234567/file", b"half a file")
-    create_app(store, cache_dir=str(tmp_path / "cache"))
+    create_app(store)
     assert store.list("staging") == []
 
 
@@ -98,7 +105,7 @@ PORT = 51234
 
 @pytest.fixture()
 def guarded(store, tmp_path):
-    return TestClient(create_app(store, token=TOKEN, port=PORT, cache_dir=str(tmp_path / "cache")), base_url=f"http://127.0.0.1:{PORT}")
+    return TestClient(create_app(store, token=TOKEN, port=PORT), base_url=f"http://127.0.0.1:{PORT}")
 
 
 def test_every_request_needs_the_launchs_token(guarded):
@@ -154,7 +161,7 @@ def test_the_engine_starts_as_the_shell_starts_it_and_goes_with_it(tmp_path):
     closes, as it does when the shell goes."""
     port = free_port()
     env = {**os.environ, "TALLY_ENGINE_PORT": str(port), "TALLY_ENGINE_TOKEN": TOKEN, "TALLY_DATA_DIR": str(tmp_path / "data"),
-           "TALLY_CACHE_DIR": str(tmp_path / "cache"), "PYTHONPATH": str(ENGINE)}
+           "PYTHONPATH": str(ENGINE)}
     proc = subprocess.Popen([sys.executable, "-m", "tally_engine"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=str(tmp_path))
     try:
         url, answer = f"http://127.0.0.1:{port}/health", None
@@ -184,7 +191,7 @@ def test_a_change_that_fails_while_writing_leaves_the_file_as_it_was(client, sto
 
     f = upload(client, data("binary"))
     base = store.dir / "files" / f["id"]
-    before = (base / "data.parquet").read_bytes()
+    before = data_in(base).read_bytes()
 
     def broken(df, path):
         with open(path, "wb") as out:
@@ -195,9 +202,9 @@ def test_a_change_that_fails_while_writing_leaves_the_file_as_it_was(client, sto
     failed = client.post(f"/files/{f['id']}/transform", json={"op": "compute", "target": "d", "expr": "a + b"})
     assert failed.status_code == 500
     monkeypatch.undo()
-    assert (base / "data.parquet").read_bytes() == before and not list(base.glob("*.part"))
+    assert data_in(base).read_bytes() == before and not list(base.glob("*.part"))
     assert client.get(f"/files/{f['id']}/rows?limit=3").status_code == 200
     client.post(f"/files/{f['id']}/transform", json={"op": "compute", "target": "d", "expr": "a + b"})
-    assert (base / "undo" / "data.parquet").read_bytes() == before and (base / "data.parquet").read_bytes() != before
+    assert (base / "undo" / "data.parquet").read_bytes() == before and data_in(base).read_bytes() != before
     client.post(f"/files/{f['id']}/undo")
-    assert (base / "data.parquet").read_bytes() == before and not (base / "undo").exists()
+    assert data_in(base).read_bytes() == before and not (base / "undo").exists()

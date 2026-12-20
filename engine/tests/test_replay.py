@@ -240,7 +240,7 @@ def test_text_that_looks_like_numbers_is_read_as_the_page_read_it(tmp_path):
     from tally_engine.procedures import run
     from tally_engine.storage import LocalStore
 
-    files = Files(LocalStore(tmp_path / "store"), str(tmp_path / "cache"))
+    files = Files(LocalStore(tmp_path / "store"))
     frame, variables = adopt_frame(df)
     meta = files.create("Codes", frame, {v["name"]: v for v in variables})
     result = run("means", {"slots": {"vars": ["y"], "by": ["code"]}}, files, meta)

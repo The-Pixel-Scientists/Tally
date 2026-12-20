@@ -66,7 +66,7 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
     if not os.path.isdir(folder):
         raise Problem("That folder is not there. Choose another.", 404)
     p = files.paths(file_id)
-    if files.store.size(p.data) is None:
+    if files.store.size(files.data_key(meta)) is None:
         raise Problem("That file's data is not here.", 404)
     saved_at = iso()
     described = {k: meta.get(k) for k in KEPT if k in meta}
@@ -78,7 +78,7 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
             z.writestr("tally.json", json.dumps(head, indent=2))
             z.writestr("meta.json", json.dumps(described, ensure_ascii=False))
             with z.open(zipfile.ZipInfo("data.parquet", date_time=_now_tuple()), "w", force_zip64=True) as out:   # stored: Parquet is compressed already
-                files.store.copy_into(p.data, out)
+                files.store.copy_into(files.data_key(meta), out)
             z.writestr("output.json", json.dumps(files.read_output(file_id), ensure_ascii=False))
         os.replace(tmp, target)
     except PermissionError:

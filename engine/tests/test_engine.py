@@ -116,7 +116,7 @@ def test_refuses_what_it_cannot_read(tmp_path):
 
 @pytest.fixture()
 def client(store, tmp_path, monkeypatch):
-    return TestClient(create_app(store, cache_dir=str(tmp_path / "cache")))
+    return TestClient(create_app(store))
 
 
 def upload(client, df: pd.DataFrame, name="survey.csv", headers=ME) -> dict:
@@ -135,18 +135,18 @@ def upload(client, df: pd.DataFrame, name="survey.csv", headers=ME) -> dict:
 
 def test_the_engine_keeps_files_where_it_is_told(tmp_path, monkeypatch):
     """app_factory builds the app from the environment: the files go in
-    TALLY_DATA_DIR and working copies in TALLY_CACHE_DIR."""
+    TALLY_DATA_DIR, and the data is read where it is kept."""
     from tally_engine import __version__
     from tally_engine.app import app_factory
 
     monkeypatch.setenv("TALLY_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("TALLY_CACHE_DIR", str(tmp_path / "cache"))
     c = TestClient(app_factory())
     assert c.get("/health").json() == {"status": "ok", "version": __version__, "storage": "local"}
     assert c.get("/catalogue").json()["procedures"]
     f = upload(c, data("binary"))
-    assert (tmp_path / "data" / "files" / f["id"] / "data.parquet").is_file()
-    assert c.get(f"/files/{f['id']}/rows?limit=1").status_code == 200 and list((tmp_path / "cache").glob(f"{f['id']}-*.parquet"))
+    kept = [p.name for p in (tmp_path / "data" / "files" / f["id"]).glob("data*.parquet")]
+    assert len(kept) == 1 and kept[0].startswith("data-"), kept
+    assert c.get(f"/files/{f['id']}/rows?limit=1").status_code == 200
 
 
 def test_a_fault_is_logged_without_anything_from_the_data(store, tmp_path, monkeypatch, capsys):
@@ -162,7 +162,7 @@ def test_a_fault_is_logged_without_anything_from_the_data(store, tmp_path, monke
     # The test client raises any error that reaches the server's own handler
     # (the one that would write it out in full), so a 500 here shows the
     # error was caught before it.
-    c = TestClient(engine_app.create_app(store=store, cache_dir=str(tmp_path / "cache")))
+    c = TestClient(engine_app.create_app(store=store))
     f = upload(c, data("study"))
     monkeypatch.setattr(engine_app, "run_procedure", broken)
     capsys.readouterr()
@@ -371,31 +371,26 @@ def test_slow_work_is_kept_off_the_event_loop(client, monkeypatch):
     assert on_loop == [], f"ran on the event loop, where it holds up every other request: {on_loop}"
 
 
-def test_two_requests_for_one_files_data_do_not_collide(study, files, tmp_path, monkeypatch):
-    """The page asks for a file's cases and its data check together. Each
-    fetches the data under a name of its own, so neither takes the other's
-    away, and a file that goes while the cache is being trimmed is passed
-    over."""
-    import threading
-    from concurrent.futures import ThreadPoolExecutor
+def test_a_save_while_the_data_is_being_read_does_not_get_in_its_way(study, files):
+    """The page asks for a file's cases and its data check together, and a
+    change can land while either is reading. Each save writes the data under
+    a new name, so a read that has the old file open carries on, and the old
+    file goes once nothing points at it."""
     from pathlib import Path
 
     s = study(data("binary"))
-    together = threading.Barrier(2)
-    real = files.store.download_to
+    old = Path(files.local_parquet(s.meta))
+    with open(old, "rb") as reading:            # a read part-way through
+        df = files.read_frame(s.meta)
+        df["d"] = df["a"]
+        meta = files.save(s.meta, df)
+        new = Path(files.local_parquet(meta))
+        assert new != old and new.is_file()
+        assert reading.read(4) == b"PAR1"
+    assert len(files.read_frame(meta)) == 600 and "d" in files.read_frame(meta).columns
+    files._sweep(meta)
+    assert sorted(p.name for p in new.parent.glob("data*.parquet")) == [new.name]
 
-    def fetch(key, path):
-        together.wait(timeout=10)           # both are part-way through at once
-        return real(key, path)
-
-    monkeypatch.setattr(files.store, "download_to", fetch)
-    with ThreadPoolExecutor(2) as pool:
-        got = [job.result() for job in [pool.submit(files.local_parquet, s.meta) for _ in range(2)]]
-    assert got[0] == got[1] and len(files.read_frame(s.meta)) == 600
-    assert not list(Path(got[0]).parent.glob("*.part"))
-    monkeypatch.setattr(files, "cache_dir", type("Scan", (), {"rglob": lambda self, _pattern: [tmp_path / "gone.parquet", Path(got[0])]})())
-    files._trim_cache()
-    assert Path(got[0]).is_file()
 
 
 def test_an_excel_download_keeps_text_that_starts_with_an_equals_sign_as_text(study):
