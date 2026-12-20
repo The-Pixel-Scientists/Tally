@@ -182,7 +182,15 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       if (op === 'variable') return editVariable(id, file, body);
       if (op === 'weight') {
         file.weight = typeof body['var'] === 'string' && body['var'] ? body['var'] : null;
-        return { file: copy(file), say: file.weight ? `Cases are weighted by ${file.weight}.` : 'Cases are not weighted.' };
+        const kind = body['kind'] === 'frequency' ? 'frequency' : 'survey';
+        const strata = typeof body['strata'] === 'string' && body['strata'] ? body['strata'] : null;
+        const cluster = typeof body['cluster'] === 'string' && body['cluster'] ? body['cluster'] : null;
+        file.design = file.weight && (kind === 'frequency' || strata || cluster) ? { kind, strata, cluster } : null;
+        return { file: copy(file), say: file.weight ? `Cases are weighted by ${file.weight}.` : 'Weighting is off.' };
+      }
+      if (op === 'base') {
+        file.base = body['base'] === 'asked' ? 'asked' : 'valid';
+        return { file: copy(file), say: file.base === 'asked' ? 'Percentages are now of everyone asked.' : 'Percentages are now of the cases with an answer.' };
       }
       if (op === 'split') {
         file.split = Array.isArray(body['vars']) ? (body['vars'] as string[]) : [];

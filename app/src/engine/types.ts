@@ -100,6 +100,10 @@ export interface DataFile {
   source: { kind: string; file_name: string; format: string };
   variables: Variable[];
   weight: string | null;
+  /** What kind of weight, and how the sample was drawn. Null for a survey weight on independently sampled cases. */
+  design?: { kind: 'survey' | 'frequency'; strata: string | null; cluster: string | null } | null;
+  /** What percentages are out of: the cases with an answer, or everyone asked. */
+  base?: 'valid' | 'asked';
   filter: { expr: string } | null;
   split: string[];
   rows: number;
