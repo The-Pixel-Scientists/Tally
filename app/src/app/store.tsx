@@ -67,6 +67,8 @@ interface Store {
   openFile: (id: string) => Promise<void>;
   upload: (file: File) => Promise<void>;
   openPath: (path: string) => Promise<void>;
+  /** Makes a file from a table on the clipboard. */
+  pasteTable: (text: string) => Promise<void>;
   renameFile: (id: string, name: string) => Promise<void>;
   duplicateFile: (id: string) => Promise<void>;
   /** Takes a file off the list at once, with Undo; the engine deletes it when the toast closes. */
@@ -312,6 +314,23 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, fail, say],
   );
 
+  const pasteTable = useCallback(
+    async (text: string) => {
+      if (!engine) return;
+      try {
+        const next = await engine.paste(text);
+        setFiles(await engine.files());
+        setFile(next);
+        setResults([]);
+        setWorkspace('data');
+        say(`Made ${next.name} from the clipboard: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, fail, say],
+  );
+
   const cancelled = useRef(false);
   const cancelRun = useMemo(() => {
     const cancel = engine?.cancel;
@@ -441,8 +460,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, undoChange, toasts, say, act, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, transform, undoChange, toasts, say, act, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, undoChange, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, transform, undoChange, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

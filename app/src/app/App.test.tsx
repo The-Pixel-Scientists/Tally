@@ -182,6 +182,46 @@ describe('Tally', () => {
     expect(distinguish(other, [a, other])).toBeNull();
   });
 
+  it('makes a file from a table pasted from a spreadsheet, but leaves a paste into a text field alone', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    const paste = (target: EventTarget, text: string) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
+      target.dispatchEvent(event);
+      return event;
+    };
+    const table = 'name\tscore\nAda\t3\nGrace\t5\n';
+
+    await user.click(screen.getByRole('button', { name: /Find anything/ }));
+    const search = await screen.findByRole('combobox');
+    expect(paste(search, table).defaultPrevented).toBe(false);
+    await user.keyboard('{Escape}');
+
+    expect(paste(document.body, 'just a sentence').defaultPrevented).toBe(false);
+    expect(paste(document.body, table).defaultPrevented).toBe(true);
+    expect(await screen.findByRole('heading', { name: 'Pasted data', level: 1 })).toBeTruthy();
+    expect(screen.getByText(/2 cases and 2 variables/)).toBeTruthy();
+  });
+
+  it('opens a file dropped on the window', async () => {
+    start();
+    await screen.findByRole('grid');
+    const file = new File(['a,b\n1,2\n3,4\n'], 'dropped.csv', { type: 'text/csv' });
+    const drag = (type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true }) as DragEvent;
+      Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [file], dropEffect: 'none' } });
+      window.dispatchEvent(event);
+      return event;
+    };
+    expect(drag('dragenter').defaultPrevented).toBe(true);
+    expect(await screen.findByText('Drop to open')).toBeTruthy();
+    expect(drag('drop').defaultPrevented).toBe(true);
+    await waitFor(() => expect(screen.queryByText('Drop to open')).toBeNull());
+    expect(await screen.findByRole('heading', { name: 'dropped', level: 1 })).toBeTruthy();
+  });
+
   it('asks before opening a file that may not fit in memory', async () => {
     const user = userEvent.setup();
     const base = recordedEngine(recording as unknown as Recording);

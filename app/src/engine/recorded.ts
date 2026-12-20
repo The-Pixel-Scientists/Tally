@@ -222,5 +222,14 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       opened.set(id, parsed);
       return copy(parsed.file);
     },
+    paste: async (text, name = 'Pasted data') => {
+      const id = `Pasted${(++made).toString(16).padStart(16, '0')}`;
+      const parsed = parseCsv(text, name, id);
+      if (parsed.file.rows === 0) throw new EngineError('That text has column names but no rows of data.', 400);
+      parsed.file.name = name;
+      parsed.file.source = { kind: 'pasted', file_name: '', format: 'text' };
+      opened.set(id, parsed);
+      return copy(parsed.file);
+    },
   };
 }

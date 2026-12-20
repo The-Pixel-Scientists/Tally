@@ -71,6 +71,10 @@ export function httpEngine(info: () => EngineInfo): Engine {
       const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/open', anyway ? { path, anyway } : { path });
       return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
     },
+    paste: async (text, name) => {
+      const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/paste', name ? { text, name } : { text });
+      return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
+    },
     // In pieces, as the engine takes a file it cannot read from a path.
     upload: async (file, { anyway } = {}) => {
       const about = { fileName: file.name, size: file.size };

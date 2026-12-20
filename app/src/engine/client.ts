@@ -49,6 +49,8 @@ export interface Engine {
   openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile>;
   /** Reads a file the person chose and keeps it as a data file. */
   upload(file: File, options?: { anyway?: boolean }): Promise<DataFile>;
+  /** Makes a file from a table pasted from the clipboard: tab-separated, as a spreadsheet copies it, or commas. */
+  paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;
   duplicateFile(id: string): Promise<FileSummary>;
   /** Removes a file and its results for good. */
