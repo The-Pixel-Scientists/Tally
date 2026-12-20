@@ -17,16 +17,15 @@
 # src-tauri/pyembed/, which the shell bundles as a resource. Each runner's
 # sizes go into the run summary and the installers-sizes artefact.
 #
-# Nothing here is signed yet: Authenticode, Developer ID notarisation and
-# signed checksums come with the release workflow, and need secrets that
-# these jobs never receive.
+# Called from release.yml, the build also signs the updater files with the
+# updater key (src-tauri/UPDATES.md). The installers themselves are not yet
+# signed: Authenticode and Developer ID notarisation wait on #10.
 
 name: Installers
 
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     paths:
       - .github/workflows/installers.yml
@@ -37,6 +36,17 @@ on:
       - src-tauri/**
       - app/pnpm-lock.yaml
   workflow_dispatch:
+  # release.yml calls this with release: true to build signed updater files.
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: false
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -128,13 +138,29 @@ jobs:
         run: $PY scripts/bundle_runtime.py
       - name: Check the runtime runs a test analysis before it is packaged
         run: $PY scripts/smoke_runtime.py --search src-tauri/pyembed/..
+      # pyembed/ is listed in tauri.bundle.conf.json rather than
+      # tauri.conf.json, so a development build works without the runtime.
+      # A release build also compiles the updater in (TALLY_UPDATER_PUBKEY)
+      # and signs the updater files; the signing key reaches this step only
+      # when release.yml calls this workflow.
       - name: Build the installers
         working-directory: src-tauri
         env:
           BUNDLES: ${{ matrix.bundles }}
-        # pyembed/ is listed in tauri.bundle.conf.json rather than
-        # tauri.conf.json, so a development build works without the runtime.
-        run: cargo tauri build --config tauri.bundle.conf.json --bundles "$BUNDLES"
+          RELEASE: ${{ inputs.release && 'true' || 'false' }}
+          TALLY_UPDATER_PUBKEY: ${{ inputs.release && vars.TALLY_UPDATER_PUBKEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          extra=()
+          if [ "$RELEASE" = true ]; then
+            if [ -z "$TALLY_UPDATER_PUBKEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+              echo "A release needs the TALLY_UPDATER_PUBKEY variable and the TAURI_SIGNING_PRIVATE_KEY secret." >&2
+              exit 1
+            fi
+            extra=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+          fi
+          cargo tauri build --config tauri.bundle.conf.json "${extra[@]}" --bundles "$BUNDLES"
       - name: Gather the installers and record their sizes
         env:
           NAME: ${{ matrix.name }}
@@ -142,8 +168,17 @@ jobs:
           out="$RUNNER_TEMP/installers"
           mkdir -p "$out"
           find src-tauri/target/release/bundle -maxdepth 2 -type f \
-            \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) \
+            \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \
+               -o \( -name '*.sig' -not -path '*/macos/*' \) \) \
             -exec cp {} "$out/" \;
+          # The macOS updater archive has the same name on both chips, so it
+          # takes the runner's name.
+          for archive in src-tauri/target/release/bundle/macos/*.app.tar.gz; do
+            [ -f "$archive" ] || continue
+            base=$(basename "$archive" .app.tar.gz)
+            cp "$archive" "$out/${base}_${NAME}.app.tar.gz"
+            cp "$archive.sig" "$out/${base}_${NAME}.app.tar.gz.sig"
+          done
           cp src-tauri/pyembed/runtime.json "$out/runtime-$NAME.json"
           $PY - "$out" "$NAME" <<'PY'
           import json, os, sys

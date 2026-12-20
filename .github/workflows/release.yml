@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Pushing a tag such as v0.1.0 builds the release: the Installers workflow
+# runs with release: true, so the updater is compiled in and the updater
+# files are signed (src-tauri/UPDATES.md), and every installer is installed
+# on a fresh runner and given the test analysis before anything is
+# published. Then this workflow makes a draft GitHub release carrying the
+# installers, their updater signatures, latest.json, SHA256SUMS, the SBOMs,
+# the licence inventory and the lockfiles.
+#
+# The release stays a draft until a maintainer publishes it. Installed
+# copies of Tally only see it then, because the updater reads
+# releases/latest/download/latest.json, and a draft is never "latest".
+#
+# The tag must match the version in src-tauri/tauri.conf.json.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: Check the tag matches the app's version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the tag with tauri.conf.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(jq --raw-output .version src-tauri/tauri.conf.json)
+          if [ "v$version" != "$TAG" ]; then
+            echo "The tag $TAG does not match version $version in src-tauri/tauri.conf.json." >&2
+            exit 1
+          fi
+
+  installers:
+    name: Installers
+    needs: version
+    uses: ./.github/workflows/installers.yml
+    with:
+      release: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+  publish:
+    name: Draft the GitHub release
+    needs: installers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release_manifest.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-records
+          path: records
+      - name: Write latest.json and SHA256SUMS
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p records/build
+          mv dist/runtime-*.json dist/sizes-*.json records/build/
+          python3 scripts/release_manifest.py --dir dist --tag "$TAG" --repo "$REPO" \
+            --notes "See the release notes at https://github.com/$REPO/releases/tag/$TAG" \
+            --out dist/latest.json
+          (cd records/build && for f in *.json; do mv "$f" "../build-$f"; done) && rmdir records/build
+          cp records/* dist/
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          ls -l dist
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release create "$TAG" --repo "$REPO" --draft --verify-tag \
+            --title "Tally ${TAG#v}" --generate-notes dist/*
