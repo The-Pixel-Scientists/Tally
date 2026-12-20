@@ -14,6 +14,8 @@ export function tooBig(error: unknown): { message: string; neededBytes: number; 
   return { message: error.message, neededBytes: t.needed_bytes ?? 0, availableBytes: t.available_bytes ?? 0 };
 }
 
+export type ExportFormat = 'docx' | 'xlsx' | 'html' | 'py' | 'pyzip';
+
 export class EngineError extends Error {
   constructor(
     message: string,
@@ -45,6 +47,9 @@ export interface Engine {
   /** Takes back the newest change to the file, or, given a step, goes back to just before it. */
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;
   deleteResult(id: string, resultId: string): Promise<void>;
+  /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
+  /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
+  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; path?: string }): Promise<Blob | string>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
   openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile>;
