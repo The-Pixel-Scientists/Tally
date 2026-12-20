@@ -18,7 +18,7 @@ export async function connectEngine(): Promise<Engine> {
     await listen<EngineInfo>('engine://status', (event) => {
       info = event.payload;
     });
-    return httpEngine(() => info);
+    return { ...httpEngine(() => info), cancel: () => invoke<void>('engine_cancel') };
   }
   // pnpm dev:engine: a real engine started by hand, reached through Vite's proxy.
   const token = import.meta.env['VITE_ENGINE_TOKEN'] as string | undefined;

@@ -70,4 +70,11 @@ describe('httpEngine run', () => {
     await httpEngine(() => ready).run('F', { procedure: 'frequencies', slots: { vars: ['region'] }, options: { chart: 'bar' } });
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ procedure: 'frequencies', spec: { slots: { vars: ['region'] }, options: { chart: 'bar' } }, keep: true });
   });
+
+  it('passes on the file when the analysis saved variables', async () => {
+    stubFetch(() => [200, { result: { id: 'r1' }, file: { id: 'F', name: 'survey', changed_at: 'later' } }]);
+    const out = await httpEngine(() => ready).run('F', { procedure: 'hierarchical', slots: { vars: ['q1'] }, options: { save: true } });
+    expect(out.result.id).toBe('r1');
+    expect(out.file?.changed_at).toBe('later');
+  });
 });

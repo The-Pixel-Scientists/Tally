@@ -87,13 +87,13 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     },
     run: async (id, request) => {
       const file = find(id);
-      if (request.procedure === 'power') return stamp(recording.power);
+      if (request.procedure === 'power') return { result: stamp(recording.power) };
       if (file !== sample) throw cannot('run analyses on a file you opened');
       const recorded = recording.results.find((r) => r.procedure === request.procedure);
       if (!recorded) throw cannot(`run that analysis. It has recordings of ${recording.results.map((r) => r.title).join(', ')}`);
       const result = stamp(recorded);
       if (request.keep !== false) results.set(id, [...(results.get(id) ?? []), result]);
-      return copy(result);
+      return { result: copy(result) };
     },
     suggest: async (id, goalId, slots) => {
       find(id);

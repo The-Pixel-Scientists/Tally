@@ -55,7 +55,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
     results: async (id) => (await call<{ results: Result[] }>('GET', `${f(id)}/output`)).results,
     // The engine takes the dialog's answers as a spec: { slots, options }.
     run: async (id, { procedure, slots, options, keep }: RunRequest) =>
-      (await call<{ result: Result }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true })).result,
+      call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
     transform: (id, body) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/transform`, body),
     deleteResult: async (id, resultId) => {

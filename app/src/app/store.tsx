@@ -3,7 +3,7 @@
 // What the whole window shares: the engine, its catalogue, the open file and
 // its kept results, and which workspace is showing.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
@@ -35,6 +35,8 @@ interface Store {
   upload: (file: File) => Promise<void>;
   openPath: (path: string) => Promise<void>;
   run: (request: RunRequest) => Promise<Result | null>;
+  /** Stops the analysis in progress, where the engine can. Null where it cannot. */
+  cancelRun: (() => void) | null;
   deleteResult: (id: string) => Promise<void>;
   transform: (body: Record<string, unknown>) => Promise<void>;
   toasts: Toast[];
@@ -149,21 +151,38 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, fail, say],
   );
 
+  const cancelled = useRef(false);
+  const cancelRun = useMemo(() => {
+    const cancel = engine?.cancel;
+    if (!cancel) return null;
+    return () => {
+      cancelled.current = true;
+      cancel().catch(fail);
+    };
+  }, [engine, fail]);
+
   const run = useCallback(
     async (request: RunRequest) => {
       if (!engine || !file) return null;
+      cancelled.current = false;
       try {
-        const result = await engine.run(file.id, request);
+        const { result, file: changed } = await engine.run(file.id, request);
+        if (changed) {
+          setFile(changed);
+          setFiles(await engine.files());
+          say('The new variables are at the end of the file.', 'success');
+        }
         setResults(await engine.results(file.id));
         setFocusResult(result.id);
         setWorkspace('report');
         return result;
       } catch (error) {
-        fail(error);
+        if (cancelled.current) say('Stopped the analysis. Your files are as they were.');
+        else fail(error);
         return null;
       }
     },
-    [engine, file, fail],
+    [engine, file, fail, say],
   );
 
   const deleteResult = useCallback(
@@ -199,8 +218,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, []);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, deleteResult, transform, toasts, say, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, deleteResult, transform, toasts, say, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

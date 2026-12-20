@@ -126,7 +126,7 @@ function Overview() {
 }
 
 function ProcedureDialog({ procedure }: { procedure: Procedure }) {
-  const { file, run, engine } = useStore();
+  const { file, run, cancelRun, engine } = useStore();
   const [slots, setSlots] = useState<Record<string, string[]>>({});
   const [options, setOptions] = useState<Record<string, OptionValue>>(() => defaults(procedure));
   const [running, setRunning] = useState(false);
@@ -152,6 +152,10 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
     <form
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(e) => {
+        if (e.key === 'Escape' && running && cancelRun) {
+          e.preventDefault();
+          cancelRun();
+        }
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
           e.currentTarget.requestSubmit();
@@ -224,6 +228,11 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
         >
           Reset
         </Button>
+        {running && cancelRun && (
+          <Button type="button" aria-keyshortcuts="Escape" onClick={cancelRun}>
+            Cancel
+          </Button>
+        )}
         <Button variant="primary" type="submit" aria-disabled={needs !== null || running || undefined} aria-keyshortcuts={`${modKey === '⌘' ? 'Meta' : 'Control'}+Enter`}>
           <Icon name="run" />
           {running ? 'Running…' : `Run ${procedure.title}`}

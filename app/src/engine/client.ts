@@ -19,13 +19,16 @@ export class EngineError extends Error {
 export interface Engine {
   /** "engine" for the real one, "recorded" for the replayed answers. */
   readonly kind: 'engine' | 'recorded';
+  /** Stops a long analysis. Only the desktop app can: it restarts the engine, and the files stay. */
+  cancel?: () => Promise<void>;
   catalogue(): Promise<Catalogue>;
   files(): Promise<FileSummary[]>;
   file(id: string): Promise<DataFile>;
   rows(id: string, window: { offset: number; limit: number; first?: number; count?: number }): Promise<RowWindow>;
   check(id: string): Promise<Check>;
   results(id: string): Promise<Result[]>;
-  run(id: string, request: RunRequest): Promise<Result>;
+  /** Runs an analysis. `file` comes back when the analysis saved new variables to it. */
+  run(id: string, request: RunRequest): Promise<{ result: Result; file?: DataFile }>;
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string }>;
   deleteResult(id: string, resultId: string): Promise<void>;

@@ -61,4 +61,26 @@ describe('Tally', () => {
     expect(within(last).getByText(/most common answer for Region/)).toBeTruthy();
     expect(within(last).getByRole('table', { name: 'Region' })).toBeTruthy();
   });
+
+  it('cancels a long analysis where the engine can, and keeps the person in the dialog', async () => {
+    const user = userEvent.setup();
+    const base = recordedEngine(recording as unknown as Recording);
+    let stop: (reason: Error) => void = () => {};
+    const cancel = vi.fn(async () => stop(new Error('The engine restarted.')));
+    const engine = { ...base, cancel, run: () => new Promise<never>((_, reject) => (stop = reject)) };
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
+    await user.keyboard('region{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Run Frequencies' }));
+    expect(await screen.findByRole('button', { name: 'Running…' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/Stopped the analysis/)).toBeTruthy();
+    expect(screen.queryByText('The engine restarted.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run Frequencies' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
 });
