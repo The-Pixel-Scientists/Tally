@@ -4,6 +4,7 @@
 pub mod engine;
 pub mod files;
 pub mod menu;
+pub mod update;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -46,6 +47,11 @@ pub fn run() {
         .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .setup(|app| {
             app.manage(files::Files::load(app.handle()));
+            app.manage(update::Updates::load(app.handle()));
+            if let Some(updater) = update::plugin() {
+                app.handle().plugin(updater)?;
+            }
+            update::check_after_launch(app.handle());
             app.set_menu(menu::build(app.handle())?)?;
             let cwd = std::env::current_dir().unwrap_or_default();
             files::open_from_system(
@@ -68,7 +74,11 @@ pub fn run() {
             menu::new_window_command,
             files::recent_files,
             files::add_recent_file,
-            files::take_pending_opens
+            files::take_pending_opens,
+            update::update_status,
+            update::set_update_checks,
+            update::check_for_updates,
+            update::install_update
         ])
         .build(tauri::generate_context!())
         .expect("Tally could not start");
