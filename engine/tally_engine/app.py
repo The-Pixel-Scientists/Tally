@@ -18,6 +18,7 @@ reaches a route (guard below). The person's files are their own folder
     GET    /files/<id>                       its description
     PATCH  /files/<id>                       rename
     DELETE /files/<id>
+    POST   /files/<id>/save                  save it as a project (.tally): to a path, or where it was last saved
     POST   /files/<id>/duplicate
     GET    /files/<id>/rows                  a window of the data
     GET    /files/<id>/check                 the data check: what is worth a look before analysing
@@ -50,7 +51,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import chooser, export as exporting, quality, replay, transforms
+from . import chooser, export as exporting, project, quality, replay, transforms
 from .datasets import (FILE_TYPES, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -264,7 +265,10 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None,
     async def open_path(request: Request):
         """A file on this computer, chosen in the shell's Open dialog. It is
         read where it is and copied into Tally's folder; the original is never
-        changed. Its full path is not kept, only its name."""
+        changed. Its full path is not kept, only its name. A Tally project
+        (.tally) is opened as one (project.py), and keeps its path so that
+        Save can write back to it; a project already open is not opened
+        twice."""
         files = files_for(request)
         data = await body(request)
         given = data.get("path")
@@ -273,6 +277,13 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None,
         path = os.path.abspath(os.path.expanduser(given))
         if not os.path.isfile(path):
             raise Problem("That file is not there. It may have been moved or deleted.", 404)
+        if project.is_project(path):
+            def work_project():
+                for f in files.list():
+                    if f.get("project_path") and os.path.normcase(f["project_path"]) == os.path.normcase(path):
+                        return {"file": f, "already_open": True}
+                return {"file": summary(project.open_project(files, path))}
+            return await run_in_threadpool(work_project)
         check_upload({"fileName": os.path.basename(path), "size": os.path.getsize(path)})
 
         def work():
@@ -281,7 +292,19 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None,
 
     # ------------------------------------------------------------ one file
     def describe(files: Files, meta: dict) -> dict:
-        return {**meta, "base": base_of_file(meta), "can_undo": files.can_undo(meta["id"])}
+        return {**meta, "base": base_of_file(meta), "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
+
+    @app.post("/files/{file_id}/save")
+    async def save_project(file_id: str, request: Request):
+        """Save the file as a project: to "path" (Save as), or to where it
+        was last saved (Save)."""
+        files = files_for(request)
+        data = await body(request)
+        path = data.get("path")
+        if path is not None and (not isinstance(path, str) or not path.strip()):
+            raise Problem("Choose where to save the project.")
+        meta = await run_in_threadpool(project.save, files, file_id, path)
+        return {"file": describe(files, meta)}
 
     @app.get("/files/{file_id}")
     def get_file(file_id: str, request: Request):

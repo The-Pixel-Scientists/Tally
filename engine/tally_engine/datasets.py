@@ -576,7 +576,10 @@ class Files:
         meta = json.loads(old_meta)
         now_meta = self.store.read(p.meta)
         if now_meta is not None:
-            meta["name"] = json.loads(now_meta).get("name") or meta["name"]      # a rename is not a change to undo
+            current = json.loads(now_meta)
+            meta["name"] = current.get("name") or meta["name"]      # a rename is not a change to undo
+            if current.get("project"):                              # nor is saving it as a project
+                meta["project"] = current["project"]
         meta["changed_at"] = iso()
         meta["opened_at"] = iso()
         if old_data is not None:
@@ -607,6 +610,7 @@ class Files:
         new["name"] = clean_name(name or f"{meta['name']} (copy)")
         new["created_at"] = new["opened_at"] = new["changed_at"] = iso()
         new["source"] = {"kind": "copy", "of": meta["name"]}
+        new.pop("project", None)      # a copy is not the project it came from
         new["base"] = base_of_file(meta)
         src, dst = self.paths(file_id), self.paths(new["id"])
         data = self.store.read(src.data)
@@ -644,6 +648,7 @@ def summary(meta: dict) -> dict:
         "id": meta["id"], "name": meta["name"], "rows": meta.get("rows", 0), "variables": len(meta.get("variables", [])),
         "bytes": meta.get("bytes", 0), "created_at": meta["created_at"], "opened_at": meta["opened_at"],
         "source": meta.get("source", {}), "weight": meta.get("weight"),
+        "project_path": (meta.get("project") or {}).get("path"),
     }
 
 

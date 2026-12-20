@@ -1,0 +1,138 @@
+"""Project files (.tally, project.py): saved, opened again with everything
+that makes it the same piece of work, saved back to the same place, and
+safe to open when someone else made it."""
+
+import io
+import json
+import zipfile
+
+import pytest
+
+from conftest import data
+from test_engine import client, upload  # noqa: F401  (client is a fixture)
+
+
+def worked_on(client):
+    f = upload(client, data("study"), "Clinic survey.csv")
+    url = f"/files/{f['id']}"
+    for change in ({"op": "variable", "name": "gender", "label": "Gender", "values": {"1": "Women", "2": "Men"}, "missing": [9]},
+                   {"op": "weight", "var": "wt"}, {"op": "select", "expr": "age >= 30"}):
+        assert client.post(f"{url}/transform", json=change).status_code == 200, change
+    r = client.post(f"{url}/run", json={"procedure": "crosstabs", "spec": {"slots": {"rows": ["region"], "cols": ["gender"]}}})
+    assert r.status_code == 200, r.text
+    return f["id"], r.json()["result"]
+
+
+def test_a_project_holds_the_whole_piece_of_work(client, tmp_path):
+    fid, result = worked_on(client)
+    assert client.get(f"/files/{fid}").json()["file"]["unsaved"] is None, "never saved as a project"
+    saved = client.post(f"/files/{fid}/save", json={"path": str(tmp_path / "Clinic")})
+    assert saved.status_code == 200, saved.text
+    path = tmp_path / "Clinic.tally"
+    assert path.is_file() and saved.json()["file"]["project"]["path"] == str(path) and saved.json()["file"]["unsaved"] is False
+    with zipfile.ZipFile(path) as z:
+        assert sorted(z.namelist()) == sorted(["tally.json", "meta.json", "data.parquet", "output.json"])
+        assert json.loads(z.read("tally.json"))["format"] == "tally-project"
+    client.delete(f"/files/{fid}")
+    opened = client.post("/files/open", json={"path": str(path)})
+    assert opened.status_code == 200, opened.text
+    again = client.get(f"/files/{opened.json()['file']['id']}").json()["file"]
+    gender = [v for v in again["variables"] if v["name"] == "gender"][0]
+    assert gender["label"] == "Gender" and gender["values"] == {"1": "Women", "2": "Men"} and gender["missing"] == [9]
+    assert again["weight"] == "wt" and again["filter"] == {"expr": "age >= 30"} and again["rows"] == 600
+    assert again["unsaved"] is False and again["project"]["path"] == str(path)
+    kept = client.get(f"/files/{again['id']}/output").json()["results"]
+    assert [r["id"] for r in kept] == [result["id"]] and kept[0]["script"] == result["script"]
+    rerun = client.post(f"/files/{again['id']}/run", json={"procedure": "crosstabs", "spec": {"slots": {"rows": ["region"], "cols": ["gender"]}}}).json()["result"]
+    assert json.dumps(rerun["blocks"], sort_keys=True) == json.dumps(result["blocks"], sort_keys=True), "the same figures after a round trip"
+
+
+def test_save_goes_back_to_the_same_place_and_says_when_there_is_more_to_save(client, tmp_path):
+    fid, _ = worked_on(client)
+    url = f"/files/{fid}"
+    tmp_path = tmp_path / "Documents"
+    tmp_path.mkdir()
+    assert client.post(f"{url}/save", json={}).status_code == 400, "Save with no path yet asks where"
+    client.post(f"{url}/save", json={"path": str(tmp_path / "Work.tally")})
+    for change in ({"op": "weight", "var": None}, {"op": "compute", "target": "twice", "expr": "age * 2"}):
+        client.post(f"{url}/transform", json=change)
+        assert client.get(url).json()["file"]["unsaved"] is True, change
+        assert client.post(f"{url}/save", json={}).json()["file"]["unsaved"] is False
+    client.post(f"{url}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}})
+    assert client.get(url).json()["file"]["unsaved"] is True, "a new result is something to save"
+    client.post(f"{url}/save", json={})
+    with zipfile.ZipFile(tmp_path / "Work.tally") as z:
+        assert "twice" in json.loads(z.read("meta.json"))["variables"].__repr__() and len(json.loads(z.read("output.json"))) == 2
+    assert [p.name for p in tmp_path.iterdir()] == ["Work.tally"], "nothing left beside it"
+    back = client.post(f"{url}/undo").json()["file"]
+    assert back["project"]["path"] == str(tmp_path / "Work.tally"), "undo does not forget where the project is"
+    copy = client.post(f"{url}/duplicate").json()["file"]
+    assert client.get(f"/files/{copy['id']}").json()["file"]["unsaved"] is None, "a copy is not the project"
+
+
+def test_a_project_already_open_is_not_opened_twice(client, tmp_path):
+    fid, _ = worked_on(client)
+    client.post(f"/files/{fid}/save", json={"path": str(tmp_path / "Once.tally")})
+    again = client.post("/files/open", json={"path": str(tmp_path / "Once.tally")}).json()
+    assert again["already_open"] is True and again["file"]["id"] == fid
+    assert len(client.get("/files").json()["files"]) == 1
+
+
+def make(tmp_path, members: dict, name="x.tally"):
+    path = tmp_path / name
+    with zipfile.ZipFile(path, "w") as z:
+        for k, v in members.items():
+            z.writestr(k, v if isinstance(v, bytes) else json.dumps(v))
+    return path
+
+
+def parquet_bytes():
+    buf = io.BytesIO()
+    data("binary").to_parquet(buf)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("members, says", [
+    ({}, "missing a part"),
+    ({"tally.json": {"format": "something else"}, "meta.json": {}, "output.json": [], "data.parquet": b""}, "not a Tally project"),
+    ({"tally.json": {"format": "tally-project", "version": 99}, "meta.json": {}, "output.json": [], "data.parquet": b""}, "newer Tally"),
+    ({"tally.json": {"format": "tally-project", "version": 1}, "meta.json": {"variables": []}, "output.json": [], "data.parquet": b"not parquet"}, "data cannot be read"),
+    ({"tally.json": {"format": "tally-project", "version": 1}, "meta.json": {"variables": []}, "output.json": {"a": 1}, "data.parquet": b""}, "results cannot be read"),
+    ({"tally.json": b"{nope", "meta.json": {}, "output.json": [], "data.parquet": b""}, "cannot be read"),
+])
+def test_a_damaged_or_strange_project_is_refused_plainly(client, tmp_path, members, says):
+    got = client.post("/files/open", json={"path": str(make(tmp_path, members))})
+    assert got.status_code == 400 and says in got.json()["error"], got.text
+    assert client.get("/files").json()["files"] == []
+
+
+def test_a_project_from_someone_else_cannot_carry_anything_in(client, tmp_path):
+    """Only the parts of a description Tally knows are kept; a weight or a
+    split that names no variable goes; and a member that is not one of the
+    four is never read."""
+    meta = {"name": "Theirs", "variables": [{"name": "a", "label": "A"}], "weight": "nope", "split": ["nope", 3], "owner": "x",
+            "project": {"path": "/etc/passwd"}, "id": "AAAAAAAAAAAAAAAAAAAAAA", "filter": {"expr": "a > 0", "evil": 1}}
+    path = make(tmp_path, {"tally.json": {"format": "tally-project", "version": 1}, "meta.json": meta, "output.json": [{"id": "r1"}],
+                           "data.parquet": parquet_bytes(), "../escape.txt": "x"})
+    got = client.post("/files/open", json={"path": str(path)})
+    assert got.status_code == 200, got.text
+    f = client.get(f"/files/{got.json()['file']['id']}").json()["file"]
+    assert f["id"] != "AAAAAAAAAAAAAAAAAAAAAA" and "owner" not in f and f["weight"] is None and f["split"] == []
+    assert f["project"]["path"] == str(path) and f["filter"] == {"expr": "a > 0"} and f["name"] == "Theirs"
+    assert not (tmp_path.parent / "escape.txt").exists()
+
+
+def test_a_huge_member_is_not_unpacked(client, tmp_path, monkeypatch):
+    from tally_engine import project
+
+    monkeypatch.setattr(project, "MOST_JSON", 1000)
+    path = make(tmp_path, {"tally.json": {"format": "tally-project", "version": 1}, "meta.json": {"variables": [], "pad": "x" * 5000},
+                           "output.json": [], "data.parquet": parquet_bytes()})
+    got = client.post("/files/open", json={"path": str(path)})
+    assert got.status_code == 400 and "larger than Tally can open" in got.json()["error"]
+
+
+def test_saving_where_it_cannot_says_so(client, tmp_path):
+    fid, _ = worked_on(client)
+    assert client.post(f"/files/{fid}/save", json={"path": str(tmp_path / "no such folder" / "x.tally")}).status_code == 404
+    assert client.post(f"/files/{fid}/save", json={"path": ""}).status_code == 400
