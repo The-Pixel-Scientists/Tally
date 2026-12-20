@@ -146,6 +146,33 @@ describe('Changing the file', () => {
     expect(screen.getByRole('tab', { name: 'Steps' })).toBeTruthy();
   });
 
+  it('weights with a sampling design and sets the base, and the file bar says so', async () => {
+    const user = userEvent.setup();
+    render(<App engine={recordedEngine(recording as unknown as Recording)} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Change/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Weight cases…' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Weight cases' });
+    await user.click(within(dialog).getByRole('button', { name: 'Add a variable to Weight' }));
+    await user.keyboard('wt{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Add a variable to Strata' }));
+    await user.keyboard('region{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Weight' }));
+    expect(await screen.findByText('Weight wt (strata region)')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /^Change/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Base for percentages…' }));
+    dialog = await screen.findByRole('dialog', { name: 'Base for percentages' });
+    await user.click(within(dialog).getByRole('radio', { name: /Everyone asked/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Set' }));
+    expect(await screen.findByText('Percentages of everyone asked')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Turn off weighting' }));
+    await waitFor(() => expect(screen.queryByText(/^Weight wt/)).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Base percentages on the cases with an answer' }));
+    await waitFor(() => expect(screen.queryByText('Percentages of everyone asked')).toBeNull());
+  });
+
   it('goes back to before any step where the engine keeps the history', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);

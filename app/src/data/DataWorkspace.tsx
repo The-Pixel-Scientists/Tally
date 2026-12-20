@@ -7,6 +7,7 @@ import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
+import type { DataFile } from '../engine/types.ts';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ChangeMenu } from './ChangeMenu.tsx';
 import { CheckView } from './CheckView.tsx';
@@ -49,9 +50,10 @@ export function DataWorkspace() {
             <span>{file.variables.length} variables</span>
             <span aria-hidden="true">·</span>
             <span>{file.source.kind === 'pasted' ? 'Pasted' : file.source.format}</span>
-            <FileState icon="weight" label="Weight" value={file.weight} onClear={() => void transform({ op: 'weight', var: null })} />
+            <FileState icon="weight" label="Weight" value={weightWords(file)} onClear={() => void transform({ op: 'weight', var: null })} clear="Turn off weighting" />
             <FileState icon="filter" label="Filter" value={file.filter?.expr ?? null} onClear={() => void transform({ op: 'select', mode: 'all' })} />
             <FileState icon="split" label="Split by" value={file.split.length ? file.split.join(', ') : null} onClear={() => void transform({ op: 'split', vars: [] })} />
+            <FileState icon="table" label="Percentages of" value={file.base === 'asked' ? 'everyone asked' : null} onClear={() => void transform({ op: 'base', base: 'valid' })} clear="Base percentages on the cases with an answer" />
           </>
         }
         actions={
@@ -91,7 +93,16 @@ export function DataWorkspace() {
   );
 }
 
-function FileState({ icon, label, value, onClear }: { icon: IconName; label: string; value: string | null; onClear: () => void }) {
+/** The weight as the bar shows it: its variable, its kind and the sampling design. */
+export function weightWords(file: DataFile): string | null {
+  if (!file.weight) return null;
+  const d = file.design;
+  if (d?.kind === 'frequency') return `${file.weight} (frequency)`;
+  const parts = [d?.strata && `strata ${d.strata}`, d?.cluster && `clusters ${d.cluster}`].filter(Boolean);
+  return parts.length ? `${file.weight} (${parts.join(', ')})` : file.weight;
+}
+
+function FileState({ icon, label, value, onClear, clear }: { icon: IconName; label: string; value: string | null; onClear: () => void; clear?: string }) {
   if (!value) return null;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-info-soft py-0.5 pr-1 pl-2 text-xs font-medium text-info">
@@ -100,7 +111,7 @@ function FileState({ icon, label, value, onClear }: { icon: IconName; label: str
       <button type="button" onClick={onClear} className="inline-flex size-5 items-center justify-center rounded-full hover:bg-info/15">
         <Icon name="close" className="size-3" />
         <span className="sr-only">
-          Clear {label.toLowerCase()}
+          {clear ?? `Clear ${label.toLowerCase()}`}
         </span>
       </button>
     </span>
