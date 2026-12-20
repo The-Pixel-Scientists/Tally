@@ -3,7 +3,7 @@
 // A chart from a result, drawn by @tally/charts (packages/charts) at the
 // width of its card in the current colour scheme, with its legend in words.
 
-import { chartTable, describeChart, drawChart } from '@tally/charts';
+import { chartFooter, chartTable, describeChart, drawChart } from '@tally/charts';
 import type { Chart, LegendEntry } from '@tally/charts';
 import { useEffect, useRef, useState } from 'react';
 
@@ -33,27 +33,34 @@ export function ResultChart({ chart }: { chart: Chart }) {
     return () => drawn.svg?.remove();
   }, [chart, palette, width]);
 
+  const footer = chartFooter(chart);
   return (
     <figure className="flex flex-col gap-2">
-      <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <span className="text-sm font-semibold">{chart.title}</span>
-        {legend.length > 0 && (
-          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Legend">
-            {legend.map((l) => (
-              <li key={l.name} className="inline-flex items-center gap-1.5">
-                {l.line ? (
-                  <span aria-hidden="true" className="w-4 border-t-2" style={{ borderColor: l.colour, borderTopStyle: l.line }} />
-                ) : (
-                  <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: l.colour }} />
-                )}
-                {l.name}
-              </li>
-            ))}
-          </ul>
-        )}
+      <figcaption className="flex flex-col gap-1">
+        {chart.headline && <span className="text-base font-semibold text-balance">{chart.headline}</span>}
+        {chart.headline && chart.subtitle && <span className="text-sm text-muted">{chart.subtitle}</span>}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <span className={chart.headline ? 'text-sm text-muted' : 'text-sm font-semibold'}>{chart.title}</span>
+          {legend.length > 0 && (
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Legend">
+              {legend.map((l) => (
+                <li key={l.name} className="inline-flex items-center gap-1.5">
+                  {l.line ? (
+                    <span aria-hidden="true" className="w-4 border-t-2" style={{ borderColor: l.colour, borderTopStyle: l.line }} />
+                  ) : (
+                    <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: l.colour }} />
+                  )}
+                  {l.name}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </figcaption>
       <div ref={holder} className="tally-chart min-h-10 w-full text-muted" />
       {'note' in chart && chart.note ? <p className="text-xs text-muted">{chart.note}</p> : null}
+      {!chart.headline && chart.subtitle && <p className="text-xs text-muted">{chart.subtitle}</p>}
+      {footer && <p className="text-xs text-muted">{footer}</p>}
       <Behind chart={chart} />
     </figure>
   );

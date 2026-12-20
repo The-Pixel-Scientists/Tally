@@ -99,4 +99,22 @@ export interface ForestChart {
   log: boolean;
 }
 
-export type Chart = BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart;
+/**
+ * The words around a chart, from version 2 of the engine's description
+ * (#78). All are optional: a chart from an older result has none of them,
+ * and the engine writes the headline and description one family of analyses
+ * at a time. The title stays the chart's plain label.
+ */
+export interface ChartWords {
+  version?: number;
+  /** The finding, as a title: "Women worried more than men about crime". */
+  headline?: string;
+  /** Who was counted: the file, its weight, selection, split and base. */
+  subtitle?: string;
+  /** The source, and the cases behind the chart when the analysis says. */
+  footer?: { source: string; n?: number; n_label?: string };
+  /** The text description, written by the engine from templates. */
+  description?: string;
+}
+
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart) & ChartWords;

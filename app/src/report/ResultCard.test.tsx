@@ -60,4 +60,32 @@ describe('How a result was worked out', () => {
     expect(screen.getByText('Each region in turn.')).toBeTruthy();
     expect(screen.getByText('Cases with no answer are left out.')).toBeTruthy();
   });
+
+  it('puts a version 2 chart under its headline and subtitle, with its source under it', () => {
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    const result: Result = {
+      ...base,
+      blocks: [
+        {
+          type: 'chart',
+          chart: {
+            kind: 'bar', title: 'region', x_label: 'region', y_label: '%', categories: ['North', 'South'], series: [{ name: 'Valid percent', values: [55, 45] }], stacked: false, horizontal: false, suffix: '%', decimals: 1,
+            version: 2, headline: 'More people live in the North', subtitle: 'study; weighted by wt', footer: { source: 'study', n: 600 },
+          },
+        },
+      ],
+    };
+    render(
+      <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+        <ResultCard result={result} highlight={false} onDelete={() => {}} />
+      </StoreProvider>,
+    );
+    const figure = screen.getByRole('figure');
+    expect(figure.querySelector('figcaption')!.textContent).toMatch(/^More people live in the Northstudy; weighted by wtregion/);
+    expect(screen.getByText('Source: study · N = 600')).toBeTruthy();
+  });
 });
