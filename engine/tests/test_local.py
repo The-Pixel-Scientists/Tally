@@ -208,3 +208,41 @@ def test_a_change_that_fails_while_writing_leaves_the_file_as_it_was(client, sto
     assert (base / "undo" / "data.parquet").read_bytes() == before and data_in(base).read_bytes() != before
     client.post(f"/files/{f['id']}/undo")
     assert data_in(base).read_bytes() == before and not (base / "undo").exists()
+
+
+# ---------------------------------------------------------------- downloads
+
+def test_a_csv_download_keeps_every_value_and_labels_each_code():
+    """The CSV is written a batch at a time by pyarrow. What it holds reads
+    back as the data was: every number to the last digit, text with commas,
+    quotes and line breaks, dates, gaps; and with labels, each code's label
+    (a code with none stays a plain number)."""
+    import io
+
+    import numpy as np
+    import pandas as pd
+
+    from tally_engine import datasets
+
+    df = pd.DataFrame({
+        "x": [1.0, -2.5, np.nan, 0.1 + 0.2, 1e20, 1e-7],
+        "id": [123456789012.0, 1, 2, 3, 4, np.nan],
+        "t": pd.Series(["a,b", 'say "hi"', None, "two\nlines", "£€", "=1+2"], dtype=object),
+        "d": pd.to_datetime(["2026-12-20", None, "1900-01-01", "2099-12-31", "2024-02-29", "2026-01-01"]),
+        "c": [1.0, 2, 9, np.nan, 3, 1],
+    })
+    raw = datasets.csv_bytes(df, {})
+    assert raw.startswith(b"\xef\xbb\xbfx,id,t,d,c\n") and b"123456789012," in raw and b"2026-12-20" in raw
+    back = pd.read_csv(io.BytesIO(raw), encoding="utf-8-sig", keep_default_na=False, na_values=[""])
+    assert back["x"].equals(df["x"]) and back["id"].equals(df["id"]) and back["c"].equals(df["c"])
+    assert back["t"].tolist()[:2] + back["t"].tolist()[3:] == ["a,b", 'say "hi"', "two\nlines", "£€", "=1+2"] and pd.isna(back["t"][2])
+    assert pd.to_datetime(back["d"]).equals(df["d"])
+    named = datasets.csv_bytes(df, {"c": {"values": {"1": "Yes", "2": "No"}}})
+    assert pd.read_csv(io.BytesIO(named), encoding="utf-8-sig")["c"].tolist()[:3] == ["Yes", "No", "9"]
+    small = datasets.CSV_BATCH
+    try:
+        datasets.CSV_BATCH = 4                  # several batches, one header
+        assert datasets.csv_bytes(df, {}) == raw
+    finally:
+        datasets.CSV_BATCH = small
+    assert datasets.csv_bytes(df.iloc[:0], {}) == b"\xef\xbb\xbfx,id,t,d,c\n"
