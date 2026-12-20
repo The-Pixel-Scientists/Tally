@@ -12,9 +12,10 @@ your data never leaves your computer.
 
 ## Status
 
-Tally is at the planning stage. There is nothing to install yet. The
+Tally is in development. There is nothing to install yet. The
 [plan](docs/PLAN.md) says what it will be and the [roadmap](docs/ROADMAP.md)
-says when, with v1.0 planned for 11 June 2027.
+says when, with a public beta planned for 12 February 2027 and v1.0 for
+19 March 2027.
 
 ## What it will do
 
