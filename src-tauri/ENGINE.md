@@ -99,7 +99,7 @@ items carry no shortcut, so the page's own Ctrl+1 to 3 and Ctrl+K fire once.
 
 ```bash
 cd src-tauri
-pnpm --dir ../app install   # once
+pnpm --dir ../app install   # once (Tauri runs its own build hooks from the repository root)
 cargo tauri dev      # the shell, the stub engine and the interface on Vite
 cargo test           # drives the supervisor against the stub; needs python3
 ```
