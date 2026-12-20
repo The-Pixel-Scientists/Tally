@@ -4,31 +4,13 @@
 // follows the colour scheme. Series take the colours in their fixed order and
 // never cycle: a ninth series is not given a made-up colour.
 
+import { themeFromCss } from '@tally/charts';
+import type { ChartTheme } from '@tally/charts';
 import { useEffect, useState } from 'react';
 
-export interface ChartPalette {
-  series: string[];
-  mark: string;
-  ink: string;
-  muted: string;
-  grid: string;
-  surface: string;
-  diverge: [string, string, string];
-}
+export type ChartPalette = ChartTheme;
 
-function read(): ChartPalette {
-  const css = getComputedStyle(document.documentElement);
-  const v = (name: string) => css.getPropertyValue(`--color-${name}`).trim() || '#888888';
-  return {
-    series: Array.from({ length: 8 }, (_, i) => v(`series-${i + 1}`)),
-    mark: v('mark'),
-    ink: v('ink'),
-    muted: v('muted'),
-    grid: v('grid'),
-    surface: v('surface'),
-    diverge: [v('diverge-low'), v('diverge-mid'), v('diverge-high')],
-  };
-}
+const read = (): ChartPalette => themeFromCss(document.documentElement);
 
 /** The palette, read again whenever the page's colour scheme changes. */
 export function usePalette(): ChartPalette {

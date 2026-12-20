@@ -1,0 +1,5 @@
+# The interface and the packages it is built from. packages/charts draws
+# Tally's charts and knows nothing about the app (docs/STUDIO.md).
+packages:
+  - .
+  - packages/*

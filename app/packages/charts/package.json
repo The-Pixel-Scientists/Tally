@@ -1,0 +1,14 @@
+{
+  "name": "@tally/charts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tally's charts: a chart description from the engine in, an SVG out. Knows nothing about the app.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@observablehq/plot": "0.6.19"
+  }
+}

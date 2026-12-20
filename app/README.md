@@ -23,8 +23,9 @@ Node 22.12 or later and pnpm 10.
 | `src/engine/` | The engine client: HTTP to the real engine inside the shell, recorded answers outside it |
 | `src/shell/` | The window: side column, command palette and messages |
 | `src/data/` | Cases grid, variables and the data check |
-| `src/analyse/` | The analysis list and the dialogs drawn from the engine's catalogue |
-| `src/report/` | Results: sentences, tables, charts (Observable Plot) and scripts |
+| `src/analyse/` | Basic mode's guide, the analysis list and the dialogs drawn from the engine's catalogue |
+| `src/report/` | Results: sentences, tables, charts and scripts |
+| `packages/charts/` | `@tally/charts`: a chart description in, an SVG out, with no knowledge of the app |
 | `src/ui/` | Tally's own small parts: mark, icons, workspace header |
 | `fixtures/` | Recorded engine answers (see `fixtures/README.md`) |
 

@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// @tally/charts: a chart description from Tally's engine in, an SVG out.
+// It knows nothing about the app's store or the engine client, so anything
+// that wants Tally's charts can use it unchanged (docs/STUDIO.md).
+
+export { build, drawChart, logTicks } from './draw.ts';
+export type { DrawOptions, Drawn, LegendEntry } from './draw.ts';
+export { fixed } from './number.ts';
+export { themeFromCss } from './theme.ts';
+export type { ChartTheme } from './theme.ts';
+export type * from './types.ts';
