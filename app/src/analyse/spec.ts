@@ -28,6 +28,9 @@ export function missing(p: Procedure, slots: Record<string, string[]>): string |
       return `Add ${more === 1 && slot.min === 1 ? 'a variable' : `${more} more ${more === 1 ? 'variable' : 'variables'}`} to ${slot.label}.`;
     }
   }
+  for (const rule of p.one_of ?? []) {
+    if (rule.slots.every((id) => (slots[id]?.length ?? 0) === 0)) return rule.message;
+  }
   return null;
 }
 
