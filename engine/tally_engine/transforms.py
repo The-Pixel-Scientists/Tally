@@ -846,8 +846,9 @@ def narrow_change(files, meta: dict, op: str, o: dict) -> dict | None:
     changed = [c for c in cols if c in told or not out[c].equals(df[c])] + added
     if not changed:
         return None
-    work = files.save_columns(work, out[changed], known=res.get("known"))
-    return {"say": res.get("say", "Done."), "meta": work}
+    say = res.get("say", "Done.")
+    work = files.save_columns(work, out[changed], known=res.get("known"), step={"op": op, "say": say})
+    return {"say": say, "meta": work}
 
 
 def apply(files, file_id: str, op: str, o: dict) -> dict:
@@ -877,10 +878,11 @@ def apply(files, file_id: str, op: str, o: dict) -> dict:
         out["new_file"] = {"id": made["id"], "name": made["name"]}
         out["meta"] = meta
         return out
+    step = {"op": op, "say": out["say"]}
     if "df" in res:
-        meta = files.save(meta, res["df"], known=res.get("known"))
+        meta = files.save(meta, res["df"], known=res.get("known"), step=step)
     else:
-        files.keep_description(file_id)
+        files.record_step(meta, step)
         files.write_meta(meta)
     out["meta"] = meta
     return out

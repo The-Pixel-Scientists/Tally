@@ -567,7 +567,7 @@ def keep_effects(files, meta: dict, result: Result) -> dict:
             df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
             known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
             names.append(name)
-        files.save(meta, df, known=known)
+        files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis."})
         done["saved"] = names
     if result.new_file:
         made = files.create(result.new_file["name"], result.new_file["frame"], result.new_file.get("known"), {"kind": "analysis", "from": meta.get("id")})

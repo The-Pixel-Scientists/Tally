@@ -66,8 +66,9 @@ objects that grew). Measured on 20 December 2026:
   cost a call per distinct value on every measure. The check got about 3.5 times faster at 500,000
   cases.
 
-- The data is written straight to disk, and the undo copy is a second name for the old file, not
-  a copy read through memory (#62).
+- The data is written straight to disk, and Undo keeps the old file where it is rather than a
+  copy read through memory (#62). Up to twenty earlier versions are kept, fewer once they would
+  take more than 2 GB of disk.
 - Each file's data is read where it is kept rather than copied into a working cache first, so a
   file takes half the disk space it did (#63). Each save writes the data under a new name, so a
   read that has the old file open never stands in a save's way, on Windows either. Measured again

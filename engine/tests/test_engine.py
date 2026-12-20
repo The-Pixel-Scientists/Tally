@@ -12,6 +12,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from conftest import data
+from pathlib import Path
+
 from tally_engine import chooser, datasets, transforms
 from tally_engine.app import create_app
 from tally_engine.expressions import FormulaError, evaluate, mask
@@ -305,7 +307,8 @@ def test_data_menu_changes_and_undo(client):
     assert {r["row"] for r in table["rows"]} >= {"North or South", "East or West"} and any(c["label"] == "Women" for c in table["columns"])
     client.post(url, json={"op": "delete_variables", "vars": ["half"]}, headers=ME)
     back = client.post(f"/files/{f['id']}/undo", headers=ME).json()["file"]
-    assert "half" in {v["name"] for v in back["variables"]} and back["can_undo"] is False
+    assert "half" in {v["name"] for v in back["variables"]} and back["can_undo"] is True, "the earlier changes can still be undone"
+    assert [s["op"] for s in back["steps"]] == ["compute", "recode", "variable", "select", "weight"]
     # Undo takes back the last change and only that one, whether it changed the data or the settings.
     client.post(url, json={"op": "compute", "target": "twice", "expr": "age * 2"}, headers=ME)
     split = client.post(url, json={"op": "split", "vars": ["gender"]}, headers=ME).json()["file"]
@@ -313,9 +316,13 @@ def test_data_menu_changes_and_undo(client):
     client.patch(f"/files/{f['id']}", json={"name": "Renamed since"}, headers=ME)
     back = client.post(f"/files/{f['id']}/undo", headers=ME).json()["file"]
     assert back["split"] == [] and back["weight"] == "wt" and "twice" in {v["name"] for v in back["variables"]} and back["name"] == "Renamed since"
-    assert back["can_undo"] is False and client.post(f"/files/{f['id']}/undo", headers=ME).status_code == 400
+    assert back["can_undo"] is True and back["steps"][-1]["op"] == "compute"
     at = [v["name"] for v in back["variables"]].index("twice")
     assert client.get(f"/files/{f['id']}/rows?offset=0&limit=1&first={at}&count=1", headers=ME).json()["cols"] == ["twice"]
+    for _ in range(6):
+        gone = client.post(f"/files/{f['id']}/undo", headers=ME).json()["file"]
+    assert gone["steps"] == [] and gone["can_undo"] is False and gone["weight"] is None and "older" not in {v["name"] for v in gone["variables"]}
+    assert client.post(f"/files/{f['id']}/undo", headers=ME).status_code == 400
     made = client.post(url, json={"op": "aggregate", "by": ["region"], "measures": [{"var": "score1", "fn": "mean"}]}, headers=ME).json()
     assert made["new_file"]["name"].endswith("(aggregated)") and len(client.get("/files", headers=ME).json()["files"]) == 2
 
@@ -392,7 +399,9 @@ def test_a_save_while_the_data_is_being_read_does_not_get_in_its_way(study, file
         assert reading.read(4) == b"PAR1"
     assert len(files.read_frame(meta)) == 600 and "d" in files.read_frame(meta).columns
     files._sweep(meta)
-    assert sorted(p.name for p in new.parent.glob("data*.parquet")) == [new.name]
+    assert sorted(p.name for p in new.parent.glob("data*.parquet")) == sorted([new.name, old.name]), "the old one is kept for Undo"
+    files.undo(meta["id"])
+    assert sorted(p.name for p in new.parent.glob("data*.parquet")) == [old.name]
 
 
 
@@ -620,3 +629,63 @@ def test_text_is_tidied_the_same_whichever_way_it_arrives():
         got = datasets.tidy_frame(pd.DataFrame({"x": column}))["x"]
         assert [None if pd.isna(v) else v for v in got.tolist()[:7]] == want, column.dtype
         assert got.dtype in (object, "str"), got.dtype           # text, compact (str) or not; never numbers
+
+
+def test_each_change_is_a_step_and_undo_goes_back_any_number_of_them(client):
+    """The file keeps the changes made to it, newest last, in the words each
+    change answered with. Undo takes back the newest, or, given a step,
+    that step and every one after it; renaming the file is not a change."""
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}"
+    assert client.get(url, headers=ME).json()["file"]["steps"] == [], "an opened file starts with no steps"
+    said = []
+    for n in range(4):
+        done = client.post(f"{url}/transform", json={"op": "compute", "target": f"v{n}", "expr": f"age + {n}"}, headers=ME).json()
+        said.append(done["say"])
+        assert [s["say"] for s in done["file"]["steps"]] == said
+    client.patch(url, json={"name": "Renamed"}, headers=ME)
+    steps = client.get(url, headers=ME).json()["file"]["steps"]
+    assert len(steps) == 4 and {s["op"] for s in steps} == {"compute"} and all(s["id"] and s["at"] for s in steps)
+    assert len({s["id"] for s in steps}) == 4
+    back = client.post(f"{url}/undo", json={"to": steps[1]["id"]}, headers=ME).json()
+    assert back["say"] == "The last 3 changes were undone."
+    assert back["file"]["steps"] == steps[:1] and back["file"]["name"] == "Renamed" and back["file"]["can_undo"] is True
+    assert {"v0"} == {v["name"] for v in back["file"]["variables"]} & {"v0", "v1", "v2", "v3"}
+    assert client.get(f"{url}/rows?offset=0&limit=2", headers=ME).status_code == 200
+    assert client.post(f"{url}/undo", json={"to": steps[3]["id"]}, headers=ME).status_code == 404, "a step already undone"
+    assert client.post(f"{url}/undo", json={"to": 3}, headers=ME).status_code == 400
+    copy = client.post(f"{url}/duplicate", headers=ME).json()["file"]
+    made = client.get(f"/files/{copy['id']}", headers=ME).json()["file"]
+    assert made["steps"] == [] and made["can_undo"] is False, "a copy has nothing to undo"
+
+
+def test_undo_keeps_twenty_changes_and_no_more(study, files):
+    s = study(data("binary"))
+    meta = s.meta
+    for n in range(23):
+        df = files.read_frame(meta)
+        df[f"x{n}"] = n
+        meta = files.save(meta, df, step={"op": "compute", "say": f"x{n} made."})
+    assert len(meta["steps"]) == datasets.UNDO_LEVELS == 20 and meta["steps"][0]["say"] == "x3 made."
+    base = Path(files.local_parquet(meta)).parent
+    assert len(list(base.glob("data*.parquet"))) == 21, "the file now and the twenty before it"
+    for _ in range(20):
+        meta = files.undo(meta["id"])
+    assert meta["steps"] == [] and not files.can_undo(meta["id"])
+    assert [c for c in files.read_frame(meta).columns if c.startswith("x")] == ["x0", "x1", "x2"]
+    assert len(list(base.glob("data*.parquet"))) == 1
+
+
+def test_undo_keeps_fewer_changes_when_they_would_fill_the_disk(study, files, monkeypatch):
+    monkeypatch.setattr(datasets, "UNDO_BYTES", 1)
+    s = study(data("binary"))
+    meta = s.meta
+    for n in range(3):
+        df = files.read_frame(meta)
+        df[f"x{n}"] = n
+        meta = files.save(meta, df)
+    assert files.can_undo(meta["id"]) and len(files._snapshots(meta["id"])) == 1, "always the newest"
+    assert [st["op"] for st in meta["steps"]] == ["change"]
+    meta = files.undo(meta["id"])
+    assert "x1" in files.read_frame(meta).columns and "x2" not in files.read_frame(meta).columns
+    assert not files.can_undo(meta["id"]) and meta["steps"] == [], "no step is shown that cannot be undone"
