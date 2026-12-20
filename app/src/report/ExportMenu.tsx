@@ -11,7 +11,7 @@ import { buttonClassName } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import type { ExportFormat } from '../engine/client.ts';
 import { Icon } from '../ui/icons.tsx';
-import { chartImages } from './exportImages.ts';
+import { chartImages, chartTexts } from './exportImages.ts';
 import { download, fileName, pickSavePath } from './saveFile.ts';
 
 export const FORMATS: { format: ExportFormat; label: string; ext: string; kind: string; about: string; charts: boolean }[] = [
@@ -35,7 +35,9 @@ export function ExportMenu() {
       const path = await pickSavePath(name, { name: choice.kind, extensions: [choice.ext] });
       if (path === null) return;
       const images = choice.charts ? await chartImages(results) : undefined;
-      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(path ? { path } : {}) });
+      // Every document export carries each chart's description and data, picture or not.
+      const charts = choice.format === 'py' || choice.format === 'pyzip' ? undefined : chartTexts(results);
+      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(charts ? { charts } : {}), ...(path ? { path } : {}) });
       if (typeof made === 'string') say(`Saved ${fileName(made)}.`, 'success');
       else {
         download(made, name);
