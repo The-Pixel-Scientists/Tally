@@ -279,6 +279,79 @@ def test_a_kept_result_runs_again_on_another_file(client):
     assert len(client.get(f"/files/{a['id']}/output", headers=ME).json()["results"]) == 4, "and nothing changes on the first"
 
 
+def test_the_whole_output_runs_again_on_another_file_and_says_what_it_could_not(client):
+    """One call runs a file's kept analyses on another: each as it was
+    asked, the person's headings and notes coming too, and one the other
+    file cannot run is listed with the reason instead of stopping the rest.
+    The other file's data is never changed."""
+    study = data("study")
+    a = upload(client, study, name="first wave.csv")
+    b = upload(client, study.drop(columns=["income"]), name="second wave.csv")
+    asks = [("frequencies", {"slots": {"vars": ["region"]}, "options": {"ci": True}}),
+            ("regression_linear", {"slots": {"dependent": ["score1"], "covariates": ["age", "income"]}}),
+            ("ttest_independent", {"slots": {"vars": ["score1"], "by": ["gender"]}})]
+    ran = [client.post(f"/files/{a['id']}/run", json={"procedure": p, "spec": s}, headers=ME).json()["result"] for p, s in asks]
+    head = client.post(f"/files/{a['id']}/output", json={"kind": "heading", "text": "Wave one"}, headers=ME).json()["item"]
+    client.patch(f"/files/{a['id']}/output", json={"order": [head["id"]] + [r["id"] for r in ran]}, headers=ME)
+    client.patch(f"/files/{a['id']}/output/{ran[2]['id']}", json={"note": "Women score higher."}, headers=ME)
+    before = client.get(f"/files/{b['id']}", headers=ME).json()["file"]
+    out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()
+    assert [r.get("kind") or r["procedure"] for r in out["results"]] == ["heading", "frequencies", "ttest_independent"]
+    assert out["skipped"] == [{"id": ran[1]["id"], "title": ran[1]["title"], "reason": out["skipped"][0]["reason"]}] and "income" in out["skipped"][0]["reason"]
+    assert out["results"][1]["blocks"] == ran[0]["blocks"] and out["results"][2]["note"] == "Women score higher."
+    assert out["results"][0]["id"] != head["id"] and out["results"][1]["id"] != ran[0]["id"], "each is a new item of this file's"
+    assert client.get(f"/files/{b['id']}/output", headers=ME).json()["results"] == out["results"]
+    after = client.get(f"/files/{b['id']}", headers=ME).json()["file"]
+    assert after["tag"] == before["tag"] and after["steps"] == [], "the data is as it was"
+    some = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"], "ids": [ran[0]["id"]]}, headers=ME).json()
+    assert [r["procedure"] for r in some["results"]] == ["frequencies"] and some["skipped"] == []
+    none = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"], "ids": [head["id"], ran[1]["id"]]}, headers=ME).json()
+    assert none["results"] == [] and len(none["skipped"]) == 1, "nothing ran, so not even the heading is added"
+    assert client.post(f"/files/{b['id']}/output/replay", json={"from": "nope"}, headers=ME).status_code == 404
+
+
+def test_headings_and_notes_go_among_the_results_and_into_each_download(client):
+    import zipfile
+
+    from openpyxl import load_workbook
+
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}/output"
+    first = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    second = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["gender"]}}}, headers=ME).json()["result"]
+    head = client.post(url, json={"kind": "heading", "text": "  Where\tpeople live  "}, headers=ME).json()
+    assert head["item"]["text"] == "Where people live" and head["results"][-1]["id"] == head["item"]["id"]
+    note = client.post(url, json={"kind": "note", "text": "Most are in the North.\n\n\n\nSee the map.", "after": first["id"]}, headers=ME).json()["item"]
+    assert note["text"] == "Most are in the North.\n\nSee the map."
+    order = [r["id"] for r in client.get(url, headers=ME).json()["results"]]
+    assert order == [first["id"], note["id"], second["id"], head["item"]["id"]]
+    for bad in ({"kind": "chart", "text": "x"}, {"kind": "note", "text": "   "}, {"kind": "note", "text": "x", "after": "gone"}):
+        assert client.post(url, json=bad, headers=ME).status_code in (400, 404), bad
+    for bad in (order[:-1], order + [order[0]], order[:-1] + ["other"], "all"):
+        assert client.patch(url, json={"order": bad}, headers=ME).status_code == 400, bad
+    want = [head["item"]["id"], first["id"], note["id"], second["id"]]
+    assert [r["id"] for r in client.patch(url, json={"order": want}, headers=ME).json()["results"]] == want
+    assert client.patch(f"{url}/{note['id']}", json={"text": "Most live in the North."}, headers=ME).json()["item"]["text"] == "Most live in the North."
+    assert client.patch(f"{url}/{first['id']}", json={"text": "x"}, headers=ME).status_code == 400, "a result's own words are the analysis's"
+    assert client.patch(f"{url}/{note['id']}", json={"note": "x"}, headers=ME).status_code == 400
+    assert client.patch(f"{url}/{second['id']}", json={"note": "Evenly split."}, headers=ME).json()["item"]["note"] == "Evenly split."
+    assert client.patch(f"{url}/gone", json={"note": "x"}, headers=ME).status_code == 404
+    page = client.post(f"{url}/export", json={"format": "html"}, headers=ME).text
+    at = [page.index(t) for t in ("Where people live", first["title"], "Most live in the North.", "Evenly split.")]
+    assert at == sorted(at) and "2 results." in page
+    word = client.post(f"{url}/export", json={"format": "docx"}, headers=ME).content
+    body = zipfile.ZipFile(io.BytesIO(word)).read("word/document.xml").decode()
+    at = [body.index(t) for t in ("Where people live", "Most live in the North.", "Evenly split.")]
+    assert at == sorted(at) and "2 results." in body
+    book = load_workbook(io.BytesIO(client.post(f"{url}/export", json={"format": "xlsx"}, headers=ME).content))
+    cells = [[c.value for c in row if c.value is not None] for ws in book.worksheets for row in ws.iter_rows()]
+    flat = [v for row in cells for v in row]
+    assert len(book.worksheets) == 2 and flat[0] == "Where people live" and "Most live in the North." in flat and "Evenly split." in flat
+    script = client.post(f"{url}/export", json={"format": "py"}, headers=ME).text
+    assert "Where people live" not in script and "Evenly split" not in script
+    assert client.patch(f"{url}/{second['id']}", json={"note": ""}, headers=ME).json()["item"].get("note") is None
+
+
 def test_only_some_kinds_of_file_are_taken(client):
     r = client.post("/uploads", json={"fileName": "virus.exe", "size": 10}, headers=ME)
     assert r.status_code == 400 and "CSV, Excel" in r.json()["error"]

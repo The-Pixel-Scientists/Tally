@@ -61,6 +61,18 @@ def test_save_goes_back_to_the_same_place_and_says_when_there_is_more_to_save(cl
     client.post(f"{url}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}})
     assert client.get(url).json()["file"]["unsaved"] is True, "a new result is something to save"
     client.post(f"{url}/save", json={})
+    head = client.post(f"{url}/output", json={"kind": "heading", "text": "First look"}).json()["item"]
+    assert client.get(url).json()["file"]["unsaved"] is True, "a heading of the person's own is something to save"
+    client.post(f"{url}/save", json={})
+    ids = [r["id"] for r in client.get(f"{url}/output").json()["results"]]
+    for edit in (lambda: client.patch(f"{url}/output", json={"order": ids[::-1]}),
+                 lambda: client.patch(f"{url}/output/{head['id']}", json={"text": "A first look"}),
+                 lambda: client.patch(f"{url}/output/{ids[0]}", json={"note": "Mostly North."})):
+        edit()
+        assert client.get(url).json()["file"]["unsaved"] is True
+        client.post(f"{url}/save", json={})
+    client.delete(f"{url}/output/{head['id']}")
+    client.post(f"{url}/save", json={})
     with zipfile.ZipFile(tmp_path / "Work.tally") as z:
         assert "twice" in json.loads(z.read("meta.json"))["variables"].__repr__() and len(json.loads(z.read("output.json"))) == 2
     assert [p.name for p in tmp_path.iterdir()] == ["Work.tally"], "nothing left beside it"

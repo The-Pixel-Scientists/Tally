@@ -24,14 +24,19 @@ reaches a route (guard below). The person's files are their own folder
     GET    /files/<id>/rows                  a window of the data
     GET    /files/<id>/check                 the data check: what is worth a look before analysing
     GET    /files/<id>/download              as CSV, Excel, SPSS or Parquet
+    POST   /files/<id>/download              the same, written to a path on this computer ({format, labels, path})
     POST   /files/<id>/transform             Compute, Recode, Select cases ...
     POST   /files/<id>/undo                  take back the last change, or {"to": a step's id} and all after it
     POST   /files/<id>/suggest               which analysis fits these variables
     POST   /files/<id>/run                   run an analysis; kept in the output
     POST   /run                              an analysis that needs no file
     GET    /files/<id>/output                the results run on the file
+    POST   /files/<id>/output                a heading or a note of the person's own among the results
+    PATCH  /files/<id>/output                put the output in a new order
+    PATCH  /files/<id>/output/<item>         retype a heading or note, or set the note under a result
     DELETE /files/<id>/output[/<result>]
-    POST   /files/<id>/output/export         as Word, Excel, a web page, or a Python script that runs it again (alone, or zipped with the engine)
+    POST   /files/<id>/output/replay         run another file's analyses on this one
+    POST   /files/<id>/output/export         as Word, Excel, a web page, or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
 """
 
 from __future__ import annotations
@@ -62,6 +67,7 @@ from .storage import create_store
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
+OWN_ITEMS = {"heading": 200, "note": 5000}       # what a person may add among the results, and its most characters
 
 
 def attachment(data: bytes, content_type: str, file_name: str) -> StreamingResponse:
@@ -88,6 +94,41 @@ def attachment_file(path: str, content_type: str, file_name: str) -> StreamingRe
             except OSError:
                 pass
     return StreamingResponse(pieces(), media_type=content_type, headers={"Content-Disposition": f'attachment; filename="{file_name}"', "Cache-Control": "no-store", "X-File-Bytes": str(size)})
+
+
+def write_to(path, ext: str, fill, keep_out: str | None = None) -> str:
+    """Write a download straight to a place on this computer that the
+    desktop app's save dialog chose, so a large file never passes back
+    through the app. Written beside the target first and moved into place
+    whole. fill(f) writes to an open binary file. Gives where it went."""
+    if not isinstance(path, str) or not os.path.isabs(os.path.expanduser(path)):
+        raise Problem("Give the whole path of the place to save to.")
+    target = os.path.abspath(os.path.expanduser(path))
+    if not target.lower().endswith("." + ext):
+        target += "." + ext
+    if keep_out:
+        try:
+            inside = os.path.commonpath([os.path.realpath(target), os.path.realpath(keep_out)]) == os.path.realpath(keep_out)
+        except ValueError:          # another drive, on Windows
+            inside = False
+        if inside:
+            raise Problem("Tally keeps its own files there. Choose another folder.")
+    folder = os.path.dirname(target)
+    if not os.path.isdir(folder):
+        raise Problem("That folder is not there. Choose another.", 404)
+    if os.path.isdir(target):
+        raise Problem("That is a folder. Choose a name for the file.")
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tally-", suffix=".part")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            fill(f)
+        os.replace(tmp, target)
+    except PermissionError:
+        raise Problem("Tally may not write there. Choose another folder, or close the file in any other program.", 403) from None
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    return target
 
 
 def raised_at(e: BaseException) -> str:
@@ -160,7 +201,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
-    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate))?)$")
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate|output/replay))?)$")
 
     @app.middleware("http")
     async def tidy(request: Request, call_next):
@@ -452,13 +493,23 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         files.write_check(file_id, answer)
         return {"check": answer}
 
-    @app.get("/files/{file_id}/download")
-    def download(file_id: str, request: Request, format: str = "csv", labels: int = 0):
+    def keep_out(files) -> str | None:
+        """The folder Tally keeps its own files in, never a place to save to."""
+        return str(files.store.dir) if getattr(files.store, "dir", None) else None
+
+    def send(files, data: bytes, ctype: str, file_name: str, path):
+        """The download to the browser, or with path written there."""
+        if path is None:
+            return attachment(data, ctype, file_name)
+        return {"saved": write_to(path, file_name.rsplit(".", 1)[-1], lambda f: f.write(data), keep_out(files))}
+
+    def download_data(files, file_id: str, format: str, labels: bool, path=None):
         from .datasets import export_frame
 
-        files = files_for(request)
         meta = files.read_meta(file_id)
         name = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", meta["name"]).strip() or "data"
+        if format == "csv" and path is not None:
+            return {"saved": write_to(path, "csv", lambda f: files.write_csv_to(meta, labels, f), keep_out(files))}
         if format == "csv":
             # Read and written a batch of cases at a time, through a file
             # beside the data, so the whole file is never in memory.
@@ -471,7 +522,21 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 os.unlink(out.name)
                 raise
         data, ctype, ext = export_frame(files.read_frame(meta), meta, format, bool(labels))
-        return attachment(data, ctype, f"{name}.{ext}")
+        return send(files, data, ctype, f"{name}.{ext}", path)
+
+    @app.get("/files/{file_id}/download")
+    def download(file_id: str, request: Request, format: str = "csv", labels: int = 0):
+        return download_data(files_for(request), file_id, format, bool(labels))
+
+    @app.post("/files/{file_id}/download")
+    async def download_to(file_id: str, request: Request):
+        """{format, labels, path}: the same download, written to path on this
+        computer (a path is never put in an address, which is logged)."""
+        files = files_for(request)
+        data = await body(request)
+        if not isinstance(data.get("path"), str):
+            raise Problem("Give the whole path of the place to save to.")
+        return await run_in_threadpool(download_data, files, file_id, str(data.get("format") or "csv"), bool(data.get("labels")), data["path"])
 
     @app.post("/files/{file_id}/transform")
     async def transform(file_id: str, request: Request):
@@ -569,6 +634,132 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         files.write_output(file_id, left)
         return {"ok": True}
 
+    def clean_text(text, most: int) -> str:
+        """A person's own words: a note keeps its line breaks, nothing else
+        that is not text."""
+        lines = [clean_name(line, most) for line in str(text or "").replace("\r\n", "\n").split("\n")]
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()[:most]
+
+    def written(text, most: int, what: str) -> str:
+        text = clean_text(text, most) if what == "note" else clean_name(text, most)
+        if not text:
+            raise Problem(f"Type the {what}.")
+        return text
+
+    @app.post("/files/{file_id}/output")
+    async def add_to_output(file_id: str, request: Request):
+        """A heading or a note of the person's own among the results: after
+        the item named, or at the end."""
+        files = files_for(request)
+        data = await body(request)
+        files.read_meta(file_id)
+        kind = data.get("kind")
+        if kind not in OWN_ITEMS:
+            raise Problem("Add a heading or a note.")
+        item = {"id": secrets.token_hex(6), "kind": kind, "text": written(data.get("text"), OWN_ITEMS[kind], kind), "at": iso()}
+        items = files.read_output(file_id)
+        at = len(items)
+        if data.get("after") is not None:
+            ids = [r.get("id") for r in items]
+            if data["after"] not in ids:
+                raise Problem("That result has already gone.", 404)
+            at = ids.index(data["after"]) + 1
+        if len(items) >= OUTPUT_LIMIT:
+            raise Problem(f"The output holds {OUTPUT_LIMIT} items at most. Remove some first.")
+        items.insert(at, item)
+        files.write_output(file_id, items)
+        return {"item": item, "results": items}
+
+    @app.patch("/files/{file_id}/output")
+    async def reorder_output(file_id: str, request: Request):
+        """Put the output in this order: every item, each once."""
+        files = files_for(request)
+        data = await body(request)
+        files.read_meta(file_id)
+        order = data.get("order")
+        items = files.read_output(file_id)
+        by_id = {r.get("id"): r for r in items}
+        if not isinstance(order, list) or len(order) != len(items) or set(order) != set(by_id) or len(set(order)) != len(order):
+            raise Problem("Name every item in the output once, in the order wanted. The output may have changed: fetch it again.")
+        items = [by_id[i] for i in order]
+        files.write_output(file_id, items)
+        return {"results": items}
+
+    @app.patch("/files/{file_id}/output/{item_id}")
+    async def edit_output_item(file_id: str, item_id: str, request: Request):
+        """{text}: change a heading's or a note's words. {note}: the note
+        under a result ("" takes it away)."""
+        files = files_for(request)
+        data = await body(request)
+        files.read_meta(file_id)
+        items = files.read_output(file_id)
+        item = next((r for r in items if r.get("id") == item_id), None)
+        if item is None:
+            raise Problem("That result has already gone.", 404)
+        if "text" in data:
+            if item.get("kind") not in OWN_ITEMS:
+                raise Problem("Only a heading or a note can be retyped. A result takes a note under it instead.")
+            item["text"] = written(data.get("text"), OWN_ITEMS[item["kind"]], item["kind"])
+        elif "note" in data:
+            if item.get("kind") in OWN_ITEMS:
+                raise Problem("A note goes under a result.")
+            note = clean_text(data.get("note"), OWN_ITEMS["note"])
+            if note:
+                item["note"] = note
+            else:
+                item.pop("note", None)
+        else:
+            raise Problem("Send the text, or the note.")
+        files.write_output(file_id, items)
+        return {"item": item}
+
+    @app.post("/files/{file_id}/output/replay")
+    async def replay_output(file_id: str, request: Request):
+        """Run another file's analyses on this one, the same analyses with
+        the same variables and options, and keep them here with that file's
+        headings and notes. Each is tried on its own: one this file cannot
+        run (a variable it lacks, say) is listed in skipped with the reason,
+        and the rest still run. It never saves variables or makes files, so
+        the data stays as it is."""
+        files = files_for(request)
+        data = await body(request)
+        source = str(data.get("from") or "")
+        wanted = data.get("ids")
+        if wanted is not None and (not isinstance(wanted, list) or not all(isinstance(i, str) for i in wanted)):
+            raise Problem("Name the results to run again by their ids.")
+
+        def work():
+            meta = files.read_meta(file_id)
+            files.read_meta(source)
+            theirs = files.read_output(source)
+            if wanted is not None:
+                theirs = [r for r in theirs if r.get("id") in set(wanted)]
+            made, skipped = [], []
+            for item in theirs:
+                if item.get("kind") in OWN_ITEMS:
+                    made.append({**item, "id": secrets.token_hex(6), "at": iso()})
+                    continue
+                title = item.get("title") or "Result"
+                if not item.get("procedure") or not isinstance(item.get("spec"), dict):
+                    skipped.append({"id": item.get("id"), "title": title, "reason": "This result does not say how it was made, so it cannot be run again."})
+                    continue
+                try:
+                    started = time.monotonic()
+                    result = stamp(run_procedure(item["procedure"], item["spec"], files, meta, keep=False), meta["name"])
+                    result["seconds"] = round(time.monotonic() - started, 2)
+                except Problem as e:
+                    skipped.append({"id": item.get("id"), "title": title, "reason": str(e)})
+                    continue
+                if item.get("note"):
+                    result["note"] = item["note"]
+                made.append(result)
+            if not any(r.get("kind") not in OWN_ITEMS for r in made) and skipped:
+                made = []                           # nothing ran: leave the output as it was
+            items = files.read_output(file_id) + made
+            files.write_output(file_id, items[-OUTPUT_LIMIT:])
+            return {"results": made, "skipped": skipped}
+        return await run_in_threadpool(work)
+
     @app.post("/files/{file_id}/output/export")
     async def export_output(file_id: str, request: Request):
         """The output as Word, Excel, a web page or a Python script that works
@@ -576,6 +767,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         (images: {"<result id>/<block>": data URL})."""
         files = files_for(request)
         data = await body(request)
+        path = data.get("path")
+        if path is not None and not isinstance(path, str):
+            raise Problem("Give the whole path of the place to save to.")
 
         def work():
             meta = files.read_meta(file_id)
@@ -589,8 +783,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if data.get("format") in ("py", "pyzip"):
                 title = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", items[0].get("title") or "").strip() if only else ""
                 if data.get("format") == "pyzip":       # the script with the engine it runs on, to run anywhere
-                    return attachment(replay.bundle(items, meta["name"], f"{name} {title or 'output'}"), "application/zip", f"{name} {title or 'output'}.zip")
-                return attachment(replay.script(items, meta["name"]).encode("utf-8"), "text/x-python; charset=utf-8", f"{name} {title or 'output'}.py")
+                    return send(files, replay.bundle(items, meta["name"], f"{name} {title or 'output'}"), "application/zip", f"{name} {title or 'output'}.zip", path)
+                return send(files, replay.script(items, meta["name"]).encode("utf-8"), "text/x-python; charset=utf-8", f"{name} {title or 'output'}.py", path)
             images = {}
             sent = data.get("images") if isinstance(data.get("images"), dict) else {}
             for key, url in list(sent.items())[:300]:
@@ -602,7 +796,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     if png[:8] == b"\x89PNG\r\n\x1a\n":
                         images[str(key)] = png
             out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images)
-            return attachment(out, ctype, f"{name} output.{ext}")
+            return send(files, out, ctype, f"{name} output.{ext}", path)
         return await run_in_threadpool(work)
 
     return app

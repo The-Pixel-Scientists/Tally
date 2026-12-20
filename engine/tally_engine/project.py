@@ -168,8 +168,8 @@ def open_project(files: Files, path: str) -> dict:
 def fingerprint(files: Files, meta: dict) -> str:
     """What a project would hold if saved now, in a few characters: the
     data's tag (new at every change to the data), the description and the
-    results kept."""
-    kept = [r.get("id") for r in files.read_output(meta["id"])]
+    results kept, in their order, with the person's headings and notes."""
+    kept = [[r.get("id"), r.get("text"), r.get("note")] for r in files.read_output(meta["id"])]
     seen = json.dumps([meta.get("tag"), {k: meta.get(k) for k in KEPT}, kept], sort_keys=True, default=str)
     return hashlib.sha256(seen.encode("utf-8")).hexdigest()[:16]
 
