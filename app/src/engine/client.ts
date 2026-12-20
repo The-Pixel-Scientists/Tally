@@ -4,7 +4,7 @@
 // over HTTP (http.ts), which the Tauri shell starts, and the recorded answers
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
-import type { Catalogue, Check, DataFile, FileSummary, Result, RowWindow, RunRequest, Suggestion } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -38,7 +38,16 @@ export interface Engine {
   file(id: string): Promise<DataFile>;
   rows(id: string, window: { offset: number; limit: number; first?: number; count?: number }): Promise<RowWindow>;
   check(id: string): Promise<Check>;
-  results(id: string): Promise<Result[]>;
+  /** The Report: results with the person's own headings and notes, in their order. */
+  output(id: string): Promise<OutputItem[]>;
+  /** Adds a heading or a note, after the item named or at the end. */
+  addToOutput(id: string, item: { kind: OwnItem['kind']; text: string; after?: string }): Promise<{ item: OwnItem; results: OutputItem[] }>;
+  /** Puts the Report in this order; it names every item once. */
+  reorderOutput(id: string, order: string[]): Promise<OutputItem[]>;
+  /** Retypes a heading or a note ({text}), or sets the note under a result ({note}; "" takes it away). */
+  editOutputItem(id: string, itemId: string, change: { text: string } | { note: string }): Promise<OutputItem>;
+  /** Runs another file's Report on this file: its analyses, headings and notes. What cannot run here comes back in skipped. */
+  replayOutput(id: string, from: string, ids?: string[]): Promise<{ results: OutputItem[]; skipped: Skipped[] }>;
   /** Runs an analysis. `file` comes back when the analysis saved new variables to it. */
   run(id: string, request: RunRequest): Promise<{ result: Result; file?: DataFile }>;
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
@@ -46,6 +55,7 @@ export interface Engine {
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string } }>;
   /** Takes back the newest change to the file, or, given a step, goes back to just before it. */
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;
+  /** Takes a result, heading or note out of the Report. */
   deleteResult(id: string, resultId: string): Promise<void>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */

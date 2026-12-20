@@ -11,7 +11,8 @@
 import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
 import { parseCsv } from './csv.ts';
-import type { Catalogue, Cell, Check, DataFile, FileSummary, Result, RowWindow, Suggestion } from './types.ts';
+import { isResult } from './types.ts';
+import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, Result, RowWindow, Skipped, Suggestion } from './types.ts';
 
 export interface Recording {
   catalogue: Catalogue;
@@ -30,7 +31,7 @@ const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 export function recordedEngine(recording: Recording, options: { keepResults?: boolean } = {}): Engine {
   const sample = copy(recording.file);
   const opened = new Map<string, { file: DataFile; rows: Cell[][] }>();
-  const results = new Map<string, Result[]>([[sample.id, options.keepResults === false ? [] : copy(recording.results)]]);
+  const results = new Map<string, OutputItem[]>([[sample.id, options.keepResults === false ? [] : copy(recording.results)]]);
   let made = 0x100;
   // Typed corrections, kept over the recorded rows, and the state before the last change (the engine keeps one step too).
   const edits = new Map<string, Map<string, Cell>>();
@@ -154,9 +155,62 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       for (const f of findings) counts[f.level] += 1;
       return { ...copy(recording.check), counts, findings: copy(findings) };
     },
-    results: async (id) => {
+    output: async (id) => {
       find(id);
       return copy(results.get(id) ?? []);
+    },
+    addToOutput: async (id, { kind, text, after }) => {
+      find(id);
+      const words = text.trim();
+      if (!words) throw new EngineError(`Type the ${kind}.`, 400);
+      const list = results.get(id) ?? [];
+      const item = { id: (++made).toString(16).padStart(12, '0'), kind, text: words, at: now() };
+      const at = after === undefined ? list.length : list.findIndex((r) => r.id === after) + 1;
+      if (at === 0) throw new EngineError('That result has already gone.', 404);
+      list.splice(at, 0, item);
+      results.set(id, list);
+      return { item: copy(item), results: copy(list) };
+    },
+    reorderOutput: async (id, order) => {
+      find(id);
+      const list = results.get(id) ?? [];
+      const byId = new Map(list.map((r) => [r.id, r]));
+      if (order.length !== list.length || new Set(order).size !== order.length || order.some((o) => !byId.has(o)))
+        throw new EngineError('Name every item in the output once, in the order wanted. The output may have changed: fetch it again.', 400);
+      const next = order.map((o) => byId.get(o)!);
+      results.set(id, next);
+      return copy(next);
+    },
+    editOutputItem: async (id, itemId, change) => {
+      find(id);
+      const item = (results.get(id) ?? []).find((r) => r.id === itemId);
+      if (!item) throw new EngineError('That result has already gone.', 404);
+      if ('text' in change) {
+        if (isResult(item)) throw new EngineError('Only a heading or a note can be retyped. A result takes a note under it instead.', 400);
+        if (!change.text.trim()) throw new EngineError(`Type the ${item.kind}.`, 400);
+        item.text = change.text.trim();
+      } else {
+        if (!isResult(item)) throw new EngineError('A note goes under a result.', 400);
+        if (change.note.trim()) item.note = change.note.trim();
+        else delete item.note;
+      }
+      return copy(item);
+    },
+    replayOutput: async (id, from, ids) => {
+      const file = find(id);
+      find(from);
+      const theirs = (results.get(from) ?? []).filter((r) => !ids || ids.includes(r.id));
+      const added: OutputItem[] = [];
+      const skipped: Skipped[] = [];
+      for (const item of theirs) {
+        if (!isResult(item)) added.push({ ...copy(item), id: (++made).toString(16).padStart(12, '0'), at: now() });
+        else if (file !== sample) skipped.push({ id: item.id, title: item.title, reason: 'Recorded answers run analyses on the sample file only.' });
+        else added.push(stamp(item));
+      }
+      // As the engine: when nothing could run, the Report stays as it was.
+      const kept = added.some(isResult) || skipped.length === 0 ? added : [];
+      results.set(id, [...(results.get(id) ?? []), ...kept]);
+      return { results: copy(kept), skipped };
     },
     run: async (id, request) => {
       const file = find(id);

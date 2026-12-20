@@ -10,7 +10,8 @@ import { connectEngine } from '../engine/index.ts';
 import { tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import type { Engine } from '../engine/index.ts';
-import type { Catalogue, DataFile, FileSummary, OptionValue, Result, RunRequest, Step } from '../engine/types.ts';
+import { isResult } from '../engine/types.ts';
+import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Result, RunRequest, Step } from '../engine/types.ts';
 
 export type Workspace = 'data' | 'analyse' | 'report';
 
@@ -51,6 +52,9 @@ interface Store {
   catalogue: Catalogue | null;
   files: FileSummary[];
   file: DataFile | null;
+  /** The Report in the person's order: results with their own headings and notes. */
+  output: OutputItem[];
+  /** The results alone, in the Report's order. */
   results: Result[];
   workspace: Workspace;
   setWorkspace: (w: Workspace) => void;
@@ -79,7 +83,16 @@ interface Store {
   run: (request: RunRequest) => Promise<Result | null>;
   /** Stops the analysis in progress, where the engine can. Null where it cannot. */
   cancelRun: (() => void) | null;
+  /** Takes a result, heading or note out of the Report at once, with Undo. */
   deleteResult: (id: string) => Promise<void>;
+  /** Adds a heading or a note to the Report, after an item or at the end. Resolves with it, or null. */
+  addToReport: (kind: OwnItem['kind'], text: string, after?: string) => Promise<OwnItem | null>;
+  /** Retypes a heading or note, or sets the note under a result. Resolves true when the engine took it. */
+  editReportItem: (id: string, change: { text: string } | { note: string }) => Promise<boolean>;
+  /** Moves an item of the Report to a new place in it. */
+  moveReportItem: (id: string, to: number) => Promise<void>;
+  /** Runs another file's Report on the open file. */
+  replayReport: (from: string) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
   transform: (body: Record<string, unknown>) => Promise<boolean>;
   /** The changes made to the open file, oldest first. */
@@ -119,7 +132,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [files, setFiles] = useState<FileSummary[]>([]);
   const [file, setFile] = useState<DataFile | null>(null);
-  const [results, setResults] = useState<Result[]>([]);
+  const [output, setResults] = useState<OutputItem[]>([]);
+  const results = useMemo(() => output.filter(isResult), [output]);
   const [workspace, setWorkspace] = useState<Workspace>('data');
   const [procedureId, setProcedureId] = useState<string | null>(null);
   const [focusResult, setFocusResult] = useState<string | null>(null);
@@ -169,7 +183,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     async (id: string) => {
       if (!engine) return;
       try {
-        const [next, kept] = await Promise.all([engine.file(id), engine.results(id)]);
+        const [next, kept] = await Promise.all([engine.file(id), engine.output(id)]);
         setFile(next);
         setResults(kept);
       } catch (error) {
@@ -354,7 +368,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           setFiles(await engine.files());
           say('The new variables are at the end of the file.', 'success');
         }
-        setResults(await engine.results(file.id));
+        setResults(await engine.output(file.id));
         setFocusResult(result.id);
         setWorkspace('report');
         return result;
@@ -370,14 +384,15 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const deleteResult = useCallback(
     async (id: string) => {
       if (!engine || !file) return;
-      // The result leaves the page at once but stays in the engine until the
+      // The item leaves the page at once but stays in the engine until the
       // toast closes, so Undo only has to put it back.
-      const at = results.findIndex((r) => r.id === id);
-      const removed = results[at];
+      const at = output.findIndex((r) => r.id === id);
+      const removed = output[at];
       if (!removed) return;
       const fileId = file.id;
       setResults((list) => list.filter((r) => r.id !== id));
-      say(`Removed “${removed.title}”.`, 'neutral', {
+      const what = isResult(removed) ? `“${removed.title}”` : removed.kind === 'heading' ? `the heading “${removed.text}”` : 'the note';
+      say(`Removed ${what}.`, 'neutral', {
         action: {
           label: 'Undo',
           run: () =>
@@ -393,7 +408,83 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         },
       });
     },
-    [engine, file, results, fail, say],
+    [engine, file, output, fail, say],
+  );
+
+  const addToReport = useCallback(
+    async (kind: OwnItem['kind'], text: string, after?: string) => {
+      if (!engine || !file) return null;
+      try {
+        const { item, results: next } = await engine.addToOutput(file.id, after ? { kind, text, after } : { kind, text });
+        setResults(next);
+        return item;
+      } catch (error) {
+        fail(error);
+        return null;
+      }
+    },
+    [engine, file, fail],
+  );
+
+  const editReportItem = useCallback(
+    async (id: string, change: { text: string } | { note: string }) => {
+      if (!engine || !file) return false;
+      try {
+        const item = await engine.editOutputItem(file.id, id, change);
+        setResults((list) => list.map((r) => (r.id === id ? item : r)));
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+    },
+    [engine, file, fail],
+  );
+
+  const moveReportItem = useCallback(
+    async (id: string, to: number) => {
+      if (!engine || !file) return;
+      const from = output.findIndex((r) => r.id === id);
+      if (from < 0 || to < 0 || to >= output.length || to === from) return;
+      const next = [...output];
+      next.splice(to, 0, ...next.splice(from, 1));
+      setResults(next); // at once; the engine's answer settles it
+      try {
+        setResults(await engine.reorderOutput(file.id, next.map((r) => r.id)));
+      } catch (error) {
+        fail(error);
+        setResults(await engine.output(file.id).catch(() => output));
+      }
+    },
+    [engine, file, output, fail],
+  );
+
+  const replayReport = useCallback(
+    async (from: string) => {
+      if (!engine || !file) return;
+      const source = files.find((f) => f.id === from)?.name ?? 'that file';
+      try {
+        const { results: added, skipped } = await engine.replayOutput(file.id, from);
+        setResults(await engine.output(file.id));
+        const ran = added.filter(isResult).length;
+        if (ran === 0 && skipped.length === 0) {
+          say(`${source} has nothing in its Report to run again.`);
+          return;
+        }
+        if (ran === 0) {
+          say(`None of ${source}'s analyses could run on ${file.name}. ${skipped[0]!.title}: ${skipped[0]!.reason}`, 'danger');
+          return;
+        }
+        if (added[0]) setFocusResult(added[0].id);
+        setWorkspace('report');
+        const runs = `Ran ${ran} ${ran === 1 ? 'analysis' : 'analyses'} from ${source} on ${file.name}.`;
+        if (skipped.length === 0) say(runs, 'success');
+        else say(`${runs} Left out ${skipped.map((k) => `${k.title} (${k.reason.replace(/\.$/, '')})`).join('; ')}.`, 'neutral');
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, file, files, fail, say],
   );
 
   // The changes made to each file. An engine that keeps its own history (#14)
@@ -481,8 +572,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, steps, undoChange, toasts, say, act, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, transform, steps, undoChange, toasts, say, act, dismiss, loading],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
