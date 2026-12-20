@@ -1,0 +1,290 @@
+"""The output as a file: Word, Excel or a web page.
+
+Tables and sentences are written from the saved results. A chart is drawn
+by the page, not here, so the page sends each chart as a picture when it
+asks for a download (images: {"<result id>/<block number>": PNG bytes});
+a chart with no picture is named in the file and left out.
+"""
+
+from __future__ import annotations
+
+import html
+import io
+
+from .datasets import Problem, formulas_as_text
+from .results import COUNT_WHOLE_FROM, format_value
+
+TITLE = "Tally output"
+
+
+def cell_text(row: dict, column: dict) -> str:
+    fmt = column.get("format", "num")
+    if fmt != "text" and row.get("_format"):
+        fmt = row["_format"]
+    return format_value(row.get(column["key"]), fmt)
+
+
+def table_cells(block: dict) -> list[list[str]]:
+    """The body of a table as text, with a merged column's repeats blanked."""
+    cols = block["columns"]
+    out, last = [], {}
+    for row in block["rows"]:
+        line = []
+        for c in cols:
+            text = cell_text(row, c)
+            if c.get("merge"):
+                if last.get(c["key"]) == text:
+                    text = ""
+                else:
+                    last[c["key"]] = text
+            line.append(text)
+        out.append(line)
+    return out
+
+
+def describe_context(result: dict) -> str:
+    c = result.get("context") or {}
+    bits = []
+    if c.get("weight") and c.get("kind") == "frequency":
+        bits.append(f"cases counted by {c['weight']}")
+    elif c.get("weight"):
+        design = [f"{word} {c[key]}" for key, word in (("strata", "strata"), ("cluster", "clusters")) if c.get(key)]
+        bits.append(f"weighted by {c['weight']}" + (f" ({', '.join(design)})" if design else ""))
+    if c.get("base") == "asked":
+        bits.append("percentages of everyone asked")
+    if c.get("filter"):
+        bits.append(f"cases selected: {c['filter']}")
+    if c.get("split"):
+        bits.append("split by " + ", ".join(c["split"]))
+    return "; ".join(bits)
+
+
+def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None) -> tuple[bytes, str, str]:
+    images = images or {}
+    if fmt == "docx":
+        return to_docx(items, meta, images), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+    if fmt == "xlsx":
+        return to_xlsx(items, meta), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
+    if fmt == "html":
+        return to_html(items, meta, images).encode("utf-8"), "text/html; charset=utf-8", "html"
+    raise Problem("Output downloads as Word (docx), Excel (xlsx) or a web page (html).")
+
+
+# ---------------------------------------------------------------- Word
+
+def to_docx(items, meta, images) -> bytes:
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt, RGBColor
+
+    doc = Document()
+    style = doc.styles["Normal"]
+    style.font.name = "Calibri"
+    style.font.size = Pt(10.5)
+    for section in doc.sections:
+        section.left_margin = section.right_margin = Cm(2)
+        section.top_margin = section.bottom_margin = Cm(2)
+    doc.add_heading(TITLE, level=0)
+    doc.add_paragraph(f"File: {meta.get('name', '')}. {len(items)} result{'s' if len(items) != 1 else ''}.")
+    for result in items:
+        doc.add_heading(result.get("title") or "Result", level=1)
+        note = describe_context(result)
+        stamp = (result.get("at") or "")[:16].replace("T", " ")
+        if note or stamp:
+            para = doc.add_paragraph()
+            run = para.add_run("; ".join(x for x in (stamp, note) if x))
+            run.italic = True
+            run.font.size = Pt(9)
+            run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
+        for i, block in enumerate(result.get("blocks", [])):
+            kind = block.get("type")
+            if kind == "heading":
+                doc.add_heading(block["text"], level=2)
+            elif kind in ("sentence", "text"):
+                doc.add_paragraph(block["text"])
+            elif kind == "notice":
+                run = doc.add_paragraph().add_run(block["text"])
+                run.italic = True
+            elif kind == "table":
+                cap = doc.add_paragraph()
+                cap.add_run(block["title"]).bold = True
+                cap.paragraph_format.space_after = Pt(2)
+                cols = block["columns"]
+                body = table_cells(block)
+                table = doc.add_table(rows=1 + len(body), cols=len(cols))
+                table.style = "Light List Accent 1" if "Light List Accent 1" in [s.name for s in doc.styles] else "Table Grid"
+                for j, c in enumerate(cols):
+                    cell = table.rows[0].cells[j]
+                    cell.text = c.get("label") or ""
+                    for par in cell.paragraphs:
+                        par.alignment = WD_ALIGN_PARAGRAPH.LEFT if c.get("format") == "text" else WD_ALIGN_PARAGRAPH.RIGHT
+                        for r in par.runs:
+                            r.bold = True
+                            r.font.size = Pt(9)
+                for r_i, line in enumerate(body):
+                    total = bool(block["rows"][r_i].get("_total"))
+                    for j, text in enumerate(line):
+                        cell = table.rows[r_i + 1].cells[j]
+                        cell.text = text
+                        for par in cell.paragraphs:
+                            par.alignment = WD_ALIGN_PARAGRAPH.LEFT if cols[j].get("format") == "text" else WD_ALIGN_PARAGRAPH.RIGHT
+                            for r in par.runs:
+                                r.font.size = Pt(9)
+                                r.bold = total
+                for f in block.get("footnotes") or []:
+                    run = doc.add_paragraph().add_run(f)
+                    run.italic = True
+                    run.font.size = Pt(8.5)
+                doc.add_paragraph()
+            elif kind == "chart":
+                png = images.get(f"{result.get('id')}/{i}")
+                if png:
+                    try:
+                        doc.add_picture(io.BytesIO(png), width=Cm(15))
+                        continue
+                    except Exception:
+                        pass
+                run = doc.add_paragraph().add_run(f"[Chart: {block['chart'].get('title', '')}]")
+                run.italic = True
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+# ---------------------------------------------------------------- Excel
+
+EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num4": "0.0000", "n": "#,##0.#", "auto": "General"}
+
+
+def to_xlsx(items, meta) -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    used = set()
+    for n, result in enumerate(items, start=1):
+        base = "".join(ch for ch in (result.get("title") or "Result") if ch not in '[]:*?/\\')[:24]
+        name = f"{n} {base}"[:31]
+        while name in used:
+            name = name[:28] + f"_{len(used)}"
+        used.add(name)
+        ws = wb.create_sheet(name)
+        ws["A1"] = result.get("title") or "Result"
+        ws["A1"].font = Font(bold=True, size=14)
+        note = describe_context(result)
+        ws["A2"] = f"File: {meta.get('name', '')}" + (f"; {note}" if note else "")
+        ws["A2"].font = Font(italic=True, color="555555")
+        r = 4
+        widths: dict[int, int] = {}
+        for block in result.get("blocks", []):
+            kind = block.get("type")
+            if kind == "heading":
+                ws.cell(r, 1, block["text"]).font = Font(bold=True, size=12)
+                r += 2
+            elif kind in ("sentence", "text", "notice"):
+                c = ws.cell(r, 1, block["text"])
+                c.alignment = Alignment(wrap_text=False)
+                c.font = Font(italic=kind == "notice")
+                r += 2
+            elif kind == "chart":
+                ws.cell(r, 1, f"[Chart: {block['chart'].get('title', '')}]").font = Font(italic=True, color="555555")
+                r += 2
+            elif kind == "table":
+                ws.cell(r, 1, block["title"]).font = Font(bold=True)
+                r += 1
+                cols = block["columns"]
+                for j, c in enumerate(cols, start=1):
+                    cell = ws.cell(r, j, c.get("label") or "")
+                    cell.font = Font(bold=True)
+                    cell.alignment = Alignment(horizontal="left" if c.get("format") == "text" else "right", wrap_text=True, vertical="bottom")
+                    widths[j] = max(widths.get(j, 8), min(len(c.get("label") or ""), 28))
+                r += 1
+                last = {}
+                for row in block["rows"]:
+                    for j, c in enumerate(cols, start=1):
+                        v = row.get(c["key"])
+                        fmt = c.get("format", "num")
+                        if fmt != "text" and row.get("_format"):
+                            fmt = row["_format"]
+                        if c.get("merge"):
+                            if last.get(c["key"]) == v:
+                                v = None
+                            else:
+                                last[c["key"]] = v
+                        if v is None:
+                            continue
+                        cell = ws.cell(r, j, v if isinstance(v, (int, float)) and fmt != "text" else str(v))
+                        if isinstance(v, (int, float)) and fmt in EXCEL_FORMATS:
+                            # a large weighted count is shown whole, as on the page; the cell still holds the full figure
+                            cell.number_format = "#,##0" if fmt == "n" and abs(v) >= COUNT_WHOLE_FROM else EXCEL_FORMATS[fmt]
+                        if row.get("_total"):
+                            cell.font = Font(bold=True)
+                        if isinstance(v, str):
+                            widths[j] = max(widths.get(j, 8), min(len(v), 40))
+                    r += 1
+                for f in block.get("footnotes") or []:
+                    ws.cell(r, 1, f).font = Font(italic=True, size=9, color="555555")
+                    r += 1
+                r += 1
+        for j, w in widths.items():
+            ws.column_dimensions[get_column_letter(j)].width = w + 3
+    if not wb.sheetnames:
+        wb.create_sheet("Output")
+    formulas_as_text(wb)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+# ---------------------------------------------------------------- web page
+
+CSS = """body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#1b1b1b;max-width:980px;margin:2rem auto;padding:0 1rem}
+h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-top:1px solid #ccc;padding-top:1rem}h3{font-size:1.05rem}
+table{border-collapse:collapse;margin:.3rem 0 .2rem;font-variant-numeric:tabular-nums}caption{text-align:left;font-weight:700;padding:.5rem 0 .3rem}
+th,td{padding:.28rem .7rem;border-bottom:1px solid #ddd;text-align:right;vertical-align:top}th{border-bottom:2px solid #333;vertical-align:bottom}
+.t{text-align:left}tr.total td{font-weight:700;border-top:1px solid #333}.fn{font-size:.85rem;color:#444;margin:.1rem 0}.meta{color:#555;font-style:italic;font-size:.9rem}
+.notice{border-left:4px solid #bc005b;padding:.3rem .8rem;background:#f6f6f6}.finding{font-size:1.02rem}img{max-width:100%}
+.wrap{overflow-x:auto}@media print{h2{break-before:auto}table{break-inside:avoid}}"""
+
+
+def to_html(items, meta, images) -> str:
+    import base64
+
+    e = html.escape
+    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}</style></head><body>",
+           f"<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {len(items)} result{'s' if len(items) != 1 else ''}.</p>"]
+    for result in items:
+        out.append(f"<h2>{e(result.get('title') or 'Result')}</h2>")
+        note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
+        if note:
+            out.append(f"<p class=\"meta\">{e(note)}</p>")
+        for i, block in enumerate(result.get("blocks", [])):
+            kind = block.get("type")
+            if kind == "heading":
+                out.append(f"<h3>{e(block['text'])}</h3>")
+            elif kind == "sentence":
+                out.append(f"<p class=\"finding\">{e(block['text'])}</p>")
+            elif kind == "text":
+                out.append(f"<p>{e(block['text'])}</p>")
+            elif kind == "notice":
+                out.append(f"<p class=\"notice\">{e(block['text'])}</p>")
+            elif kind == "table":
+                cols = block["columns"]
+                head = "".join(f"<th scope=\"col\" class=\"{'t' if c.get('format') == 'text' else ''}\">{e(c.get('label') or '')}</th>" for c in cols)
+                rows = []
+                for line, row in zip(table_cells(block), block["rows"]):
+                    cells = "".join(f"<td class=\"{'t' if c.get('format') == 'text' else ''}\">{e(text)}</td>" for c, text in zip(cols, line))
+                    rows.append(f"<tr{' class=\"total\"' if row.get('_total') else ''}>{cells}</tr>")
+                out.append(f"<div class=\"wrap\"><table><caption>{e(block['title'])}</caption><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
+                out.extend(f"<p class=\"fn\">{e(f)}</p>" for f in block.get("footnotes") or [])
+            elif kind == "chart":
+                png = images.get(f"{result.get('id')}/{i}")
+                title = e(block["chart"].get("title", ""))
+                if png:
+                    out.append(f"<p><img alt=\"Chart: {title}\" src=\"data:image/png;base64,{base64.b64encode(png).decode('ascii')}\"></p>")
+                else:
+                    out.append(f"<p class=\"meta\">[Chart: {title}]</p>")
+    out.append("</body></html>")
+    return "".join(out)

@@ -1,0 +1,277 @@
+"""The data check (engine/quality.py): that it finds each fault it is meant
+to, leaves alone what only looks like one, that each remedy it offers puts
+its finding right and can be undone, that its answer is kept until the file
+changes, and that nothing it reads from a file reaches a log."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tally_engine import quality
+from tally_engine.datasets import build_variables, tidy_frame
+from test_engine import ME, OTHER, client, upload  # noqa: F401  (client is a fixture)
+
+
+def faulty(n: int = 400) -> pd.DataFrame:
+    """A made-up survey with one of each fault planted in it."""
+    rng = np.random.default_rng(7)
+    df = pd.DataFrame({
+        "respondent_id": np.arange(1, n + 1).astype(float),
+        "age": rng.integers(18, 90, n).astype(float),
+        "trust": rng.integers(1, 6, n).astype(float),
+        "income": np.round(rng.normal(30000, 4000, n)),
+        "region": rng.choice(["North", "South", "East", "West"], n),
+        "spend": [f"{v:,}" for v in rng.integers(1000, 9000, n)],
+        "notes": [None] * n,
+        "country": ["UK"] * n,
+        "rare": [np.nan] * n,
+        "w": rng.uniform(0.5, 1.5, n),
+    })
+    df.loc[:29, "trust"] = 99                                        # a "don't know" code among answers of 1 to 5
+    df.loc[5, "income"] = 9_000_000                                  # a slip of the decimal point
+    df.loc[10:13, "region"] = ["north", "NORTH ", "North", " south"]  # one answer, several spellings
+    df.loc[14:16, "region"] = "-"                                    # a placeholder
+    df.loc[3, "spend"] = "unknown"                                   # the one word that makes a number column text
+    df.loc[:19, "rare"] = rng.integers(1, 4, 20).astype(float)       # 95% missing
+    df.loc[7, "respondent_id"] = 9                                   # two people, one identifier
+    df.loc[20, "w"] = 0                                              # a case the weight leaves out
+    df = pd.concat([df, df.iloc[[50, 51]]], ignore_index=True)       # two records entered twice
+    df.loc[len(df)] = [5000.0] + [None] * 9                          # a case with an identifier and nothing else
+    return df
+
+
+def run(df: pd.DataFrame, known: dict | None = None, weight: str | None = None) -> dict:
+    df = tidy_frame(df)
+    meta = {"id": "x", "rows": len(df), "weight": weight, "tag": "t", "variables": build_variables(df, known or {})}
+    out = quality.check(meta, df)
+    return {f["id"]: f for f in out["findings"]} | {"_all": out}
+
+
+def names(finding: dict) -> list[str]:
+    return [v["name"] for v in finding["vars"]]
+
+
+def test_the_check_finds_each_fault_that_was_planted():
+    got = run(faulty(), {"trust": {"values": {"1": "Not at all", "5": "A lot"}}}, weight="w")
+    out = got.pop("_all")
+    assert set(got) == {"duplicate_ids", "weight_unusable", "no_answer_codes", "no_answer_text", "numbers_as_text", "untidy_text",
+                        "duplicate_cases", "empty_cases", "empty_variables", "mostly_missing", "far_out", "constant"}
+    assert out["counts"] == {"fix": 6, "look": 5, "note": 1} and out["cases"] == 403 and out["variables"] == 10
+    assert [f["level"] for f in out["findings"]] == ["fix"] * 6 + ["look"] * 5 + ["note"], "the heaviest findings come first"
+    assert names(got["no_answer_codes"]) == ["trust"] and "99 (30 cases)" in got["no_answer_codes"]["vars"][0]["note"]
+    assert got["no_answer_codes"]["fix"]["args"] == {"items": [{"name": "trust", "codes": [99.0]}]}
+    assert names(got["no_answer_text"]) == ["region"] and got["no_answer_text"]["fix"]["args"] == {"items": [{"name": "region", "codes": ["-"]}]}
+    assert names(got["numbers_as_text"]) == ["spend"] and "unknown" in got["numbers_as_text"]["vars"][0]["note"]
+    assert names(got["untidy_text"]) == ["region"] and "2 answers" in got["untidy_text"]["vars"][0]["note"]
+    assert names(got["duplicate_ids"]) == ["respondent_id"] and "fix" not in got["duplicate_ids"], "which of two people to keep is not a one-click choice"
+    assert got["duplicate_cases"]["cases"] == 2 and got["duplicate_cases"]["fix"]["args"] == {"what": "duplicates"}
+    assert got["empty_cases"]["cases"] == 1 and "but the identifier" in got["empty_cases"]["detail"]
+    assert names(got["empty_variables"]) == ["notes"] and got["empty_variables"]["fix"] == {"label": "Delete it", "op": "delete_variables", "args": {"vars": ["notes"]}}
+    assert names(got["mostly_missing"]) == ["rare"] and names(got["constant"]) == ["country"]
+    assert names(got["far_out"]) == ["income"] and "9,000,000" in got["far_out"]["vars"][0]["note"]
+    assert got["weight_unusable"]["cases"] == 2, "the case with a weight of nought and the case with none"
+    for f in out["findings"]:
+        assert f["title"] and f["detail"].endswith(".") and "\u2014" not in f["title"] + f["detail"]
+        assert all(not k.startswith("_") for v in f["vars"] for k in v), "working figures do not go to the page"
+
+
+def test_a_large_file_is_checked_a_few_variables_at_a_time(client, monkeypatch):
+    """Several survey waves in one file can be too large to hold whole, so the
+    check reads it a batch of variables at a time. It must find what it finds
+    in the same file held whole: copies of a case, empty cases and all."""
+    df = tidy_frame(faulty())
+    meta = {"id": "x", "rows": len(df), "weight": "w", "tag": "t", "variables": build_variables(df)}
+    whole = quality.check(meta, df)
+    monkeypatch.setattr(quality, "BATCH", 3)
+    reads = []
+    in_batches = quality.check(meta, quality.Columns(list(df.columns), len(df), lambda names: (reads.append(list(names)), df[list(names)])[1]))
+    assert in_batches == whole and {f["id"] for f in whole["findings"]} >= {"duplicate_cases", "empty_cases", "duplicate_ids"}
+    assert max(len(r) for r in reads) == 3 and len(reads) > len(df.columns) / 3, "never more than a batch at once"
+    # Through the page's own route: a file over the size limit goes the same way, and gives the same answer.
+    f = upload(client, df)
+    url = f"/files/{f['id']}/check"
+    usual = client.get(url, headers=ME).json()["check"]
+    monkeypatch.setattr(quality, "WHOLE", 10)
+    monkeypatch.setattr(quality, "RULES", quality.RULES + 100)       # so the kept answer is not reused
+    again = client.get(url, headers=ME).json()["check"]
+    assert again["findings"] == usual["findings"] and again["counts"] == usual["counts"] and again["cases"] == len(df)
+
+
+def test_a_tidy_file_has_nothing_to_report():
+    rng = np.random.default_rng(3)
+    n = 300
+    df = pd.DataFrame({"id": np.arange(n).astype(float), "age": rng.integers(18, 90, n).astype(float), "score": rng.normal(50, 10, n),
+                       "group": rng.choice(["a", "b", "c"], n), "seen": pd.Timestamp("2026-01-01") + pd.to_timedelta(rng.integers(0, 300, n), unit="D")})
+    out = run(df)["_all"]
+    assert out["findings"] == [] and out["counts"] == {"fix": 0, "look": 0, "note": 0}
+
+
+def test_what_only_looks_like_a_fault_is_left_alone():
+    rng = np.random.default_rng(11)
+    n = 500
+    df = pd.DataFrame({
+        "age": np.r_[rng.integers(18, 96, n - 3), [97, 98, 99]].astype(float),      # 99 is an age here, not a code
+        "agree": rng.integers(1, 6, n).astype(float),                               # labels on the two ends of a scale only
+        "household_id": np.repeat(np.arange(n // 5), 5).astype(float),              # shared on purpose: a household's number
+        "phone": rng.choice(["01234 567890", "020 7946 0000", "07700 900123"], n),  # digits that are not a quantity
+        "weight": rng.normal(75, 12, n).round(1),                                   # a person's weight
+        "answered": rng.choice(["yes", "no"], n),
+    })
+    got = run(df, {"agree": {"values": {"1": "Strongly disagree", "5": "Strongly agree"}}, "weight": {"label": "Body weight (kg)"}})
+    assert got["_all"]["findings"] == [], [f["id"] for f in got["_all"]["findings"]]
+    # A handful of questions and many people: the same answers twice is no fault, and there is no remedy to offer when it is rarer.
+    few = pd.DataFrame({"q1": rng.integers(1, 3, n).astype(float), "q2": rng.integers(1, 3, n).astype(float)})
+    assert "duplicate_cases" not in run(few)
+    some = pd.DataFrame({"q1": np.arange(n) % 97.0, "q2": np.arange(n) % 89.0, "q3": rng.choice(["a", "b"], n)})
+    some = pd.concat([some, some.iloc[:5]], ignore_index=True)
+    again = run(some)["duplicate_cases"]
+    assert again["cases"] == 5 and "fix" not in again and "can simply have given the same answers" in again["detail"]
+    # A person who refused every question is still a respondent: only a case of blanks is empty.
+    refused = pd.DataFrame({"id": [1.0, 2.0, 3.0, 4.0], "q1": [1.0, 2.0, 9.0, np.nan], "q2": [2.0, 1.0, 9.0, np.nan]})
+    marked = run(refused, {"q1": {"missing": [9]}, "q2": {"missing": [9]}})
+    assert marked["empty_cases"]["cases"] == 1
+
+
+def test_a_code_is_found_by_its_label_or_by_standing_clear_of_the_answers():
+    rng = np.random.default_rng(5)
+    n = 300
+    df = pd.DataFrame({"safe": rng.choice([1.0, 2.0, 3.0, 8.0], n), "hours": np.r_[rng.integers(0, 60, n - 4), [-9, -9, 999, 999]].astype(float),
+                       "marked": rng.choice([1.0, 2.0, 99.0], n), "stray": rng.choice([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], n, p=[.2, .2, .2, .2, .19, .01])})
+    known = {"safe": {"values": {"1": "Yes", "2": "No", "3": "Sometimes", "8": "(Don't know)"}}, "marked": {"missing": [99]},
+             "stray": {"values": {"1": "a", "2": "b", "3": "c", "4": "d", "5": "e"}}}
+    got = run(df, known)
+    notes = {v["name"]: v["note"] for v in got["no_answer_codes"]["vars"]}
+    assert set(notes) == {"safe", "hours"}, "a code already marked as missing is not reported again"
+    assert notes["safe"].startswith("8 (") and notes["hours"].startswith("-9, 999 (4 cases)")
+    assert names(got["unlabelled_values"]) == ["stray"] and got["unlabelled_values"]["vars"][0]["note"].startswith("6 (")
+    assert "far_out" not in got, "999 in hours is reported once, as a code, and not again as a value far from the rest"
+
+
+def test_an_answer_the_file_names_and_a_short_code_are_not_faults():
+    """What the check once got wrong on a real survey wave: an answer
+    labelled "Other" under the number 97, Namibia's country code, and the
+    survey weight itself."""
+    rng = np.random.default_rng(13)
+    n = 600
+    iso = ["GB", "FR", "DE", "KE", "MW", "PE", "IN", "BR", "ZA", "NA", "US", "JP"]
+    df = pd.DataFrame({
+        "source": rng.choice([1.0, 2.0, 3.0, 97.0], n, p=[.4, .3, .2, .1]),      # 97 is labelled "Other": an answer the file names
+        "trust": rng.choice([1.0, 2.0, 3.0, 97.0], n, p=[.4, .3, .2, .1]),       # 97 with no label, well clear of 1 to 3: a code
+        "worry": rng.choice([1.0, 2.0, 3.0, 97.0], n, p=[.4, .3, .2, .1]),       # 97 labelled "(Refused)": a code by its label
+        "iso2": rng.choice(iso, n),                                              # NA is Namibia
+        "answer": rng.choice(["Yes", "No", "NA"], n),                            # NA is a blank
+        "PROJWT": rng.lognormal(8, 1.3, n),                                      # a survey weight is uneven on purpose
+        "WGT": rng.lognormal(0, 1.3, n),
+        "income": np.r_[rng.normal(30000, 4000, n - 1), [9_000_000]].round(),    # a slip of the decimal point is still found
+    })
+    labels = {"1": "Radio", "2": "Television", "3": "Internet"}
+    got = run(df, {"source": {"values": {**labels, "97": "Other"}}, "trust": {"values": labels}, "worry": {"values": {**labels, "97": "(Refused)"}}}, weight="PROJWT")
+    assert sorted(names(got["no_answer_codes"])) == ["trust", "worry"], "an answer the file gives a name to is an answer, whatever its number"
+    assert names(got["no_answer_text"]) == ["answer"], "NA among country codes is Namibia; NA among yes and no is a blank"
+    assert names(got["far_out"]) == ["income"], "a survey weight is not a measure with outliers"
+    assert "weight_uneven" in got, "what there is to say about an uneven weight is said once, by the weight's own check"
+    # A column of short codes with a real placeholder in it keeps its finding.
+    mixed = pd.DataFrame({"iso2": rng.choice(iso + ["-"], n)})
+    assert names(run(mixed)["no_answer_text"]) == ["iso2"] and "“-”" in run(mixed)["no_answer_text"]["vars"][0]["note"] and "NA" not in run(mixed)["no_answer_text"]["vars"][0]["note"]
+
+
+def test_a_weight_left_switched_off_and_a_lopsided_one():
+    rng = np.random.default_rng(2)
+    n = 200
+    df = pd.DataFrame({"q": rng.integers(1, 4, n).astype(float), "wgt": rng.uniform(0.4, 2.2, n)})
+    off = run(df)["weight_not_set"]
+    assert off["fix"] == {"label": "Weight cases by wgt", "op": "weight", "args": {"var": "wgt"}}
+    assert "weight_not_set" not in run(df, weight="wgt")
+    df.loc[0, "wgt"] = 400.0
+    uneven = run(df, weight="wgt")["weight_uneven"]
+    assert "equally weighted cases out of 200" in uneven["detail"]
+
+
+def test_dates_that_cannot_be_right():
+    df = pd.DataFrame({"when": pd.to_datetime(["2024-05-01", "2025-01-09", "1899-12-30", "2125-03-01", "2023-08-08"])})
+    odd = run(df)["odd_dates"]
+    assert odd["vars"][0]["note"] == "1 date before 1900 and 1 date more than a year ahead"
+
+
+def test_numbers_read_out_of_text_as_a_person_would_read_them():
+    got = quality.to_numbers(pd.Series(["1,250", "12,5", "£40", "35%", " 7 ", "1,234,567.5", "-3", "about 4", "", None, "1e3"]))
+    assert got.tolist()[:7] == [1250.0, 12.5, 40.0, 35.0, 7.0, 1234567.5, -3.0] and got[10] == 1000.0
+    assert got.isna().tolist() == [False] * 7 + [True, True, True, False]
+
+
+def test_each_remedy_puts_its_finding_right_and_can_be_undone(client):
+    f = upload(client, faulty().rename(columns={"w": "wt"}), "messy.csv")
+    url, change = f"/files/{f['id']}/check", f"/files/{f['id']}/transform"
+    first = client.get(url, headers=ME).json()["check"]
+    found = {x["id"]: x for x in first["findings"]}
+    assert {"no_answer_codes", "no_answer_text", "numbers_as_text", "untidy_text", "duplicate_cases", "empty_cases", "empty_variables", "weight_not_set"} <= set(found)
+    assert client.get(url, headers=OTHER).status_code == 404, "a check is of the asker's own file"
+    left = set(found)
+    for kind in ("weight_not_set", "no_answer_codes", "no_answer_text", "numbers_as_text", "untidy_text", "empty_variables", "empty_cases", "duplicate_cases"):
+        fix = found[kind]["fix"]
+        done = client.post(change, json={"op": fix["op"], **fix["args"]}, headers=ME)
+        assert done.status_code == 200, (kind, done.text)
+        assert done.json()["say"] and done.json()["file"]["can_undo"] is True
+        now = {x["id"] for x in client.get(url, headers=ME).json()["check"]["findings"]}
+        assert kind not in now, f"{kind} is still reported after its remedy"
+        assert now - left == ({"weight_unusable"} if kind == "weight_not_set" else set()), (kind, now - left)
+        left = now
+    after = client.get(f"/files/{f['id']}", headers=ME).json()["file"]
+    by_name = {v["name"]: v for v in after["variables"]}
+    assert after["rows"] == 400 and after["weight"] == "wt" and "notes" not in by_name
+    assert by_name["trust"]["missing"] == [99.0] and by_name["region"]["missing"] == ["-"] and by_name["spend"]["type"] == "number"
+    freq = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}, "keep": False}, headers=ME).json()["result"]
+    table = [b for b in freq["blocks"] if b["type"] == "table"][0]
+    assert {"North", "South", "East", "West"} <= {r.get("value") or r.get("row") or r.get("label") for r in table["rows"]}
+    assert not {"north", "NORTH", " south"} & {str(v) for r in table["rows"] for v in r.values()}
+    # the last remedy is taken back like any other change
+    back = client.post(f"/files/{f['id']}/undo", headers=ME).json()["file"]
+    assert back["rows"] == 402
+    assert "duplicate_cases" in {x["id"] for x in client.get(url, headers=ME).json()["check"]["findings"]}
+    # a remedy with nothing to do says so, and changes nothing
+    client.post(change, json={"op": "clean_cases", "what": "duplicates"}, headers=ME)
+    nothing = client.post(change, json={"op": "clean_cases", "what": "duplicates"}, headers=ME)
+    assert nothing.status_code == 400 and "nothing to delete" in nothing.json()["error"]
+    assert client.post(change, json={"op": "clean_cases", "what": "everything"}, headers=ME).status_code == 404
+
+
+def test_the_answer_is_kept_until_the_file_changes(client, monkeypatch):
+    f = upload(client, faulty(), "messy.csv")
+    url = f"/files/{f['id']}/check"
+    worked, real = [], quality.check
+    monkeypatch.setattr(quality, "check", lambda meta, df: (worked.append(1), real(meta, df))[1])
+    one = client.get(url, headers=ME).json()["check"]
+    two = client.get(url, headers=ME).json()["check"]
+    assert one == two and len(worked) == 1, "opening a file twice works its check out once"
+    client.post(f"/files/{f['id']}/transform", json={"op": "variable", "name": "trust", "missing": [99]}, headers=ME)
+    three = client.get(url, headers=ME).json()["check"]
+    assert len(worked) == 2 and three["signature"] != one["signature"] and "no_answer_codes" not in {x["id"] for x in three["findings"]}
+    client.post(f"/files/{f['id']}/transform", json={"op": "variable", "name": "trust", "label": "Trust in neighbours"}, headers=ME)
+    client.get(url, headers=ME)
+    assert len(worked) == 2, "a new label changes nothing the check reads"
+    monkeypatch.setattr(quality, "RULES", quality.RULES + 1)
+    client.get(url, headers=ME)
+    assert len(worked) == 3, "an answer kept under older rules is worked out again"
+
+
+def test_nothing_the_check_reads_reaches_a_log(client, capsys):
+    df = faulty()
+    df["region"] = df["region"].replace({"North": "Ashby de la Zouch"})
+    df.loc[2, "spend"] = "ask Jane Smith"
+    f = upload(client, df.rename(columns={"trust": "trust_in_jane"}), "messy.csv")
+    capsys.readouterr()
+    found = client.get(f"/files/{f['id']}/check", headers=ME).json()["check"]["findings"]
+    assert any("trust_in_jane" in [v["name"] for v in x["vars"]] for x in found), "the page is told which variables"
+    for x in found:
+        if x.get("fix"):
+            assert client.post(f"/files/{f['id']}/transform", json={"op": x["fix"]["op"], **x["fix"]["args"]}, headers=ME).status_code == 200, x["id"]
+    logged = capsys.readouterr()
+    for word in ("jane", "Jane", "Ashby", "respondent_id", "spend", "region"):
+        assert word not in logged.out + logged.err, word
+
+
+@pytest.mark.parametrize("op", ["missing_codes", "as_numbers", "tidy_text"])
+def test_a_remedy_with_nothing_chosen_says_so(client, op):
+    f = upload(client, faulty(), "messy.csv")
+    r = client.post(f"/files/{f['id']}/transform", json={"op": op}, headers=ME)
+    assert r.status_code == 400 and r.json()["error"]

@@ -14,4 +14,11 @@ Third-party notices
 Any code or data adopted from another project is listed here with its
 source, copyright holder and licence.
 
-None yet.
+engine/ (the Tally engine)
+  Adopted from Stats Studio's engine, tools/stats_studio/ in Lloyd's
+  Register Foundation's global_safety_evidence_centre repository, at
+  commit bc41f2b26269035c33309c4f81892d55bc53506b (December 2026).
+  Copyright 2026 Lloyd's Register Foundation. Used and released here
+  under this repository's licence with the Foundation's agreement. Changes since: the
+  cloud storage, the survey-wave library and the web service's deployment
+  were removed, and the package was renamed tally_engine.

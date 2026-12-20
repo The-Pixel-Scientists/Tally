@@ -1,0 +1,854 @@
+"""Describe: frequencies, descriptives, explore, crosstabs, tables and
+multiple response."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from .. import survey
+from ..datasets import Problem, code_key, missing_mask
+from ..results import (Result, bar_chart, box_chart, col, fmt_n, fmt_num, fmt_p, histogram, scatter_chart, significant, size_word)
+from . import WEIGHT_COL as W, Opt, Slot, procedure
+
+ANY = ("number", "text", "date")
+CAT = ("nominal", "ordinal")
+
+
+# ---------------------------------------------------------------- shared
+
+def describe_numbers(x: np.ndarray, w: np.ndarray | None = None) -> dict:
+    """The usual summaries of one variable. With weights: weighted
+    estimates, the mean's standard error by linearisation."""
+    x = np.asarray(x, dtype="float64")
+    n = len(x)
+    out: dict = {"n": n}
+    if n == 0:
+        return out
+    if w is None:
+        mean = float(x.mean())
+        sd = float(x.std(ddof=1)) if n > 1 else float("nan")
+        out.update(mean=mean, sd=sd, se=sd / math.sqrt(n) if n > 1 else float("nan"), variance=sd ** 2 if n > 1 else float("nan"),
+                   median=float(np.median(x)), q1=float(np.percentile(x, 25, method="weibull")), q3=float(np.percentile(x, 75, method="weibull")),
+                   skew=float(stats.skew(x, bias=False)) if n > 2 and sd > 0 else float("nan"),
+                   kurtosis=float(stats.kurtosis(x, bias=False)) if n > 3 and sd > 0 else float("nan"), sum=float(x.sum()), wn=float(n))
+        if n > 2:
+            out["se_skew"] = math.sqrt(6.0 * n * (n - 1) / ((n - 2) * (n + 1) * (n + 3)))
+        if n > 3:
+            out["se_kurtosis"] = math.sqrt(4.0 * (n * n - 1) * out.get("se_skew", float("nan")) ** 2 / ((n - 3) * (n + 5)))
+    else:
+        dof = survey.design_df(w)                    # the design's, when the weights carry strata or clusters
+        mean, se = survey.mean_se(x, w)
+        w = np.asarray(w, dtype="float64")
+        var = survey.wvar(x, w) if n > 1 else float("nan")
+        sd = math.sqrt(var) if n > 1 else float("nan")
+        m2 = float(np.sum(w * (x - mean) ** 2) / np.sum(w))
+        out.update(mean=mean, sd=sd, se=se, variance=var, median=survey.wquantile(x, w, 0.5), q1=survey.wquantile(x, w, 0.25), q3=survey.wquantile(x, w, 0.75),
+                   skew=float(np.sum(w * (x - mean) ** 3) / np.sum(w) / m2 ** 1.5) if m2 > 0 else float("nan"),
+                   kurtosis=float(np.sum(w * (x - mean) ** 4) / np.sum(w) / m2 ** 2 - 3) if m2 > 0 else float("nan"),
+                   sum=float(np.sum(w * x)), wn=float(np.sum(w)), eff=survey.kish_n(w))
+    out.update(min=float(x.min()), max=float(x.max()), range=float(x.max() - x.min()), iqr=out["q3"] - out["q1"])
+    out["dof"] = (n - 1) if w is None else dof     # what a t test or an interval for the mean uses
+    if n > 1 and out["dof"] >= 1 and not math.isnan(out["se"]):
+        t = stats.t.ppf(0.975, out["dof"])
+        out.update(ci_lo=out["mean"] - t * out["se"], ci_hi=out["mean"] + t * out["se"])
+    return out
+
+
+def proportion_ci(count: float, n: float, level: float = 0.95) -> tuple[float, float]:
+    """Wilson's interval for an unweighted proportion."""
+    if n <= 0:
+        return float("nan"), float("nan")
+    z = stats.norm.ppf(0.5 + level / 2)
+    p = count / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return max(0.0, centre - half), min(1.0, centre + half)
+
+
+def logit_ci(p: float, se: float, df: float, level: float = 0.95) -> tuple[float, float]:
+    """An interval for a weighted proportion, made on the logit scale so it
+    stays between 0 and 1 (survey::svyciprop's "logit")."""
+    if not 0 < p < 1 or not se > 0:
+        return p, p
+    t = stats.t.ppf(0.5 + level / 2, df)
+    logit = math.log(p / (1 - p))
+    s = se / (p * (1 - p))
+    return 1 / (1 + math.exp(-(logit - t * s))), 1 / (1 + math.exp(-(logit + t * s)))
+
+
+def weights_note(ctx, n: int, w=None) -> str:
+    """The line under a weighted table. Given the cases' weights it adds
+    their effective sample size (Kish): what the cases are worth once the
+    weights are unequal, and the number to judge a small group by."""
+    if not ctx.weighted:
+        return ""
+    eff = f" (effective sample size {survey.kish_n(w):,.0f})" if w is not None and len(w) > 1 else ""
+    return f"Weighted by {ctx.weight_words()}: counts and percentages are weighted; {n:,} cases were used{eff}."
+
+
+SMALL_BASE = 30         # a group with fewer cases than this is flagged: a figure on so few is not one to rely on
+
+
+def small_base_notice(res, ctx, name: str, labels: list, cases: list) -> None:
+    """Say which groups of a variable rest on few cases."""
+    small = [str(l) for l, n in zip(labels, cases) if 0 < n < SMALL_BASE]
+    if not small:
+        return
+    names = ", ".join(f"“{l}”" for l in small[:5]) + (f" and {len(small) - 5} more" if len(small) > 5 else "")
+    one = len(small) == 1
+    res.notice(f"{len(small)} group{'' if one else 's'} of {ctx.short(name)} {'has' if one else 'have'} fewer than {SMALL_BASE} cases ({names}). "
+               f"A percentage or an average on so few is too uncertain to rely on.", "warn")
+
+
+def _marked_words(ctx, name: str) -> str:
+    """A variable's marked codes as a sentence names them: “(DK)” and
+    “(Refused)”, or "values marked as missing" when there are many."""
+    v = ctx.var(name)
+    words = list(dict.fromkeys((v.get("values") or {}).get(code_key(c)) or code_key(c) for c in v.get("missing") or []))
+    if not words or len(words) > 3 or v.get("missing_range"):
+        return "values marked as missing"
+    quoted = [f"“{w}”" for w in words]
+    return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+
+# ---------------------------------------------------------------- frequencies
+
+@procedure(
+    "frequencies", "describe", "Frequencies", "How many cases gave each answer?",
+    slots=[Slot("vars", "Variables", types=ANY, max=None, hint="One table for each")],
+    options=[
+        Opt("chart", "Chart", "select", "bar", (("bar", "Bar chart"), ("none", "No chart"))),
+        Opt("order", "Order", "select", "value", (("value", "By value"), ("count", "Most common first"))),
+        Opt("ci", "95% confidence intervals for the percentages", "check", False),
+        Opt("statistics", "Mean, median and spread for numbers", "check", False),
+    ],
+    about="A table of counts and percentages for each variable, with a bar chart.",
+)
+def frequencies(ctx, slots, o):
+    res = Result("Frequencies")
+    for name in slots["vars"]:
+        var = ctx.var(name)
+        counted = ctx.counted_codes([name])           # the file's base is everyone asked: its marked codes are answers here
+        df = ctx.frame([name], drop=False, codes=counted)
+        total_w = float(df[W].sum())
+        valid = df.dropna(subset=[name])
+        n_valid, w_valid = len(valid), float(valid[W].sum())
+        if not n_valid:
+            res.notice(f"{name} has no valid values.", "warn")
+            continue
+        grouped = valid.groupby(name, sort=True)[W].agg(["sum", "count"])
+        if o["order"] == "count":
+            grouped = grouped.sort_values("sum", ascending=False, kind="mergesort")
+        shown = grouped
+        too_many = len(grouped) > 150
+        if too_many:
+            shown = grouped.sort_values("sum", ascending=False, kind="mergesort").iloc[:150]
+        # With the marked codes counted, "valid" would be the wrong word for a column that has "don't know" in it.
+        of_valid = "Percent of those asked" if counted else "Valid percent"
+        cols = [col("value", ctx.short(name)), col("count", "Count", "n"), col("pct", "Percent", "pct"), col("valid_pct", of_valid, "pct"), col("cum_pct", "Cumulative percent", "pct")]
+        if o["ci"]:
+            cols += [col("lo", "95% CI from", "pct"), col("hi", "to", "pct")]
+        rows, cum = [], 0.0
+        for value, r in shown.iterrows():
+            cum += r["sum"]
+            row = {"value": ctx.vlabel(name, value), "count": r["sum"], "pct": 100 * r["sum"] / total_w, "valid_pct": 100 * r["sum"] / w_valid,
+                   "cum_pct": None if too_many or o["order"] == "count" else 100 * cum / w_valid}
+            if o["ci"]:
+                p = r["sum"] / w_valid
+                if ctx.weighted:
+                    ind = (valid[name] == value).to_numpy(dtype="float64")
+                    wv = ctx.w(valid)
+                    _, se = survey.mean_se(ind, wv)
+                    lo, hi = logit_ci(p, se, survey.design_df(wv))
+                else:
+                    lo, hi = proportion_ci(r["sum"], w_valid)
+                row.update(lo=100 * lo, hi=100 * hi)
+            rows.append(row)
+        if too_many:
+            rest = w_valid - float(shown["sum"].sum())
+            rows.append({"value": f"({len(grouped) - 150:,} other values)", "count": rest, "pct": 100 * rest / total_w, "valid_pct": 100 * rest / w_valid})
+        rows.append({"value": "Total asked" if counted else "Total valid", "count": w_valid, "pct": 100 * w_valid / total_w, "valid_pct": 100.0, "_total": True})
+        missing_w = total_w - w_valid
+        if missing_w > 0:
+            rows.append({"value": "Not asked, or blank" if counted else "Missing", "count": missing_w, "pct": 100 * missing_w / total_w})
+            rows.append({"value": "Total", "count": total_w, "pct": 100.0, "_total": True})
+        notes = [weights_note(ctx, len(df)), ctx.base_note([name])]
+        if ctx.weighted and n_valid > 1:
+            notes.append(f"Effective sample size of the {n_valid:,} cases {'asked' if counted else 'with an answer'}: {survey.kish_n(ctx.w(valid)):,.0f}. Unequal weights make them worth that many equally weighted cases.")
+        if o["ci"]:
+            notes.append(f"Intervals are for the {'percentages of those asked' if counted else 'valid percentages'}: " + ("made on the logit scale from linearised standard errors." if ctx.weighted else "Wilson's method."))
+        res.table(ctx.label(name), cols, rows, notes)
+        top_value = grouped["sum"].idxmax()
+        res.sentence(f"The most common answer for {ctx.short(name)} was “{ctx.vlabel(name, top_value)}”, given by {fmt_num(100 * grouped['sum'].max() / w_valid, 1)}% of the "
+                     + (f"{fmt_n(n_valid)} cases asked, {_marked_words(ctx, name)} included" + (f" ({fmt_n(len(df) - n_valid)} were not asked or left it blank)." if len(df) > n_valid else ".")
+                        if counted else
+                        f"{fmt_n(n_valid)} cases with an answer" + (f" ({fmt_n(len(df) - n_valid)} were missing)." if len(df) > n_valid else ".")))
+        if counted:
+            valid = valid[~missing_mask(valid[name], var)]     # what follows is about the answers themselves: a 98 is not a number to average or to plot
+        if o["statistics"] and var["type"] == "number" and len(valid):
+            d = describe_numbers(valid[name].to_numpy(), ctx.w(valid) if ctx.weighted else None)
+            res.table(f"{ctx.short(name)}: statistics", [col("n", "Valid N", "int"), col("mean", "Mean"), col("median", "Median"), col("sd", "Std. deviation"), col("min", "Minimum", "auto"),
+                                                        col("max", "Maximum", "auto"), col("q1", "25th percentile"), col("q3", "75th percentile")], [d])
+        if o["chart"] == "bar" and len(shown) <= 40:
+            res.chart(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": of_valid, "values": [100 * v / w_valid for v in shown["sum"]]}],
+                                y_label=of_valid, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18))
+        elif o["chart"] == "bar" and var["type"] == "number":
+            h = histogram(ctx.label(name), valid[name].to_numpy(), x_label=ctx.short(name), weights=ctx.w(valid) if ctx.weighted else None, normal=False)
+            if h:
+                res.chart(h)
+    res.code = ctx.code_intro(slots["vars"], ctx.counted_codes(slots["vars"])) + "\n".join(
+        (f"counts = df.groupby({n!r})[{ctx.weight!r}].sum()" if ctx.weighted else f"counts = df[{n!r}].value_counts().sort_index()") + f"\nprint(pd.DataFrame({{'count': counts, 'valid %': 100 * counts / counts.sum()}}))"
+        for n in slots["vars"]) + "\n"
+    return res
+
+
+# ---------------------------------------------------------------- descriptives
+
+STAT_COLS = [("n", "N", "int"), ("mean", "Mean", "num"), ("se", "Std. error", "num"), ("sd", "Std. deviation", "num"), ("variance", "Variance", "num"),
+             ("min", "Minimum", "auto"), ("max", "Maximum", "auto"), ("range", "Range", "auto"), ("sum", "Sum", "auto"), ("median", "Median", "num"),
+             ("q1", "25th percentile", "num"), ("q3", "75th percentile", "num"), ("skew", "Skewness", "num"), ("kurtosis", "Kurtosis", "num")]
+
+
+@procedure(
+    "descriptives", "describe", "Descriptives", "What are the average and spread of these measures?",
+    slots=[Slot("vars", "Variables", measures=("scale", "ordinal", "nominal"), max=None)],
+    options=[
+        Opt("stats", "Show", "checks", ["n", "mean", "se", "sd", "min", "max"], tuple((k, l) for k, l, _ in STAT_COLS)),
+        Opt("ci", "95% confidence interval for the mean", "check", False),
+    ],
+    about="Mean, standard deviation, minimum and maximum for each variable, on one line each.",
+)
+def descriptives(ctx, slots, o):
+    res = Result("Descriptives")
+    rows = []
+    for name in slots["vars"]:
+        df = ctx.frame([name], numeric=[name])
+        d = describe_numbers(df[name].to_numpy(), ctx.w(df) if ctx.weighted else None)
+        rows.append({"variable": ctx.short(name), **d})
+    chosen = o["stats"] or ["n", "mean", "sd"]
+    cols = [col("variable", "Variable", "text")] + [col(k, l, f) for k, l, f in STAT_COLS if k in chosen]
+    if o["ci"]:
+        cols += [col("ci_lo", "95% CI from"), col("ci_hi", "to")]
+    notes = [weights_note(ctx, 0).split(";")[0] + "; N is the number of cases, and standard errors allow for the weighting." if ctx.weighted else ""]
+    if ctx.weighted and ("skew" in chosen or "kurtosis" in chosen):
+        notes.append("Skewness and kurtosis are from weighted moments, without a small-sample correction.")
+    res.table("Descriptive statistics", cols, rows, notes)
+    if rows and rows[0].get("n"):
+        r = rows[0]
+        res.sentence(f"{r['variable']} had a mean of {fmt_num(r['mean'])} (SD = {fmt_num(r['sd'])}, N = {fmt_n(r['n'])})" + (f", as did {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''} shown in the table." if len(rows) > 1 else "."))
+    names = slots["vars"]
+    res.code = ctx.code_intro(names) + (
+        f"x = df[{names!r}]\nprint((x.mul(w, axis=0).sum() / x.notna().mul(w, axis=0).sum()).rename('weighted mean'))\n" if ctx.weighted else f"print(df[{names!r}].describe().T)\n")
+    return res
+
+
+# ---------------------------------------------------------------- explore
+
+@procedure(
+    "explore", "describe", "Explore", "What does the distribution of a measure look like, overall or in each group?",
+    slots=[Slot("vars", "What you measured", measures=("scale", "ordinal"), max=None),
+           Slot("by", "Groups (optional)", measures=CAT, types=("number", "text"), min=0)],
+    options=[
+        Opt("normality", "Tests of normality", "check", True),
+        Opt("plots", "Plots", "checks", ["box", "hist"], (("box", "Boxplot"), ("hist", "Histogram"), ("qq", "Normal Q-Q plot"))),
+        Opt("extremes", "Five highest and lowest values", "check", False),
+    ],
+    about="Detailed summaries, normality tests, boxplots and histograms, for all cases or for each group.",
+)
+def explore(ctx, slots, o):
+    from statsmodels.stats.diagnostic import lilliefors
+
+    res = Result("Explore")
+    by = slots["by"][0] if slots["by"] else None
+    for name in slots["vars"]:
+        df = ctx.frame([name] + ([by] if by else []), numeric=[name])
+        if not len(df):
+            res.notice(f"{name} has no valid values.", "warn")
+            continue
+        groups = [(ctx.vlabel(by, g), part) for g, part in df.groupby(by, sort=True)] if by else [("All cases", df)]
+        if len(groups) > 30:
+            raise Problem(f"{by} has {len(groups)} groups; Explore shows up to 30.")
+        rows, norm_rows, boxes = [], [], []
+        for label, part in groups:
+            x = part[name].to_numpy(dtype="float64")
+            d = describe_numbers(x, ctx.w(part) if ctx.weighted else None)
+            d["trimmed"] = float(stats.trim_mean(x, 0.05)) if len(x) else float("nan")
+            rows.append({"group": label, **d})
+            boxes.append((label, x))
+            if o["normality"] and len(x) >= 3 and np.ptp(x) > 0:
+                r = {"group": label, "n": len(x)}
+                try:
+                    ks, kp = lilliefors(x, dist="norm", pvalmethod="table")
+                    r.update(ks=float(ks), ks_p=float(kp))
+                except Exception:
+                    pass
+                if len(x) <= 5000:
+                    sw = stats.shapiro(x)
+                    r.update(sw=float(sw.statistic), sw_p=float(sw.pvalue))
+                norm_rows.append(r)
+        res.table(f"{ctx.label(name)}: descriptives" + (f" by {ctx.short(by)}" if by else ""), [
+            col("group", ctx.short(by) if by else "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("ci_lo", "95% CI from"), col("ci_hi", "to"),
+            col("trimmed", "5% trimmed mean"), col("median", "Median"), col("sd", "Std. deviation"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto"),
+            col("iqr", "Interquartile range"), col("skew", "Skewness"), col("kurtosis", "Kurtosis")], rows, [weights_note(ctx, len(df)), "The trimmed mean is unweighted." if ctx.weighted else ""])
+        if norm_rows:
+            res.table(f"{ctx.short(name)}: tests of normality", [
+                col("group", ctx.short(by) if by else "", "text"), col("n", "N", "int"), col("ks", "Kolmogorov-Smirnov"), col("ks_p", "p", "p"), col("sw", "Shapiro-Wilk"), col("sw_p", "p", "p")],
+                norm_rows, ["Kolmogorov-Smirnov with Lilliefors' correction. Shapiro-Wilk is given for up to 5,000 cases.",
+                            "A p below .05 means the values depart from a normal distribution. With many cases even tiny departures do, so look at the histogram too.",
+                            "These tests do not use the weight." if ctx.weighted else ""])
+            bad = [r["group"] for r in norm_rows if significant(r.get("sw_p", r.get("ks_p")))]
+            if by:
+                res.sentence(f"{ctx.short(name)} departed from a normal distribution in {len(bad)} of {len(norm_rows)} groups." if bad else f"{ctx.short(name)} was consistent with a normal distribution in every group.")
+            else:
+                r = norm_rows[0]
+                stat = f"W = {fmt_num(r['sw'], 3)}, {fmt_p(r['sw_p'])}" if "sw" in r else f"D = {fmt_num(r['ks'], 3)}, {fmt_p(r['ks_p'])}"
+                res.sentence(f"{ctx.short(name)} {'departed from' if bad else 'was consistent with'} a normal distribution ({'Shapiro-Wilk' if 'sw' in r else 'Kolmogorov-Smirnov'} {stat}).")
+        if o["extremes"]:
+            ex = []
+            for label, part in groups:
+                s = part[name].sort_values(kind="mergesort")
+                for kind, vals in (("Highest", s.iloc[::-1].iloc[:5]), ("Lowest", s.iloc[:5])):
+                    for rank, (idx, v) in enumerate(vals.items(), 1):
+                        ex.append({"group": label, "kind": kind, "rank": rank, "case": int(idx) + 1, "value": v})
+            res.table(f"{ctx.short(name)}: extreme values", [col("group", ctx.short(by) if by else "", "text", merge=True), col("kind", "", "text", merge=True), col("rank", "", "int"), col("case", "Case number", "int"), col("value", "Value", "auto")], ex)
+        if "box" in o["plots"]:
+            c = box_chart(ctx.label(name), boxes, y_label=ctx.short(name), x_label=ctx.short(by) if by else "")
+            if c:
+                res.chart(c)
+        if "hist" in o["plots"]:
+            for label, part in groups[:12]:
+                h = histogram(f"{ctx.short(name)}" + (f": {label}" if by else ""), part[name].to_numpy(), x_label=ctx.short(name), weights=ctx.w(part) if ctx.weighted else None)
+                if h:
+                    res.chart(h)
+        if "qq" in o["plots"]:
+            for label, part in groups[:12]:
+                x = np.sort(part[name].to_numpy(dtype="float64"))
+                if len(x) >= 3 and np.ptp(x) > 0:
+                    q = stats.norm.ppf((np.arange(1, len(x) + 1) - 0.375) / (len(x) + 0.25))
+                    m, s = x.mean(), x.std(ddof=1)
+                    res.chart(scatter_chart(f"Normal Q-Q plot: {ctx.short(name)}" + (f", {label}" if by else ""), x, q * s + m, x_label="Observed value", y_label="Expected if normal",
+                                            lines=[{"name": "Normal", "points": [[float(x[0]), float(x[0])], [float(x[-1]), float(x[-1])]]}]))
+    res.code = ctx.code_intro(slots["vars"] + ([by] if by else [])) + "from scipy import stats\n" + "\n".join(
+        (f"for g, part in df.groupby({by!r}):\n    x = part[{n!r}].dropna()\n    print(g, x.describe(), stats.shapiro(x))" if by else f"x = df[{n!r}].dropna()\nprint(x.describe(), stats.shapiro(x))") for n in slots["vars"]) + "\n"
+    return res
+
+
+# ---------------------------------------------------------------- crosstabs
+
+def pair_counts(table: np.ndarray) -> tuple[float, float, np.ndarray, np.ndarray]:
+    """Concordant and discordant pairs for an ordered table: (P, Q, C_ij,
+    D_ij) with P and Q counted once per pair, twice over (as SPSS's P and Q)."""
+    R, Cn = table.shape
+    conc = np.zeros_like(table, dtype="float64")
+    disc = np.zeros_like(table, dtype="float64")
+    for i in range(R):
+        for j in range(Cn):
+            conc[i, j] = table[:i, :j].sum() + table[i + 1:, j + 1:].sum()
+            disc[i, j] = table[:i, j + 1:].sum() + table[i + 1:, :j].sum()
+    return float((table * conc).sum()), float((table * disc).sum()), conc, disc
+
+
+def ordinal_measures(table: np.ndarray) -> dict:
+    """Gamma, Kendall's tau-b and tau-c, Somers' d, with the approximate
+    test of each against no association (the asymptotic standard error
+    under the null, as SPSS's "approximate T")."""
+    n = table.sum()
+    P, Q, conc, disc = pair_counts(table)
+    r, c = table.sum(axis=1), table.sum(axis=0)
+    Dr, Dc = n * n - (r ** 2).sum(), n * n - (c ** 2).sum()
+    q = min(table.shape)
+    base = (table * (conc - disc) ** 2).sum() - (P - Q) ** 2 / n
+    out = {}
+    if P + Q > 0:
+        gamma = (P - Q) / (P + Q)
+        ase0 = 2 / (P + Q) * math.sqrt(max(base, 0))
+        out["gamma"] = (gamma, gamma / ase0 if ase0 > 0 else float("nan"))
+    if Dr > 0 and Dc > 0:
+        taub = (P - Q) / math.sqrt(Dr * Dc)
+        ase0 = 2 * math.sqrt(max(base, 0) / (Dr * Dc))
+        out["tau_b"] = (taub, taub / ase0 if ase0 > 0 else float("nan"))
+        tauc = q * (P - Q) / (n * n * (q - 1)) if q > 1 else float("nan")
+        ase0c = 2 * q / ((q - 1) * n * n) * math.sqrt(max(base, 0)) if q > 1 else float("nan")
+        out["tau_c"] = (tauc, tauc / ase0c if ase0c and ase0c > 0 else float("nan"))
+        d_yx = (P - Q) / Dr
+        ase0d = 2 / Dr * math.sqrt(max(base, 0))
+        out["somers_d"] = (d_yx, d_yx / ase0d if ase0d > 0 else float("nan"))
+    return out
+
+
+def chi_square_table(observed: np.ndarray) -> dict:
+    """Pearson's and the likelihood-ratio chi-square for a table of counts."""
+    n = observed.sum()
+    expected = np.outer(observed.sum(axis=1), observed.sum(axis=0)) / n
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pearson = float(np.where(expected > 0, (observed - expected) ** 2 / expected, 0).sum())
+        lr = float(2 * np.where(observed > 0, observed * np.log(observed / expected), 0).sum())
+    df = (observed.shape[0] - 1) * (observed.shape[1] - 1)
+    return {"pearson": pearson, "lr": lr, "df": df, "p": float(stats.chi2.sf(pearson, df)) if df > 0 else float("nan"),
+            "lr_p": float(stats.chi2.sf(lr, df)) if df > 0 else float("nan"), "expected": expected, "n": float(n)}
+
+
+def cramers_v(pearson: float, n: float, shape: tuple[int, int]) -> float:
+    k = min(shape) - 1
+    return math.sqrt(pearson / (n * k)) if n > 0 and k > 0 else float("nan")
+
+
+@procedure(
+    "crosstabs", "describe", "Crosstabs", "Do the answers to one question differ between groups?",
+    slots=[Slot("rows", "Rows", measures=CAT, types=("number", "text"), max=None, hint="Usually the answer you are interested in"),
+           Slot("cols", "Columns", measures=CAT, types=("number", "text"), max=None, hint="Usually the groups to compare"),
+           Slot("layer", "Separate tables for each value of (optional)", measures=CAT, types=("number", "text"), min=0)],
+    options=[
+        Opt("percentages", "Percentages", "checks", ["col"], (("row", "Row"), ("col", "Column"), ("total", "Total"))),
+        Opt("counts", "Counts", "check", True),
+        Opt("expected", "Expected counts", "check", False),
+        Opt("residuals", "Adjusted residuals", "check", False),
+        Opt("chi", "Chi-square test", "check", True),
+        Opt("measures", "Strength of association", "checks", ["nominal"], (("nominal", "Phi and Cramér's V"), ("ordinal", "Gamma, Kendall's tau and Somers' d (ordered categories)"), ("kappa", "Kappa (agreement)"), ("risk", "Odds ratio and relative risk (2 by 2)"), ("mcnemar", "McNemar's test (2 by 2, same people twice)"))),
+        Opt("order", "Order of the rows", "select", "coded", (("coded", "As they are coded"), ("share", "By their share of the first column, largest first"))),
+        Opt("bases", "Cases and effective sample size (effective n) of each group, on a weighted file", "check", True),
+        Opt("compare", "Compare the groups' percentages, pair by pair", "check", False,
+            hint="A two-proportion z-test on each answer, for up to six groups. On a weighted file it uses the groups' effective sample sizes, as many survey reports do"),
+        Opt("chart", "Clustered bar chart", "check", True),
+    ],
+    about="A two-way table with percentages, the chi-square test and measures of association.",
+)
+def crosstabs(ctx, slots, o):
+    res = Result("Crosstabs")
+    layer = slots["layer"][0] if slots["layer"] else None
+    pairs = [(r, c) for r in slots["rows"] for c in slots["cols"]]
+    if len(pairs) > 40:
+        raise Problem("That is more than 40 tables. Choose fewer row or column variables.")
+    for rname, cname in pairs:
+        if rname == cname:
+            continue
+        names_ = [rname, cname] + ([layer] if layer else [])
+        df = ctx.frame(names_, codes=ctx.counted_codes(names_))
+        if not len(df):
+            res.notice(f"No case has both {rname} and {cname}.", "warn")
+            continue
+        parts = [(ctx.vlabel(layer, g), part) for g, part in df.groupby(layer, sort=True)] if layer else [(None, df)]
+        for layer_label, part in parts:
+            _one_crosstab(ctx, res, part, rname, cname, o, f"{ctx.short(layer)} = {layer_label}" if layer else "")
+    names = slots["rows"] + slots["cols"]
+    r0, c0 = slots["rows"][0], slots["cols"][0]
+    res.code = ctx.code_intro(names, ctx.counted_codes(names)) + "from scipy import stats\n" + (
+        f"table = df.pivot_table(index={r0!r}, columns={c0!r}, values={ctx.weight!r}, aggfunc='sum', fill_value=0)\nprint(100 * table / table.sum())  # weighted column percentages\n# The test is Rao and Scott's second-order correction (R: survey::svychisq).\n"
+        if ctx.weighted else
+        f"table = pd.crosstab(df[{r0!r}], df[{c0!r}])\nprint(table)\nchi2, p, dof, expected = stats.chi2_contingency(table, correction=False)\nprint(chi2, dof, p)\nprint('Cramér\\'s V', np.sqrt(chi2 / (table.values.sum() * (min(table.shape) - 1))))\n")
+    return res
+
+
+MOST_ROWS, MOST_COLUMNS, MOST_TABLE_CELLS = 250, 40, 2500     # a question by every country of an international survey (142) fits down the side
+WHOLE_LABEL = 90                # a question's label is written out in a table's cells, which wrap; only a very long one is cut
+
+
+def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
+    rlev, clev = ctx.levels(rname, df[rname]), ctx.levels(cname, df[cname])
+    if len(clev) > MOST_COLUMNS and len(rlev) <= MOST_COLUMNS:
+        # More groups than there is room for across the top (a question by country): the table is turned on its
+        # side, and its percentages turn with it, so "within each country" is still within each country.
+        turned = (f"{ctx.short(cname)} has {len(clev)} groups, more than a table has room for across the top, so it runs down the side. "
+                  f"Percentages asked for within its groups are still within its groups.")
+        if not any(b.get("text") == turned for b in res.blocks):
+            res.notice(turned)
+        o = {**o, "percentages": [{"row": "col", "col": "row"}.get(p, p) for p in o["percentages"]]}
+        rname, cname, rlev, clev = cname, rname, clev, rlev
+    if len(rlev) > MOST_ROWS or len(clev) > MOST_COLUMNS or len(rlev) * len(clev) > MOST_TABLE_CELLS:
+        raise Problem(f"{rname} by {cname} would be a {len(rlev)} by {len(clev)} table, too large to read. Recode one of them into fewer groups first.")
+    ri = df[rname].map({v: i for i, v in enumerate(rlev)}).to_numpy()
+    ci = df[cname].map({v: i for i, v in enumerate(clev)}).to_numpy()
+    w = ctx.w(df)
+    R, C = len(rlev), len(clev)
+    table = np.zeros((R, C))
+    np.add.at(table, (ri, ci), w)
+    if o.get("order") == "share" and R > 1:
+        # the rows ranked by the share of each that falls in the first column (countries by "very serious threat")
+        with np.errstate(divide="ignore", invalid="ignore"):
+            first = np.where(table.sum(axis=1) > 0, table[:, 0] / table.sum(axis=1), -1.0)
+        rank = np.argsort(-first, kind="stable")
+        place = np.empty(R, dtype="int64")
+        place[rank] = np.arange(R)
+        rlev, ri, table = [rlev[i] for i in rank], place[ri], table[rank]
+    counts = np.zeros((R, C))
+    np.add.at(counts, (ri, ci), 1.0)
+    rl, cl = ctx.level_labels(rname, rlev), ctx.level_labels(cname, clev)
+    title = f"{ctx.short(rname)} by {ctx.short(cname)}" + (f" ({layer_note})" if layer_note else "")
+    chi = chi_square_table(table if not ctx.weighted else table * len(df) / table.sum()) if R > 1 and C > 1 else None
+    expected = np.outer(table.sum(axis=1), table.sum(axis=0)) / table.sum()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        adj = (table - expected) / np.sqrt(expected * (1 - table.sum(axis=1, keepdims=True) / table.sum()) * (1 - table.sum(axis=0, keepdims=True) / table.sum()))
+    lines = []
+    if o["counts"]:
+        lines.append(("Count", "n", table, table.sum(axis=1), table.sum(axis=0), table.sum()))
+    if o["expected"]:
+        lines.append(("Expected count", "num1", expected, expected.sum(axis=1), expected.sum(axis=0), expected.sum()))
+    rt, ct, tot = table.sum(axis=1), table.sum(axis=0), table.sum()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if "row" in o["percentages"]:
+            lines.append((f"% within {ctx.short(rname, WHOLE_LABEL)}", "pct", 100 * table / rt[:, None], np.full(R, 100.0), 100 * ct / tot, 100.0))
+        if "col" in o["percentages"]:
+            lines.append((f"% within {ctx.short(cname, WHOLE_LABEL)}", "pct", 100 * table / ct[None, :], 100 * rt / tot, np.full(C, 100.0), 100.0))
+        if "total" in o["percentages"]:
+            lines.append(("% of total", "pct", 100 * table / tot, 100 * rt / tot, 100 * ct / tot, 100.0))
+    if o["residuals"]:
+        lines.append(("Adjusted residual", "num1", adj, np.full(R, np.nan), np.full(C, np.nan), np.nan))
+    if not lines:
+        lines.append(("Count", "n", table, rt, ct, tot))
+    within_rows = "row" in o["percentages"] and "col" not in o["percentages"]     # the groups compared run down the side
+    cols = [col("row", ctx.short(rname), "text", merge=True), col("stat", "", "text")] + [col(f"c{j}", cl[j], "auto") for j in range(C)] + [col("total", "Total", "auto")]
+    rows = []
+    for i in range(R + 1):
+        for label, fmt, cells, rtot, ctot, grand in lines:
+            row = {"row": rl[i] if i < R else "Total", "stat": label, "_format": fmt, "_total": i == R}
+            for j in range(C):
+                row[f"c{j}"] = cells[i, j] if i < R else ctot[j]
+            row["total"] = rtot[i] if i < R else grand
+            rows.append(row)
+    counted = ctx.counted_codes([rname, cname])
+    # marked codes that are in this table: they are categories like any other, but have no place in an order
+    coded = any(ctx.is_marked(n, lev).any() for n, lev in ((rname, rlev), (cname, clev)) if n in counted)
+    # The base of each group the percentages are within: its cases, and what they are worth under the weights.
+    notes = [weights_note(ctx, len(df), w), ctx.base_note([rname, cname])]
+    if ctx.weighted and o.get("bases", True):
+        squares = np.zeros((R, C))
+        np.add.at(squares, (ri, ci), np.asarray(w, dtype="float64") ** 2)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            eff_r, eff_c, eff_all = rt ** 2 / squares.sum(axis=1), ct ** 2 / squares.sum(axis=0), tot ** 2 / squares.sum()
+        if within_rows:
+            cols += [col("base_n", "Cases", "int"), col("base_eff", "Effective n", "int")]
+            for k in range(0, len(rows), len(lines)):          # the first line of each row's block carries its base
+                i = k // len(lines)
+                rows[k]["base_n"] = counts[i].sum() if i < R else len(df)
+                rows[k]["base_eff"] = eff_r[i] if i < R else eff_all
+        else:
+            for label, per, whole in (("Cases", counts.sum(axis=0), len(df)), ("Effective n", eff_c, eff_all)):
+                rows.append({"row": "Base", "stat": label, "_format": "int", **{f"c{j}": per[j] for j in range(C)}, "total": whole})
+        notes.append("Effective n is the effective sample size: what a group's cases are worth once their weights are unequal, (sum of weights)² / sum of squared weights. Judge a small group by it.")
+    res.table(title, cols, rows, notes, spanner=ctx.short(cname))
+    if within_rows:
+        small_base_notice(res, ctx, rname, rl, counts.sum(axis=1))
+    else:
+        small_base_notice(res, ctx, cname, cl, counts.sum(axis=0))
+    if chi is None:
+        res.notice("A test needs at least two rows and two columns with cases in them.")
+        return
+    n = len(df)
+    v = cramers_v(chi["pearson"], chi["n"], (R, C))
+    if o.get("compare"):
+        if within_rows:
+            _compare_groups(ctx, res, title, table.T, counts.sum(axis=1), ri, w, cname, rname, cl, rl)
+        else:
+            _compare_groups(ctx, res, title, table, counts.sum(axis=0), ci, w, rname, cname, rl, cl)
+    if o["chi"]:
+        small = int((chi["expected"] < 5).sum())
+        test_rows = []
+        if ctx.weighted:
+            rs = survey.rao_scott(None, ri, ci, w, R, C)
+            test_rows.append({"test": "Rao-Scott adjusted F", "value": rs["F"], "df": f"{rs['df1']:.2f}, {rs['df2']:.1f}", "p": rs["p"]})
+            test_rows.append({"test": "Pearson chi-square, before adjustment", "value": rs["pearson"], "df": str(chi["df"]), "p": None})
+            p_main, stat_text = rs["p"], f"Rao-Scott F({rs['df1']:.2f}, {rs['df2']:.1f}) = {fmt_num(rs['F'])}"
+            notes = ["With a weight on, the chi-square is corrected for the weighting by Rao and Scott's second-order method and read against an F distribution."]
+        else:
+            test_rows.append({"test": "Pearson chi-square", "value": chi["pearson"], "df": str(chi["df"]), "p": chi["p"]})
+            if R == 2 and C == 2:
+                cc = stats.chi2_contingency(table, correction=True)
+                test_rows.append({"test": "Continuity correction", "value": float(cc[0]), "df": "1", "p": float(cc[1])})
+            test_rows.append({"test": "Likelihood ratio", "value": chi["lr"], "df": str(chi["df"]), "p": chi["lr_p"]})
+            if R == 2 and C == 2:
+                test_rows.append({"test": "Fisher's exact test", "value": None, "df": "", "p": float(stats.fisher_exact(table)[1])})
+            if ctx.var(rname)["type"] == "number" and ctx.var(cname)["type"] == "number" and (R > 2 or C > 2) and not coded:
+                r = float(np.corrcoef(df[rname].to_numpy(dtype="float64"), df[cname].to_numpy(dtype="float64"))[0, 1])
+                lbl = (n - 1) * r * r
+                test_rows.append({"test": "Linear-by-linear association", "value": lbl, "df": "1", "p": float(stats.chi2.sf(lbl, 1))})
+            p_main, stat_text = chi["p"], f"χ²({chi['df']}, N = {fmt_n(n)}) = {fmt_num(chi['pearson'])}"
+            if R == 2 and C == 2 and small:
+                p_main = float(stats.fisher_exact(table)[1])
+                stat_text = "Fisher's exact test"
+            notes = [f"{small} cell{'s' if small != 1 else ''} ({100 * small / (R * C):.0f}%) {'have' if small != 1 else 'has'} an expected count below 5; the smallest is {chi['expected'].min():.2f}."
+                     + (" With many such cells the chi-square p value is unreliable: merge categories, or for a 2 by 2 table read Fisher's exact test." if small / (R * C) > 0.2 else "")]
+        test_rows.append({"test": "Number of valid cases", "value": n, "df": "", "p": None, "_format": "int"})
+        res.table(f"{title}: chi-square tests", [col("test", "", "text"), col("value", "Value"), col("df", "df", "text"), col("p", "p", "p")], test_rows, notes)
+        strength = size_word(v, (0.1, 0.3, 0.5), ("negligible", "small", "moderate", "strong"))
+        if significant(p_main):
+            # Name the answer whose share differs most between the groups, and the two groups furthest apart on
+            # it. The groups are the columns, or the rows when the percentages are within rows. A group of
+            # fewer than SMALL_BASE cases is not held up as the example while two larger ones can be.
+            answers, groups = (table.T, counts.sum(axis=1)) if within_rows else (table, counts.sum(axis=0))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                share = answers / answers.sum(axis=0)[None, :]
+            ok = groups >= SMALL_BASE if (groups >= SMALL_BASE).sum() >= 2 else groups > 0
+            seen = np.where(ok[None, :], share, np.nan)
+            i = int(np.nanargmax(np.nanmax(seen, axis=1) - np.nanmin(seen, axis=1)))
+            hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
+            (what, al), (by_, gl) = ((cname, cl), (rname, rl)) if within_rows else ((rname, rl), (cname, cl))
+            res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association). "
+                         f"For example, “{al[i]}” was {fmt_num(100 * share[i, hi], 1)}% among “{gl[hi]}” and {fmt_num(100 * share[i, lo], 1)}% among “{gl[lo]}”.")
+        else:
+            res.sentence(f"There was no significant association between {ctx.short(rname)} and {ctx.short(cname)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)}.")
+    m_rows = []
+    if "nominal" in o["measures"]:
+        p_use = survey.rao_scott(None, ri, ci, w, R, C)["p"] if ctx.weighted else chi["p"]
+        if R == 2 and C == 2:
+            sign = 1 if table[0, 0] * table[1, 1] - table[0, 1] * table[1, 0] >= 0 else -1
+            m_rows.append({"measure": "Phi", "value": sign * math.sqrt(chi["pearson"] / chi["n"]), "p": p_use})
+        m_rows.append({"measure": "Cramér's V", "value": v, "p": p_use})
+        m_rows.append({"measure": "Contingency coefficient", "value": math.sqrt(chi["pearson"] / (chi["pearson"] + chi["n"])), "p": p_use})
+    if "ordinal" in o["measures"]:
+        if ctx.weighted:
+            res.notice("Gamma, Kendall's tau and Somers' d are not given with a weight on: they have no accepted weighted form.")
+        elif coded:
+            res.notice("Gamma, Kendall's tau and Somers' d are not given while values marked as missing count as answers: “don’t know” has no place in an order. "
+                       "For them, set the base to the cases with an answer under Data, Base for percentages.")
+        else:
+            names = {"gamma": "Gamma", "tau_b": "Kendall's tau-b", "tau_c": "Kendall's tau-c", "somers_d": f"Somers' d ({ctx.short(cname, 24)} dependent)"}
+            for key, (val, z) in ordinal_measures(counts).items():
+                m_rows.append({"measure": names[key], "value": val, "z": z, "p": float(2 * stats.norm.sf(abs(z))) if z == z else None})
+    if "kappa" in o["measures"]:
+        if rlev != clev:
+            res.notice("Kappa needs the same categories in the rows and the columns (two ratings of the same things).")
+        elif ctx.weighted:
+            res.notice("Kappa is not given with a weight on.")
+        else:
+            from statsmodels.stats.inter_rater import cohens_kappa
+
+            k = cohens_kappa(counts, return_results=True)
+            m_rows.append({"measure": "Kappa", "value": float(k.kappa), "z": float(k.z_value), "p": float(k.pvalue_two_sided)})
+    if m_rows:
+        cols_m = [col("measure", "", "text"), col("value", "Value")] + ([col("z", "Approx. z")] if any("z" in r for r in m_rows) else []) + [col("p", "p", "p")]
+        res.table(f"{title}: strength of association", cols_m, m_rows, ["Cramér's V: about 0.1 is small, 0.3 moderate, 0.5 strong."] if "nominal" in o["measures"] else [])
+    if "risk" in o["measures"]:
+        if R == 2 and C == 2 and (table > 0).all():
+            a, b, c, d = table[0, 0], table[0, 1], table[1, 0], table[1, 1]
+            scale = len(df) / table.sum() if ctx.weighted else 1.0   # weighted: spread as if n cases (approximate)
+            def ci(est, se):
+                return math.exp(math.log(est) - 1.96 * se), math.exp(math.log(est) + 1.96 * se)
+            orr = a * d / (b * c)
+            se_or = math.sqrt(sum(1 / (x * scale) for x in (a, b, c, d)))
+            rr_rows = [{"measure": f"Odds ratio for {ctx.short(rname, 24)} ({rl[0]} / {rl[1]})", "value": orr, "lo": ci(orr, se_or)[0], "hi": ci(orr, se_or)[1]}]
+            for j in (0, 1):
+                x1, x2 = table[0, j], table[1, j]
+                rr = (x1 / (a + b)) / (x2 / (c + d))
+                se = math.sqrt((1 / x1 - 1 / (a + b) + 1 / x2 - 1 / (c + d)) / scale)
+                rr_rows.append({"measure": f"Relative risk of {ctx.short(cname, 24)} = {cl[j]}", "value": rr, "lo": ci(rr, se)[0], "hi": ci(rr, se)[1]})
+            res.table(f"{title}: risk estimates", [col("measure", "", "text"), col("value", "Value"), col("lo", "95% CI from"), col("hi", "to")], rr_rows,
+                      ["With a weight on, the intervals are approximate (they treat the weighted table as if it had the unweighted number of cases)."] if ctx.weighted else [])
+        else:
+            res.notice("Odds ratios and relative risks need a 2 by 2 table with a case in every cell.")
+    if "mcnemar" in o["measures"]:
+        if R == 2 and C == 2 and rlev == clev and not ctx.weighted:
+            from statsmodels.stats.contingency_tables import mcnemar
+
+            m = mcnemar(counts, exact=True)
+            res.table(f"{title}: McNemar's test", [col("test", "", "text"), col("n", "N", "int"), col("p", "Exact p", "p")], [{"test": "McNemar", "n": int(counts.sum()), "p": float(m.pvalue)}],
+                      ["Binomial distribution used. It asks whether the share giving each answer changed between the two occasions."])
+        else:
+            res.notice("McNemar's test needs a 2 by 2 table of the same two answers on two occasions, without a weight.")
+    if o["chart"] and R <= 12 and C <= 8:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            share = 100 * table / ct[None, :]
+        res.chart(bar_chart(title, rl, [{"name": cl[j], "values": [float(share[i, j]) for i in range(R)]} for j in range(C)], y_label=f"% within {ctx.short(cname, 30)}", suffix="%", horizontal=max(len(x) for x in rl) > 18))
+
+
+MOST_GROUPS_COMPARED = 6        # fifteen pairs; more than that is a table nobody reads
+
+
+def two_shares_z(p1: float, n1: float, p2: float, n2: float) -> tuple[float, float]:
+    """The two-proportion z-test: is the share p1 among n1 the share p2 among n2? The pooled share stands
+    for both under the hypothesis that they are one. Returns z and its two-sided p."""
+    pooled = (p1 * n1 + p2 * n2) / (n1 + n2)
+    se = math.sqrt(pooled * (1 - pooled) * (1 / n1 + 1 / n2))
+    if not se > 0:
+        return float("nan"), float("nan")
+    z = (p1 - p2) / se
+    return z, float(2 * stats.norm.sf(abs(z)))
+
+
+def _compare_groups(ctx, res, title, answers, cases, group_of, w, what, by, answer_labels, group_labels):
+    """Each answer's share, set against each other for every pair of groups. `answers` holds the (weighted)
+    counts, an answer to a row and a group to a column. With a weight on, each group counts for its
+    effective sample size, (sum of weights)² / sum of squared weights: the test many survey reports use."""
+    G = answers.shape[1]
+    if G > MOST_GROUPS_COMPARED:
+        res.notice(f"The groups' percentages were not compared pair by pair: {ctx.short(by)} has {G} groups, and the comparison takes up to {MOST_GROUPS_COMPARED}. "
+                   "Select the cases of the groups to compare, or recode them into fewer.")
+        return
+    sums = answers.sum(axis=0)
+    if ctx.weighted:
+        squares = np.bincount(group_of, weights=np.asarray(w, dtype="float64") ** 2, minlength=G)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            size = sums ** 2 / squares
+    else:
+        size = np.asarray(cases, dtype="float64")
+    rows = []
+    for a, answer in enumerate(answer_labels):
+        for g in range(G):
+            for h in range(g + 1, G):
+                if not (size[g] > 0 and size[h] > 0):
+                    continue
+                p1, p2 = answers[a, g] / sums[g], answers[a, h] / sums[h]
+                z, p = two_shares_z(p1, size[g], p2, size[h])
+                rows.append({"answer": answer, "first": group_labels[g], "second": group_labels[h], "p1": 100 * p1, "p2": 100 * p2, "diff": 100 * (p1 - p2),
+                             "z": z if z == z else None, "p": p if p == p else None})
+    if not rows:
+        return
+    notes = ["Each line is a two-proportion z-test: the share giving that answer in the first group against the share in the second. The difference is in percentage points."]
+    if ctx.weighted:
+        notes.append("Each group counts for its effective sample size, not its number of cases, so the weights are allowed for. "
+                     "This is the test many survey reports use; it takes no account of strata or clusters, which the Rao-Scott test of the whole table does.")
+    if len(rows) > 1:
+        notes.append(f"No adjustment is made for the {len(rows)} comparisons. About one in twenty would pass 0.05 by chance alone, so read a lone small p with care.")
+    res.table(f"{title}: groups compared", [col("answer", ctx.short(what), "text", merge=True), col("first", "First group", "text"), col("second", "Second group", "text"),
+                                            col("p1", "First %", "pct"), col("p2", "Second %", "pct"), col("diff", "Difference", "num1"), col("z", "z", "num2"), col("p", "p", "p")], rows, notes)
+
+
+# ---------------------------------------------------------------- custom tables
+
+TABLE_STATS = (("count", "Count"), ("colpct", "Column %"), ("rowpct", "Row %"), ("mean", "Mean"), ("median", "Median"), ("sd", "Std. deviation"), ("min", "Minimum"), ("max", "Maximum"), ("sum", "Sum"), ("validn", "Valid N"))
+
+
+@procedure(
+    "tables", "describe", "Tables", "What do the counts, percentages or means look like for every combination of groups?",
+    slots=[Slot("rows", "Rows", measures=CAT, types=("number", "text"), max=3, hint="Stacked down the side, one block each"),
+           Slot("cols", "Columns (optional)", measures=CAT, types=("number", "text"), min=0),
+           Slot("summary", "Summarise (optional)", measures=("scale", "ordinal"), min=0, hint="Leave empty for counts and percentages")],
+    options=[Opt("stats", "Show", "checks", ["count", "colpct"], TABLE_STATS),
+             Opt("total", "Totals", "check", True)],
+    about="A report table: counts, percentages or the mean of a measure, by rows and columns you choose.",
+)
+def tables(ctx, slots, o):
+    res = Result("Tables")
+    cname = slots["cols"][0] if slots["cols"] else None
+    sname = slots["summary"][0] if slots["summary"] else None
+    chosen = [s for s in (o["stats"] or ["count"]) if (s in ("count", "colpct", "rowpct")) or sname]
+    if sname and not any(s in chosen for s in ("mean", "median", "sd", "min", "max", "sum", "validn")):
+        chosen = chosen + ["mean"]
+    if not chosen:
+        chosen = ["count"]
+    labels = dict(TABLE_STATS)
+    fmts = {"count": "n", "colpct": "pct", "rowpct": "pct", "mean": "num2", "median": "num2", "sd": "num2", "min": "auto", "max": "auto", "sum": "auto", "validn": "int"}
+    need = slots["rows"] + ([cname] if cname else []) + ([sname] if sname else [])
+    groups_ = slots["rows"] + ([cname] if cname else [])       # the summarised measure never keeps its codes
+    base = ctx.frame(need, drop=False, numeric=[sname] if sname else None, codes=ctx.counted_codes(groups_))
+    if cname:
+        base = base.dropna(subset=[cname])
+    clev = ctx.levels(cname, base[cname]) if cname else [None]
+    if len(clev) > 30:
+        raise Problem(f"{cname} has {len(clev)} groups; a table takes up to 30 columns.")
+    ckeys = [f"c{j}" for j in range(len(clev))] + (["total"] if o["total"] and cname else [])
+    clabels = (ctx.level_labels(cname, clev) if cname else ["All cases"]) + (["Total"] if o["total"] and cname else [])
+    cols = [col("row", "", "text", merge=True), col("stat", "", "text")] + [col(k, l, "auto") for k, l in zip(ckeys, clabels)]
+
+    def cell(part, stat, col_total, row_total):
+        w = ctx.w(part)
+        if stat == "count":
+            return float(w.sum())
+        if stat == "colpct":
+            return 100 * float(w.sum()) / col_total if col_total else None
+        if stat == "rowpct":
+            return 100 * float(w.sum()) / row_total if row_total else None
+        x = part.dropna(subset=[sname])
+        if not len(x):
+            return None
+        xv, xw = x[sname].to_numpy(dtype="float64"), ctx.w(x)
+        if stat == "validn":
+            return len(xv)
+        if stat == "mean":
+            return survey.wmean(xv, xw)
+        if stat == "median":
+            return survey.wquantile(xv, xw, 0.5) if ctx.weighted else float(np.median(xv))
+        if stat == "sd":
+            return math.sqrt(survey.wvar(xv, xw)) if len(xv) > 1 else None
+        if stat == "sum":
+            return float(np.sum(xv * xw))
+        return float(xv.min()) if stat == "min" else float(xv.max())
+
+    rows = []
+    for rname in slots["rows"]:
+        df = base.dropna(subset=[rname])
+        rlev = ctx.levels(rname, df[rname])
+        if len(rlev) > MOST_ROWS:
+            raise Problem(f"{rname} has {len(rlev)} groups; a table takes up to {MOST_ROWS} rows per variable.")
+        col_parts = [df[df[cname] == c] if cname else df for c in clev] + ([df] if o["total"] and cname else [])
+        col_totals = [float(p[W].sum()) for p in col_parts]
+        blocks = [(ctx.vlabel(rname, r), df[df[rname] == r]) for r in rlev] + ([("Total", df)] if o["total"] else [])
+        rows.append({"row": ctx.short(rname), "stat": "", "_section": True})
+        for rlabel, rpart in blocks:
+            row_total = float(rpart[W].sum())
+            for stat in chosen:
+                row = {"row": rlabel, "stat": labels[stat], "_format": fmts[stat], "_total": rlabel == "Total"}
+                for k, cp, ct_ in zip(ckeys, col_parts, col_totals):
+                    idx = rpart.index.intersection(cp.index)
+                    row[k] = cell(rpart.loc[idx], stat, ct_, row_total)
+                rows.append(row)
+    title = (f"{ctx.short(sname)} by " if sname else "") + ", ".join(ctx.short(r, 30) for r in slots["rows"]) + (f" and {ctx.short(cname, 30)}" if cname else "")
+    res.table(title, cols, rows, [weights_note(ctx, len(base)), ctx.base_note(groups_)], spanner=ctx.short(cname) if cname else "")
+    res.code = ctx.code_intro(need, ctx.counted_codes(groups_)) + (f"print(df.pivot_table(index={slots['rows']!r}, columns={cname!r}, values={sname!r}, aggfunc='mean', margins=True))\n" if sname else f"print(pd.crosstab([df[r] for r in {slots['rows']!r}], df[{cname!r}] if {cname!r} else 'All', margins=True))\n")
+    return res
+
+
+# ---------------------------------------------------------------- multiple response
+
+@procedure(
+    "multiple_response", "describe", "Multiple response", "For a tick-all-that-apply question, how many chose each option?",
+    slots=[Slot("vars", "The question's variables", types=("number", "text"), min=2, max=None, hint="One per option, or first / second / third choice"),
+           Slot("by", "Compare groups (optional)", measures=CAT, types=("number", "text"), min=0)],
+    options=[Opt("kind", "The variables are", "select", "dichotomy", (("dichotomy", "One per option, ticked or not"), ("category", "First, second, third choice: each holds an option's code"))),
+             Opt("counted", "The value that means ticked", "text", "1", show_if={"option": "kind", "equals": "dichotomy"}),
+             Opt("chart", "Bar chart", "check", True)],
+    about="Counts and percentages for a question answered with several variables, by responses and by cases.",
+)
+def multiple_response(ctx, slots, o):
+    res = Result("Multiple response")
+    names = slots["vars"]
+    by = slots["by"][0] if slots["by"] else None
+    df = ctx.frame(names + ([by] if by else []), drop=False)
+    if by:
+        df = df.dropna(subset=[by])
+    w = ctx.w(df)
+    if o["kind"] == "dichotomy":
+        raw = (o["counted"] or "1").strip()
+        try:
+            counted = float(raw)
+        except ValueError:
+            counted = raw
+        options = [(ctx.short(n), (df[n] == counted).to_numpy()) for n in names]
+    else:
+        levels = sorted({v for n in names for v in pd.unique(df[n].dropna())}, key=lambda v: (str(type(v)), v))
+        if len(levels) > 100:
+            raise Problem("These variables hold more than 100 different options.")
+        options = [(ctx.vlabel(names[0], lv), np.logical_or.reduce([(df[n] == lv).to_numpy() for n in names])) for lv in levels]
+    any_answer = np.logical_or.reduce([m for _, m in options]) if options else np.zeros(len(df), dtype=bool)
+    cases = float(w[any_answer].sum())
+    if cases <= 0:
+        raise Problem("No case ticked any of these. Check “the value that means ticked”.")
+    responses = sum(float(w[m].sum()) for _, m in options)
+    rows = [{"option": label, "n": float(w[m].sum()), "pct_resp": 100 * float(w[m].sum()) / responses, "pct_cases": 100 * float(w[m].sum()) / cases} for label, m in options]
+    rows.append({"option": "Total", "n": responses, "pct_resp": 100.0, "pct_cases": 100 * responses / cases, "_total": True})
+    res.table("Responses", [col("option", "", "text"), col("n", "Responses", "n"), col("pct_resp", "% of responses", "pct"), col("pct_cases", "% of cases", "pct")], rows,
+              [f"{fmt_n(cases)} cases gave at least one answer; {fmt_n(float(w.sum()) - cases)} gave none and are left out.", "% of cases adds to more than 100 because a case can tick several options.", weights_note(ctx, len(df))])
+    top = max(rows[:-1], key=lambda r: r["n"])
+    res.sentence(f"The option chosen most often was “{top['option']}”, by {fmt_num(top['pct_cases'], 1)}% of the {fmt_n(cases)} cases that answered.")
+    if by:
+        blev = ctx.levels(by, df[by])
+        if len(blev) > 20:
+            raise Problem(f"{by} has {len(blev)} groups; this table takes up to 20.")
+        cols = [col("option", "", "text")] + [col(f"g{j}", ctx.vlabel(by, b), "pct") for j, b in enumerate(blev)]
+        g_rows = []
+        for label, m in options:
+            row = {"option": label}
+            for j, b in enumerate(blev):
+                g = (df[by] == b).to_numpy() & any_answer
+                row[f"g{j}"] = 100 * float(w[g & m].sum()) / float(w[g].sum()) if w[g].sum() > 0 else None
+            g_rows.append(row)
+        res.table(f"% of cases choosing each option, by {ctx.short(by)}", cols, g_rows, spanner=ctx.short(by))
+        if o["chart"] and len(options) <= 15 and len(blev) <= 6:
+            res.chart(bar_chart(f"% of cases choosing each option, by {ctx.short(by)}", [l for l, _ in options], [{"name": ctx.vlabel(by, b), "values": [r[f"g{j}"] for r in g_rows]} for j, b in enumerate(blev)], y_label="% of cases", suffix="%", horizontal=True))
+    elif o["chart"] and len(options) <= 40:
+        res.chart(bar_chart("% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True))
+    res.code = ctx.code_intro(names) + (f"ticked = df[{names!r}].eq({o['counted']!r} if isinstance({o['counted']!r}, str) and not {o['counted']!r}.replace('.', '').isdigit() else float({o['counted']!r}))\nanswered = ticked.any(axis=1)\nprint(100 * ticked[answered].mean())  # % of cases\n")
+    return res

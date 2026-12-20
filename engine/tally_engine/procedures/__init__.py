@@ -1,0 +1,659 @@
+"""The analyses, and the one way each is described and run.
+
+An analysis is a function decorated with @procedure. The decorator's
+arguments are everything the page needs to draw its dialog: the slots that
+take variables (and which measure levels each accepts) and the options.
+The function takes a Ctx (the file, read the way an analysis should read
+it) and the person's choices, and returns a Result (engine/results.py).
+
+Adding an analysis is therefore one function in the family's module, a test
+of its numbers in tests/, and nothing on the page.
+
+WEIGHTS. Each analysis says what it does when the file has a weight on:
+  "survey"   the weight is treated as a survey weight: weighted estimates,
+             with standard errors that allow for the weighting, and for the
+             file's strata and clusters when it names them
+  "ignored"  the analysis has no accepted weighted form; it runs unweighted
+             and says so on the result
+  "none"     weights do not apply (power analysis, meta-analysis)
+
+A file's weight is one of two KINDS (meta["design"]["kind"]):
+  "survey"     the above. The design may add strata and clusters, which
+               only the "survey" analyses use (engine/survey.py).
+  "frequency"  each case counts as that many identical cases, as SPSS's
+               Weight Cases does. Ctx repeats each case that many times
+               and hands every analysis an unweighted file, so all of them
+               honour it, the "ignored" ones too, and the figures are the
+               ones the written-out file would give.
+
+THE BASE. A file says what its percentages are out of (datasets.base_of_file):
+the cases with an answer, or everyone asked. Under the second, the analyses
+that count categories (Frequencies, Crosstabs, Tables) ask for their
+variables with the marked codes left in: ctx.frame(names,
+codes=ctx.counted_codes(names)). Nothing else does, so an average or a model
+never meets a "don't know" code.
+"""
+
+from __future__ import annotations
+
+import importlib
+from dataclasses import dataclass, field
+from typing import Callable
+
+import numpy as np
+import pandas as pd
+
+from .. import survey
+from ..datasets import Problem, apply_missing, base_of_file, code_key, missing_mask
+from ..expressions import FormulaError, mask as formula_mask, names_used
+from ..results import Result
+
+FAMILIES = [
+    ("describe", "Describe"),
+    ("compare", "Compare groups"),
+    ("relate", "Relationships"),
+    ("predict", "Predict"),
+    ("nonparametric", "Non-parametric tests"),
+    ("scale", "Scales and structure"),
+    ("classify", "Classify"),
+    ("survival", "Time to event"),
+    ("series", "Time series"),
+    ("missing", "Missing data"),
+    ("plan", "Planning and synthesis"),
+]
+
+MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "scale", "classify", "survival", "series", "missing", "plan"]
+
+NUMERIC = ["scale", "ordinal", "nominal"]
+WEIGHT_COL = "__w__"
+MOST_COUNTED = 3_000_000        # cases a frequency weight may stand for
+
+
+def design_of_file(meta: dict | None) -> dict:
+    """A file's weight and sampling design as analyses read them: the kind
+    of weight, and the strata and clusters (only with a survey weight)."""
+    weight = (meta or {}).get("weight") or None
+    d = (meta or {}).get("design") or {}
+    kind = "frequency" if weight and d.get("kind") == "frequency" else "survey"
+    known = {v["name"] for v in (meta or {}).get("variables", [])}
+    on = bool(weight) and kind == "survey"
+    return {"weight": weight, "kind": kind,
+            "strata": d.get("strata") if on and d.get("strata") in known else None,
+            "cluster": d.get("cluster") if on and d.get("cluster") in known else None}
+
+
+@dataclass
+class Slot:
+    id: str
+    label: str
+    measures: tuple = ("nominal", "ordinal", "scale")
+    types: tuple = ("number",)          # number, text, date
+    min: int = 1
+    max: int | None = 1                 # None: any number
+    hint: str = ""
+
+    def to_dict(self):
+        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint}
+
+
+@dataclass
+class Opt:
+    id: str
+    label: str
+    type: str = "check"                 # check, select, number, text, checks
+    default: object = None
+    choices: tuple = ()                 # (value, label) pairs for select and checks
+    hint: str = ""
+    min: float | None = None
+    max: float | None = None
+    show_if: dict | None = None         # {"option": id, "equals": value}, or {id: value or values}, to show it only then
+    levels_of: str = ""                 # a text option that names a category: the slot whose variable has them
+
+    def to_dict(self):
+        return {"id": self.id, "label": self.label, "type": self.type, "default": self.default,
+                "choices": [{"value": v, "label": l} for v, l in self.choices], "hint": self.hint, "min": self.min, "max": self.max,
+                "show_if": self.shown_when(), "levels_of": self.levels_of}
+
+    def shown_when(self) -> dict | None:
+        """show_if in the one form the page reads: {option id: [values]},
+        every one of which must hold."""
+        s = self.show_if
+        if not s:
+            return None
+        if "option" in s and "equals" in s:
+            s = {s["option"]: s["equals"]}
+        return {k: (list(v) if isinstance(v, (list, tuple)) else [v]) for k, v in s.items()}
+
+
+@dataclass
+class Procedure:
+    id: str
+    family: str
+    title: str
+    question: str                       # what it answers, in a line a non-statistician reads
+    fn: Callable
+    slots: list = field(default_factory=list)
+    options: list = field(default_factory=list)
+    weights: str = "survey"
+    needs_file: bool = True
+    split: bool = True                  # may be run once per split-file group
+    about: str = ""
+
+    def to_dict(self):
+        return {"id": self.id, "family": self.family, "title": self.title, "question": self.question, "about": self.about,
+                "slots": [s.to_dict() for s in self.slots], "options": [o.to_dict() for o in self.options], "weights": self.weights, "needs_file": self.needs_file}
+
+
+REGISTRY: dict[str, Procedure] = {}
+
+
+def procedure(id: str, family: str, title: str, question: str, *, slots=(), options=(), weights="survey", needs_file=True, split=True, about=""):
+    def wrap(fn):
+        REGISTRY[id] = Procedure(id=id, family=family, title=title, question=question, fn=fn, slots=list(slots), options=list(options),
+                                 weights=weights, needs_file=needs_file, split=split, about=about)
+        return fn
+    return wrap
+
+
+_loaded = False
+
+
+def load_all() -> dict[str, Procedure]:
+    global _loaded
+    if not _loaded:
+        for m in MODULES:
+            importlib.import_module(f"{__name__}.{m}")
+        _loaded = True
+    return REGISTRY
+
+
+# ---------------------------------------------------------------- the file, as an analysis reads it
+
+class Ctx:
+    """One file, read for analysis: the variables' own missing codes set
+    aside, the filter applied and the weight alongside."""
+
+    def __init__(self, files, meta: dict, extra_mask: pd.Series | None = None, group_note: str = "", used: set | None = None, shared: dict | None = None):
+        self.files = files
+        self.meta = meta
+        # what the contexts of one run share (the groups of a split file): the sample's strata and clusters, read once
+        self.shared: dict = shared if shared is not None else {}
+        # every variable read for this analysis: what a script needs to know to run it again (reading_of)
+        self.used: set = used if used is not None else set()
+        self.vars = {v["name"]: v for v in meta["variables"]} if meta else {}
+        design = design_of_file(meta)
+        self.weight = design["weight"]
+        self.kind = design["kind"]                    # survey, or frequency (counts of identical cases)
+        self.strata, self.cluster = design["strata"], design["cluster"]
+        self.filter = (meta.get("filter") or {}).get("expr") if meta else None
+        self.base = base_of_file(meta)               # valid (cases with an answer) or asked (marked codes count)
+        self._extra = extra_mask
+        self.group_note = group_note
+        self._cache: dict[tuple, pd.DataFrame] = {}
+
+    # -- variables
+    def var(self, name: str) -> dict:
+        if name not in self.vars:
+            raise Problem(f"There is no variable called {name} in this file.")
+        return self.vars[name]
+
+    def label(self, name: str) -> str:
+        v = self.var(name)
+        return v.get("label") or name
+
+    def short(self, name: str, limit: int = 60) -> str:
+        text = self.label(name)
+        return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+    def vlabel(self, name: str, value) -> str:
+        if value is None or (isinstance(value, float) and value != value):
+            return "Missing"
+        values = self.vars.get(name, {}).get("values") or {}
+        key = code_key(value)
+        return values.get(key, key)
+
+    def levels(self, name: str, series: pd.Series) -> list:
+        """The distinct values of a grouping variable, in order."""
+        vals = list(pd.unique(series.dropna()))
+        try:
+            return sorted(vals)
+        except TypeError:
+            return sorted(vals, key=str)
+
+    def level_labels(self, name: str, levels: list) -> list[str]:
+        return [self.vlabel(name, v) for v in levels]
+
+    @property
+    def weighted(self) -> bool:
+        """A survey weight is on. (A frequency weight is not "weighted" to
+        an analysis: its cases arrive already repeated.)"""
+        return bool(self.weight) and self.kind == "survey"
+
+    @property
+    def counted(self) -> bool:
+        return bool(self.weight) and self.kind == "frequency"
+
+    @property
+    def complex(self) -> bool:
+        return self.weighted and bool(self.strata or self.cluster)
+
+    def weight_words(self) -> str:
+        """The weight as a result names it: "wt", or "wt (strata region, clusters clinic)"."""
+        parts = ([f"strata {self.strata}"] if self.strata else []) + ([f"clusters {self.cluster}"] if self.cluster else [])
+        return str(self.weight) + (f" ({', '.join(parts)})" if self.weighted and parts else "")
+
+    # -- the base of percentages
+    def counted_codes(self, names: list[str]) -> list[str]:
+        """Of these variables, the ones whose marked codes count as answers:
+        with the file's base set to everyone asked, each that has any."""
+        if self.base != "asked":
+            return []
+        return [n for n in dict.fromkeys(names) if n and n in self.vars and (self.vars[n].get("missing") or self.vars[n].get("missing_range"))]
+
+    def is_marked(self, name: str, values) -> np.ndarray:
+        """True where a value is one of the variable's marked codes."""
+        s = values if isinstance(values, pd.Series) else pd.Series(list(values), dtype="float64" if self.var(name)["type"] == "number" else "object")
+        return missing_mask(s, self.var(name)).to_numpy(dtype=bool)
+
+    def base_note(self, names: list[str]) -> str:
+        """What a table says when marked codes were counted in its base."""
+        kept = self.counted_codes(names)
+        if not kept:
+            return ""
+        words = []
+        for n in kept:
+            v = self.vars[n]
+            for c in v.get("missing") or []:
+                w = (v.get("values") or {}).get(code_key(c))
+                if w and w not in words:
+                    words.append(w)
+        named = (" (" + ", ".join(f"“{w}”" for w in words[:3]) + ")") if 0 < len(words) <= 3 else ""
+        return (f"Percentages are of everyone asked: values marked as missing{named} count as answers, and only blanks are left out. "
+                "To leave them out, change the base under Data, Base for percentages.")
+
+    # -- the sampling design
+    def sample(self, cluster: str | None = None) -> dict | None:
+        """The whole sample's strata and clusters, when the file names any:
+        every case with a usable weight, whatever the filter. The cases an
+        analysis uses are a domain of it (engine/survey.py).
+        cluster: a model's own cluster, used in place of the file's."""
+        cluster = cluster or self.cluster
+        if not self.weighted or not (self.strata or cluster):
+            return None
+        key = ("sample", self.strata, cluster)
+        if key not in self.shared:
+            names = list(dict.fromkeys(n for n in (self.weight, self.strata, cluster) if n))
+            self.var(cluster) if cluster else None
+            self.used.update(names)
+            df = apply_missing(self.files.read_frame(self.meta, names), self.meta)
+            w = pd.to_numeric(df[self.weight], errors="coerce")
+            ok = w.notna() & (w > 0)
+            for n in (self.strata, cluster):
+                if n:
+                    ok &= df[n].notna()
+            part = df[ok]
+            if not len(part):
+                raise Problem("No case has a weight" + (", a stratum" if self.strata else "") + (" and a cluster" if cluster else "") + ". Check the design under Data, Weight cases.")
+            stratum = pd.factorize(part[self.strata], sort=True)[0] if self.strata else np.zeros(len(part), dtype="int64")
+            # A cluster's number can repeat from one stratum to the next (cluster 1 of each region), so
+            # clusters are told apart within their stratum (nest = TRUE in R). No clusters named: each case is its own.
+            codes = pd.factorize(pd.MultiIndex.from_arrays([stratum, part[cluster].to_numpy()]))[0] if cluster else np.arange(len(part), dtype="int64")
+            clusters_in = pd.Series(codes).groupby(stratum).nunique().reindex(range(int(stratum.max()) + 1), fill_value=0).to_numpy()
+            # A model's own clusters that are no finer than the file's strata (a survey with countries as
+            # strata, and its pooled models are clustered by country) leave one cluster to a stratum and
+            # nothing to measure the spread by. The strata are then set aside for that model, which is the
+            # design the model was asked for: svydesign(ids = ~country, weights = ~w).
+            set_aside = bool(self.strata and cluster and cluster != self.cluster and len(np.unique(codes)) <= len(clusters_in))
+            if set_aside:
+                stratum = np.zeros(len(part), dtype="int64")
+                codes = pd.factorize(part[cluster])[0]
+                clusters_in = np.array([len(np.unique(codes))])
+            self.shared[key] = {"ok": ok, "stratum": pd.Series(stratum, index=part.index), "cluster": pd.Series(codes, index=part.index),
+                                "clusters_in": clusters_in, "strata": int(len(clusters_in)), "clusters": int(len(np.unique(codes))),
+                                "lonely": int(np.sum(clusters_in == 1)), "by": cluster, "set_aside": set_aside}
+        return self.shared[key]
+
+    def w(self, frame: pd.DataFrame, cluster: str | None = None) -> np.ndarray:
+        """The weights of a frame's cases (a frame from .frame(), or some of
+        its rows). With strata or clusters on they carry the cases' design,
+        which is how a standard error comes to follow it.
+        cluster: a model's own cluster, used in place of the file's."""
+        w = frame[WEIGHT_COL].to_numpy(dtype="float64")
+        s = self.sample(cluster)
+        if s is None:
+            return w
+        try:
+            return survey.Weights(w, survey.Design(s["stratum"].loc[frame.index].to_numpy(), s["cluster"].loc[frame.index].to_numpy(), s["clusters_in"]))
+        except KeyError:
+            raise RuntimeError("an analysis renumbered its cases, or kept one with no cluster, so their strata and clusters cannot be found")
+
+    def design_note(self, cluster: str | None = None) -> str:
+        """What a result says of the design its standard errors followed.
+        An analysis that words this itself (a model with its own cluster)
+        calls it, and the line is then not added a second time."""
+        s = self.sample(cluster)
+        if s is None:
+            return ""
+        self.shared["said_design"] = True
+        bits = ([f"{s['strata']:,} strata ({self.strata})"] if self.strata and not s["set_aside"] else []) + ([f"{s['clusters']:,} clusters ({s['by']})"] if s["by"] else [])
+        note = "Standard errors follow the sampling design: " + " and ".join(bits) + "."
+        if s["set_aside"]:
+            note += f" The file's strata ({self.strata}) are set aside for this model: its clusters are no finer than they are, which would leave nothing to measure the spread by."
+        if s["lonely"]:
+            note += f" {s['lonely']:,} {'stratum has' if s['lonely'] == 1 else 'strata have'} a single cluster, so {'its' if s['lonely'] == 1 else 'their'} spread is measured about nought, which errs on the cautious side."
+        return note
+
+    # -- data
+    def _base(self, names: list[str], codes: tuple = ()) -> pd.DataFrame:
+        for n in names:
+            self.var(n)
+        need = list(dict.fromkeys(names))
+        codes = tuple(n for n in need if n in set(codes))
+        extra = []
+        for n in (self.weight, self.strata, self.cluster):
+            if n and n not in need and n not in extra:
+                extra.append(n)
+        if self.filter:
+            try:
+                extra += [n for n in names_used(self.filter) if n in self.vars and n not in need and n not in extra]
+            except FormulaError:
+                pass
+        self.used.update(need + extra)
+        key = (tuple(need + extra), codes)
+        if codes:
+            self.shared["codes_counted"] = True
+        if key not in self._cache:
+            raw = self.files.read_frame(self.meta, need + extra)
+            df = apply_missing(raw, self.meta)
+            keep = pd.Series(True, index=df.index)
+            if self.filter:
+                try:
+                    keep &= formula_mask(self.filter, df)
+                except FormulaError as e:
+                    raise Problem(f"The filter on this file no longer works ({e}). Change it or turn it off under Data, Select cases.")
+            if self._extra is not None:
+                keep &= self._extra.reindex(df.index, fill_value=False)
+            if self.weight:
+                w = pd.to_numeric(df[self.weight], errors="coerce")
+                keep &= w.notna() & (w > 0)
+                df = df.assign(**{WEIGHT_COL: w})
+            else:
+                df = df.assign(**{WEIGHT_COL: 1.0})
+            if self.complex:
+                keep &= self.sample()["ok"].reindex(df.index, fill_value=False)
+            # The filter, the weight and the design read the file with its marked codes set aside, as ever.
+            # Only then do the variables whose codes count get them back.
+            for n in codes:
+                if n not in extra:
+                    df[n] = raw[n]
+            df = df[keep]
+            if self.counted:
+                df = self._repeated(df)
+            self._cache[key] = df
+        df = self._cache[key]
+        return df[need + [WEIGHT_COL]]
+
+    def _repeated(self, df: pd.DataFrame) -> pd.DataFrame:
+        """A frequency weight: each case as many times as its weight says,
+        and a weight of 1 on every row. The rows keep their case's label,
+        so a label can now repeat."""
+        w = df[WEIGHT_COL].to_numpy(dtype="float64")
+        if np.any(np.abs(w - np.round(w)) > 1e-9):
+            raise Problem(f"{self.weight} is set as a frequency weight, where 3 means three identical cases, but it holds fractions. "
+                          "Choose “Survey weight” under Data, Weight cases, or round it first.")
+        counts = np.round(w).astype("int64")
+        if counts.sum() > MOST_COUNTED:
+            raise Problem(f"The frequency weight stands for {int(counts.sum()):,} cases, which is more than can be analysed here ({MOST_COUNTED:,}). If it is a survey weight, choose that under Data, Weight cases.")
+        return df.loc[df.index.repeat(counts)].assign(**{WEIGHT_COL: 1.0})
+
+    def frame(self, names: list[str], *, drop: bool = True, numeric: list[str] | None = None, codes: list[str] | None = None) -> pd.DataFrame:
+        """The named variables for the cases an analysis uses, with the
+        weight in WEIGHT_COL (1 for every case when no weight is on).
+        drop: leave out cases missing any of them (listwise).
+        numeric: variables that must be numbers; a text one is refused.
+        codes: variables that keep their marked codes as values (from
+        counted_codes; only the analyses that count categories pass it)."""
+        df = self._base(names, tuple(codes or ())).copy()
+        for n in numeric or []:
+            if self.var(n)["type"] != "number":
+                raise Problem(f"{n} is {'a date' if self.var(n)['type'] == 'date' else 'text'}, and this needs a number.")
+        if drop:
+            df = df.dropna(subset=list(dict.fromkeys(names)))
+        return df
+
+    def n_total(self) -> int:
+        return int(self.meta.get("rows", 0))
+
+    def code_intro(self, names: list[str], codes: list[str] | None = None) -> str:
+        """The opening lines of "Show the code": reading the file and
+        applying its missing codes, filter and weight.
+        codes: the variables whose marked codes the analysis counted as
+        answers (counted_codes), which the sketch must then leave in."""
+        lines = ["import numpy as np", "import pandas as pd", "", "# Download this file from Tally as CSV (codes, not labels), then:",
+                 'df = pd.read_csv("your-file.csv")']
+        kept = set(codes or [])
+        for n in dict.fromkeys(names):
+            v = self.vars.get(n) or {}
+            if n in kept:
+                lines.append(f"# {n}: its marked codes stay in, because the file's percentages are of everyone asked")
+                continue
+            if v.get("missing"):
+                lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].isin({list(v['missing'])!r}))  # its missing codes")
+            if v.get("missing_range"):
+                lo, hi = v["missing_range"]
+                lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({lo!r}, {hi!r}))  # its missing range")
+        if self.filter:
+            lines.append(f"# Select cases: {self.filter}")
+        if self.weight:
+            lines.append(f"w = df[{self.weight!r}]  # the weight")
+        return "\n".join(lines) + "\n"
+
+
+def reading_of(meta: dict, used: set, named: set | None = None) -> dict:
+    """How the file was being read when an analysis ran: its weight, filter
+    and split, and what was known of each variable the analysis read. With
+    the data, the analysis's name and the person's choices, this is all it
+    takes to run the analysis again and get the same figures
+    (engine/replay.py writes it into the script a person can download).
+    named: the variables the person's choices name, where the caller knows
+    them; left out, every variable read keeps its value labels."""
+    design = design_of_file(meta)
+    by_design = {n for n in [design["weight"], design["strata"], design["cluster"]] if n}
+    # The weight, the strata and the clusters are read for their codes alone. Their value labels are in no
+    # result, and on a file of several pooled survey waves the strata can have one for each country in each wave (545 lines of
+    # a script). So a variable that is read only for the design goes without them; one the person also put
+    # in the analysis, or split the file by, keeps them.
+    codes_only = set() if named is None else by_design - set(named) - set(meta.get("split") or [])
+    used = set(used) | by_design | set(meta.get("split") or [])
+    variables = {}
+    for v in meta["variables"]:
+        if v["name"] not in used:
+            continue
+        d = {"type": v["type"], "measure": v["measure"]}
+        if v.get("label"):
+            d["label"] = v["label"]
+        if v.get("values") and v["name"] not in codes_only:
+            d["values"] = dict(v["values"])
+        if v.get("missing"):
+            d["missing"] = list(v["missing"])
+        if v.get("missing_range"):
+            d["missing_range"] = list(v["missing_range"])
+        if v["type"] == "number":
+            d["decimals"] = int(v.get("decimals") or 0)
+        variables[v["name"]] = d
+    out = {"weight": design["weight"], "filter": (meta.get("filter") or {}).get("expr") or None,
+           "split": list(meta.get("split") or []), "variables": variables}
+    if base_of_file(meta) == "asked":
+        out["base"] = "asked"
+    if design["weight"] and (design["kind"] != "survey" or design["strata"] or design["cluster"]):
+        out["design"] = {"kind": design["kind"], "strata": design["strata"], "cluster": design["cluster"]}
+    return out
+
+
+# ---------------------------------------------------------------- running one
+
+def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
+    """The person's choices, checked against what the analysis accepts."""
+    spec = spec if isinstance(spec, dict) else {}
+    slots_in = spec.get("slots") if isinstance(spec.get("slots"), dict) else {}
+    opts_in = spec.get("options") if isinstance(spec.get("options"), dict) else {}
+    slots = {}
+    for s in proc.slots:
+        names = slots_in.get(s.id) or []
+        if isinstance(names, str):
+            names = [names]
+        names = [n for n in dict.fromkeys(names) if isinstance(n, str)]
+        if len(names) < s.min:
+            need = "a variable" if s.min == 1 else f"at least {s.min} variables"
+            raise Problem(f"Put {need} in “{s.label}”.")
+        if s.max is not None and len(names) > s.max:
+            raise Problem(f"“{s.label}” takes {'one variable' if s.max == 1 else f'up to {s.max} variables'}.")
+        if ctx is not None:
+            for n in names:
+                v = ctx.var(n)
+                if v["type"] not in s.types:
+                    kind = {"number": "a number", "text": "text", "date": "a date"}[v["type"]]
+                    raise Problem(f"{n} is {kind}, which “{s.label}” cannot take.")
+        slots[s.id] = names
+    options = {}
+    for o in proc.options:
+        v = opts_in.get(o.id, o.default)
+        if o.type == "check":
+            v = bool(v)
+        elif o.type == "number":
+            if v in ("", None):
+                v = o.default
+            if v is not None:
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    raise Problem(f"“{o.label}” needs a number.")
+                if o.min is not None and v < o.min or o.max is not None and v > o.max:
+                    raise Problem(f"“{o.label}” must be between {o.min:g} and {o.max:g}." if o.min is not None and o.max is not None else f"“{o.label}” is out of range.")
+        elif o.type == "select":
+            allowed = [c[0] for c in o.choices]
+            if v not in allowed:
+                v = o.default
+        elif o.type == "checks":
+            allowed = [c[0] for c in o.choices]
+            v = [x for x in (v if isinstance(v, list) else o.default or []) if x in allowed]
+        else:
+            v = "" if v is None else str(v)[:2000]
+        options[o.id] = v
+    return {"slots": slots, "options": options}
+
+
+def keep_effects(files, meta: dict, result: Result) -> dict:
+    """Add the variables an analysis asked to save to the file, and make the
+    new file it asked for. Returns what was done, for the result."""
+    from ..datasets import safe_var_name
+
+    done: dict = {}
+    if result.save:
+        df = files.read_frame(meta)
+        taken = {c.lower() for c in df.columns}
+        known, names = {}, []
+        for item in result.save:
+            name = safe_var_name(item["name"], taken)
+            values = item["values"]
+            df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
+            known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
+            names.append(name)
+        files.save(meta, df, known=known)
+        done["saved"] = names
+    if result.new_file:
+        made = files.create(result.new_file["name"], result.new_file["frame"], result.new_file.get("known"), {"kind": "analysis", "from": meta.get("id")})
+        done["new_file"] = {"id": made["id"], "name": made["name"]}
+    return done
+
+
+def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False) -> dict:
+    """Run one analysis and return its result as JSON-ready data. With a
+    split on the file, it runs once per group and the results follow one
+    another under a heading each. keep: also save the new variables or the
+    new file the analysis offers (never with a split on)."""
+    procs = load_all()
+    if proc_id not in procs:
+        raise Problem("There is no analysis by that name.", 404)
+    proc = procs[proc_id]
+    if proc.needs_file and meta is None:
+        raise Problem("Open a file first.")
+    used: set = set()
+    shared: dict = {}
+    ctx = Ctx(files, meta, used=used, shared=shared) if meta is not None else None
+    spec = clean_spec(proc, spec, ctx if proc.needs_file else None)
+
+    def one(c):
+        # With strata or clusters on, an estimate made without them stops the analysis (engine/survey.py).
+        guard = survey.expects_design.set(bool(c is not None and c.complex and proc.weights == "survey"))
+        try:
+            return proc.fn(c, spec["slots"], spec["options"])
+        except Problem:
+            raise
+        except FormulaError as e:
+            raise Problem(str(e))
+        except (np.linalg.LinAlgError, ZeroDivisionError, FloatingPointError):
+            raise Problem("The sums could not be done on these data: there is too little variation, or some variables repeat one another exactly.")
+        except MemoryError:
+            raise Problem("This analysis needs more memory than the server has for it. Try fewer variables or a sample of cases.", 413)
+        finally:
+            survey.expects_design.reset(guard)
+
+    split = [s for s in (meta.get("split") or [])] if (meta and proc.split and proc.needs_file) else []
+    if not split:
+        result = one(ctx)
+    else:
+        base = Ctx(files, meta, used=used, shared=shared)
+        groups_df = base.frame(split, drop=True)
+        result = None
+        seen = 0
+        for key, part in groups_df.groupby(split, sort=True):
+            key = key if isinstance(key, tuple) else (key,)
+            seen += 1
+            if seen > 50:
+                raise Problem("The split on this file makes more than 50 groups. Split by fewer variables, or turn the split off.")
+            note = ", ".join(f"{base.short(n, 40)} = {base.vlabel(n, k)}" for n, k in zip(split, key))
+            sub = Ctx(files, meta, extra_mask=pd.Series(True, index=part.index[~part.index.duplicated()]), group_note=note, used=used, shared=shared)
+            try:
+                r = one(sub)
+            except Problem as e:
+                r = Result(proc.title, proc.id).notice(f"Not run for this group: {e}", "warn")
+            if result is None:
+                result = Result(r.title, proc.id)
+                result.code = r.code
+            result.heading(note)
+            result.extend(r)
+        if result is None:
+            raise Problem("No cases are left once the split variables' missing values are set aside.")
+    result.procedure = proc.id
+    effects = {}
+    if keep and meta is not None and (result.save or result.new_file):
+        if split:
+            result.notice("Nothing was saved, because the file is split into groups. Turn the split off under Data to save.", "warn")
+        else:
+            effects = keep_effects(files, meta, result)
+            if effects.get("saved"):
+                result.notice("Saved to the file as " + ", ".join(effects["saved"]) + ".")
+            if effects.get("new_file"):
+                result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
+    if ctx is not None and proc.weights == "ignored" and ctx.weighted:
+        result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"This analysis has no weighted form, so the weight ({ctx.weight}) was not used here" + (", nor the strata and clusters." if ctx.complex else ".")})
+    if ctx is not None and ctx.counted and proc.needs_file:
+        result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
+    elif ctx is not None and ctx.complex and proc.weights == "survey" and not shared.get("said_design"):
+        result.notice(ctx.design_note())
+    out = result.to_dict()
+    out["spec"] = spec
+    out.update(effects)
+    if meta is not None:
+        out["context"] = {"weight": ctx.weight if (proc.weights == "survey" or ctx.counted) else None, "filter": (meta.get("filter") or {}).get("expr"), "split": split}
+        if out["context"]["weight"] and ctx.counted:
+            out["context"]["kind"] = "frequency"
+        if out["context"]["weight"] and ctx.complex:
+            out["context"].update({k: v for k, v in (("strata", ctx.strata), ("cluster", ctx.cluster)) if v})
+        if shared.get("codes_counted"):
+            out["context"]["base"] = "asked"
+        # every variable the person's choices name: in a box, or as the value of an option
+        named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}
+        out["reading"] = reading_of(meta, used, named)
+    return out

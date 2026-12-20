@@ -1,0 +1,281 @@
+"""What an analysis hands back: a title and a list of blocks (tables,
+charts, sentences, notices), which the page draws and the exports write out.
+
+Numbers stay numbers here. Each table column says how its values are to be
+shown (FORMATS), so the page, Word and Excel all round the same way.
+
+A chart is described, never drawn: its kind, labels and values. The page
+draws it. A chart's `studio` field, kept from the web version, describes
+it in a form a separate charting tool can open.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+
+from .datasets import json_value
+
+FORMATS = ("text", "int", "n", "num", "num1", "num2", "num4", "pct", "p", "auto")
+
+
+def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
+    assert fmt in FORMATS, fmt
+    return {"key": key, "label": label, "format": fmt, **extra}
+
+
+def clean(v):
+    """A value ready for JSON, lists and dicts included."""
+    if isinstance(v, dict):
+        return {str(k): clean(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple, np.ndarray, pd.Series)):
+        return [clean(x) for x in list(v)]
+    return json_value(v)
+
+
+def fmt_p(p) -> str:
+    if p is None or (isinstance(p, float) and math.isnan(p)):
+        return "p not available"
+    if p < 0.001:
+        return "p < .001"
+    return "p = " + f"{p:.3f}".lstrip("0")
+
+
+def fmt_num(v, d: int = 2) -> str:
+    if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))):
+        return "not available"
+    out = f"{v:,.{d}f}"
+    return "0" + out[2:] if out.startswith("-0") and float(out) == 0 else out
+
+
+COUNT_WHOLE_FROM = 100      # a weighted count this large is written whole: a tenth of a person in 2,311,442,019.7 says nothing
+
+
+def fmt_n(v) -> str:
+    """A count in a sentence. A weighted count is rarely whole: under
+    COUNT_WHOLE_FROM it keeps one decimal place (a weighted 12.4 cases is
+    not 12), from there up it is rounded."""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return "0"
+    return f"{v:,.0f}" if float(v).is_integer() or abs(v) >= COUNT_WHOLE_FROM else f"{v:,.1f}"
+
+
+def format_value(v, fmt: str = "num") -> str:
+    """A table cell as the page shows it. The interface must follow the
+    same rules, so the page, Word and Excel agree."""
+    if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))):
+        return ""
+    if isinstance(v, str):
+        return v
+    if isinstance(v, bool):
+        return "Yes" if v else "No"
+    v = float(v)
+    whole = v.is_integer()
+    if fmt == "text":
+        # A number in a column of words (a code with no label): as it is
+        # written, with no thousands separator.
+        if whole and abs(v) < 1e15:
+            return str(int(v))
+        fmt = "num"
+    if fmt == "int":
+        return f"{v:,.0f}"
+    if fmt == "n":
+        return f"{v:,.0f}" if whole or abs(v) >= COUNT_WHOLE_FROM else f"{v:,.1f}"
+    if fmt == "pct":
+        return f"{v:.1f}%"
+    if fmt == "p":
+        return "<.001" if v < 0.001 else f"{v:.3f}".lstrip("0") if v < 1 else "1.000"
+    if fmt in ("num1", "num2", "num4"):
+        return f"{v:,.{int(fmt[3])}f}"
+    if fmt == "auto" and whole and abs(v) < 1e15:
+        return f"{v:,.0f}"
+    if v != 0 and abs(v) < 0.001:
+        return f"{v:.2e}"
+    return f"{v:,.2f}" if abs(v) >= 100 else f"{v:.3f}"
+
+
+def significant(p, alpha: float = 0.05) -> bool:
+    return p is not None and not (isinstance(p, float) and math.isnan(p)) and p < alpha
+
+
+def size_word(value: float, cuts: tuple[float, float, float], words=("negligible", "small", "medium", "large")) -> str:
+    v = abs(value)
+    for cut, word in zip(cuts, words):
+        if v < cut:
+            return word
+    return words[-1]
+
+
+class Result:
+    def __init__(self, title: str, procedure: str = ""):
+        self.title = title
+        self.procedure = procedure
+        self.blocks: list[dict] = []
+        self.code: str = ""
+        # What an analysis may leave behind when the person asks for it:
+        # new variables for the file ([{name, label, measure, values, value_labels?}],
+        # values a Series on the file's row numbers) and a whole new file
+        # ({name, frame, known}).
+        self.save: list[dict] = []
+        self.new_file: dict | None = None
+
+    # -- blocks
+    def heading(self, text: str) -> "Result":
+        self.blocks.append({"type": "heading", "text": text})
+        return self
+
+    def table(self, title: str, columns: list[dict], rows: list[dict], footnotes: list[str] | None = None, **extra) -> "Result":
+        self.blocks.append({"type": "table", "title": title, "columns": columns, "rows": clean(rows), "footnotes": [f for f in (footnotes or []) if f], **extra})
+        return self
+
+    def sentence(self, text: str) -> "Result":
+        """The finding in plain words, written from a template."""
+        self.blocks.append({"type": "sentence", "text": text})
+        return self
+
+    def text(self, text: str) -> "Result":
+        self.blocks.append({"type": "text", "text": text})
+        return self
+
+    def notice(self, text: str, level: str = "info") -> "Result":
+        self.blocks.append({"type": "notice", "level": level, "text": text})
+        return self
+
+    def chart(self, chart: dict) -> "Result":
+        self.blocks.append({"type": "chart", "chart": clean(chart)})
+        return self
+
+    def extend(self, other: "Result") -> "Result":
+        self.blocks.extend(other.blocks)
+        return self
+
+    def to_dict(self) -> dict:
+        return {"title": self.title, "procedure": self.procedure, "blocks": answer_first(self.blocks), "code": self.code}
+
+
+def answer_first(blocks: list[dict]) -> list[dict]:
+    """A result with one finding opens with it: the sentence in plain words
+    goes above the tables it was written from, so a reader has the answer
+    before the working. A result with several findings (one for each measure,
+    say) keeps each sentence beside its own tables."""
+    at = [i for i, b in enumerate(blocks) if b["type"] == "sentence"]
+    if len(at) != 1 or at[0] == 0:
+        return blocks
+    return [blocks[at[0]], *blocks[: at[0]], *blocks[at[0] + 1:]]
+
+
+# ---------------------------------------------------------------- charts
+
+def bar_chart(title, categories, series, *, x_label="", y_label="", stacked=False, horizontal=False, suffix="", decimals=1, errors=None, studio=True, percent_stack=False):
+    """series: [{"name": ..., "values": [...]}]; errors: per series [[lo, hi], ...]."""
+    chart = {"kind": "bar", "title": title, "x_label": x_label, "y_label": y_label, "categories": [str(c) for c in categories],
+             "series": series, "stacked": stacked, "horizontal": horizontal, "suffix": suffix, "decimals": decimals}
+    if errors:
+        chart["errors"] = errors
+    if studio:
+        chart["studio"] = {"chartType": "pct" if percent_stack else "stacked" if stacked else "grouped", "orientation": "horizontal" if horizontal else "vertical"}
+    return chart
+
+
+def histogram(title, values, *, x_label="", weights=None, bins=None, normal=True):
+    values = np.asarray(values, dtype="float64")
+    ok = ~np.isnan(values)
+    w = None if weights is None else np.asarray(weights, dtype="float64")[ok]
+    values = values[ok]
+    if not len(values):
+        return None
+    if bins is None:
+        bins = int(np.clip(np.ceil(np.log2(len(values)) + 1), 5, 30))
+        distinct = np.unique(values)
+        if len(distinct) <= 30 and np.all(np.mod(distinct, 1) == 0):
+            lo, hi = distinct.min(), distinct.max()
+            if hi - lo <= 30:
+                bins = np.arange(lo - 0.5, hi + 1.5, 1.0)
+    counts, edges = np.histogram(values, bins=bins, weights=w)
+    chart = {"kind": "hist", "title": title, "x_label": x_label, "y_label": "Count",
+             "bins": [{"x0": float(edges[i]), "x1": float(edges[i + 1]), "count": float(counts[i])} for i in range(len(counts))],
+             "studio": {"chartType": "grouped", "orientation": "vertical"}}
+    if normal and len(values) > 2:
+        mean = np.average(values, weights=w)
+        sd = math.sqrt(np.average((values - mean) ** 2, weights=w)) if w is not None else float(np.std(values, ddof=1))
+        if sd > 0:
+            xs = np.linspace(edges[0], edges[-1], 60)
+            total = float(counts.sum())
+            width = float(edges[1] - edges[0])
+            chart["curve"] = [[float(x), float(total * width * math.exp(-0.5 * ((x - mean) / sd) ** 2) / (sd * math.sqrt(2 * math.pi)))] for x in xs]
+    return chart
+
+
+def box_stats(values) -> dict | None:
+    v = np.asarray(values, dtype="float64")
+    v = v[~np.isnan(v)]
+    if not len(v):
+        return None
+    q1, med, q3 = np.percentile(v, [25, 50, 75])
+    iqr = q3 - q1
+    inside = v[(v >= q1 - 1.5 * iqr) & (v <= q3 + 1.5 * iqr)]
+    outliers = v[(v < q1 - 1.5 * iqr) | (v > q3 + 1.5 * iqr)]
+    if len(outliers) > 60:
+        outliers = np.concatenate([np.sort(outliers)[:30], np.sort(outliers)[-30:]])
+    return {"q1": float(q1), "median": float(med), "q3": float(q3), "lo": float(inside.min()) if len(inside) else float(q1),
+            "hi": float(inside.max()) if len(inside) else float(q3), "mean": float(v.mean()), "n": int(len(v)), "outliers": [float(o) for o in outliers]}
+
+
+def box_chart(title, groups, *, y_label="", x_label=""):
+    """groups: [(name, values)]."""
+    out = []
+    for name, values in groups:
+        s = box_stats(values)
+        if s:
+            out.append({"name": str(name), **s})
+    return {"kind": "box", "title": title, "x_label": x_label, "y_label": y_label, "groups": out} if out else None
+
+
+def scatter_chart(title, x, y, *, x_label="", y_label="", groups=None, group_names=None, lines=None, labels=None, limit=3000, seed=1):
+    x = np.asarray(x, dtype="float64")
+    y = np.asarray(y, dtype="float64")
+    idx = np.arange(len(x))
+    note = None
+    if len(idx) > limit:
+        idx = np.sort(np.random.default_rng(seed).choice(idx, size=limit, replace=False))
+        note = f"A random {limit:,} of {len(x):,} points are drawn."
+    pts = []
+    for i in idx:
+        p = [float(x[i]), float(y[i])]
+        if groups is not None:
+            p.append(int(groups[i]))
+        pts.append(p)
+    chart = {"kind": "scatter", "title": title, "x_label": x_label, "y_label": y_label, "points": pts}
+    if group_names:
+        chart["groups"] = [str(g) for g in group_names]
+    if lines:
+        chart["lines"] = lines
+    if labels is not None:
+        chart["labels"] = [str(labels[i]) for i in idx]
+    if note:
+        chart["note"] = note
+    return chart
+
+
+def line_chart(title, x, series, *, x_label="", y_label="", numeric_x=False, suffix="", decimals=2, studio=True, y_min=None, y_max=None):
+    """series: [{"name", "values", "lo"?, "hi"?, "step"?, "dashed"?}]."""
+    chart = {"kind": "line", "title": title, "x_label": x_label, "y_label": y_label, "x": list(x), "x_type": "number" if numeric_x else "category",
+             "series": series, "suffix": suffix, "decimals": decimals}
+    if y_min is not None:
+        chart["y_min"] = y_min
+    if y_max is not None:
+        chart["y_max"] = y_max
+    if studio:
+        chart["studio"] = {"chartType": "line", "orientation": "vertical"}
+    return chart
+
+
+def heat_chart(title, rows, cols, values, *, lo=-1.0, hi=1.0, decimals=2):
+    return {"kind": "heat", "title": title, "rows": [str(r) for r in rows], "cols": [str(c) for c in cols], "values": values, "min": lo, "max": hi, "decimals": decimals}
+
+
+def forest_chart(title, rows, *, x_label="", ref=0.0, log=False):
+    """rows: [{"label", "est", "lo", "hi", "weight"?, "summary"?}]."""
+    return {"kind": "forest", "title": title, "x_label": x_label, "rows": rows, "ref": ref, "log": log}
