@@ -94,7 +94,7 @@ def test_reads_csv_excel_and_spss(tmp_path):
     got = datasets.maybe_dates(got)
     frame, variables = datasets.adopt_frame(got, known)
     kinds = {v["name"]: v["type"] for v in variables}
-    assert kinds == {"id": "number", "sex": "number", "when": "date", "note": "text"} and details["format"] == "CSV" and frame["note"][1] is None
+    assert kinds == {"id": "number", "sex": "number", "when": "date", "note": "text"} and details["format"] == "CSV" and pd.isna(frame["note"][1])
     df.to_excel(tmp_path / "f.xlsx", index=False)
     got, _, details = datasets.read_upload(str(tmp_path / "f.xlsx"), "f.xlsx", None)
     assert len(got) == 3 and details["format"] == "Excel"
@@ -612,9 +612,11 @@ def test_a_result_with_one_finding_opens_with_it():
 def test_text_is_tidied_the_same_whichever_way_it_arrives():
     """tidy_frame reads a column of text all at once (fast) and anything
     else a value at a time; both must give the same: blanks and spaces are
-    missing, everything else is kept as typed."""
+    missing, everything else is kept as typed. Text alone is kept as pandas'
+    own text type, which takes far less memory than a Python object a value."""
     raw = ["Leeds", " ", "", None, float("nan"), " Hull ", "007"]
     want = ["Leeds", None, None, None, None, " Hull ", "007"]
     for column in (pd.Series(raw, dtype=object), pd.Series(raw, dtype="str"), pd.Series(raw + [3], dtype=object)):
         got = datasets.tidy_frame(pd.DataFrame({"x": column}))["x"]
-        assert got.dtype == object and got.tolist()[:7] == want, column.dtype
+        assert [None if pd.isna(v) else v for v in got.tolist()[:7]] == want, column.dtype
+        assert got.dtype in (object, "str"), got.dtype           # text, compact (str) or not; never numbers

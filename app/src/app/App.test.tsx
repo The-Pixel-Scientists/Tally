@@ -67,6 +67,10 @@ describe('Tally', () => {
     const last = screen.getAllByRole('article').at(-1)!;
     expect(within(last).getByText(/most common answer for Region/)).toBeTruthy();
     expect(within(last).getByRole('table', { name: 'Region' })).toBeTruthy();
+    // The chart's words and figures sit behind a disclosure under it.
+    await user.click(within(last).getByText('Description and data'));
+    expect(within(last).getByText(/^Bar chart of /)).toBeTruthy();
+    expect(within(last).getByRole('region', { name: /^Data for / })).toBeTruthy();
   });
 
   it('cancels a long analysis where the engine can, and keeps the person in the dialog', async () => {
