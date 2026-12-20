@@ -79,5 +79,13 @@
       "licence": "MIT OR Apache-2.0"
     }
   ],
-  "clarifications": []
+  "clarifications": [
+    {
+      "ecosystem": "python",
+      "package": "scipy",
+      "version": "1.18.1",
+      "licence": "BSD-3-Clause",
+      "source": "scipy-1.18.1.dist-info/LICENSE.txt in the manylinux x86_64 wheel, read 20 Dec 2026. SciPy's own code is BSD-3-Clause. The wheel also bundles OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), the GCC runtime (GPL-3.0-or-later WITH GCC-exception-3.1) and libquadmath (LGPL-2.1-or-later) as shared libraries; these are recorded here, not in the licence, as NumPy's own metadata also does."
+    }
+  ]
 }
