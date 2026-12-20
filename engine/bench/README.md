@@ -24,6 +24,27 @@ The machine: Linux, 4 CPUs, 15 GB, Python 3.12. Each file has 40 variables: 13 m
 
 Before the speed-ups, a million cases took 21.8 s to open, 15.7 s to check and 13.9 s for a Compute.
 
+## Memory over time and low-power laptops
+
+`leaks.py` opens a file, runs six analyses, makes and undoes a change, downloads, saves a project and
+closes it, again and again in one process, and prints its memory, open files and threads after each
+round (`uv run python bench/leaks.py --rounds 300 --rows 50000`; `--traced` also lists the Python
+objects that grew). Measured on 20 December 2026:
+
+- **No leak.** Over 300 rounds of a 50,000-case file, memory settled at about 480 MB and stayed
+  there. The Python objects still held after 100 rounds came to about 100 KB (the standard library's
+  own caches). No file or thread was left open, and nothing was left on disk.
+- **Memory is handed back.** Before, memory crept up by about 9 to 35 MB every 100 rounds, and a file
+  of 500,000 cases left about 200 MB held after it was closed: freed memory kept by the allocators for
+  reuse. The engine now hands it back to the system after each heavy step (`memory.give_back`), and
+  the creep is gone.
+- **Low-power laptops.** With the engine held to two cores the timings above barely change (opening
+  is single-threaded). Idle, the engine takes about 175 MB, is ready in under two seconds, and uses
+  next to no processor. On a 4 GB laptop, with about 1.5 to 2 GB free beside the system and Tally's
+  window, files up to about 500,000 cases at 40 variables (20 million cells) work; a larger one gets
+  the warning before it opens (#65). A slower processor than this server's makes each step two or
+  three times as long.
+
 ## What it means
 
 - **The analyses are not the problem.** Even at two million cases every analysis tried answers in under
@@ -56,6 +77,10 @@ Before the speed-ups, a million cases took 21.8 s to open, 15.7 s to check and 1
   (#64): at a million cases, 25.6 s fell to 3.7 s. Labels are looked up once a distinct value
   rather than once a case. The values read back exactly as before; the text changes a little:
   text is always in quotes, and a whole number is written 3 rather than 3.0.
+- Opening reads a CSV with pandas' fast reader, the separator found by Tally itself, and keeps text
+  as pandas' own compact text type while it is tidied (#110). At a million cases opening fell from
+  11.3 s to 5.0 s and the peak from 2.8 GB to 1.9 GB; a CSV's opening peak fell from about 3.3 GB to
+  1.4 GB. The next steps, a batch at a time, are in #110.
 
 ## What comes next, and why not DuckDB yet
 

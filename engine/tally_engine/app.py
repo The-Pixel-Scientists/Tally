@@ -142,6 +142,20 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate))?)$")
+
+    @app.middleware("http")
+    async def tidy(request: Request, call_next):
+        """After a step that may have used a lot of memory, hand back what
+        it no longer needs (memory.give_back), on a thread of its own once
+        the answer has gone, so nobody waits for it."""
+        response = await call_next(request)
+        if HEAVY.match(request.url.path) and request.method != "OPTIONS":
+            import asyncio
+
+            asyncio.get_running_loop().run_in_executor(None, memory.give_back)
+        return response
+
     async def body(request: Request) -> dict:
         """What the request sent. A route that waits for it (async def) runs
         on the one event loop, and while it works nobody else is answered. So
