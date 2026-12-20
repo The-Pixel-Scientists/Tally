@@ -1,0 +1,434 @@
+"""Non-parametric tests, scales, classification, survival, time series,
+missing data, power, meta-analysis and matching, checked against R."""
+
+import numpy as np
+import pytest
+
+from conftest import data, ref
+from test_compare import KNOWN, close
+
+from tally_engine.procedures import run as run_procedure
+
+
+@pytest.fixture()
+def s(study):
+    return study(data("study"), known=KNOWN)
+
+
+def near(a, b, tol):
+    assert abs(a - b) <= tol, (a, b)
+
+
+# ---------------------------------------------------------------- non-parametric
+
+def test_goodness_of_fit(s):
+    r = ref("nonparametric")
+    t = s.run("chisquare_gof", vars=["transport"]).table("Test")["rows"][0]
+    close(t["chi"], r["gof"]); close(t["p"], r["gof_p"])
+    t = s.run("chisquare_gof", {"expected": "20, 50, 10, 20"}, vars=["transport"]).table("Test")["rows"][0]
+    close(t["chi"], r["gof2"]); close(t["p"], r["gof2_p"])
+    with pytest.raises(Exception, match="give 4 expected shares"):
+        s.run("chisquare_gof", {"expected": "1, 2"}, vars=["transport"])
+
+
+def test_binomial(s):
+    r = ref("nonparametric")
+    t = s.run("binomial_test", {"proportion": 0.6}, vars=["satisfied"]).table("Test")["rows"][0]
+    close(t["p"], r["binom_p"]); close(t["lo"], 100 * r["binom_lo"]); close(t["hi"], 100 * r["binom_hi"])
+
+
+def test_runs_and_normality(s):
+    r = ref("nonparametric")
+    t = s.run("runs_test", vars=["score1"]).table("Runs test")["rows"][0]
+    assert t["runs"] == r["runs"]; close(t["z"], r["runs_z"])
+    t = s.run("normality", vars=["score1"]).table("Tests of normality")["rows"][0]
+    close(t["ks"], r["lillie_D"]); close(t["sw"], r["shapiro_W"], 1e-5); close(t["sw_p"], r["shapiro_p"], 1e-3)
+
+
+def test_mann_whitney(s):
+    r = ref("nonparametric")
+    out = s.run("mann_whitney", vars=["score1"], by=["gender"])
+    t = out.table("Test")["rows"][0]
+    n = [x["n"] for x in out.table("by Gender")["rows"]]
+    assert min(r["mw_W"], n[0] * n[1] - r["mw_W"]) == pytest.approx(t["u"])
+    close(t["p"], r["mw_p"])
+
+
+def test_kruskal_wallis_and_dunn(s):
+    r = ref("nonparametric")
+    out = s.run("kruskal_wallis", vars=["score1"], by=["region"])
+    t = out.table("Test")["rows"][0]
+    close(t["h"], r["kw_H"]); close(t["p"], r["kw_p"])
+    pair = out.row("Dunn", a="North", b="South")
+    close(abs(pair["z"]), abs(r["dunn_z_1_2"])); close(pair["p_raw"], r["dunn_p_1_2"])
+    close(out.row("Dunn", a="North", b="West")["p"], r["dunn_padj_1_4"])
+
+
+def test_median_test(s):
+    r = ref("nonparametric")
+    t = s.run("median_test", vars=["score1"], by=["region"]).table("Test")["rows"][0]
+    close(t["chi"], r["median_chi"]); close(t["p"], r["median_p"])
+
+
+def test_wilcoxon_and_friedman(s):
+    r = ref("nonparametric")
+    out = s.run("wilcoxon", first=["score1"], second=["score2"])
+    ranks = out.table("Ranks")["rows"]
+    close(ranks[1]["sum"], r["wilcoxon_V"]); close(out.table("Test")["rows"][0]["p"], r["wilcoxon_p"])
+    t = s.run("friedman", measures=["score1", "score2", "score3"]).table("Test")["rows"][0]
+    close(t["chi"], r["friedman"]); close(t["p"], r["friedman_p"])
+
+
+def test_cochran_and_mcnemar(study):
+    r = ref("nonparametric")
+    b = study(data("binary"))
+    t = b.run("cochran_q", measures=["a", "b", "c"]).table("Test")["rows"][0]
+    close(t["q"], r["cochran_q"]); close(t["p"], r["cochran_p"])
+    t = b.run("mcnemar", first=["a"], second=["b"]).table("Test")["rows"][0]
+    close(t["chi"], r["mcnemar"]); close(t["p"], r["mcnemar_p"])
+
+
+# ---------------------------------------------------------------- scales
+
+ITEMS = ["q1", "q2", "q3", "q4", "q5", "q6"]
+
+
+def test_reliability(s):
+    r = ref("scale")
+    out = s.run("reliability", items=["q1", "q2", "q3"])
+    t = out.table("Reliability")["rows"][0]
+    close(t["alpha"], r["alpha"]); close(t["std"], r["std_alpha"])
+    rows = out.table("What each item adds")["rows"]
+    for row, rd, ad in zip(rows, r["r_drop"], r["alpha_drop"]):
+        close(row["r"], rd); close(row["alpha"], ad)
+
+
+def test_reliability_reverses_items(s):
+    plain = s.run("reliability", items=["q1", "q2", "q3"]).table("Reliability")["rows"][0]["alpha"]
+    flipped = s.run("reliability", {"reverse": "q2"}, items=["q1", "q2", "q3"])
+    assert flipped.table("Reliability")["rows"][0]["alpha"] < plain
+    assert any("runs against the rest" in n for n in flipped.notices())
+
+
+def loadings(out, title, names):
+    rows = {r["variable"]: r for r in out.table(title)["rows"]}
+    return np.array([[abs(rows[n]["f0"] or 0), abs(rows[n]["f1"] or 0)] for n in names])
+
+
+def same_up_to_order(mine, theirs, tol):
+    theirs = np.array(theirs)
+    assert min(np.abs(mine - theirs).max(), np.abs(mine - theirs[:, ::-1]).max()) < tol, (mine, theirs)
+
+
+def test_principal_components(s):
+    r = ref("scale")
+    out = s.run("factor", {"hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
+    check = out.table("suit factoring")["rows"][0]
+    close(check["kmo"], r["kmo"]); close(check["chi"], r["bartlett"]); assert check["df"] == r["bartlett_df"]
+    var = out.table("Variance explained")["rows"]
+    for row, e in zip(var, r["eigen"]):
+        close(row["eig"], e)
+    close(var[0]["rot"], r["pca_ss"][0], 1e-5); close(var[1]["rot"], r["pca_ss"][1], 1e-5)
+    same_up_to_order(loadings(out, "Rotated loadings", ITEMS), r["pca_loadings"], 1e-5)
+    for row, h in zip(sorted(out.table("Rotated loadings")["rows"], key=lambda x: x["variable"]), r["pca_h2"]):
+        close(row["h2"], h)
+    assert out.charts()[0]["title"] == "Scree plot"
+
+
+def test_principal_axis_factoring(s):
+    r = ref("scale")
+    out = s.run("factor", {"method": "paf", "hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
+    same_up_to_order(loadings(out, "Rotated loadings", ITEMS), r["paf_loadings"], 1e-5)
+    for row, h in zip(sorted(out.table("Rotated loadings")["rows"], key=lambda x: x["variable"]), r["paf_h2"]):
+        close(row["h2"], h, 1e-5)
+
+
+def test_oblique_rotation(s):
+    r = ref("scale")
+    out = s.run("factor", {"rotation": "oblimin", "hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
+    same_up_to_order(loadings(out, "Pattern matrix", ITEMS), r["oblimin_loadings"], 5e-3)
+    near(abs(out.table("Correlations between")["rows"][0]["f1"]), r["oblimin_phi2"], 5e-3)
+    promax = s.run("factor", {"rotation": "promax", "hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
+    assert 0.05 < abs(promax.table("Correlations between")["rows"][0]["f1"]) < 0.6
+
+
+def test_factor_scores_are_saved(s):
+    out = s.run_keeping("factor", {"save": True, "count": "fixed", "n": 2}, vars=ITEMS)
+    assert out.result["saved"] == ["PC1", "PC2"]
+    frame = s.files.read_frame(s.files.read_meta(s.meta["id"]))
+    scores = frame[["PC1", "PC2"]].dropna()
+    assert len(scores) == ref("scale", "n") and abs(scores["PC1"].mean()) < 1e-9 and abs(scores["PC1"].corr(scores["PC2"])) < 1e-6
+
+
+def test_correspondence(s):
+    r = ref("correspondence")
+    out = s.run("correspondence", row=["region"], column=["transport"])
+    dims = out.table("Dimensions")["rows"]
+    for row, sv in zip(dims, r["sv"]):
+        close(row["sv"], sv)
+    rows = out.table("Row points")["rows"]
+    for row, c, m in zip(rows, r["row1"], r["mass"]):
+        close(abs(row["d0"]), c); close(row["mass"], m)
+    for row, c in zip(out.table("Column points")["rows"], r["col1"]):
+        close(abs(row["d0"]), c)
+
+
+# ---------------------------------------------------------------- classify
+
+def test_discriminant(s):
+    r = ref("classify")
+    out = s.run("discriminant", group=["region"], vars=["score1", "score2", "age"])
+    f = out.table("Discriminant functions")["rows"]
+    close(f[0]["wilks"], r["wilks"])
+    coef = out.table("Standardised coefficients")
+    notes = out.table("Classification")["footnotes"][0]
+    assert f"{100 * r['lda_acc']:.1f}% of cases classified correctly" in notes and f"{100 * r['lda_cv']:.1f}% when each case is left out" in notes
+    assert len(coef["rows"]) == 3
+
+
+def test_roc(s):
+    r = ref("classify")
+    row = s.run("roc", tests=["score1"], state=["satisfied"]).table("Area under")["rows"][0]
+    close(row["auc"], r["auc"]); close(row["se"], r["auc_se"])
+
+
+def test_clusters(s, study):
+    r = ref("classify")
+    out = s.run("kmeans", {"k": 3}, vars=["score1", "score2", "age"])
+    fit = out.table("Fit")["rows"][0]
+    close(fit["within"], r["kmeans_within"], 2e-3)
+    sizes = sorted((x["n"] for x in out.table("Cluster sizes")["rows"][:-1]), reverse=True)
+    assert sum(sizes) == r["n"] and max(abs(a - b) for a, b in zip(sizes, r["kmeans_sizes"])) <= 6
+    first = data("study").dropna(subset=["score1", "score2", "score3", "age"]).head(200)
+    h = study(first).run("hierarchical", {"k": 3}, vars=["score1", "score2", "age"])
+    assert sorted((x["n"] for x in h.table("Cluster sizes")["rows"][:-1]), reverse=True) == r["hclust_sizes"]
+    for row, height in zip(h.table("last joins")["rows"], r["hclust_top"]):
+        close(row["height"], height)
+    assert h.charts()[0]["kind"] == "segments"
+
+
+def test_cluster_membership_is_saved(s):
+    out = s.run_keeping("kmeans", {"k": 3, "save": True}, vars=["score1", "age"])
+    assert out.result["saved"] == ["Cluster"]
+    meta = s.files.read_meta(s.meta["id"])
+    var = [v for v in meta["variables"] if v["name"] == "Cluster"][0]
+    assert var["measure"] == "nominal" and var["values"]["1"] == "Cluster 1"
+
+
+def test_a_file_that_lost_rows_keeps_its_values(study):
+    kept = data("study").dropna(subset=["score2", "age"])            # row numbers now have gaps
+    made = study(kept)
+    frame = made.files.read_frame(made.meta)
+    assert len(frame) == len(kept) and frame["score2"].notna().all() and frame["score1"].tolist() == kept["score1"].tolist()
+
+
+def test_tree(s):
+    out = s.run("tree", {"depth": 2}, dependent=["satisfied"], covariates=["age", "score1"], factors=["gender", "region"])
+    assert out.table("The tree")["rows"][0]["node"] == "All cases" and out.table("Accuracy")["rows"][0]["value"] > 50
+    reg = s.run("tree", {"depth": 2}, dependent=["score2"], covariates=["score1", "age"])
+    assert reg.table("Accuracy")["rows"][0]["value"] > 0.4        # score2 was made from score1
+
+
+# ---------------------------------------------------------------- survival
+
+def test_kaplan_meier(s):
+    r = ref("survival")
+    out = s.run("kaplan_meier", time=["time"], event=["event"])
+    row = out.table("Summary")["rows"][0]
+    assert (row["n"], row["events"]) == (r["n"], r["events"])
+    close(row["median"], r["median"]); close(row["lo"], r["median_lo"]); close(row["hi"], r["median_hi"]); close(row["rmean"], r["rmean"])
+    g = s.run("kaplan_meier", time=["time"], event=["event"], by=["gender"])
+    rows = g.table("Summary")["rows"]
+    close(rows[0]["median"], r["median_g1"]); close(rows[1]["median"], r["median_g2"])
+    assert f"= {r['logrank']:.3f}" in g.table("Log-rank")["footnotes"][0]
+    g4 = s.run("kaplan_meier", time=["time"], event=["event"], by=["region"])
+    assert f"= {r['logrank4']:.3f}" in g4.table("Log-rank")["footnotes"][0]
+    assert g.charts()[0]["series"][0]["step"] is True
+
+
+def test_cox(s):
+    r = ref("survival")
+    out = s.run("cox", time=["time"], event=["event"], covariates=["age"], factors=["gender"])
+    for row, b, se, hr in zip(out.table("Coefficients")["rows"], r["cox_b"], r["cox_se"], r["cox_hr"]):
+        close(row["b"], b, 1e-5); close(row["se"], se, 1e-5); close(row["exp"], hr, 1e-5)
+    tests = {x["test"]: x for x in out.table("Model")["rows"]}
+    close(tests["Likelihood ratio"]["chi"], r["cox_lr"], 1e-5); close(tests["Wald"]["chi"], r["cox_wald"], 1e-4)
+    assert f"Concordance = {r['cox_concordance']:.3f}" in out.table("Model")["footnotes"][0]
+    assert out.table("Cases")["rows"][0]["n"] == r["cox_n"]
+
+
+# ---------------------------------------------------------------- time series
+
+@pytest.fixture()
+def ts(study):
+    return study(data("series"))
+
+
+def test_autocorrelation(ts):
+    r = ref("series")
+    out = ts.run("autocorrelation", {"lags": 12}, series=["sales"], time=["month"])
+    rows = out.tables()[0]["rows"]
+    for row, a, p in zip(rows, r["acf"], r["pacf"]):
+        close(row["acf"], a); close(row["pacf"], p)
+    close(rows[-1]["q"], r["ljung"]); close(rows[-1]["p"], r["ljung_p"])
+
+
+def test_decomposition(ts):
+    r = ref("series")
+    out = ts.run("decomposition", series=["sales"], time=["month"])
+    for row, e in zip(out.table("Seasonal pattern")["rows"], r["seasonal"]):
+        close(row["effect"], e)
+    mult = ts.run("decomposition", {"model": "multiplicative"}, series=["sales"], time=["month"])
+    for row, e in zip(mult.table("Seasonal pattern")["rows"], r["seasonal_mult"]):
+        close(row["effect"], e)
+    assert out.table("Seasonal pattern")["rows"][0]["first"] == "2014-01-01"
+
+
+def test_arima(ts):
+    r = ref("series")
+    out = ts.run("arima", {"p": 1, "d": 1, "q": 1, "horizon": 6}, series=["sales"], time=["month"])
+    rows = out.table("ARIMA(1, 1, 1)")["rows"]
+    close(rows[0]["b"], r["arima_coef"][0], 2e-3); close(rows[1]["b"], r["arima_coef"][1], 2e-3); close(rows[0]["se"], r["arima_se"][0], 2e-2)
+    assert f"Log likelihood = {r['arima_ll']:.3f}" in out.table("ARIMA(1, 1, 1)")["footnotes"][0]
+    fc = out.table("Forecast")["rows"]
+    assert [x["period"] for x in fc][:2] == ["2026-01-01", "2026-02-01"]
+    for row, m, se in zip(fc, r["arima_fc"], r["arima_fc_se"]):
+        close(row["mean"], m, 1e-3); close((row["hi"] - row["lo"]) / (2 * 1.959964), se, 1e-2)
+
+
+def test_seasonal_arima(ts):
+    r = ref("series")
+    out = ts.run("arima", {"p": 1, "d": 0, "q": 0, "sp": 0, "sd": 1, "sq": 1, "period": 12}, series=["sales"], time=["month"])
+    rows = out.tables()[0]["rows"]
+    close(rows[0]["b"], r["sarima_coef"][0], 5e-3); close(rows[1]["b"], r["sarima_coef"][1], 5e-3)
+    assert abs(float(out.tables()[0]["footnotes"][0].split("Log likelihood = ")[1].split(";")[0]) - r["sarima_ll"]) < 0.05
+
+
+def test_smoothing(ts):
+    out = ts.run("smoothing", series=["sales"], time=["month"])
+    assert out.table("Models compared")["rows"] and len(out.table("Forecast")["rows"]) == 12
+    chosen = [x for x in out.table("Models compared")["rows"] if x["chosen"]][0]
+    assert "Holt-Winters" in chosen["model"]                 # the series was made with a season
+    assert out.charts()[0]["series"][2]["name"] == "Forecast"
+
+
+def test_series_needs_one_case_a_period(s):
+    with pytest.raises(Exception, match="one case for each period"):
+        s.run("autocorrelation", series=["score1"], time=["region"])
+
+
+# ---------------------------------------------------------------- missing data
+
+def test_em_and_little(study):
+    from tally_engine.procedures.missing import em_mvn, little_mcar
+
+    r = ref("missing")
+    X = data("gaps").to_numpy(dtype="float64")
+    mu, sigma = em_mvn(X[~np.isnan(X).all(axis=1)])
+    assert np.allclose(mu, r["em_mu"], rtol=1e-4) and np.allclose(sigma, np.array(r["em_sigma"]), rtol=2e-3)
+    lt = little_mcar(X)
+    close(lt["chi"], r["little_chi"], 2e-3); assert lt["df"] == r["little_df"] and lt["patterns"] == r["patterns"]
+    out = study(data("gaps")).run("missing_analysis", vars=["score1", "score2", "income"])
+    close(out.table("Little")["rows"][0]["chi"], r["little_chi"], 2e-3)
+    assert out.table("By variable")["rows"][0]["variable"] == "income"
+
+
+def test_rubins_rules():
+    from tally_engine.procedures.missing import rubin
+
+    r = ref("missing")
+    got = rubin([10.1, 10.4, 9.8, 10.6, 10.0], [0.25, 0.27, 0.24, 0.26, 0.25], 99)
+    close(got["est"], r["pool_est"]); close(got["t"], r["pool_t"]); close(got["df"], r["pool_df"]); close(got["b"], r["pool_b"]); close(got["fmi"], r["pool_fmi"])
+
+
+def test_multiple_imputation(study):
+    g = study(data("gaps"))
+    out = g.run_keeping("multiple_imputation", {"m": 5, "save": True}, vars=["score1", "score2", "income"], dependent=["score2"])
+    means = {x["variable"]: x for x in out.table("Pooled means")["rows"]}
+    assert abs(means["score2"]["mean"] - means["score2"]["obs_mean"]) < 1.5 and means["score1"]["fmi"] == 0
+    reg = {x["term"]: x for x in out.table("Pooled regression")["rows"]}
+    assert 0.8 < reg["score1"]["b"] < 1.2 and reg["score1"]["p"] < 0.001          # score2 was made as score1 plus noise
+    made = out.result["new_file"]
+    stacked = g.files.read_frame(g.files.read_meta(made["id"]))
+    assert len(stacked) == 5 * 600 and stacked[["score1", "score2", "income"]].isna().sum().sum() == 0 and made["name"] == "Test (imputed)"
+
+
+# ---------------------------------------------------------------- plan
+
+def power(**options):
+    result = run_procedure("power", {"options": options})
+    rows = {r["what"]: r["value"] for r in [b for b in result["blocks"] if b["type"] == "table"][0]["rows"]}
+    return result, rows
+
+
+def test_power_matches_pwr():
+    from tally_engine.procedures.plan import power_of, solve_effect, solve_n
+
+    r = ref("power")
+    close(solve_n("ttest_ind", 0.5, 0.8, 0.05), r["t_n"], 1e-5); close(power_of("ttest_ind", 0.3, 60, 0.05), r["t_power"]); close(solve_effect("ttest_ind", 40, 0.9, 0.05), r["t_d"], 1e-5)
+    close(power_of("ttest_ind", 0.5, 30, 0.05, ratio=2), r["t2n"]); close(solve_n("ttest_paired", 0.4, 0.8, 0.05), r["paired_n"], 1e-5)
+    close(solve_n("anova", 0.25, 0.8, 0.05, k=4), r["anova_n"], 1e-5); close(power_of("anova", 0.2, 40, 0.05, k=3), r["anova_power"])
+    close(solve_n("correlation", 0.3, 0.8, 0.05), r["r_n"], 1e-5); close(power_of("correlation", 0.2, 100, 0.05), r["r_power"])
+    close(power_of("proportions", 0.3, 80, 0.05), r["p_power"]); close(solve_n("chisquare", 0.3, 0.8, 0.05, df=3), r["chi_n"], 1e-5); close(power_of("chisquare", 0.2, 150, 0.05, df=2), r["chi_power"])
+
+
+def test_power_needs_no_file():
+    result, rows = power(test="ttest_ind", solve="n", effect=0.5, power=0.8)
+    assert rows["Cases in each group"] == "64" and rows["Cases in total"] == "128"
+    assert "needs 64 cases in each group" in result["blocks"][0]["text"] and result["blocks"][0]["type"] == "sentence"
+    result, rows = power(test="proportions", solve="n", p1=0.6, p2=0.45, power=0.8)
+    assert rows["Cases in each group"] == str(int(np.ceil(ref("power", "p_n"))))
+
+
+def test_power_allows_for_a_design_effect():
+    """A weighted survey's cases are worth cases / design effect, so a plan
+    needs that many times more of them, and has the power of the fewer."""
+    from tally_engine.procedures.plan import power_of, solve_effect, solve_n
+
+    exact = solve_n("ttest_ind", 0.5, 0.8, 0.05)                      # 63.77 in each group for a simple random sample
+    result, rows = power(test="ttest_ind", solve="n", effect=0.5, power=0.8, deff=1.5)
+    need = int(np.ceil(exact * 1.5))
+    assert need == 96 and rows["Cases in each group"] == "96" and rows["Cases in total"] == "192" and rows["Design effect"] == "1.5" and rows["Effective sample size in each group"] == "64"
+    close(float(rows["Power"]), power_of("ttest_ind", 0.5, need / 1.5, 0.05), 1e-4)
+    assert "needs 96 cases in each group (192 in total), allowing for a design effect of 1.5" in result["blocks"][0]["text"]
+    result, rows = power(test="ttest_ind", solve="power", effect=0.3, n=120, deff=2)
+    close(float(rows["Power"]), power_of("ttest_ind", 0.3, 60, 0.05), 1e-4)
+    result, rows = power(test="correlation", solve="effect", n=300, power=0.8, deff=1.5)
+    assert rows["Effect size (r)"].startswith(f"{solve_effect('correlation', 200, 0.8, 0.05):.4g}")
+    chart = [b for b in result["blocks"] if b["type"] == "chart"][0]["chart"]
+    assert all(0 <= v <= 100 for v in chart["series"][0]["values"]) and min(chart["x"]) / 1.5 >= 5
+    # left at 1, nothing about a design effect is said and the figures are the old ones
+    result, rows = power(test="ttest_ind", solve="n", effect=0.5, power=0.8)
+    assert "Design effect" not in rows and "design effect" not in result["blocks"][0]["text"] and rows["Cases in each group"] == "64"
+
+
+def test_meta_analysis(study):
+    r = ref("meta")
+    m = study(data("studies"))
+    out = m.run("meta_analysis", effect=["yi"], se=["sei"], study=["study"])
+    pooled = out.table("Pooled result")["rows"][0]
+    close(pooled["est"], r["reml"]["est"], 1e-5); close(pooled["lo"], r["reml"]["lo"], 1e-5); close(pooled["pi_lo"], r["reml"]["pi_lo"], 1e-5); close(pooled["pi_hi"], r["reml"]["pi_hi"], 1e-5)
+    h = out.table("agree")["rows"][0]
+    close(h["tau2"], r["reml"]["tau2"], 1e-5); close(h["I2"], r["reml"]["I2"], 1e-5); close(h["H2"], r["reml"]["H2"], 1e-5); close(h["Q"], r["reml"]["Q"]); close(h["Q_p"], r["reml"]["Qp"])
+    for row, w in zip(out.table("Studies")["rows"], r["reml"]["weights"]):
+        close(row["w"], w, 1e-5)
+    eg = out.table("Egger")["rows"][0]
+    close(eg["t"], r["egger_t"]); close(eg["p"], r["egger_p"])
+    dl = m.run("meta_analysis", {"model": "dl"}, effect=["yi"], se=["sei"])
+    close(dl.table("Pooled result")["rows"][0]["est"], r["dl"]["est"]); close(dl.table("agree")["rows"][0]["tau2"], r["dl"]["tau2"]); close(dl.table("agree")["rows"][0]["I2"], r["dl"]["I2"])
+    fe = m.run("meta_analysis", {"model": "fixed"}, effect=["yi"], se=["sei"]).table("Pooled result")["rows"][0]
+    close(fe["est"], r["fixed"]["est"]); close(fe["p"], r["fixed"]["p"])
+    assert [c["kind"] for c in out.charts()] == ["forest", "scatter"] and out.charts()[0]["rows"][-1]["summary"] is True
+
+
+def test_propensity_matching(s):
+    r = ref("propensity")
+    out = s.run_keeping("propensity", {"save": True}, treatment=["satisfied"], covariates=["age", "score1"], factors=["gender"], outcome=["score3"])
+    cases = out.table("Cases")["rows"]
+    assert cases[0]["matched"] == r["n_matched"]
+    bal = {x["term"]: x for x in out.table("Balance")["rows"]}
+    close(bal["age"]["smd_before"], r["smd_age_before"], 1e-5); close(bal["age"]["smd_after"], r["smd_age_after"], 1e-5); close(bal["score1"]["smd_after"], r["smd_score_after"], 1e-5)
+    close(bal["Propensity score"]["t_before"], r["ps_mean_treated"], 1e-5)
+    close(out.table("Outcome")["rows"][1]["diff"], r["outcome_diff"], 1e-5)
+    made = s.files.read_frame(s.files.read_meta(out.result["new_file"]["id"]))
+    assert len(made) == 2 * r["n_matched"] and made["Pair_"].value_counts().eq(2).all()

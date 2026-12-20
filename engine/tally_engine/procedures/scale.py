@@ -1,0 +1,311 @@
+"""Scales and structure: reliability, factor analysis and principal
+components, correspondence analysis."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from ..datasets import Problem
+from ..results import Result, col, fmt_num, fmt_p, heat_chart, line_chart, scatter_chart, significant
+from . import Opt, Slot, procedure
+
+NUM = ("scale", "ordinal")
+
+
+# ---------------------------------------------------------------- reliability
+
+def cronbach(X: np.ndarray) -> float:
+    k = X.shape[1]
+    item_var = X.var(axis=0, ddof=1).sum()
+    total_var = X.sum(axis=1).var(ddof=1)
+    return float(k / (k - 1) * (1 - item_var / total_var)) if total_var > 0 else float("nan")
+
+
+def alpha_word(a: float) -> str:
+    return "excellent" if a >= 0.9 else "good" if a >= 0.8 else "acceptable" if a >= 0.7 else "questionable" if a >= 0.6 else "poor" if a >= 0.5 else "unacceptable"
+
+
+@procedure(
+    "reliability", "scale", "Reliability analysis", "Do a set of questions hang together as one scale?",
+    slots=[Slot("items", "Items in the scale", measures=NUM, min=2, max=200)],
+    options=[Opt("reverse", "Items to reverse-score first (names, separated by commas)", "text", "", hint="For items worded the other way round"), Opt("chart", "Chart of the correlations between items", "check", False)],
+    weights="ignored",
+    about="Cronbach's alpha with a confidence interval, the standardised alpha, split-half reliability, and what each item adds.",
+)
+def reliability(ctx, slots, o):
+    names = slots["items"]
+    res = Result("Reliability analysis")
+    df = ctx.frame(names, numeric=names)
+    X = df[names].to_numpy(dtype="float64").copy()
+    n, k = X.shape
+    if n < 3:
+        raise Problem("There are too few cases with every item.")
+    rev = [r.strip() for r in o["reverse"].split(",") if r.strip()]
+    for r in rev:
+        if r not in names:
+            raise Problem(f"{r} is not one of the items, so it cannot be reversed.")
+        j = names.index(r)
+        X[:, j] = X[:, j].max() + X[:, j].min() - X[:, j]
+    if np.any(X.var(axis=0, ddof=1) == 0):
+        raise Problem(f"{names[int(np.argmin(X.var(axis=0, ddof=1)))]} is the same for every case, so it cannot be part of a scale.")
+    alpha = cronbach(X)
+    R = np.corrcoef(X, rowvar=False)
+    rbar = (R.sum() - k) / (k * (k - 1))
+    std_alpha = k * rbar / (1 + (k - 1) * rbar)
+    # Feldt's interval for alpha
+    f_lo, f_hi = stats.f.ppf(0.975, n - 1, (n - 1) * (k - 1)), stats.f.ppf(0.025, n - 1, (n - 1) * (k - 1))
+    lo, hi = 1 - (1 - alpha) * f_lo, 1 - (1 - alpha) * f_hi
+    total = X.sum(axis=1)
+    summary = {"alpha": alpha, "lo": lo, "hi": hi, "std": std_alpha, "k": k, "n": n, "rbar": rbar, "mean": float(total.mean()), "sd": float(total.std(ddof=1))}
+    if k >= 4:
+        a, b = X[:, 0::2].sum(axis=1), X[:, 1::2].sum(axis=1)
+        r_half = float(np.corrcoef(a, b)[0, 1])
+        summary["split"] = 2 * r_half / (1 + r_half)
+    res.table("Reliability", [col("alpha", "Cronbach's alpha", "num"), col("lo", "95% CI from"), col("hi", "to"), col("std", "Standardised alpha"), col("split", "Split-half (Spearman-Brown)"), col("rbar", "Mean correlation between items"), col("k", "Items", "int"), col("n", "N", "int"), col("mean", "Scale mean"), col("sd", "Scale SD")],
+              [summary], [f"{n:,} cases with every item." + (f" Reversed first: {', '.join(rev)}." if rev else ""), "Split-half compares the odd-numbered items with the even-numbered ones." if k >= 4 else ""])
+    rows, worse = [], []
+    for j, name in enumerate(names):
+        rest = np.delete(X, j, axis=1)
+        rest_total = rest.sum(axis=1)
+        r_it = float(np.corrcoef(X[:, j], rest_total)[0, 1])
+        a_del = cronbach(rest) if k > 2 else None
+        rows.append({"item": ctx.short(name, 50), "mean": float(X[:, j].mean()), "sd": float(X[:, j].std(ddof=1)), "r": r_it, "alpha": a_del})
+        if a_del is not None and a_del > alpha + 0.005:
+            worse.append((a_del, name))
+        if r_it < 0:
+            res.notice(f"{name} runs against the rest of the scale (item-rest correlation {r_it:.2f}). If it is worded the other way round, reverse-score it under Options.", "warn")
+    res.table("What each item adds", [col("item", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("r", "Correlation with the rest"), col("alpha", "Alpha if item deleted")], rows, ["An item whose correlation with the rest is below about 0.3 adds little to the scale."])
+    text = f"The {k} items formed a scale of {alpha_word(alpha)} reliability, Cronbach's α = {fmt_num(alpha)}, 95% CI [{fmt_num(lo)}, {fmt_num(hi)}]."
+    if worse:
+        best = max(worse)
+        text += f" Leaving out {ctx.short(best[1], 40)} would raise it to {fmt_num(best[0])}."
+    res.sentence(text)
+    if o["chart"] and k <= 40:
+        res.chart(heat_chart("Correlations between items", [ctx.short(v, 24) for v in names], [ctx.short(v, 24) for v in names], R.tolist()))
+    res.code = ctx.code_intro(names) + f"items = df[{names!r}].dropna()\nk = items.shape[1]\nalpha = k / (k - 1) * (1 - items.var(ddof=1).sum() / items.sum(axis=1).var(ddof=1))\nprint(alpha)\n"
+    return res
+
+
+# ---------------------------------------------------------------- factor analysis
+
+def kmo_bartlett(R: np.ndarray, n: int) -> dict:
+    p = R.shape[0]
+    inv = np.linalg.inv(R)
+    d = np.sqrt(np.outer(np.diag(inv), np.diag(inv)))
+    partial = -inv / d
+    off = ~np.eye(p, dtype=bool)
+    r2, q2 = (R ** 2)[off].sum(), (partial ** 2)[off].sum()
+    msa = [(R[j, off[j]] ** 2).sum() / ((R[j, off[j]] ** 2).sum() + (partial[j, off[j]] ** 2).sum()) for j in range(p)]
+    chi = -(n - 1 - (2 * p + 5) / 6) * math.log(np.linalg.det(R))
+    dfree = p * (p - 1) // 2
+    return {"kmo": float(r2 / (r2 + q2)), "msa": [float(m) for m in msa], "chi": float(chi), "df": dfree, "p": float(stats.chi2.sf(chi, dfree))}
+
+
+def kmo_word(k: float) -> str:
+    return "marvellous" if k >= 0.9 else "meritorious" if k >= 0.8 else "middling" if k >= 0.7 else "mediocre" if k >= 0.6 else "miserable" if k >= 0.5 else "unacceptable"
+
+
+def principal_axis(R: np.ndarray, m: int, max_iter: int = 1000, tol: float = 1e-9) -> np.ndarray:
+    """Principal axis factoring: loadings from the correlation matrix with
+    communalities on its diagonal, repeated until they settle."""
+    h2 = 1 - 1 / np.diag(np.linalg.inv(R))
+    Rr = R.copy()
+    L = None
+    for _ in range(max_iter):
+        np.fill_diagonal(Rr, h2)
+        vals, vecs = np.linalg.eigh(Rr)
+        idx = np.argsort(vals)[::-1][:m]
+        L = vecs[:, idx] * np.sqrt(np.clip(vals[idx], 0, None))
+        new = (L ** 2).sum(axis=1)
+        if np.max(np.abs(new - h2)) < tol:
+            h2 = new
+            break
+        h2 = new
+    return L
+
+
+def rotate(L: np.ndarray, method: str):
+    """(rotated loadings, factor correlations or None)."""
+    from statsmodels.multivariate.factor_rotation import rotate_factors
+
+    if method == "none" or L.shape[1] < 2:
+        return L, None
+    h = np.sqrt((L ** 2).sum(axis=1))
+    h[h == 0] = 1.0
+    Ln = L / h[:, None]                         # Kaiser normalisation
+    if method == "varimax":
+        Lr, T = rotate_factors(Ln, "varimax")
+        return Lr * h[:, None], None
+    if method == "quartimax":
+        Lr, T = rotate_factors(Ln, "quartimax")
+        return Lr * h[:, None], None
+    if method == "oblimin":
+        Lr, T = rotate_factors(Ln, "oblimin", 0, "oblique")
+        Ti = np.linalg.inv(T)
+        return Lr * h[:, None], Ti @ Ti.T
+    if method == "promax":
+        V, T = rotate_factors(Ln, "varimax")
+        target = np.abs(V) ** 3 * V                        # power 4, keeping signs
+        U = np.linalg.lstsq(V, target, rcond=None)[0]
+        d = np.diag(np.linalg.inv(U.T @ U))
+        U = U * np.sqrt(d)
+        Lr = V @ U
+        Ui = np.linalg.inv(U)
+        return Lr * h[:, None], Ui @ Ui.T
+    raise Problem("That rotation is not offered.")
+
+
+def tidy_signs(L: np.ndarray, phi):
+    """Flip factors so each one's loadings sum to a positive number."""
+    s = np.sign(L.sum(axis=0))
+    s[s == 0] = 1.0
+    L = L * s
+    if phi is not None:
+        phi = phi * np.outer(s, s)
+    return L, phi
+
+
+@procedure(
+    "factor", "scale", "Factor analysis and principal components", "What underlying themes run through a set of questions?",
+    slots=[Slot("vars", "Variables", measures=NUM, min=3, max=200)],
+    options=[Opt("method", "Method", "select", "pca", (("pca", "Principal components"), ("paf", "Principal axis factoring"))),
+             Opt("count", "How many factors", "select", "kaiser", (("kaiser", "Eigenvalues above 1"), ("fixed", "A number I choose"))), Opt("n", "Number of factors", "number", 2, min=1, max=50, show_if={"count": "fixed"}),
+             Opt("rotation", "Rotation", "select", "varimax", (("varimax", "Varimax (factors kept unrelated)"), ("oblimin", "Direct oblimin (factors may correlate)"), ("promax", "Promax (factors may correlate)"), ("quartimax", "Quartimax"), ("none", "None"))),
+             Opt("hide", "Hide loadings below", "number", 0.3, min=0, max=0.9), Opt("save", "Save factor scores as new variables", "check", False), Opt("chart", "Scree plot", "check", True)],
+    weights="ignored",
+    about="Checks that the variables suit factoring (KMO, Bartlett), extracts components or factors from their correlations and rotates them so each is easier to name.",
+)
+def factor(ctx, slots, o):
+    names = slots["vars"]
+    res = Result("Principal components analysis" if o["method"] == "pca" else "Factor analysis")
+    df = ctx.frame(names, numeric=names)
+    X = df[names].to_numpy(dtype="float64")
+    n, p = X.shape
+    if n < p + 2:
+        raise Problem("There are fewer complete cases than variables; factoring needs many more cases than variables.")
+    sd = X.std(axis=0, ddof=1)
+    if np.any(sd == 0):
+        raise Problem(f"{names[int(np.argmin(sd))]} is the same for every case.")
+    R = np.corrcoef(X, rowvar=False)
+    if np.linalg.matrix_rank(R) < p:
+        raise Problem("Some variables repeat one another exactly, so their correlations cannot be factored. Take one out.")
+    kb = kmo_bartlett(R, n)
+    res.table("Do the variables suit factoring?", [col("kmo", "Kaiser-Meyer-Olkin measure"), col("chi", "Bartlett's chi-square"), col("df", "df", "int"), col("p", "p", "p")], [kb],
+              [f"KMO is {kmo_word(kb['kmo'])} (above 0.6 is wanted). Bartlett's test should be significant: it asks whether the variables are related at all.", f"{n:,} cases with every variable."])
+    vals = np.sort(np.linalg.eigvalsh(R))[::-1]
+    m = int((vals > 1).sum()) if o["count"] == "kaiser" else int(o["n"])
+    m = max(1, min(m, p - 1))
+    if o["method"] == "pca":
+        w, v = np.linalg.eigh(R)
+        idx = np.argsort(w)[::-1][:m]
+        L = v[:, idx] * np.sqrt(w[idx])
+    else:
+        L = principal_axis(R, m)
+    Lr, phi = rotate(L, o["rotation"])
+    Lr, phi = tidy_signs(Lr, phi)
+    order = np.argsort(-(Lr ** 2).sum(axis=0), kind="stable")
+    Lr = Lr[:, order]
+    if phi is not None:
+        phi = phi[np.ix_(order, order)]
+    ss = (Lr ** 2).sum(axis=0)
+    word = "Component" if o["method"] == "pca" else "Factor"
+    erow, cum = [], 0.0
+    for j in range(min(p, max(m + 3, 8))):
+        cum += vals[j] / p * 100
+        erow.append({"f": f"{j + 1}", "eig": vals[j], "pct": vals[j] / p * 100, "cum": cum, "rot": ss[j] if j < m else None, "rot_pct": ss[j] / p * 100 if j < m else None})
+    res.table("Variance explained", [col("f", word, "text"), col("eig", "Eigenvalue"), col("pct", "% of variance", "pct"), col("cum", "Cumulative %", "pct"), col("rot", "After rotation: sum of squared loadings"), col("rot_pct", "% of variance", "pct")], erow,
+              [f"{m} {word.lower()}{'s' if m != 1 else ''} kept" + (" (eigenvalues above 1)." if o["count"] == "kaiser" else "."), "With factors that may correlate, the rotated sums overlap and do not add up to the total." if phi is not None else ""])
+    h2 = (L ** 2).sum(axis=1)
+    hide = float(o["hide"])
+    top = np.argmax(np.abs(Lr), axis=1)
+    sort_rows = sorted(range(p), key=lambda i: (top[i], -abs(Lr[i, top[i]])))
+    rows = []
+    for i in sort_rows:
+        row = {"variable": ctx.short(names[i], 50), "h2": h2[i]}
+        for j in range(m):
+            row[f"f{j}"] = Lr[i, j] if abs(Lr[i, j]) >= hide else None
+        rows.append(row)
+    rot_name = {"varimax": "varimax", "oblimin": "direct oblimin", "promax": "promax", "quartimax": "quartimax", "none": "no"}[o["rotation"]] if m > 1 else "no"
+    res.table(("Pattern matrix" if phi is not None else "Rotated loadings" if rot_name != "no" else "Loadings"), [col("variable", "", "text")] + [col(f"f{j}", f"{word} {j + 1}") for j in range(m)] + [col("h2", "Communality")], rows,
+              [f"{'Principal components' if o['method'] == 'pca' else 'Principal axis factoring'}, {rot_name} rotation" + (" with Kaiser normalisation." if rot_name != "no" else "."), f"Loadings below {hide:g} are hidden; variables are sorted by the {word.lower()} they load on most." if hide > 0 else ""])
+    if phi is not None:
+        res.table(f"Correlations between {word.lower()}s", [col("f", "", "text")] + [col(f"f{j}", f"{word} {j + 1}") for j in range(m)], [{"f": f"{word} {i + 1}", **{f"f{j}": phi[i, j] for j in range(m)}} for i in range(m)])
+    groups = []
+    for j in range(m):
+        mine = [ctx.short(names[i], 30) for i in sort_rows if top[i] == j and abs(Lr[i, j]) >= max(hide, 0.3)]
+        if mine:
+            groups.append(f"{word.lower()} {j + 1} gathers {', '.join(mine[:6])}" + (f" and {len(mine) - 6} more" if len(mine) > 6 else ""))
+    res.sentence(f"{m} {word.lower()}{'s' if m != 1 else ''} explained {vals[:m].sum() / p * 100:.1f}% of the variance in the {p} variables (KMO = {fmt_num(kb['kmo'])}; Bartlett's χ²({kb['df']}) = {fmt_num(kb['chi'])}, {fmt_p(kb['p'])}). "
+                 + ("; ".join(groups).capitalize() + "." if groups else ""))
+    if o["chart"]:
+        res.chart(line_chart("Scree plot", [str(j + 1) for j in range(p)], [{"name": "Eigenvalue", "values": [float(v) for v in vals]}, {"name": "1", "values": [1.0] * p, "dashed": True}], x_label=word, y_label="Eigenvalue"))
+    if o["save"]:
+        Z = (X - X.mean(axis=0)) / sd
+        struct = Lr @ phi if phi is not None else Lr
+        scores = Z @ np.linalg.solve(R, struct)                 # regression method
+        res.save = [{"name": f"{'PC' if o['method'] == 'pca' else 'FAC'}{j + 1}", "label": f"{word} {j + 1} score", "measure": "scale", "values": pd.Series(scores[:, j], index=df.index)} for j in range(m)]
+    res.code = ctx.code_intro(names) + (f"d = df[{names!r}].dropna()\nR = d.corr().to_numpy()\nvalues, vectors = np.linalg.eigh(R)\norder = np.argsort(values)[::-1]\nprint(values[order])                                  # eigenvalues\n"
+                                        f"loadings = vectors[:, order[:{m}]] * np.sqrt(values[order[:{m}]])\nfrom statsmodels.multivariate.factor_rotation import rotate_factors\nprint(rotate_factors(loadings, 'varimax')[0])\n")
+    return res
+
+
+# ---------------------------------------------------------------- correspondence analysis
+
+@procedure(
+    "correspondence", "scale", "Correspondence analysis", "Which categories of two variables go together?",
+    slots=[Slot("row", "Rows", measures=("nominal", "ordinal", "scale"), types=("number", "text")), Slot("column", "Columns", measures=("nominal", "ordinal", "scale"), types=("number", "text"))],
+    options=[Opt("chart", "Map of the categories", "check", True)],
+    about="Places the categories of two variables on a map so that those which occur together sit near one another.",
+)
+def correspondence(ctx, slots, o):
+    from . import WEIGHT_COL as W
+
+    a, b = slots["row"][0], slots["column"][0]
+    if a == b:
+        raise Problem("Choose two different variables.")
+    res = Result("Correspondence analysis")
+    df = ctx.frame([a, b])
+    rl, cl = ctx.levels(a, df[a]), ctx.levels(b, df[b])
+    if len(rl) < 3 or len(cl) < 3:
+        raise Problem("Each variable needs at least three categories; with fewer, a crosstab says it all.")
+    if len(rl) > 60 or len(cl) > 60:
+        raise Problem("This takes up to 60 categories a side.")
+    N = df.pivot_table(index=a, columns=b, values=W, aggfunc="sum", fill_value=0.0, observed=True).reindex(index=rl, columns=cl, fill_value=0.0).to_numpy(dtype="float64")
+    total = N.sum()
+    P = N / total
+    r, c = P.sum(axis=1), P.sum(axis=0)
+    S = (P - np.outer(r, c)) / np.sqrt(np.outer(r, c))
+    U, sv, Vt = np.linalg.svd(S, full_matrices=False)
+    k = min(len(rl), len(cl)) - 1
+    sv = sv[:k]
+    inertia = sv ** 2
+    F = (U[:, :k] * sv) / np.sqrt(r)[:, None]            # row principal coordinates
+    G = (Vt.T[:, :k] * sv) / np.sqrt(c)[:, None]
+    chi = total * inertia.sum()
+    dfree = (len(rl) - 1) * (len(cl) - 1)
+    p = float(stats.chi2.sf(chi, dfree)) if not ctx.weighted else None
+    cum = np.cumsum(inertia) / inertia.sum() * 100
+    res.table("Dimensions", [col("dim", "Dimension", "text"), col("sv", "Singular value", "num4"), col("inertia", "Inertia", "num4"), col("pct", "% of inertia", "pct"), col("cum", "Cumulative %", "pct")],
+              [{"dim": str(j + 1), "sv": sv[j], "inertia": inertia[j], "pct": inertia[j] / inertia.sum() * 100, "cum": cum[j]} for j in range(k)],
+              [f"Total inertia = {inertia.sum():.4f}; chi-square({dfree}) = {chi:.2f}" + (f", {fmt_p(p)}." if p is not None else " (weighted counts, so no p value)."), f"{len(df):,} cases."])
+    d2 = min(2, k)
+
+    def points(labels, coords, mass, title):
+        res.table(title, [col("cat", "", "text"), col("mass", "Mass", "num4")] + [col(f"d{j}", f"Dimension {j + 1}", "num4") for j in range(d2)], [{"cat": l, "mass": mass[i], **{f"d{j}": coords[i, j] for j in range(d2)}} for i, l in enumerate(labels)])
+
+    rlab, clab = ctx.level_labels(a, rl), ctx.level_labels(b, cl)
+    points(rlab, F, r, f"Row points: {ctx.short(a, 40)}")
+    points(clab, G, c, f"Column points: {ctx.short(b, 40)}")
+    res.sentence(f"The first {'two dimensions' if d2 == 2 else 'dimension'} hold {cum[d2 - 1]:.1f}% of the association between {ctx.short(a, 40)} and {ctx.short(b, 40)}"
+                 + (f" (χ²({dfree}) = {fmt_num(chi)}, {fmt_p(p)})." if p is not None else "."))
+    if o["chart"] and d2 == 2:
+        x = np.r_[F[:, 0], G[:, 0]]
+        y = np.r_[F[:, 1], G[:, 1]]
+        res.chart(scatter_chart("Map of the categories", x, y, x_label=f"Dimension 1 ({inertia[0] / inertia.sum() * 100:.1f}%)", y_label=f"Dimension 2 ({inertia[1] / inertia.sum() * 100:.1f}%)",
+                                groups=[0] * len(rl) + [1] * len(cl), group_names=[ctx.short(a, 30), ctx.short(b, 30)], labels=rlab + clab))
+    res.code = ctx.code_intro([a, b]) + (f"N = pd.crosstab(df[{a!r}], df[{b!r}]).to_numpy(dtype=float)\nP = N / N.sum()\nr, c = P.sum(1), P.sum(0)\nS = (P - np.outer(r, c)) / np.sqrt(np.outer(r, c))\nU, sv, Vt = np.linalg.svd(S, full_matrices=False)\nprint(sv ** 2)                       # inertia of each dimension\nprint(U * sv / np.sqrt(r)[:, None])  # row coordinates\n")
+    return res

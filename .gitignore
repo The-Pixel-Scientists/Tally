@@ -40,3 +40,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Engine: data kept by a run from a checkout, and its build stamp
+engine/.stats/
+engine/tally_engine/BUILD

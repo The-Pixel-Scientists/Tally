@@ -1,0 +1,466 @@
+"""The data check: what in a file is worth a look before it is analysed.
+
+It runs when a file is opened. Every check is a plain rule worked out from
+the data and from what the file says about its variables; nothing here is a
+guess by a model, and the same file always gets the same findings.
+
+A finding says what was found, in which variables, and how many cases it
+touches. Where the remedy is one safe change, the finding carries it as a
+`fix`: an ordinary Data menu change (transforms.py) that the page offers as
+a button, so it is saved, described and undone like any other.
+
+Findings come in three weights:
+
+    fix     likely to make an analysis wrong if it is left
+    look    may well be right, but worth a look
+    note    good to know
+
+The findings name variables and quote values from the person's own data, so
+they go to that person's page and nowhere else: never into a log.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import re
+
+import numpy as np
+import pandas as pd
+
+from .datasets import apply_missing, code_key, json_value
+from .survey import kish_n
+
+# Raise this when a rule changes what a file is told, so that answers kept
+# under the old rules are worked out again.
+RULES = 2
+LEVELS = ("fix", "look", "note")
+LISTED = 12          # variables named in one finding; the rest are counted
+MOSTLY_MISSING = 0.5
+FAR_OUT = 3.0        # times the middle half's spread beyond it: "far out" in Tukey's terms
+
+# Numbers that surveys use for "don't know", "refused" and "not applicable".
+NO_ANSWER_HIGH = (77, 88, 96, 97, 98, 99, 777, 888, 996, 997, 998, 999, 9996, 9997, 9998, 9999)
+NO_ANSWER_LOW = (-1, -2, -3, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -997, -998, -999, -9999)
+NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\bn/?a\b|no answer|no response|prefer not|missing|not stated|not asked", re.I)
+# What a spreadsheet leaves in a cell that has no answer.
+NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing"}
+# A variable named like a survey weight, and not like a person's weight in kilograms.
+WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weight|weights|weighting|pweight|projwt|finalwt)($|_|\d)", re.I)
+NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi", re.I)
+# Short codes that are answers in their own right: Namibia's country code is NA.
+_SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
+ID_NAME = re.compile(r"(^|_)(id|uuid|guid|key|serial|respondent|record|case)(_?(id|no|num|number|key))?($|_)", re.I)
+
+
+def signature(meta: dict) -> str:
+    """Changes whenever the data or anything the check reads about the
+    variables does, so a kept answer is reused only while it still holds."""
+    seen = [meta.get("tag") or meta.get("changed_at"), meta.get("rows"), meta.get("weight"), meta.get("design"),
+            [[v["name"], v["type"], v.get("measure"), v.get("values"), v.get("missing"), v.get("missing_range")] for v in meta["variables"]]]
+    return hashlib.sha256(json.dumps(seen, sort_keys=True, default=str).encode()).hexdigest()[:24]
+
+
+# ---------------------------------------------------------------- reading numbers out of text
+
+_THOUSANDS = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$")
+_DECIMAL_COMMA = re.compile(r"^-?\d+,\d+$")
+_LEADING_ZERO = re.compile(r"^-?0\d")
+
+
+def _as_number(text):
+    """One cell of text as a number, or None: "1,250", "12,5", "£40" and
+    "35%" read as numbers, as a person would read them."""
+    if text is None or text != text:
+        return None
+    s = str(text).strip().replace(" ", "").replace(" ", "")
+    s = s.lstrip("£$€").rstrip("%")
+    if not s:
+        return None
+    if _THOUSANDS.match(s):
+        s = s.replace(",", "")
+    elif _DECIMAL_COMMA.match(s):
+        s = s.replace(",", ".")
+    try:
+        out = float(s)
+    except ValueError:
+        return None
+    return out if np.isfinite(out) else None
+
+
+def to_numbers(series: pd.Series) -> pd.Series:
+    """A text column read as numbers; what does not read as one is missing.
+    Each different value is read once, however many cases hold it."""
+    table = {v: _as_number(v) for v in series.dropna().unique()}
+    return pd.Series([np.nan if v is None or v != v or table.get(v) is None else table[v] for v in series], index=series.index, dtype="float64")
+
+
+def text_key(value) -> str:
+    """How two spellings of one answer are matched: "Male", "male " and
+    " MALE" are the same answer."""
+    return " ".join(str(value).split()).casefold()
+
+
+# ---------------------------------------------------------------- the pieces of a finding
+
+def _n(count: int, one: str, many: str | None = None) -> str:
+    return f"{count:,} {one if count == 1 else (many or one + 's')}"
+
+
+def _show(value) -> str:
+    """A value as the page prints it in a sentence."""
+    if isinstance(value, float) and value.is_integer():
+        return f"{int(value):,}" if abs(value) >= 10000 else str(int(value))
+    if isinstance(value, (int, np.integer)):
+        return str(int(value))
+    if isinstance(value, float):
+        return f"{value:,.2f}".rstrip("0").rstrip(".")
+    return f"“{value}”"
+
+
+def _list(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] | None = None, cases: int | None = None, fix: dict | None = None) -> dict:
+    items = items or []
+    out = {"id": kind, "level": level, "title": title, "detail": detail,
+           "vars": items[:LISTED], "more": max(0, len(items) - LISTED), "cases": cases}
+    if fix:
+        out["fix"] = fix
+    return out
+
+
+def _is_id(var: dict) -> bool:
+    return bool(ID_NAME.search(var["name"])) or bool(re.search(r"\bidentifier\b|\bunique id\b", var.get("label") or "", re.I))
+
+
+BATCH = 12          # variables read at a time from a file too large to hold whole (40 took twice the room for a second saved)
+WHOLE = 20_000_000  # cases times variables up to which a file is checked as one table
+
+
+class Columns:
+    """A file's table as the check reads it: a batch of variables at a time.
+    Several waves of a large survey in one file can be half a million cases by 300
+    variables, and holding that whole, with the copies the checks make of
+    it, took more than four gigabytes. A table handed over whole (a
+    DataFrame) is one batch, and is checked exactly as it always was.
+
+    read(names) gives the frame of those variables."""
+
+    def __init__(self, names: list[str], rows: int, read, whole: pd.DataFrame | None = None):
+        self.columns, self.rows, self._read, self.whole = list(names), int(rows), read, whole
+
+    @classmethod
+    def of(cls, df: pd.DataFrame) -> "Columns":
+        return cls(list(df.columns), len(df), lambda names: df if list(names) == list(df.columns) else df[list(names)], whole=df)
+
+    def __len__(self) -> int:
+        return self.rows
+
+    def one(self, name: str) -> pd.Series:
+        return self._read([name])[name]
+
+    def batches(self, names: list[str]):
+        """The named variables' frames, in order: one frame for a table held whole."""
+        size = max(1, len(names)) if self.whole is not None else BATCH
+        for i in range(0, len(names), size):
+            yield self._read(names[i:i + size])
+
+
+def empty_cases(df: pd.DataFrame, variables: list[dict]) -> pd.Series:
+    """True for a case with nothing in any variable but an identifier. A
+    blank is a cell with nothing in it: an answer of "refused" that is marked
+    as missing is still an answer, and its case is not empty."""
+    other = [v["name"] for v in variables if not _is_id(v) and v["name"] in df.columns]
+    if not other:
+        return pd.Series(False, index=df.index)
+    return df[other].isna().all(axis=1)
+
+
+# ---------------------------------------------------------------- the checks
+
+def _copies_and_blanks(table: Columns, variables: list[dict]) -> tuple[int, int]:
+    """How many cases repeat an earlier one on every variable, and how many
+    have nothing in any variable but an identifier. A table read in batches
+    is compared by a number worked from each case's values, batch after
+    batch, so no two batches are ever held together; two different cases
+    share such a number about once in a million million files."""
+    if table.whole is not None:
+        return int(table.whole.duplicated(keep="first").sum()), int(empty_cases(table.whole, variables).sum())
+    other = {v["name"] for v in variables if not _is_id(v)}
+    key, blank = np.zeros(len(table), dtype="uint64"), np.ones(len(table), dtype=bool)
+    for part in table.batches(table.columns):
+        with np.errstate(over="ignore"):
+            key = key * np.uint64(1099511628211) + pd.util.hash_pandas_object(part, index=False).to_numpy(dtype="uint64")
+        names = [c for c in part.columns if c in other]
+        if names:
+            blank &= part[names].isna().all(axis=1).to_numpy()
+    return int(pd.Series(key).duplicated(keep="first").sum()), int(blank.sum()) if other else 0
+
+
+def _cases(df: Columns, variables: list[dict]) -> list[dict]:
+    out = []
+    n = len(df)
+    if n < 2:
+        return out
+    ids = [v for v in variables if _is_id(v)]
+    dup, empty = _copies_and_blanks(df, variables)
+    # Where a fifth of the cases or more repeat, repeats are what the file is (a few questions, many people), not a fault.
+    if dup and dup / n <= 0.2:
+        # Two people cannot share an identifier, or a measure that takes a different value for nearly everyone, by chance;
+        # two people can well give the same answers to a handful of questions. Only the first is safe to delete in one go.
+        sure = bool(ids) or any(v["type"] != "text" and df.one(v["name"]).nunique() >= 0.5 * n for v in variables)
+        out.append(_finding(
+            "duplicate_cases", "look", "Cases that are exact copies",
+            f"{_n(dup, 'case')} {'is' if dup == 1 else 'are'} identical to an earlier case on every variable. "
+            + ("That usually means the same record was entered or exported twice." if sure else "The same record may have been entered or exported twice, though in a file with few variables two people can simply have given the same answers."),
+            cases=dup, fix={"label": "Delete the copy" if dup == 1 else f"Delete the {dup:,} copies, keeping one of each", "op": "clean_cases", "args": {"what": "duplicates"}} if sure else None))
+    items = []
+    for v in ids:
+        s = df.one(v["name"]).dropna()
+        again = int(s.duplicated(keep=False).sum())
+        # an identifier that mostly repeats is a group's number (a household, a school), not a case's
+        if again and again / max(1, len(s)) <= 0.2:
+            items.append({"name": v["name"], "note": f"{_n(int(s[s.duplicated(keep='first')].nunique()), 'value')} shared by {_n(again, 'case')}"})
+    if items:
+        out.append(_finding(
+            "duplicate_ids", "fix", "The same identifier on more than one case",
+            "An identifier should pick out one case. Where two cases share one, a person may be in the file twice, and matching this file to another will go wrong.",
+            items))
+    if empty and empty < n:
+        out.append(_finding(
+            "empty_cases", "look", "Cases with no answers at all",
+            f"{_n(empty, 'case')} {'has' if empty == 1 else 'have'} nothing in any variable{' but the identifier' if ids else ''}. {'It adds' if empty == 1 else 'They add'} to the count of cases without adding any information.",
+            cases=empty, fix={"label": "Delete the empty case" if empty == 1 else f"Delete the {empty:,} empty cases", "op": "clean_cases", "args": {"what": "empty"}}))
+    return out
+
+
+def _weight(df: Columns, meta: dict) -> list[dict]:
+    name = meta.get("weight")
+    if not name:
+        # no weight is switched on: is there a variable that looks like one?
+        maybe = []
+        for v in meta["variables"]:
+            words = f"{v['name']} {v.get('label') or ''}"
+            if v["type"] != "number" or v["name"] not in df.columns or not WEIGHT_NAME.search(v["name"]) or NOT_A_SURVEY_WEIGHT.search(words):
+                continue
+            w = df.one(v["name"]).dropna()
+            if len(w) >= 20 and (w > 0).mean() >= 0.95 and w.nunique() >= 10:
+                maybe.append(v["name"])
+        if not maybe:
+            return []
+        return [_finding(
+            "weight_not_set", "look", "A weight that is not switched on",
+            f"{_list(maybe[:3])} {'looks' if len(maybe) == 1 else 'look'} like a survey weight, and no weight is switched on, so every case counts the same. If the file is a weighted survey, its percentages and averages will not match the published ones until it is.",
+            [{"name": m, "note": "named like a weight"} for m in maybe],
+            fix={"label": f"Weight cases by {maybe[0]}", "op": "weight", "args": {"var": maybe[0]}} if len(maybe) == 1 else None)]
+    if name not in df.columns:
+        return []
+    w = pd.to_numeric(df.one(name), errors="coerce")
+    out = []
+    bad = int((w.isna() | (w <= 0)).sum())
+    if bad:
+        out.append(_finding(
+            "weight_unusable", "fix", "Cases the weight leaves out",
+            f"The weight, {name}, is missing, zero or negative for {_n(bad, 'case')}. A weighted analysis cannot use those cases, so they drop out without a word.",
+            [{"name": name, "note": f"{_n(bad, 'case')} with no usable weight"}], cases=bad))
+    good = w[(w > 0) & w.notna()].to_numpy(dtype="float64")
+    if len(good) >= 20:
+        eff = kish_n(good)
+        top = float(good.max() / good.mean())
+        if eff / len(good) < 0.5 or top > 10:
+            out.append(_finding(
+                "weight_uneven", "look", "A few cases carry much of the weight",
+                f"The largest weight is {top:,.1f} times the average, and the weighted file is worth about {eff:,.0f} equally weighted cases out of {len(good):,}. Results will be less certain than the number of cases suggests; the standard errors allow for it.",
+                [{"name": name, "note": f"largest {_show(float(good.max()))}, smallest {_show(float(good.min()))}"}]))
+    return out
+
+
+def _no_answer_codes(var: dict, s: pd.Series) -> list:
+    """Values of a number variable that look like "no answer" codes and are
+    not marked as missing. `s` already has the marked ones taken out."""
+    counts = s.value_counts()
+    if counts.empty:
+        return []
+    values = [float(x) for x in counts.index]
+    labels = var.get("values") or {}
+    found = [x for x in values if NO_ANSWER_LABEL.search(str(labels.get(code_key(x), "")))] if labels else []
+    codes = set(NO_ANSWER_HIGH) | set(NO_ANSWER_LOW)
+    # A code the file itself names as an answer ("97 = Other") is an answer, whatever its number.
+    named = {x for x in values if str(labels.get(code_key(x), "")).strip()}
+    maybe = [x for x in values if x in codes and x not in found and x not in named]
+    rest = [x for x in values if x not in codes and x not in found]
+    if maybe and len(rest) >= 2:
+        low, high = min(rest), max(rest)
+        clear = max(3.0, 0.5 * (high - low))
+        # in a measure with many values, one stray case proves nothing: the code has to come up more than once
+        often = 2 if len(values) > 60 else 1
+        for x in maybe:
+            if counts[x] < often:
+                continue
+            # a code well clear of every real answer: 99 on a scale of 1 to 5, but not 99 among ages up to 95
+            if (x in NO_ANSWER_HIGH and x - high >= clear) or (x in NO_ANSWER_LOW and low >= 0):
+                found.append(x)
+    return sorted(found)
+
+
+def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
+    n = len(df)
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates = [], [], [], [], [], [], [], [], [], []
+    code_fix, blank_fix = [], []
+    today = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    by_name = {v["name"]: v for v in variables}
+    cleaned = ((name, clean[name]) for part in df.batches([v["name"] for v in variables]) for clean in [apply_missing(part, meta)] for name in clean.columns)
+    for name, column in cleaned:
+        v = by_name[name]
+        kind = v["type"]
+        s = column.dropna()
+        have = len(s)
+        if have == 0:
+            empty.append({"name": name, "note": "no values"})
+            continue
+        distinct = int(s.nunique())
+        if distinct == 1 and n > 1:
+            constant.append({"name": name, "note": f"always {_show(json_value(s.iloc[0]))}"})
+        if n and have / n < 1 - MOSTLY_MISSING:
+            mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
+
+        if kind == "number":
+            found = _no_answer_codes(v, s)
+            if found:
+                hit = int(s.isin(found).sum())
+                codes.append({"name": name, "note": f"{', '.join(_show(x) for x in found)} ({_n(hit, 'case')})", "_cases": hit})
+                code_fix.append({"name": name, "codes": found})
+            labels = v.get("values") or {}
+            if labels and distinct <= 60:
+                seen = [float(x) for x in s.unique()]
+                bare = sorted(x for x in seen if code_key(x) not in labels and x not in found)
+                # labels on most of the answers and not on a few: a stray value. Labels on the two ends of a scale only is ordinary.
+                if bare and (len(seen) - len(bare)) / len(seen) >= 0.6:
+                    unlabelled.append({"name": name, "note": f"{', '.join(_show(x) for x in bare[:6])}{' and more' if len(bare) > 6 else ''} ({_n(int(s.isin(bare).sum()), 'case')})"})
+            # a survey weight is meant to be uneven, and has its own check (_weight)
+            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not (WEIGHT_NAME.search(name) and not NOT_A_SURVEY_WEIGHT.search(f"{name} {v.get('label') or ''}")):
+                x = s[~s.isin(found)].to_numpy(dtype="float64")
+                q1, q3 = np.percentile(x, [25, 75])
+                spread = q3 - q1
+                if spread > 0:
+                    above, below = x[x > q3 + FAR_OUT * spread], x[x < q1 - FAR_OUT * spread]
+                    if len(above) + len(below):
+                        bits = ([f"{len(above):,} far above the rest, up to {_show(float(above.max()))}"] if len(above) else []) + ([f"{len(below):,} far below, down to {_show(float(below.min()))}"] if len(below) else [])
+                        far.append({"name": name, "note": "; ".join(bits), "_cases": len(above) + len(below)})
+
+        elif kind == "text":
+            # Worked out over the different spellings, each with its number of cases, so a long file costs no more than a short one.
+            counts = s.value_counts()
+            spell, cases = [str(x) for x in counts.index], [int(c) for c in counts.to_numpy()]
+            keys = [text_key(x) for x in spell]
+            blank_at = [i for i, k in enumerate(keys) if k in NO_ANSWER_TEXT]
+            # "NA" among two-letter country codes is Namibia, and among other short codes is one of them: where
+            # nearly every answer is a short code in capitals, a placeholder spelt the same way is read as a code too.
+            short = sum(1 for x in spell if _SHORT_CODE.match(x.strip()))
+            if blank_at and len(spell) >= 10 and short / len(spell) >= 0.9:
+                blank_at = [i for i in blank_at if not _SHORT_CODE.match(spell[i].strip())]
+            real_at = [i for i in range(len(keys)) if i not in set(blank_at)]
+            blank = sorted(spell[i] for i in blank_at)
+            real = sum(cases[i] for i in real_at)
+            nums = {i: _as_number(spell[i]) for i in real_at}
+            ok = sum(cases[i] for i in real_at if nums[i] is not None)
+            # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
+            coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
+            if real and ok / real >= 0.9 and ok >= 3 and not coded:
+                # one finding for the variable, not two: reading it as numbers also clears its placeholders
+                odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
+                as_text.append({"name": name, "note": "every value is a number" if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
+            else:
+                if blank:
+                    hit = sum(cases[i] for i in blank_at)
+                    blanks.append({"name": name, "note": f"{', '.join(_show(x) for x in blank[:4])} ({_n(hit, 'case')})", "_cases": hit})
+                    blank_fix.append({"name": name, "codes": blank})
+                if real and distinct <= 500:
+                    groups: dict[str, list[str]] = {}
+                    for i in real_at:
+                        groups.setdefault(keys[i], []).append(spell[i])
+                    twice = [sorted(g) for g in groups.values() if len(g) > 1]
+                    if twice:
+                        untidy.append({"name": name, "note": f"{_n(len(twice), 'answer')} spelt more than one way, such as {_list([_show(x) for x in twice[0][:3]])}"})
+
+        elif kind == "date":
+            when = pd.to_datetime(s, errors="coerce").dropna()
+            if len(when):
+                early = int((when < pd.Timestamp(1900, 1, 1)).sum())
+                late = int((when > pd.Timestamp(today) + pd.Timedelta(days=366)).sum())
+                if early or late:
+                    bits = ([f"{_n(early, 'date')} before 1900"] if early else []) + ([f"{_n(late, 'date')} more than a year ahead"] if late else [])
+                    dates.append({"name": name, "note": " and ".join(bits)})
+
+    out = []
+    if codes:
+        codes.sort(key=lambda i: -i["_cases"])
+        out.append(_finding(
+            "no_answer_codes", "fix", "Codes for “no answer” counted as real answers",
+            f"{_n(len(codes), 'variable')} {'holds' if len(codes) == 1 else 'hold'} a number that looks like a code for “don’t know”, “refused” or “not applicable”, and it is not marked as missing. Left as it is, it goes into every average and percentage as if it were an answer.",
+            codes, fix={"label": "Mark these codes as missing", "op": "missing_codes", "args": {"items": code_fix}}))
+    if blanks:
+        blanks.sort(key=lambda i: -i["_cases"])
+        out.append(_finding(
+            "no_answer_text", "fix", "Placeholders for “no answer” counted as answers",
+            f"{_n(len(blanks), 'text variable')} {'holds' if len(blanks) == 1 else 'hold'} a placeholder such as “NA” or “-” that is being read as an answer of its own.",
+            blanks, fix={"label": "Mark these as missing", "op": "missing_codes", "args": {"items": blank_fix}}))
+    if as_text:
+        out.append(_finding(
+            "numbers_as_text", "fix", "Numbers stored as text",
+            f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure.",
+            as_text, fix={"label": "Read them as numbers (anything that is not a number becomes missing)", "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
+    if untidy:
+        out.append(_finding(
+            "untidy_text", "fix", "The same answer spelt more than one way",
+            f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in capitals or spaces. Each spelling is counted as a separate group.",
+            untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
+    if empty:
+        out.append(_finding(
+            "empty_variables", "look", "Variables with nothing in them",
+            f"{_n(len(empty), 'variable')} {'has' if len(empty) == 1 else 'have'} no values in any case.",
+            empty, fix={"label": f"Delete {'it' if len(empty) == 1 else 'them'}", "op": "delete_variables", "args": {"vars": [i["name"] for i in empty]}}))
+    if mostly:
+        mostly.sort(key=lambda i: -i["_gap"])
+        out.append(_finding(
+            "mostly_missing", "look", "Variables that are mostly empty",
+            f"{_n(len(mostly), 'variable')} {'is' if len(mostly) == 1 else 'are'} missing for more than half the cases. An analysis that uses one runs on the cases that have it, which may not be typical of the rest.",
+            mostly))
+    if unlabelled:
+        out.append(_finding(
+            "unlabelled_values", "look", "Values that have no label",
+            f"{_n(len(unlabelled), 'variable')} {'has' if len(unlabelled) == 1 else 'have'} labels for most of {'its' if len(unlabelled) == 1 else 'their'} values and a value with none: a typing slip, or a code the labels have not caught up with.",
+            unlabelled))
+    if far:
+        far.sort(key=lambda i: -i["_cases"])
+        out.append(_finding(
+            "far_out", "look", "Values far from the rest",
+            f"{_n(len(far), 'measure')} {'has' if len(far) == 1 else 'have'} values a long way outside the range of most cases. They may be real, a slip of a decimal point, or a missing code. A few of them can move a mean or a regression a good deal.",
+            far))
+    if dates:
+        out.append(_finding("odd_dates", "look", "Dates that look wrong", f"{_n(len(dates), 'date variable')} {'holds' if len(dates) == 1 else 'hold'} dates before 1900 or more than a year from now.", dates))
+    if constant:
+        out.append(_finding(
+            "constant", "note", "Variables that never vary",
+            f"{_n(len(constant), 'variable')} {'has' if len(constant) == 1 else 'have'} the same value in every case, so {'it' if len(constant) == 1 else 'they'} cannot explain or compare anything.",
+            constant))
+    for f in out:
+        for item in f["vars"]:
+            for k in [k for k in item if k.startswith("_")]:
+                del item[k]
+    return out
+
+
+def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
+    """Every finding for a file, the heaviest first. df: the file's table,
+    or a Columns that reads it a batch of variables at a time."""
+    if not isinstance(df, Columns):
+        df = Columns.of(df)
+    variables = [v for v in meta["variables"] if v["name"] in df.columns]
+    findings = _cases(df, variables) + _weight(df, meta) + _variables(df, meta, variables, meta.get("weight"))
+    findings.sort(key=lambda f: LEVELS.index(f["level"]))
+    counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
+    return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

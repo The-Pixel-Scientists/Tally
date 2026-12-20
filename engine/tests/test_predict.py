@@ -1,0 +1,203 @@
+"""Correlations and regression models, checked against R."""
+
+import pytest
+
+from conftest import data, ref
+from test_compare import KNOWN, close
+
+
+@pytest.fixture()
+def s(study):
+    return study(data("study"), known=KNOWN)
+
+
+@pytest.fixture()
+def sw(study):
+    return study(data("study"), known=KNOWN, weight="wt")
+
+
+def coefs(out, title="Coefficients"):
+    return out.table(title)["rows"]
+
+
+def same_coefficients(rows, r, rel=1e-6, se_rel=None):
+    assert len(rows) == len(r["b"])
+    for row, b, se, stat, p in zip(rows, r["b"], r["se"], r["stat"], r["p"]):
+        close(row["b"], b, rel); close(row["se"], se, se_rel or rel); close(row["stat"], stat, se_rel or rel); close(row["p"], p, max(10 * (se_rel or rel), 1e-5))
+
+
+# ---------------------------------------------------------------- correlations
+
+def test_pearson(s):
+    r = ref("correlations")
+    out = s.run("correlations", vars=["score1", "age"])
+    rows = out.tables()[0]["rows"]
+    close(rows[0]["age"], r["r"]); close(rows[1]["age"], r["p"]); assert rows[2]["age"] == r["n"]
+    ci = out.table("Confidence interval")["rows"][0]
+    close(ci["lo"], r["lo"]); close(ci["hi"], r["hi"])
+    assert out.charts()[0]["kind"] == "scatter"
+
+
+def test_spearman_and_kendall(s):
+    r = ref("correlations")
+    rows = s.run("correlations", {"method": "spearman"}, vars=["score1", "age"]).tables()[0]["rows"]
+    close(rows[0]["age"], r["rho"]); close(rows[1]["age"], r["rho_p"], 1e-4)
+    rows = s.run("correlations", {"method": "kendall"}, vars=["score1", "age"]).tables()[0]["rows"]
+    close(rows[0]["age"], r["tau"]); close(rows[1]["age"], r["tau_p"], 1e-4)
+
+
+def test_weighted_pearson(sw):
+    r = ref("correlations")
+    rows = sw.run("correlations", vars=["age", "score1"]).tables()[0]["rows"]
+    close(rows[0]["score1"], r["weighted_r"]); close(rows[1]["score1"], r["weighted_p"])
+    back = sw.run("correlations", vars=["score1", "age"]).tables()[0]["rows"]
+    assert back[1]["age"] == pytest.approx(rows[1]["score1"])        # the same whichever comes first
+
+
+def test_correlation_matrix(s):
+    out = s.run("correlations", vars=["score1", "score2", "score3", "age"])
+    assert out.charts()[0]["kind"] == "heat" and len(out.tables()[0]["rows"]) == 12
+    assert "pairs were significantly related" in out.sentences()[0]
+
+
+def test_partial_correlation(s):
+    r = ref("correlations")
+    rows = s.run("partial_correlation", vars=["score1", "score2"], controls=["age", "income"]).tables()[0]["rows"]
+    close(rows[0]["score2"], r["partial_r"]); close(rows[1]["score2"], r["partial_p"]); assert rows[2]["score2"] == r["partial_df"]
+
+
+# ---------------------------------------------------------------- regression
+
+def test_linear_regression(s):
+    r = ref("regression_linear")
+    out = s.run("regression_linear", dependent=["score1"], covariates=["age", "income"], factors=["region"])
+    same_coefficients(coefs(out), r)
+    m = out.table("Model summary")["rows"][0]
+    close(m["r2"], r["r2"]); close(m["adj"], r["adj"]); close(m["see"], r["see"]); close(m["F"], r["F"]); assert m["n"] == r["n"]; close(m["dw"], r["dw"])
+    age = out.row("Coefficients", term="age")
+    close(age["beta"], r["beta_age"]); close(age["lo"], r["ci_age_lo"])
+    assert out.row("Coefficients", term="Region: South")["b"] == pytest.approx(r["b"][1])
+    vif = s.run("regression_linear", dependent=["score1"], covariates=["age", "income", "score2"]).row("Coefficients", term="age")["vif"]
+    close(vif, r["vif_age"])
+
+
+def test_linear_regression_weighted(sw):
+    same_coefficients(coefs(sw.run("regression_linear", dependent=["score1"], covariates=["age", "income"], factors=["region"])), ref("regression_linear_weighted"))
+
+
+# The models below are fitted by repeated steps that stop when the answer has
+# settled. R and statsmodels stop at slightly different places, so these
+# agree to five significant figures and not six.
+def test_logistic_regression(s):
+    r = ref("regression_logistic")
+    out = s.run("regression_logistic", dependent=["satisfied"], covariates=["age", "score1"], factors=["gender", "region"])
+    same_coefficients(coefs(out), r, rel=1e-5)
+    fit = out.table("Model fit")["rows"][0]
+    close(fit["ll"], r["deviance"]); close(fit["chi"], r["null"] - r["deviance"]); close(fit["nag"], r["nagelkerke"]); close(fit["aic"], r["aic"])
+    age = out.row("Coefficients", term="age")
+    close(age["exp"], r["or_age"], 1e-5); close(age["exp_lo"], r["or_age_lo"], 1e-5)
+    assert f"= {r['auc']:.3f}" in out.table("Classification")["footnotes"][0]
+    assert [c["kind"] for c in out.charts()] == ["forest", "line"]
+
+
+def test_logistic_needs_two_categories(s):
+    with pytest.raises(Exception, match="exactly two"):
+        s.run("regression_logistic", dependent=["worry"], covariates=["age"])
+
+
+def test_logistic_regression_weighted(sw):
+    same_coefficients(coefs(sw.run("regression_logistic", dependent=["satisfied"], covariates=["age", "score1"], factors=["gender"])), ref("regression_logistic_weighted"), rel=1e-5)
+
+
+def test_poisson(s, sw):
+    r = ref("glm_poisson")
+    out = s.run("glm", {"family": "poisson"}, dependent=["visits"], covariates=["age"], factors=["gender"])
+    same_coefficients(coefs(out), r, rel=1e-5)
+    fit = out.table("Model fit")["rows"][0]
+    close(fit["dev"], r["deviance"]); close(fit["aic"], r["aic"]); close(fit["ll"], r["ll"])
+    same_coefficients(coefs(sw.run("glm", {"family": "poisson"}, dependent=["visits"], covariates=["age"], factors=["gender"])), ref("glm_poisson_weighted"), rel=1e-5)
+
+
+def test_negative_binomial(s):
+    r = ref("glm_negbin")
+    out = s.run("glm", {"family": "negbin"}, dependent=["visits"], covariates=["age"], factors=["gender"])
+    # glm.nb's standard errors take theta as known; ours come from the full likelihood.
+    same_coefficients(coefs(out), r, rel=1e-3, se_rel=2e-2)
+    close(out.table("Model fit")["rows"][0]["ll"], r["ll"], 1e-6)
+
+
+def test_gamma_and_probit(s):
+    same_coefficients(coefs(s.run("glm", {"family": "gamma"}, dependent=["income"], covariates=["age"], factors=["region"])), ref("glm_gamma"), rel=1e-4, se_rel=1e-3)      # R stops iterating a little sooner
+    same_coefficients(coefs(s.run("glm", {"family": "probit"}, dependent=["satisfied"], covariates=["age"], factors=["gender"])), ref("glm_probit"), rel=1e-5)
+
+
+def test_glm_refuses_the_wrong_kind_of_outcome(s):
+    with pytest.raises(Exception, match="not a count"):
+        s.run("glm", {"family": "poisson"}, dependent=["score1"], covariates=["age"])
+
+
+def test_multinomial(s):
+    r = ref("multinomial")
+    out = s.run("regression_multinomial", dependent=["transport"], covariates=["age"], factors=["gender"])
+    car = out.row("Coefficients", outcome="Car", term="age")
+    walk = out.row("Coefficients", outcome="Walk", term="Gender: Men")
+    close(car["b"], r["b_car_age"], 1e-4); close(car["se"], r["se_car_age"], 1e-4); close(walk["b"], r["b_walk_gender"], 1e-4); close(walk["se"], r["se_walk_gender"], 1e-4)
+    close(out.table("Model fit")["rows"][0]["ll"], r["deviance"], 1e-7)
+
+
+def test_ordinal(s):
+    r = ref("ordinal")
+    out = s.run("regression_ordinal", dependent=["worry"], covariates=["age"], factors=["gender"])
+    age, men = out.row("Coefficients", term="age"), out.row("Coefficients", term="Gender: Men")
+    close(age["b"], r["b_age"], 1e-4); close(age["se"], r["se_age"], 1e-3); close(men["b"], r["b_gender"], 1e-4); close(men["se"], r["se_gender"], 1e-3)
+    cuts = out.table("Thresholds")["rows"]
+    close(cuts[0]["b"], r["cut1"], 1e-4); close(cuts[0]["se"], r["cut1_se"], 1e-3); close(cuts[1]["b"], r["cut2"], 1e-4); close(cuts[1]["se"], r["cut2_se"], 1e-3)
+    close(out.table("Model fit")["rows"][0]["ll"], r["deviance"], 1e-7)
+
+
+def test_mixed_model(s):
+    r = ref("mixed")
+    out = s.run("mixed", dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"])
+    rows = out.table("Fixed effects")["rows"]
+    for row, b, se in zip(rows, r["b"], r["se"]):
+        close(row["b"], b, 1e-4); close(row["se"], se, 1e-3)
+    v = out.table("Variance components")["rows"]
+    close(v[0]["var"], r["var_clinic"], 2e-3); close(v[-1]["var"], r["var_resid"], 1e-3)
+    assert f"{r['icc']:.3f}" in out.table("Variance components")["footnotes"][0]
+    assert out.table("Clusters")["rows"][0]["value"] == r["n"]
+
+
+def test_mixed_model_with_a_varying_effect(s):
+    out = s.run("mixed", dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"], slope=["age"])
+    for row, b in zip(out.table("Fixed effects")["rows"], ref("mixed_slope", "b")):
+        close(row["b"], b, 2e-2)
+
+
+def test_gee(s):
+    r = ref("gee")
+    out = s.run("gee", {"structure": "independence"}, dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"])
+    for row, b, se in zip(coefs(out), r["b"], r["se"]):
+        close(row["b"], b, 1e-6); close(row["se"], se, 1e-5)
+    out = s.run("gee", {"family": "logit"}, dependent=["satisfied"], covariates=["age"], factors=["gender"], cluster=["clinic"])
+    for row, b, se in zip(coefs(out), r["logit_b"], r["logit_se"]):
+        close(row["b"], b, 2e-2); close(row["se"], se, 2e-2)
+
+
+def test_mediation(s):
+    r = ref("mediation")
+    out = s.run("mediation", {"samples": 1000}, x=["age"], m=["score1"], y=["score2"])
+    paths = out.table("Paths")["rows"]
+    close(paths[0]["b"], r["a"]); close(paths[1]["b"], r["b"]); close(paths[2]["b"], r["c"]); close(paths[3]["b"], r["direct"])
+    ind = out.table("Indirect effect")["rows"][0]
+    close(ind["effect"], r["indirect"]); close(ind["sobel_z"], r["sobel_z"])
+    assert ind["lo"] < ind["effect"] < ind["hi"]
+    again = s.run("mediation", {"samples": 1000}, x=["age"], m=["score1"], y=["score2"]).table("Indirect effect")["rows"][0]
+    assert again["lo"] == ind["lo"]          # the same seed gives the same interval
+
+
+def test_moderation(s):
+    r = ref("moderation")
+    out = s.run("moderation", x=["age"], w=["score1"], y=["score3"])
+    same_coefficients(out.table("Model")["rows"], r)
+    slopes = out.table("Effect of")["rows"]
+    close(slopes[0]["b"], r["slope_low"]); close(slopes[0]["se"], r["slope_low_se"]); close(slopes[2]["b"], r["slope_high"])

@@ -1,0 +1,42 @@
+# engine/tests/reference
+
+The figures every analysis is checked against, and the R script that worked them out.
+
+- `make_reference.R`: makes the made-up data in `../data/` and runs each analysis on it in R, with the
+  packages statisticians already trust for it (survey, car, lme4, survival, metafor and others, named at
+  the top of the script).
+- `reference.json`: what R gave, in full precision. The tests read it and compare.
+- `make_design_reference.R` and `design_reference.json`: the same for the ways of handling weighted
+  data (strata and clusters, clustered standard errors, fixed effects, weighted multinomial and
+  ordinal models), which `../test_design.py` reads. This script reads the made-up data and never
+  changes it, so run it on its own (`Rscript make_design_reference.R`) when one of those analyses is
+  added. Its packages are named at its top (survey, sandwich, lmtest, VGAM, MASS, ordinal).
+
+R is needed only to run the script again. The tests themselves, on GitHub and on your computer, read
+`reference.json` and need no R.
+
+## When to run the script
+
+When an analysis is added, or when the made-up data must change. Not otherwise: the figures are R's,
+and they do not go out of date.
+
+1. Install R and the packages. On Ubuntu or Debian every one is in the system's own packages:
+   `sudo apt-get install r-base` and then `r-cran-` followed by each name in lower case, for example
+   `sudo apt-get install r-cran-survey r-cran-car r-cran-lme4 r-cran-nortest`. On Windows or a Mac,
+   install R from r-project.org, then in R: `install.packages(c("survey", "car", ...))` with the names
+   from the top of the script.
+2. Add the new analysis to the script, storing its figures under a new name in `ref`.
+3. From this folder: `Rscript make_reference.R`. It writes the data files and `reference.json`.
+4. Add a test beside the others in `../` that runs the engine's analysis and compares each figure with
+   `ref("<name>", ...)`.
+5. Look at the diff of `reference.json` before committing it. Only the new analysis's figures should
+   have changed. If others moved, the R version or a package differs from the one last used: say so in
+   the pull request, and check the engine's tests still pass against the new figures.
+
+## Watch out for
+
+- The script sets a seed, so the data comes out the same each time on the same version of R. A new
+  major version of R may draw different random numbers; the tests then need the data and the figures
+  committed together, from one run.
+- If the engine and R disagree, do not assume R is the one that is right, or the engine. Find out which
+  default differs (a correction, a divisor, how ties are ranked) and write it beside the test.
