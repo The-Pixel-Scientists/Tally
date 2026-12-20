@@ -9,7 +9,7 @@ import pytest
 
 from tally_engine import quality
 from tally_engine.datasets import build_variables, tidy_frame
-from test_engine import ME, OTHER, client, upload  # noqa: F401  (client is a fixture)
+from test_engine import ME, client, upload  # noqa: F401  (client is a fixture)
 
 
 def faulty(n: int = 400) -> pd.DataFrame:
@@ -205,7 +205,6 @@ def test_each_remedy_puts_its_finding_right_and_can_be_undone(client):
     first = client.get(url, headers=ME).json()["check"]
     found = {x["id"]: x for x in first["findings"]}
     assert {"no_answer_codes", "no_answer_text", "numbers_as_text", "untidy_text", "duplicate_cases", "empty_cases", "empty_variables", "weight_not_set"} <= set(found)
-    assert client.get(url, headers=OTHER).status_code == 404, "a check is of the asker's own file"
     left = set(found)
     for kind in ("weight_not_set", "no_answer_codes", "no_answer_text", "numbers_as_text", "untidy_text", "empty_variables", "empty_cases", "duplicate_cases"):
         fix = found[kind]["fix"]

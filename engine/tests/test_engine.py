@@ -17,8 +17,7 @@ from tally_engine.app import create_app
 from tally_engine.expressions import FormulaError, evaluate, mask
 from tally_engine.procedures import load_all
 
-ME = {"x-stats-user": "someone@example.org"}
-OTHER = {"x-stats-user": "another@example.org"}
+ME: dict = {}      # no request says whose files it means: there is one person
 
 
 # ---------------------------------------------------------------- formulas
@@ -117,8 +116,7 @@ def test_refuses_what_it_cannot_read(tmp_path):
 
 @pytest.fixture()
 def client(store, tmp_path, monkeypatch):
-    monkeypatch.setenv("STATS_CACHE_DIR", str(tmp_path / "cache"))
-    return TestClient(create_app(store))
+    return TestClient(create_app(store, cache_dir=str(tmp_path / "cache")))
 
 
 def upload(client, df: pd.DataFrame, name="survey.csv", headers=ME) -> dict:
@@ -135,21 +133,20 @@ def upload(client, df: pd.DataFrame, name="survey.csv", headers=ME) -> dict:
     return done.json()["file"]
 
 
-def test_the_service_needs_to_know_who_is_asking(client):
-    assert client.get("/files").status_code == 401
-    assert client.get("/files", headers={"x-stats-user": "not an address"}).status_code == 401
-    assert client.get("/health").json()["ok"] is True
-
-
-def test_the_service_starts_the_way_the_image_starts_it(tmp_path, monkeypatch):
-    """app_factory builds the app from the environment. With a folder for a
-    store it starts and answers."""
+def test_the_engine_keeps_files_where_it_is_told(tmp_path, monkeypatch):
+    """app_factory builds the app from the environment: the files go in
+    TALLY_DATA_DIR and working copies in TALLY_CACHE_DIR."""
+    from tally_engine import __version__
     from tally_engine.app import app_factory
 
-    monkeypatch.setenv("STATS_DIR", str(tmp_path / "store"))
+    monkeypatch.setenv("TALLY_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TALLY_CACHE_DIR", str(tmp_path / "cache"))
     c = TestClient(app_factory())
-    assert c.get("/health").json() == {"ok": True, "storage": "local"}
-    assert c.get("/catalogue", headers=ME).json()["procedures"]
+    assert c.get("/health").json() == {"status": "ok", "version": __version__, "storage": "local"}
+    assert c.get("/catalogue").json()["procedures"]
+    f = upload(c, data("binary"))
+    assert (tmp_path / "data" / "files" / f["id"] / "data.parquet").is_file()
+    assert c.get(f"/files/{f['id']}/rows?limit=1").status_code == 200 and list((tmp_path / "cache").glob(f"{f['id']}-*.parquet"))
 
 
 def test_a_fault_is_logged_without_anything_from_the_data(store, tmp_path, monkeypatch, capsys):
@@ -162,11 +159,10 @@ def test_a_fault_is_logged_without_anything_from_the_data(store, tmp_path, monke
     def broken(*_a, **_k):
         raise ValueError("could not convert string to float: 'Jane Smith, 14 High Street'")
 
-    monkeypatch.setenv("STATS_CACHE_DIR", str(tmp_path / "cache"))
     # The test client raises any error that reaches the server's own handler
     # (the one that would write it out in full), so a 500 here shows the
     # error was caught before it.
-    c = TestClient(engine_app.create_app(store=store))
+    c = TestClient(engine_app.create_app(store=store, cache_dir=str(tmp_path / "cache")))
     f = upload(c, data("study"))
     monkeypatch.setattr(engine_app, "run_procedure", broken)
     capsys.readouterr()
@@ -214,9 +210,9 @@ def test_upload_open_run_and_download(client):
     f = upload(client, data("study"))
     assert f["rows"] == 600 and f["name"] == "survey"
     listed = client.get("/files", headers=ME).json()
-    assert [x["id"] for x in listed["files"]] == [f["id"]] and listed["retention_days"] == 30
+    assert [x["id"] for x in listed["files"]] == [f["id"]]
     opened = client.get(f"/files/{f['id']}", headers=ME).json()["file"]
-    assert {v["name"] for v in opened["variables"]} >= {"region", "score1"} and opened["delete_after"]
+    assert {v["name"] for v in opened["variables"]} >= {"region", "score1"} and "delete_after" not in opened
     names = [v["name"] for v in opened["variables"]]
     rows = client.get(f"/files/{f['id']}/rows?offset=10&limit=5&first=0&count=2", headers=ME).json()
     assert rows["total"] == 600 and rows["cols"] == names[:2] == ["id", "region"] and rows["rows"][0][0] == 11 and len(rows["rows"]) == 5
@@ -287,22 +283,6 @@ def test_only_some_kinds_of_file_are_taken(client):
     assert client.post("/uploads", json={"fileName": "big.csv", "size": 301 * 1024 * 1024}, headers=ME).status_code == 400
 
 
-def test_each_person_sees_only_their_own_files(client):
-    mine = upload(client, data("binary"))
-    assert client.get("/files", headers=OTHER).json()["files"] == []
-    for call in (lambda: client.get(f"/files/{mine['id']}", headers=OTHER), lambda: client.get(f"/files/{mine['id']}/rows", headers=OTHER), lambda: client.delete(f"/files/{mine['id']}", headers=OTHER),
-                 lambda: client.post(f"/files/{mine['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["a"]}}}, headers=OTHER), lambda: client.get(f"/files/{mine['id']}/download", headers=OTHER)):
-        assert call().status_code == 404
-    assert client.get(f"/files/{mine['id']}", headers=ME).status_code == 200
-    assert client.get("/files/..%2F..%2Fetc", headers=ME).status_code in (400, 404)
-
-
-def test_no_address_is_in_an_object_name(client, store):
-    upload(client, data("binary"))
-    keys = store.list("")
-    assert keys and all("someone" not in k and "@" not in k for k in keys)
-
-
 def test_data_menu_changes_and_undo(client):
     f = upload(client, data("study"))
     url = f"/files/{f['id']}/transform"
@@ -345,29 +325,6 @@ def test_rename_duplicate_delete(client):
     assert copy["id"] != f["id"] and copy["rows"] == f["rows"]
     assert client.delete(f"/files/{f['id']}", headers=ME).json()["name"] == "Yes and no"
     assert [x["id"] for x in client.get("/files", headers=ME).json()["files"]] == [copy["id"]]
-
-
-def test_a_file_unopened_for_thirty_days_goes(client, store, monkeypatch):
-    f = upload(client, data("binary"))
-    real = datasets.now()
-    monkeypatch.setattr(datasets, "now", lambda: real + dt.timedelta(days=29, hours=23))
-    assert client.get("/files", headers=ME).json()["files"][0]["id"] == f["id"]
-    monkeypatch.setattr(datasets, "now", lambda: real + dt.timedelta(days=30, minutes=1))
-    assert client.get("/files", headers=ME).json()["files"] == []
-    gone = client.get(f"/files/{f['id']}", headers=ME)
-    assert gone.status_code == 404 and "30 days" in gone.json()["error"]
-    assert not [k for k in store.list("") if f["id"] in k]
-
-
-def test_opening_a_file_moves_the_thirty_days_on(client, monkeypatch):
-    f = upload(client, data("binary"))
-    real = datasets.now()
-    monkeypatch.setattr(datasets, "now", lambda: real + dt.timedelta(days=20))
-    assert client.get(f"/files/{f['id']}", headers=ME).status_code == 200            # opened on day 20
-    monkeypatch.setattr(datasets, "now", lambda: real + dt.timedelta(days=45))
-    assert client.get(f"/files/{f['id']}", headers=ME).status_code == 200            # so still here on day 45
-    monkeypatch.setattr(datasets, "now", lambda: real + dt.timedelta(days=80))
-    assert client.get(f"/files/{f['id']}", headers=ME).status_code == 404
 
 
 def test_an_analysis_with_no_file(client):
@@ -622,17 +579,6 @@ def test_every_suggestion_runs(files):
             json.dumps(out)
             ran += 1
     assert ran > 40
-
-
-def test_nobody_else_can_finish_an_upload(client):
-    raw = data("binary").to_csv(index=False).encode()
-    start = client.post("/uploads", json={"fileName": "mine.csv", "size": len(raw)}, headers=ME).json()
-    theirs = client.put(f"/uploads/{start['id']}/chunk", content=raw, headers={**OTHER, "content-range": f"bytes 0-{len(raw) - 1}/{len(raw)}"})
-    assert theirs.status_code == 404
-    assert client.put(f"/uploads/{start['id']}/chunk", content=raw, headers={**ME, "content-range": f"bytes 0-{len(raw) - 1}/{len(raw)}"}).status_code == 200
-    stolen = client.post(f"/uploads/{start['id']}/finish", json={"fileName": "mine.csv", "size": len(raw)}, headers=OTHER)
-    assert stolen.status_code == 400 and client.get("/files", headers=OTHER).json()["files"] == []
-    assert client.post(f"/uploads/{start['id']}/finish", json={"fileName": "mine.csv", "size": len(raw)}, headers=ME).status_code == 200
 
 
 def test_the_catalogue_is_in_the_form_the_page_reads():

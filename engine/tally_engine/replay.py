@@ -233,15 +233,22 @@ def script(results: list[dict], file_name: str | None, bundled: bool = False) ->
     data = data_name(file_name)
     built = version()
     title = (_words(results[0].get("title")) or "A result") if len(results) == 1 else f"{len(results)} results"
-    steps = ["Keep this script anywhere inside a copy of Tally's repository\n     (" + REPOSITORY + "), or set TALLY_ENGINE to that\n     repository's engine folder.",
-             "Install the engine and what it runs on, once, from that folder:\n     pip install ."]
     if bundled:
-        steps = ["Keep this script beside the \"tally_engine\" folder it came with: that\n     folder is Tally's own code, and the script runs on it.",
-                 "Install what the engine runs on, once:\n     pip install -r requirements.txt"]
+        steps = ["Keep this script beside the \"tally_engine\" folder it came with: that\n     folder is Tally's own code, and the script runs on it."]
+        run_it = ("With uv (https://docs.astral.sh/uv/), which fetches Python and the\n     libraries itself: uv run \"this script\"\n"
+                  "     Or with Python 3.12: pip install -r requirements.txt, then run it.")
+    elif built:
+        steps = []
+        run_it = ("With uv (https://docs.astral.sh/uv/): uv run \"this script\". It fetches\n     Python, the libraries and this very version of the engine itself.\n"
+                  "     Or inside a copy of Tally's repository at that commit, with the\n     engine installed (pip install ./engine), run it with Python 3.12.")
+    else:
+        steps = ["Keep this script anywhere inside a copy of Tally's repository\n     (" + REPOSITORY + "), or set TALLY_ENGINE to that\n     repository's engine folder."]
+        run_it = ("With uv (https://docs.astral.sh/uv/): uv run \"this script\".\n"
+                  "     Or install the engine (pip install ./engine) and run it with Python 3.12.")
     if needs_data:
         steps.append(f"In Tally, open the file, choose Download data and then Parquet,\n     and save it beside this script as \"{data}\".")
-    steps.append("Run this script with Python 3.12.")
-    head = [f'"""Tally: {title}', "",
+    steps.append(run_it)
+    head = inline_metadata(bundled, built) + [f'"""Tally: {title}', "",
             f"Written by Tally on {_day(results[-1].get('at'))}. It works the result{'s' if len(results) > 1 else ''} out again with the same code",
             "the page used, so the figures are the same.", "", "To run it:"]
     head += [f"  {i}. {s}" for i, s in enumerate(steps, 1)]
@@ -288,9 +295,8 @@ BUNDLED = ("__init__.py", "datasets.py", "expressions.py", "models.py", "replay.
 NEEDS = ("pandas", "numpy", "scipy", "statsmodels", "scikit-learn", "pyarrow", "pyreadstat", "openpyxl")
 
 
-def requirements() -> str:
-    """The libraries a script's engine runs on, at the versions this engine
-    runs on (the lockfile's), less what only the service uses."""
+def pins() -> list[str]:
+    """Each library an analysis needs, at the version this engine runs on."""
     out = []
     for name in NEEDS:
         try:
@@ -299,7 +305,27 @@ def requirements() -> str:
             out.append(f"{name}=={installed(name)}")
         except Exception:               # not installed here: name it without a version
             out.append(name)
-    return "\n".join(out) + "\n"
+    return out
+
+
+def inline_metadata(bundled: bool, built: str) -> list[str]:
+    """The script's own list of what it needs (PEP 723), which `uv run`
+    reads to set up Python and the libraries before running it. A script
+    from a release names the engine at its commit, so uv fetches that very
+    version; a bundled one has the engine beside it; one from a checkout
+    finds the engine in the repository."""
+    needs = pins()
+    if built and not bundled:
+        needs.append(f"tally-engine @ git+https://github.com/{REPOSITORY}@{built}#subdirectory=engine")
+    lines = ["# /// script", '# requires-python = ">=3.12,<3.13"', "# dependencies = ["]
+    lines += [f'#     "{n}",' for n in needs]
+    return lines + ["# ]", "# ///", ""]
+
+
+def requirements() -> str:
+    """The libraries a script's engine runs on, at the versions this engine
+    runs on (the lockfile's), less what only the service uses."""
+    return "\n".join(pins()) + "\n"
 
 
 def bundle(results: list[dict], file_name: str | None, name: str) -> bytes:
@@ -317,15 +343,15 @@ def bundle(results: list[dict], file_name: str | None, name: str) -> bytes:
             "  tally_engine/     Tally's own code, which the script runs on. It is a copy from",
             f"                    {REPOSITORY}, version {__version__}" + (f",\n                    commit {built}." if built else "."),
             "  requirements.txt  the libraries the engine runs on, at the versions Tally used.", "",
-            "To run it",
-            "  1. Install Python 3.12.",
-            "  2. In this folder: pip install -r requirements.txt"]
+            "To run it"]
+    step = 1
     if needs_data:
-        note += [f"  3. In Tally, open the file, choose Download data and then Parquet, and save it in",
-                 f"     this folder as \"{data_name(file_name)}\".",
-                 f"  4. python \"{folder}.py\""]
-    else:
-        note += [f"  3. python \"{folder}.py\""]
+        note += [f"  1. In Tally, open the file, choose Download data and then Parquet, and save it in",
+                 f"     this folder as \"{data_name(file_name)}\"."]
+        step = 2
+    note += [f"  {step}. With uv (https://docs.astral.sh/uv/), in this folder: uv run \"{folder}.py\"",
+             "     uv fetches Python and the libraries the script names, at the versions Tally used.",
+             "     Or with Python 3.12: pip install -r requirements.txt, then python \"" + folder + ".py\""]
     note += ["", "The data is not in this folder, and nothing in it came from the data but the names of the",
              "variables the analysis read, their labels and the filter. Say where the data came from when you",
              "pass this on; keep the data itself out of any repository.", ""]

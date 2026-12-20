@@ -1,0 +1,176 @@
+"""Tally on one person's computer: the files kept in their own folder, a
+file opened straight from their disk, and the engine guarded so that only
+the interface the shell started can reach it (app.py, __main__.py)."""
+
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from conftest import data
+from tally_engine import __main__ as launch
+from tally_engine.app import create_app
+from tally_engine.storage import LocalStore
+from test_engine import client, upload  # noqa: F401  (client is a fixture)
+
+ENGINE = Path(__file__).resolve().parent.parent
+
+
+# ---------------------------------------------------------------- the folder
+
+def test_open_change_undo_and_delete_in_the_persons_own_folder(client, store):
+    f = upload(client, data("study"))
+    base = store.dir / "files" / f["id"]
+    assert (base / "data.parquet").is_file() and (base / "meta.json").is_file()
+    assert not [p for p in store.dir.rglob("*") if "users" in p.parts], "no per-person folders"
+    assert not (store.dir / "staging").exists() or not any((store.dir / "staging").iterdir()), "an upload leaves nothing behind"
+    url = f"/files/{f['id']}"
+    client.post(f"{url}/transform", json={"op": "compute", "target": "twice", "expr": "age * 2"})
+    assert (base / "undo" / "data.parquet").is_file()
+    back = client.post(f"{url}/undo").json()["file"]
+    assert "twice" not in {v["name"] for v in back["variables"]} and not (base / "undo").exists()
+    client.post(f"{url}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}})
+    assert (base / "output.json").is_file()
+    assert client.delete(url).status_code == 200 and not base.exists()
+    assert client.get("/files").json()["files"] == []
+
+
+def test_a_file_stays_however_long_it_is_left(client, monkeypatch):
+    """The web version deleted a file after 30 days unopened. Here a file
+    stays until the person deletes it."""
+    from tally_engine import datasets
+
+    f = upload(client, data("binary"))
+    real = datasets.now()
+    monkeypatch.setattr(datasets, "now", lambda: real.replace(year=real.year + 3))
+    assert [x["id"] for x in client.get("/files").json()["files"]] == [f["id"]]
+    assert client.get(f"/files/{f['id']}").status_code == 200
+
+
+def test_a_half_done_upload_is_cleared_at_the_next_start(tmp_path):
+    store = LocalStore(tmp_path / "store")
+    store.write("staging/0123456789abcdef01234567/file", b"half a file")
+    create_app(store, cache_dir=str(tmp_path / "cache"))
+    assert store.list("staging") == []
+
+
+def test_an_upload_that_was_never_started_cannot_be_finished(client):
+    raw = data("binary").to_csv(index=False).encode()
+    fake = "0123456789abcdef01234567"
+    assert client.put(f"/uploads/{fake}/chunk", content=raw, headers={"content-range": f"bytes 0-{len(raw) - 1}/{len(raw)}"}).status_code == 404
+    assert client.post(f"/uploads/{fake}/finish", json={"fileName": "x.csv", "size": len(raw)}).status_code == 400
+
+
+def test_a_file_is_opened_from_where_it_is(client, tmp_path):
+    original = tmp_path / "My survey.csv"
+    data("study").to_csv(original, index=False)
+    before = original.read_bytes()
+    got = client.post("/files/open", json={"path": str(original)})
+    assert got.status_code == 200, got.text
+    f = got.json()["file"]
+    assert f["name"] == "My survey" and f["rows"] == 600 and f["source"]["file_name"] == "My survey.csv"
+    assert str(tmp_path) not in got.text, "the full path is not kept"
+    assert original.read_bytes() == before, "the original is never changed"
+    named = client.post("/files/open", json={"path": str(original), "name": "Wave one"}).json()["file"]
+    assert named["name"] == "Wave one"
+
+
+def test_opening_a_path_says_what_is_wrong(client, tmp_path):
+    assert client.post("/files/open", json={}).status_code == 400
+    assert client.post("/files/open", json={"path": str(tmp_path / "gone.csv")}).status_code == 404
+    (tmp_path / "notes.txt.exe").write_bytes(b"MZ")
+    told = client.post("/files/open", json={"path": str(tmp_path / "notes.txt.exe")})
+    assert told.status_code == 400 and "CSV, Excel" in told.json()["error"]
+
+
+# ---------------------------------------------------------------- the guard
+
+TOKEN = secrets.token_hex(32)
+PORT = 51234
+
+
+@pytest.fixture()
+def guarded(store, tmp_path):
+    return TestClient(create_app(store, token=TOKEN, port=PORT, cache_dir=str(tmp_path / "cache")), base_url=f"http://127.0.0.1:{PORT}")
+
+
+def test_every_request_needs_the_launchs_token(guarded):
+    for path in ("/health", "/files", "/catalogue"):
+        assert guarded.get(path).status_code == 401, path
+        assert guarded.get(path, headers={"Authorization": "Bearer " + "0" * 64}).status_code == 401, path
+        assert guarded.get(path, headers={"Authorization": TOKEN}).status_code == 401, path
+    ok = guarded.get("/health", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert ok.status_code == 200 and ok.json()["status"] == "ok"
+
+
+def test_a_request_for_another_host_is_refused(guarded):
+    """A web page that points a name of its own at 127.0.0.1 (DNS
+    rebinding) sends that name as the Host. With the token or without, it
+    gets nothing."""
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    for host in ("evil.example", f"evil.example:{PORT}", "127.0.0.1:1", f"0.0.0.0:{PORT}", "127.0.0.1"):
+        assert guarded.get("/health", headers={**auth, "Host": host}).status_code == 421, host
+    assert guarded.get("/health", headers={**auth, "Host": f"localhost:{PORT}"}).status_code == 200
+
+
+def test_only_the_interface_may_call_from_a_web_view(guarded):
+    for origin in ("tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:5173"):
+        pre = guarded.options("/files", headers={"Origin": origin, "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"})
+        assert pre.status_code == 200 and pre.headers["access-control-allow-origin"] == origin, origin
+        assert "authorization" in pre.headers["access-control-allow-headers"].lower()
+    pre = guarded.options("/files", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"})
+    assert "access-control-allow-origin" not in pre.headers
+    got = guarded.get("/files", headers={"Origin": "https://evil.example", "Authorization": f"Bearer {TOKEN}"})
+    assert "access-control-allow-origin" not in got.headers
+
+
+# ---------------------------------------------------------------- the launch
+
+def test_the_launch_settings_are_checked():
+    good = {"TALLY_ENGINE_PORT": "5000", "TALLY_ENGINE_TOKEN": TOKEN}
+    assert launch.settings(good) == ("127.0.0.1", 5000, TOKEN)
+    for bad in ({**good, "TALLY_ENGINE_HOST": "0.0.0.0"}, {**good, "TALLY_ENGINE_PORT": "x"}, {**good, "TALLY_ENGINE_PORT": "70000"},
+                {"TALLY_ENGINE_PORT": "5000"}, {**good, "TALLY_ENGINE_TOKEN": "short"}):
+        with pytest.raises(SystemExit):
+            launch.settings(bad)
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_the_engine_starts_as_the_shell_starts_it_and_goes_with_it(tmp_path):
+    """python -m tally_engine, with the port and token in the environment:
+    it answers /health with the token, and stops when its standard input
+    closes, as it does when the shell goes."""
+    port = free_port()
+    env = {**os.environ, "TALLY_ENGINE_PORT": str(port), "TALLY_ENGINE_TOKEN": TOKEN, "TALLY_DATA_DIR": str(tmp_path / "data"),
+           "TALLY_CACHE_DIR": str(tmp_path / "cache"), "PYTHONPATH": str(ENGINE)}
+    proc = subprocess.Popen([sys.executable, "-m", "tally_engine"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=str(tmp_path))
+    try:
+        url, answer = f"http://127.0.0.1:{port}/health", None
+        for _ in range(300):
+            try:
+                answer = httpx.get(url, headers={"Authorization": f"Bearer {TOKEN}"}, timeout=1)
+                break
+            except httpx.TransportError:
+                assert proc.poll() is None, proc.stderr.read().decode()[-2000:]
+                time.sleep(0.1)
+        assert answer is not None and answer.status_code == 200 and answer.json()["status"] == "ok"
+        assert httpx.get(url, timeout=2).status_code == 401
+        assert (tmp_path / "data").is_dir()
+        proc.stdin.close()
+        assert proc.wait(timeout=20) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()

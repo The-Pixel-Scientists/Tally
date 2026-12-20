@@ -1,16 +1,26 @@
-"""Where data files are kept: a folder on disk.
+"""Where data files are kept: a folder on the person's own disk.
 
-Layout inside the store:
+Layout inside the folder:
 
-  staging/<upload id>/file                 an upload on its way in
-  users/<person>/files/<id>/data.parquet   the data, one column per variable
-  users/<person>/files/<id>/meta.json      its name, variables, labels, weight,
-                                           filter and dates
-  users/<person>/files/<id>/output.json    the results run on it
+  files/<id>/data.parquet   the data, one column per variable
+  files/<id>/meta.json      its name, variables, labels, weight, filter
+                            and dates
+  files/<id>/output.json    the results run on it
+  files/<id>/check.json     the data check's last answer
+  files/<id>/undo/...       the description, and the data if it changed,
+                            as they were before the last change
+  staging/<upload id>/...   a file on its way in; cleared at each start
 
-The per-person folders and the 30-day rule came with the web version this
-engine was adopted from; issue #5 replaces them with one person's own
-folder and no deletion rule.
+The folder is TALLY_DATA_DIR when the shell sets it, and otherwise the
+system's usual place for an application's data (platformdirs):
+
+  Windows   %LOCALAPPDATA%\Tally\engine
+  macOS     ~/Library/Application Support/Tally/engine
+  Linux     ~/.local/share/Tally/engine  ($XDG_DATA_HOME if set)
+
+Nothing is deleted behind the person's back: a file stays until they
+delete it. Every write goes to a ".part" file first and is then moved into
+place, so a crash mid-write leaves the old copy whole.
 """
 
 from __future__ import annotations
@@ -75,9 +85,6 @@ class LocalStore:
         elif p.is_file():
             p.unlink()
 
-    def touch_prefix(self, prefix: str) -> None:
-        """Nothing to do on disk: the 30 days are counted from meta.json."""
-
     def download_to(self, key: str, path: str) -> bool:
         p = self._path(key)
         if not p.is_file():
@@ -100,9 +107,26 @@ class LocalStore:
 
 
 def create_store():
-    """The store this process uses: STATS_DIR, or a folder beside the code
-    for a run from a checkout."""
-    folder = os.environ.get("STATS_DIR")
+    """The store this process uses: TALLY_DATA_DIR, or the system's place
+    for an application's data."""
+    return LocalStore(data_dir())
+
+
+def data_dir() -> Path:
+    folder = os.environ.get("TALLY_DATA_DIR")
     if folder:
-        return LocalStore(folder)
-    return LocalStore(Path(__file__).resolve().parent.parent / ".stats")
+        return Path(folder)
+    from platformdirs import user_data_dir
+
+    return Path(user_data_dir("Tally", appauthor=False)) / "engine"
+
+
+def cache_dir() -> Path:
+    """Copies of data files made while working on them, which can be
+    deleted at any time: TALLY_CACHE_DIR, or the system's cache folder."""
+    folder = os.environ.get("TALLY_CACHE_DIR")
+    if folder:
+        return Path(folder)
+    from platformdirs import user_cache_dir
+
+    return Path(user_cache_dir("Tally", appauthor=False)) / "engine"
