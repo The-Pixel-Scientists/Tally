@@ -2,6 +2,9 @@
 //! The Tally shell: one window, and the engine running beside it.
 
 pub mod engine;
+pub mod files;
+pub mod menu;
+pub mod update;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -35,7 +38,26 @@ pub fn run() {
     nvidia_workaround();
 
     let app = tauri::Builder::default()
+        // A second launch, such as a double-clicked .tally file, hands its
+        // files to the running app instead of starting another engine.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            files::open_from_system(app, files::paths_from_args(args, Path::new(&cwd)));
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .on_menu_event(|app, event| menu::on_menu_event(app, event.id().as_ref()))
         .setup(|app| {
+            app.manage(files::Files::load(app.handle()));
+            app.manage(update::Updates::load(app.handle()));
+            if let Some(updater) = update::plugin() {
+                app.handle().plugin(updater)?;
+            }
+            update::check_after_launch(app.handle());
+            app.set_menu(menu::build(app.handle())?)?;
+            let cwd = std::env::current_dir().unwrap_or_default();
+            files::open_from_system(
+                app.handle(),
+                files::paths_from_args(std::env::args_os(), &cwd),
+            );
             let command = engine_command(app.handle())?;
             let handle = app.handle().clone();
             let supervisor = Supervisor::start(command, Config::default(), move |status| {
@@ -47,16 +69,37 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             engine_info,
             engine_cancel,
-            engine_restart
+            engine_restart,
+            menu::pick_data_file_command,
+            menu::new_window_command,
+            files::recent_files,
+            files::add_recent_file,
+            files::take_pending_opens,
+            update::update_status,
+            update::set_update_checks,
+            update::check_for_updates,
+            update::install_update
         ])
         .build(tauri::generate_context!())
         .expect("Tally could not start");
 
     app.run(|app, event| {
-        if let RunEvent::Exit = event {
-            if let Some(supervisor) = app.try_state::<Supervisor>() {
-                supervisor.shutdown();
+        match event {
+            RunEvent::Exit => {
+                if let Some(supervisor) = app.try_state::<Supervisor>() {
+                    supervisor.shutdown();
+                }
             }
+            // macOS hands a double-clicked file over as an event, not an argument.
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            RunEvent::Opened { urls } => {
+                let paths = urls
+                    .into_iter()
+                    .filter_map(|u| u.to_file_path().ok())
+                    .collect();
+                files::open_from_system(app, paths);
+            }
+            _ => {}
         }
     });
 }

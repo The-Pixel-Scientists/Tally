@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The shell's half of project files (issue #22): recent files, files the
+//! system asks Tally to open (a double-clicked `.tally` file, or a second
+//! launch), and the Save As dialog.
+//!
+//! The engine reads and writes the files themselves. The shell only finds
+//! paths and passes them to the interface, which hands them to the engine.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_dialog::DialogExt;
+
+/// How many recent files the File menu lists.
+pub const RECENT_LIMIT: usize = 10;
+
+/// Emitted to the front window when files wait in `take_pending_opens`.
+pub const PENDING_EVENT: &str = "file://pending";
+
+/// Emitted to one window with a [`SaveAs`] after File > Save As.
+pub const SAVE_AS_EVENT: &str = "file://save-as";
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SaveAs {
+    pub path: PathBuf,
+}
+
+/// Recent files, newest first, kept in `recent.json` in the app's config
+/// folder.
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Recent {
+    pub paths: Vec<PathBuf>,
+}
+
+impl Recent {
+    /// Puts `path` first, without repeats, and keeps the newest
+    /// [`RECENT_LIMIT`].
+    pub fn add(&mut self, path: PathBuf) {
+        self.paths.retain(|p| p != &path);
+        self.paths.insert(0, path);
+        self.paths.truncate(RECENT_LIMIT);
+    }
+
+    pub fn load(file: &Path) -> Self {
+        fs::read(file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, file: &Path) -> std::io::Result<()> {
+        if let Some(dir) = file.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        let tmp = file.with_extension("json.tmp");
+        fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        fs::rename(tmp, file)
+    }
+}
+
+/// The shell's file state, managed by Tauri.
+#[derive(Default)]
+pub struct Files {
+    recent: Mutex<Recent>,
+    /// Paths the system asked us to open before a window could take them.
+    pending: Mutex<Vec<PathBuf>>,
+}
+
+fn recent_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join("recent.json"))
+}
+
+impl Files {
+    pub fn load<R: Runtime>(app: &AppHandle<R>) -> Self {
+        let recent = recent_file(app)
+            .map(|f| Recent::load(&f))
+            .unwrap_or_default();
+        Self {
+            recent: Mutex::new(recent),
+            pending: Mutex::default(),
+        }
+    }
+
+    pub fn recent(&self) -> Vec<PathBuf> {
+        self.recent
+            .lock()
+            .map(|r| r.paths.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// Adds a file to the recent list, saves it and rebuilds the menu.
+pub fn add_recent<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
+    let files = app.state::<Files>();
+    let mut recent = files.recent.lock().unwrap_or_else(|p| p.into_inner());
+    recent.add(path);
+    if let Some(file) = recent_file(app) {
+        if let Err(e) = recent.save(&file) {
+            eprintln!("tally: could not save the recent files list: {e}");
+        }
+    }
+    drop(recent);
+    crate::menu::refresh(app);
+}
+
+pub fn clear_recent<R: Runtime>(app: &AppHandle<R>) {
+    let files = app.state::<Files>();
+    let mut recent = files.recent.lock().unwrap_or_else(|p| p.into_inner());
+    *recent = Recent::default();
+    if let Some(file) = recent_file(app) {
+        let _ = recent.save(&file);
+    }
+    drop(recent);
+    crate::menu::refresh(app);
+}
+
+/// The files named on a command line, as the system passes a double-clicked
+/// file on Windows and Linux. Flags and anything that is not a file are
+/// skipped. Relative paths are taken from `cwd`.
+pub fn paths_from_args<I, S>(args: I, cwd: &Path) -> Vec<PathBuf>
+where
+    I: IntoIterator<Item = S>,
+    S: Into<std::ffi::OsString>,
+{
+    args.into_iter()
+        .skip(1)
+        .map(|a| PathBuf::from(a.into()))
+        .filter(|p| !p.as_os_str().to_string_lossy().starts_with('-'))
+        .map(|p| if p.is_absolute() { p } else { cwd.join(p) })
+        .filter(|p| p.is_file())
+        .collect()
+}
+
+/// Files the system asked Tally to open, from the command line at launch,
+/// a second launch, or a double-click on macOS. They wait in a queue, and
+/// the front window gets a `file://pending` event; the interface collects
+/// them with `take_pending_opens` on that event and once when its page
+/// starts, so none is lost while the page is still loading.
+pub fn open_from_system<R: Runtime>(app: &AppHandle<R>, paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    for path in &paths {
+        add_recent(app, path.clone());
+    }
+    app.state::<Files>()
+        .pending
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .extend(paths);
+    if let Some(window) = crate::menu::front_window(app) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = window.emit_to(window.label(), PENDING_EVENT, ());
+    }
+}
+
+/// Shows the Save As dialog for a project and sends the path to `label`.
+pub fn save_as<R: Runtime>(app: &AppHandle<R>, label: String) {
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Save project")
+        .add_filter("Tally projects", &["tally"])
+        .set_file_name("Untitled.tally")
+        .save_file(move |file| {
+            let Some(mut path) = file.and_then(|f| f.into_path().ok()) else {
+                return;
+            };
+            if path.extension().is_none() {
+                path.set_extension("tally");
+            }
+            let _ = handle.emit_to(label.as_str(), SAVE_AS_EVENT, SaveAs { path });
+        });
+}
+
+/// The recent files list, newest first.
+#[tauri::command]
+pub fn recent_files(files: tauri::State<'_, Files>) -> Vec<PathBuf> {
+    files.recent()
+}
+
+/// Records a file the interface opened or saved, for File > Open Recent.
+#[tauri::command]
+pub fn add_recent_file<R: Runtime>(app: AppHandle<R>, path: PathBuf) {
+    add_recent(&app, path);
+}
+
+/// Files the system asked Tally to open before the interface was
+/// listening. Each is returned once.
+#[tauri::command]
+pub fn take_pending_opens(files: tauri::State<'_, Files>) -> Vec<PathBuf> {
+    std::mem::take(&mut *files.pending.lock().unwrap_or_else(|p| p.into_inner()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_list_moves_repeats_to_the_front_and_stays_short() {
+        let mut recent = Recent::default();
+        for i in 0..15 {
+            recent.add(PathBuf::from(format!("/data/{i}.tally")));
+        }
+        assert_eq!(recent.paths.len(), RECENT_LIMIT);
+        assert_eq!(recent.paths[0], PathBuf::from("/data/14.tally"));
+        recent.add(PathBuf::from("/data/10.tally"));
+        assert_eq!(recent.paths[0], PathBuf::from("/data/10.tally"));
+        assert_eq!(recent.paths.len(), RECENT_LIMIT);
+        assert_eq!(
+            recent
+                .paths
+                .iter()
+                .filter(|p| p.ends_with("10.tally"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn recent_list_survives_a_round_trip_and_a_bad_file() {
+        let dir = std::env::temp_dir().join(format!("tally-recent-{}", std::process::id()));
+        let file = dir.join("recent.json");
+        let mut recent = Recent::default();
+        recent.add(PathBuf::from("/data/survey.tally"));
+        recent.save(&file).unwrap();
+        assert_eq!(Recent::load(&file), recent);
+
+        fs::write(&file, b"not json").unwrap();
+        assert_eq!(Recent::load(&file), Recent::default());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn command_line_yields_only_existing_files() {
+        let dir = std::env::temp_dir().join(format!("tally-args-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("survey.tally"), b"").unwrap();
+        let found = paths_from_args(
+            [
+                "tally",
+                "--flag",
+                "survey.tally",
+                "missing.tally",
+                dir.to_str().unwrap(),
+            ],
+            &dir,
+        );
+        assert_eq!(found, vec![dir.join("survey.tally")]);
+        let _ = fs::remove_dir_all(dir);
+    }
+}

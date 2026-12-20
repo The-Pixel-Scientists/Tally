@@ -4,7 +4,17 @@
   "version": "0.1.0",
   "identifier": "org.thepixelscientists.tally",
   "build": {
-    "frontendDist": "placeholder"
+    "frontendDist": "../app/dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": {
+      "script": "pnpm dev",
+      "cwd": "../app",
+      "wait": false
+    },
+    "beforeBuildCommand": {
+      "script": "pnpm build",
+      "cwd": "../app"
+    }
   },
   "app": {
     "withGlobalTauri": false,
@@ -29,7 +39,7 @@
         "base-uri": "'none'",
         "frame-ancestors": "'none'"
       },
-      "freezePrototype": true
+      "freezePrototype": false
     }
   },
   "bundle": {
@@ -51,6 +61,37 @@
       "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "tally"
+        ],
+        "name": "Tally project",
+        "description": "Tally project",
+        "mimeType": "application/x-tally",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsh"
+      },
+      "wix": {
+        "upgradeCode": "EDCBF532-25D8-44CA-85C1-1708408322ED"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/The-Pixel-Scientists/Tally/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
