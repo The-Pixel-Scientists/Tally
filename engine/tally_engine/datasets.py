@@ -662,6 +662,59 @@ class Files:
         self._sweep(meta)
         return meta
 
+    def adopt(self, name: str, df: pd.DataFrame, known: dict[str, dict] | None = None, source: dict | None = None, batch: int = 8) -> dict:
+        """A data file just read, made a new file of Tally's: the same file
+        and description as create(name, *adopt_frame(df, known)), worked a
+        batch of columns at a time. Each batch is taken out of df (which is
+        left empty), tidied, described and turned into compact Arrow
+        columns, so the whole file is never held twice over in pandas, and
+        each column is tidied and described once rather than twice."""
+        import pyarrow as pa
+
+        if df.columns.has_duplicates:        # cannot be taken out a column at a time by name
+            df, variables = adopt_frame(df, known)
+            return self.create(name, df, {v["name"]: v for v in variables}, source)
+        known = known or {}
+        taken: set[str] = set()
+        info: dict[str, dict] = {}
+        original = list(df.columns)
+        names = []
+        for col in original:
+            n = safe_var_name(col, taken)
+            names.append(n)
+            k = dict(known.get(col) or {})
+            if not k.get("label") and str(col) != n:
+                k["label"] = str(col)
+            info[n] = k
+        rows = len(df)
+        index = pd.RangeIndex(rows)
+        variables, arrays, empties = [], [], {}
+        for i in range(0, len(original), batch):
+            part = {}
+            for col, n in zip(original[i:i + batch], names[i:i + batch]):
+                s = df.pop(col)
+                s.index = index
+                part[n] = s
+            frame = tidy_frame(pd.DataFrame(part, index=index))
+            del part
+            variables += build_variables(frame, info)
+            for n in frame.columns:
+                arrays.append(pa.Table.from_pandas(frame[[n]], preserve_index=False).column(0))
+                empties[n] = frame[n].iloc[:0]
+            del frame
+        table = pa.Table.from_arrays(arrays, names=names)
+        table = table.replace_schema_metadata(pa.Table.from_pandas(pd.DataFrame(empties), preserve_index=False).schema.metadata)
+        t = iso()
+        meta = {
+            "id": new_id(), "name": clean_name(name) or "Untitled",
+            "created_at": t, "opened_at": t, "changed_at": t,
+            "source": source or {"kind": "made"}, "variables": variables, "weight": None, "design": None, "filter": None, "split": [], "sets": [],
+            "rows": int(rows), "tag": new_id()[:12],
+        }
+        meta["bytes"] = self.store.write_with(self.paths(meta["id"]).data_for(meta["tag"]), lambda path: write_table(table, path))
+        self.write_meta(meta)
+        return meta
+
     def create(self, name: str, df: pd.DataFrame, variables_known: dict | None = None, source: dict | None = None, **extra) -> dict:
         t = iso()
         meta = {
