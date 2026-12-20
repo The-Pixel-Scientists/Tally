@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "identifier": "org.thepixelscientists.tally",
   "build": {
-    "frontendDist": "placeholder"
+    "frontendDist": "../app/dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "pnpm --dir ../app dev",
+    "beforeBuildCommand": "pnpm --dir ../app build"
   },
   "app": {
     "withGlobalTauri": false,
@@ -29,7 +32,7 @@
         "base-uri": "'none'",
         "frame-ancestors": "'none'"
       },
-      "freezePrototype": true
+      "freezePrototype": false
     }
   },
   "bundle": {
