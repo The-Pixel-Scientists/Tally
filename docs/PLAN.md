@@ -69,3 +69,5 @@ written by others, and a link to the Fairfold warehouse snapshot.
 - No real data about people in the repository. Test data is random numbers
   from a fixed seed.
 - UK English, plain words, no em dashes.
+- The interface follows [our interface principles](INTERFACE-PRINCIPLES.md),
+  shared by every Pixel Scientists product and each backed by research.
