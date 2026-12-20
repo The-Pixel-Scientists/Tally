@@ -850,3 +850,27 @@ def test_each_chart_says_its_finding_who_was_counted_and_where_it_came_from(clie
     assert chart("ttest_independent", vars=["q1"], by=["gender"])["headline"] == "No clear difference in q1 between “1” and “2”"
     client.post(f"{url}/transform", json={"op": "select", "expr": "age >= 30"}, headers=ME)
     assert chart("frequencies", vars=["region"])["subtitle"] == "weighted by wt; cases selected: age >= 30"
+
+
+def test_relationships_and_models_say_their_findings_without_ranking_unlike_units(client):
+    """Chart description, version 2, for Relationships and Predict: a
+    relationship the test does not find is not headlined as one, and a
+    model's terms are named by which way they move the outcome, not ranked
+    against each other, as their units differ."""
+    f = upload(client, data("study"), name="Wave one.csv")
+
+    def charts(proc, options=None, **slots):
+        result = client.post(f"/files/{f['id']}/run", json={"procedure": proc, "spec": {"slots": slots, "options": options or {}}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"]
+
+    pair = charts("correlations", vars=["score1", "age"])[0]
+    assert pair["headline"] == "age tended to rise as score1 rose" and "r = 0.17, p < .001" in pair["description"] and pair["footer"]["n"] == 592
+    grid = charts("correlations", vars=["score1", "score2", "age", "q1"])[0]
+    assert grid["headline"] == "score1 and score2 were the most closely related" and "n" not in grid["footer"], "pairwise: no one number of cases"
+    resid, spread = charts("regression_linear", dependent=["score1"], covariates=["age", "income"])
+    assert resid["headline"] == "What the model of score1 missed, case by case" and resid["footer"]["n"] == spread["footer"]["n"] == 572
+    forest, roc = charts("regression_logistic", dependent=["satisfied"], covariates=["age", "score1"])
+    assert forest["headline"] == "age and score1 raised the odds of “1”" and "2 of the 2 intervals miss 1." in forest["description"]
+    assert roc["headline"] == "How well the model told “1” from “0”: AUC 0.705"
+    one = charts("glm", {"family": "poisson"}, dependent=["visits"], covariates=["age"])[0]
+    assert one["headline"] == "age raised visits (rate ratio 1.01)" and "each of the 1 term in" in one["description"]

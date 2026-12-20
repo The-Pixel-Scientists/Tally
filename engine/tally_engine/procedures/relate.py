@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..results import Result, col, fmt_num, fmt_p, heat_chart, scatter_chart, significant, size_word
+from ..results import Result, col, fmt_n, fmt_num, fmt_p, heat_chart, scatter_chart, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 R_CUTS = (0.1, 0.3, 0.5)
@@ -115,7 +115,13 @@ def correlations(ctx, slots, o):
             if method == "pearson" and len(x) > 2 and np.ptp(x) > 0:
                 slope, inter = np.polyfit(x, y, 1)
                 line = [{"name": "Line of best fit", "points": [[float(x.min()), float(inter + slope * x.min())], [float(x.max()), float(inter + slope * x.max())]]}]
-            res.chart(scatter_chart(f"{labels[b]} against {labels[a]}", x, y, x_label=ctx.short(a), y_label=ctx.short(b), lines=line))
+            related = c.get("p") is not None and significant(c["p"]) and c.get("r") is not None
+            res.chart(told(scatter_chart(f"{labels[b]} against {labels[a]}", x, y, x_label=ctx.short(a), y_label=ctx.short(b), lines=line),
+                           headline=(f"{ctx.short(b)} tended to {'rise' if c['r'] > 0 else 'fall'} as {ctx.short(a)} rose" if related
+                                     else f"No clear relationship between {ctx.short(a)} and {ctx.short(b)}"),
+                           description=f"A scatter plot of {ctx.short(b)} against {ctx.short(a)} for {fmt_n(len(x))} cases"
+                                       + (f", with a line of best fit" if line else "") + (f": {SYMBOL[method]} = {fmt_num(c['r'])}, {fmt_p(c['p'])}." if c.get("r") is not None else "."),
+                           n=len(x)))
     else:
         found = sorted(((c["r"], a, b, c) for (a, b), c in cells.items() if names.index(a) < names.index(b) and c["r"] is not None), key=lambda t: -abs(t[0]))
         sig = [t for t in found if significant(t[3]["p"])]
@@ -124,7 +130,11 @@ def correlations(ctx, slots, o):
             res.sentence(f"{len(sig)} of the {len(found)} pairs were significantly related (p < .05). The strongest was between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)} "
                          f"({SYMBOL[method]} = {fmt_num(top[0])}, {fmt_p(top[3]['p'])}), a {strength(top[0])} {'positive' if top[0] > 0 else 'negative'} relationship.")
         if o["chart"]:
-            res.chart(heat_chart(NAMES[method], [labels[n] for n in names], [labels[n] for n in names], [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names]))
+            res.chart(told(heat_chart(NAMES[method], [labels[n] for n in names], [labels[n] for n in names], [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names]),
+                           headline=(f"{ctx.short(sig[0][1], 40)} and {ctx.short(sig[0][2], 40)} were the most closely related" if sig else f"No pair of the {len(names)} variables was clearly related"),
+                           description=f"A grid of the {SYMBOL[method]} between each pair of {len(names)} variables, from −1 to 1. "
+                                       + (f"{len(sig)} of the {len(found)} pairs were significantly related; the strongest, between {ctx.short(found[0][1], 40)} and {ctx.short(found[0][2], 40)}, was {fmt_num(found[0][0])}." if found else ""),
+                           n=len(df) if o["missing"] != "pairwise" else None))
     fn = {"pearson": "pearson", "spearman": "spearman", "kendall": "kendall"}[method]
     res.code = ctx.code_intro(names) + f"print(df[{names!r}].corr(method={fn!r}))\nfrom scipy import stats\npair = df[[{names[0]!r}, {names[1]!r}]].dropna()\nprint(stats.{'pearsonr' if method == 'pearson' else 'spearmanr' if method == 'spearman' else 'kendalltau'}(pair[{names[0]!r}], pair[{names[1]!r}]))\n"
     return res

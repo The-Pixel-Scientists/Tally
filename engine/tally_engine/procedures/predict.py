@@ -13,7 +13,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import FAMILIES, GlmFit, auc, build_design, fit_glm, fit_linear, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
-from ..results import Result, bar_chart, col, fmt_num, fmt_p, forest_chart, histogram, line_chart, scatter_chart, significant, size_word
+from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, histogram, line_chart, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .describe import weights_note
 
@@ -290,10 +290,16 @@ def regression_linear(ctx, slots, o):
             {"what": "Cases with a standardised residual beyond ±3", "value": big}, {"what": "Largest Cook's distance", "value": float(cook.max())}, {"what": "Largest leverage", "value": float(h.max())}],
             ["A Cook's distance above 1 marks a case that moves the whole model."])
     if o["chart"]:
-        res.chart(scatter_chart("Residuals against predicted values", f.fitted, f.resid, x_label="Predicted", y_label="Residual", lines=[{"name": "Zero", "points": [[float(f.fitted.min()), 0.0], [float(f.fitted.max()), 0.0]]}]))
+        res.chart(told(scatter_chart("Residuals against predicted values", f.fitted, f.resid, x_label="Predicted", y_label="Residual", lines=[{"name": "Zero", "points": [[float(f.fitted.min()), 0.0], [float(f.fitted.max()), 0.0]]}]),
+                       headline=f"What the model of {ctx.short(y_name)} missed, case by case",
+                       description=f"A scatter plot of each case's residual (observed minus predicted {ctx.short(y_name)}) against its predicted value, for {fmt_n(len(f.resid))} cases, "
+                                   "with a line at zero. A model that fits leaves an even band around the line with no curve or funnel.",
+                       n=len(f.resid)))
         hres = histogram("Residuals", f.resid, x_label="Residual", weights=None if w is None else np.asarray(w))
         if hres:
-            res.chart(hres)
+            res.chart(told(hres, headline=f"How far the model of {ctx.short(y_name)} was out",
+                           description=f"A histogram of the {fmt_n(len(f.resid))} residuals (observed minus predicted {ctx.short(y_name)}). A model that fits leaves them centred on zero and roughly bell-shaped.",
+                           n=len(f.resid)))
     terms = " + ".join(covs + [f"C({x})" for x in factors + fixed])
     res.code = ctx.code_intro([y_name] + covs + factors + fixed) + (f"import statsmodels.formula.api as smf\nmodel = smf.{'wls' if ctx.weighted else 'ols'}('{y_name} ~ {terms}', data=df{', weights=w' if ctx.weighted else ''}).fit({'cov_type=' + repr('HC1') if ctx.weighted else ''})\nprint(model.summary())\n")
     return res
@@ -380,9 +386,14 @@ def regression_logistic(ctx, slots, o):
         {"obs": "Overall", "right": 100 * (tp + tn) / ww.sum(), "_total": True}], [f"Area under the ROC curve = {area:.3f} (0.5 is chance, 1 is perfect)."])
     res.sentence(fit_text + f", and it classified {100 * (tp + tn) / ww.sum():.1f}% of cases correctly (AUC = {fmt_num(area, 3)}). " + effects_sentence(d, rows, exp=True).replace("Significant predictors:", f"Significant predictors of “{yes}” (change in the odds):"))
     if o["chart"]:
-        res.chart(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio (log scale)", ref=1.0, log=True))
+        res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio (log scale)", ref=1.0, log=True),
+                       **ratio_words(rows, "Odds ratio", f"the odds of “{yes}”", int(n))))
         pts = roc_points(y, f.mu)
-        res.chart(line_chart("ROC curve", [pt[0] for pt in pts], [{"name": "Model", "values": [pt[1] for pt in pts]}, {"name": "Chance", "values": [pt[0] for pt in pts], "dashed": True}], x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1))
+        res.chart(told(line_chart("ROC curve", [pt[0] for pt in pts], [{"name": "Model", "values": [pt[1] for pt in pts]}, {"name": "Chance", "values": [pt[0] for pt in pts], "dashed": True}], x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1),
+                       headline=f"How well the model told “{yes}” from “{no}”: AUC {fmt_num(area, 3)}",
+                       description=f"An ROC curve: the share of “{yes}” cases caught (sensitivity) against the share of “{no}” cases wrongly caught, at every cut-off, beside the diagonal of chance. "
+                                   f"The area under it is {fmt_num(area, 3)}, where 0.5 is chance and 1 is perfect.",
+                       n=int(n)))
     terms = " + ".join(covs + [f"C({x})" for x in factors])
     res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\ndf['outcome'] = (df[{y_name!r}] == df[{y_name!r}].max()).astype(int)\nmodel = smf.logit('outcome ~ {terms}', data=df.dropna()).fit()\nprint(model.summary())\nprint(np.exp(model.params))  # odds ratios\n"
     return res
@@ -489,7 +500,8 @@ def glm(ctx, slots, o):
                                             fixed_note(ctx, df, fixed), left_out, se_note])
     res.sentence(f"The model of {ctx.short(y_name)} was {'significant' if significant(pm) else 'not significant'}, {test_text}. " + effects_sentence(d, rows, exp=ratio))
     if o["chart"] and ratio and p <= 40:
-        res.chart(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True))
+        res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
+                       **ratio_words(rows, ratio_name, ctx.short(y_name), int(n))))
     sm_family = {"poisson": "Poisson()", "negbin": "NegativeBinomial()", "gamma": "Gamma(sm.families.links.Log())", "logit": "Binomial()", "probit": "Binomial(sm.families.links.Probit())", "gaussian": "Gaussian()"}[fam]
     terms = " + ".join(covs + [f"C({x})" for x in factors])
     res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nmodel = smf.glm('{y_name} ~ {terms}', data=df, family=sm.families.{sm_family}).fit()\nprint(model.summary())\n"
@@ -928,3 +940,25 @@ def moderation(ctx, slots, o):
         res.chart(line_chart(f"{ctx.short(y, 40)} by {ctx.short(x, 40)}, at levels of {ctx.short(mod, 40)}", xs, series, x_label=ctx.short(x), y_label=f"Predicted {ctx.short(y, 40)}", numeric_x=True, studio=False))
     res.code = ctx.code_intro([x, mod, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, mod, y] + covs!r}].dropna()\nd['xc'] = d[{x!r}] - d[{x!r}].mean()\nd['wc'] = d[{mod!r}] - d[{mod!r}].mean()\nprint(smf.ols('{y} ~ xc * wc{''.join(' + ' + c for c in covs)}', d).fit().summary())\n")
     return res
+
+
+def ratio_words(rows: list[dict], ratio_name: str, what: str, n: int) -> dict:
+    """A forest chart of odds, rate or other ratios in words: which terms the
+    model found to change the outcome, and which way. Terms in different
+    units are not ranked against one another."""
+    shown = [r for r in rows if "exp" in r and r.get("exp_hi") is not None and r["exp_hi"] < 1e6 and r.get("exp")]
+    found = [r for r in shown if r.get("p") is not None and significant(r["p"])]
+    terms = f"{len(shown)} term{'s' if len(shown) != 1 else ''}"
+    out = {"n": n, "description": f"A forest plot of the {ratio_name.lower()} for each of the {terms} in the model of {what}, with 95% confidence intervals on a log scale "
+                                  f"and a line at 1, where a term makes no difference. {len(found)} of the {terms.split()[0]} intervals miss 1."}
+    if len(found) == 1:
+        r = found[0]
+        out["headline"] = f"{r['term']} {'raised' if r['exp'] > 1 else 'lowered'} {what} ({ratio_name.lower()} {fmt_num(r['exp'])})"
+    elif found:
+        up = [r["term"] for r in found if r["exp"] > 1]
+        down = [r["term"] for r in found if r["exp"] < 1]
+        both = lambda xs: xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+        out["headline"] = "; ".join(x for x in (f"{both(up)} raised {what}" if up else "", f"{both(down)} lowered {what}" if down else "") if x)
+    else:
+        out["headline"] = f"No term clearly changed {what}"
+    return out
