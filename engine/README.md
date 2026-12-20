@@ -47,6 +47,7 @@ uv run uvicorn tally_engine.app:app_factory --factory --port 8090
   `tally_engine/procedures/README.md` how to add an analysis.
 - `tests/`: the engine's tests, the made-up data they run on, and the figures from R every analysis is
   checked against. Its `README.md` has the detail.
+- `bench/`: how far the engine goes before a file is too big, measured, with what was found.
 - `pyproject.toml`: what the engine runs on, each library pinned to one version.
 
 ## Running the checks

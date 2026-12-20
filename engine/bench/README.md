@@ -1,0 +1,56 @@
+# engine/bench
+
+How far the engine goes before a file is too big. `measure.py` makes a file of made-up survey data at
+each size, opens it through the engine's own API, and times the steps a person takes, with each size
+in a fresh process so its peak memory is its own:
+
+```
+uv run python bench/measure.py --rows 100000,500000,1000000,2000000 --cols 40
+```
+
+It is not a test. It takes minutes, and its figures depend on the machine.
+
+## What it found (20 December 2026)
+
+The machine: Linux, 4 CPUs, 15 GB, Python 3.12. Each file has 40 variables: 13 measures, 13 codes from
+1 to 5, 13 short text and a weight. These figures are after the two speed-ups below.
+
+| Cases | Parquet MB | Open | Data window | Data check | Frequencies | Crosstabs, weighted | Regression | Compute | CSV download | Peak memory |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 100,000 | 15 | 1.1 s | 0.03 s | 0.7 s | 0.05 s | 0.09 s | 0.11 s | 0.7 s | 2.6 s | 0.6 GB |
+| 500,000 | 65 | 5.5 s | 0.07 s | 4.0 s | 0.10 s | 0.38 s | 0.26 s | 2.7 s | 12.9 s | 1.6 GB |
+| 1,000,000 | 126 | 11.9 s | 0.11 s | 10.0 s | 0.16 s | 0.74 s | 0.73 s | 6.1 s | 25.3 s | 2.9 GB |
+| 2,000,000 | 252 | 29.9 s | 0.20 s | 23.2 s | 0.33 s | 1.79 s | 1.50 s | 15.5 s | 59.3 s | 6.0 GB |
+
+Before the speed-ups, a million cases took 21.8 s to open, 15.7 s to check and 13.9 s for a Compute.
+
+## What it means
+
+- **The analyses are not the problem.** Even at two million cases every analysis tried answers in under
+  two seconds, and the Data view's window (100 cases) in a fifth of a second.
+- **Memory is the ceiling.** Peak memory is about 3 GB a million cases at 40 variables, some 23 times
+  the Parquet file. On a laptop with 8 GB, with the operating system and Tally's window beside it,
+  pandas runs out somewhere past two million cases at this width, or about 80 million cells. The
+  300 MB upload limit is reached first for most files.
+- **The slow steps are the ones that write the whole file**: opening (describing every variable and
+  writing Parquet), a Data menu change, the data check, and CSV downloads. Each is a wait the person
+  sees, not a failure.
+
+## Speed-ups made with this
+
+- `tidy_frame` (`datasets.py`) handles a column of text all at once instead of a value at a time,
+  with the same result (checked against the old code on mixed, blank and missing text). Opening a
+  file got about 2.5 times faster.
+- The data check (`quality.py`) no longer looks up value labels on a variable that has none, which
+  cost a call per distinct value on every measure. The check got about 3.5 times faster at 500,000
+  cases.
+
+## What comes next, and why not DuckDB yet
+
+DuckDB would let the grid and simple tables read a file larger than memory. But at the sizes people
+have open it would not speed up the analyses, which are already fast, and the memory goes on copies
+the engine makes of the whole file, which DuckDB would not remove. Cheaper fixes come first, each
+an issue of its own: write Parquet straight to disk and keep the undo copy by moving a file (#62),
+stop copying each file into a working cache on a desktop (#63), write CSV downloads in batches (#64),
+and set the limits from the computer's own memory (#65). Measure again after those; DuckDB is worth adding if people still need
+files of more than about 80 million cells.

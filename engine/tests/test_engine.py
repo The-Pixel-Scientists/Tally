@@ -609,3 +609,14 @@ def test_a_result_with_one_finding_opens_with_it():
     several = [{"type": "table"}, {"type": "sentence", "text": "a"}, {"type": "table"}, {"type": "sentence", "text": "b"}]
     assert answer_first(several) is several and answer_first([]) == []
 
+
+
+def test_text_is_tidied_the_same_whichever_way_it_arrives():
+    """tidy_frame reads a column of text all at once (fast) and anything
+    else a value at a time; both must give the same: blanks and spaces are
+    missing, everything else is kept as typed."""
+    raw = ["Leeds", " ", "", None, float("nan"), " Hull ", "007"]
+    want = ["Leeds", None, None, None, None, " Hull ", "007"]
+    for column in (pd.Series(raw, dtype=object), pd.Series(raw, dtype="str"), pd.Series(raw + [3], dtype=object)):
+        got = datasets.tidy_frame(pd.DataFrame({"x": column}))["x"]
+        assert got.dtype == object and got.tolist()[:7] == want, column.dtype

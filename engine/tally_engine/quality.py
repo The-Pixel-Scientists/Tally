@@ -289,7 +289,7 @@ def _no_answer_codes(var: dict, s: pd.Series) -> list:
     found = [x for x in values if NO_ANSWER_LABEL.search(str(labels.get(code_key(x), "")))] if labels else []
     codes = set(NO_ANSWER_HIGH) | set(NO_ANSWER_LOW)
     # A code the file itself names as an answer ("97 = Other") is an answer, whatever its number.
-    named = {x for x in values if str(labels.get(code_key(x), "")).strip()}
+    named = {x for x in values if str(labels.get(code_key(x), "")).strip()} if labels else set()
     maybe = [x for x in values if x in codes and x not in found and x not in named]
     rest = [x for x in values if x not in codes and x not in found]
     if maybe and len(rest) >= 2:
