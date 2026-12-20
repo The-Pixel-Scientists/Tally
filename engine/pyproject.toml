@@ -43,6 +43,8 @@ path = "tally_engine/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["tally_engine"]
 exclude = ["**/README.md"]
+# The release build writes the commit here (replay.version); git ignores it, so name it.
+artifacts = ["tally_engine/BUILD"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

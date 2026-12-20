@@ -290,3 +290,35 @@ def test_the_script_says_which_code_made_it(tmp_path, monkeypatch):
         assert chr(0x2014) not in text and "Keep it out of any repository" in text
     with pytest.raises(Exception):
         replay.script([], "A file")
+
+
+def script_metadata(text: str) -> dict:
+    """The script's PEP 723 block, read as the specification's own
+    reference code reads it."""
+    import re
+    import tomllib
+
+    found = [m for m in re.finditer(r"(?m)^# /// (?P<type>[a-zA-Z0-9-]+)$\s(?P<content>(^#(| .*)$\s)+)^# ///$", text) if m.group("type") == "script"]
+    assert len(found) == 1
+    content = "".join(line[2:] if line.startswith("# ") else line[1:] for line in found[0].group("content").splitlines(keepends=True))
+    return tomllib.loads(content)
+
+
+def test_the_script_says_what_it_needs_so_uv_can_run_it(monkeypatch):
+    """uv run reads the script's own list of what it needs (PEP 723). Every
+    script pins the analyses' libraries; one from a release also names the
+    engine at its commit, so uv fetches that very version; one zipped with
+    the engine does not need to."""
+    run = {"title": "Frequencies", "procedure": "frequencies", "spec": {"slots": {"vars": ["a"]}, "options": {}}, "at": "2026-12-08T10:00:00Z",
+           "reading": {"weight": None, "filter": None, "split": [], "variables": {"a": {"type": "number", "measure": "nominal", "decimals": 0}}}}
+    plain = script_metadata(replay.script([run], "A file"))
+    assert plain["requires-python"] == ">=3.12,<3.13"
+    assert [d.split("==")[0] for d in plain["dependencies"]] == list(replay.NEEDS) and all("==" in d for d in plain["dependencies"])
+    monkeypatch.setattr(replay, "version", lambda: "0123456789abcdef0123456789abcdef01234567")
+    released = script_metadata(replay.script([run], "A file"))
+    assert released["dependencies"][-1] == "tally-engine @ git+https://github.com/The-Pixel-Scientists/Tally@0123456789abcdef0123456789abcdef01234567#subdirectory=engine"
+    zipped = script_metadata(replay.script([run], "A file", bundled=True))
+    assert not any("tally-engine" in d for d in zipped["dependencies"])
+    text = replay.script([run], "A file", bundled=True)
+    assert "uv run" in text and "pip install -r requirements.txt" in text
+    ast.parse(text)
