@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Tally without the engine: it answers from answers recorded from Stats
-// Studio's engine (fixtures/recorded-engine.json, see fixtures/README.md). It
-// is a TypeScript port of Stats Studio's own stand-in, test/fake-stats.mjs,
-// and behaves the same: one sample file, six analyses that replay their
+// Tally without the engine: it answers from answers recorded from the engine
+// (fixtures/recorded-engine.json, see fixtures/README.md). It is a TypeScript
+// port of Stats Studio's own stand-in for its engine, and behaves the same: one sample file, six analyses that replay their
 // recorded result, the data check, three goals' suggestions, and weight,
 // split and filter. It adds one thing the stand-in has not got: a CSV the
 // person opens is read here, so the Data workspace can show it. Analyses of

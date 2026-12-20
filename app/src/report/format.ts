@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// A table cell as text. A port of formatValue in Stats Studio's
-// tools/admin/stats-charts.js, which follows format_value in the engine's
-// results.py, so the screen, Word and Excel show one number one way.
+// A table cell as text. A port of Stats Studio's page, which follows
+// format_value in the engine (engine/tally_engine), so the screen, Word and
+// Excel show one number one way.
 
 import type { Cell, ColumnFormat, TableBlock } from '../engine/types.ts';
 
