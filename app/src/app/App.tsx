@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
@@ -24,7 +24,10 @@ import { EngineWait } from '../shell/EngineWait.tsx';
 const byKey: Record<string, Workspace> = { '1': 'data', '2': 'analyse', '3': 'report' };
 
 function Window() {
-  const { workspace, setWorkspace, loading, openPath, say } = useStore();
+  const { workspace, setWorkspace, loading, openPath, say, saveProject } = useStore();
+  // The shell's listeners are set once; they reach the newest save through this.
+  const saveRef = useRef(saveProject);
+  saveRef.current = saveProject;
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [preferences, setPreferences] = useState(false);
@@ -55,11 +58,12 @@ function Window() {
     void listenToShell({
       open: (path) => void openPath(path),
       pending: openPending,
+      saveAs: (path) => void saveRef.current({ path }),
       menu: (action) => {
         if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
-        else if (action === 'save') say('Saving a project comes with the .tally project file (issue #22).');
+        else if (action === 'save') void saveRef.current();
         else setWorkspace(action.replace('workspace-', '') as Workspace);
       },
     }).then((s) => {
@@ -89,6 +93,10 @@ function Window() {
         // The shell's menu owns Ctrl+, in the desktop app and sends 'preferences'.
         e.preventDefault();
         setPreferences(true);
+      } else if (!desktop && key === 's') {
+        // The shell's File menu owns Ctrl+S and Ctrl+Shift+S in the desktop app.
+        e.preventDefault();
+        void saveRef.current({ as: e.shiftKey });
       } else if (!desktop && key === '/') {
         e.preventDefault();
         setShortcuts(true);

@@ -35,12 +35,14 @@ export async function newWindow(): Promise<void> {
  * Follows the shell's menus: File > Open sends a path, the View menu sends
  * an action. Returns a function that stops listening.
  */
-export async function listenToShell(handlers: { open: (path: string) => void; pending: () => void; menu: (action: MenuAction) => void }): Promise<() => void> {
+export async function listenToShell(handlers: { open: (path: string) => void; pending: () => void; menu: (action: MenuAction) => void; saveAs: (path: string) => void }): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
   const stops = await Promise.all([
     listen<{ path: string }>('file://open', (e) => handlers.open(e.payload.path)),
     listen<{ action: MenuAction }>('menu', (e) => handlers.menu(e.payload.action)),
     listen('file://pending', () => handlers.pending()),
+    // File > Save As: the shell has already asked where, and the path ends .tally.
+    listen<{ path: string }>('file://save-as', (e) => handlers.saveAs(e.payload.path)),
   ]);
   return () => stops.forEach((stop) => stop());
 }

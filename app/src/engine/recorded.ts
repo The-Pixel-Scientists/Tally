@@ -116,6 +116,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       file.name = name.trim();
       return copy(file);
     },
+    saveProject: async () => {
+      throw cannot('save a project');
+    },
     duplicateFile: async (id) => {
       const own = opened.get(id);
       if (!own) throw cannot('copy the sample file');

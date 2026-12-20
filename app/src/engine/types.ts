@@ -112,6 +112,10 @@ export interface DataFile {
   steps?: Step[];
   /** Whether the engine can take back the newest change. */
   can_undo?: boolean;
+  /** Where the file was last saved as a .tally project, if it was. */
+  project?: { path: string; saved_at?: string | null } | null;
+  /** Changed since it was last saved as a project; null when it never was. */
+  unsaved?: boolean | null;
 }
 
 export type Cell = string | number | null;

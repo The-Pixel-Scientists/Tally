@@ -511,4 +511,12 @@ describe('Tally', () => {
     await user.click(screen.getByRole('button', { name: /^Name: sorted descending/ }));
     expect(names()).toEqual(before);
   });
+
+  it('says that saving a project needs the desktop app, in a browser', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}s{/Control}');
+    expect(await screen.findByText(/Saving a project needs the desktop app/)).toBeTruthy();
+  });
 });

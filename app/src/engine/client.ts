@@ -85,6 +85,8 @@ export interface Engine {
   paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;
   duplicateFile(id: string): Promise<FileSummary>;
+  /** Saves the file, its results and steps as a .tally project: to path, or where it was last saved. */
+  saveProject(id: string, path?: string): Promise<DataFile>;
   /** Removes a file and its results for good. */
   deleteFile(id: string): Promise<void>;
 }
