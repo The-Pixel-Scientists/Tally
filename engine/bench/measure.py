@@ -55,7 +55,7 @@ def one(rows: int, cols: int, folder: str) -> dict:
         return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024   # kilobytes on Linux
 
     base = peak_mb()
-    c = TestClient(create_app(LocalStore(os.path.join(folder, "store")), cache_dir=os.path.join(folder, "cache")))
+    c = TestClient(create_app(LocalStore(os.path.join(folder, "store"))))
 
     def step(name, fn):
         t = time.perf_counter()

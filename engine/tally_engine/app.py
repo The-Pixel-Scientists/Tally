@@ -58,7 +58,7 @@ from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_fr
 from .expressions import FUNCTION_HELP
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
-from .storage import cache_dir as engine_cache_dir, create_store
+from .storage import create_store
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
@@ -109,14 +109,14 @@ class Guard:
         return await self.app(scope, receive, send)
 
 
-def create_app(store=None, *, token: str | None = None, port: int | None = None, cache_dir: str | None = None) -> FastAPI:
+def create_app(store=None, *, token: str | None = None, port: int | None = None) -> FastAPI:
     """token and port: the launch's, from __main__.py. Without a token (the
     tests, and a run by hand for development) nothing is guarded, so never
     serve an unguarded app on an address another machine can reach."""
     app = FastAPI(title="Tally engine", docs_url=None, redoc_url=None, openapi_url=None)
     store = store or create_store()
     store.delete_prefix("staging")      # uploads a closed or crashed run left half done
-    the_files = Files(store, str(cache_dir or engine_cache_dir()))
+    the_files = Files(store)
     if token:
         app.add_middleware(Guard, token=token, port=port)
     app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "Content-Range"],

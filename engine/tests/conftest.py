@@ -31,7 +31,7 @@ def store(tmp_path):
 
 @pytest.fixture()
 def files(store, tmp_path):
-    return Files(store, str(tmp_path / "cache"))
+    return Files(store)
 
 
 _COPIES = tempfile.TemporaryDirectory()

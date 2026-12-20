@@ -1,8 +1,11 @@
-"""Where data files are kept: a folder on the person's own disk.
+r"""Where data files are kept: a folder on the person's own disk.
 
 Layout inside the folder:
 
-  files/<id>/data.parquet   the data, one column per variable
+  files/<id>/data-<tag>.parquet
+                            the data, one column per variable, under a
+                            new name at each save (so a read never stands
+                            in a save's way); the description names it
   files/<id>/meta.json      its name, variables, labels, weight, filter
                             and dates
   files/<id>/output.json    the results run on it
@@ -118,6 +121,10 @@ class LocalStore:
             tmp.replace(b)
         return True
 
+    def local_path(self, key: str) -> Path:
+        """Where the file is on disk, to read it in place."""
+        return self._path(key)
+
     def copy_into(self, key: str, out) -> None:
         """The file's bytes written to an open file, a piece at a time."""
         with open(self._path(key), "rb") as f:
@@ -165,14 +172,3 @@ def data_dir() -> Path:
     from platformdirs import user_data_dir
 
     return Path(user_data_dir("Tally", appauthor=False)) / "engine"
-
-
-def cache_dir() -> Path:
-    """Copies of data files made while working on them, which can be
-    deleted at any time: TALLY_CACHE_DIR, or the system's cache folder."""
-    folder = os.environ.get("TALLY_CACHE_DIR")
-    if folder:
-        return Path(folder)
-    from platformdirs import user_cache_dir
-
-    return Path(user_cache_dir("Tally", appauthor=False)) / "engine"

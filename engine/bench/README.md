@@ -45,12 +45,19 @@ Before the speed-ups, a million cases took 21.8 s to open, 15.7 s to check and 1
   cost a call per distinct value on every measure. The check got about 3.5 times faster at 500,000
   cases.
 
+- The data is written straight to disk, and the undo copy is a second name for the old file, not
+  a copy read through memory (#62).
+- Each file's data is read where it is kept rather than copied into a working cache first, so a
+  file takes half the disk space it did (#63). Each save writes the data under a new name, so a
+  read that has the old file open never stands in a save's way, on Windows either. Measured again
+  at a million cases after both: open 11.3 s, check 9.0 s, Compute 5.8 s, peak 2.8 GB, so the
+  speed is the same and the gain is disk space and fewer writes.
+
 ## What comes next, and why not DuckDB yet
 
 DuckDB would let the grid and simple tables read a file larger than memory. But at the sizes people
 have open it would not speed up the analyses, which are already fast, and the memory goes on copies
 the engine makes of the whole file, which DuckDB would not remove. Cheaper fixes come first, each
-an issue of its own: write Parquet straight to disk and keep the undo copy by moving a file (#62),
-stop copying each file into a working cache on a desktop (#63), write CSV downloads in batches (#64),
-and set the limits from the computer's own memory (#65). Measure again after those; DuckDB is worth adding if people still need
+an issue of its own: write CSV downloads in batches (#64), and set the limits from the computer's
+own memory (#65). Measure again after those; DuckDB is worth adding if people still need
 files of more than about 80 million cells.
