@@ -18,6 +18,8 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 
+use crate::files::Files;
+
 /// Emitted to one window with a [`MenuAction`] when its menu item is chosen.
 pub const MENU_EVENT: &str = "menu";
 /// Emitted to one window with an [`OpenFile`] when the user picks a file
@@ -31,10 +33,14 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("workspace-report", "Report"),
     ("find", "Find Anything"),
     ("shortcuts", "Keyboard Shortcuts"),
+    ("save", "Save"),
 ];
 
 const OPEN: &str = "open";
 const NEW_WINDOW: &str = "new-window";
+const SAVE_AS: &str = "save-as";
+const CLEAR_RECENT: &str = "clear-recent";
+const RECENT_PREFIX: &str = "recent:";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct MenuAction {
@@ -79,9 +85,42 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         ..Default::default()
     };
 
+    let recent_paths = app
+        .try_state::<Files>()
+        .map(|f| f.recent())
+        .unwrap_or_default();
+    let mut recent = SubmenuBuilder::new(app, "Open Recent");
+    for (i, path) in recent_paths.iter().enumerate() {
+        let label = path.display().to_string();
+        recent = recent.item(&item(&format!("{RECENT_PREFIX}{i}"), &label, None)?);
+    }
+    if recent_paths.is_empty() {
+        recent = recent.item(&MenuItem::with_id(
+            app,
+            "recent-none",
+            "No Recent Files",
+            false,
+            None::<&str>,
+        )?);
+    }
+    let recent = recent
+        .separator()
+        .item(&MenuItem::with_id(
+            app,
+            CLEAR_RECENT,
+            "Clear Recent",
+            !recent_paths.is_empty(),
+            None::<&str>,
+        )?)
+        .build()?;
+
     let file = SubmenuBuilder::new(app, "File")
         .item(&item(NEW_WINDOW, "New Window", Some("CmdOrCtrl+Shift+N"))?)
         .item(&item(OPEN, "Open…", Some("CmdOrCtrl+O"))?)
+        .item(&recent)
+        .separator()
+        .item(&item("save", "Save", Some("CmdOrCtrl+S"))?)
+        .item(&item(SAVE_AS, "Save As…", Some("CmdOrCtrl+Shift+S"))?)
         .separator()
         .item(&PredefinedMenuItem::close_window(
             app,
@@ -156,9 +195,24 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
             let target = front.map(|w| w.label().to_string());
             pick_data_file(app, move |path| {
                 if let (Some(path), Some(label)) = (path, target) {
+                    crate::files::add_recent(&handle, path.clone());
                     let _ = handle.emit_to(label.as_str(), OPEN_EVENT, OpenFile { path });
                 }
             });
+        }
+        SAVE_AS => {
+            if let Some(window) = front {
+                crate::files::save_as(app, window.label().to_string());
+            }
+        }
+        CLEAR_RECENT => crate::files::clear_recent(app),
+        other if other.starts_with(RECENT_PREFIX) => {
+            let index: Option<usize> = other[RECENT_PREFIX.len()..].parse().ok();
+            let recent = app.state::<Files>().recent();
+            if let (Some(path), Some(window)) = (index.and_then(|i| recent.get(i)), front) {
+                let _ = window.emit_to(window.label(), OPEN_EVENT, OpenFile { path: path.clone() });
+                crate::files::add_recent(app, path.clone());
+            }
         }
         other if INTERFACE_ACTIONS.iter().any(|(a, _)| *a == other) => {
             if let Some(window) = front {
@@ -175,8 +229,18 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     }
 }
 
+/// Rebuilds the menu bar, after the recent files change.
+pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
+    match build(app) {
+        Ok(menu) => {
+            let _ = app.set_menu(menu);
+        }
+        Err(e) => eprintln!("tally: could not rebuild the menu: {e}"),
+    }
+}
+
 /// The focused window, or failing that the newest one.
-fn front_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
+pub fn front_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
     let windows = app.webview_windows();
     windows
         .values()

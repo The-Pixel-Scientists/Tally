@@ -61,6 +61,15 @@ Its stdout and stderr go to the shell's log, one line at a time.
   Requests in flight fail.
 - At exit, closes the engine's stdin, waits up to 3 seconds, then kills it.
 
+## Files the system opens
+
+`.tally` files are associated with Tally in every installer. Opening one
+(or starting Tally with paths on its command line) while Tally runs hands
+the paths to the running app, which brings its front window up; only one
+copy of Tally, and so one engine, runs at a time. The shell adds the paths
+to the recent list and queues them for the interface; it never reads the
+files itself.
+
 ## What the interface sees
 
 | Call | Returns |
@@ -72,10 +81,15 @@ Its stdout and stderr go to the shell's log, one line at a time.
 | `invoke("pick_data_file_command")` | The path picked in the system's Open dialog, or `null` |
 | `invoke("new_window_command")` | Nothing. Opens another window on the same engine |
 | Event `file://open` | `{ path }`, to the front window, after File > Open (Ctrl+O) |
-| Event `menu` | `{ action }`, to the front window: `workspace-data`, `workspace-analyse`, `workspace-report`, `find` or `shortcuts` |
+| Event `menu` | `{ action }`, to the front window: `workspace-data`, `workspace-analyse`, `workspace-report`, `find`, `shortcuts` or `save` |
+| Event `file://save-as` | `{ path }`, to the front window, after File > Save As (Ctrl+Shift+S); the path ends `.tally` |
+| Event `file://pending` | Nothing. Files the system asked Tally to open are waiting: call `take_pending_opens` |
+| `invoke("take_pending_opens")` | The waiting paths, each once. Call it when the page starts and on `file://pending` |
+| `invoke("recent_files")` | Recent files, newest first, at most 10 |
+| `invoke("add_recent_file", { path })` | Nothing. Adds a file the interface opened or saved to File > Open Recent |
 
-The shell owns Ctrl+O, Ctrl+Shift+N, Ctrl+W, Ctrl+/ (Cmd on a Mac) and
-Quit, so the interface should not bind those in the page. The View menu
+The shell owns Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Shift+N, Ctrl+W, Ctrl+/
+(Cmd on a Mac) and Quit, so the interface should not bind those in the page. The View menu
 items carry no shortcut, so the page's own Ctrl+1 to 3 and Ctrl+K fire once.
 
 `state` is one of `starting`, `ready`, `restarting`, `failed` and `stopped`.
