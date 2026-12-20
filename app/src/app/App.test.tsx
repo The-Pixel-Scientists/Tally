@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
+import { EngineError } from '../engine/client.ts';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import { App } from './App.tsx';
@@ -109,5 +110,23 @@ describe('Tally', () => {
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(remove).toHaveBeenCalledOnce();
     expect(screen.getAllByRole('article').length).toBe(5);
+  });
+
+  it('asks before opening a file that may not fit in memory', async () => {
+    const user = userEvent.setup();
+    const base = recordedEngine(recording as unknown as Recording);
+    const upload = vi.fn(async (file: File, options?: { anyway?: boolean }) => {
+      if (!options?.anyway) throw new EngineError('This file needs about 6 GB and this computer has 3 GB free.', 409, { too_big: { needed_bytes: 6e9, available_bytes: 3e9 } });
+      return base.upload(file);
+    });
+    const { container } = render(<App engine={{ ...base, upload }} />);
+    await screen.findByRole('grid');
+    const csv = new File(['a,b\n1,2\n'], 'huge.csv', { type: 'text/csv' });
+    await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!, csv);
+    const dialog = await screen.findByRole('dialog', { name: 'Open huge.csv?' });
+    expect(within(dialog).getByText(/about 6 GB/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Open anyway' }));
+    await waitFor(() => expect(upload).toHaveBeenLastCalledWith(csv, { anyway: true }));
+    expect(await screen.findByRole('heading', { name: 'huge', level: 1 })).toBeTruthy();
   });
 });

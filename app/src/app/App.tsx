@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { ShortcutsDialog } from '../fairfold/dialog/ShortcutsDialog.tsx';
 
 import { AnalyseWorkspace } from '../analyse/AnalyseWorkspace.tsx';
@@ -104,6 +105,7 @@ function Window() {
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} />
+      <TooBigDialog />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
       <Toasts />
     </>

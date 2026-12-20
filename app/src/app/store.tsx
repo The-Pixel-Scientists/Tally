@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
+import { tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import type { Engine } from '../engine/index.ts';
 import type { Catalogue, DataFile, FileSummary, Result, RunRequest } from '../engine/types.ts';
@@ -21,6 +22,12 @@ export interface Toast {
   action?: { label: string; run: () => void };
   /** Runs when the toast closes any other way: timed out or dismissed. */
   onClose?: () => void;
+}
+
+export interface TooBig {
+  name: string;
+  message: string;
+  open: () => void;
 }
 
 interface Store {
@@ -38,6 +45,9 @@ interface Store {
   openFile: (id: string) => Promise<void>;
   upload: (file: File) => Promise<void>;
   openPath: (path: string) => Promise<void>;
+  /** A file the engine warned may not fit in memory, waiting for the person to say. */
+  tooBig: TooBig | null;
+  answerTooBig: (open: boolean) => void;
   run: (request: RunRequest) => Promise<Result | null>;
   /** Stops the analysis in progress, where the engine can. Null where it cannot. */
   cancelRun: (() => void) | null;
@@ -147,28 +157,40 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     };
   }, [engine, openFile, fail]);
 
+  const [waiting, setWaiting] = useState<TooBig | null>(null);
+  const answerTooBig = useCallback(
+    (open: boolean) => {
+      const asked = waiting;
+      setWaiting(null);
+      if (open) asked?.open();
+    },
+    [waiting],
+  );
+
   const upload = useCallback(
-    async (chosen: File) => {
+    async (chosen: File, anyway = false) => {
       if (!engine) return;
       try {
-        const next = await engine.upload(chosen);
+        const next = await engine.upload(chosen, { anyway });
         setFiles(await engine.files());
         setFile(next);
         setResults([]);
         setWorkspace('data');
         say(`Opened ${chosen.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
       } catch (error) {
-        fail(error);
+        const big = tooBig(error);
+        if (big && !anyway) setWaiting({ name: chosen.name, message: big.message, open: () => void upload(chosen, true) });
+        else fail(error);
       }
     },
     [engine, fail, say],
   );
 
   const openPath = useCallback(
-    async (path: string) => {
+    async (path: string, anyway = false) => {
       if (!engine) return;
       try {
-        const next = await engine.openPath(path);
+        const next = await engine.openPath(path, { anyway });
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         setFiles(await engine.files());
         setFile(next);
@@ -176,7 +198,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setWorkspace('data');
         say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
       } catch (error) {
-        fail(error);
+        const big = tooBig(error);
+        if (big && !anyway) setWaiting({ name: path.split(/[\\/]/).at(-1) ?? path, message: big.message, open: () => void openPath(path, true) });
+        else fail(error);
       }
     },
     [engine, fail, say],
@@ -265,8 +289,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, []);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, focusResult, openFile, upload, openPath, waiting, answerTooBig, run, cancelRun, deleteResult, transform, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
