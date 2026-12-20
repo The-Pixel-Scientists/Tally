@@ -13,12 +13,17 @@
 # releases/latest/download/latest.json, and a draft is never "latest".
 #
 # The tag must match the version in src-tauri/tauri.conf.json.
+#
+# Instead of pushing a tag, a maintainer can press "Run workflow" on this
+# workflow for main: it tags the chosen commit v<version from
+# tauri.conf.json> itself, and refuses if that tag already exists.
 
 name: Release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,19 +41,44 @@ jobs:
     name: Check the tag matches the app's version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
-      - name: Compare the tag with tauri.conf.json
+          persist-credentials: ${{ github.event_name == 'workflow_dispatch' }}
+      - name: Compare the tag with tauri.conf.json, or make the tag
+        id: tag
         env:
-          TAG: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
         run: |
           version=$(jq --raw-output .version src-tauri/tauri.conf.json)
-          if [ "v$version" != "$TAG" ]; then
-            echo "The tag $TAG does not match version $version in src-tauri/tauri.conf.json." >&2
-            exit 1
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$REF_TYPE" != branch ]; then
+              echo "Run this from a branch (main); pushing a tag runs it by itself." >&2
+              exit 1
+            fi
+            tag="v$version"
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+              echo "$tag already exists. Raise the version in src-tauri/tauri.conf.json first." >&2
+              exit 1
+            fi
+            git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              tag -a "$tag" -m "Tally $version" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
+          else
+            tag=$REF_NAME
+            if [ "v$version" != "$tag" ]; then
+              echo "The tag $tag does not match version $version in src-tauri/tauri.conf.json." >&2
+              exit 1
+            fi
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   installers:
     name: Installers
@@ -59,10 +89,11 @@ jobs:
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      TALLY_UPDATER_PUBKEY: ${{ secrets.TALLY_UPDATER_PUBKEY }}
 
   publish:
     name: Draft the GitHub release
-    needs: installers
+    needs: [version, installers]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -84,14 +115,14 @@ jobs:
           path: records
       - name: Write latest.json and SHA256SUMS
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
           mkdir -p records/build
-          mv dist/runtime-*.json dist/sizes-*.json records/build/
+          mv dist/runtime-*.json dist/sizes-*.json dist/native-libraries-*.json records/build/
           python3 scripts/release_manifest.py --dir dist --tag "$TAG" --repo "$REPO" \
             --notes "See the release notes at https://github.com/$REPO/releases/tag/$TAG" \
-            --out dist/latest.json
+            --out dist/latest.json --addons-out dist/addons.json
           (cd records/build && for f in *.json; do mv "$f" "../build-$f"; done) && rmdir records/build
           cp records/* dist/
           (cd dist && sha256sum -- * > SHA256SUMS)
@@ -99,7 +130,7 @@ jobs:
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
           gh release create "$TAG" --repo "$REPO" --draft --verify-tag \

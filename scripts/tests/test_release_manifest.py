@@ -2,6 +2,10 @@
 """Tests for scripts/release_manifest.py. Run: python3 -m unittest discover -s scripts/tests"""
 
 import datetime as dt
+import hashlib
+import io
+import json
+import tarfile
 import sys
 import tempfile
 import unittest
@@ -66,9 +70,69 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(rm.ManifestError, "expected one file"):
             self.build()
 
+    def test_full_installers_left_out(self):
+        for name in ("Tally_0.1.0_x64-full-setup.exe", "Tally_0.1.0_x64_en-US-full.msi"):
+            (self.folder / name).write_bytes(b"x")
+            (self.folder / f"{name}.sig").write_text("sig")
+        data = self.build()
+        self.assertEqual(data["platforms"]["windows-x86_64"]["signature"], "sig-Tally_0.1.0_x64-setup.exe")
+        self.assertEqual(data["platforms"]["windows-x86_64-msi"]["signature"], "sig-Tally_0.1.0_x64_en-US.msi")
+
     def test_tag_must_start_with_v(self):
         with self.assertRaisesRegex(rm.ManifestError, "starts with v"):
             self.build(tag="0.1.0")
+
+
+def addon_archive(folder, platform, meta=None, sign=True):
+    meta = meta or {"name": "duckdb", "version": "2.0.1", "tally": "0.1.0", "python": "3.12",
+                    "platform": platform}
+    path = folder / f"tally-addon-duckdb_0.1.0_{platform}.tar.gz"
+    with tarfile.open(path, "w:gz") as tar:
+        for name, data in (("addon.json", json.dumps(meta).encode()), ("duckdb/__init__.py", b"")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    if sign:
+        (folder / f"{path.name}.sig").write_text(f"sig-{platform}\n")
+    return path
+
+
+class AddonTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.archives = {p: addon_archive(self.folder, p) for p in rm.ADDON_PLATFORMS}
+
+    def build(self):
+        return rm.addons(self.folder, "v0.1.0", "The-Pixel-Scientists/Tally")
+
+    def test_every_platform(self):
+        data = self.build()
+        self.assertEqual(data["duckdb"]["version"], "2.0.1")
+        entry = data["duckdb"]["platforms"]["darwin-aarch64"]
+        archive = self.archives["darwin-aarch64"]
+        self.assertEqual(entry["signature"], "sig-darwin-aarch64")
+        self.assertEqual(entry["sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+        self.assertEqual(
+            entry["url"],
+            "https://github.com/The-Pixel-Scientists/Tally/releases/download/v0.1.0/" + archive.name,
+        )
+        self.assertEqual(sorted(data["duckdb"]["platforms"]), sorted(rm.ADDON_PLATFORMS))
+
+    def test_missing_platform(self):
+        self.archives["linux-x86_64"].unlink()
+        with self.assertRaisesRegex(rm.ManifestError, "linux-x86_64"):
+            self.build()
+
+    def test_missing_signature(self):
+        (self.folder / (self.archives["windows-x86_64"].name + ".sig")).unlink()
+        with self.assertRaisesRegex(rm.ManifestError, "has no signature"):
+            self.build()
+
+    def test_addon_json_must_match(self):
+        addon_archive(self.folder, "darwin-x86_64",
+                      {"name": "duckdb", "version": "2.0.1", "tally": "0.1.0", "platform": "linux-x86_64"})
+        with self.assertRaisesRegex(rm.ManifestError, "does not match"):
+            self.build()
 
 
 if __name__ == "__main__":
