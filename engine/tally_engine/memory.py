@@ -121,3 +121,41 @@ def most_clustered(free: int | None = None) -> int:
 
 def gb(n: int) -> str:
     return f"{n / GB:.1f} GB" if n >= GB else f"{max(1, round(n / MB)):,} MB"
+
+
+_last_given = 0.0
+_giving = __import__("threading").Lock()
+
+
+def give_back(every: float = 2.0) -> bool:
+    """Hand memory the engine has finished with back to the system, after
+    a step that used a lot (opening, a change, the check, a download,
+    closing a file). Python's allocator and pyarrow's keep freed memory for
+    reuse; on a laptop with little memory it is better given back, so
+    other programs (and Tally's own window) have it. At most once every few
+    seconds, and never two at once. Returns whether it ran."""
+    import gc
+    import time
+
+    global _last_given
+    if time.monotonic() - _last_given < every or not _giving.acquire(blocking=False):
+        return False
+    try:
+        _last_given = time.monotonic()
+        gc.collect()
+        try:
+            import pyarrow as pa
+
+            pa.default_memory_pool().release_unused()
+        except Exception:       # noqa: BLE001  (an older pyarrow, or none: nothing to give back there)
+            pass
+        if sys.platform.startswith("linux"):
+            try:
+                import ctypes
+
+                ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except (OSError, AttributeError):       # not glibc (musl): it gives memory back by itself
+                pass
+        return True
+    finally:
+        _giving.release()

@@ -300,3 +300,12 @@ def test_the_catalogue_says_when_one_of_two_boxes_must_be_filled(client):
     for pid in ("regression_linear", "tree"):
         got = client.post(f"/files/{f['id']}/run", json={"procedure": pid, "spec": {"slots": {"dependent": ["score1"]}}})
         assert got.status_code == 400 and got.json()["error"] == "Add at least one predictor."
+
+
+def test_memory_is_handed_back_at_most_every_few_seconds():
+    from tally_engine import memory
+
+    memory._last_given = 0.0
+    assert memory.give_back() is True
+    assert memory.give_back() is False                  # straight after: not again
+    assert memory.give_back(every=0) is True
