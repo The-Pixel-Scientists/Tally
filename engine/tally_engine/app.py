@@ -54,7 +54,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import chooser, export as exporting, memory, project, quality, readers, replay, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
-                       maybe_dates, read_upload, summary)
+                       maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
@@ -295,16 +295,25 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     store.delete_prefix(f"staging/{upload}")
         return await run_in_threadpool(work)
 
+    TYPELESS = ("CSV", "tab-separated text", "text", "Excel", "OpenDocument spreadsheet", "JSON", "JSON Lines")     # dates are found in these
+
     def take_in(files: Files, path: str, name: str, data: dict) -> dict:
         """A data file read into a new file of Tally's: from an upload, or
         straight from the person's disk."""
+        title = clean_name(data.get("name") or re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        # A file whose reading would take more than half the memory free is
+        # read a batch of columns at a time (a pass over the file for each),
+        # with the same result; any other is read whole, which is quicker.
+        if memory.needed(os.path.getsize(path), ext) > (memory.available() or 0) / 2:
+            pieces = read_in_pieces(path, name)
+            if pieces is not None:
+                dates = pieces.details["format"] in TYPELESS
+                return files.adopt(title, pieces, pieces.known, {"kind": "upload", "file_name": name, **pieces.details}, dates=dates)
         df, known, details = read_upload(path, name, data.get("sheet"))
-        if details["format"] in ("CSV", "tab-separated text", "text", "Excel", "OpenDocument spreadsheet", "JSON", "JSON Lines"):
-            df = maybe_dates(df)
         if not len(df):
             raise Problem("That file has column names but no rows of data.")
-        title = clean_name(data.get("name") or re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
-        return files.adopt(title, df, known, {"kind": "upload", "file_name": name, **details})
+        return files.adopt(title, df, known, {"kind": "upload", "file_name": name, **details}, dates=details["format"] in TYPELESS)
 
     @app.post("/files/open")
     async def open_path(request: Request):

@@ -33,6 +33,7 @@ import re
 import secrets
 import tempfile
 from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 
 import numpy as np
@@ -306,6 +307,125 @@ def _read_text_table(path: str, ext: str) -> pd.DataFrame:
     raise Problem(f"That file's text encoding could not be read ({last}). Save it as CSV UTF-8 and try again.")
 
 
+STATS_READERS = ("sav", "zsav", "por", "dta", "sas7bdat", "xpt")
+
+
+def _stats_reader(ext: str):
+    import pyreadstat
+
+    reader = {"sav": pyreadstat.read_sav, "zsav": pyreadstat.read_sav, "por": pyreadstat.read_por, "dta": pyreadstat.read_dta,
+              "sas7bdat": pyreadstat.read_sas7bdat, "xpt": pyreadstat.read_xport}[ext]
+    kwargs = {"user_missing": True} if ext in ("sav", "zsav", "por", "dta") else {}
+    return reader, kwargs
+
+
+def _described(m) -> dict[str, dict]:
+    """What an SPSS, Stata or SAS file says of each variable: its label,
+    value labels, measure and missing codes, by its own name."""
+    known: dict[str, dict] = {}
+    labels = dict(zip(m.column_names, m.column_labels or []))
+    measures = getattr(m, "variable_measure", None) or {}
+    ranges = getattr(m, "missing_ranges", None) or {}
+    value_labels = getattr(m, "variable_value_labels", None) or {}
+    for col in m.column_names:
+        k: dict = {"label": labels.get(col) or ""}
+        if col in value_labels:
+            k["values"] = {code_key(a): str(b) for a, b in value_labels[col].items()}
+        if measures.get(col) in MEASURES:
+            k["measure"] = measures[col]
+        discrete, span = [], None
+        for r in ranges.get(col, []):
+            lo, hi = r.get("lo"), r.get("hi")
+            if lo == hi:
+                discrete.append(lo)
+            else:
+                span = [lo, hi]
+        if discrete:
+            k["missing"] = discrete
+        if span:
+            k["missing_range"] = span
+        known[col] = k
+    return known
+
+
+def _encoding(path: str) -> str:
+    """The first of the encodings tried for a text file that reads the
+    whole file, checked a piece at a time rather than held."""
+    import codecs
+
+    for enc in ("utf-8-sig", "cp1252"):
+        decoder = codecs.getincrementaldecoder(enc)()
+        try:
+            with open(path, "rb") as f:
+                while chunk := f.read(1 << 20):
+                    decoder.decode(chunk)
+                decoder.decode(b"", final=True)
+            return enc
+        except UnicodeDecodeError:
+            continue
+    return "latin-1"
+
+
+@dataclass
+class Pieces:
+    """A data file read a batch of columns at a time, for a file too large
+    to read whole in the memory free (Files.adopt). take(names) gives those
+    columns with every case, read exactly as reading the whole file would
+    read them."""
+    columns: list
+    take: Callable
+    known: dict
+    details: dict
+
+
+def read_in_pieces(path: str, file_name: str) -> Pieces | None:
+    """A file to read a batch of columns at a time: CSV and tab-separated
+    text, Parquet, SPSS, Stata and SAS, whose readers can pick columns.
+    None for any other kind, or one whose column names repeat; read_upload
+    reads those whole. Each batch costs another pass over the file, so it
+    is used only when the whole would not fit (app.take_in)."""
+    ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
+    details: dict = {"format": FILE_TYPES.get(ext, "")}
+    try:
+        if ext in ("csv", "tsv", "txt"):
+            enc = _encoding(path)
+            sep = "\t" if ext == "tsv" else _separator(path, enc)
+            head = pd.read_csv(path, sep=sep, engine="c", encoding=enc, nrows=0)
+            columns = list(head.columns)
+
+            def take(names):
+                at = [columns.index(n) for n in names]
+                return pd.read_csv(path, sep=sep, engine="c", encoding=enc, usecols=at)[names]
+            known: dict = {}
+        elif ext == "parquet":
+            import pyarrow.parquet as pq
+
+            schema = pq.read_schema(path)
+            index = set()
+            if schema.pandas_metadata:
+                index = {c for c in schema.pandas_metadata.get("index_columns", []) if isinstance(c, str)}
+            columns = [n for n in schema.names if n not in index]
+
+            def take(names):
+                return pd.read_parquet(path, columns=list(names)).reset_index(drop=True)[list(names)]
+            known = {}
+        elif ext in STATS_READERS:
+            reader, kwargs = _stats_reader(ext)
+            _, m = reader(path, apply_value_formats=False, metadataonly=True, **kwargs)
+            columns = list(m.column_names)
+            known = _described(m)
+
+            def take(names):
+                return reader(path, apply_value_formats=False, usecols=list(names), **kwargs)[0][list(names)]
+        else:
+            return None
+    except Exception:            # noqa: BLE001  (read_upload will read it whole and say what is wrong)
+        return None
+    if not columns or len(set(columns)) != len(columns) or len(columns) > MAX_VARIABLES:
+        return None
+    return Pieces(columns, take, known, details)
+
+
 def read_upload(path: str, file_name: str, sheet: str | None = None) -> tuple[pd.DataFrame, dict[str, dict], dict]:
     """A data file in any format Tally opens, as (data, what is known
     of each variable by its original name, details for the file's source)."""
@@ -331,34 +451,9 @@ def read_upload(path: str, file_name: str, sheet: str | None = None) -> tuple[pd
         elif ext in ("json", "jsonl", "ndjson"):
             df = readers.read_json(path, lines=ext != "json")
         else:
-            import pyreadstat
-
-            reader = {"sav": pyreadstat.read_sav, "zsav": pyreadstat.read_sav, "por": pyreadstat.read_por, "dta": pyreadstat.read_dta,
-                      "sas7bdat": pyreadstat.read_sas7bdat, "xpt": pyreadstat.read_xport}[ext]
-            kwargs = {"user_missing": True} if ext in ("sav", "zsav", "por", "dta") else {}
+            reader, kwargs = _stats_reader(ext)
             df, m = reader(path, apply_value_formats=False, **kwargs)
-            labels = dict(zip(m.column_names, m.column_labels or []))
-            measures = getattr(m, "variable_measure", None) or {}
-            ranges = getattr(m, "missing_ranges", None) or {}
-            value_labels = getattr(m, "variable_value_labels", None) or {}
-            for col in m.column_names:
-                k: dict = {"label": labels.get(col) or ""}
-                if col in value_labels:
-                    k["values"] = {code_key(a): str(b) for a, b in value_labels[col].items()}
-                if measures.get(col) in MEASURES:
-                    k["measure"] = measures[col]
-                discrete, span = [], None
-                for r in ranges.get(col, []):
-                    lo, hi = r.get("lo"), r.get("hi")
-                    if lo == hi:
-                        discrete.append(lo)
-                    else:
-                        span = [lo, hi]
-                if discrete:
-                    k["missing"] = discrete
-                if span:
-                    k["missing_range"] = span
-                known[col] = k
+            known = _described(m)
     except Problem:
         raise
     except readers.ReadError as e:
@@ -662,22 +757,32 @@ class Files:
         self._sweep(meta)
         return meta
 
-    def adopt(self, name: str, df: pd.DataFrame, known: dict[str, dict] | None = None, source: dict | None = None, batch: int = 8) -> dict:
+    def adopt(self, name: str, df, known: dict[str, dict] | None = None, source: dict | None = None, batch: int = 8, dates: bool = False) -> dict:
         """A data file just read, made a new file of Tally's: the same file
-        and description as create(name, *adopt_frame(df, known)), worked a
-        batch of columns at a time. Each batch is taken out of df (which is
-        left empty), tidied, described and turned into compact Arrow
-        columns, so the whole file is never held twice over in pandas, and
-        each column is tidied and described once rather than twice."""
+        and description as create(name, *adopt_frame(maybe_dates(df) if dates
+        else df, known)), worked a batch of columns at a time. Each batch is
+        taken out of df (which is left empty), or read from the file when df
+        is a Pieces (read_in_pieces), then tidied, described and turned into
+        compact Arrow columns. So the whole file is never held twice over in
+        pandas, or, read in pieces, never held whole at all; and each column
+        is tidied and described once rather than twice."""
         import pyarrow as pa
 
-        if df.columns.has_duplicates:        # cannot be taken out a column at a time by name
-            df, variables = adopt_frame(df, known)
+        if isinstance(df, pd.DataFrame) and df.columns.has_duplicates:        # cannot be taken out a column at a time by name
+            df, variables = adopt_frame(maybe_dates(df) if dates else df, known)
             return self.create(name, df, {v["name"]: v for v in variables}, source)
+        if isinstance(df, Pieces):
+            original, take = list(df.columns), df.take
+            rows = None
+        else:
+            frame_in = df
+            original, rows = list(df.columns), len(df)
+
+            def take(cols):
+                return pd.DataFrame({c: frame_in.pop(c) for c in cols})
         known = known or {}
         taken: set[str] = set()
         info: dict[str, dict] = {}
-        original = list(df.columns)
         names = []
         for col in original:
             n = safe_var_name(col, taken)
@@ -686,15 +791,24 @@ class Files:
             if not k.get("label") and str(col) != n:
                 k["label"] = str(col)
             info[n] = k
-        rows = len(df)
-        index = pd.RangeIndex(rows)
         variables, arrays, empties = [], [], {}
         for i in range(0, len(original), batch):
+            got = take(original[i:i + batch])
+            if dates:
+                got = maybe_dates(got)
+            if rows is None:
+                rows = len(got)
+                if not rows:
+                    raise Problem("That file has column names but no rows of data.")
+            if len(got) != rows:
+                raise Problem("That file changed while it was being read. Open it again.")
+            index = pd.RangeIndex(rows)
             part = {}
             for col, n in zip(original[i:i + batch], names[i:i + batch]):
-                s = df.pop(col)
+                s = got.pop(col)
                 s.index = index
                 part[n] = s
+            del got
             frame = tidy_frame(pd.DataFrame(part, index=index))
             del part
             variables += build_variables(frame, info)
