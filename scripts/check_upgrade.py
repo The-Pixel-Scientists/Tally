@@ -125,8 +125,21 @@ def engines_running(install_dir: Path) -> list[str]:
         env = {**os.environ, "TALLY_INSTALL_DIR": str(install_dir)}
         out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, env=env)
         return [line for line in out.stdout.splitlines() if line.strip() and "python" in line.lower()]
-    out = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True)
-    return [line for line in out.stdout.splitlines() if str(install_dir) in line and "pyembed" in line]
+    root = str(install_dir)
+    proc = Path("/proc")
+    if proc.is_dir():
+        # Containers such as Fedora's have no ps. Only the program itself
+        # counts, not an argument that happens to name the folder.
+        programs = []
+        for cmdline in proc.glob("[0-9]*/cmdline"):
+            try:
+                programs.append(cmdline.read_bytes().split(b"\0")[0].decode(errors="replace"))
+            except OSError:
+                continue
+    else:
+        out = subprocess.run(["ps", "-eo", "comm"], capture_output=True, text=True)
+        programs = out.stdout.splitlines()
+    return [program for program in programs if program.startswith(root) and "pyembed" in program]
 
 
 def running(install_dir: Path, wait: float) -> int:
