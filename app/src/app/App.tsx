@@ -18,6 +18,7 @@ import { shortcutGroups } from '../shell/shortcuts.ts';
 import { StoreProvider, useStore } from './store.tsx';
 import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
+import { learnt } from './hints.ts';
 
 const byKey: Record<string, Workspace> = { '1': 'data', '2': 'analyse', '3': 'report' };
 
@@ -76,10 +77,12 @@ function Window() {
       const key = e.key.toLowerCase();
       if (key === 'k') {
         e.preventDefault();
+        learnt('find');
         setPalette((open) => !open);
       } else if (!desktop && key === 'o') {
         // The shell's menus own Ctrl+O, Ctrl+W, Ctrl+Shift+N, Ctrl+, and Ctrl+/ in the desktop app.
         e.preventDefault();
+        learnt('open');
         openFile();
       } else if (!desktop && key === ',') {
         // The shell's menu owns Ctrl+, in the desktop app and sends 'preferences'.
@@ -90,6 +93,7 @@ function Window() {
         setShortcuts(true);
       } else if (byKey[key]) {
         e.preventDefault();
+        learnt(byKey[key]);
         setWorkspace(byKey[key]);
       }
     };

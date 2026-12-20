@@ -16,6 +16,8 @@ import { Icon, Kbd, modKey, shortcut } from '../ui/icons.tsx';
 import { FileItem } from './FileItem.tsx';
 import type { IconName } from '../ui/icons.tsx';
 import { TallyMark } from '../ui/TallyMark.tsx';
+import { hintAfterClick } from '../app/hints.ts';
+import { ShortcutHint } from './ShortcutHint.tsx';
 
 export const MAIN_ID = 'workspace';
 
@@ -60,7 +62,10 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
                   <button
                     type="button"
                     aria-current={current ? 'page' : undefined}
-                    onClick={() => setWorkspace(w.id)}
+                    onClick={(e) => {
+                      setWorkspace(w.id);
+                      if (!current) hintAfterClick(w.id, e);
+                    }}
                     className={cx(
                       'flex min-h-control w-full items-center gap-2.5 rounded-md px-2.5 text-body transition-colors duration-(--motion-fast)',
                       current ? 'bg-accent-soft font-semibold text-ink' : 'text-muted hover:bg-sunken hover:text-ink',
@@ -91,7 +96,10 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
             </h2>
             <button
               type="button"
-              onClick={onOpenFile}
+              onClick={(e) => {
+                onOpenFile();
+                hintAfterClick('open', e);
+              }}
               className="inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink"
             >
               <Icon name="plus" />
@@ -119,6 +127,7 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
         </section>
 
         <div className="flex flex-col gap-3 px-1">
+          <ShortcutHint />
           <EngineStatus kind={engine?.kind} />
           <button type="button" onClick={onShortcuts} className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
             <Kbd>?</Kbd>

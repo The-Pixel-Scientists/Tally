@@ -172,7 +172,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       aria-busy={saving || undefined}
       tabIndex={0}
       onKeyDown={move}
-      className="relative min-h-0 flex-1 overflow-auto focus-visible:-outline-offset-3"
+      className="tally-reading relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:-outline-offset-3"
     >
       <p id="grid-how" className="sr-only">
         Press Enter or start typing to change a value, Delete to clear it.

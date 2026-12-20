@@ -17,7 +17,7 @@ import { usePalette } from './palette.ts';
 
 export function ResultChart({ chart }: { chart: Chart }) {
   const holder = useRef<HTMLDivElement>(null);
-  const palette = usePalette();
+  const palette = usePalette(holder);
   const [width, setWidth] = useState(0);
   const [legend, setLegend] = useState<LegendEntry[]>([]);
 

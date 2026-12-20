@@ -8,6 +8,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
+import { learnt } from '../app/hints.ts';
 import { cx } from '../fairfold/cx.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
@@ -99,6 +100,7 @@ export function ReportWorkspace() {
   function onItemKey(e: KeyboardEvent, id: string, at: number) {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target !== e.currentTarget) return;
     e.preventDefault();
+    learnt('move');
     move(id, e.key === 'ArrowUp' ? at - 1 : at + 1);
   }
 

@@ -3,6 +3,7 @@
 // The dialog's result as the choices stand, under the dialog (#16). It says
 // plainly that nothing is kept until the analysis is run.
 
+import { cx } from '../fairfold/cx.ts';
 import { BlockView } from '../report/ResultCard.tsx';
 import type { Preview } from './usePreview.ts';
 
@@ -30,7 +31,7 @@ export function PreviewPanel({ preview }: { preview: Preview }) {
         </p>
       </div>
       {result && (
-        <div aria-busy={preview.state === 'working' || undefined} className={preview.state === 'working' ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
+        <div aria-busy={preview.state === 'working' || undefined} className={cx('tally-reading rounded-lg border border-divider bg-surface p-6 transition-opacity', preview.state === 'working' && 'opacity-60')}>
           <div className="flex flex-col gap-6">
             {result.blocks.map((block, i) => (
               <BlockView key={i} block={block} lead={i === firstSentence} />

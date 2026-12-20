@@ -7,6 +7,7 @@
 
 @import './fairfold/styles.css';
 @import './tally.css';
+@import './reading.css';
 
 @source '.';
 @source not './**/*.test.{ts,tsx}';

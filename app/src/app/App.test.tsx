@@ -11,6 +11,9 @@ import { EngineError } from '../engine/client.ts';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import { App } from './App.tsx';
+import { reloadHints } from './hints.ts';
+import { reloadReading } from './reading.ts';
+import { reloadPresets } from '../analyse/presets.ts';
 
 beforeAll(() => {
   // jsdom has neither; the grid and charts only need them to exist.
@@ -28,6 +31,9 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('tally.mode', 'expert');
+  reloadHints();
+  reloadReading();
+  reloadPresets();
 });
 
 const start = () => render(<App engine={recordedEngine(recording as unknown as Recording)} />);
@@ -357,5 +363,74 @@ describe('Tally', () => {
     expect(localStorage.getItem('tally.mode')).toBe('basic');
     await user.click(screen.getByRole('button', { name: /^Analyse/ }));
     expect(screen.getByRole('heading', { name: 'What do you want to find out?', level: 1 })).toBeTruthy();
+  });
+
+  it('sets the text size, reading font and reading page in Preferences', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>},{/Control}');
+    const prefs = await screen.findByRole('dialog', { name: 'Preferences' });
+    await user.click(within(prefs).getByRole('radio', { name: 'Largest' }));
+    await user.click(within(prefs).getByRole('radio', { name: /^Serif/ }));
+    await user.click(within(prefs).getByRole('checkbox', { name: /Keep results dark on light/ }));
+    expect(document.documentElement.dataset.readingSize).toBe('largest');
+    expect(document.documentElement.dataset.readingFont).toBe('serif');
+    expect(document.documentElement.dataset.readingPage).toBe('follow');
+    await user.click(within(prefs).getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('grid').closest('.tally-reading')).toBeTruthy();
+  });
+
+  it('names the shortcut after a click, and stops once the shortcut is used', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.getByText(/goes to Analyse/)).toBeTruthy();
+    await user.keyboard('{Control>}1{/Control}');
+    await user.keyboard('{Control>}2{/Control}');
+    expect(screen.queryByText(/goes to Analyse/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Data/ }));
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.queryByText(/goes to Analyse/)).toBeNull();
+    // Keyboard presses on the button itself are not the slower route.
+    screen.getByRole('button', { name: /^Report/ }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByText(/goes to Report/)).toBeNull();
+  });
+
+  it('shows no shortcut tips once they are turned off', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>},{/Control}');
+    const prefs = await screen.findByRole('dialog', { name: 'Preferences' });
+    await user.click(within(prefs).getByRole('checkbox', { name: /Show shortcut tips/ }));
+    await user.click(within(prefs).getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: /^Report/ }));
+    expect(screen.queryByText(/goes to Report/)).toBeNull();
+  });
+
+  it('saves an analysis\'s options as a preset, and opens with it once it is the starting point', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}2{/Control}');
+    const list = screen.getByRole('navigation', { name: 'Analyses' });
+    await user.click(within(list).getAllByRole('button', { name: /^Frequencies/ })[0]!);
+    await user.click(await screen.findByRole('checkbox', { name: /95% confidence intervals/ }));
+    await user.click(screen.getByRole('button', { name: /^Presets/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Save these settings…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Presets for Frequencies' });
+    await user.type(within(dialog).getByRole('textbox', { name: /Save the options/ }), 'With intervals');
+    await user.click(within(dialog).getByRole('checkbox', { name: /Open Frequencies with it/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByRole('radio', { name: /With intervals, the starting point/ })).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+
+    await user.click(within(list).getAllByRole('button', { name: /^Descriptives/ })[0]!);
+    await user.click(within(list).getAllByRole('button', { name: /^Frequencies/ })[0]!);
+    expect(((await screen.findByRole('checkbox', { name: /95% confidence intervals/ })) as HTMLInputElement).checked).toBe(true);
+    expect(JSON.parse(localStorage.getItem('tally.presets')!).frequencies[0]).toMatchObject({ name: 'With intervals', start: true, options: { ci: true } });
   });
 });
