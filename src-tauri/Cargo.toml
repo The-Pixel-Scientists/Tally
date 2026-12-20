@@ -23,6 +23,7 @@ tauri = { version = "2.13", features = [] }
 tauri-plugin-dialog = "2.9"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-updater = "2.14"
+tauri-plugin-window-state = "2.5"
 # Add-ons (#137): the same crates the updater already pulls in.
 base64 = "0.23"
 flate2 = "1"
