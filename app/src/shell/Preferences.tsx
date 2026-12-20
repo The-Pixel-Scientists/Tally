@@ -12,6 +12,12 @@ import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Mode } from '../app/store.tsx';
 import { ModeChoice } from '../analyse/ModeChoice.tsx';
+import { setHintsOn, useHintsOn } from '../app/hints.ts';
+import { AddonSettings } from './AddonSettings.tsx';
+import { desktopAddons, inDesktop } from './desktop.ts';
+import type { AddonApi } from './desktop.ts';
+import { FONTS, SIZES, setReading, useReading } from '../app/reading.ts';
+import type { ReadingFont, ReadingSize } from '../app/reading.ts';
 
 /** Asked once, on first open, before anything else. */
 export function FirstOpen() {
@@ -36,7 +42,7 @@ export function FirstOpen() {
   );
 }
 
-export function PreferencesDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function PreferencesDialog({ open, onOpenChange, addons = inDesktop() ? desktopAddons : null }: { open: boolean; onOpenChange: (open: boolean) => void; addons?: AddonApi | null }) {
   const { mode, setMode, say } = useStore();
   return (
     <Dialog
@@ -71,7 +77,74 @@ export function PreferencesDialog({ open, onOpenChange }: { open: boolean; onOpe
           </h3>
           <ColourSchemeSwitch className="[&_legend]:sr-only" />
         </section>
+        <ReadingSettings />
+        <ShortcutSettings />
+        {addons && <AddonSettings api={addons} />}
       </div>
     </Dialog>
+  );
+}
+
+/** Text size, the reading font and the reading page (docs/INTERFACE-PRINCIPLES.md, principles 6 and 7). */
+function ReadingSettings() {
+  const reading = useReading();
+  const radio = 'size-4 accent-(--color-accent)';
+  return (
+    <section aria-labelledby="pref-reading" className="flex flex-col gap-4">
+      <h3 id="pref-reading" className="font-semibold">
+        Reading
+      </h3>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">Text size</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {SIZES.map((s) => (
+            <label key={s.value} className="inline-flex min-h-target cursor-pointer items-center gap-2 text-sm">
+              <input type="radio" name="reading-size" className={radio} checked={reading.size === s.value} onChange={() => setReading({ size: s.value as ReadingSize })} />
+              {s.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">Font for results and data</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {FONTS.map((f) => (
+            <label key={f.value} data-reading-font-sample={f.value} className="flex cursor-pointer items-start gap-2 rounded-md border border-divider p-2.5 has-checked:border-edge">
+              <input type="radio" name="reading-font" className={`${radio} mt-0.5`} checked={reading.font === f.value} onChange={() => setReading({ font: f.value as ReadingFont })} />
+              <span className="flex flex-col">
+                <span className="text-sm font-medium">{f.label}</span>
+                <span className="text-xs text-muted">{f.about}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="flex cursor-pointer items-start gap-2">
+        <input type="checkbox" className={`${radio} mt-0.5`} checked={reading.page === 'light'} onChange={(e) => setReading({ page: e.target.checked ? 'light' : 'follow' })} />
+        <span className="flex flex-col">
+          <span className="text-sm font-medium">Keep results dark on light in the dark scheme</span>
+          <span className="text-xs text-muted">People check figures more accurately with dark text on a light page. The window around them stays dark.</span>
+        </span>
+      </label>
+    </section>
+  );
+}
+
+/** Tips that name a shortcut after a click (docs/INTERFACE-PRINCIPLES.md, principle 3). */
+function ShortcutSettings() {
+  const on = useHintsOn();
+  return (
+    <section aria-labelledby="pref-keys" className="flex flex-col gap-3">
+      <h3 id="pref-keys" className="font-semibold">
+        Shortcuts
+      </h3>
+      <label className="flex cursor-pointer items-start gap-2">
+        <input type="checkbox" className="mt-0.5 size-4 accent-(--color-accent)" checked={on} onChange={(e) => setHintsOn(e.target.checked)} />
+        <span className="flex flex-col">
+          <span className="text-sm font-medium">Show shortcut tips</span>
+          <span className="text-xs text-muted">After you click a button that has a shortcut, a quiet tip names it. Each tip stops once you use its shortcut.</span>
+        </span>
+      </label>
+    </section>
   );
 }

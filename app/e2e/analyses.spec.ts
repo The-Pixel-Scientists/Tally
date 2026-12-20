@@ -99,9 +99,12 @@ async function addVariables(page: Page, label: string, names: string[]) {
     await dialog.getByRole('button', { name: new RegExp(`^(Add a variable|Add another) to ${escape(label)}$`) }).click();
     await page.keyboard.type(name);
     // An option reads as its measure, its name and any label, such as "Nominal region Region".
-    await page.getByRole('listbox').getByRole('option', { name: new RegExp(`^\\S+ ${escape(name)}( |$)`) }).click();
-    const finder = page.getByRole('combobox', { name: /^Find a variable for / });
-    if (await finder.isVisible()) await page.keyboard.press('Escape');
+    // The slot's own list: the one before may still be closing, which a slow machine shows for a moment.
+    await page.getByRole('listbox', { name: `Variables for ${label}`, exact: true }).getByRole('option', { name: new RegExp(`^\\S+ ${escape(name)}( |$)`) }).click();
+    // A slot that takes more than one stays open after a pick: close it, and wait until it has, before the next.
+    const list = page.getByRole('listbox', { name: `Variables for ${label}`, exact: true });
+    if (await list.isVisible()) await page.keyboard.press('Escape');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
   }
 }
 

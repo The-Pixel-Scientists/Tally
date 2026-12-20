@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { hintAfterClick, learnt } from '../app/hints.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
@@ -18,7 +19,10 @@ import { defaults, missing, RECORDED, shown } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 import { PreviewPanel } from './PreviewPanel.tsx';
+import { Presets } from './Presets.tsx';
+import { startingOptions } from './presets.ts';
 import { usePreview } from './usePreview.ts';
+import { NotLoaded } from '../shell/EngineWait.tsx';
 
 export { RECORDED } from './spec.ts';
 
@@ -40,7 +44,7 @@ export function AnalyseWorkspace() {
       .filter((g) => g.procedures.length > 0);
   }, [catalogue, query]);
 
-  if (!catalogue) return null;
+  if (!catalogue) return <NotLoaded what="The list of analyses" />;
   if (mode !== 'expert') {
     // Basic mode can still open one analysis in full, from the guide or the
     // command palette, without changing the person's preference.
@@ -142,10 +146,10 @@ function Overview() {
 }
 
 function ProcedureDialog({ procedure }: { procedure: Procedure }) {
-  const { file, run, cancelRun, engine, draft } = useStore();
+  const { file, run, cancelRun, engine, draft, mode, say } = useStore();
   const filled = draft?.procedure === procedure.id ? draft : null;
   const [slots, setSlots] = useState<Record<string, string[]>>(() => structuredClone(filled?.slots ?? {}));
-  const [options, setOptions] = useState<Record<string, OptionValue>>(() => ({ ...defaults(procedure), ...structuredClone(filled?.options ?? {}) }));
+  const [options, setOptions] = useState<Record<string, OptionValue>>(() => ({ ...defaults(procedure), ...known(procedure, startingOptions(procedure.id)), ...structuredClone(filled?.options ?? {}) }));
   const [running, setRunning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -176,6 +180,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
         }
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault();
+          learnt('run');
           e.currentTarget.requestSubmit();
         }
       }}
@@ -247,16 +252,33 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
         >
           Reset
         </Button>
+        {mode === 'expert' && (
+          <Presets
+            procedure={procedure}
+            options={options}
+            onUse={(kept, name) => {
+              setOptions({ ...defaults(procedure), ...known(procedure, kept) });
+              say(`Using the preset “${name}”.`);
+            }}
+          />
+        )}
         {running && cancelRun && (
           <Button type="button" aria-keyshortcuts="Escape" onClick={cancelRun}>
             Cancel
           </Button>
         )}
-        <Button variant="primary" type="submit" aria-disabled={needs !== null || running || undefined} aria-keyshortcuts={`${modKey === '⌘' ? 'Meta' : 'Control'}+Enter`}>
+        <Button variant="primary" type="submit" onClick={(e) => hintAfterClick('run', e)} aria-disabled={needs !== null || running || undefined} aria-keyshortcuts={`${modKey === '⌘' ? 'Meta' : 'Control'}+Enter`}>
           <Icon name="run" />
           {running ? 'Running…' : `Run ${procedure.title}`}
         </Button>
       </footer>
     </form>
   );
+}
+
+/** A preset's options that this analysis still has: the engine's catalogue may have changed since it was saved. */
+function known(procedure: Procedure, options: Record<string, OptionValue> | undefined): Record<string, OptionValue> {
+  if (!options) return {};
+  const ids = new Set(procedure.options.map((o) => o.id));
+  return structuredClone(Object.fromEntries(Object.entries(options).filter(([id]) => ids.has(id))));
 }

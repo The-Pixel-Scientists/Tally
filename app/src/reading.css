@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/*
+ * Reading settings (docs/INTERFACE-PRINCIPLES.md, principles 6 and 7), set
+ * in Preferences and kept on the page element by src/app/reading.ts.
+ *
+ * Dark text on a light page for reading: in the dark scheme, what is read
+ * and checked (results, tables, charts, notes: anything marked
+ * .tally-reading) keeps the light colours, unless the person chooses to let
+ * it follow the scheme. The values are the light ones from fairfold/tokens.css
+ * and tally.css; reading.test.ts holds them equal.
+ */
+
+:root[data-scheme='dark'][data-reading-page='light'] .tally-reading {
+  color-scheme: light;
+  --color-canvas: #f7f7f5;
+  --color-surface: #ffffff;
+  --color-sunken: #efefec;
+  --color-ink: #17181b;
+  --color-muted: #5b5e64;
+  --color-edge: #7c7f86;
+  --color-divider: #e5e5e1;
+  --color-accent: #1b1d21;
+  --color-accent-hover: #36383c;
+  --color-accent-soft: #e8e8e9;
+  --color-on-accent: #ffffff;
+  --color-danger: #b42318;
+  --color-danger-hover: #8f1c13;
+  --color-danger-soft: #fcefed;
+  --color-on-danger: #ffffff;
+  --color-success: #16703f;
+  --color-success-soft: #e8f5ed;
+  --color-warning: #8a5000;
+  --color-warning-soft: #fcf2e0;
+  --color-info: #2456b0;
+  --color-info-soft: #e9f0fb;
+  --color-focus: #2457d6;
+  --color-series-1: #257de0;
+  --color-series-2: #f47230;
+  --color-series-3: #00b894;
+  --color-series-4: #f2a600;
+  --color-series-5: #ee7fac;
+  --color-series-6: #008a17;
+  --color-series-7: #6a4ce2;
+  --color-series-8: #ec4647;
+  --color-diverge-low: #c8423f;
+  --color-diverge-mid: #efefec;
+  --color-diverge-high: #2a6fc9;
+  --color-grid: #e5e5e1;
+  --color-mark: #33363b;
+  --shadow-raised: 0 1px 2px rgb(23 24 27 / 0.05), 0 1px 1px rgb(23 24 27 / 0.03);
+  color: var(--color-ink);
+}
+
+/* Text size: the whole window scales, so nothing is left behind at the old size. */
+:root[data-reading-size='large'] {
+  font-size: 112.5%;
+}
+:root[data-reading-size='larger'] {
+  font-size: 125%;
+}
+:root[data-reading-size='largest'] {
+  font-size: 137.5%;
+}
+
+/* Reading font: for what is read, not the controls around it. */
+:root[data-reading-font='system'] .tally-reading {
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+:root[data-reading-font='serif'] .tally-reading {
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'Times New Roman', serif;
+}
+:root[data-reading-font='wide'] .tally-reading {
+  font-family: Verdana, 'DejaVu Sans', Tahoma, 'Bitstream Vera Sans', sans-serif;
+}

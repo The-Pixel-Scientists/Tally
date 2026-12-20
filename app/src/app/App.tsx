@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
@@ -13,16 +13,24 @@ import { CommandPalette } from '../shell/CommandPalette.tsx';
 import { DropAndPaste } from '../shell/DropAndPaste.tsx';
 import { Shell } from '../shell/Shell.tsx';
 import { Toasts } from '../shell/Toasts.tsx';
-import { inDesktop, listenToShell, pickDataFile, takePendingOpens } from '../shell/desktop.ts';
+import { closeWindow, inDesktop, listenToShell, pickDataFile, setWindowUnsaved, takePendingOpens } from '../shell/desktop.ts';
 import { shortcutGroups } from '../shell/shortcuts.ts';
 import { StoreProvider, useStore } from './store.tsx';
 import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
+import { learnt } from './hints.ts';
+import { EngineWait } from '../shell/EngineWait.tsx';
+import { CloseAsk } from '../shell/CloseAsk.tsx';
 
 const byKey: Record<string, Workspace> = { '1': 'data', '2': 'analyse', '3': 'report' };
 
 function Window() {
-  const { workspace, setWorkspace, loading, openPath, say } = useStore();
+  const { workspace, setWorkspace, loading, openPath, say, saveProject, unsaved } = useStore();
+  // Set while the shell holds a close or quit for the person's answer (#157).
+  const [closing, setClosing] = useState<boolean | null>(null);
+  // The shell's listeners are set once; they reach the newest save through this.
+  const saveRef = useRef(saveProject);
+  saveRef.current = saveProject;
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [preferences, setPreferences] = useState(false);
@@ -53,11 +61,13 @@ function Window() {
     void listenToShell({
       open: (path) => void openPath(path),
       pending: openPending,
+      saveAs: (path) => void saveRef.current({ path }),
+      closeRequested: (quitting) => setClosing(quitting),
       menu: (action) => {
         if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
-        else if (action === 'save') say('Saving a project comes with the .tally project file (issue #22).');
+        else if (action === 'save') void saveRef.current();
         else setWorkspace(action.replace('workspace-', '') as Workspace);
       },
     }).then((s) => {
@@ -70,26 +80,46 @@ function Window() {
     };
   }, [desktop, openPath, setWorkspace, say]);
 
+  // The DuckDB offer's button opens Preferences, where the add-on is (#137).
+  useEffect(() => {
+    const open = () => setPreferences(true);
+    window.addEventListener('tally:preferences', open);
+    return () => window.removeEventListener('tally:preferences', open);
+  }, []);
+
+  // The shell holds closing and quitting while this window has unsaved work (#157).
+  useEffect(() => {
+    if (!desktop) return;
+    void setWindowUnsaved(unsaved === true).catch(() => undefined);
+  }, [desktop, unsaved]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
         e.preventDefault();
+        learnt('find');
         setPalette((open) => !open);
       } else if (!desktop && key === 'o') {
         // The shell's menus own Ctrl+O, Ctrl+W, Ctrl+Shift+N, Ctrl+, and Ctrl+/ in the desktop app.
         e.preventDefault();
+        learnt('open');
         openFile();
       } else if (!desktop && key === ',') {
         // The shell's menu owns Ctrl+, in the desktop app and sends 'preferences'.
         e.preventDefault();
         setPreferences(true);
+      } else if (!desktop && key === 's') {
+        // The shell's File menu owns Ctrl+S and Ctrl+Shift+S in the desktop app.
+        e.preventDefault();
+        void saveRef.current({ as: e.shiftKey });
       } else if (!desktop && key === '/') {
         e.preventDefault();
         setShortcuts(true);
       } else if (byKey[key]) {
         e.preventDefault();
+        learnt(byKey[key]);
         setWorkspace(byKey[key]);
       }
     };
@@ -101,9 +131,7 @@ function Window() {
     <>
       <Shell onPalette={() => setPalette(true)} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {loading ? (
-          <p className="m-auto text-muted" role="status">
-            Starting Tally…
-          </p>
+          <EngineWait />
         ) : workspace === 'data' ? (
           <DataWorkspace />
         ) : workspace === 'analyse' ? (
@@ -117,6 +145,14 @@ function Window() {
       <DropAndPaste />
       <FirstOpen />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
+      <CloseAsk
+        quitting={closing}
+        onAnswer={(close) => {
+          const quit = closing === true;
+          setClosing(null);
+          if (close) void closeWindow(quit).catch((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger'));
+        }}
+      />
       <ShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} groups={shortcutGroups(desktop)} />
       <Toasts />
     </>

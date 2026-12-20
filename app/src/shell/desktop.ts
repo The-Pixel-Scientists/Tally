@@ -35,12 +35,70 @@ export async function newWindow(): Promise<void> {
  * Follows the shell's menus: File > Open sends a path, the View menu sends
  * an action. Returns a function that stops listening.
  */
-export async function listenToShell(handlers: { open: (path: string) => void; pending: () => void; menu: (action: MenuAction) => void }): Promise<() => void> {
+export async function listenToShell(handlers: { open: (path: string) => void; pending: () => void; menu: (action: MenuAction) => void; saveAs: (path: string) => void; closeRequested: (quitting: boolean) => void }): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
   const stops = await Promise.all([
     listen<{ path: string }>('file://open', (e) => handlers.open(e.payload.path)),
     listen<{ action: MenuAction }>('menu', (e) => handlers.menu(e.payload.action)),
     listen('file://pending', () => handlers.pending()),
+    // File > Save As: the shell has already asked where, and the path ends .tally.
+    listen<{ path: string }>('file://save-as', (e) => handlers.saveAs(e.payload.path)),
+    // Closing this window, or quitting, while it said it holds unsaved work (#157).
+    listen<{ quitting: boolean }>('window://close-requested', (e) => handlers.closeRequested(e.payload.quitting === true)),
   ]);
   return () => stops.forEach((stop) => stop());
+}
+
+/** An optional part of Tally the person installs only if they want it (#137). */
+export interface AddonStatus {
+  name: string;
+  installed: boolean;
+  /** Came with Tally's installer, so it cannot be removed here. */
+  bundled: boolean;
+  version: string | null;
+  canDownload: boolean;
+  /** Why it cannot be downloaded, when it cannot. */
+  reason?: string | null;
+}
+
+export interface AddonApi {
+  status: (name: string) => Promise<AddonStatus>;
+  install: (name: string, progress: (received: number, total: number | null) => void) => Promise<AddonStatus>;
+  remove: (name: string) => Promise<AddonStatus | void>;
+}
+
+/** The shell's add-on commands (src-tauri/ENGINE.md). Installing or removing restarts the engine. */
+export const desktopAddons: AddonApi = {
+  async status(name) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<AddonStatus>('addon_status', { name });
+  },
+  async install(name, progress) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const { listen } = await import('@tauri-apps/api/event');
+    const stop = await listen<{ name: string; received: number; total: number | null }>('addon://progress', (e) => {
+      if (e.payload.name === name) progress(e.payload.received, e.payload.total);
+    });
+    try {
+      return await invoke<AddonStatus>('install_addon', { name });
+    } finally {
+      stop();
+    }
+  },
+  async remove(name) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<AddonStatus | void>('remove_addon', { name });
+  },
+};
+
+/** Tells the shell whether this window holds unsaved work, so closing it or quitting asks first (#157). */
+export async function setWindowUnsaved(unsaved: boolean): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('set_unsaved', { unsaved });
+}
+
+/** Lets this window close after the person answered; quit carries a quit on to the other windows. */
+export async function closeWindow(quit: boolean): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('close_window', { quit });
 }

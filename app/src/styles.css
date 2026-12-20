@@ -7,6 +7,17 @@
 
 @import './fairfold/styles.css';
 @import './tally.css';
+@import './reading.css';
 
 @source '.';
 @source not './**/*.test.{ts,tsx}';
+
+/* The moving bar while something is working with no measure of how far along it is. */
+@keyframes tally-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}

@@ -64,7 +64,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
       onKeyDown={onKeyDown}
       aria-labelledby={`result-${result.id}-title`}
       className={cx(
-        'flex scroll-mt-6 flex-col gap-6 rounded-lg border bg-surface p-7 shadow-(--shadow-raised) transition-[border-color,box-shadow] duration-(--motion-normal) outline-none',
+        'tally-reading flex scroll-mt-6 flex-col gap-6 rounded-lg border bg-surface p-7 shadow-(--shadow-raised) transition-[border-color,box-shadow] duration-(--motion-normal) outline-none',
         highlight ? 'border-edge ring-4 ring-accent-soft' : 'border-divider',
       )}
     >

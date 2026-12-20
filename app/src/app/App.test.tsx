@@ -2,15 +2,19 @@
 //
 // The window as a person meets it, on the recorded answers.
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
 import { EngineError } from '../engine/client.ts';
+import type { Engine, EngineState } from '../engine/client.ts';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import { App } from './App.tsx';
+import { reloadHints } from './hints.ts';
+import { reloadReading } from './reading.ts';
+import { reloadPresets } from '../analyse/presets.ts';
 
 beforeAll(() => {
   // jsdom has neither; the grid and charts only need them to exist.
@@ -28,6 +32,9 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('tally.mode', 'expert');
+  reloadHints();
+  reloadReading();
+  reloadPresets();
 });
 
 const start = () => render(<App engine={recordedEngine(recording as unknown as Recording)} />);
@@ -357,5 +364,159 @@ describe('Tally', () => {
     expect(localStorage.getItem('tally.mode')).toBe('basic');
     await user.click(screen.getByRole('button', { name: /^Analyse/ }));
     expect(screen.getByRole('heading', { name: 'What do you want to find out?', level: 1 })).toBeTruthy();
+  });
+
+  it('sets the text size, reading font and reading page in Preferences', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>},{/Control}');
+    const prefs = await screen.findByRole('dialog', { name: 'Preferences' });
+    await user.click(within(prefs).getByRole('radio', { name: 'Largest' }));
+    await user.click(within(prefs).getByRole('radio', { name: /^Serif/ }));
+    await user.click(within(prefs).getByRole('checkbox', { name: /Keep results dark on light/ }));
+    expect(document.documentElement.dataset.readingSize).toBe('largest');
+    expect(document.documentElement.dataset.readingFont).toBe('serif');
+    expect(document.documentElement.dataset.readingPage).toBe('follow');
+    await user.click(within(prefs).getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('grid').closest('.tally-reading')).toBeTruthy();
+  });
+
+  it('names the shortcut after a click, and stops once the shortcut is used', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.getByText(/goes to Analyse/)).toBeTruthy();
+    await user.keyboard('{Control>}1{/Control}');
+    await user.keyboard('{Control>}2{/Control}');
+    expect(screen.queryByText(/goes to Analyse/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Data/ }));
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.queryByText(/goes to Analyse/)).toBeNull();
+    // Keyboard presses on the button itself are not the slower route.
+    screen.getByRole('button', { name: /^Report/ }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByText(/goes to Report/)).toBeNull();
+  });
+
+  it('shows no shortcut tips once they are turned off', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>},{/Control}');
+    const prefs = await screen.findByRole('dialog', { name: 'Preferences' });
+    await user.click(within(prefs).getByRole('checkbox', { name: /Show shortcut tips/ }));
+    await user.click(within(prefs).getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: /^Report/ }));
+    expect(screen.queryByText(/goes to Report/)).toBeNull();
+  });
+
+  it('saves an analysis\'s options as a preset, and opens with it once it is the starting point', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}2{/Control}');
+    const list = screen.getByRole('navigation', { name: 'Analyses' });
+    await user.click(within(list).getAllByRole('button', { name: /^Frequencies/ })[0]!);
+    await user.click(await screen.findByRole('checkbox', { name: /95% confidence intervals/ }));
+    await user.click(screen.getByRole('button', { name: /^Presets/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Save these settings…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Presets for Frequencies' });
+    await user.type(within(dialog).getByRole('textbox', { name: /Save the options/ }), 'With intervals');
+    await user.click(within(dialog).getByRole('checkbox', { name: /Open Frequencies with it/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByRole('radio', { name: /With intervals, the starting point/ })).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+
+    await user.click(within(list).getAllByRole('button', { name: /^Descriptives/ })[0]!);
+    await user.click(within(list).getAllByRole('button', { name: /^Frequencies/ })[0]!);
+    expect(((await screen.findByRole('checkbox', { name: /95% confidence intervals/ })) as HTMLInputElement).checked).toBe(true);
+    expect(JSON.parse(localStorage.getItem('tally.presets')!).frequencies[0]).toMatchObject({ name: 'With intervals', start: true, options: { ci: true } });
+  });
+
+  it('waits for the engine to start before loading, and loads the analyses once it is ready', async () => {
+    const user = userEvent.setup();
+    const listeners = new Set<(now: { state: EngineState }) => void>();
+    let now: { state: EngineState } = { state: 'starting' };
+    const recorded = recordedEngine(recording as unknown as Recording);
+    const catalogue = vi.fn(() => (now.state === 'ready' ? recorded.catalogue() : Promise.reject(new Error('The engine is starting. Try again in a moment.'))));
+    const engine: Engine = {
+      ...recorded,
+      kind: 'engine',
+      catalogue,
+      life: {
+        current: () => now,
+        watch: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        restart: async () => undefined,
+      },
+    };
+    render(<App engine={engine} />);
+    expect(await screen.findByText('Starting Tally…')).toBeTruthy();
+    expect(screen.getAllByText('Starting the engine').length).toBeGreaterThan(0);
+    expect(catalogue).not.toHaveBeenCalled();
+    now = { state: 'ready' };
+    act(() => listeners.forEach((l) => l(now)));
+    await screen.findByRole('grid');
+    expect(screen.getByText('Engine ready')).toBeTruthy();
+    await user.keyboard('{Control>}2{/Control}');
+    expect(screen.getByRole('navigation', { name: 'Analyses' })).toBeTruthy();
+  });
+
+  it('says when the engine failed, and offers to try again', async () => {
+    const restart = vi.fn(async () => undefined);
+    const engine: Engine = {
+      ...recordedEngine(recording as unknown as Recording),
+      life: { current: () => ({ state: 'failed', message: 'The engine stopped four times in a minute.' }), watch: () => () => undefined, restart },
+    };
+    const user = userEvent.setup();
+    render(<App engine={engine} />);
+    expect(await screen.findByText('The engine stopped four times in a minute.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(restart).toHaveBeenCalled();
+  });
+
+  it('shows a file as opening while the engine reads it', async () => {
+    let finish: (() => void) | undefined;
+    const recorded = recordedEngine(recording as unknown as Recording);
+    const engine: Engine = {
+      ...recorded,
+      upload: (file, options) =>
+        new Promise((done) => {
+          finish = () => done(recorded.upload(file, options));
+        }),
+    };
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    await userEvent.upload(input, new File(['a,b\n1,2\n'], 'wave.csv', { type: 'text/csv' }));
+    expect(await screen.findByRole('progressbar', { name: 'Opening wave.csv' })).toBeTruthy();
+    finish!();
+    await waitFor(() => expect(screen.queryByRole('progressbar', { name: 'Opening wave.csv' })).toBeNull());
+  });
+
+  it('sorts the variables with a click on a heading', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('tab', { name: /^Variables/ }));
+    const names = () => screen.getAllByRole('rowheader').map((c) => c.textContent?.replace(', change its description', ''));
+    const before = names();
+    await user.click(screen.getByRole('button', { name: /^Name: sort ascending/ }));
+    await user.click(screen.getByRole('button', { name: /^Name: sorted ascending/ }));
+    expect(names()).toEqual([...before].sort((a, b) => b!.localeCompare(a!, 'en-GB', { numeric: true, sensitivity: 'base' })));
+    await user.click(screen.getByRole('button', { name: /^Name: sorted descending/ }));
+    expect(names()).toEqual(before);
+  });
+
+  it('says that saving a project needs the desktop app, in a browser', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}s{/Control}');
+    expect(await screen.findByText(/Saving a project needs the desktop app/)).toBeTruthy();
   });
 });

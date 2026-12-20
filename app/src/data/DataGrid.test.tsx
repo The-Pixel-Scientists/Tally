@@ -158,3 +158,32 @@ describe('Describing a variable', () => {
     expect(parseCodes('  ', true)).toEqual([]);
   });
 });
+
+describe('Sorting the cases', () => {
+  const firstCase = () => within(screen.getByRole('grid')).getAllByRole('rowheader')[0]!.textContent;
+
+  it('sorts by a click on a heading, and changes the right case in the sorted view', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'age: sort ascending' }));
+    await user.click(await screen.findByRole('button', { name: 'age: sorted ascending. Sort descending' }));
+    // Case 11 is the oldest in the recorded sample.
+    await waitFor(() => expect(firstCase()).toBe('11'));
+    expect(within(screen.getByRole('grid')).getAllByRole('columnheader').find((h) => h.textContent?.includes('age'))!.getAttribute('aria-sort')).toBe('descending');
+    screen.getByRole('grid').focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{Delete}');
+    expect(transform).toHaveBeenCalledWith(expect.any(String), { op: 'cells', cells: [{ row: 10, var: 'age', value: '' }] });
+  });
+
+  it('sorts from the keyboard with Alt and an arrow, and goes back to file order', async () => {
+    const user = userEvent.setup();
+    start();
+    await loaded();
+    screen.getByRole('grid').focus();
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    await waitFor(() => expect(firstCase()).toBe('100'));
+    await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+    await waitFor(() => expect(firstCase()).toBe('1'));
+  });
+});

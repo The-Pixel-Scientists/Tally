@@ -8,6 +8,7 @@ import { DropdownMenu } from 'radix-ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
+import { hintAfterClick } from '../app/hints.ts';
 import { Button, buttonClassName } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
@@ -98,11 +99,17 @@ export function TextEditor({
 export function MoveButtons({ name, at, count, onMove }: { name: string; at: number; count: number; onMove: (to: number) => void }) {
   return (
     <>
-      <button type="button" className={quietButton} disabled={at === 0} onClick={() => onMove(at - 1)} aria-keyshortcuts="Alt+ArrowUp">
+      <button type="button" className={quietButton} disabled={at === 0} onClick={(e) => {
+          onMove(at - 1);
+          hintAfterClick('move', e);
+        }} aria-keyshortcuts="Alt+ArrowUp">
         <Icon name="chevron" className="-rotate-90" />
         <span className="sr-only">Move {name} up</span>
       </button>
-      <button type="button" className={quietButton} disabled={at === count - 1} onClick={() => onMove(at + 1)} aria-keyshortcuts="Alt+ArrowDown">
+      <button type="button" className={quietButton} disabled={at === count - 1} onClick={(e) => {
+          onMove(at + 1);
+          hintAfterClick('move', e);
+        }} aria-keyshortcuts="Alt+ArrowDown">
         <Icon name="chevron" className="rotate-90" />
         <span className="sr-only">Move {name} down</span>
       </button>
@@ -117,7 +124,7 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
   const name = item.kind === 'heading' ? `the heading “${item.text}”` : 'the note';
 
   return (
-    <div className={cx('group/own flex flex-col gap-2', item.kind === 'heading' ? 'pt-4' : 'rounded-lg border border-divider bg-surface px-7 py-5')}>
+    <div className={cx('group/own flex flex-col gap-2', item.kind === 'heading' ? 'pt-4' : 'tally-reading rounded-lg border border-divider bg-surface px-7 py-5')}>
       {editing ? (
         <TextEditor
           label={item.kind === 'heading' ? 'Heading' : 'Note'}

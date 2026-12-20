@@ -32,7 +32,7 @@ export function DataWorkspace() {
 }
 
 function OpenFile({ file }: { file: DataFile }) {
-  const { transform, steps } = useStore();
+  const { transform, steps, unsaved } = useStore();
   const [labels, setLabels] = useState(true);
   const [tab, setTab] = useState('cases');
   const { check, error } = useCheck(file);
@@ -58,6 +58,12 @@ function OpenFile({ file }: { file: DataFile }) {
             <span>{file.variables.length} variables</span>
             <span aria-hidden="true">·</span>
             <span>{file.source.kind === 'pasted' ? 'Pasted' : file.source.format}</span>
+            {file.project && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span title={file.project.path}>{unsaved ? 'Changed since it was saved' : `Saved as ${file.project.path.split(/[\\/]/).at(-1)}`}</span>
+              </>
+            )}
             <FileState icon="weight" label="Weight" value={weightWords(file)} onClear={() => void transform({ op: 'weight', var: null })} clear="Turn off weighting" />
             <FileState icon="filter" label="Filter" value={file.filter?.expr ?? null} onClear={() => void transform({ op: 'select', mode: 'all' })} />
             <FileState icon="split" label="Split by" value={file.split.length ? file.split.join(', ') : null} onClear={() => void transform({ op: 'split', vars: [] })} />

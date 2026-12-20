@@ -17,6 +17,8 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
         { keys: [mod, '2'], does: 'Go to Analyse' },
         { keys: [mod, '3'], does: 'Go to Report' },
         { keys: [mod, 'O'], does: 'Open a file' },
+        { keys: [mod, 'S'], does: 'Save the file as a project' },
+        { keys: [mod, 'Shift', 'S'], does: 'Save the project somewhere new' },
         ...(desktop ? [{ keys: [mod, 'Shift', 'N'], does: 'Open a new window' }] : []),
         { keys: [mod, ','], does: 'Open Preferences' },
         { keys: [mod, '/'], does: 'Show these shortcuts' },
@@ -31,6 +33,8 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
         { keys: [mod, 'Home'], does: 'Go to the first case' },
         { keys: ['Page Up'], does: 'Move up a screenful' },
         { keys: ['Page Down'], does: 'Move down a screenful' },
+        { keys: [isMac ? '⌥' : 'Alt', '↑'], does: 'Sort the cases by this column, ascending' },
+        { keys: [isMac ? '⌥' : 'Alt', '↓'], does: 'Sort the cases by this column, descending' },
       ],
     },
     {

@@ -112,6 +112,10 @@ export interface DataFile {
   steps?: Step[];
   /** Whether the engine can take back the newest change. */
   can_undo?: boolean;
+  /** Where the file was last saved as a .tally project, if it was. */
+  project?: { path: string; saved_at?: string | null } | null;
+  /** Changed since it was last saved as a project; null when it never was. */
+  unsaved?: boolean | null;
 }
 
 export type Cell = string | number | null;
@@ -121,6 +125,10 @@ export interface RowWindow {
   total: number;
   cols: string[];
   rows: Cell[][];
+  /** Each row's case number in the file, from 1. Sorted windows depend on it. */
+  case?: number[];
+  /** Echoed when the window is sorted; an engine that cannot sort leaves it out. */
+  sort?: { by: number; desc: boolean };
 }
 
 export interface Finding {

@@ -9,12 +9,16 @@ import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
 import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
 
-export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped';
+import type { EngineState } from './client.ts';
+
+export type { EngineState } from './client.ts';
 
 export interface EngineInfo {
   state: EngineState;
   baseUrl: string;
   token: string;
+  /** Why the engine failed or stopped, when it did. */
+  message?: string | null;
 }
 
 const CHUNK = 8 * 1024 * 1024;
@@ -66,6 +70,10 @@ export function httpEngine(info: () => EngineInfo): Engine {
     file: async (id) => (await call<{ file: DataFile }>('GET', f(id))).file,
     rows: (id, w) => {
       const q = new URLSearchParams({ offset: String(w.offset), limit: String(w.limit), first: String(w.first ?? 0), count: String(w.count ?? 200) });
+      if (w.sort) {
+        q.set('sort', String(w.sort.by));
+        if (w.sort.desc) q.set('desc', '1');
+      }
       return call<RowWindow>('GET', `${f(id)}/rows?${q}`);
     },
     check: async (id) => (await call<{ check: Check }>('GET', `${f(id)}/check`)).check,
@@ -79,11 +87,12 @@ export function httpEngine(info: () => EngineInfo): Engine {
       call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
+    saveProject: async (id, path) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, path ? { path } : {})).file,
     duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
     deleteFile: async (id) => {
       await call('DELETE', f(id));
     },
-    transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string } }>('POST', `${f(id)}/transform`, body),
+    transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>('POST', `${f(id)}/transform`, body),
     undo: (id, to) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`, to ? { to } : undefined),
     exportOutput: async (id, request) => {
       if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/output/export`, request)).saved;

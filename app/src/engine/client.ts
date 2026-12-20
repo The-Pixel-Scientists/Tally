@@ -29,15 +29,30 @@ export class EngineError extends Error {
   }
 }
 
+export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped';
+
+export interface EngineLife {
+  current(): { state: EngineState; message?: string | null };
+  watch(listener: (now: { state: EngineState; message?: string | null }) => void): () => void;
+  restart(): Promise<void>;
+}
+
 export interface Engine {
   /** "engine" for the real one, "recorded" for the replayed answers. */
   readonly kind: 'engine' | 'recorded';
   /** Stops a long analysis. Only the desktop app can: it restarts the engine, and the files stay. */
   cancel?: () => Promise<void>;
+  /**
+   * Where the engine starts, stops and restarts on its own (the desktop app):
+   * its state now, a way to follow it, and a way to try again after it failed.
+   * Absent where the engine is always there.
+   */
+  life?: EngineLife;
   catalogue(): Promise<Catalogue>;
   files(): Promise<FileSummary[]>;
   file(id: string): Promise<DataFile>;
-  rows(id: string, window: { offset: number; limit: number; first?: number; count?: number }): Promise<RowWindow>;
+  /** A window of cases. With sort, in that variable's order (by its position), a view only. */
+  rows(id: string, window: { offset: number; limit: number; first?: number; count?: number; sort?: { by: number; desc: boolean } }): Promise<RowWindow>;
   check(id: string): Promise<Check>;
   /** The Report: results with the person's own headings and notes, in their order. */
   output(id: string): Promise<OutputItem[]>;
@@ -53,7 +68,8 @@ export interface Engine {
   run(id: string, request: RunRequest): Promise<{ result: Result; file?: DataFile }>;
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   /** Changes a file. Merge, aggregate and restructure make a new file instead, named in `new_file`. */
-  transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string } }>;
+  /** suggest "duckdb": the step ran in pandas on a very large file, and the DuckDB add-on would take less memory (#137). */
+  transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>;
   /** Takes back the newest change to the file, or, given a step, goes back to just before it. */
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;
   /** Takes a result, heading or note out of the Report. */
@@ -70,6 +86,8 @@ export interface Engine {
   paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;
   duplicateFile(id: string): Promise<FileSummary>;
+  /** Saves the file, its results and steps as a .tally project: to path, or where it was last saved. */
+  saveProject(id: string, path?: string): Promise<DataFile>;
   /** Removes a file and its results for good. */
   deleteFile(id: string): Promise<void>;
 }
