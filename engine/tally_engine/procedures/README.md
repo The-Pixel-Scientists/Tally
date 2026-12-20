@@ -1,0 +1,59 @@
+# engine/tally_engine/procedures
+
+The analyses Tally can run, 55 of them, one file for each family. `__init__.py` holds the one
+way an analysis is described and run; its opening comment is the reference.
+
+## What is here
+
+| File | Family on the page | Holds |
+|---|---|---|
+| `describe.py` | Describe | frequencies, descriptives, explore, crosstabs, tables, multiple response |
+| `compare.py` | Compare groups | t-tests, ANOVA in its several forms, ANCOVA, MANOVA |
+| `relate.py` | Relationships | correlations, with and without allowing for other variables |
+| `predict.py` | Predict | linear, logistic, count, ordinal and multinomial regression, mixed models, GEE, mediation, moderation |
+| `nonparametric.py` | Non-parametric tests | the tests on ranks, signs and counts |
+| `scale.py` | Scales and structure | reliability, factor analysis, principal components, correspondence analysis |
+| `classify.py` | Classify | cluster analysis, discriminant analysis, decision trees, ROC curves |
+| `survival.py` | Time to event | Kaplan-Meier, the log-rank test, Cox regression |
+| `series.py` | Time series | autocorrelation, decomposition, exponential smoothing, ARIMA |
+| `missing.py` | Missing data | patterns, Little's test, multiple imputation |
+| `plan.py` | Planning and synthesis | power and sample size, meta-analysis, propensity score matching |
+
+## Adding or changing an analysis
+
+An analysis is one function with `@procedure` above it. The decorator says everything the page needs
+to draw the dialog: the boxes that take variables (`Slot`: which measure levels and how many) and the
+options (`Opt`). The function is handed the file, read the way an analysis should read it (weight,
+selected cases, missing values and split already applied), and returns a `Result`: tables, charts, and
+a sentence in plain English.
+
+1. Write the function in the family's file. Copy the nearest analysis that works the same way.
+2. Say what it does with a weight: `weights="survey"` (weighted estimates with honest standard errors),
+   `"ignored"` (no accepted weighted form: it runs unweighted and says so on the result) or `"none"`.
+   A `"survey"` analysis takes its weights from `ctx.w(frame)` and works its standard errors out with
+   the functions in `../survey.py` or the fits in `../models.py`, so that it follows the file's strata
+   and clusters without more code (`../README.md`, "Weights and the sampling design"). Add it to the
+   list in `../../tests/test_design.py`, which runs each one with a design on. A frequency weight
+   needs nothing from an analysis: the file arrives with its rows already written out.
+3. Give it a sentence. It is written by a template here, from the figures: no AI writes results.
+4. Check it against R: add the same analysis to `../../tests/reference/make_reference.R`, run it, and
+   add a test that compares the two (`../../tests/reference/README.md`).
+5. If the test chooser should offer it for a goal, add a rule to `../chooser.py`.
+
+The page needs no change: the new analysis appears in the menu and its dialog is drawn from the
+decorator.
+
+## Watch out for
+
+- "Show the code" on a result gives two things. The first is a script that runs this folder's own
+  code again (`../replay.py`), which is what repeats a result exactly; an analysis gets it without
+  doing anything, as long as it reads the file through `ctx` and gives the same figures on every run
+  (seed anything random). The second is `res.code`, a short sketch of the method in pandas and SciPy
+  for someone reading along. It leaves out the filter and the survey weighting, so the page shows it
+  only for an unweighted result. Keep each analysis's `res.code` true to what the function does.
+- A chart is one of eight kinds the page can draw (bar, hist, box, scatter, line, heat, forest,
+  segments). A ninth kind needs a drawing function in the interface and its test.
+- An analysis that would take minutes or a great deal of memory says so and stops (a `Problem`), as
+  hierarchical clustering does past 3,000 cases. A request has five minutes at most.
+- Raise `Problem("...")` with words for the person when their choices cannot be run. Anything else
+  that goes wrong reaches them as "Something went wrong" and is logged without its words.

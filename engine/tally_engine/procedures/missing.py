@@ -1,0 +1,242 @@
+"""Missing data: how much is missing and in what patterns, whether it is
+missing completely at random (Little's test), and multiple imputation."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from ..datasets import Problem
+from ..models import fit_ols
+from ..results import Result, bar_chart, col, fmt_num, fmt_p, significant
+from . import Opt, Slot, procedure
+
+NUM = ("scale", "ordinal")
+ANY = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text", "date"))
+
+
+def em_mvn(X: np.ndarray, max_iter: int = 1000, tol: float = 1e-9) -> tuple[np.ndarray, np.ndarray]:
+    """Maximum-likelihood mean and covariance of a multivariate normal from
+    data with gaps, by the EM algorithm."""
+    n, p = X.shape
+    miss = np.isnan(X)
+    mu = np.nanmean(X, axis=0)
+    filled = np.where(miss, mu, X)
+    sigma = np.cov(filled, rowvar=False, bias=True).reshape(p, p) + 1e-9 * np.eye(p)
+    patterns = {}
+    for i, key in enumerate(map(bytes, np.packbits(miss, axis=1))):
+        patterns.setdefault(key, []).append(i)
+    for _ in range(max_iter):
+        sum_x, sum_xx = np.zeros(p), np.zeros((p, p))
+        for rows in patterns.values():
+            m = miss[rows[0]]
+            obs = ~m
+            Xr = X[rows]
+            if not m.any():
+                sum_x += Xr.sum(axis=0)
+                sum_xx += Xr.T @ Xr
+                continue
+            if not obs.any():
+                sum_x += len(rows) * mu
+                sum_xx += len(rows) * (sigma + np.outer(mu, mu))
+                continue
+            B = np.linalg.solve(sigma[np.ix_(obs, obs)], sigma[np.ix_(obs, m)])          # regression of missing on observed
+            cond = sigma[np.ix_(m, m)] - sigma[np.ix_(m, obs)] @ B
+            full = Xr.copy()
+            full[:, m] = mu[m] + (Xr[:, obs] - mu[obs]) @ B
+            sum_x += full.sum(axis=0)
+            sum_xx += full.T @ full
+            sum_xx[np.ix_(m, m)] += len(rows) * cond
+        new_mu = sum_x / n
+        new_sigma = sum_xx / n - np.outer(new_mu, new_mu)
+        change = max(np.max(np.abs(new_mu - mu)), np.max(np.abs(new_sigma - sigma)))
+        mu, sigma = new_mu, new_sigma
+        if change < tol * max(1.0, np.max(np.abs(sigma))):
+            break
+    return mu, sigma
+
+
+def little_mcar(X: np.ndarray) -> dict:
+    """Little's test that data are missing completely at random: do the
+    means of each variable differ between the patterns of missingness by
+    more than chance allows?"""
+    X = X[~np.isnan(X).all(axis=1)]
+    n, p = X.shape
+    mu, sigma = em_mvn(X)
+    miss = np.isnan(X)
+    patterns = {}
+    for i, key in enumerate(map(bytes, np.packbits(miss, axis=1))):
+        patterns.setdefault(key, []).append(i)
+    d2, dfree = 0.0, -p
+    for rows in patterns.values():
+        obs = ~miss[rows[0]]
+        diff = X[rows][:, obs].mean(axis=0) - mu[obs]
+        d2 += len(rows) * float(diff @ np.linalg.solve(sigma[np.ix_(obs, obs)], diff))
+        dfree += int(obs.sum())
+    return {"chi": d2, "df": dfree, "p": float(stats.chi2.sf(d2, dfree)) if dfree > 0 else None, "patterns": len(patterns), "mu": mu, "sigma": sigma}
+
+
+@procedure(
+    "missing_analysis", "missing", "Missing value analysis", "How much is missing, in what patterns, and is it missing at random?",
+    slots=[Slot("vars", "Variables", **ANY, min=1, max=200)],
+    options=[Opt("chart", "Chart of the share missing", "check", True)],
+    weights="ignored",
+    about="Counts what is missing in each variable, shows which variables go missing together, and runs Little's test of whether the gaps are completely at random.",
+)
+def missing_analysis(ctx, slots, o):
+    names = slots["vars"]
+    res = Result("Missing value analysis")
+    df = ctx.frame(names, drop=False)[names]
+    n = len(df)
+    if n == 0:
+        raise Problem("No cases are left to look at.")
+    miss = df.isna()
+    rows = [{"variable": ctx.short(v, 50), "valid": int(n - miss[v].sum()), "missing": int(miss[v].sum()), "pct": 100 * float(miss[v].mean())} for v in names]
+    complete = int((~miss.any(axis=1)).sum())
+    res.table("By variable", [col("variable", "", "text"), col("valid", "Valid", "int"), col("missing", "Missing", "int"), col("pct", "% missing", "pct")], sorted(rows, key=lambda r: -r["missing"]),
+              [f"{n:,} cases; {complete:,} ({100 * complete / n:.1f}%) have every variable. Values set as missing codes count as missing."])
+    pat = miss.groupby(names, sort=False).size().sort_values(ascending=False)
+    prow = []
+    for key, count in pat.head(12).items():
+        key = key if isinstance(key, tuple) else (key,)
+        prow.append({"n": int(count), "pct": 100 * count / n, "gaps": int(sum(key)), **{f"v{j}": "✗" if k else "" for j, k in enumerate(key)}})
+    if len(names) <= 20:
+        res.table("Patterns", [col("n", "Cases", "int"), col("pct", "%", "pct"), col("gaps", "Variables missing", "int")] + [col(f"v{j}", ctx.short(v, 14), "text") for j, v in enumerate(names)], prow,
+                  [f"✗ marks a missing variable. {len(pat):,} patterns in all" + (", the 12 commonest shown." if len(pat) > 12 else ".")])
+    numeric = [v for v in names if ctx.var(v)["type"] == "number" and df[v].notna().sum() > 2 and df[v].std() > 0]
+    text = f"{100 * (1 - complete / n):.1f}% of cases were missing at least one of the {len(names)} variables; {max(rows, key=lambda r: r['pct'])['variable']} had the most gaps ({max(r['pct'] for r in rows):.1f}%)."
+    if len(numeric) >= 2 and miss[numeric].any().any():
+        try:
+            lt = little_mcar(df[numeric].to_numpy(dtype="float64"))
+        except np.linalg.LinAlgError:
+            lt = None
+        if lt and lt["p"] is not None:
+            res.table("Little's MCAR test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("patterns", "Patterns", "int")], [{k: lt[k] for k in ("chi", "df", "p", "patterns")}],
+                      [f"On the {len(numeric)} numeric variables. A significant result means the gaps are not completely at random: the cases with gaps differ from the rest, so leaving them out may bias results.",
+                       "It assumes the variables are roughly normal, so treat it with care for categories and skewed measures."])
+            text += f" Little's test {'rejected' if significant(lt['p']) else 'did not reject'} missing completely at random, χ²({lt['df']}) = {fmt_num(lt['chi'])}, {fmt_p(lt['p'])}."
+    elif not miss.any().any():
+        text = f"Nothing is missing in these {len(names)} variables."
+    res.sentence(text)
+    if o["chart"] and miss.any().any():
+        top = sorted(rows, key=lambda r: -r["pct"])[:30]
+        res.chart(bar_chart("Share missing", [r["variable"] for r in top], [{"name": "% missing", "values": [r["pct"] for r in top]}], suffix="%", horizontal=True, decimals=1))
+    res.code = ctx.code_intro(names) + f"d = df[{names!r}]\nprint(d.isna().mean() * 100)                      # % missing\nprint(d.isna().value_counts().head(12))            # patterns\n"
+    return res
+
+
+def rubin(q: np.ndarray, u: np.ndarray, dfcom: float = math.inf) -> dict:
+    """Rubin's rules for one quantity estimated in each of m imputed data
+    sets (q) with its variance (u). Degrees of freedom by Barnard and Rubin."""
+    q, u = np.asarray(q, dtype="float64"), np.asarray(u, dtype="float64")
+    m = len(q)
+    qbar, ubar = float(q.mean()), float(u.mean())
+    b = float(q.var(ddof=1)) if m > 1 else 0.0
+    t = ubar + (1 + 1 / m) * b
+    lam = (1 + 1 / m) * b / t if t > 0 else 0.0
+    if lam < 1e-12:
+        dfree = dfcom
+    else:
+        dfold = (m - 1) / lam ** 2
+        if math.isinf(dfcom):
+            dfree = dfold
+        else:
+            dfobs = (dfcom + 1) / (dfcom + 3) * dfcom * (1 - lam)
+            dfree = dfold * dfobs / (dfold + dfobs)
+    r = (1 + 1 / m) * b / ubar if ubar > 0 else float("nan")
+    fmi = (r + 2 / (dfree + 3)) / (r + 1) if math.isfinite(dfree) and r == r else lam
+    return {"est": qbar, "ubar": ubar, "b": b, "t": t, "se": math.sqrt(t), "df": dfree, "lambda": lam, "fmi": fmi}
+
+
+@procedure(
+    "multiple_imputation", "missing", "Multiple imputation", "Can the gaps be filled in a way that keeps the uncertainty honest?",
+    slots=[Slot("vars", "Variables to fill and to fill from", measures=NUM, min=2, max=60, hint="Include anything that helps predict the gaps"),
+           Slot("dependent", "Outcome for a pooled regression on the others (optional)", measures=NUM, min=0)],
+    options=[Opt("m", "Number of imputed data sets", "number", 20, min=2, max=100), Opt("seed", "Random seed", "number", 1, min=0, max=999999),
+             Opt("save", "Make a new file holding the imputed data sets, stacked", "check", False)],
+    weights="ignored",
+    about="Fills each gap several times by chained regressions, analyses every filled-in data set and pools the answers by Rubin's rules, so the standard errors allow for what was never observed.",
+)
+def multiple_imputation(ctx, slots, o):
+    from sklearn.experimental import enable_iterative_imputer  # noqa: F401
+    from sklearn.impute import IterativeImputer
+
+    names = list(slots["vars"])
+    dep = slots["dependent"][0] if slots["dependent"] else None
+    if dep and dep not in names:
+        names.append(dep)
+    res = Result("Multiple imputation")
+    df = ctx.frame(names, drop=False, numeric=names)[names]
+    df = df[~df.isna().all(axis=1)]
+    X = df.to_numpy(dtype="float64")
+    n, p = X.shape
+    miss = np.isnan(X)
+    if not miss.any():
+        raise Problem("Nothing is missing in these variables, so there is nothing to impute.")
+    if n < p + 5:
+        raise Problem("There are too few cases for this many variables.")
+    if np.any(np.nanstd(X, axis=0) == 0) or np.any((~miss).sum(axis=0) < 3):
+        raise Problem("A variable is constant or almost entirely missing; take it out.")
+    m, seed = int(o["m"]), int(o["seed"])
+    if n * p * m > 40_000_000:
+        raise Problem("That is too much to impute in one go. Use fewer variables or fewer imputed data sets.")
+    lo, hi = np.nanmin(X, axis=0), np.nanmax(X, axis=0)
+    completed = []
+    for i in range(m):
+        imp = IterativeImputer(sample_posterior=True, max_iter=10, random_state=seed * 1000 + i, min_value=lo - (hi - lo), max_value=hi + (hi - lo))
+        completed.append(imp.fit_transform(X))
+    res.table("What was filled", [col("variable", "", "text"), col("missing", "Missing", "int"), col("pct", "% missing", "pct")], [{"variable": ctx.short(v, 50), "missing": int(miss[:, j].sum()), "pct": 100 * float(miss[:, j].mean())} for j, v in enumerate(names)],
+              [f"{n:,} cases, {m} imputed data sets by chained regressions (seed {seed}). Each gap is drawn from what the other variables predict, with its uncertainty."])
+    mrows = []
+    for j, v in enumerate(names):
+        q = np.array([c[:, j].mean() for c in completed])
+        u = np.array([c[:, j].var(ddof=1) / n for c in completed])
+        r = rubin(q, u, n - 1)
+        obs = X[~miss[:, j], j]
+        h = stats.t.ppf(0.975, r["df"]) * r["se"]
+        mrows.append({"variable": ctx.short(v, 50), "obs_mean": float(obs.mean()), "mean": r["est"], "se": r["se"], "lo": r["est"] - h, "hi": r["est"] + h, "fmi": 100 * r["fmi"] if miss[:, j].any() else 0.0})
+    res.table("Pooled means", [col("variable", "", "text"), col("obs_mean", "Mean of the observed values"), col("mean", "Pooled mean"), col("se", "Std. error"), col("lo", "95% CI from"), col("hi", "to"), col("fmi", "Information lost to the gaps", "pct")], mrows,
+              ["Pooled by Rubin's rules. A pooled mean that differs from the observed one shows the gaps were not spread evenly."])
+    text = f"{int(miss.sum()):,} gaps in {p} variables were filled {m} times over. "
+    if dep:
+        j = names.index(dep)
+        others = [k for k in range(p) if k != j]
+        betas, vars_ = [], []
+        for c in completed:
+            f = fit_ols(c[:, j], np.column_stack([np.ones(n), c[:, others]]))
+            betas.append(f.beta)
+            vars_.append(np.diag(f.cov))
+        betas, vars_ = np.array(betas), np.array(vars_)
+        rrows, sig = [], []
+        for t, label in enumerate(["(Intercept)"] + [ctx.short(names[k], 40) for k in others]):
+            r = rubin(betas[:, t], vars_[:, t], n - p)
+            tval = r["est"] / r["se"]
+            pv = float(2 * stats.t.sf(abs(tval), r["df"]))
+            h = stats.t.ppf(0.975, r["df"]) * r["se"]
+            rrows.append({"term": label, "b": r["est"], "se": r["se"], "stat": tval, "df": r["df"], "p": pv, "lo": r["est"] - h, "hi": r["est"] + h, "fmi": 100 * r["fmi"]})
+            if t > 0 and significant(pv):
+                sig.append(f"{label} (B = {fmt_num(r['est'])}, {fmt_p(pv)})")
+        res.table(f"Pooled regression: {ctx.short(dep, 40)}", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("df", "df", "num1"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to"), col("fmi", "Information lost", "pct")], rrows,
+                  ["A linear regression run in each imputed data set and pooled by Rubin's rules."])
+        text += f"In the pooled regression of {ctx.short(dep, 40)}, " + ("significant predictors were " + "; ".join(sig[:6]) + "." if sig else "no predictor was significant.")
+    else:
+        worst = max(mrows, key=lambda r: r["fmi"])
+        text += f"The gaps cost most information for {worst['variable']} ({worst['fmi']:.0f}% of it)."
+    res.sentence(text)
+    if o["save"]:
+        frames = []
+        for i, c in enumerate(completed):
+            part = pd.DataFrame(c, columns=names)
+            part.insert(0, "Imputation_", float(i + 1))
+            part.insert(1, "Case_", np.asarray(df.index, dtype="float64") + 1)
+            frames.append(part)
+        known = {v: {k: ctx.var(v).get(k) for k in ("label", "measure", "decimals") if ctx.var(v).get(k) is not None} for v in names}
+        known["Imputation_"] = {"label": "Imputed data set number", "measure": "nominal"}
+        known["Case_"] = {"label": "Row in the original file", "measure": "nominal"}
+        res.new_file = {"name": f"{ctx.meta.get('name', 'File')} (imputed)", "frame": pd.concat(frames, ignore_index=True), "known": known}
+    res.code = ctx.code_intro(names) + (f"from sklearn.experimental import enable_iterative_imputer\nfrom sklearn.impute import IterativeImputer\nd = df[{names!r}]\n"
+                                        f"filled = [IterativeImputer(sample_posterior=True, random_state=i).fit_transform(d) for i in range({m})]\nprint(np.mean([f.mean(axis=0) for f in filled], axis=0))  # pooled means\n")
+    return res

@@ -1,0 +1,469 @@
+"""Non-parametric tests: the ones that work on ranks, signs or counts and
+so do not assume a bell-shaped spread. None of them has a weighted form."""
+
+from __future__ import annotations
+
+import itertools
+import math
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from ..datasets import Problem
+from ..results import Result, bar_chart, box_chart, col, fmt_num, fmt_p, histogram, significant, size_word
+from . import Opt, Slot, procedure
+from .compare import two_groups
+from .describe import proportion_ci
+
+CAT = ("nominal", "ordinal")
+MEASURE = ("scale", "ordinal")
+R_CUTS = (0.1, 0.3, 0.5)
+ANY_CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
+
+
+def med_iqr(x) -> dict:
+    x = np.asarray(x, dtype="float64")
+    return {"n": len(x), "median": float(np.median(x)), "q1": float(np.percentile(x, 25)), "q3": float(np.percentile(x, 75)), "mean_rank": None}
+
+
+def parse_numbers(text: str) -> list[float]:
+    out = []
+    for part in str(text).replace(";", ",").replace(" ", ",").split(","):
+        if part.strip():
+            try:
+                out.append(float(part))
+            except ValueError:
+                raise Problem(f"“{part.strip()}” is not a number.")
+    return out
+
+
+# ---------------------------------------------------------------- one sample
+
+@procedure(
+    "chisquare_gof", "nonparametric", "Chi-square goodness of fit", "Do the categories of one variable occur as often as expected?",
+    slots=[Slot("vars", "Categories", **ANY_CAT, max=None)],
+    options=[Opt("expected", "Expected shares, in category order (empty: all equal)", "text", "", hint="Such as 50, 30, 20")],
+    weights="ignored",
+)
+def chisquare_gof(ctx, slots, o):
+    res = Result("Chi-square goodness of fit")
+    for name in slots["vars"]:
+        df = ctx.frame([name])
+        levels = ctx.levels(name, df[name])
+        if len(levels) < 2:
+            raise Problem(f"{ctx.short(name)} has only one category among the cases used.")
+        if len(levels) > 60:
+            raise Problem(f"{ctx.short(name)} has {len(levels)} categories, which is too many for this test.")
+        obs = np.array([(df[name] == l).sum() for l in levels], dtype="float64")
+        share = parse_numbers(o["expected"])
+        if share:
+            if len(share) != len(levels):
+                raise Problem(f"{ctx.short(name)} has {len(levels)} categories, so give {len(levels)} expected shares (you gave {len(share)}).")
+            if min(share) <= 0:
+                raise Problem("Expected shares must be above zero.")
+            exp = np.array(share) / sum(share) * obs.sum()
+        else:
+            exp = np.full(len(levels), obs.sum() / len(levels))
+        chi = float(np.sum((obs - exp) ** 2 / exp))
+        dfree = len(levels) - 1
+        p = float(stats.chi2.sf(chi, dfree))
+        rows = [{"cat": ctx.vlabel(name, l), "obs": o_, "exp": e, "resid": o_ - e, "std": (o_ - e) / math.sqrt(e)} for l, o_, e in zip(levels, obs, exp)]
+        rows.append({"cat": "Total", "obs": obs.sum(), "exp": exp.sum(), "_total": True})
+        low = int((exp < 5).sum())
+        res.table(ctx.label(name), [col("cat", "", "text"), col("obs", "Observed", "int"), col("exp", "Expected", "num1"), col("resid", "Difference", "num1"), col("std", "Standardised residual")], rows,
+                  [f"{low} categor{'y has' if low == 1 else 'ies have'} an expected count below 5, so the test may be unreliable." if low else ""])
+        w = math.sqrt(chi / obs.sum())
+        res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Cohen's w")], [{"chi": chi, "df": dfree, "p": p, "w": w}])
+        big = max(rows[:-1], key=lambda r: abs(r["std"]))
+        res.sentence(f"The categories of {ctx.short(name)} {'did not occur' if significant(p) else 'occurred'} {'as expected' if share else 'equally often'}"
+                     + (f"{'' if significant(p) else ' (no significant departure)'}, χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
+                     + (f" “{big['cat']}” was the furthest from expected ({int(big['obs']):,} against {big['exp']:,.1f})." if significant(p) else ""))
+        res.chart(bar_chart(f"{ctx.short(name)}: observed and expected", [r["cat"] for r in rows[:-1]], [{"name": "Observed", "values": [r["obs"] for r in rows[:-1]]}, {"name": "Expected", "values": [r["exp"] for r in rows[:-1]]}], y_label="Count", decimals=0))
+    n0 = slots["vars"][0]
+    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\ncounts = df[{n0!r}].value_counts().sort_index()\nprint(stats.chisquare(counts))\n"
+    return res
+
+
+@procedure(
+    "binomial_test", "nonparametric", "Binomial test", "Is the share in one of two categories different from a share you name?",
+    slots=[Slot("vars", "Variable with two categories", **ANY_CAT, max=None)],
+    options=[Opt("proportion", "Expected share (0 to 1)", "number", 0.5, min=0.0001, max=0.9999), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars")],
+    weights="ignored",
+)
+def binomial_test(ctx, slots, o):
+    res = Result("Binomial test")
+    rows = []
+    for name in slots["vars"]:
+        df = ctx.frame([name])
+        levels = ctx.levels(name, df[name])
+        if len(levels) != 2:
+            raise Problem(f"{ctx.short(name)} has {len(levels)} categories among the cases used, and this test needs exactly two.")
+        target = levels[0]
+        if o["category"].strip():
+            match = [l for l in levels if o["category"].strip().lower() in (str(l).lower(), ctx.vlabel(name, l).lower())]
+            if not match:
+                raise Problem(f"{ctx.short(name)} has no category “{o['category']}”.")
+            target = match[0]
+        k, n = int((df[name] == target).sum()), len(df)
+        t = stats.binomtest(k, n, o["proportion"])
+        ci = t.proportion_ci(0.95, method="exact")
+        rows.append({"variable": ctx.short(name), "cat": ctx.vlabel(name, target), "k": k, "n": n, "obs": 100 * k / n, "test": 100 * o["proportion"], "p": float(t.pvalue), "lo": 100 * ci.low, "hi": 100 * ci.high})
+        res.sentence(f"{100 * k / n:.1f}% of cases were “{ctx.vlabel(name, target)}” on {ctx.short(name)} ({k:,} of {n:,}), which {'differs significantly from' if significant(t.pvalue) else 'does not differ significantly from'} {100 * o['proportion']:g}%, exact binomial {fmt_p(float(t.pvalue))}.")
+    res.blocks.insert(0, Result("").table("Test", [col("variable", "", "text"), col("cat", "Category", "text"), col("k", "Count", "int"), col("n", "N", "int"), col("obs", "Observed %", "pct"), col("test", "Test %", "pct"), col("p", "Exact p (two-sided)", "p"), col("lo", "95% CI from", "pct"), col("hi", "to", "pct")], rows,
+                                          ["The interval is the exact (Clopper-Pearson) one."]).blocks[0])
+    n0 = slots["vars"][0]
+    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nx = df[{n0!r}].dropna()\nprint(stats.binomtest(int((x == x.min()).sum()), len(x), {o['proportion']!r}))\n"
+    return res
+
+
+@procedure(
+    "runs_test", "nonparametric", "Runs test", "Is the order of the values random?",
+    slots=[Slot("vars", "Variable, in the order the cases were collected", measures=MEASURE, max=None)],
+    options=[Opt("cut", "Cut point", "select", "median", (("median", "Median"), ("mean", "Mean")))],
+    weights="ignored", split=True,
+)
+def runs_test(ctx, slots, o):
+    res = Result("Runs test")
+    rows = []
+    for name in slots["vars"]:
+        x = ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64")
+        cut = float(np.median(x) if o["cut"] == "median" else x.mean())
+        above = x >= cut
+        n1, n2 = int(above.sum()), int((~above).sum())
+        if n1 == 0 or n2 == 0:
+            raise Problem(f"Every value of {ctx.short(name)} is on one side of the cut point.")
+        runs = 1 + int(np.sum(above[1:] != above[:-1]))
+        mean = 2 * n1 * n2 / (n1 + n2) + 1
+        var = 2 * n1 * n2 * (2 * n1 * n2 - n1 - n2) / ((n1 + n2) ** 2 * (n1 + n2 - 1))
+        z = (runs - mean) / math.sqrt(var)
+        p = float(2 * stats.norm.sf(abs(z)))
+        rows.append({"variable": ctx.short(name), "cut": cut, "below": n2, "above": n1, "runs": runs, "expected": mean, "z": z, "p": p})
+        res.sentence(f"The order of {ctx.short(name)} {'was not random' if significant(p) else 'showed no departure from randomness'}: {runs:,} runs against {mean:,.1f} expected, z = {fmt_num(z)}, {fmt_p(p)}."
+                     + (f" There were {'fewer' if runs < mean else 'more'} runs than chance gives, so values {'cluster' if runs < mean else 'alternate'} in sequence." if significant(p) else ""))
+    res.blocks.insert(0, Result("").table("Runs test", [col("variable", "", "text"), col("cut", f"Cut point ({o['cut']})"), col("below", "Cases below", "int"), col("above", "Cases at or above", "int"), col("runs", "Runs", "int"), col("expected", "Expected runs", "num1"), col("z", "z"), col("p", "p (two-sided)", "p")], rows,
+                                          ["The cases are taken in the file's current order."]).blocks[0])
+    res.code = ctx.code_intro(slots["vars"]) + f"from statsmodels.sandbox.stats.runs import runstest_1samp\nprint(runstest_1samp(df[{slots['vars'][0]!r}].dropna(), cutoff={o['cut']!r}, correction=False))\n"
+    return res
+
+
+@procedure(
+    "normality", "nonparametric", "Tests of normality", "Is a measure spread like a bell curve?",
+    slots=[Slot("vars", "Measures", measures=MEASURE, max=None)],
+    options=[Opt("chart", "Histogram with the normal curve", "check", True)],
+    weights="ignored",
+    about="Shapiro-Wilk and Kolmogorov-Smirnov (with Lilliefors' correction). With thousands of cases these find trivial departures significant, so look at the histogram too.",
+)
+def normality(ctx, slots, o):
+    from statsmodels.stats.diagnostic import lilliefors
+
+    res = Result("Tests of normality")
+    rows = []
+    for name in slots["vars"]:
+        x = ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64")
+        if len(x) < 4 or np.ptp(x) == 0:
+            res.notice(f"{name} needs at least four cases that differ.", "warn")
+            continue
+        ks, ksp = lilliefors(x, dist="norm", pvalmethod="table")
+        row = {"variable": ctx.short(name), "n": len(x), "ks": float(ks), "ks_p": float(ksp), "skew": float(stats.skew(x, bias=False)), "kurt": float(stats.kurtosis(x, bias=False))}
+        if len(x) <= 5000:
+            sw = stats.shapiro(x)
+            row.update(sw=float(sw.statistic), sw_p=float(sw.pvalue))
+        rows.append(row)
+        p = row.get("sw_p", row["ks_p"])
+        test = f"Shapiro-Wilk W = {fmt_num(row['sw'], 3)}" if "sw" in row else f"Kolmogorov-Smirnov D = {fmt_num(row['ks'], 3)}"
+        res.sentence(f"{ctx.short(name)} {'departed significantly from' if significant(p) else 'showed no significant departure from'} a normal distribution, {test}, {fmt_p(p)} (skewness {fmt_num(row['skew'])}).")
+    res.blocks.insert(0, Result("").table("Tests of normality", [col("variable", "", "text"), col("n", "N", "int"), col("ks", "Kolmogorov-Smirnov D", "num4"), col("ks_p", "p", "p"), col("sw", "Shapiro-Wilk W", "num4"), col("sw_p", "p", "p"), col("skew", "Skewness"), col("kurt", "Kurtosis")], rows,
+                                          ["Kolmogorov-Smirnov p values use Lilliefors' correction and are not reported below .001 or above .2 exactly.", "Shapiro-Wilk is given for up to 5,000 cases."]).blocks[0])
+    if o["chart"]:
+        for name in slots["vars"][:6]:
+            h = histogram(ctx.short(name), ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64"), x_label=ctx.short(name))
+            if h:
+                res.chart(h)
+    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nfrom statsmodels.stats.diagnostic import lilliefors\nx = df[{slots['vars'][0]!r}].dropna()\nprint(stats.shapiro(x))\nprint(lilliefors(x))\n"
+    return res
+
+
+# ---------------------------------------------------------------- independent groups
+
+@procedure(
+    "mann_whitney", "nonparametric", "Mann-Whitney U test", "Do two groups differ on a measure that is ordinal or skewed?",
+    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
+    options=[Opt("group1", "First group (leave empty if there are only two)", "text", "", levels_of="by"), Opt("group2", "Second group", "text", "", levels_of="by"), Opt("chart", "Box plot", "check", True)],
+    weights="ignored",
+)
+def mann_whitney(ctx, slots, o):
+    res = Result("Mann-Whitney U test")
+    by = slots["by"][0]
+    for name in slots["vars"]:
+        df = ctx.frame([name, by], numeric=[name])
+        a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
+        x1, x2 = df.loc[df[by] == a, name].to_numpy(dtype="float64"), df.loc[df[by] == b, name].to_numpy(dtype="float64")
+        if min(len(x1), len(x2)) < 2:
+            raise Problem("Each group needs at least two cases.")
+        n1, n2 = len(x1), len(x2)
+        ranks = stats.rankdata(np.r_[x1, x2])
+        t = stats.mannwhitneyu(x1, x2, alternative="two-sided", method="asymptotic", use_continuity=True)
+        u1 = float(t.statistic)
+        u = min(u1, n1 * n2 - u1)
+        ties = np.unique(np.r_[x1, x2], return_counts=True)[1]
+        N = n1 + n2
+        sd = math.sqrt(n1 * n2 / 12 * ((N + 1) - np.sum(ties ** 3 - ties) / (N * (N - 1))))
+        z = (u1 - n1 * n2 / 2) / sd if sd > 0 else float("nan")
+        r = abs(z) / math.sqrt(N)
+        rb = 2 * u1 / (n1 * n2) - 1
+        la, lb = ctx.vlabel(by, a), ctx.vlabel(by, b)
+        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), col("q1", "25th percentile"), col("q3", "75th percentile"), col("mean_rank", "Mean rank")],
+                  [{"group": la, **med_iqr(x1), "mean_rank": float(ranks[:n1].mean())}, {"group": lb, **med_iqr(x2), "mean_rank": float(ranks[n1:].mean())}])
+        res.table("Test", [col("u", "Mann-Whitney U"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r"), col("rb", "Rank-biserial correlation")], [{"u": u, "z": z, "p": float(t.pvalue), "r": r, "rb": rb}],
+                  ["p is from the normal approximation with a correction for ties and continuity. Effect size r = z / √N: about 0.1 is small, 0.3 medium, 0.5 large."])
+        m1, m2 = float(np.median(x1)), float(np.median(x2))
+        if significant(t.pvalue):
+            res.sentence(f"{ctx.short(name)} was significantly {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” (Mdn = {fmt_num(m1)}) than for “{lb}” (Mdn = {fmt_num(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)} (a {size_word(r, R_CUTS)} difference).")
+        else:
+            res.sentence(f"There was no significant difference in {ctx.short(name)} between “{la}” (Mdn = {fmt_num(m1)}) and “{lb}” (Mdn = {fmt_num(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)}.")
+        if o["chart"]:
+            res.chart(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", [(la, x1), (lb, x2)], y_label=ctx.short(name), x_label=ctx.short(by)))
+    n0 = slots["vars"][0]
+    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.mannwhitneyu(groups[0], groups[1], alternative='two-sided'))\n"
+    return res
+
+
+def dunn(groups: list[np.ndarray]) -> list[dict]:
+    """Dunn's pairwise comparisons after Kruskal-Wallis, Bonferroni-adjusted."""
+    allx = np.concatenate(groups)
+    N = len(allx)
+    ranks = stats.rankdata(allx)
+    ties = np.unique(allx, return_counts=True)[1]
+    c = np.sum(ties ** 3 - ties) / (12 * (N - 1))
+    bounds = np.cumsum([0] + [len(g) for g in groups])
+    mean_rank = [ranks[bounds[i]:bounds[i + 1]].mean() for i in range(len(groups))]
+    pairs = list(itertools.combinations(range(len(groups)), 2))
+    out = []
+    for i, j in pairs:
+        se = math.sqrt((N * (N + 1) / 12 - c) * (1 / len(groups[i]) + 1 / len(groups[j])))
+        z = (mean_rank[i] - mean_rank[j]) / se
+        p = float(2 * stats.norm.sf(abs(z)))
+        out.append({"i": i, "j": j, "diff": float(mean_rank[i] - mean_rank[j]), "z": float(z), "p_raw": p, "p": min(1.0, p * len(pairs))})
+    return out
+
+
+@procedure(
+    "kruskal_wallis", "nonparametric", "Kruskal-Wallis test", "Do three or more groups differ on a measure that is ordinal or skewed?",
+    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
+    options=[Opt("posthoc", "Which groups differ (Dunn's test, Bonferroni)", "check", True), Opt("chart", "Box plot", "check", True)],
+    weights="ignored",
+)
+def kruskal_wallis(ctx, slots, o):
+    res = Result("Kruskal-Wallis test")
+    by = slots["by"][0]
+    for name in slots["vars"]:
+        df = ctx.frame([name, by], numeric=[name])
+        levels = ctx.levels(by, df[by])
+        if len(levels) < 2:
+            raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
+        if len(levels) > 50:
+            raise Problem(f"{ctx.short(by)} has {len(levels)} groups; this test takes up to 50.")
+        labels = ctx.level_labels(by, levels)
+        groups = [df.loc[df[by] == l, name].to_numpy(dtype="float64") for l in levels]
+        ranks = stats.rankdata(np.concatenate(groups))
+        bounds = np.cumsum([0] + [len(g) for g in groups])
+        t = stats.kruskal(*groups)
+        H, p, N, k = float(t.statistic), float(t.pvalue), len(ranks), len(levels)
+        eps = H / ((N * N - 1) / (N + 1))
+        eta = (H - k + 1) / (N - k)
+        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), col("q1", "25th percentile"), col("q3", "75th percentile"), col("mean_rank", "Mean rank")],
+                  [{"group": labels[i], **med_iqr(g), "mean_rank": float(ranks[bounds[i]:bounds[i + 1]].mean())} for i, g in enumerate(groups)])
+        res.table("Test", [col("h", "Kruskal-Wallis H"), col("df", "df", "int"), col("p", "p", "p"), col("eps", "Epsilon squared"), col("eta", "Eta squared (H)")], [{"h": H, "df": k - 1, "p": p, "eps": eps, "eta": eta}], ["H is corrected for ties."])
+        pairs = []
+        if o["posthoc"] and 2 < k <= 15:
+            pairs = dunn(groups)
+            res.table("Pairwise comparisons: Dunn's test", [col("a", "Group", "text", merge=True), col("b", "compared with", "text"), col("diff", "Difference in mean rank", "num1"), col("z", "z"), col("p_raw", "p", "p"), col("p", "Adjusted p", "p")],
+                      [{"a": labels[x["i"]], "b": labels[x["j"]], **{k_: x[k_] for k_ in ("diff", "z", "p_raw", "p")}} for x in pairs], ["Adjusted by Bonferroni's method for the number of comparisons."])
+        if significant(p):
+            sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]
+            res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}, ε² = {fmt_num(eps, 3)}."
+                         + ((" The groups that differed were " + ", ".join(sig[:4]) + (f", and {len(sig) - 4} more" if len(sig) > 4 else "") + ".") if sig else (" No single pair differed after adjustment." if pairs else "")))
+        else:
+            res.sentence(f"{ctx.short(name)} did not differ significantly between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}.")
+        if o["chart"] and k <= 30:
+            res.chart(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", list(zip(labels, groups)), y_label=ctx.short(name), x_label=ctx.short(by)))
+    n0 = slots["vars"][0]
+    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.kruskal(*groups))\n"
+    return res
+
+
+@procedure(
+    "median_test", "nonparametric", "Median test", "Do groups have the same median?",
+    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
+    weights="ignored",
+)
+def median_test(ctx, slots, o):
+    res = Result("Median test")
+    by = slots["by"][0]
+    for name in slots["vars"]:
+        df = ctx.frame([name, by], numeric=[name])
+        levels = ctx.levels(by, df[by])
+        if not 2 <= len(levels) <= 50:
+            raise Problem(f"{ctx.short(by)} needs between 2 and 50 groups among the cases used.")
+        labels = ctx.level_labels(by, levels)
+        groups = [df.loc[df[by] == l, name].to_numpy(dtype="float64") for l in levels]
+        grand = float(np.median(np.concatenate(groups)))
+        above = np.array([(g > grand).sum() for g in groups], dtype="float64")
+        below = np.array([(g <= grand).sum() for g in groups], dtype="float64")
+        if above.sum() == 0 or below.sum() == 0:
+            raise Problem("Every value is on one side of the overall median.")
+        chi, p, dfree, _ = stats.chi2_contingency(np.vstack([above, below]), correction=False)
+        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), col("above", "Above the overall median", "int"), col("below", "At or below it", "int")],
+                  [{"group": labels[i], "n": len(g), "median": float(np.median(g)), "above": above[i], "below": below[i]} for i, g in enumerate(groups)], [f"Overall median = {grand:g}."])
+        res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")], [{"chi": float(chi), "df": int(dfree), "p": float(p)}])
+        res.sentence(f"The medians of {ctx.short(name)} {'differed' if significant(p) else 'did not differ significantly'} between the groups of {ctx.short(by)}, χ²({int(dfree)}) = {fmt_num(float(chi))}, {fmt_p(float(p))}.")
+    n0 = slots["vars"][0]
+    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.median_test(*groups, correction=False))\n"
+    return res
+
+
+# ---------------------------------------------------------------- related samples
+
+@procedure(
+    "wilcoxon", "nonparametric", "Wilcoxon signed-rank test", "Did the same people score differently on two occasions, for an ordinal or skewed measure?",
+    slots=[Slot("first", "First measure", measures=MEASURE), Slot("second", "Second measure", measures=MEASURE)],
+    options=[Opt("sign", "Also run the sign test", "check", True)],
+    weights="ignored",
+)
+def wilcoxon(ctx, slots, o):
+    res = Result("Wilcoxon signed-rank test")
+    a, b = slots["first"][0], slots["second"][0]
+    if a == b:
+        raise Problem("Choose two different variables.")
+    df = ctx.frame([a, b], numeric=[a, b])
+    x, y = df[a].to_numpy(dtype="float64"), df[b].to_numpy(dtype="float64")
+    d = y - x
+    nz = d[d != 0]
+    if len(nz) < 2:
+        raise Problem("Too few cases changed between the two measures.")
+    ranks = stats.rankdata(np.abs(nz))
+    pos, neg = float(ranks[nz > 0].sum()), float(ranks[nz < 0].sum())
+    n = len(nz)
+    ties = np.unique(np.abs(nz), return_counts=True)[1]
+    sd = math.sqrt(n * (n + 1) * (2 * n + 1) / 24 - np.sum(ties ** 3 - ties) / 48)
+    z = (min(pos, neg) - n * (n + 1) / 4) / sd
+    p = float(2 * stats.norm.sf(abs(z)))
+    r = abs(z) / math.sqrt(n)
+    res.table("Ranks", [col("what", "", "text"), col("n", "N", "int"), col("mean_rank", "Mean rank"), col("sum", "Sum of ranks", "num1")], [
+        {"what": f"{ctx.short(b, 30)} lower than {ctx.short(a, 30)}", "n": int((nz < 0).sum()), "mean_rank": neg / max(1, (nz < 0).sum()), "sum": neg},
+        {"what": f"{ctx.short(b, 30)} higher than {ctx.short(a, 30)}", "n": int((nz > 0).sum()), "mean_rank": pos / max(1, (nz > 0).sum()), "sum": pos},
+        {"what": "No change", "n": int((d == 0).sum())}, {"what": "Total", "n": len(d), "_total": True}])
+    res.table("Test", [col("w", "W (smaller sum of ranks)", "num1"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r")], [{"w": min(pos, neg), "z": z, "p": p, "r": r}], ["Normal approximation, corrected for ties; cases with no change are left out."])
+    ma, mb = float(np.median(x)), float(np.median(y))
+    res.sentence(f"{ctx.short(b)} (Mdn = {fmt_num(mb)}) was {'significantly ' + ('higher' if pos > neg else 'lower') + ' than' if significant(p) else 'not significantly different from'} {ctx.short(a)} (Mdn = {fmt_num(ma)}), z = {fmt_num(z)}, {fmt_p(p)}, r = {fmt_num(r)}.")
+    if o["sign"]:
+        k, m = int((nz > 0).sum()), len(nz)
+        sp = float(stats.binomtest(k, m, 0.5).pvalue)
+        res.table("Sign test", [col("pos", "Higher", "int"), col("neg", "Lower", "int"), col("p", "Exact p (two-sided)", "p")], [{"pos": k, "neg": m - k, "p": sp}], ["Counts only the direction of each change, not its size."])
+    res.code = ctx.code_intro([a, b]) + f"from scipy import stats\npair = df[[{a!r}, {b!r}]].dropna()\nprint(stats.wilcoxon(pair[{b!r}], pair[{a!r}], correction=False, method='approx'))\n"
+    return res
+
+
+@procedure(
+    "friedman", "nonparametric", "Friedman test", "Did the same people's scores change across three or more occasions, for an ordinal or skewed measure?",
+    slots=[Slot("measures", "The repeated measures", measures=MEASURE, min=3, max=None)],
+    options=[Opt("posthoc", "Compare each pair (Wilcoxon, Bonferroni)", "check", True)],
+    weights="ignored",
+)
+def friedman(ctx, slots, o):
+    res = Result("Friedman test")
+    names = slots["measures"]
+    df = ctx.frame(names, numeric=names)
+    Y = df[names].to_numpy(dtype="float64")
+    n, k = Y.shape
+    if n < 3:
+        raise Problem("There are too few complete cases.")
+    t = stats.friedmanchisquare(*[Y[:, j] for j in range(k)])
+    chi, p = float(t.statistic), float(t.pvalue)
+    ranks = np.apply_along_axis(stats.rankdata, 1, Y)
+    W = chi / (n * (k - 1))
+    labels = [ctx.short(v, 40) for v in names]
+    res.table("Ranks", [col("measure", "", "text"), col("mean_rank", "Mean rank"), col("median", "Median")], [{"measure": labels[j], "mean_rank": float(ranks[:, j].mean()), "median": float(np.median(Y[:, j]))} for j in range(k)], [f"{n:,} cases with every measure."])
+    res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Kendall's W")], [{"chi": chi, "df": k - 1, "p": p, "w": W}], ["Kendall's W runs from 0 (no agreement in the ordering) to 1 (everyone ranks the measures the same way)."])
+    res.sentence(f"Scores {'differed' if significant(p) else 'did not differ significantly'} across the {k} measures, χ²({k - 1}) = {fmt_num(chi)}, {fmt_p(p)}, Kendall's W = {fmt_num(W, 3)}.")
+    if o["posthoc"] and k <= 8:
+        m = k * (k - 1) // 2
+        rows = []
+        for i, j in itertools.combinations(range(k), 2):
+            dlt = Y[:, i] - Y[:, j]
+            if np.count_nonzero(dlt) < 2:
+                continue
+            w = stats.wilcoxon(Y[:, i], Y[:, j], correction=False, method="approx")
+            rows.append({"a": labels[i], "b": labels[j], "w": float(w.statistic), "p_raw": float(w.pvalue), "p": min(1.0, float(w.pvalue) * m)})
+        res.table("Pairwise comparisons: Wilcoxon signed-rank", [col("a", "Measure", "text", merge=True), col("b", "compared with", "text"), col("w", "W", "num1"), col("p_raw", "p", "p"), col("p", "Adjusted p", "p")], rows, ["Adjusted by Bonferroni's method."])
+    res.code = ctx.code_intro(names) + f"from scipy import stats\nd = df[{names!r}].dropna()\nprint(stats.friedmanchisquare(*[d[c] for c in d]))\n"
+    return res
+
+
+def binary_matrix(ctx, names):
+    """Complete cases of several two-category variables as 0 and 1 (1 = the
+    higher category), with the label of the category counted."""
+    df = ctx.frame(names)
+    cols, said = [], []
+    for n in names:
+        levels = ctx.levels(n, df[n])
+        if len(levels) > 2:
+            raise Problem(f"{ctx.short(n)} has {len(levels)} categories, and this test needs two (such as no and yes).")
+        top = levels[-1]
+        cols.append((df[n] == top).to_numpy(dtype="float64"))
+        said.append(ctx.vlabel(n, top))
+    return np.column_stack(cols), said
+
+
+@procedure(
+    "cochran_q", "nonparametric", "Cochran's Q test", "Did the share saying yes change across three or more occasions or questions, for the same people?",
+    slots=[Slot("measures", "Yes-or-no variables", **ANY_CAT, min=3, max=None)],
+    weights="ignored",
+)
+def cochran_q(ctx, slots, o):
+    res = Result("Cochran's Q test")
+    names = slots["measures"]
+    Y, said = binary_matrix(ctx, names)
+    n, k = Y.shape
+    colsum, rowsum = Y.sum(axis=0), Y.sum(axis=1)
+    den = k * rowsum.sum() - np.sum(rowsum ** 2)
+    if den == 0:
+        raise Problem("Every case gives the same answer to all of them, so there is nothing to test.")
+    Q = float((k - 1) * (k * np.sum(colsum ** 2) - colsum.sum() ** 2) / den)
+    p = float(stats.chi2.sf(Q, k - 1))
+    res.table("Shares", [col("measure", "", "text"), col("counted", "Category counted", "text"), col("n", "Count", "int"), col("pct", "%", "pct")], [{"measure": ctx.short(v, 40), "counted": said[j], "n": colsum[j], "pct": 100 * colsum[j] / n} for j, v in enumerate(names)], [f"{n:,} cases with every variable."])
+    res.table("Test", [col("q", "Cochran's Q"), col("df", "df", "int"), col("p", "p", "p")], [{"q": Q, "df": k - 1, "p": p}])
+    res.sentence(f"The share differed {'significantly ' if significant(p) else 'without significance '}across the {k} variables, Q({k - 1}) = {fmt_num(Q)}, {fmt_p(p)}; it ran from {100 * colsum.min() / n:.1f}% to {100 * colsum.max() / n:.1f}%.")
+    res.code = ctx.code_intro(names) + f"from statsmodels.stats.contingency_tables import cochrans_q\nd = df[{names!r}].dropna()\nprint(cochrans_q((d == d.max()).astype(int)))\n"
+    return res
+
+
+@procedure(
+    "mcnemar", "nonparametric", "McNemar test", "Did the share saying yes change between two occasions, for the same people?",
+    slots=[Slot("first", "First yes-or-no variable", **ANY_CAT), Slot("second", "Second yes-or-no variable", **ANY_CAT)],
+    weights="ignored",
+)
+def mcnemar(ctx, slots, o):
+    res = Result("McNemar test")
+    a, b = slots["first"][0], slots["second"][0]
+    if a == b:
+        raise Problem("Choose two different variables.")
+    Y, said = binary_matrix(ctx, [a, b])
+    n = len(Y)
+    n11, n10 = int(np.sum((Y[:, 0] == 1) & (Y[:, 1] == 1))), int(np.sum((Y[:, 0] == 1) & (Y[:, 1] == 0)))
+    n01, n00 = int(np.sum((Y[:, 0] == 0) & (Y[:, 1] == 1))), int(np.sum((Y[:, 0] == 0) & (Y[:, 1] == 0)))
+    disc = n10 + n01
+    if disc == 0:
+        raise Problem("Nobody changed between the two, so there is nothing to test.")
+    chi = (abs(n10 - n01) - 1) ** 2 / disc
+    p_chi = float(stats.chi2.sf(chi, 1))
+    p_exact = float(stats.binomtest(n10, disc, 0.5).pvalue)
+    res.table(f"{ctx.short(a, 40)} by {ctx.short(b, 40)}", [col("row", ctx.short(a, 30), "text"), col("c1", f"{ctx.short(b, 20)}: {said[1]}", "int"), col("c0", f"{ctx.short(b, 20)}: not", "int")],
+              [{"row": said[0], "c1": n11, "c0": n10}, {"row": "Not", "c1": n01, "c0": n00}], [f"{n:,} cases with both. {disc:,} changed."])
+    res.table("Test", [col("chi", "Chi-square (continuity corrected)"), col("p", "p", "p"), col("exact", "Exact p", "p")], [{"chi": chi, "p": p_chi, "exact": p_exact}], ["Read the exact p when fewer than about 25 cases changed."])
+    pa, pb = 100 * Y[:, 0].mean(), 100 * Y[:, 1].mean()
+    p = p_exact if disc < 25 else p_chi
+    res.sentence(f"The share went from {pa:.1f}% ({ctx.short(a, 40)}) to {pb:.1f}% ({ctx.short(b, 40)}), a change that was {'significant' if significant(p) else 'not significant'}, McNemar {'exact ' if disc < 25 else f'χ²(1) = {fmt_num(chi)}, '}{fmt_p(p)}.")
+    res.code = ctx.code_intro([a, b]) + f"from statsmodels.stats.contingency_tables import mcnemar\nd = df[[{a!r}, {b!r}]].dropna()\nprint(mcnemar(pd.crosstab(d[{a!r}], d[{b!r}]), exact=False, correction=True))\n"
+    return res

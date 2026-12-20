@@ -1,0 +1,274 @@
+"""Time series: values in time order. Autocorrelation, decomposition into
+trend and season, exponential smoothing and ARIMA forecasts."""
+
+from __future__ import annotations
+
+import math
+import warnings
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from ..datasets import Problem
+from ..results import Result, bar_chart, col, fmt_num, fmt_p, line_chart, significant
+from . import Opt, Slot, procedure
+
+SERIES = Slot("series", "The series (one value for each period)", measures=("scale", "ordinal"))
+TIME = Slot("time", "Time order (optional: a date or a period number)", measures=("scale", "ordinal", "nominal"), types=("number", "date", "text"), min=0, hint="Left empty, the file's current order is used")
+PERIOD = Opt("period", "Periods in a season (12 for months, 4 for quarters, 7 for days; 0 or 1 for none)", "number", 12, min=0, max=366)
+
+
+def ordered(ctx, slots, extra=()):
+    """The series in time order, and a label for each period."""
+    name = slots["series"][0]
+    tname = slots["time"][0] if slots["time"] else None
+    df = ctx.frame([name] + ([tname] if tname else []) + list(extra), numeric=[name])
+    if tname:
+        df = df.sort_values(tname, kind="stable")
+        tv = df[tname]
+        labels = [t.strftime("%Y-%m-%d") if hasattr(t, "strftime") else ctx.vlabel(tname, t) for t in tv]
+        if tv.duplicated().any():
+            raise Problem(f"{ctx.short(tname)} has the same value for more than one case; a series needs one case for each period. Aggregate the file first, under Data.")
+    else:
+        labels = [str(i + 1) for i in range(len(df))]
+    y = df[name].to_numpy(dtype="float64")
+    if len(y) < 8:
+        raise Problem("A series needs at least eight periods.")
+    return name, y, labels
+
+
+def future_labels(labels: list[str], h: int) -> list[str]:
+    try:
+        dates = pd.to_datetime(pd.Series(labels), format="%Y-%m-%d")
+        freq = pd.infer_freq(dates)
+        if freq:
+            return [d.strftime("%Y-%m-%d") for d in pd.date_range(dates.iloc[-1], periods=h + 1, freq=freq)[1:]]
+    except (ValueError, TypeError):
+        pass
+    try:
+        last = float(labels[-1])
+        step = last - float(labels[-2])
+        return [f"{last + step * (i + 1):g}" for i in range(h)]
+    except ValueError:
+        return [f"+{i + 1}" for i in range(h)]
+
+
+def accuracy(y: np.ndarray, fitted: np.ndarray) -> dict:
+    ok = ~np.isnan(fitted)
+    e = y[ok] - fitted[ok]
+    out = {"rmse": float(np.sqrt(np.mean(e ** 2))), "mae": float(np.mean(np.abs(e)))}
+    if np.all(y[ok] != 0):
+        out["mape"] = float(np.mean(np.abs(e / y[ok])) * 100)
+    return out
+
+
+def ljung_box(resid: np.ndarray, lags: int, fitted_params: int = 0) -> tuple[float, int, float]:
+    n = len(resid)
+    r = resid - resid.mean()
+    den = float(r @ r)
+    q = n * (n + 2) * sum((float(r[k:] @ r[:-k]) / den) ** 2 / (n - k) for k in range(1, lags + 1))
+    dfree = max(lags - fitted_params, 1)
+    return float(q), dfree, float(stats.chi2.sf(q, dfree))
+
+
+def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label):
+    n, h = len(y), len(mean)
+    pad_h, pad_n = [None] * h, [None] * n
+    series = [{"name": "Observed", "values": [float(v) for v in y] + pad_h}, {"name": "Fitted", "values": [None if v != v else float(v) for v in fitted] + pad_h, "dashed": True},
+              {"name": "Forecast", "values": pad_n[:-1] + [float(y[-1])] + [float(v) for v in mean], "lo": pad_n[:-1] + [float(y[-1])] + [float(v) for v in lo], "hi": pad_n[:-1] + [float(y[-1])] + [float(v) for v in hi]}]
+    return line_chart(title, labels + flabels, series, y_label=y_label)
+
+
+@procedure(
+    "autocorrelation", "series", "Autocorrelations", "Is each value related to the ones before it?",
+    slots=[SERIES, TIME],
+    options=[Opt("lags", "Number of lags", "number", 16, min=1, max=200), Opt("difference", "Difference the series first (take out a trend)", "check", False)],
+    weights="ignored",
+)
+def autocorrelation(ctx, slots, o):
+    from statsmodels.tsa.stattools import acf, pacf
+
+    name, y, labels = ordered(ctx, slots)
+    res = Result("Autocorrelations")
+    if o["difference"]:
+        y = np.diff(y)
+    n = len(y)
+    lags = int(min(o["lags"], n // 2 - 1))
+    if lags < 1 or np.ptp(y) == 0:
+        raise Problem("The series is too short or does not vary.")
+    a = acf(y, nlags=lags, fft=False)
+    pa = pacf(y, nlags=lags, method="ywm")
+    rows = []
+    for k in range(1, lags + 1):
+        q, dfree, p = ljung_box(y, k)
+        rows.append({"lag": k, "acf": float(a[k]), "pacf": float(pa[k]), "q": q, "p": p})
+    bound = 1.959964 / math.sqrt(n)
+    res.table(f"{ctx.label(name)}" + (" (differenced)" if o["difference"] else ""), [col("lag", "Lag", "int"), col("acf", "Autocorrelation"), col("pacf", "Partial autocorrelation"), col("q", "Ljung-Box Q"), col("p", "p", "p")], rows,
+              [f"{n:,} periods. A value beyond ±{bound:.3f} differs from zero at the 5% level.", "Ljung-Box asks whether the autocorrelations up to that lag are all zero."])
+    big = [r["lag"] for r in rows if abs(r["acf"]) > bound]
+    res.sentence(f"The series {'was' if significant(rows[-1]['p']) else 'was not significantly'} autocorrelated over {lags} lags (Ljung-Box Q = {fmt_num(rows[-1]['q'])}, {fmt_p(rows[-1]['p'])})." + (f" Lags beyond the bounds: {', '.join(str(b) for b in big[:12])}." if big else ""))
+    for key, title in (("acf", "Autocorrelations"), ("pacf", "Partial autocorrelations")):
+        res.chart(bar_chart(title, [str(r["lag"]) for r in rows], [{"name": title, "values": [r[key] for r in rows]}], x_label="Lag", decimals=2, studio=False) | {"bounds": [-bound, bound]})
+    res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.stattools import acf, pacf\ny = df[{name!r}].dropna()\nprint(acf(y, nlags={lags}))\nprint(pacf(y, nlags={lags}, method='ywm'))\n"
+    return res
+
+
+@procedure(
+    "decomposition", "series", "Seasonal decomposition", "What are the trend and the seasonal pattern in a series?",
+    slots=[SERIES, TIME],
+    options=[PERIOD, Opt("model", "Season", "select", "additive", (("additive", "Adds to the trend (the same swing every year)"), ("multiplicative", "Multiplies the trend (a bigger swing when the level is higher)")))],
+    weights="ignored",
+    about="Classical decomposition by moving averages into trend, season and what is left over.",
+)
+def decomposition(ctx, slots, o):
+    from statsmodels.tsa.seasonal import seasonal_decompose
+
+    name, y, labels = ordered(ctx, slots)
+    period = int(o["period"])
+    if period < 2:
+        raise Problem("Give the number of periods in a season (2 or more).")
+    if len(y) < 2 * period:
+        raise Problem(f"The series has {len(y)} periods, and this needs at least two full seasons ({2 * period}).")
+    if o["model"] == "multiplicative" and np.any(y <= 0):
+        raise Problem("A multiplying season needs every value to be above zero.")
+    res = Result("Seasonal decomposition")
+    d = seasonal_decompose(y, model=o["model"], period=period, two_sided=True)
+    seas = d.seasonal[:period]
+    start = 0
+    res.table("Seasonal pattern", [col("pos", "Position in the season", "text"), col("first", "First such period", "text"), col("effect", "Seasonal effect" if o["model"] == "additive" else "Seasonal factor", "num")],
+              [{"pos": str(i + 1), "first": labels[i], "effect": float(seas[i])} for i in range(period)], ["Effects add to the trend." if o["model"] == "additive" else "Factors multiply the trend: 1.10 is 10% above it."])
+    ok = ~np.isnan(d.trend)
+    var_r, var_s = np.nanvar(d.resid), np.nanvar(d.seasonal[ok] + d.resid[ok]) if o["model"] == "additive" else np.nanvar(np.log(d.seasonal[ok] * d.resid[ok]))
+    if o["model"] == "multiplicative":
+        var_r = np.nanvar(np.log(d.resid[ok]))
+    strength = max(0.0, 1 - var_r / var_s) if var_s > 0 else 0.0
+    t_ok = d.trend[ok]
+    change = t_ok[-1] - t_ok[0]
+    hi, lo = int(np.argmax(seas)), int(np.argmin(seas))
+    res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "
+                 f"highest at position {hi + 1} of {period} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{fmt_num(seas[hi])}) and lowest at position {lo + 1} ({fmt_num(seas[lo])}).")
+    nn = lambda arr: [None if v != v else float(v) for v in arr]
+    res.chart(line_chart("Observed and trend", labels, [{"name": "Observed", "values": nn(y)}, {"name": "Trend", "values": nn(d.trend)}], y_label=ctx.short(name, 40)))
+    res.chart(line_chart("Seasonal pattern", labels, [{"name": "Season", "values": nn(d.seasonal)}], y_label="Seasonal effect" if o["model"] == "additive" else "Seasonal factor"))
+    res.chart(line_chart("What is left over", labels, [{"name": "Remainder", "values": nn(d.resid)}], y_label="Remainder"))
+    res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.seasonal import seasonal_decompose\nd = seasonal_decompose(df[{name!r}].dropna().to_numpy(), model={o['model']!r}, period={period})\nprint(d.seasonal[:{period}])\n"
+    return res
+
+
+@procedure(
+    "smoothing", "series", "Exponential smoothing", "What will a series do next, going by its level, trend and season?",
+    slots=[SERIES, TIME],
+    options=[Opt("kind", "Model", "select", "auto", (("auto", "Choose for me (lowest AIC)"), ("simple", "Level only (simple)"), ("holt", "Level and trend (Holt)"), ("damped", "Level and damped trend"), ("hw_add", "Level, trend and adding season (Holt-Winters)"), ("hw_mul", "Level, trend and multiplying season (Holt-Winters)"))),
+             PERIOD, Opt("horizon", "Periods to forecast", "number", 12, min=1, max=120)],
+    weights="ignored",
+)
+def smoothing(ctx, slots, o):
+    from statsmodels.tsa.holtwinters import ExponentialSmoothing
+
+    name, y, labels = ordered(ctx, slots)
+    period, h = int(o["period"]), int(o["horizon"])
+    seasonal_ok = period >= 2 and len(y) >= 2 * period + 2
+    specs = {"simple": dict(trend=None), "holt": dict(trend="add"), "damped": dict(trend="add", damped_trend=True), "hw_add": dict(trend="add", seasonal="add", seasonal_periods=period), "hw_mul": dict(trend="add", seasonal="mul", seasonal_periods=period)}
+    titles = {"simple": "Simple", "holt": "Holt's linear trend", "damped": "Damped trend", "hw_add": "Holt-Winters, adding season", "hw_mul": "Holt-Winters, multiplying season"}
+    kinds = [o["kind"]] if o["kind"] != "auto" else ["simple", "holt", "damped"] + (["hw_add"] + (["hw_mul"] if np.all(y > 0) else []) if seasonal_ok else [])
+    if o["kind"] in ("hw_add", "hw_mul") and not seasonal_ok:
+        raise Problem(f"A seasonal model needs a season of 2 or more periods and at least {2 * max(period, 2) + 2} periods of data.")
+    if o["kind"] == "hw_mul" and np.any(y <= 0):
+        raise Problem("A multiplying season needs every value to be above zero.")
+    fits = {}
+    for kind in kinds:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                fits[kind] = ExponentialSmoothing(y, initialization_method="estimated", **specs[kind]).fit()
+        except Exception:
+            continue
+    if not fits:
+        raise Problem("No smoothing model could be fitted to this series.")
+    best = min(fits, key=lambda k: fits[k].aic)
+    r = fits[best]
+    res = Result("Exponential smoothing")
+    if len(fits) > 1:
+        res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": float(f.aic), "rmse": accuracy(y, f.fittedvalues)["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
+    params = r.params
+    prow = [{"what": "Level (alpha)", "value": float(params["smoothing_level"])}]
+    if specs[best].get("trend"):
+        prow.append({"what": "Trend (beta)", "value": float(params["smoothing_trend"])})
+    if specs[best].get("damped_trend"):
+        prow.append({"what": "Damping (phi)", "value": float(params["damping_trend"])})
+    if specs[best].get("seasonal"):
+        prow.append({"what": "Season (gamma)", "value": float(params["smoothing_seasonal"])})
+    acc = accuracy(y, r.fittedvalues)
+    res.table(f"Model: {titles[best]}", [col("what", "Smoothing weight", "text"), col("value", "Value", "num4")], prow, ["A weight near 1 follows the latest values closely; near 0, it changes slowly.", f"RMSE = {acc['rmse']:.4g}; mean absolute error = {acc['mae']:.4g}" + (f"; mean absolute percentage error = {acc['mape']:.1f}%." if "mape" in acc else ".")])
+    mean = np.asarray(r.forecast(h))
+    sigma = float(np.std(y - r.fittedvalues, ddof=len(prow)))
+    grow = np.sqrt(1 + np.arange(h) * float(params["smoothing_level"]) ** 2)
+    lo, hi = mean - 1.959964 * sigma * grow, mean + 1.959964 * sigma * grow
+    fl = future_labels(labels, h)
+    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
+              ["The intervals are approximate: they widen with the level's weight and take no account of uncertainty in the trend or season."])
+    res.sentence(f"{titles[best]} smoothing fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, np.asarray(r.fittedvalues), fl, mean, lo, hi, ctx.short(name, 40)))
+    args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
+    res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.holtwinters import ExponentialSmoothing\ny = df[{name!r}].dropna().to_numpy()\nfit = ExponentialSmoothing(y, initialization_method='estimated'{', ' + args if args else ''}).fit()\nprint(fit.params)\nprint(fit.forecast({h}))\n"
+    return res
+
+
+@procedure(
+    "arima", "series", "ARIMA", "What will a series do next, going by how each value depends on the ones before?",
+    slots=[SERIES, TIME],
+    options=[Opt("p", "Autoregressive terms (p)", "number", 1, min=0, max=10), Opt("d", "Differences (d)", "number", 0, min=0, max=3), Opt("q", "Moving-average terms (q)", "number", 0, min=0, max=10),
+             Opt("sp", "Seasonal autoregressive terms (P)", "number", 0, min=0, max=4), Opt("sd", "Seasonal differences (D)", "number", 0, min=0, max=2), Opt("sq", "Seasonal moving-average terms (Q)", "number", 0, min=0, max=4), PERIOD,
+             Opt("horizon", "Periods to forecast", "number", 12, min=1, max=120)],
+    weights="ignored",
+    about="An ARIMA(p, d, q) model, with a seasonal part if you ask, fitted by maximum likelihood, with forecasts and their intervals.",
+)
+def arima(ctx, slots, o):
+    from statsmodels.tsa.arima.model import ARIMA
+
+    name, y, labels = ordered(ctx, slots)
+    order = (int(o["p"]), int(o["d"]), int(o["q"]))
+    seas = (int(o["sp"]), int(o["sd"]), int(o["sq"]))
+    period, h = int(o["period"]), int(o["horizon"])
+    seasonal = any(seas)
+    if seasonal and period < 2:
+        raise Problem("A seasonal part needs the number of periods in a season (2 or more).")
+    if sum(order) + sum(seas) == 0:
+        raise Problem("Ask for at least one term.")
+    need = order[0] + order[1] + order[2] + (sum(seas) * period if seasonal else 0) + 8
+    if len(y) < need:
+        raise Problem(f"The series has {len(y)} periods, too few for this model (it needs about {need}).")
+    res = Result("ARIMA")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            r = ARIMA(y, order=order, seasonal_order=seas + (period,) if seasonal else (0, 0, 0, 0), trend="c" if order[1] + seas[1] == 0 else "n").fit(cov_type="approx")
+    except Exception:
+        raise Problem("This model could not be fitted to the series. Try fewer terms, or one more difference.")
+    names = list(r.param_names)
+    nice = {"const": "Constant (mean)", "sigma2": "Error variance"}
+    rows = []
+    for j, nm in enumerate(names):
+        label = nice.get(nm) or nm.replace("ar.S.L", "Seasonal AR, lag ").replace("ma.S.L", "Seasonal MA, lag ").replace("ar.L", "AR, lag ").replace("ma.L", "MA, lag ")
+        est, se = float(r.params[j]), float(r.bse[j])
+        z = est / se if se > 0 else float("nan")
+        rows.append({"term": label, "b": est, "se": se, "stat": z if nm != "sigma2" else None, "p": float(2 * stats.norm.sf(abs(z))) if nm != "sigma2" and z == z else None})
+    title = f"ARIMA({order[0]}, {order[1]}, {order[2]})" + (f"({seas[0]}, {seas[1]}, {seas[2]})[{period}]" if seasonal else "")
+    resid = np.asarray(r.resid)[order[1] + seas[1] * period:]
+    lags = int(min(max(10, 2 * period if seasonal else 10), len(resid) // 2 - 1))
+    q, dfree, pq = ljung_box(resid, lags, order[0] + order[2] + seas[0] + seas[2])
+    fitted = np.array(r.fittedvalues, dtype="float64")
+    fitted[: order[1] + seas[1] * period] = np.nan
+    acc = accuracy(y, fitted)
+    res.table(title, [col("term", "", "text"), col("b", "Estimate", "num4"), col("se", "Std. error", "num4"), col("stat", "z"), col("p", "p", "p")], rows, [f"{len(y):,} periods. Log likelihood = {float(r.llf):.3f}; AIC = {float(r.aic):.3f}; BIC = {float(r.bic):.3f}.", f"RMSE = {acc['rmse']:.4g}" + (f"; mean absolute percentage error = {acc['mape']:.1f}%." if "mape" in acc else ".")])
+    res.table("Are the errors random?", [col("q", "Ljung-Box Q"), col("df", "df", "int"), col("p", "p", "p")], [{"q": q, "df": dfree, "p": pq}], [f"Over {lags} lags. " + ("The errors still show a pattern (p < .05): the model is missing something." if pq < 0.05 else "No pattern is left in the errors, as a good model should leave.")])
+    fc = r.get_forecast(h)
+    mean = np.asarray(fc.predicted_mean)
+    ci = np.asarray(fc.conf_int(alpha=0.05))
+    fl = future_labels(labels, h)
+    res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(ci[i, 0]), "hi": float(ci[i, 1])} for i in range(h)])
+    res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(ci[-1, 0]))} to {fmt_num(float(ci[-1, 1]))}).")
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, ci[:, 0], ci[:, 1], ctx.short(name, 40)))
+    res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = df[{name!r}].dropna().to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
+    return res
