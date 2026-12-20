@@ -115,7 +115,8 @@ jobs:
           package-manager-cache: false
       - name: Install the interface's packages
         run: |
-          npm install --global --ignore-scripts corepack@0.36.0
+          # --force: Windows runners already have a yarn shim where Corepack puts its own.
+          npm install --global --ignore-scripts --force corepack@0.36.0
           corepack enable
           (cd app && pnpm install --frozen-lockfile)
       # The runners' Rust is current stable; the shell can pin its own in

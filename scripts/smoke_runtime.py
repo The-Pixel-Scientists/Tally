@@ -83,7 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--search", type=Path, nargs="+")
     group.add_argument("--python", type=Path)
     args = parser.parse_args(argv)
-    python = args.python or find(args.search)
+    # Absolute, because the run below starts in the interpreter's own folder.
+    python = (args.python or find(args.search)).resolve()
     # Run from an empty folder, with a clean environment, so the analysis can
     # only use what was installed.
     env = {key: value for key, value in os.environ.items() if not key.startswith("PYTHON")}
