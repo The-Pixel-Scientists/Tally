@@ -1,0 +1,241 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Builds Tally's installers on each system, with the Python runtime bundled
+# (issue #9), then installs each one on a fresh runner and runs a test
+# analysis with the runtime inside it.
+#
+#   Windows 10 and 11   NSIS .exe (per user) and MSI       windows-2025
+#   macOS 12 and later  DMG, Apple silicon and Intel       macos-15, macos-15-intel
+#   Linux               AppImage, .deb and .rpm            ubuntu-22.04
+#
+# Linux builds on 22.04 so the AppImage and packages run on the older glibc
+# most users still have. The DMG is one per architecture: a universal app
+# would need every compiled Python package merged with lipo, which the
+# runtime's wheels do not support.
+#
+# scripts/bundle_runtime.py builds the runtime from engine/uv.lock into
+# src-tauri/pyembed/, which the shell bundles as a resource. Each runner's
+# sizes go into the run summary and the installers-sizes artefact.
+#
+# Nothing here is signed yet: Authenticode, Developer ID notarisation and
+# signed checksums come with the release workflow, and need secrets that
+# these jobs never receive.
+
+name: Installers
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - .github/workflows/installers.yml
+      - scripts/bundle_runtime.py
+      - scripts/smoke_runtime.py
+      - engine/uv.lock
+      - src-tauri/**
+      - app/pnpm-lock.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_VERSION: 0.14.0
+  TAURI_CLI_VERSION: 2.13.1
+  NODE_VERSION: '22'
+
+jobs:
+  ready:
+    name: Check the shell and engine are in place
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the shell's config and the engine's lockfile
+        id: check
+        run: |
+          missing=()
+          for file in src-tauri/tauri.conf.json src-tauri/tauri.bundle.conf.json src-tauri/Cargo.lock engine/uv.lock app/pnpm-lock.yaml; do
+            [ -f "$file" ] || missing+=("$file")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Installers skipped until these exist: ${missing[*]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: ready
+    if: needs.ready.outputs.ready == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # The Windows runners have python but no python3.
+      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, os: windows-2025, bundles: 'nsis,msi' }
+          - { name: macos-arm64, os: macos-15, bundles: dmg }
+          - { name: macos-x64, os: macos-15-intel, bundles: dmg }
+          - { name: linux, os: ubuntu-22.04, bundles: 'appimage,deb,rpm' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm file
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install the interface's packages
+        run: |
+          npm install --global --ignore-scripts corepack@0.36.0
+          corepack enable
+          pnpm --dir app install --frozen-lockfile
+      # The runners' Rust is current stable; the shell can pin its own in
+      # src-tauri/rust-toolchain.toml, which cargo then fetches.
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked
+      - name: Build the bundled Python runtime from engine/uv.lock
+        run: $PY scripts/bundle_runtime.py
+      - name: Check the runtime runs a test analysis before it is packaged
+        run: $PY scripts/smoke_runtime.py --search src-tauri/pyembed/..
+      - name: Build the installers
+        working-directory: src-tauri
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+        # pyembed/ is listed in tauri.bundle.conf.json rather than
+        # tauri.conf.json, so a development build works without the runtime.
+        run: cargo tauri build --config tauri.bundle.conf.json --bundles "$BUNDLES"
+      - name: Gather the installers and record their sizes
+        env:
+          NAME: ${{ matrix.name }}
+        run: |
+          out="$RUNNER_TEMP/installers"
+          mkdir -p "$out"
+          find src-tauri/target/release/bundle -maxdepth 2 -type f \
+            \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) \
+            -exec cp {} "$out/" \;
+          cp src-tauri/pyembed/runtime.json "$out/runtime-$NAME.json"
+          $PY - "$out" "$NAME" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          out, name = Path(sys.argv[1]), sys.argv[2]
+          runtime = json.loads((out / f"runtime-{name}.json").read_text())
+          rows = [{"file": f.name, "bytes": f.stat().st_size} for f in sorted(out.iterdir())
+                  if f.suffix in {".exe", ".msi", ".dmg", ".AppImage", ".deb", ".rpm"}]
+          if not rows:
+              sys.exit("No installers were built.")
+          (out / f"sizes-{name}.json").write_text(json.dumps(
+              {"runner": name, "runtimeBytes": runtime["sizeBytes"], "installers": rows}, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(f"### {name}\n\nRuntime unpacked: {runtime['sizeBytes'] / 1e6:.0f} MB, "
+                            f"Python {runtime['python']}, {len(runtime['packages'])} packages\n\n"
+                            "| Installer | Size |\n| --- | --- |\n")
+              for row in rows:
+                  summary.write(f"| {row['file']} | {row['bytes'] / 1e6:.0f} MB |\n")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ matrix.name }}
+          path: ${{ runner.temp }}/installers/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Each installer goes onto a runner that has never seen Tally, which is as
+  # clean a machine as Actions offers, and the test analysis runs with the
+  # Python inside the installed app. The engine never falls back to a Python
+  # on the machine, because the analysis runs isolated (-I) from an empty
+  # environment.
+  install:
+    name: Install and test (${{ matrix.format }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 20
+    env:
+      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { format: nsis, os: windows-2025, from: windows }
+          - { format: msi, os: windows-2025, from: windows }
+          - { format: dmg-arm64, os: macos-15, from: macos-arm64 }
+          - { format: dmg-x64, os: macos-15-intel, from: macos-x64 }
+          - { format: deb, os: ubuntu-24.04, from: linux }
+          - { format: appimage, os: ubuntu-24.04, from: linux }
+          - { format: rpm, os: ubuntu-24.04, from: linux, container: 'fedora:43' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/smoke_runtime.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-${{ matrix.from }}
+          path: installers
+      - name: Install python3 in the Fedora container to run the test script
+        if: matrix.format == 'rpm'
+        run: dnf install --assumeyes python3
+      - name: Install
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          case "$FORMAT" in
+            nsis)
+              installer=$(ls installers/*-setup.exe)
+              powershell -NoProfile -Command "Start-Process -Wait -FilePath '$installer' -ArgumentList '/S'"
+              echo "ROOTS=$(cygpath -w "$(ls -d "$(cygpath -u "$LOCALAPPDATA")"/*[Tt]ally*)")" >> "$GITHUB_ENV" ;;
+            msi)
+              installer=$(cygpath -w "$(ls installers/*.msi)")
+              powershell -NoProfile -Command "Start-Process -Wait msiexec -ArgumentList '/i','\"$installer\"','/qn','/norestart'"
+              echo "ROOTS=$(cygpath -w "$(ls -d "$(cygpath -u "$PROGRAMFILES")"/*[Tt]ally*)")" >> "$GITHUB_ENV" ;;
+            dmg-*)
+              mount=$(mktemp -d)
+              hdiutil attach -nobrowse -readonly -mountpoint "$mount" installers/*.dmg
+              cp -R "$mount"/*.app /Applications/
+              hdiutil detach "$mount"
+              app=$(basename "$(ls -d /Applications/*.app | grep -i tally | head -1)")
+              echo "ROOTS=/Applications/$app" >> "$GITHUB_ENV" ;;
+            deb)
+              sudo apt-get update
+              sudo apt-get install --yes ./installers/*.deb
+              echo "ROOTS=$(ls -d /usr/lib/*[Tt]ally*)" >> "$GITHUB_ENV" ;;
+            rpm)
+              dnf install --assumeyes ./installers/*.rpm
+              echo "ROOTS=$(ls -d /usr/lib/*[Tt]ally*)" >> "$GITHUB_ENV" ;;
+            appimage)
+              chmod +x installers/*.AppImage
+              (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE"/installers/*.AppImage --appimage-extract > /dev/null)
+              echo "ROOTS=$RUNNER_TEMP/squashfs-root" >> "$GITHUB_ENV" ;;
+          esac
+      - name: Run a test analysis with the installed app's Python
+        run: $PY scripts/smoke_runtime.py --search "$ROOTS"
