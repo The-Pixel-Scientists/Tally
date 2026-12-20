@@ -435,7 +435,15 @@ def write_parquet(df: pd.DataFrame, path: str) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    pq.write_table(pa.Table.from_pandas(df, preserve_index=False), path, compression="zstd", row_group_size=ROW_GROUP)
+    write_table(pa.Table.from_pandas(df, preserve_index=False), path)
+
+
+def write_table(table, path: str) -> None:
+    """An Arrow table as the store keeps it: every write of the data comes
+    through here."""
+    import pyarrow.parquet as pq
+
+    pq.write_table(table, path, compression="zstd", row_group_size=ROW_GROUP)
 
 
 def to_parquet_bytes(df: pd.DataFrame) -> bytes:
@@ -604,6 +612,52 @@ class Files:
         meta["changed_at"] = iso()
         meta["tag"] = new_id()[:12]
         meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), lambda path: write_parquet(df, path))
+        self.write_meta(meta)
+        self._sweep(meta)
+        return meta
+
+    def save_columns(self, meta: dict, cols: pd.DataFrame, *, known: dict | None = None) -> dict:
+        """Write a change that touched only these columns (each replaced, or
+        added at the end): the rest of the file is copied across by Arrow
+        from the stored file, never through pandas, and only these
+        variables are described again. The same file and description as
+        save() with the whole data, in the memory of the columns changed."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        p = self.paths(meta["id"])
+        old_key = self.data_key(meta)
+        if len(cols) != int(meta.get("rows", -1)):
+            raise ValueError("save_columns needs every case")
+        if self.store.size(p.meta) is not None and self.store.size(old_key) is not None:
+            old_meta = self.store.read(p.meta)
+            if old_meta is not None:
+                self.store.keep_copy(old_key, p.prev_data)
+                self.store.write(p.prev_meta, old_meta, "application/json")
+        cols = tidy_frame(cols)
+        info = {v["name"]: v for v in meta.get("variables", [])}
+        info.update(known or {})
+        described = {v["name"]: v for v in build_variables(cols, info)}
+        table = pq.read_table(self.local_parquet(meta))
+        empty = table.schema.empty_table().to_pandas()
+        for name in cols.columns:
+            column = pa.Table.from_pandas(cols[[name]], preserve_index=False).column(0)
+            if name in table.column_names:
+                table = table.set_column(table.column_names.index(name), name, column)
+                empty[name] = cols[name].iloc[:0]
+            else:
+                table = table.append_column(name, column)
+                empty[name] = cols[name].iloc[:0]
+        # The pandas description stored with the data, as save() would write it for the whole frame.
+        table = table.replace_schema_metadata(pa.Table.from_pandas(empty, preserve_index=False).schema.metadata)
+        had = {v["name"] for v in meta["variables"]}
+        variables = [described.get(v["name"], v) for v in meta["variables"]]
+        variables += [described[n] for n in cols.columns if n not in had]
+        meta["variables"] = variables
+        meta["changed_at"] = iso()
+        meta["tag"] = new_id()[:12]
+
+        meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), lambda path: write_table(table, path))
         self.write_meta(meta)
         self._sweep(meta)
         return meta

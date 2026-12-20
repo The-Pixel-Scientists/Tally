@@ -796,6 +796,28 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base"}
 
 
+def narrow_compute(files, meta: dict, o: dict) -> dict | None:
+    """Compute on the columns its formulas name, not the whole file: read
+    those (and the target, if it is there), work out the new column exactly
+    as compute() does, and write just that column (Files.save_columns). The
+    rest of the file never passes through memory as a data frame. None when
+    the formulas cannot be read, so the whole-file way gives the message."""
+    from .expressions import FormulaError, names_used
+
+    try:
+        wanted = names_used(str(o.get("expr") or "")) + (names_used(str(o["if"])) if o.get("if") else [])
+    except FormulaError:
+        return None
+    have = _vars(meta)
+    target = str(o.get("target") or "").strip()
+    cols = [n for n in dict.fromkeys(wanted + [target]) if n in have] or [meta["variables"][0]["name"]]
+    df = files.read_frame(meta, cols)
+    res = compute(meta, df, o)
+    name = _name(target, None)
+    meta = files.save_columns(meta, res["df"][[name]], known=res.get("known"))
+    return {"say": res.get("say", "Done."), "meta": meta}
+
+
 def apply(files, file_id: str, op: str, o: dict) -> dict:
     """Run one change on a file and save it. Returns {"meta", "say"} and,
     when the change made another file, {"new_file": its summary}."""
@@ -804,6 +826,10 @@ def apply(files, file_id: str, op: str, o: dict) -> dict:
     meta = files.read_meta(file_id)
     o = o if isinstance(o, dict) else {}
     needs_data = op not in META_ONLY and not (op == "variable" and not o.get("rename") and "type" not in o) and not (op == "select" and o.get("mode") == "all")
+    if op == "compute":
+        narrow = narrow_compute(files, meta, o)
+        if narrow is not None:
+            return narrow
     df = files.read_frame(meta) if needs_data else None
     if op == "merge":
         other_meta = files.read_meta(str(o.get("other") or ""))

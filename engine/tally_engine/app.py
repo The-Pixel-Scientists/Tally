@@ -436,7 +436,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if kept and kept.get("signature") == quality.signature(meta) and kept.get("rules") == quality.RULES:
             return {"check": kept}
         names = [v["name"] for v in meta["variables"]]
-        if int(meta.get("rows") or 0) * len(names) <= quality.WHOLE:
+        if int(meta.get("rows") or 0) * len(names) <= min(quality.WHOLE, memory.whole_cells()):
             table = files.read_frame(meta)
         else:               # a very large file: a batch of variables at a time
             table = quality.Columns(names, meta["rows"], lambda wanted: files.read_frame(meta, list(wanted)))

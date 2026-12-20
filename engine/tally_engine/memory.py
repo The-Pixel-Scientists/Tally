@@ -119,6 +119,18 @@ def most_clustered(free: int | None = None) -> int:
     return max(1000, min(MOST_CLUSTERED, fits // 100 * 100))
 
 
+def whole_cells(free: int | None = None) -> int:
+    """The most cells (cases times variables) the data check reads as one
+    table; past it, a batch of variables at a time, with the same answer.
+    The check takes about 60 bytes a cell held whole, which must fit in a
+    quarter of the memory free: 20 million cells on most computers, fewer
+    on one with little free."""
+    free = available() if free is None else free
+    if not free:
+        return 5_000_000
+    return int(max(1_000_000, min(20_000_000, free / 4 / 60)))
+
+
 def gb(n: int) -> str:
     return f"{n / GB:.1f} GB" if n >= GB else f"{max(1, round(n / MB)):,} MB"
 
