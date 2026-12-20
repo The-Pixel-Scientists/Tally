@@ -1,0 +1,96 @@
+"""Describing data, checked against R."""
+
+import pytest
+
+from conftest import data, ref
+from test_compare import KNOWN, close
+
+
+@pytest.fixture()
+def s(study):
+    return study(data("study"), known=KNOWN)
+
+
+@pytest.fixture()
+def sw(study):
+    return study(data("study"), known=KNOWN, weight="wt")
+
+
+def test_descriptives(s):
+    r = ref("describe", "income")
+    row = s.run("descriptives", vars=["income"]).tables()[0]["rows"][0]
+    assert row["n"] == r["n"]
+    for key in ("mean", "sd", "se"):
+        close(row[key], r[key])
+
+
+def test_explore(s):
+    r = ref("describe", "income")
+    out = s.run("explore", vars=["income"])
+    row = out.table("descriptives")["rows"][0]
+    for key in ("median", "skew", "kurtosis", "q1", "q3"):
+        close(row[key], r[key])
+    norm = out.table("normality")["rows"][0]
+    close(norm["sw"], r["shapiro_w"], 1e-5); close(norm["sw_p"], r["shapiro_p"], 1e-2)
+    assert [c["kind"] for c in out.charts()] == ["box", "hist"]
+
+
+def test_frequencies(s):
+    out = s.run("frequencies", vars=["region"])
+    rows = out.tables()[0]["rows"]
+    assert [x["value"] for x in rows[:4]] == ["North", "South", "East", "West"]
+    assert sum(x["count"] for x in rows[:4]) == 600 and "Open in" not in str(out.result)
+    assert out.charts()[0]["studio"]["chartType"] == "grouped"          # a bar chart can go to Chart Studio
+
+
+def test_crosstab_chi_square(s):
+    r = ref("crosstab")
+    out = s.run("crosstabs", rows=["region"], cols=["satisfied"])
+    tests = {x["test"]: x for x in out.table("chi-square")["rows"]}
+    close(tests["Pearson chi-square"]["value"], r["chi2"]); close(tests["Pearson chi-square"]["p"], r["p"]); close(tests["Likelihood ratio"]["value"], r["lr"])
+    close(out.row("strength", measure="Cramér's V")["value"], r["cramers_v"])
+
+
+def test_two_by_two(s):
+    r = ref("crosstab22")
+    out = s.run("crosstabs", rows=["gender"], cols=["satisfied"])
+    tests = {x["test"]: x for x in out.table("chi-square")["rows"]}
+    close(tests["Continuity correction"]["value"], r["yates"]); close(tests["Continuity correction"]["p"], r["yates_p"])
+    close(tests["Fisher's exact test"]["p"], r["fisher_p"])
+
+
+def test_weighted_estimates_match_the_survey_package(sw):
+    r = ref("weighted")
+    row = sw.run("descriptives", vars=["score1"]).tables()[0]["rows"][0]
+    close(row["mean"], r["mean"]); close(row["se"], r["se"]); close(row["sd"], r["sd"]); assert row["n"] == 600
+    out = sw.run("crosstabs", rows=["region"], cols=["satisfied"])
+    rs = out.table("chi-square")["rows"][0]
+    close(rs["value"], r["rao_scott_F"]); close(rs["p"], r["rao_scott_p"])
+    assert rs["df"] == f"{r['rao_scott_df1']:.2f}, {r['rao_scott_df2']:.1f}"
+    freq = sw.run("frequencies", {"ci": True}, vars=["satisfied"]).tables()[0]["rows"]
+    close(freq[1]["valid_pct"], 100 * r["prop_satisfied"])
+
+
+def test_missing_codes_and_filter_are_respected(study):
+    df = data("study")
+    s = study(df, known={"region": {"missing": [4]}}, filter={"expr": "age >= 40"})
+    out = s.run("frequencies", vars=["region"])
+    rows = out.tables()[0]["rows"]
+    kept = df[(df["age"] >= 40)]
+    assert sum(x["count"] for x in rows if x["value"] in ("1", "2", "3")) == int(kept["region"].isin([1, 2, 3]).sum())
+    assert out.result["context"]["filter"] == "age >= 40"
+
+
+def test_split_file_runs_each_group(study):
+    s = study(data("study"), known=KNOWN, split=["gender"])
+    out = s.run("descriptives", vars=["score1"])
+    heads = [b["text"] for b in out.result["blocks"] if b["type"] == "heading"]
+    assert heads == ["Gender = Women", "Gender = Men"] and len(out.tables()) == 2
+
+
+def test_tables_and_multiple_response(study):
+    s = study(data("binary"))
+    out = s.run("multiple_response", vars=["a", "b", "c"])
+    assert len(out.tables()[0]["rows"]) >= 3
+    t = study(data("study"), known=KNOWN).run("tables", rows=["region"], cols=["gender"], summary=["score1"])
+    assert t.tables()

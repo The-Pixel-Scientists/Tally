@@ -1,0 +1,168 @@
+"""Comparing groups, checked against R (tests/reference/make_reference.R)."""
+
+import pytest
+
+from conftest import data, ref
+
+KNOWN = {"region": {"values": {"1": "North", "2": "South", "3": "East", "4": "West"}, "measure": "nominal", "label": "Region"},
+         "gender": {"values": {"1": "Women", "2": "Men"}, "measure": "nominal", "label": "Gender"}}
+
+
+def close(a, b, rel=1e-6):
+    assert a == pytest.approx(b, rel=rel, abs=1e-9), (a, b)
+
+
+@pytest.fixture()
+def s(study):
+    return study(data("study"), known=KNOWN)
+
+
+@pytest.fixture()
+def sw(study):
+    return study(data("study"), known=KNOWN, weight="wt")
+
+
+def test_one_sample_t(s):
+    r = ref("ttest_one")
+    row = s.run("ttest_one", {"value": 60}, vars=["score1"]).table("Test against")["rows"][0]
+    close(row["t"], r["t"]); close(row["df"], r["df"]); close(row["p"], r["p"]); close(row["lo"], r["lo"]); close(row["hi"], r["hi"])
+
+
+def test_independent_t(s):
+    r = ref("ttest_ind")
+    out = s.run("ttest_independent", vars=["score1"], by=["gender"])
+    welch, student = out.table("Test")["rows"]
+    close(welch["t"], r["welch_t"]); close(welch["df"], r["welch_df"]); close(welch["p"], r["welch_p"]); close(welch["lo"], r["welch_lo"]); close(welch["hi"], r["welch_hi"])
+    close(student["t"], r["student_t"]); close(student["df"], r["student_df"]); close(student["p"], r["student_p"])
+    es = {x["measure"]: x["value"] for x in out.table("Effect size")["rows"]}
+    # Hedges' g: the usual short correction, 1 - 3 / (4N - 9), here; R's effectsize uses the exact one
+    close(es["Cohen's d"], r["d"]); close(es["Hedges' g"], r["g"], rel=1e-3)
+    assert f"F(1, 598) = {r['levene_F']:.3f}" in out.table("Test")["footnotes"][0]
+    assert "Women" in out.sentences()[0] and "Men" in out.sentences()[0]
+
+
+def test_independent_t_names_two_of_several_groups(s):
+    out = s.run("ttest_independent", {"group1": "North", "group2": "4"}, vars=["score1"], by=["region"])
+    assert [r["group"] for r in out.table("by Region")["rows"]] == ["North", "West"]
+    with pytest.raises(Exception, match="has 4 groups"):
+        s.run("ttest_independent", vars=["score1"], by=["region"])
+
+
+def test_independent_t_weighted(sw):
+    r = ref("ttest_ind_weighted")
+    row = sw.run("ttest_independent", vars=["score1"], by=["gender"]).table("Test")["rows"][0]
+    close(abs(row["t"]), abs(r["t"])); close(row["df"], r["df"]); close(row["p"], r["p"]); close(abs(row["diff"]), abs(r["diff"]))
+
+
+def test_paired_t(s):
+    r = ref("ttest_paired")
+    row = s.run("ttest_paired", first=["score1"], second=["score2"]).table("Paired differences")["rows"][0]
+    close(row["t"], r["t"]); close(row["df"], r["df"]); close(row["p"], r["p"]); close(row["mean"], r["diff"]); close(row["ci_lo"], r["lo"]); close(row["ci_hi"], r["hi"])
+
+
+def test_one_way_anova(s):
+    r = ref("anova_oneway")
+    out = s.run("anova_oneway", {"posthoc": "tukey"}, vars=["score1"], by=["region"])
+    between, within, _ = out.table("ANOVA")["rows"]
+    close(between["F"], r["F"]); close(between["p"], r["p"]); close(between["ss"], r["ssb"]); close(within["ss"], r["ssw"]); assert (between["df"], within["df"]) == (r["df1"], r["df2"])
+    welch = out.row("Robust", test="Welch")
+    close(welch["F"], r["welch_F"]); close(welch["df2"], r["welch_df2"]); close(welch["p"], r["welch_p"])
+    assert f"= {r['levene_F']:.3f}" in out.table("Robust")["footnotes"][0]
+    es = {x["measure"]: x["value"] for x in out.table("Effect size")["rows"]}
+    close(es["Eta squared"], r["eta2"]); close(es["Omega squared"], r["omega2"])
+    # Tukey: the studentised range is worked out by numerical integration in SciPy and in R, each its own way
+    t21 = out.row("Tukey", a="North", b="South")
+    close(t21["diff"], r["tukey_diff_2_1"]); close(t21["p"], r["tukey_p_2_1"], rel=1e-4)
+    t41 = out.row("Tukey", a="North", b="West")
+    close(t41["p"], r["tukey_p_4_1"], rel=1e-4); close(t41["lo"], r["tukey_lo_4_1"], rel=1e-4)
+
+
+def test_one_way_anova_other_post_hocs(s):
+    r = ref("anova_oneway")
+    gh = s.run("anova_oneway", {"posthoc": "games_howell"}, vars=["score1"], by=["region"])
+    # rstatix gives these p values rounded to three significant figures; the limit rests on the
+    # studentised range, as Tukey's does
+    assert abs(gh.row("Games-Howell", a="North", b="South")["p"] - r["gh_p_1_2"]) < 6e-4
+    assert abs(gh.row("Games-Howell", a="North", b="West")["p"] - r["gh_p_1_4"]) < 6e-4
+    close(gh.row("Games-Howell", a="North", b="West")["lo"], r["gh_lo_1_4"], rel=1e-3)
+    bf = s.run("anova_oneway", {"posthoc": "bonferroni"}, vars=["score1"], by=["region"])
+    close(bf.row("Bonferroni", a="North", b="South")["p"], r["bonf_p_2_1"]); close(bf.row("Bonferroni", a="North", b="West")["p"], r["bonf_p_4_1"])
+
+
+def test_one_way_anova_weighted(sw):
+    r = ref("anova_oneway_weighted")
+    row = sw.run("anova_oneway", vars=["score1"], by=["region"]).table("Test")["rows"][0]
+    close(row["F"], r["F"]); close(row["df1"], r["df1"]); close(row["df2"], r["df2"]); close(row["p"], r["p"])
+
+
+def test_factorial_anova_type_three(s):
+    r = ref("anova_factorial")
+    out = s.run("anova_factorial", dependent=["score1"], factors=["region", "gender"])
+    t = out.table("between-subjects")
+    rows = {x["source"]: x for x in t["rows"]}
+    close(rows["Region"]["F"], r["region_F"]); close(rows["Region"]["p"], r["region_p"]); close(rows["Region"]["ss"], r["region_ss"]); close(rows["Region"]["eta"], r["region_eta"])
+    close(rows["Gender"]["F"], r["gender_F"]); close(rows["Gender"]["ss"], r["gender_ss"])
+    close(rows["Region × Gender"]["F"], r["inter_F"]); close(rows["Region × Gender"]["p"], r["inter_p"])
+    close(rows["Error"]["ss"], r["error_ss"]); assert rows["Error"]["df"] == r["error_df"]
+    assert f"R squared = {r['r2']:.3f}" in t["footnotes"][0]
+
+
+def test_ancova_and_estimated_means(s):
+    r = ref("ancova")
+    out = s.run("anova_factorial", dependent=["score1"], factors=["region", "gender"], covariates=["age"])
+    assert out.result["title"] == "ANCOVA"
+    rows = {x["source"]: x for x in out.table("between-subjects")["rows"]}
+    close(rows["Region"]["F"], r["region_F"]); close(rows["age"]["F"], r["age_F"]); close(rows["age"]["p"], r["age_p"]); close(rows["Region × Gender"]["F"], r["inter_F"])
+    north = out.row("Estimated marginal means: Region", group="North")
+    close(north["mean"], r["emm_region1"]); close(north["se"], r["emm_region1_se"])
+    close(out.row("Estimated marginal means: Region", group="West")["mean"], r["emm_region4"])
+    pair = out.row("Pairwise comparisons: Region", a="North", b="South")
+    close(pair["diff"], r["pair_1_2_diff"]); close(pair["p"], r["pair_1_2_p"])
+    close(out.row("Pairwise comparisons: Region", a="North", b="West")["p"], r["pair_1_4_p"])
+
+
+def test_repeated_measures(s):
+    r = ref("anova_repeated")
+    out = s.run("anova_repeated", measures=["score1", "score2", "score3"])
+    m = out.table("Mauchly")["rows"][0]
+    # p values far out in a tail (Mauchly's, and Greenhouse-Geisser's below) agree to five figures
+    close(m["W"], r["mauchly_W"]); close(m["p"], r["mauchly_p"], rel=1e-5); close(m["gg"], r["gg"]); close(m["hf"], r["hf"])
+    rows = out.table("within-subjects")["rows"]
+    assumed, gg = rows[0], rows[1]
+    close(assumed["F"], r["F"]); close(assumed["ss"], r["ss"]); close(assumed["p"], r["p"]); assert assumed["df"] == r["df1"]
+    close(gg["p"], r["gg_p"], rel=1e-5)
+    err = [x for x in rows if x["source"].startswith("Error")][0]
+    close(err["ss"], r["error_ss"]); assert err["df"] == r["df2"]
+    assert out.table("Descriptives")["rows"][0]["n"] == r["n"]
+
+
+def test_mixed_design(s):
+    r = ref("anova_mixed")
+    out = s.run("anova_repeated", measures=["score1", "score2", "score3"], between=["region"])
+    b = out.table("between-subjects")["rows"][0]
+    close(b["F"], r["between_F"]); close(b["ss"], r["between_ss"]); close(b["p"], r["between_p"])
+    rows = out.table("within-subjects")["rows"]
+    time = [x for x in rows if x["source"] == "Time"][0]
+    inter = [x for x in rows if "×" in x["source"]][0]
+    close(time["F"], r["time_F"]); close(time["ss"], r["time_ss"]); close(inter["F"], r["inter_F"]); close(inter["p"], r["inter_p"])
+    m = out.table("Mauchly")["rows"][0]
+    close(m["gg"], r["gg"]); close(m["hf"], r["hf"]); close(m["W"], r["mauchly_W"])
+
+
+def test_manova(s):
+    r = ref("manova", "region")
+    out = s.run("manova", dependents=["score1", "score2", "score3"], factors=["region", "gender"])
+    for stat, key in (("Pillai's trace", "Pillai"), ("Wilks' lambda", "Wilks"), ("Hotelling's trace", "Hotelling"), ("Roy's largest root", "Roy")):
+        row = out.row("Multivariate", effect="Region", stat=stat)
+        close(row["value"], r[key]["value"]); close(row["F"], r[key]["F"]); close(row["df1"], r[key]["df1"]); close(row["df2"], r[key]["df2"]); close(row["p"], r[key]["p"])
+
+
+def test_weight_is_named_when_ignored(sw):
+    out = sw.run("anova_repeated", measures=["score1", "score2", "score3"])
+    assert any("weight (wt) was not used" in n for n in out.notices())
+
+
+def test_means_table(s):
+    out = s.run("means", {"anova": True}, vars=["score1"], by=["region"])
+    assert out.table("by Region")["rows"][-1]["g0"] == "Total"
+    close(out.table("ANOVA table")["rows"][0]["F"], ref("anova_oneway", "F"))

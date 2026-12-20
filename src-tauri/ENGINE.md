@@ -1,0 +1,85 @@
+# How the shell starts the engine
+
+The shell (this folder) runs the engine as its own process and keeps it
+running. This is the contract between the two. The engine in `engine/`
+(issue #4) and the stub in `stub-engine/` both follow it.
+
+## Launch
+
+The shell runs, first found wins:
+
+| Case | Command |
+| --- | --- |
+| `TALLY_PYTHON` set (development) | `$TALLY_PYTHON -m $TALLY_ENGINE_MODULE`, or the stub when that is not set |
+| Installed app | `pyembed/python/bin/python3 -I -m tally_engine` (`pyembed\python\python.exe` on Windows) |
+| Otherwise (development) | `python3 stub-engine/stub_engine.py` (`python` on Windows) |
+
+`pyembed/` is the relocatable runtime that `scripts/bundle_runtime.py` writes
+into this folder before an installer build. It is not in the repository.
+Installer builds add it with `cargo tauri build --config tauri.bundle.conf.json`,
+because a resource that does not exist stops an ordinary build.
+
+The engine gets these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `TALLY_ENGINE_HOST` | `127.0.0.1`, always |
+| `TALLY_ENGINE_PORT` | A free port the shell picked for this launch |
+| `TALLY_ENGINE_TOKEN` | 64 hex characters from the operating system's random source, new at every launch |
+| `TALLY_DATA_DIR` | The app's data folder, which the shell creates |
+| `PYTHONUNBUFFERED` | `1`, so log lines arrive as they are written |
+
+Its stdout and stderr go to the shell's log, one line at a time.
+
+## What the engine must do
+
+1. Listen on `TALLY_ENGINE_HOST:TALLY_ENGINE_PORT` and nowhere else.
+2. Answer 401 to any request without `Authorization: Bearer <token>`,
+   `/health` included. Compare the token in constant time.
+3. Answer 421 when the `Host` header is not `127.0.0.1:<port>` or
+   `localhost:<port>`. This stops a web page in a browser reaching the
+   engine through DNS rebinding.
+4. Answer `GET /health` with 200 and a JSON body with `"status": "ok"`.
+   The shell treats the engine as ready from the first 200.
+5. Exit when stdin reaches end of file. The shell holds the pipe open for the
+   engine's whole life, so this closes the engine even if the shell is
+   killed too hard to stop it.
+6. Allow CORS from `tauri://localhost`, `http://tauri.localhost`,
+   `https://tauri.localhost` and `http://localhost:5173`, with the
+   `Authorization` and `Content-Type` headers. Preflight requests carry no
+   token.
+
+## What the shell does
+
+- Waits up to 60 seconds for `/health`. The first launch after install is
+  the slowest.
+- Restarts the engine on a new port with a new token when it exits on its
+  own, after 250 ms, then 500 ms, 1 s and so on up to 4 s. After more than
+  three unplanned exits in a minute it stops trying and reports `failed`
+  until the interface asks it to try again.
+- Cancels a long analysis by killing the engine and starting a new one.
+  Requests in flight fail.
+- At exit, closes the engine's stdin, waits up to 3 seconds, then kills it.
+
+## What the interface sees
+
+| Call | Returns |
+| --- | --- |
+| `invoke("engine_info")` | `{ state, baseUrl, token, message }` |
+| `invoke("engine_cancel")` | Nothing. The next `ready` status has the new address and token |
+| `invoke("engine_restart")` | Nothing. Tries again after `failed` |
+| Event `engine://status` | The same object as `engine_info`, at every change |
+
+`state` is one of `starting`, `ready`, `restarting`, `failed` and `stopped`.
+`baseUrl` and `token` are set only while the state is `ready`.
+
+## Running it
+
+```bash
+cd src-tauri
+cargo run            # the shell, the stub engine and a placeholder page
+cargo test           # drives the supervisor against the stub; needs python3
+```
+
+On Linux, install the WebKitGTK build packages first, as listed in Tauri's
+[prerequisites](https://v2.tauri.app/start/prerequisites/).

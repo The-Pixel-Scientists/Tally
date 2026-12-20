@@ -1,0 +1,58 @@
+# engine/tests
+
+The engine's own tests (pytest). Run them from `engine/`: `uv run python -m pytest`. They take under
+a minute and need no R.
+
+## What is here
+
+- `test_describe.py`, `test_compare.py`, `test_predict.py`, `test_other_families.py`: every analysis,
+  run on the made-up data in `data/` and compared with the figures R gives for the same data
+  (`reference/reference.json`). So the engine is checked against a second, widely trusted
+  implementation and not against itself.
+- `test_engine.py`: everything round the analyses. Reading each kind of file, the formula language and
+  its refusals, uploads, each person seeing only their own files, the 30 days, Undo, a kept result
+  run again on another file, the test chooser, the exports, and that a fault's log line carries
+  nothing from the data.
+- `test_design.py`: the ways of handling weighted data, compared with R
+  (`reference/design_reference.json`). Strata and clusters across every weighted analysis; cases left
+  out by a filter, a split or a missing value; a stratum with one cluster; a frequency weight against
+  the same file written out row by row; clustered standard errors and fixed effects; and the weighted
+  multinomial and ordinal models. Also here: robust (HC3) standard errors; two groups' percentages
+  compared on their effective sample sizes; a model clustered by the file's own strata, which sets
+  the strata aside; and fixed effects swept out at every step of a fit against the same model with a
+  dummy for every group, for each family and each kind of standard error. It also runs every
+  analysis that uses a survey weight with a design on, and fails when a new one is missing from its
+  list. `reference/make_design_reference.R` writes the figures and needs R's `survey`, `VGAM` and
+  `ordinal` packages; a block added to it can be run on its own when those are not to hand, and its
+  figures pasted into the JSON file in the file's own layout.
+- `test_base.py`: what a percentage is out of when a variable has "don't know" and "refused" marked
+  as missing. A file read on the "everyone asked" base must give the table, the intervals and
+  the test the same data gives with those codes not marked at all, and must give every average and
+  model exactly as the usual base does.
+- `test_by_country.py`: one question by 141 countries, against figures worked out by hand. The table
+  turned on its side and ranked, each country's cases and effective sample size, the flag on a
+  country with fewer than 30 cases, the same test whichever way up the table is drawn, and the
+  cells' covariance worked without a cases-by-cells matrix against the written-out one.
+- `test_quality.py`: the data check. A made-up survey with one of each fault planted in it gets each
+  finding; files that only look faulty (an age of 99, a household's number, a phone number, a person's
+  weight) get none; each remedy puts its finding right and is undone like any change; the answer is
+  kept until the file changes; nothing the check reads reaches a log; and a file read a few
+  variables at a time gets the findings the same file gets held whole.
+- `test_replay.py`: the Python script a result is downloaded as. It comes with every result; run on
+  its own, in a fresh Python, against the Parquet download, it prints the page's figures; one script
+  for several results runs each as the file was being read at the time; and no file name, label or
+  filter a person types can become code in it. The zip of the script with its engine is unpacked
+  away from the repository and run there.
+- `conftest.py`: what the tests share: a store in a temporary folder, a way to put a table in it as a
+  file, and a way to read figures out of a result. It also runs every analysis the tests run a second
+  time, from the script's inputs and a copy of the data, and fails the test if any figure differs
+  (`run_again`). So a new analysis is checked for this without a test of its own.
+- `data/` and `reference/`: the made-up data and R's figures. Each has its own note.
+
+## Watch out for
+
+- Never loosen a tolerance to get a test through. Most figures agree with R to six significant
+  figures. A few are allowed less, and the reason is written beside each: a model fitted by repeated
+  steps that stops at a slightly different place, a numerical integration, a different textbook
+  correction, or a figure R gives already rounded.
+- A test that needs data uses the files in `data/`. Do not add a real data file, however small.

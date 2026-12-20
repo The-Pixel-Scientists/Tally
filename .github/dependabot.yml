@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Dependency updates arrive as one batched pull request a month for each
+# ecosystem, and only for releases at least 7 days old, as in Fairfold.
+# Security fixes follow the targets in SECURITY.md, outside this schedule.
+#
+# Major versions are left out of the batches and upgraded by hand, after
+# reading the release notes.
+#
+# Add an entry here in the same change that adds an ecosystem's first
+# manifest: npm for the interface, cargo for the shell, and uv for the
+# engine. The engine's versions move together and only with the R checks
+# passing, so its entry should group every package into one pull request.
+
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ['*']

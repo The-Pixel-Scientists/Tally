@@ -29,6 +29,7 @@ The interface calls the engine over HTTP on an address on the machine itself
 that nothing outside can reach. The shell picks a free port at each launch
 and hands both sides a one-time token. The calls are the ones Stats Studio's
 web page makes, so one engine serves the web and the desktop.
+[`src-tauri/ENGINE.md`](../src-tauri/ENGINE.md) sets out the launch contract.
 
 ## Decisions
 

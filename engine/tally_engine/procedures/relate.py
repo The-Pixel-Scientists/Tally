@@ -1,0 +1,186 @@
+"""Relate: correlations between measures, with and without allowing for others."""
+
+from __future__ import annotations
+
+import itertools
+import math
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from .. import survey
+from ..datasets import Problem
+from ..results import Result, col, fmt_num, fmt_p, heat_chart, scatter_chart, significant, size_word
+from . import WEIGHT_COL as W, Opt, Slot, procedure
+
+R_CUTS = (0.1, 0.3, 0.5)
+NAMES = {"pearson": "Pearson's r", "spearman": "Spearman's rho", "kendall": "Kendall's tau-b"}
+SYMBOL = {"pearson": "r", "spearman": "rho", "kendall": "tau-b"}
+
+
+def weighted_r(x, y, w) -> tuple[float, float]:
+    """The weighted Pearson correlation and its standard error by
+    linearisation (the delta method on the weighted means of x, y, xy, x
+    squared and y squared, as survey::svycontrast gives)."""
+    weights, w = w, np.asarray(w, dtype="float64")
+    sw = np.sum(w)
+    mx, my = np.sum(w * x) / sw, np.sum(w * y) / sw
+    sx, sy = math.sqrt(np.sum(w * (x - mx) ** 2) / sw), math.sqrt(np.sum(w * (y - my) ** 2) / sw)
+    zx, zy = (x - mx) / sx, (y - my) / sy
+    r = float(np.sum(w * zx * zy) / sw)
+    u = zx * zy - r / 2 * (zx ** 2 + zy ** 2)
+    se = math.sqrt(max(survey.total_cov((w * u)[:, None], weights)[0, 0], 0.0)) / sw
+    return r, float(se)
+
+
+def one_r(x, y, method: str, w=None) -> dict:
+    """One correlation with its p value and, for Pearson, a 95% interval."""
+    n = len(x)
+    if n < 3 or np.ptp(x) == 0 or np.ptp(y) == 0:
+        return {"r": None, "p": None, "n": n}
+    if method == "pearson" and w is not None:
+        r, se = weighted_r(x, y, w)
+        dof = survey.design_df(w) - 1                 # n - 2 for independently sampled cases
+        p = float(2 * stats.t.sf(abs(r / se), dof)) if se > 0 and dof >= 1 else None
+        return {"r": r, "p": p, "n": n, "se": se}
+    if method == "pearson":
+        res = stats.pearsonr(x, y)
+        ci = res.confidence_interval(0.95)
+        return {"r": float(res.statistic), "p": float(res.pvalue), "n": n, "lo": float(ci.low), "hi": float(ci.high)}
+    if method == "spearman":
+        res = stats.spearmanr(x, y)
+        return {"r": float(res.statistic), "p": float(res.pvalue), "n": n}
+    res = stats.kendalltau(x, y)
+    return {"r": float(res.statistic), "p": float(res.pvalue), "n": n}
+
+
+def strength(r: float) -> str:
+    return size_word(r, R_CUTS, ("negligible", "weak", "moderate", "strong"))
+
+
+def describe_pair(ctx, a, b, c, method) -> str:
+    sym = SYMBOL[method]
+    if c["r"] is None:
+        return f"The correlation between {ctx.short(a)} and {ctx.short(b)} could not be worked out."
+    stat = f"{sym}({c['n'] - 2}) = {fmt_num(c['r'])}" if method == "pearson" else f"{sym} = {fmt_num(c['r'])}, N = {c['n']:,}"
+    if significant(c["p"]):
+        way = "higher" if c["r"] > 0 else "lower"
+        return f"{ctx.short(a)} and {ctx.short(b)} were {strength(c['r'])}ly {'positively' if c['r'] > 0 else 'negatively'} related, {stat}, {fmt_p(c['p'])}: cases higher on one tended to be {way} on the other."
+    return f"There was no significant relationship between {ctx.short(a)} and {ctx.short(b)}, {stat}, {fmt_p(c['p'])}."
+
+
+@procedure(
+    "correlations", "relate", "Correlations", "Do two or more measures go up and down together?",
+    slots=[Slot("vars", "Measures", measures=("scale", "ordinal"), min=2, max=40)],
+    options=[Opt("method", "Coefficient", "select", "pearson", (("pearson", "Pearson (straight-line, scale measures)"), ("spearman", "Spearman (ranks; ordinal or skewed)"), ("kendall", "Kendall's tau-b (ranks, many ties)"))),
+             Opt("missing", "Cases with something missing", "select", "pairwise", (("pairwise", "Use every pair that has both values"), ("listwise", "Use only cases with every variable"))),
+             Opt("chart", "Chart", "check", True)],
+    about="A matrix of correlations with p values and the number of cases behind each. With a weight on, Pearson's r is weighted and its p value allows for the weighting; the rank coefficients are not weighted.",
+)
+def correlations(ctx, slots, o):
+    names = slots["vars"]
+    method = o["method"]
+    res = Result("Correlations")
+    df = ctx.frame(names, drop=o["missing"] == "listwise", numeric=names)
+    weighted = ctx.weighted and method == "pearson"
+    if ctx.weighted and not weighted:
+        res.notice(f"{NAMES[method]} has no weighted form, so the weight ({ctx.weight}) was not used here.", "warn")
+    cells = {}
+    for a, b in itertools.combinations(names, 2):
+        part = df[[a, b, W]].dropna()
+        c = one_r(part[a].to_numpy(dtype="float64"), part[b].to_numpy(dtype="float64"), method, ctx.w(part) if weighted else None)
+        cells[(a, b)] = cells[(b, a)] = c
+    labels = {n: ctx.short(n, 30) for n in names}
+    rows = []
+    for a in names:
+        for stat, key, fmt in ((NAMES[method], "r", "num"), ("p (two-sided)", "p", "p"), ("N", "n", "int")):
+            row = {"variable": labels[a], "stat": stat, "_format": fmt}
+            for b in names:
+                row[b] = (1.0 if key == "r" else None if key == "p" else int(df[a].notna().sum())) if a == b else cells[(a, b)][key]
+            rows.append(row)
+    notes = ["Weighted by " + ctx.weight_words() + "; each p value comes from a standard error for r that allows for the weighting." if weighted else "", "Pairs use every case with both values, so N can differ between cells." if o["missing"] == "pairwise" else f"{len(df):,} cases with every variable."]
+    res.table(NAMES[method] if len(names) > 2 else f"{NAMES[method]}: {labels[names[0]]} and {labels[names[1]]}",
+              [col("variable", "", "text", merge=True), col("stat", "", "text")] + [col(b, labels[b], "num") for b in names], rows, notes)
+    if len(names) == 2:
+        a, b = names
+        c = cells[(a, b)]
+        if method == "pearson" and not weighted and c.get("lo") is not None:
+            res.table("Confidence interval", [col("r", "r"), col("lo", "95% CI from"), col("hi", "to"), col("r2", "R squared")], [{"r": c["r"], "lo": c["lo"], "hi": c["hi"], "r2": c["r"] ** 2}], ["R squared is the share of the variation in one that goes with the other."])
+        res.sentence(describe_pair(ctx, a, b, c, method))
+        if o["chart"]:
+            part = df[[a, b]].dropna()
+            x, y = part[a].to_numpy(dtype="float64"), part[b].to_numpy(dtype="float64")
+            line = None
+            if method == "pearson" and len(x) > 2 and np.ptp(x) > 0:
+                slope, inter = np.polyfit(x, y, 1)
+                line = [{"name": "Line of best fit", "points": [[float(x.min()), float(inter + slope * x.min())], [float(x.max()), float(inter + slope * x.max())]]}]
+            res.chart(scatter_chart(f"{labels[b]} against {labels[a]}", x, y, x_label=ctx.short(a), y_label=ctx.short(b), lines=line))
+    else:
+        found = sorted(((c["r"], a, b, c) for (a, b), c in cells.items() if names.index(a) < names.index(b) and c["r"] is not None), key=lambda t: -abs(t[0]))
+        sig = [t for t in found if significant(t[3]["p"])]
+        if found:
+            top = found[0]
+            res.sentence(f"{len(sig)} of the {len(found)} pairs were significantly related (p < .05). The strongest was between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)} "
+                         f"({SYMBOL[method]} = {fmt_num(top[0])}, {fmt_p(top[3]['p'])}), a {strength(top[0])} {'positive' if top[0] > 0 else 'negative'} relationship.")
+        if o["chart"]:
+            res.chart(heat_chart(NAMES[method], [labels[n] for n in names], [labels[n] for n in names], [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names]))
+    fn = {"pearson": "pearson", "spearman": "spearman", "kendall": "kendall"}[method]
+    res.code = ctx.code_intro(names) + f"print(df[{names!r}].corr(method={fn!r}))\nfrom scipy import stats\npair = df[[{names[0]!r}, {names[1]!r}]].dropna()\nprint(stats.{'pearsonr' if method == 'pearson' else 'spearmanr' if method == 'spearman' else 'kendalltau'}(pair[{names[0]!r}], pair[{names[1]!r}]))\n"
+    return res
+
+
+@procedure(
+    "partial_correlation", "relate", "Partial correlations", "Do two measures still go together once you allow for something else?",
+    slots=[Slot("vars", "Measures", measures=("scale", "ordinal"), min=2, max=20), Slot("controls", "Allowing for", measures=("scale", "ordinal"), max=10)],
+    options=[Opt("zero", "Also show the plain correlations", "check", True)],
+    weights="ignored",
+    about="The correlation between each pair of measures with the control variables' straight-line influence removed from both.",
+)
+def partial_correlation(ctx, slots, o):
+    names, controls = slots["vars"], slots["controls"]
+    if set(names) & set(controls):
+        raise Problem("A variable cannot be both a measure and something allowed for.")
+    res = Result("Partial correlations")
+    df = ctx.frame(names + controls, numeric=names + controls)
+    n = len(df)
+    k = len(controls)
+    if n < k + 4:
+        raise Problem("There are too few complete cases for this many control variables.")
+    Z = np.column_stack([np.ones(n), df[controls].to_numpy(dtype="float64")])
+    resid = {}
+    for v in names:
+        y = df[v].to_numpy(dtype="float64")
+        beta, *_ = np.linalg.lstsq(Z, y, rcond=None)
+        resid[v] = y - Z @ beta
+    dfree = n - 2 - k
+    cells, plain = {}, {}
+    for a, b in itertools.combinations(names, 2):
+        ra, rb = resid[a], resid[b]
+        den = math.sqrt(float(ra @ ra) * float(rb @ rb))
+        r = float(ra @ rb) / den if den > 0 else float("nan")
+        t = r * math.sqrt(dfree / (1 - r * r)) if abs(r) < 1 else float("inf")
+        cells[(a, b)] = cells[(b, a)] = {"r": r, "p": float(2 * stats.t.sf(abs(t), dfree)), "df": dfree}
+        pr = stats.pearsonr(df[a].to_numpy(dtype="float64"), df[b].to_numpy(dtype="float64"))
+        plain[(a, b)] = plain[(b, a)] = {"r": float(pr.statistic), "p": float(pr.pvalue), "df": n - 2}
+    labels = {v: ctx.short(v, 30) for v in names}
+    ctl = ", ".join(ctx.short(c, 30) for c in controls)
+
+    def matrix(title, source, note):
+        rows = []
+        for a in names:
+            for stat, key, fmt in (("Correlation", "r", "num"), ("p (two-sided)", "p", "p"), ("df", "df", "int")):
+                rows.append({"variable": labels[a], "stat": stat, "_format": fmt, **{b: (1.0 if key == "r" else None) if a == b else source[(a, b)][key] for b in names}})
+        res.table(title, [col("variable", "", "text", merge=True), col("stat", "", "text")] + [col(b, labels[b], "num") for b in names], rows, [note])
+
+    matrix(f"Partial correlations, allowing for {ctl}", cells, f"{n:,} cases with every variable.")
+    if o["zero"]:
+        matrix("Plain correlations (nothing allowed for)", plain, "Pearson's r on the same cases.")
+    for a, b in itertools.combinations(names[:4], 2):
+        c, z = cells[(a, b)], plain[(a, b)]
+        change = "about the same as" if abs(abs(c["r"]) - abs(z["r"])) < 0.05 else "weaker than" if abs(c["r"]) < abs(z["r"]) else "stronger than"
+        res.sentence(f"Allowing for {ctl}, {ctx.short(a, 40)} and {ctx.short(b, 40)} were {'significantly' if significant(c['p']) else 'not significantly'} related, partial r({dfree}) = {fmt_num(c['r'])}, {fmt_p(c['p'])}; "
+                     f"that is {change} the plain correlation (r = {fmt_num(z['r'])}).")
+    res.code = ctx.code_intro(names + controls) + (f"import statsmodels.api as sm\nd = df[{names + controls!r}].dropna()\nZ = sm.add_constant(d[{controls!r}])\n"
+                                                    f"ra = sm.OLS(d[{names[0]!r}], Z).fit().resid\nrb = sm.OLS(d[{names[1]!r}], Z).fit().resid\nprint(np.corrcoef(ra, rb)[0, 1])\n")
+    return res

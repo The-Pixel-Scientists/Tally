@@ -1,0 +1,402 @@
+"""Classify: put cases into groups (cluster analysis), tell known groups
+apart (discriminant analysis, decision trees) and judge a score that is
+meant to pick out an outcome (ROC curve)."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+from ..datasets import Problem
+from ..models import auc, roc_points
+from ..results import Result, bar_chart, col, fmt_num, fmt_p, line_chart, scatter_chart, significant
+from . import Opt, Slot, procedure
+from .compare import oneway_anova
+from .predict import binary_outcome
+
+NUM = ("scale", "ordinal")
+CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
+
+
+def standardise(X: np.ndarray) -> np.ndarray:
+    sd = X.std(axis=0, ddof=1)
+    sd[sd == 0] = 1.0
+    return (X - X.mean(axis=0)) / sd
+
+
+def cluster_tables(ctx, res, names, X, labels, k):
+    """Sizes, each cluster's means, and which variables separate them."""
+    n = len(X)
+    sizes = np.bincount(labels, minlength=k)
+    res.table("Cluster sizes", [col("cluster", "Cluster", "text"), col("n", "N", "int"), col("pct", "%", "pct")], [{"cluster": str(c + 1), "n": int(sizes[c]), "pct": 100 * sizes[c] / n} for c in range(k)] + [{"cluster": "Total", "n": n, "pct": 100.0, "_total": True}])
+    rows = []
+    for j, name in enumerate(names):
+        a = oneway_anova(X[:, j], labels)
+        rows.append({"variable": ctx.short(name, 40), **{f"c{c}": float(X[labels == c, j].mean()) for c in range(k)}, "F": a["F"], "p": a["p"], "eta": a["eta2"]})
+    res.table("Cluster means", [col("variable", "", "text")] + [col(f"c{c}", f"Cluster {c + 1}") for c in range(k)] + [col("F", "F"), col("p", "p", "p"), col("eta", "Eta squared")], rows,
+              ["Means are in each variable's own units. The F tests only describe which variables separate the clusters most: the clusters were built to differ, so the p values prove nothing."])
+    return rows
+
+
+def silhouette(Z: np.ndarray, labels: np.ndarray, seed: int) -> float | None:
+    from sklearn.metrics import silhouette_score
+
+    if len(set(labels)) < 2:
+        return None
+    return float(silhouette_score(Z, labels, sample_size=min(len(Z), 5000), random_state=seed))
+
+
+def cluster_chart(ctx, names, Z, labels, k):
+    series = [{"name": f"Cluster {c + 1}", "values": [float(Z[labels == c, j].mean()) for j in range(len(names))]} for c in range(k)]
+    return bar_chart("Cluster profiles (standardised means)", [ctx.short(v, 24) for v in names], series, y_label="Standard deviations from the overall mean", decimals=2, horizontal=len(names) > 6)
+
+
+@procedure(
+    "kmeans", "classify", "K-means cluster analysis", "Can the cases be sorted into a number of groups that are alike?",
+    slots=[Slot("vars", "Variables to cluster on", measures=NUM, min=1, max=100)],
+    options=[Opt("k", "Number of clusters", "number", 3, min=2, max=20), Opt("standardise", "Standardise the variables first (recommended when their units differ)", "check", True),
+             Opt("seed", "Random seed", "number", 1, min=0, max=999999), Opt("save", "Save each case's cluster as a new variable", "check", False), Opt("chart", "Chart of cluster profiles", "check", True)],
+    weights="ignored",
+    about="Sorts cases into the number of clusters you ask for, so that cases in a cluster are as alike as possible. Try a few numbers and compare the silhouette.",
+)
+def kmeans(ctx, slots, o):
+    from sklearn.cluster import KMeans
+
+    names = slots["vars"]
+    k = int(o["k"])
+    res = Result("K-means cluster analysis")
+    df = ctx.frame(names, numeric=names)
+    X = df[names].to_numpy(dtype="float64")
+    if len(X) < k * 2:
+        raise Problem("There are too few complete cases for that many clusters.")
+    Z = standardise(X) if o["standardise"] else X
+    km = KMeans(n_clusters=k, n_init=10, random_state=int(o["seed"])).fit(Z)
+    order = np.argsort(-np.bincount(km.labels_, minlength=k), kind="stable")      # biggest cluster first
+    relabel = np.empty(k, dtype=int)
+    relabel[order] = np.arange(k)
+    labels = relabel[km.labels_]
+    rows = cluster_tables(ctx, res, names, X, labels, k)
+    sil = silhouette(Z, labels, int(o["seed"]))
+    total_ss = float(((Z - Z.mean(axis=0)) ** 2).sum())
+    # Summed here from the memberships, about each cluster's own mean. The fit's own
+    # figure (inertia_) is added up across threads, so its last digit can change from
+    # one run to the next, and a result has to come out the same when it is run again.
+    within = float(sum(((Z[labels == c] - Z[labels == c].mean(axis=0)) ** 2).sum() for c in range(k)))
+    res.table("Fit", [col("within", "Within-cluster sum of squares"), col("share", "Variation between clusters", "pct"), col("sil", "Average silhouette"), col("iter", "Iterations", "int")],
+              [{"within": within, "share": 100 * (1 - within / total_ss) if total_ss > 0 else None, "sil": sil, "iter": int(km.n_iter_)}],
+              ["The silhouette runs from −1 to 1: above about 0.5 the clusters are clear, below 0.25 they are barely there.", f"Seed {int(o['seed'])}; the best of 10 starts." + (" Variables standardised." if o["standardise"] else "")])
+    top = sorted(rows, key=lambda r: -(r["eta"] or 0))[:3]
+    res.sentence(f"The {len(X):,} cases were sorted into {k} clusters holding {', '.join(f'{c:,}' for c in np.bincount(labels))} cases" + (f" (average silhouette {fmt_num(sil)})" if sil is not None else "") + f". The clusters differed most on {', '.join(r['variable'] for r in top)}.")
+    if o["chart"]:
+        res.chart(cluster_chart(ctx, names, standardise(X), labels, k))
+    if o["save"]:
+        res.save = [{"name": "Cluster", "label": f"K-means cluster ({k})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(k)}}]
+    res.code = ctx.code_intro(names) + f"from sklearn.cluster import KMeans\nd = df[{names!r}].dropna()\nz = (d - d.mean()) / d.std()\nkm = KMeans(n_clusters={k}, n_init=10, random_state={int(o['seed'])}).fit(z)\nprint(d.groupby(km.labels_).mean())\n"
+    return res
+
+
+@procedure(
+    "hierarchical", "classify", "Hierarchical cluster analysis", "How do the cases join up into groups, step by step?",
+    slots=[Slot("vars", "Variables to cluster on", measures=NUM, min=1, max=100), Slot("label", "Label for each case (optional)", measures=("nominal", "ordinal", "scale"), types=("number", "text", "date"), min=0)],
+    options=[Opt("method", "How clusters are joined", "select", "ward", (("ward", "Ward's method"), ("average", "Average linkage"), ("complete", "Complete linkage (furthest neighbour)"), ("single", "Single linkage (nearest neighbour)"))),
+             Opt("k", "Number of clusters to cut into", "number", 3, min=2, max=20), Opt("standardise", "Standardise the variables first", "check", True),
+             Opt("save", "Save each case's cluster as a new variable", "check", False), Opt("chart", "Dendrogram", "check", True)],
+    weights="ignored",
+    about="Joins the two most alike cases, then the next, until all are one tree (the dendrogram). For up to 3,000 cases; use k-means for more.",
+)
+def hierarchical(ctx, slots, o):
+    from scipy.cluster.hierarchy import dendrogram, fcluster, linkage
+
+    names = slots["vars"]
+    lab = slots["label"][0] if slots["label"] else None
+    k = int(o["k"])
+    res = Result("Hierarchical cluster analysis")
+    df = ctx.frame(names + ([lab] if lab else []), numeric=names)
+    X = df[names].to_numpy(dtype="float64")
+    n = len(X)
+    if n > 3000:
+        raise Problem(f"This file has {n:,} complete cases, and hierarchical clustering here takes up to 3,000. Use k-means, or select a sample of cases under Data.")
+    if n < k + 1:
+        raise Problem("There are too few complete cases for that many clusters.")
+    Z = standardise(X) if o["standardise"] else X
+    link = linkage(Z, method=o["method"], metric="euclidean")
+    raw = fcluster(link, t=k, criterion="maxclust") - 1
+    kk = int(raw.max()) + 1
+    order = np.argsort(-np.bincount(raw, minlength=kk), kind="stable")
+    relabel = np.empty(kk, dtype=int)
+    relabel[order] = np.arange(kk)
+    labels = relabel[raw]
+    rows = cluster_tables(ctx, res, names, X, labels, kk)
+    last = link[-min(12, len(link)):][::-1]
+    res.table("The last joins", [col("step", "Clusters left", "int"), col("height", "Distance at which they joined"), col("size", "Cases in the new cluster", "int")],
+              [{"step": i + 1, "height": float(r[2]), "size": int(r[3])} for i, r in enumerate(last)], ["A big jump in distance between one row and the next suggests stopping before that join."])
+    sil = silhouette(Z, labels, 1)
+    res.sentence(f"Cut into {kk} clusters by {dict(ward='Ward’s method', average='average linkage', complete='complete linkage', single='single linkage')[o['method']]}, the {n:,} cases fell into groups of {', '.join(f'{c:,}' for c in np.bincount(labels))}"
+                 + (f" (average silhouette {fmt_num(sil)})." if sil is not None else "."))
+    if o["chart"]:
+        case_labels = [str(ctx.vlabel(lab, v)) for v in df[lab]] if lab else [str(i + 1) for i in range(n)]
+        dn = dendrogram(link, no_plot=True, truncate_mode="lastp" if n > 60 else None, p=40, labels=case_labels if n <= 60 else None)
+        segs = [[[float(x), float(y)] for x, y in zip(ic, dc)] for ic, dc in zip(dn["icoord"], dn["dcoord"])]
+        res.chart({"kind": "segments", "title": "Dendrogram", "y_label": "Distance", "segments": segs, "leaves": [str(l) for l in dn["ivl"]], "leaf_step": 10, "leaf_start": 5,
+                   "cut": float((link[-kk, 2] + link[-kk + 1, 2]) / 2) if kk > 1 and len(link) >= kk else None,
+                   "note": "Each bottom label in brackets is a branch holding that many cases." if n > 60 else ""})
+    if o["save"]:
+        res.save = [{"name": "Cluster", "label": f"Hierarchical cluster ({kk})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(kk)}}]
+    res.code = ctx.code_intro(names) + f"from scipy.cluster.hierarchy import fcluster, linkage\nd = df[{names!r}].dropna()\nz = (d - d.mean()) / d.std()\nlink = linkage(z, method={o['method']!r})\nprint(pd.Series(fcluster(link, {k}, 'maxclust')).value_counts())\n"
+    return res
+
+
+# ---------------------------------------------------------------- discriminant analysis
+
+def lda_classify(X: np.ndarray, means: np.ndarray, pooled: np.ndarray, priors: np.ndarray) -> np.ndarray:
+    """The group each case is nearest to, by the linear discriminant rule
+    with the pooled within-group covariance (as MASS::lda and SPSS)."""
+    A = np.linalg.solve(pooled, means.T)                       # p x k
+    scores = X @ A - 0.5 * np.einsum("kp,pk->k", means, A) + np.log(priors)
+    return scores.argmax(axis=1)
+
+
+@procedure(
+    "discriminant", "classify", "Discriminant analysis", "Which measures best tell known groups apart, and how well?",
+    slots=[Slot("group", "Groups", **CAT), Slot("vars", "Measures that might tell them apart", measures=NUM, min=1, max=100)],
+    options=[Opt("chart", "Chart of the cases on the first two functions", "check", True)],
+    weights="ignored",
+    about="Linear discriminant analysis: the combinations of measures that separate the groups most, how significant each is, and how many cases they classify correctly (also leaving each case out in turn).",
+)
+def discriminant(ctx, slots, o):
+    g_name, names = slots["group"][0], slots["vars"]
+    res = Result("Discriminant analysis")
+    df = ctx.frame([g_name] + names, numeric=names)
+    levels = ctx.levels(g_name, df[g_name])
+    k, p, n = len(levels), len(names), len(df)
+    if k < 2:
+        raise Problem(f"{ctx.short(g_name)} has only one group among the cases used.")
+    if k > 20:
+        raise Problem(f"{ctx.short(g_name)} has {k} groups; this takes up to 20.")
+    codes = df[g_name].map({l: i for i, l in enumerate(levels)}).to_numpy()
+    sizes = np.bincount(codes, minlength=k)
+    if sizes.min() < 2 or n - k < p:
+        raise Problem("Some group has too few cases for this many measures.")
+    X = df[names].to_numpy(dtype="float64")
+    labels = ctx.level_labels(g_name, levels)
+    means = np.array([X[codes == i].mean(axis=0) for i in range(k)])
+    Wm = sum((X[codes == i] - means[i]).T @ (X[codes == i] - means[i]) for i in range(k))
+    Tm = (X - X.mean(axis=0)).T @ (X - X.mean(axis=0))
+    Bm = Tm - Wm
+    if np.linalg.matrix_rank(Wm) < p:
+        raise Problem("Some measures repeat one another exactly within the groups. Take one out.")
+    vals, vecs = np.linalg.eig(np.linalg.solve(Wm, Bm))
+    idx = np.argsort(-vals.real)[: min(k - 1, p)]
+    eig = np.clip(vals.real[idx], 0, None)
+    V = vecs.real[:, idx]
+    V = V / np.sqrt(np.einsum("ij,jk,ik->i", V.T, Wm / (n - k), V.T))          # within-group variance 1 on each function
+    V = V * np.sign(V.sum(axis=0) + 1e-12)
+    m = len(eig)
+    frows = []
+    for j in range(m):
+        lam = float(np.prod(1 / (1 + eig[j:])))
+        chi = -(n - 1 - (p + k) / 2) * math.log(lam)
+        dfree = (p - j) * (k - j - 1)
+        frows.append({"f": f"{j + 1}" if j == m - 1 else f"{j + 1} to {m}", "eig": eig[j], "pct": 100 * eig[j] / eig.sum() if eig.sum() > 0 else None, "canon": math.sqrt(eig[j] / (1 + eig[j])), "wilks": lam, "chi": chi, "df": dfree, "p": float(stats.chi2.sf(chi, dfree))})
+    res.table("Group means", [col("group", ctx.short(g_name, 30), "text"), col("n", "N", "int")] + [col(f"v{j}", ctx.short(v, 24)) for j, v in enumerate(names)], [{"group": labels[i], "n": int(sizes[i]), **{f"v{j}": means[i, j] for j in range(p)}} for i in range(k)])
+    res.table("Discriminant functions", [col("f", "Functions tested", "text"), col("eig", "Eigenvalue", "num4"), col("pct", "% of separation", "pct"), col("canon", "Canonical correlation"), col("wilks", "Wilks' lambda", "num4"), col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")], frows,
+              ["Eigenvalue, share and canonical correlation are for the first function named in each row; Wilks' lambda tests that function and all after it."])
+    sd_within = np.sqrt(np.diag(Wm) / (n - k))
+    std = V * sd_within[:, None]
+    scores = (X - X.mean(axis=0)) @ V
+    struct = np.array([[np.corrcoef(X[:, j] - means[codes, j], scores[:, f] - np.array([scores[codes == i, f].mean() for i in range(k)])[codes])[0, 1] for f in range(m)] for j in range(p)])
+    res.table("Standardised coefficients and structure matrix", [col("variable", "", "text")] + [col(f"s{f}", f"Coefficient, function {f + 1}") for f in range(m)] + [col(f"r{f}", f"Correlation, function {f + 1}") for f in range(m)],
+              [{"variable": ctx.short(v, 40), **{f"s{f}": std[j, f] for f in range(m)}, **{f"r{f}": struct[j, f] for f in range(m)}} for j, v in enumerate(names)],
+              ["A coefficient shows a measure's own weight in the function; a correlation shows how closely the measure follows it. Signs depend on the direction of the function."])
+    priors = sizes / n
+    pred = lda_classify(X, means, Wm / (n - k), priors)
+    pred_cv = np.empty(n, dtype=int)
+    if n <= 3000:                                 # leave each case out in turn
+        for i in range(n):
+            g = codes[i]
+            dev = X[i] - means[g]
+            m_i = means.copy()
+            m_i[g] = (sizes[g] * means[g] - X[i]) / (sizes[g] - 1)
+            W_i = Wm - sizes[g] / (sizes[g] - 1) * np.outer(dev, dev)
+            pred_cv[i] = lda_classify(X[i:i + 1], m_i, W_i / (n - 1 - k), priors)[0]
+    else:                                         # ten folds
+        fold = np.random.default_rng(1).permutation(n) % 10
+        for f_ in range(10):
+            tr = fold != f_
+            m_f = np.array([X[tr & (codes == i)].mean(axis=0) for i in range(k)])
+            W_f = sum((X[tr & (codes == i)] - m_f[i]).T @ (X[tr & (codes == i)] - m_f[i]) for i in range(k))
+            pred_cv[~tr] = lda_classify(X[~tr], m_f, W_f / (tr.sum() - k), priors)
+    crows = [{"group": labels[i], **{f"p{j}": int(np.sum((codes == i) & (pred == j))) for j in range(k)}, "right": 100 * float(np.mean(pred[codes == i] == i))} for i in range(k)]
+    acc, acc_cv = 100 * float(np.mean(pred == codes)), 100 * float(np.mean(pred_cv == codes))
+    res.table("Classification", [col("group", "Actual group", "text")] + [col(f"p{j}", f"Predicted {labels[j]}", "int") for j in range(k)] + [col("right", "% correct", "pct")], crows,
+              [f"{acc:.1f}% of cases classified correctly; {acc_cv:.1f}% when each case is left out of the sums that classify it ({'leave-one-out' if n <= 3000 else 'ten-fold'}).", f"By chance alone (always guessing the biggest group): {100 * sizes.max() / n:.1f}%."])
+    f1 = frows[0]
+    best = names[int(np.argmax(np.abs(struct[:, 0])))]
+    res.sentence(f"The measures {'told' if significant(f1['p']) else 'did not significantly tell'} the groups of {ctx.short(g_name, 40)} apart, Wilks' Λ = {fmt_num(f1['wilks'], 3)}, χ²({f1['df']}) = {fmt_num(f1['chi'])}, {fmt_p(f1['p'])}. "
+                 f"{acc_cv:.1f}% of cases were classified correctly on cross-validation (chance: {100 * sizes.max() / n:.1f}%), and {ctx.short(best, 40)} followed the first function most closely.")
+    if o["chart"] and m >= 1:
+        y2 = scores[:, 1] if m > 1 else np.zeros(n)
+        res.chart(scatter_chart("Cases on the discriminant functions", scores[:, 0], y2, x_label="Function 1", y_label="Function 2" if m > 1 else "", groups=codes, group_names=labels))
+    res.code = ctx.code_intro([g_name] + names) + f"from sklearn.discriminant_analysis import LinearDiscriminantAnalysis\nd = df[{[g_name] + names!r}].dropna()\nlda = LinearDiscriminantAnalysis().fit(d[{names!r}], d[{g_name!r}])\nprint(lda.scalings_)\nprint(lda.score(d[{names!r}], d[{g_name!r}]))  # scikit-learn pools the covariance a little differently, so a case or two may differ\n"
+    return res
+
+
+# ---------------------------------------------------------------- decision tree
+
+@procedure(
+    "tree", "classify", "Decision tree", "What simple rules best predict an outcome?",
+    slots=[Slot("dependent", "Outcome", measures=("nominal", "ordinal", "scale"), types=("number", "text")), Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None),
+           Slot("factors", "Predictors that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None)],
+    options=[Opt("kind", "The outcome is", "select", "auto", (("auto", "Decide from its measure"), ("class", "Categories (classification)"), ("number", "A measure (regression)"))),
+             Opt("depth", "Deepest the tree may go", "number", 3, min=1, max=8), Opt("leaf", "Fewest cases in an end group", "number", 20, min=1, max=100000), Opt("seed", "Random seed", "number", 1, min=0, max=999999)],
+    weights="ignored",
+    about="A classification and regression tree (CART): splits the cases in two again and again by whichever predictor separates the outcome best. Accuracy is also checked on cases held back from building the tree.",
+)
+def tree(ctx, slots, o):
+    from sklearn.model_selection import cross_val_predict
+    from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
+    y_name, covs, factors = slots["dependent"][0], slots["covariates"], slots["factors"]
+    if not covs and not factors:
+        raise Problem("Add at least one predictor.")
+    res = Result("Decision tree")
+    df = ctx.frame([y_name] + covs + factors, numeric=covs)
+    n = len(df)
+    v = ctx.var(y_name)
+    classify = o["kind"] == "class" or (o["kind"] == "auto" and (v["type"] == "text" or v.get("measure") != "scale"))
+    cols, names, kinds = [], [], []
+    for c in covs:
+        cols.append(df[c].to_numpy(dtype="float64")); names.append(ctx.short(c, 40)); kinds.append(("num", c, None))
+    for f in factors:
+        levels = ctx.levels(f, df[f])
+        if len(levels) > 30:
+            raise Problem(f"{ctx.short(f)} has {len(levels)} categories; a tree here takes up to 30 per predictor.")
+        if len(levels) == 2:
+            cols.append((df[f] == levels[1]).to_numpy(dtype="float64")); names.append(ctx.short(f, 40)); kinds.append(("two", f, levels))
+        else:
+            for l in levels:
+                cols.append((df[f] == l).to_numpy(dtype="float64")); names.append(f"{ctx.short(f, 30)} = {ctx.vlabel(f, l)}"); kinds.append(("is", f, l))
+    X = np.column_stack(cols)
+    leaf = int(min(o["leaf"], max(1, n // 4)))
+    if classify:
+        levels = ctx.levels(y_name, df[y_name])
+        if len(levels) > 20:
+            raise Problem(f"{ctx.short(y_name)} has {len(levels)} categories; choose “A measure” for the outcome, or combine categories.")
+        y = df[y_name].map({l: i for i, l in enumerate(levels)}).to_numpy()
+        ylab = ctx.level_labels(y_name, levels)
+        model = DecisionTreeClassifier(max_depth=int(o["depth"]), min_samples_leaf=leaf, random_state=int(o["seed"]))
+    else:
+        if v["type"] != "number":
+            raise Problem(f"{ctx.short(y_name)} is text, so it can only be predicted as categories.")
+        y = df[y_name].to_numpy(dtype="float64")
+        model = DecisionTreeRegressor(max_depth=int(o["depth"]), min_samples_leaf=leaf, random_state=int(o["seed"]))
+    model.fit(X, y)
+    t = model.tree_
+
+    def rule(j: int, right: bool) -> str:
+        kind, var, extra = kinds[t.feature[j]]
+        if kind == "num":
+            return f"{names[t.feature[j]]} {'>' if right else '≤'} {t.threshold[j]:.4g}"
+        if kind == "two":
+            return f"{names[t.feature[j]]} = {ctx.vlabel(var, extra[1] if right else extra[0])}"
+        return f"{ctx.short(var, 30)} {'=' if right else '≠'} {ctx.vlabel(var, extra)}"
+
+    rows = []
+
+    def walk(node: int, depth: int, text: str):
+        cnt = int(t.n_node_samples[node])
+        is_leaf = t.children_left[node] == -1
+        row = {"node": (" " * depth) + (text or "All cases"), "n": cnt, "pct": 100 * cnt / n, "end": "Yes" if is_leaf else ""}
+        if classify:
+            dist = t.value[node][0]
+            dist = dist / dist.sum()
+            row.update(pred=ylab[int(np.argmax(dist))], share=100 * float(dist.max()))
+        else:
+            row.update(pred_num=float(t.value[node][0][0]))
+        rows.append(row)
+        if not is_leaf:
+            walk(t.children_left[node], depth + 1, rule(node, False))
+            walk(t.children_right[node], depth + 1, rule(node, True))
+
+    walk(0, 0, "")
+    tcols = [col("node", "Rule", "text"), col("n", "N", "int"), col("pct", "% of cases", "pct")] + ([col("pred", "Predicted", "text"), col("share", "% in that category", "pct")] if classify else [col("pred_num", f"Mean of {ctx.short(y_name, 24)}")]) + [col("end", "End group", "text")]
+    res.table("The tree", tcols, rows, ["Each indented row splits the row above it. Read down to an end group to get its rule."])
+    imp = sorted(zip(model.feature_importances_, names), reverse=True)
+    res.table("Importance of each predictor", [col("variable", "", "text"), col("imp", "Importance", "pct")], [{"variable": nm, "imp": 100 * float(v_)} for v_, nm in imp if v_ > 0], ["Shares of the tree's total improvement; they add up to 100."])
+    folds = min(10, n // max(leaf, 1), n) if n >= 20 else 2
+    folds = max(2, min(folds, 10))
+    pred, pred_cv = model.predict(X), cross_val_predict(model, X, y, cv=folds)
+    if classify:
+        acc, acc_cv, base = 100 * float(np.mean(pred == y)), 100 * float(np.mean(pred_cv == y)), 100 * float(np.bincount(y).max() / n)
+        res.table("Accuracy", [col("what", "", "text"), col("value", "% correct", "pct")], [{"what": "On the cases the tree was built from", "value": acc}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": acc_cv}, {"what": "Always guessing the commonest category", "value": base}])
+        res.sentence(f"A tree with {int(t.n_leaves)} end groups predicted {ctx.short(y_name, 40)} correctly for {acc_cv:.1f}% of held-back cases (against {base:.1f}% by guessing the commonest category). The first split was on {names[t.feature[0]] if t.feature[0] >= 0 else 'nothing'}.")
+    else:
+        sst = float(((y - y.mean()) ** 2).sum())
+        r2, r2_cv = 1 - float(((y - pred) ** 2).sum()) / sst, 1 - float(((y - pred_cv) ** 2).sum()) / sst
+        res.table("Accuracy", [col("what", "", "text"), col("value", "R squared")], [{"what": "On the cases the tree was built from", "value": r2}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": r2_cv}])
+        res.sentence(f"A tree with {int(t.n_leaves)} end groups explained {100 * max(r2_cv, 0):.1f}% of the variation in {ctx.short(y_name, 40)} among held-back cases. The first split was on {names[t.feature[0]] if t.feature[0] >= 0 else 'nothing'}.")
+    res.chart(bar_chart("Importance of each predictor", [nm for v_, nm in imp if v_ > 0][:15], [{"name": "Importance", "values": [100 * float(v_) for v_, nm in imp if v_ > 0][:15]}], suffix="%", horizontal=True, decimals=1))
+    res.code = ctx.code_intro([y_name] + covs + factors) + (f"from sklearn.tree import {'DecisionTreeClassifier' if classify else 'DecisionTreeRegressor'}, export_text\nd = df[{[y_name] + covs + factors!r}].dropna()\nX = pd.get_dummies(d[{covs + factors!r}], columns={factors!r})\n"
+                                                             f"model = {'DecisionTreeClassifier' if classify else 'DecisionTreeRegressor'}(max_depth={int(o['depth'])}, min_samples_leaf={leaf}, random_state={int(o['seed'])}).fit(X, d[{y_name!r}])\nprint(export_text(model, feature_names=list(X.columns)))\n")
+    return res
+
+
+# ---------------------------------------------------------------- ROC curve
+
+def delong_variance(y: np.ndarray, score: np.ndarray) -> float:
+    """DeLong's variance of the area under one ROC curve."""
+    pos, neg = score[y == 1], score[y == 0]
+    m, n = len(pos), len(neg)
+    order_all = stats.rankdata(np.r_[pos, neg])
+    v10 = (order_all[:m] - stats.rankdata(pos)) / n
+    v01 = 1 - (order_all[m:] - stats.rankdata(neg)) / m
+    return float(v10.var(ddof=1) / m + v01.var(ddof=1) / n)
+
+
+@procedure(
+    "roc", "classify", "ROC curve", "How well does a score or test pick out the cases with an outcome?",
+    slots=[Slot("tests", "Score or test result", measures=NUM, max=6), Slot("state", "Outcome (two categories)", **CAT)],
+    options=[Opt("event", "Category the score should pick out (empty: the higher one)", "text", "", levels_of="state"), Opt("chart", "ROC curve", "check", True)],
+    weights="ignored",
+    about="The area under the curve with DeLong's confidence interval, and the cut-off that best balances sensitivity and specificity (Youden's index).",
+)
+def roc(ctx, slots, o):
+    tests, state = slots["tests"], slots["state"][0]
+    res = Result("ROC curve")
+    rows, curves = [], []
+    for name in tests:
+        df = ctx.frame([name, state], numeric=[name])
+        y, yes, no = binary_outcome(ctx, df, state, o["event"])
+        s = df[name].to_numpy(dtype="float64")
+        a = auc(y, s)
+        flipped = a < 0.5
+        if flipped:
+            s, a = -s, 1 - a
+        se = math.sqrt(delong_variance(y, s))
+        z = (a - 0.5) / se if se > 0 else float("nan")
+        pts = roc_points(y, s, limit=100000)
+        thr = np.r_[np.inf, np.sort(np.unique(s))[::-1]]
+        j = np.array([tp - fp for fp, tp in pts])
+        best = int(np.argmax(j))
+        cut = thr[best] if best < len(thr) else float("nan")
+        rows.append({"test": ctx.short(name, 40), "auc": a, "se": se, "lo": max(0.0, a - 1.959964 * se), "hi": min(1.0, a + 1.959964 * se), "p": float(2 * stats.norm.sf(abs(z))), "n1": int(y.sum()), "n0": int(len(y) - y.sum()),
+                     "cut": float(-cut if flipped else cut), "dir": "at or below" if flipped else "at or above", "sens": 100 * pts[best][1], "spec": 100 * (1 - pts[best][0]), "_yes": yes})
+        thin = roc_points(y, s)
+        curves.append({"name": ctx.short(name, 30), "points": thin})
+        word = "outstanding" if a >= 0.9 else "excellent" if a >= 0.8 else "acceptable" if a >= 0.7 else "poor" if a >= 0.6 else "little better than chance"
+        res.sentence(f"{ctx.short(name, 40)} picked out “{yes}” with {word} accuracy, AUC = {fmt_num(a, 3)}, 95% CI [{fmt_num(rows[-1]['lo'], 3)}, {fmt_num(rows[-1]['hi'], 3)}], {fmt_p(rows[-1]['p'])}. "
+                     f"The best cut-off was a score {rows[-1]['dir']} {rows[-1]['cut']:g} (sensitivity {rows[-1]['sens']:.1f}%, specificity {rows[-1]['spec']:.1f}%)." + (" Lower scores went with the outcome." if flipped else ""))
+    res.blocks.insert(0, Result("").table("Area under the curve", [col("test", "", "text"), col("auc", "AUC", "num4"), col("se", "Std. error", "num4"), col("lo", "95% CI from", "num4"), col("hi", "to", "num4"), col("p", "p (against 0.5)", "p"), col("n1", f"With the outcome", "int"), col("n0", "Without", "int")],
+                                          [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows], [f"Picking out {ctx.short(state, 40)} = {rows[0]['_yes']}. Standard errors by DeLong's method."]).blocks[0])
+    res.blocks.insert(1, Result("").table("Best cut-off (Youden's index)", [col("test", "", "text"), col("dir", "Positive when the score is", "text"), col("cut", "Cut-off", "auto"), col("sens", "Sensitivity", "pct"), col("spec", "Specificity", "pct")],
+                                          [{k: r[k] for k in ("test", "dir", "cut", "sens", "spec")} for r in rows], ["The cut-off where sensitivity plus specificity is highest. Whether that balance suits depends on the cost of each kind of mistake."]).blocks[0])
+    if o["chart"]:
+        grid = [i / 100 for i in range(101)]
+        series = [{"name": c["name"], "values": [float(np.interp(g, [p[0] for p in c["points"]], [p[1] for p in c["points"]])) for g in grid]} for c in curves]
+        series.append({"name": "Chance", "values": grid, "dashed": True})
+        res.chart(line_chart("ROC curve", grid, series, x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1))
+    res.code = ctx.code_intro(tests + [state]) + f"from sklearn.metrics import roc_auc_score, roc_curve\nd = df[[{tests[0]!r}, {state!r}]].dropna()\ny = (d[{state!r}] == d[{state!r}].max()).astype(int)\nprint(roc_auc_score(y, d[{tests[0]!r}]))\n"
+    return res
