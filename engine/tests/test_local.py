@@ -512,3 +512,37 @@ def test_a_file_too_big_to_read_whole_is_read_a_batch_of_columns_at_a_time(clien
         a, b = files.read_meta(pieces["id"]), files.read_meta(whole["id"])
         pd.testing.assert_frame_equal(files.read_frame(a), files.read_frame(b), obj=path.name)
         assert a["variables"] == b["variables"] and a["source"] == b["source"], path.name
+
+
+def test_a_download_is_written_where_the_save_dialog_chose(client, store, tmp_path):
+    """In the desktop app the engine writes a download to the place the
+    person chose, so a large file never passes back through the app, and
+    answers where it went."""
+    import zipfile
+
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}"
+    client.post(f"{url}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}})
+    out = tmp_path / "Reports"
+    out.mkdir()
+    sent = client.get(f"{url}/download?format=csv").content
+    saved = client.post(f"{url}/download", json={"format": "csv", "path": str(out / "wave one.csv")}).json()
+    assert saved == {"saved": str(out / "wave one.csv")} and (out / "wave one.csv").read_bytes() == sent
+    saved = client.post(f"{url}/download", json={"format": "sav", "path": str(out / "wave one")}).json()
+    assert saved["saved"] == str(out / "wave one.sav") and (out / "wave one.sav").stat().st_size > 0, "the format's ending is added when missing"
+    word = client.post(f"{url}/output/export", json={"format": "docx", "path": str(out / "Report.docx")}).json()
+    assert word == {"saved": str(out / "Report.docx")} and zipfile.is_zipfile(out / "Report.docx")
+    script = client.post(f"{url}/output/export", json={"format": "py", "path": str(out / "again.py")}).json()
+    assert (out / "again.py").read_text(encoding="utf-8") == client.post(f"{url}/output/export", json={"format": "py"}).text and script["saved"].endswith("again.py")
+    assert not [p for p in out.iterdir() if p.name.endswith(".part")], "nothing half written is left"
+    refused = [
+        client.post(f"{url}/download", json={"format": "csv", "path": "relative.csv"}),
+        client.post(f"{url}/download", json={"format": "csv"}),
+        client.post(f"{url}/download", json={"format": "csv", "path": str(tmp_path / "missing" / "x.csv")}),
+        client.post(f"{url}/download", json={"format": "csv", "path": str(store.dir / "files" / "x.csv")}),
+        client.post(f"{url}/output/export", json={"format": "html", "path": 7}),
+        client.post(f"{url}/output/export", json={"format": "pdf", "path": str(out / "r.pdf")}),
+    ]
+    assert [r.status_code for r in refused] == [400, 400, 404, 400, 400, 400]
+    assert "keeps its own files" in refused[3].json()["error"]
+    assert not list(store.dir.rglob("x.csv")) and not (out / "r.pdf").exists()
