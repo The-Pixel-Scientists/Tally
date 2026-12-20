@@ -85,6 +85,52 @@ class LocalStore:
         elif p.is_file():
             p.unlink()
 
+    def write_with(self, key: str, fill) -> int:
+        """Write a file by handing fill() a path to write it to, so a large
+        file goes straight to disk and is never held in memory as bytes.
+        Moved into place once whole; gives its size."""
+        p = self._path(key)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.name + ".part")
+        try:
+            fill(str(tmp))
+            size = tmp.stat().st_size
+            tmp.replace(p)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return size
+
+    def keep_copy(self, src: str, dst: str) -> bool:
+        """dst becomes a copy of src as it is now, without reading it: a
+        second name for the same file where the disk allows (a hard link,
+        which costs nothing; src is only ever replaced, never changed in
+        place, so the two stay apart), and a copy where it does not."""
+        a, b = self._path(src), self._path(dst)
+        if not a.is_file():
+            return False
+        b.parent.mkdir(parents=True, exist_ok=True)
+        b.unlink(missing_ok=True)
+        try:
+            os.link(a, b)
+        except OSError:
+            tmp = b.with_name(b.name + ".part")
+            shutil.copyfile(a, tmp)
+            tmp.replace(b)
+        return True
+
+    def copy_into(self, key: str, out) -> None:
+        """The file's bytes written to an open file, a piece at a time."""
+        with open(self._path(key), "rb") as f:
+            shutil.copyfileobj(f, out, 1024 * 1024)
+
+    def move(self, src: str, dst: str) -> bool:
+        a, b = self._path(src), self._path(dst)
+        if not a.is_file():
+            return False
+        b.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(a, b)
+        return True
+
     def download_to(self, key: str, path: str) -> bool:
         p = self._path(key)
         if not p.is_file():

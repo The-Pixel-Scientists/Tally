@@ -174,3 +174,30 @@ def test_the_engine_starts_as_the_shell_starts_it_and_goes_with_it(tmp_path):
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_a_change_that_fails_while_writing_leaves_the_file_as_it_was(client, store, monkeypatch):
+    """The data is written beside the file and moved into place only when
+    whole; the undo copy is a second name for the old file, not a copy read
+    through memory."""
+    from tally_engine import datasets
+
+    f = upload(client, data("binary"))
+    base = store.dir / "files" / f["id"]
+    before = (base / "data.parquet").read_bytes()
+
+    def broken(df, path):
+        with open(path, "wb") as out:
+            out.write(b"half a file")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(datasets, "write_parquet", broken)
+    failed = client.post(f"/files/{f['id']}/transform", json={"op": "compute", "target": "d", "expr": "a + b"})
+    assert failed.status_code == 500
+    monkeypatch.undo()
+    assert (base / "data.parquet").read_bytes() == before and not list(base.glob("*.part"))
+    assert client.get(f"/files/{f['id']}/rows?limit=3").status_code == 200
+    client.post(f"/files/{f['id']}/transform", json={"op": "compute", "target": "d", "expr": "a + b"})
+    assert (base / "undo" / "data.parquet").read_bytes() == before and (base / "data.parquet").read_bytes() != before
+    client.post(f"/files/{f['id']}/undo")
+    assert (base / "data.parquet").read_bytes() == before and not (base / "undo").exists()

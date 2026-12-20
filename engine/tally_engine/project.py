@@ -66,8 +66,7 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
     if not os.path.isdir(folder):
         raise Problem("That folder is not there. Choose another.", 404)
     p = files.paths(file_id)
-    data = files.store.read(p.data)
-    if data is None:
+    if files.store.size(p.data) is None:
         raise Problem("That file's data is not here.", 404)
     saved_at = iso()
     described = {k: meta.get(k) for k in KEPT if k in meta}
@@ -78,7 +77,8 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("tally.json", json.dumps(head, indent=2))
             z.writestr("meta.json", json.dumps(described, ensure_ascii=False))
-            z.writestr("data.parquet", data, compress_type=zipfile.ZIP_STORED)   # Parquet is compressed already
+            with z.open(zipfile.ZipInfo("data.parquet", date_time=_now_tuple()), "w", force_zip64=True) as out:   # stored: Parquet is compressed already
+                files.store.copy_into(p.data, out)
             z.writestr("output.json", json.dumps(files.read_output(file_id), ensure_ascii=False))
         os.replace(tmp, target)
     except PermissionError:
@@ -89,6 +89,12 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
     meta["project"] = {"path": target, "saved_at": saved_at, "print": fingerprint(files, meta)}
     files.write_meta(meta)
     return meta
+
+
+def _now_tuple():
+    import time
+
+    return time.localtime()[:6]
 
 
 def _member(z: zipfile.ZipFile, name: str, most: int) -> bytes:
