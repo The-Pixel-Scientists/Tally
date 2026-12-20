@@ -159,10 +159,12 @@ def test_mixed_model(s):
     r = ref("mixed")
     out = s.run("mixed", dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"])
     rows = out.table("Fixed effects")["rows"]
+    # Fitted to a tight gradient, the model agrees with lme4 to about seven
+    # figures (it was four, when the optimiser stopped early).
     for row, b, se in zip(rows, r["b"], r["se"]):
-        close(row["b"], b, 1e-4); close(row["se"], se, 1e-3)
+        close(row["b"], b, 1e-6); close(row["se"], se, 1e-6)
     v = out.table("Variance components")["rows"]
-    close(v[0]["var"], r["var_clinic"], 2e-3); close(v[-1]["var"], r["var_resid"], 1e-3)
+    close(v[0]["var"], r["var_clinic"], 1e-6); close(v[-1]["var"], r["var_resid"], 1e-6)
     assert f"{r['icc']:.3f}" in out.table("Variance components")["footnotes"][0]
     assert out.table("Clusters")["rows"][0]["value"] == r["n"]
 

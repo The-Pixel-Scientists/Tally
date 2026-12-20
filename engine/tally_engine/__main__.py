@@ -12,6 +12,9 @@ in the environment:
                        (storage.py has the default)
   TALLY_ADDONS_PATH    optional: folders that may each hold an add-on, such
                        as DuckDB for very large files (addons.py)
+  TALLY_DUCKDB         optional: "never" keeps every step in pandas, "always"
+                       sends DuckDB every step it can take (duck.py);
+                       left out, only steps on very large files go to it
 
 The engine stops when its standard input closes, so it goes when the shell
 goes, even if the shell was killed and could not stop it. The shell keeps

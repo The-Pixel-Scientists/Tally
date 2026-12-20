@@ -718,10 +718,14 @@ def mixed(ctx, slots, o):
         model = sm.MixedLM(y, d.X, groups=groups.astype(str).to_numpy(), exog_re=Z)
         r = None
         # One optimiser can stop at a poor answer, so two are tried and the
-        # better likelihood kept.
-        for method in (["bfgs"], ["powell", "lbfgs"]):
+        # better likelihood kept. BFGS is run to a tight gradient: at its
+        # default it stops while the variances are still moving in the fourth
+        # figure, short of the answer R gives, and where it stops then turns
+        # on how the processor adds up, so the downloaded script could give
+        # other figures from the page on some computers (issue #118).
+        for method, tight in ((["bfgs"], {"gtol": 1e-8}), (["powell", "lbfgs"], {})):
             try:
-                got = model.fit(reml=o["reml"], method=method)
+                got = model.fit(reml=o["reml"], method=method, **tight)
             except Exception:
                 continue
             if np.all(np.isfinite(got.bse_fe)) and (r is None or got.llf > r.llf + 1e-8):
