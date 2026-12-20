@@ -59,6 +59,17 @@ def describe_context(result: dict) -> str:
     return "; ".join(bits)
 
 
+def own(item: dict) -> str | None:
+    """"heading" or "note" for words the person added among the results;
+    None for a result."""
+    return item.get("kind") if item.get("kind") in ("heading", "note") else None
+
+
+def counted(items: list[dict]) -> str:
+    n = sum(1 for r in items if not own(r))
+    return f"{n} result{'s' if n != 1 else ''}"
+
+
 def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None) -> tuple[bytes, str, str]:
     images = images or {}
     if fmt == "docx":
@@ -85,8 +96,15 @@ def to_docx(items, meta, images) -> bytes:
         section.left_margin = section.right_margin = Cm(2)
         section.top_margin = section.bottom_margin = Cm(2)
     doc.add_heading(TITLE, level=0)
-    doc.add_paragraph(f"File: {meta.get('name', '')}. {len(items)} result{'s' if len(items) != 1 else ''}.")
+    doc.add_paragraph(f"File: {meta.get('name', '')}. {counted(items)}.")
     for result in items:
+        if own(result) == "heading":
+            doc.add_heading(result["text"], level=1)
+            continue
+        if own(result) == "note":
+            for line in result["text"].split("\n\n"):
+                doc.add_paragraph(line)
+            continue
         doc.add_heading(result.get("title") or "Result", level=1)
         note = describe_context(result)
         stamp = (result.get("at") or "")[:16].replace("T", " ")
@@ -146,6 +164,9 @@ def to_docx(items, meta, images) -> bytes:
                         pass
                 run = doc.add_paragraph().add_run(f"[Chart: {block['chart'].get('title', '')}]")
                 run.italic = True
+        for line in (result.get("note") or "").split("\n\n"):
+            if line:
+                doc.add_paragraph(line)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
@@ -164,19 +185,25 @@ def to_xlsx(items, meta) -> bytes:
     wb = Workbook()
     wb.remove(wb.active)
     used = set()
-    for n, result in enumerate(items, start=1):
+    before: list[dict] = []          # headings and notes go at the top of the next result's sheet
+    n = 0
+    for result in items:
+        if own(result):
+            before.append(result)
+            continue
+        n += 1
         base = "".join(ch for ch in (result.get("title") or "Result") if ch not in '[]:*?/\\')[:24]
         name = f"{n} {base}"[:31]
         while name in used:
             name = name[:28] + f"_{len(used)}"
         used.add(name)
         ws = wb.create_sheet(name)
-        ws["A1"] = result.get("title") or "Result"
-        ws["A1"].font = Font(bold=True, size=14)
+        r = own_lines(ws, before, 1, Font)
+        before = []
+        ws.cell(r, 1, result.get("title") or "Result").font = Font(bold=True, size=14)
         note = describe_context(result)
-        ws["A2"] = f"File: {meta.get('name', '')}" + (f"; {note}" if note else "")
-        ws["A2"].font = Font(italic=True, color="555555")
-        r = 4
+        ws.cell(r + 1, 1, f"File: {meta.get('name', '')}" + (f"; {note}" if note else "")).font = Font(italic=True, color="555555")
+        r += 3
         widths: dict[int, int] = {}
         for block in result.get("blocks", []):
             kind = block.get("type")
@@ -228,14 +255,32 @@ def to_xlsx(items, meta) -> bytes:
                     ws.cell(r, 1, f).font = Font(italic=True, size=9, color="555555")
                     r += 1
                 r += 1
+        for line in (result.get("note") or "").split("\n\n"):
+            if line:
+                ws.cell(r, 1, line)
+                r += 1
         for j, w in widths.items():
             ws.column_dimensions[get_column_letter(j)].width = w + 3
-    if not wb.sheetnames:
-        wb.create_sheet("Output")
+    if before or not wb.sheetnames:
+        own_lines(wb.create_sheet("Notes" if before else "Output"), before, 1, Font)
     formulas_as_text(wb)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
+
+
+def own_lines(ws, items: list[dict], r: int, Font) -> int:
+    """The person's headings and notes, from row r; gives the next free row."""
+    for item in items:
+        if own(item) == "heading":
+            ws.cell(r, 1, item["text"]).font = Font(bold=True, size=16)
+            r += 2
+        else:
+            for line in item["text"].split("\n\n"):
+                ws.cell(r, 1, line)
+                r += 1
+            r += 1
+    return r
 
 
 # ---------------------------------------------------------------- web page
@@ -254,8 +299,14 @@ def to_html(items, meta, images) -> str:
 
     e = html.escape
     out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}</style></head><body>",
-           f"<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {len(items)} result{'s' if len(items) != 1 else ''}.</p>"]
+           f"<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
     for result in items:
+        if own(result) == "heading":
+            out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")
+            continue
+        if own(result) == "note":
+            out.extend(f"<p>{e(line)}</p>" for line in result["text"].split("\n\n"))
+            continue
         out.append(f"<h2>{e(result.get('title') or 'Result')}</h2>")
         note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
         if note:
@@ -286,5 +337,6 @@ def to_html(items, meta, images) -> str:
                     out.append(f"<p><img alt=\"Chart: {title}\" src=\"data:image/png;base64,{base64.b64encode(png).decode('ascii')}\"></p>")
                 else:
                     out.append(f"<p class=\"meta\">[Chart: {title}]</p>")
+        out.extend(f"<p class=\"note\">{e(line)}</p>" for line in (result.get("note") or "").split("\n\n") if line)
     out.append("</body></html>")
     return "".join(out)

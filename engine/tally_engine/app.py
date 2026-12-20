@@ -30,7 +30,11 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/<id>/run                   run an analysis; kept in the output
     POST   /run                              an analysis that needs no file
     GET    /files/<id>/output                the results run on the file
+    POST   /files/<id>/output                a heading or a note of the person's own among the results
+    PATCH  /files/<id>/output                put the output in a new order
+    PATCH  /files/<id>/output/<item>         retype a heading or note, or set the note under a result
     DELETE /files/<id>/output[/<result>]
+    POST   /files/<id>/output/replay         run another file's analyses on this one
     POST   /files/<id>/output/export         as Word, Excel, a web page, or a Python script that runs it again (alone, or zipped with the engine)
 """
 
@@ -62,6 +66,7 @@ from .storage import create_store
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
+OWN_ITEMS = {"heading": 200, "note": 5000}       # what a person may add among the results, and its most characters
 
 
 def attachment(data: bytes, content_type: str, file_name: str) -> StreamingResponse:
@@ -160,7 +165,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
-    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate))?)$")
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate|output/replay))?)$")
 
     @app.middleware("http")
     async def tidy(request: Request, call_next):
@@ -568,6 +573,132 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             raise Problem("That result has already gone.", 404)
         files.write_output(file_id, left)
         return {"ok": True}
+
+    def clean_text(text, most: int) -> str:
+        """A person's own words: a note keeps its line breaks, nothing else
+        that is not text."""
+        lines = [clean_name(line, most) for line in str(text or "").replace("\r\n", "\n").split("\n")]
+        return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()[:most]
+
+    def written(text, most: int, what: str) -> str:
+        text = clean_text(text, most) if what == "note" else clean_name(text, most)
+        if not text:
+            raise Problem(f"Type the {what}.")
+        return text
+
+    @app.post("/files/{file_id}/output")
+    async def add_to_output(file_id: str, request: Request):
+        """A heading or a note of the person's own among the results: after
+        the item named, or at the end."""
+        files = files_for(request)
+        data = await body(request)
+        files.read_meta(file_id)
+        kind = data.get("kind")
+        if kind not in OWN_ITEMS:
+            raise Problem("Add a heading or a note.")
+        item = {"id": secrets.token_hex(6), "kind": kind, "text": written(data.get("text"), OWN_ITEMS[kind], kind), "at": iso()}
+        items = files.read_output(file_id)
+        at = len(items)
+        if data.get("after") is not None:
+            ids = [r.get("id") for r in items]
+            if data["after"] not in ids:
+                raise Problem("That result has already gone.", 404)
+            at = ids.index(data["after"]) + 1
+        if len(items) >= OUTPUT_LIMIT:
+            raise Problem(f"The output holds {OUTPUT_LIMIT} items at most. Remove some first.")
+        items.insert(at, item)
+        files.write_output(file_id, items)
+        return {"item": item, "results": items}
+
+    @app.patch("/files/{file_id}/output")
+    async def reorder_output(file_id: str, request: Request):
+        """Put the output in this order: every item, each once."""
+        files = files_for(request)
+        data = await body(request)
+        files.read_meta(file_id)
+        order = data.get("order")
+        items = files.read_output(file_id)
+        by_id = {r.get("id"): r for r in items}
+        if not isinstance(order, list) or len(order) != len(items) or set(order) != set(by_id) or len(set(order)) != len(order):
+            raise Problem("Name every item in the output once, in the order wanted. The output may have changed: fetch it again.")
+        items = [by_id[i] for i in order]
+        files.write_output(file_id, items)
+        return {"results": items}
+
+    @app.patch("/files/{file_id}/output/{item_id}")
+    async def edit_output_item(file_id: str, item_id: str, request: Request):
+        """{text}: change a heading's or a note's words. {note}: the note
+        under a result ("" takes it away)."""
+        files = files_for(request)
+        data = await body(request)
+        files.read_meta(file_id)
+        items = files.read_output(file_id)
+        item = next((r for r in items if r.get("id") == item_id), None)
+        if item is None:
+            raise Problem("That result has already gone.", 404)
+        if "text" in data:
+            if item.get("kind") not in OWN_ITEMS:
+                raise Problem("Only a heading or a note can be retyped. A result takes a note under it instead.")
+            item["text"] = written(data.get("text"), OWN_ITEMS[item["kind"]], item["kind"])
+        elif "note" in data:
+            if item.get("kind") in OWN_ITEMS:
+                raise Problem("A note goes under a result.")
+            note = clean_text(data.get("note"), OWN_ITEMS["note"])
+            if note:
+                item["note"] = note
+            else:
+                item.pop("note", None)
+        else:
+            raise Problem("Send the text, or the note.")
+        files.write_output(file_id, items)
+        return {"item": item}
+
+    @app.post("/files/{file_id}/output/replay")
+    async def replay_output(file_id: str, request: Request):
+        """Run another file's analyses on this one, the same analyses with
+        the same variables and options, and keep them here with that file's
+        headings and notes. Each is tried on its own: one this file cannot
+        run (a variable it lacks, say) is listed in skipped with the reason,
+        and the rest still run. It never saves variables or makes files, so
+        the data stays as it is."""
+        files = files_for(request)
+        data = await body(request)
+        source = str(data.get("from") or "")
+        wanted = data.get("ids")
+        if wanted is not None and (not isinstance(wanted, list) or not all(isinstance(i, str) for i in wanted)):
+            raise Problem("Name the results to run again by their ids.")
+
+        def work():
+            meta = files.read_meta(file_id)
+            files.read_meta(source)
+            theirs = files.read_output(source)
+            if wanted is not None:
+                theirs = [r for r in theirs if r.get("id") in set(wanted)]
+            made, skipped = [], []
+            for item in theirs:
+                if item.get("kind") in OWN_ITEMS:
+                    made.append({**item, "id": secrets.token_hex(6), "at": iso()})
+                    continue
+                title = item.get("title") or "Result"
+                if not item.get("procedure") or not isinstance(item.get("spec"), dict):
+                    skipped.append({"id": item.get("id"), "title": title, "reason": "This result does not say how it was made, so it cannot be run again."})
+                    continue
+                try:
+                    started = time.monotonic()
+                    result = stamp(run_procedure(item["procedure"], item["spec"], files, meta, keep=False), meta["name"])
+                    result["seconds"] = round(time.monotonic() - started, 2)
+                except Problem as e:
+                    skipped.append({"id": item.get("id"), "title": title, "reason": str(e)})
+                    continue
+                if item.get("note"):
+                    result["note"] = item["note"]
+                made.append(result)
+            if not any(r.get("kind") not in OWN_ITEMS for r in made) and skipped:
+                made = []                           # nothing ran: leave the output as it was
+            items = files.read_output(file_id) + made
+            files.write_output(file_id, items[-OUTPUT_LIMIT:])
+            return {"results": made, "skipped": skipped}
+        return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/output/export")
     async def export_output(file_id: str, request: Request):
