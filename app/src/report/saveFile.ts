@@ -38,4 +38,35 @@ export function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
+/** Writes bytes the page made to a path the shell's save dialog returned. Undefined when the shell cannot. */
+async function savePicked(path: string, blob: Blob): Promise<string | undefined> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  try {
+    return await invoke<string>('save_picked_file', { path, data: btoa(binary) });
+  } catch (error) {
+    // An older shell has no such command; anything else is a real failure to say.
+    if (String(error).includes('save_picked_file')) return undefined;
+    throw error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+/**
+ * Saves a file the page made, such as a chart picture: in the desktop app to
+ * the place the save dialog chose, in a browser as a download. Resolves with
+ * what to tell the person, or null when they cancelled.
+ */
+export async function saveMade(blob: Blob, name: string, kind: FileKind): Promise<string | null> {
+  const path = await pickSavePath(name, kind);
+  if (path === null) return null;
+  if (path) {
+    const saved = await savePicked(path, blob);
+    if (saved) return `Saved ${fileName(saved)}.`;
+  }
+  download(blob, name);
+  return `Downloaded ${name}.`;
+}
+
 export const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;

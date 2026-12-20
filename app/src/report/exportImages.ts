@@ -6,7 +6,7 @@
 // export reads them.
 
 import { chartTable, describeChart, drawChart, themeFromCss } from '@tally/charts';
-import type { ChartTable, ChartTheme, LegendEntry } from '@tally/charts';
+import type { Chart, ChartTable, ChartTheme, LegendEntry } from '@tally/charts';
 
 import type { Result } from '../engine/types.ts';
 
@@ -110,6 +110,15 @@ export async function svgToPng(svgText: string, width: number, height: number): 
   }
 }
 
+/** A chart drawn for a file: in the light colours at the export width, its legend drawn in, as an SVG document. Null when it cannot be drawn. */
+export function chartPicture(chart: Chart, theme: ChartTheme = lightTheme()): { svg: string; width: number; height: number } | null {
+  const drawn = drawChart(chart, { theme, width: WIDTH });
+  if (!drawn.svg || !(drawn.svg instanceof SVGSVGElement)) return null;
+  const svg = chartSvg(drawn.svg, drawn.legend, theme);
+  const size = /width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)"/.exec(svg);
+  return { svg, width: Number(size?.[1] ?? WIDTH), height: Number(size?.[2] ?? 400) };
+}
+
 /** PNG pictures of every chart in these results. A chart that cannot be drawn is left out; the export says "[Chart: title]" in its place. */
 export async function chartImages(results: Result[]): Promise<Record<string, string>> {
   const theme = lightTheme();
@@ -118,11 +127,8 @@ export async function chartImages(results: Result[]): Promise<Record<string, str
     for (const [i, block] of result.blocks.entries()) {
       if (block.type !== 'chart') continue;
       try {
-        const drawn = drawChart(block.chart, { theme, width: WIDTH });
-        if (!drawn.svg || !(drawn.svg instanceof SVGSVGElement)) continue;
-        const text = chartSvg(drawn.svg, drawn.legend, theme);
-        const size = /width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)"/.exec(text);
-        images[`${result.id}/${i}`] = await svgToPng(text, Number(size?.[1] ?? WIDTH), Number(size?.[2] ?? 400));
+        const picture = chartPicture(block.chart, theme);
+        if (picture) images[`${result.id}/${i}`] = await svgToPng(picture.svg, picture.width, picture.height);
       } catch {
         // Left out: the export marks where it would have gone.
       }

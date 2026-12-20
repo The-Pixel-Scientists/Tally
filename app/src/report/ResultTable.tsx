@@ -4,7 +4,10 @@
 // right in tabular numerals, a merged first column, totals ruled off, and the
 // group a crosstab's columns belong to spanning them.
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
+
+import { Icon } from '../ui/icons.tsx';
+import { copyTable } from './tableCopy.ts';
 
 import { cx } from '../fairfold/cx.ts';
 import type { TableBlock } from '../engine/types.ts';
@@ -21,11 +24,16 @@ export function ResultTable({ block }: { block: TableBlock }) {
   return (
     <figure className="flex flex-col gap-2">
       {/* The title sits outside the scroller, so it stays in view when the columns scroll. */}
-      {block.title && (
-        <p id={titleId} className="text-sm font-semibold text-ink">
-          {block.title}
-        </p>
-      )}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        {block.title ? (
+          <p id={titleId} className="text-sm font-semibold text-ink">
+            {block.title}
+          </p>
+        ) : (
+          <span />
+        )}
+        <CopyTable block={block} />
+      </div>
       <SideScroll label={block.title}>
         <table aria-labelledby={block.title ? titleId : undefined} className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
           <thead>
@@ -92,5 +100,26 @@ export function ResultTable({ block }: { block: TableBlock }) {
         </figcaption>
       )}
     </figure>
+  );
+}
+
+/** Copies the table so it pastes into Word as a table, ruled as here, or into a spreadsheet as cells (#25). */
+function CopyTable({ block }: { block: TableBlock }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void copyTable(block).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1600);
+        });
+      }}
+      aria-label={copied ? `Copied ${block.title || 'the table'}` : `Copy ${block.title || 'the table'}`}
+      className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-xs text-muted hover:text-ink"
+    >
+      <Icon name={copied ? 'check' : 'copy'} className="size-3.5" />
+      <span aria-live="polite">{copied ? 'Copied' : 'Copy table'}</span>
+    </button>
   );
 }
