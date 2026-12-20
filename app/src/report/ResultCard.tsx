@@ -7,7 +7,8 @@ import { forwardRef, useState } from 'react';
 import type { KeyboardEventHandler, ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
-import type { Block, Result } from '../engine/types.ts';
+import { Notice } from '../fairfold/layout/Notice.tsx';
+import type { Block, Result, ResultContext } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { ResultNote } from './ReportItems.tsx';
 import { ResultChart } from './ResultChart.tsx';
@@ -15,12 +16,31 @@ import { ResultTable } from './ResultTable.tsx';
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+/** How the file was set for this result, in the words the exports use: weight, base, selection and split. */
+export function contextWords(c: ResultContext | undefined): string[] {
+  if (!c) return [];
+  const words: string[] = [];
+  if (c.weight && c.kind === 'frequency') words.push(`cases counted by ${c.weight}`);
+  else if (c.weight) {
+    const design = [c.strata && `strata ${c.strata}`, c.cluster && `clusters ${c.cluster}`].filter(Boolean);
+    words.push(`weighted by ${c.weight}${design.length ? ` (${design.join(', ')})` : ''}`);
+  }
+  if (c.base === 'asked') words.push('percentages of everyone asked');
+  if (c.filter) words.push(`cases selected: ${c.filter}`);
+  if (c.split?.length) words.push(`split by ${c.split.join(', ')}`);
+  return words;
+}
+
 function BlockView({ block, lead }: { block: Block; lead: boolean }) {
   switch (block.type) {
     case 'sentence':
       return <p className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
-    case 'note':
-      return <p className="max-w-3xl text-sm text-muted">{block.text}</p>;
+    case 'heading':
+      return <h3 className="text-lg font-semibold tracking-tight">{block.text}</h3>;
+    case 'text':
+      return <p className="max-w-3xl text-body">{block.text}</p>;
+    case 'notice':
+      return <Notice tone={block.level === 'warn' ? 'warning' : 'neutral'} title={block.text} className="max-w-3xl" />;
     case 'table':
       return <ResultTable block={block} />;
     case 'chart':
@@ -34,6 +54,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
   const [copied, setCopied] = useState(false);
   const vars = Object.values(result.spec.slots).flat();
   const firstSentence = result.blocks.findIndex((b) => b.type === 'sentence');
+  const setting = contextWords(result.context);
 
   return (
     <article
@@ -57,6 +78,12 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
             {when(result.at)}
             {result.seconds > 0 && <> · {result.seconds < 1 ? 'under a second' : `${result.seconds.toFixed(1)} s`}</>}
           </p>
+          {setting.length > 0 && (
+            <p className="text-sm text-ink">
+              <span className="sr-only">Worked out with </span>
+              {setting.join(' · ')}
+            </p>
+          )}
         </div>
         <div className="flex gap-1">
           {tools}

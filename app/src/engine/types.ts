@@ -159,7 +159,23 @@ export type Block =
   | { type: 'sentence'; text: string }
   | TableBlock
   | { type: 'chart'; chart: Chart }
-  | { type: 'note'; text: string };
+  | { type: 'heading'; text: string }
+  | { type: 'text'; text: string }
+  /** Something the person should know about how the result was worked out: a warning, or a plain note. */
+  | { type: 'notice'; level: 'info' | 'warn'; text: string };
+
+/** How the file was set when the result was worked out. */
+export interface ResultContext {
+  weight?: string | null;
+  /** "frequency" when the weight counts cases. */
+  kind?: 'frequency';
+  strata?: string;
+  cluster?: string;
+  /** "asked" when percentages are of everyone asked, missing codes included. */
+  base?: 'asked';
+  filter?: string | null;
+  split?: string[];
+}
 
 export interface Result {
   id: string;
@@ -173,6 +189,7 @@ export interface Result {
   script: string;
   spec: { slots: Record<string, string[]>; options: Record<string, OptionValue> };
   seconds: number;
+  context?: ResultContext;
   /** The person's own note under the result. */
   note?: string;
   kind?: undefined;
