@@ -2,8 +2,8 @@
 
 On a desktop the person's own memory is the limit, not a shared server's.
 The figures here come from measuring (bench/README.md): the engine needs
-about 3 GB a million cases at 40 variables, which is some 23 times the
-Parquet file and about 7 times the same data as CSV. A file whose estimate
+about 1.9 GB a million cases at 40 variables, which is some 15 times the
+Parquet file and about 5 times the same data as CSV. A file whose estimate
 would not fit in the memory free now is not refused: the person is told
 before it is opened, and may open it anyway.
 
@@ -23,9 +23,9 @@ GB = 1024 * MB
 # file of each kind (bench/README.md; the compressed kinds are estimates
 # from their usual compression).
 PER_BYTE = {
-    "csv": 8, "tsv": 8, "txt": 8, "json": 6, "jsonl": 6, "ndjson": 6,
+    "csv": 5, "tsv": 5, "txt": 5, "json": 6, "jsonl": 6, "ndjson": 6,
     "sav": 9, "por": 9, "dta": 9, "sas7bdat": 9, "xpt": 9,
-    "zsav": 25, "parquet": 25, "xlsx": 40, "xlsm": 40, "ods": 40,
+    "zsav": 15, "parquet": 15, "xlsx": 40, "xlsm": 40, "ods": 40,
 }
 SMALLEST_UPLOAD = 300 * MB          # what the shared server allowed: never less
 LARGEST_UPLOAD = 4 * GB
@@ -121,3 +121,41 @@ def most_clustered(free: int | None = None) -> int:
 
 def gb(n: int) -> str:
     return f"{n / GB:.1f} GB" if n >= GB else f"{max(1, round(n / MB)):,} MB"
+
+
+_last_given = 0.0
+_giving = __import__("threading").Lock()
+
+
+def give_back(every: float = 2.0) -> bool:
+    """Hand memory the engine has finished with back to the system, after
+    a step that used a lot (opening, a change, the check, a download,
+    closing a file). Python's allocator and pyarrow's keep freed memory for
+    reuse; on a laptop with little memory it is better given back, so
+    other programs (and Tally's own window) have it. At most once every few
+    seconds, and never two at once. Returns whether it ran."""
+    import gc
+    import time
+
+    global _last_given
+    if time.monotonic() - _last_given < every or not _giving.acquire(blocking=False):
+        return False
+    try:
+        _last_given = time.monotonic()
+        gc.collect()
+        try:
+            import pyarrow as pa
+
+            pa.default_memory_pool().release_unused()
+        except Exception:       # noqa: BLE001  (an older pyarrow, or none: nothing to give back there)
+            pass
+        if sys.platform.startswith("linux"):
+            try:
+                import ctypes
+
+                ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except (OSError, AttributeError):       # not glibc (musl): it gives memory back by itself
+                pass
+        return True
+    finally:
+        _giving.release()

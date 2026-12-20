@@ -260,8 +260,8 @@ def test_the_limits_come_from_this_computers_memory():
     assert memory.upload_limit(0) == memory.SMALLEST_UPLOAD                  # memory unknown: the old limit
     assert memory.too_big(100 * memory.MB, "csv", free=8 * GB) is None
     warn = memory.too_big(1 * GB, "csv", free=4 * GB)
-    assert warn["needed_bytes"] == 8 * GB and "8.0 GB of memory" in warn["message"] and "4.0 GB free" in warn["message"]
-    assert memory.too_big(200 * memory.MB, "parquet", free=4 * GB)          # Parquet unpacks to far more than its size
+    assert warn["needed_bytes"] == 5 * GB and "5.0 GB of memory" in warn["message"] and "4.0 GB free" in warn["message"]
+    assert memory.too_big(300 * memory.MB, "parquet", free=4 * GB)          # Parquet unpacks to far more than its size
     assert memory.most_clustered(free=16 * GB) == memory.MOST_CLUSTERED and memory.most_clustered(free=GB // 2) < 10_000
 
 
@@ -300,3 +300,35 @@ def test_the_catalogue_says_when_one_of_two_boxes_must_be_filled(client):
     for pid in ("regression_linear", "tree"):
         got = client.post(f"/files/{f['id']}/run", json={"procedure": pid, "spec": {"slots": {"dependent": ["score1"]}}})
         assert got.status_code == 400 and got.json()["error"] == "Add at least one predictor."
+
+
+def test_memory_is_handed_back_at_most_every_few_seconds():
+    from tally_engine import memory
+
+    memory._last_given = 0.0
+    assert memory.give_back() is True
+    assert memory.give_back() is False                  # straight after: not again
+    assert memory.give_back(every=0) is True
+
+
+# ---------------------------------------------------------------- reading text files
+
+def test_a_text_file_is_split_at_the_right_character(tmp_path):
+    """The separator is found from the file's first lines, among the usual
+    ones. A one-column file stays one column: pandas' own guess split a
+    header such as "Country" at its "y"."""
+    from tally_engine.datasets import _read_text_table
+
+    cases = {
+        "one.csv": ("Country\nWales\nPeru\n", ["Country"]),
+        "semi.csv": ("a;b;c\n1,5;x;3\n2,5;y;4\n", ["a", "b", "c"]),
+        "tab.txt": ("a\tb\n1\t2\n", ["a", "b"]),
+        "bar.csv": ("a|b\n1|2\n", ["a", "b"]),
+        "quoted.csv": ('"name, full",b\n"Smith, Jo",2\n', ["name, full", "b"]),
+    }
+    for name, (text, columns) in cases.items():
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        df = _read_text_table(str(path), name.rsplit(".", 1)[-1])
+        assert list(df.columns) == columns, name
+    assert _read_text_table(str(tmp_path / "semi.csv"), "csv")["a"].tolist() == ["1,5", "2,5"]

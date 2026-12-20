@@ -19,7 +19,7 @@
     "dev:engine": "node scripts/dev-engine.mjs"
   },
   "dependencies": {
-    "@observablehq/plot": "0.6.19",
+    "@tally/charts": "workspace:*",
     "@tanstack/react-virtual": "3.15.4",
     "@tauri-apps/api": "2.13.0",
     "papaparse": "5.7.2",

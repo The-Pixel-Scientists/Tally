@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The words and numbers behind every chart: a short description of what it
+// shows, and the figures it draws as a table. Both go beside the chart in
+// the app and into every export, so nobody needs to see the chart to read
+// it. They only restate what the chart draws; nothing here computes a
+// statistic. Where the engine sends its own description (chart description
+// version 2), that is used instead.
+
+import { fixed } from './number.ts';
+import type { Chart } from './types.ts';
+
+export interface ChartTable {
+  /** Says what the table holds, for its caption. */
+  caption: string;
+  columns: string[];
+  rows: string[][];
+  /** Set when the table holds only part of what the chart draws. */
+  note?: string;
+}
+
+/** The most rows a table carries; a longer chart says how many it left out. */
+export const TABLE_ROWS = 200;
+
+const num = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? '' : fixed(v, d));
+const auto = (v: number) => (Number.isInteger(v) ? String(v) : num(v, Math.abs(v) >= 100 ? 1 : 3));
+const list = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+
+function cap(rows: string[][], what: string): { rows: string[][]; note?: string } {
+  if (rows.length <= TABLE_ROWS) return { rows };
+  return { rows: rows.slice(0, TABLE_ROWS), note: `The first ${TABLE_ROWS.toLocaleString('en-GB')} of ${rows.length.toLocaleString('en-GB')} ${what}.` };
+}
+
+/** The chart's figures as a table. */
+export function chartTable(chart: Chart): ChartTable | null {
+  switch (chart.kind) {
+    case 'bar': {
+      const v = (x: number | undefined) => (x === undefined ? '' : `${fixed(x, chart.decimals)}${chart.suffix}`);
+      const rows = chart.categories.map((cat, ci) => [
+        cat,
+        ...chart.series.map((s, si) => {
+          const e = chart.errors?.[si]?.[ci];
+          return e ? `${v(s.values[ci])} (${v(e[0])} to ${v(e[1])})` : v(s.values[ci]);
+        }),
+      ]);
+      return { caption: chart.title, columns: [chart.x_label || 'Category', ...chart.series.map((s) => s.name || chart.y_label || 'Value')], rows };
+    }
+    case 'box':
+      return {
+        caption: chart.title,
+        columns: [chart.x_label || 'Group', 'N', 'Lowest', 'Lower quartile', 'Median', 'Upper quartile', 'Highest', 'Mean'],
+        rows: chart.groups.map((g) => [g.name, String(g.n), auto(g.lo), auto(g.q1), auto(g.median), auto(g.q3), auto(g.hi), auto(g.mean)]),
+      };
+    case 'hist':
+      return { caption: chart.title, columns: ['From', 'To', chart.y_label || 'Count'], rows: chart.bins.map((b) => [auto(b.x0), auto(b.x1), String(b.count)]) };
+    case 'heat':
+      return { caption: chart.title, columns: ['', ...chart.cols], rows: chart.rows.map((r, i) => [r, ...chart.cols.map((_, j) => num(chart.values[i]?.[j], chart.decimals))]) };
+    case 'line': {
+      const v = (x: number | null | undefined) => (x === null || x === undefined ? '' : `${fixed(x, Math.max(1, chart.decimals))}${chart.suffix}`);
+      const all = chart.x.map((x, i) => [typeof x === 'number' ? auto(x) : x, ...chart.series.map((s) => (s.lo && s.hi && s.lo[i] != null ? `${v(s.values[i])} (${v(s.lo[i])} to ${v(s.hi[i])})` : v(s.values[i])))]);
+      return { caption: chart.title, columns: [chart.x_label || 'x', ...chart.series.map((s) => s.name)], ...cap(all, 'points') };
+    }
+    case 'scatter': {
+      const grouped = Boolean(chart.groups?.length);
+      const all = chart.points.map(([x, y, g], i) => [
+        ...(chart.labels ? [chart.labels[i] ?? ''] : []),
+        auto(x!),
+        auto(y!),
+        ...(grouped ? [chart.groups![g ?? 0] ?? ''] : []),
+      ]);
+      return {
+        caption: chart.title,
+        columns: [...(chart.labels ? ['Case'] : []), chart.x_label || 'x', chart.y_label || 'y', ...(grouped ? ['Group'] : [])],
+        ...cap(all, 'points'),
+      };
+    }
+    case 'segments': {
+      // Each joined pair, by the height at which it joined, lowest first.
+      const joins = chart.segments.map((s) => Math.max(...s.map((p) => p[1]))).sort((a, b) => a - b);
+      return { caption: chart.title, columns: ['Join', chart.y_label || 'Height'], ...cap(joins.map((h, i) => [String(i + 1), auto(h)]), 'joins') };
+    }
+    case 'forest':
+      return {
+        caption: chart.title,
+        columns: ['', 'Estimate', '95% CI from', 'to', ...(chart.rows.some((r) => r.weight !== undefined) ? ['Weight'] : [])],
+        rows: chart.rows.map((r) => [r.label, num(r.est), num(r.lo), num(r.hi), ...(chart.rows.some((x) => x.weight !== undefined) ? [r.weight === undefined ? '' : num(r.weight, 1)] : [])]),
+      };
+    default:
+      return null;
+  }
+}
+
+/** What the chart shows, in a sentence or two. */
+export function describeChart(chart: Chart): string {
+  const own = (chart as { description?: unknown }).description;
+  if (typeof own === 'string' && own.trim()) return own;
+  switch (chart.kind) {
+    case 'bar': {
+      const what = chart.y_label || 'Values';
+      const by = chart.x_label ? ` by ${chart.x_label}` : '';
+      const shape = chart.horizontal ? 'Horizontal bar chart' : 'Bar chart';
+      if (chart.series.length > 1) return `${shape} of ${what}${by}: ${plural(chart.categories.length, 'category', 'categories')}, each with ${list(chart.series.map((s) => s.name))}.`;
+      const vals = chart.categories.map((c, i) => ({ c, v: chart.series[0]?.values[i] ?? NaN })).filter((x) => Number.isFinite(x.v));
+      if (vals.length === 0) return `${shape} of ${what}${by}.`;
+      const hi = vals.reduce((a, b) => (b.v > a.v ? b : a));
+      const lo = vals.reduce((a, b) => (b.v < a.v ? b : a));
+      const f = (v: number) => `${fixed(v, chart.decimals)}${chart.suffix}`;
+      return `${shape} of ${what}${by}, ${plural(vals.length, 'category', 'categories')}. Highest: ${hi.c}, ${f(hi.v)}. Lowest: ${lo.c}, ${f(lo.v)}.`;
+    }
+    case 'box':
+      return `Box plot of ${chart.y_label || 'values'}${chart.x_label ? ` for each ${chart.x_label}` : ''}: ${list(chart.groups.map((g) => `${g.name}, median ${auto(g.median)}`))}. Each box runs from the lower to the upper quartile.`;
+    case 'hist': {
+      const n = chart.bins.reduce((a, b) => a + b.count, 0);
+      const top = chart.bins.reduce((a, b) => (b.count > a.count ? b : a), chart.bins[0]!);
+      return `Histogram of ${chart.x_label || 'values'}: ${plural(n, 'case')} in ${plural(chart.bins.length, 'band')}, most of them (${top.count}) between ${auto(top.x0)} and ${auto(top.x1)}.${chart.curve ? ' A normal curve is drawn over it for comparison.' : ''}`;
+    }
+    case 'heat':
+      return `Grid of ${chart.title} for ${list(chart.rows)}, coloured from ${auto(chart.min)} to ${auto(chart.max)}, with each value written in its cell.`;
+    case 'line':
+      return `Line chart of ${chart.y_label || 'values'} against ${chart.x_label || 'x'}, ${chart.series.length === 1 ? 'one line' : `${chart.series.length} lines: ${list(chart.series.map((s) => (s.dashed ? `${s.name} (dashed)` : s.name)))}`}.`;
+    case 'scatter':
+      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list(chart.lines.map((l) => l.name.toLowerCase()))} drawn over them` : ''}.${chart.note ? ` ${chart.note}` : ''}`;
+    case 'segments':
+      return `Dendrogram of ${plural(chart.leaves.length, 'branch', 'branches')}, joined from the bottom up; the height of each join is the ${(chart.y_label || 'distance').toLowerCase()} at which the two joined.${chart.cut != null ? ` The dashed line at ${auto(chart.cut)} marks where the clusters are cut.` : ''}`;
+    case 'forest': {
+      const summary = chart.rows.find((r) => r.summary);
+      return `Forest plot of ${plural(chart.rows.filter((r) => !r.summary).length, 'estimate')} with 95% confidence intervals, against a reference line at ${auto(chart.ref)}${chart.log ? ' on a log scale' : ''}.${summary ? ` ${summary.label}: ${num(summary.est)} (${num(summary.lo)} to ${num(summary.hi)}).` : ''}`;
+    }
+    default:
+      return (chart as { title?: string }).title ?? '';
+  }
+}
