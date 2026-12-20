@@ -2,6 +2,7 @@
 file opened straight from their disk, and the engine guarded so that only
 the interface the shell started can reach it (app.py, __main__.py)."""
 
+import json
 import os
 import secrets
 import socket
@@ -374,10 +375,28 @@ COMPUTES = [
 ]
 
 
-def test_compute_on_the_columns_it_names_matches_the_whole_file_way(store, monkeypatch):
-    """Compute reads only the columns its formulas name and writes only the
-    new one. The file and its description come out exactly as they did
-    when the whole file went through memory (#110)."""
+CHANGES = [("compute", o) for o in COMPUTES] + [
+    ("recode", {"vars": ["region"], "into": ["half"], "rules": [{"from": {"lo": 1, "hi": 2}, "to": 1}, {"from": "else", "to": 2}], "value_labels": {"1": "North or South", "2": "East or West"}}),
+    ("recode", {"vars": ["q1", "q2"], "rules": [{"from": 5, "to": 4}, {"from": "else", "to": "copy"}]}),     # into the same variables
+    ("autorecode", {"var": "transport", "into": "transport_code"}),
+    ("bins", {"var": "income", "into": "income_band", "method": "quantiles", "n": 4}),
+    ("standardise", {"vars": ["score1", "score2"]}),
+    ("standardise", {"vars": ["score1"]}),                                       # Zscore1 is taken now: the whole-file way names it
+    ("rank", {"var": "score3", "into": "score3_rank", "by": ["region"]}),
+    ("count", {"vars": ["q1", "q2", "q3"], "into": "fives", "values": ["5"]}),
+    ("dummies", {"var": "gender"}),
+    ("tidy_text", {"vars": ["transport"]}),
+    ("as_numbers", {"vars": ["word"]}),
+    ("recode", {"vars": ["q3"], "into": ["age"], "rules": [{"from": "else", "to": "copy"}]}),     # a name already taken: refused alike
+]
+
+
+def test_changes_on_their_own_columns_match_the_whole_file_way(store, monkeypatch):
+    """Compute, Recode, Bins and the like read only the variables they use
+    and write only the ones they change. The file and its description come
+    out exactly as they did when the whole file went through memory, change
+    after change and on undo; a change refused one way is refused the
+    other, with the same words (#110)."""
     from tally_engine import datasets, transforms
     from test_engine import data
 
@@ -388,16 +407,30 @@ def test_compute_on_the_columns_it_names_matches_the_whole_file_way(store, monke
         meta["variables"][3]["missing"] = [99]                                    # a missing code on age
         files.write_meta(meta)
         if not narrow:
-            monkeypatch.setattr(transforms, "narrow_compute", lambda *a: None)
+            monkeypatch.setattr(transforms, "narrow_change", lambda *a: None)
+        else:
+            real = datasets.Files.save_columns
+            monkeypatch.setattr(datasets.Files, "save_columns", lambda self, *a, **k: (narrowed.append(1), real(self, *a, **k))[1])
         out = []
-        for o in COMPUTES:
-            meta = transforms.apply(files, meta["id"], "compute", dict(o))["meta"]
+        for op, o in CHANGES:
+            try:
+                meta = transforms.apply(files, meta["id"], op, json.loads(json.dumps(o)))["meta"]
+            except datasets.Problem as e:
+                out.append((str(e), None))
+                continue
             out.append((files.read_frame(meta), [{k: v for k, v in var.items()} for var in meta["variables"]]))
         undone = files.undo(meta["id"])
         out.append((files.read_frame(undone), undone["variables"]))
         monkeypatch.undo()
         return out
 
-    for (a, va), (b, vb) in zip(run(True), run(False)):
-        pd.testing.assert_frame_equal(a, b)
-        assert va == vb
+    narrowed: list = []
+    narrow, whole = run(True), run(False)
+    assert len(narrowed) == len(CHANGES) - 3        # all but the two refused and the second Zscore1 (a name to find)
+    assert len(narrow) == len(CHANGES) + 1 and sum(isinstance(a, str) for a, _ in whole) == 2      # tidy_text finds nothing to tidy; "age" is taken
+    for (op, _), (a, va), (b, vb) in zip(CHANGES + [("undo", None)], narrow, whole):
+        if isinstance(b, str):
+            assert a == b, op
+            continue
+        pd.testing.assert_frame_equal(a, b, obj=op)
+        assert va == vb, op
