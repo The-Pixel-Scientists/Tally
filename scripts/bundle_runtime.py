@@ -135,7 +135,10 @@ def main(argv: list[str] | None = None) -> int:
             ["uv", "export", "--project", str(engine), "--frozen", "--no-dev", "--no-emit-project",
              "--format", "requirements.txt", "--output-file", str(requirements)],
         )
-        common = ["uv", "pip", "install", "--python", str(python), "--no-config", "--compile-bytecode"]
+        # Copies, not links into uv's cache: the .rpm bundler mishandles files
+        # that share an inode, and the runtime must stand alone in any case.
+        common = ["uv", "pip", "install", "--python", str(python), "--no-config", "--compile-bytecode",
+                  "--link-mode", "copy"]
         run([*common, "--require-hashes", "--no-deps", "--requirement", str(requirements)])
 
         wheels = scratch / "wheels"
@@ -147,6 +150,10 @@ def main(argv: list[str] | None = None) -> int:
         run([*common, "--no-deps", str(built[0])])
 
     prune(python_dir)
+    linked = [p for p in python_dir.rglob("*") if p.is_file() and not p.is_symlink() and p.stat().st_nlink > 1]
+    if linked:
+        print(f"{len(linked)} files in the runtime are hard links, e.g. {linked[0]}", file=sys.stderr)
+        return 1
 
     # The engine stamps this commit into every script it writes, so a script
     # from a release can fetch that exact engine. It goes into the installed

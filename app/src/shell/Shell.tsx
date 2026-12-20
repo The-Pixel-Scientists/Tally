@@ -24,7 +24,7 @@ const workspaces: { id: Workspace; label: string; icon: IconName; key: string }[
   { id: 'report', label: 'Report', icon: 'report', key: '3' },
 ];
 
-export function Shell({ children, onPalette, onOpenFile, onShortcuts }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onShortcuts: () => void }) {
+export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferences }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
   const { workspace, setWorkspace, files, file, openFile, upload, results, engine } = useStore();
   const picker = useRef<HTMLInputElement>(null);
 
@@ -140,6 +140,11 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts }: { childr
           <button type="button" onClick={onShortcuts} className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
             <Kbd>?</Kbd>
             Keyboard shortcuts
+          </button>
+          <button type="button" onClick={onPreferences} aria-keyshortcuts="Control+Comma Meta+Comma" className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
+            <Kbd>{modKey}</Kbd>
+            <Kbd>,</Kbd>
+            Preferences
           </button>
           {/* Fairfold's switch, fitted to the side column: the legend is read out but not shown. */}
           <ColourSchemeSwitch className="[&_label]:gap-1 [&_label]:px-2 [&_legend]:sr-only" />

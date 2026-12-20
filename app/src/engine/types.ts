@@ -50,6 +50,8 @@ export interface Procedure {
   options: ProcedureOption[];
   weights: 'survey' | 'ignored' | 'none';
   needs_file: boolean;
+  /** Groups of slots that are each optional but where at least one must be filled. */
+  one_of?: { slots: string[]; message: string }[];
 }
 
 export interface Goal {
