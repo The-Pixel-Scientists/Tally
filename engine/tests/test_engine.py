@@ -874,3 +874,25 @@ def test_relationships_and_models_say_their_findings_without_ranking_unlike_unit
     assert roc["headline"] == "How well the model told “1” from “0”: AUC 0.705"
     one = charts("glm", {"family": "poisson"}, dependent=["visits"], covariates=["age"])[0]
     assert one["headline"] == "age raised visits (rate ratio 1.01)" and "each of the 1 term in" in one["description"]
+
+
+def test_tests_without_assumptions_survival_and_gaps_say_their_findings(client):
+    """Chart description, version 2, for Non-parametric tests, Missing data
+    and Time to event."""
+    f = upload(client, data("study"), name="Wave one.csv")
+
+    def chart(proc, **slots):
+        result = client.post(f"/files/{f['id']}/run", json={"procedure": proc, "spec": {"slots": slots}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"][0]
+
+    assert chart("chisquare_gof", vars=["region"])["headline"] == "“4” was furthest from what was expected for region"
+    assert chart("normality", vars=["age"])["footer"]["n"] == 592
+    mw = chart("mann_whitney", vars=["score1"], by=["gender"])
+    assert mw["headline"] == "score1 was lower for “1” than for “2”" and "the median is 58.60 for “1” and 61.50 for “2”" in mw["description"]
+    assert chart("kruskal_wallis", vars=["score1"], by=["region"])["headline"] == "score1 differed between the groups of region"
+    km = chart("kaplan_meier", time=["time"], event=["event"], by=["gender"])
+    assert km["headline"] == "How long cases went without the event, by gender" and "483 of 600 cases had the event." in km["description"] and km["footer"]["n"] == 600
+    cox = chart("cox", time=["time"], event=["event"], covariates=["age"])
+    assert cox["headline"] == "age raised the hazard of the event (hazard ratio 1.01)" and cox["footer"]["n"] == 592, "the cases with every variable"
+    gaps = chart("missing_analysis", vars=["age", "income", "q1"])
+    assert gaps["headline"].endswith("%") and "had the most missing" in gaps["headline"] and gaps["footer"]["n"] == 600

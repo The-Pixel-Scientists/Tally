@@ -481,12 +481,20 @@ def anova_factorial(ctx, slots, o):
         a = factors[0]
         if len(factors) == 1:
             m = emm(d, f, df, [a], w)
-            res.chart(bar_chart(f"Estimated mean of {ctx.short(y_name)}", [d.labels[a][x["levels"][a]] for x in m], [{"name": "Mean", "values": [x["mean"] for x in m]}], y_label=f"Mean of {ctx.short(y_name, 40)}", decimals=2, errors=[[[x["lo"], x["hi"]] for x in m]]))
+            res.chart(told(bar_chart(f"Estimated mean of {ctx.short(y_name)}", [d.labels[a][x["levels"][a]] for x in m], [{"name": "Mean", "values": [x["mean"] for x in m]}], y_label=f"Mean of {ctx.short(y_name, 40)}", decimals=2, errors=[[[x["lo"], x["hi"]] for x in m]]),
+                           headline=f"Estimated mean of {ctx.short(y_name)} for each group of {ctx.short(a)}",
+                           description=f"A bar chart of the estimated marginal mean of {ctx.short(y_name)} for each of {len(m)} groups of {ctx.short(a)}, with 95% confidence intervals: "
+                                       + listed([(d.labels[a][x["levels"][a]], x["mean"]) for x in m], suffix="", decimals=2) + ". The model's tests are in the table above.",
+                           n=len(df)))
         else:
             b = factors[1]
             m = emm(d, f, df, [a, b], w)
             series = [{"name": d.labels[b][lb], "values": [next(x["mean"] for x in m if x["levels"][a] == la and x["levels"][b] == lb) for la in d.factors[a]]} for lb in d.factors[b]]
-            res.chart(line_chart(f"Estimated mean of {ctx.short(y_name)}: {ctx.short(a)} by {ctx.short(b)}", [d.labels[a][la] for la in d.factors[a]], series, x_label=ctx.short(a), y_label=f"Mean of {ctx.short(y_name, 40)}"))
+            res.chart(told(line_chart(f"Estimated mean of {ctx.short(y_name)}: {ctx.short(a)} by {ctx.short(b)}", [d.labels[a][la] for la in d.factors[a]], series, x_label=ctx.short(a), y_label=f"Mean of {ctx.short(y_name, 40)}"),
+                           headline=f"Estimated mean of {ctx.short(y_name)} by {ctx.short(a)} and {ctx.short(b)}",
+                           description=f"Lines of the estimated marginal mean of {ctx.short(y_name)} across the groups of {ctx.short(a)}, one for each of {len(series)} groups of {ctx.short(b)}. "
+                                       "Lines that are not parallel suggest an interaction; the model's tests are in the table above.",
+                           n=len(df)))
     formula = " * ".join(f"C({x}, Sum)" for x in factors) if o["interactions"] else " + ".join(f"C({x}, Sum)" for x in factors)
     res.code = ctx.code_intro([y_name] + factors + covs) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nmodel = smf.ols('{y_name} ~ {formula}{''.join(' + ' + c for c in covs)}', data=df).fit()\nprint(sm.stats.anova_lm(model, typ=3))\n"
     return res
@@ -638,7 +646,10 @@ def anova_repeated(ctx, slots, o):
             series = [{"name": ctx.vlabel(bname, l), "values": [float(Y[groups == l, i].mean()) for i in range(k)]} for l in glev]
         else:
             series = [{"name": "Mean", "values": [float(Y[:, i].mean()) for i in range(k)]}]
-        res.chart(line_chart(f"Means across {fac.lower()}", labels, series, x_label=fac, y_label="Mean"))
+        res.chart(told(line_chart(f"Means across {fac.lower()}", labels, series, x_label=fac, y_label="Mean"),
+                       headline=(f"Scores changed across {fac.lower()}" if significant(p_time) else f"No clear change in scores across {fac.lower()}"),
+                       description=f"A line of the mean score on each of the {k} occasions ({fac})" + (f", one line for each group of {ctx.short(bname)}" if bname else "") + f", for the same {fmt_n(n)} cases ({fmt_p(p_time)}).",
+                       n=n))
     res.code = ctx.code_intro(names) + f"from statsmodels.stats.anova import AnovaRM\nwide = df[{names!r}].dropna().reset_index(names='person')\nlong = wide.melt(id_vars='person', var_name='occasion', value_name='score')\nprint(AnovaRM(long, 'score', 'person', within=['occasion']).fit())  # sphericity assumed\n"
     return res
 

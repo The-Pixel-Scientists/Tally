@@ -937,7 +937,11 @@ def moderation(ctx, slots, o):
         for s in slopes:
             vals = [float(f.beta[0] + f.beta[1] * (xx - mx) + f.beta[2] * s["_at"] + f.beta[3] * (xx - mx) * s["_at"] + (f.beta[4:] @ cm if len(covs) else 0.0)) for xx in xs]
             series.append({"name": s["at"], "values": vals})
-        res.chart(line_chart(f"{ctx.short(y, 40)} by {ctx.short(x, 40)}, at levels of {ctx.short(mod, 40)}", xs, series, x_label=ctx.short(x), y_label=f"Predicted {ctx.short(y, 40)}", numeric_x=True, studio=False))
+        res.chart(told(line_chart(f"{ctx.short(y, 40)} by {ctx.short(x, 40)}, at levels of {ctx.short(mod, 40)}", xs, series, x_label=ctx.short(x), y_label=f"Predicted {ctx.short(y, 40)}", numeric_x=True, studio=False),
+                       headline=(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} depended on {ctx.short(mod, 40)}" if significant(pi)
+                                 else f"No clear sign that {ctx.short(mod, 40)} changed the effect of {ctx.short(x, 40)} on {ctx.short(y, 40)}"),
+                       description=f"Lines of predicted {ctx.short(y, 40)} across {ctx.short(x, 40)}, one for each of {len(series)} levels of {ctx.short(mod, 40)}. Lines that are not parallel show the effect changing.",
+                       n=n))
     res.code = ctx.code_intro([x, mod, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, mod, y] + covs!r}].dropna()\nd['xc'] = d[{x!r}] - d[{x!r}].mean()\nd['wc'] = d[{mod!r}] - d[{mod!r}].mean()\nprint(smf.ols('{y} ~ xc * wc{''.join(' + ' + c for c in covs)}', d).fit().summary())\n")
     return res
 
