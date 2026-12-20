@@ -5,9 +5,10 @@
 # a DCO sign-off on every commit in a pull request; gitleaks over the whole
 # history; OSV-Scanner over every lockfile; the engine's tests, including
 # every analysis against its R reference figures, on Windows, macOS and
-# Linux; and the interface's typecheck, tests and build. Every night the
-# licence check and the vulnerability scan run again, so a new advisory
-# against an unchanged lockfile is caught.
+# Linux; the interface's typecheck, tests and build; and every analysis run
+# through the interface against the real engine in Chromium. Every night
+# the licence check and the vulnerability scan run again, so a new
+# advisory against an unchanged lockfile is caught.
 #
 # A part's jobs switch on once its lockfile is in the repository:
 # engine/uv.lock, app/pnpm-lock.yaml and src-tauri/Cargo.lock. The licence
@@ -252,6 +253,39 @@ jobs:
         run: cd app && pnpm test
       - name: Build
         run: cd app && pnpm build
+
+  e2e:
+    name: Interface end to end, every analysis
+    needs: parts
+    if: needs.parts.outputs.app == 'true' && needs.parts.outputs.engine == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Enable pnpm through Corepack
+        run: |
+          npm install --global --ignore-scripts corepack@0.36.0
+          corepack enable
+      - name: Install the engine and the interface
+        run: |
+          uv sync --project engine --frozen
+          (cd app && pnpm install --frozen-lockfile)
+      - name: Install Chromium for Playwright
+        run: cd app && pnpm exec playwright install --with-deps chromium
+      - name: Check the cases still match the engine's tests
+        run: cd app && pnpm e2e:cases && git diff --exit-code e2e/cases.json
+      - name: Run every analysis through the interface against the engine
+        run: cd app && pnpm e2e
 
   shell:
     name: Shell format, lint and tests

@@ -12,11 +12,13 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p e2e",
     "test": "vitest run",
     "test:watch": "vitest",
     "fairfold:sync": "node scripts/sync-fairfold.mjs",
-    "dev:engine": "node scripts/dev-engine.mjs"
+    "dev:engine": "node scripts/dev-engine.mjs",
+    "e2e": "playwright test",
+    "e2e:cases": "python3 scripts/e2e-cases.py"
   },
   "dependencies": {
     "@tally/charts": "workspace:*",
@@ -28,6 +30,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",

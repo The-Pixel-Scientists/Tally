@@ -1,0 +1,4 @@
+# The end-to-end engine's files and Playwright's results
+e2e/.data/
+playwright-report/
+test-results/
