@@ -435,7 +435,15 @@ def write_parquet(df: pd.DataFrame, path: str) -> None:
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    pq.write_table(pa.Table.from_pandas(df, preserve_index=False), path, compression="zstd", row_group_size=ROW_GROUP)
+    write_table(pa.Table.from_pandas(df, preserve_index=False), path)
+
+
+def write_table(table, path: str) -> None:
+    """An Arrow table as the store keeps it: every write of the data comes
+    through here."""
+    import pyarrow.parquet as pq
+
+    pq.write_table(table, path, compression="zstd", row_group_size=ROW_GROUP)
 
 
 def to_parquet_bytes(df: pd.DataFrame) -> bytes:
@@ -523,6 +531,33 @@ class Files:
         table = pq.read_table(self.local_parquet(meta), columns=cols)
         return table.to_pandas()[cols]
 
+    def batches(self, meta: dict, columns: list[str] | None = None, size: int = 100_000):
+        """The data a batch of cases at a time, straight from the file, so
+        the whole file is never held at once."""
+        import pyarrow.parquet as pq
+
+        names = [v["name"] for v in meta["variables"]]
+        cols = [c for c in (columns or names) if c in names]
+        with pq.ParquetFile(self.local_parquet(meta)) as pf:
+            empty = True
+            for batch in pf.iter_batches(batch_size=size, columns=cols):
+                empty = False
+                yield batch.to_pandas()[cols]
+            if empty:
+                yield pf.schema_arrow.empty_table().select(cols).to_pandas()[cols]
+
+    def write_csv_to(self, meta: dict, labels: bool, out) -> None:
+        """The file as CSV (write_csv) into out, read from disk a batch at a
+        time: the same bytes as the whole file at once, in a fraction of the
+        memory. Whole-number columns are found first, a column at a time."""
+        labelled = {v["name"]: v for v in meta["variables"]} if labels else {}
+        names = [v["name"] for v in meta["variables"]]
+        whole = {}
+        for v in meta["variables"]:
+            if v["type"] == "number" and not (labelled.get(v["name"]) or {}).get("values"):
+                whole[v["name"]] = whole_numbers(self.read_frame(meta, [v["name"]])[v["name"]])
+        write_csv(out, names, self.batches(meta, names, CSV_BATCH), whole, labelled)
+
     def read_window(self, meta: dict, columns: list[str], offset: int, limit: int) -> pd.DataFrame:
         """`limit` cases from `offset`, for these variables only, reading
         just the blocks of the file those cases are in."""
@@ -577,6 +612,52 @@ class Files:
         meta["changed_at"] = iso()
         meta["tag"] = new_id()[:12]
         meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), lambda path: write_parquet(df, path))
+        self.write_meta(meta)
+        self._sweep(meta)
+        return meta
+
+    def save_columns(self, meta: dict, cols: pd.DataFrame, *, known: dict | None = None) -> dict:
+        """Write a change that touched only these columns (each replaced, or
+        added at the end): the rest of the file is copied across by Arrow
+        from the stored file, never through pandas, and only these
+        variables are described again. The same file and description as
+        save() with the whole data, in the memory of the columns changed."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        p = self.paths(meta["id"])
+        old_key = self.data_key(meta)
+        if len(cols) != int(meta.get("rows", -1)):
+            raise ValueError("save_columns needs every case")
+        if self.store.size(p.meta) is not None and self.store.size(old_key) is not None:
+            old_meta = self.store.read(p.meta)
+            if old_meta is not None:
+                self.store.keep_copy(old_key, p.prev_data)
+                self.store.write(p.prev_meta, old_meta, "application/json")
+        cols = tidy_frame(cols)
+        info = {v["name"]: v for v in meta.get("variables", [])}
+        info.update(known or {})
+        described = {v["name"]: v for v in build_variables(cols, info)}
+        table = pq.read_table(self.local_parquet(meta))
+        empty = table.schema.empty_table().to_pandas()
+        for name in cols.columns:
+            column = pa.Table.from_pandas(cols[[name]], preserve_index=False).column(0)
+            if name in table.column_names:
+                table = table.set_column(table.column_names.index(name), name, column)
+                empty[name] = cols[name].iloc[:0]
+            else:
+                table = table.append_column(name, column)
+                empty[name] = cols[name].iloc[:0]
+        # The pandas description stored with the data, as save() would write it for the whole frame.
+        table = table.replace_schema_metadata(pa.Table.from_pandas(empty, preserve_index=False).schema.metadata)
+        had = {v["name"] for v in meta["variables"]}
+        variables = [described.get(v["name"], v) for v in meta["variables"]]
+        variables += [described[n] for n in cols.columns if n not in had]
+        meta["variables"] = variables
+        meta["changed_at"] = iso()
+        meta["tag"] = new_id()[:12]
+
+        meta["bytes"] = self.store.write_with(p.data_for(meta["tag"]), lambda path: write_table(table, path))
         self.write_meta(meta)
         self._sweep(meta)
         return meta
@@ -771,36 +852,35 @@ def with_labels(s: pd.Series, values: dict, as_text: bool = False) -> pd.Series:
 CSV_BATCH = 100_000
 
 
-def csv_bytes(df: pd.DataFrame, labelled: dict) -> bytes:
-    """The data as CSV, with a byte order mark so Excel reads it as UTF-8.
-    pyarrow writes it a batch of cases at a time, several times faster than
-    pandas: text is always quoted, a missing value is left empty, a date is
-    written as 2026-12-20 and a whole number with no ".0". Numbers are
-    written in full, so a column of identifiers stays readable."""
+def whole_numbers(s: pd.Series) -> bool:
+    """A column of numbers that are all whole and exact as floats, so it is
+    written 3 rather than 3.0, and an identifier in full."""
+    if not pd.api.types.is_float_dtype(s):
+        return False
+    v = s.to_numpy(dtype="float64", na_value=np.nan)
+    ok = v[~np.isnan(v)]
+    return bool(len(ok)) and bool(np.all(np.isfinite(ok))) and bool(np.all(ok == np.floor(ok))) and bool(np.all(np.abs(ok) < 2**53))
 
+
+def write_csv(out, columns: list[str], batches, whole: dict, labelled: dict) -> None:
+    """The data as CSV into out (a binary file), from batches of cases (data
+    frames), with a byte order mark so Excel reads it as UTF-8. pyarrow
+    writes each batch, several times faster than pandas: text is always
+    quoted, a missing value is left empty, a date is written as 2026-12-20
+    and a whole number with no ".0" (whole: such columns). Numbers are
+    written in full, so a column of identifiers stays readable."""
     import pyarrow as pa
     import pyarrow.csv as pacsv
 
-    out = io.BytesIO()
     out.write(b"\xef\xbb\xbf")
     head = io.StringIO()
-    csv.writer(head, lineterminator="\n").writerow([str(c) for c in df.columns])
+    csv.writer(head, lineterminator="\n").writerow([str(c) for c in columns])
     out.write(head.getvalue().encode("utf-8"))
-    whole = {}
-    for col in df.columns:
-        s = df[col]
-        if (labelled.get(col) or {}).get("values"):
-            continue
-        if pd.api.types.is_float_dtype(s):
-            v = s.to_numpy(dtype="float64", na_value=np.nan)
-            ok = v[~np.isnan(v)]
-            whole[col] = bool(len(ok)) and bool(np.all(np.isfinite(ok))) and bool(np.all(ok == np.floor(ok))) and bool(np.all(np.abs(ok) < 2**53))
     options = pacsv.WriteOptions(include_header=False, quoting_style="needed")
     writer = None
-    for start in range(0, max(len(df), 1), CSV_BATCH):
-        part = df.iloc[start:start + CSV_BATCH]
-        arrays, names = [], []
-        for col in df.columns:
+    for part in batches:
+        arrays = []
+        for col in columns:
             s = part[col]
             values = (labelled.get(col) or {}).get("values")
             if values:
@@ -816,14 +896,20 @@ def csv_bytes(df: pd.DataFrame, labelled: dict) -> bytes:
                     arrays.append(pa.array(s, type=pa.string(), from_pandas=True))
                 except (pa.ArrowInvalid, pa.ArrowTypeError):     # not all text: written as Python writes each
                     arrays.append(pa.array(s.astype(object).where(s.notna(), None).map(lambda x: x if x is None else str(x)), type=pa.string()))
-            names.append(str(col))
-        table = pa.Table.from_arrays(arrays, names=names)
+        table = pa.Table.from_arrays(arrays, names=[str(c) for c in columns])
         if writer is None:
             writer = pacsv.CSVWriter(out, table.schema, write_options=options)
         if len(part):
             writer.write_table(table)
     if writer is not None:
         writer.close()
+
+
+def csv_bytes(df: pd.DataFrame, labelled: dict) -> bytes:
+    """A data frame as CSV (write_csv), a batch of cases at a time."""
+    whole = {col: whole_numbers(df[col]) for col in df.columns if not (labelled.get(col) or {}).get("values")}
+    out = io.BytesIO()
+    write_csv(out, list(df.columns), (df.iloc[i:i + CSV_BATCH] for i in range(0, max(len(df), 1), CSV_BATCH)), whole, labelled)
     return out.getvalue()
 
 

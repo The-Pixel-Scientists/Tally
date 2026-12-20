@@ -12,6 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+import pandas as pd
 from fastapi.testclient import TestClient
 
 from conftest import data
@@ -193,14 +194,17 @@ def test_a_change_that_fails_while_writing_leaves_the_file_as_it_was(client, sto
     base = store.dir / "files" / f["id"]
     before = data_in(base).read_bytes()
 
-    def broken(df, path):
+    def broken(table, path):
         with open(path, "wb") as out:
             out.write(b"half a file")
         raise OSError("disk full")
 
-    monkeypatch.setattr(datasets, "write_parquet", broken)
-    failed = client.post(f"/files/{f['id']}/transform", json={"op": "compute", "target": "d", "expr": "a + b"})
-    assert failed.status_code == 500
+    monkeypatch.setattr(datasets, "write_table", broken)                # every write of the data comes through here
+    for change in ({"op": "compute", "target": "d", "expr": "a + b"},      # a change to one column
+                   {"op": "sort", "by": [{"var": "a", "dir": "desc"}]}):   # and one to the whole file
+        failed = client.post(f"/files/{f['id']}/transform", json=change)
+        assert failed.status_code == 500, change
+        assert data_in(base).read_bytes() == before and not list(base.glob("*.part"))
     monkeypatch.undo()
     assert data_in(base).read_bytes() == before and not list(base.glob("*.part"))
     assert client.get(f"/files/{f['id']}/rows?limit=3").status_code == 200
@@ -262,6 +266,7 @@ def test_the_limits_come_from_this_computers_memory():
     warn = memory.too_big(1 * GB, "csv", free=4 * GB)
     assert warn["needed_bytes"] == 5 * GB and "5.0 GB of memory" in warn["message"] and "4.0 GB free" in warn["message"]
     assert memory.too_big(300 * memory.MB, "parquet", free=4 * GB)          # Parquet unpacks to far more than its size
+    assert memory.whole_cells(free=16 * GB) == 20_000_000 and memory.whole_cells(free=2 * GB) < 10_000_000 and memory.whole_cells(free=1) == 1_000_000
     assert memory.most_clustered(free=16 * GB) == memory.MOST_CLUSTERED and memory.most_clustered(free=GB // 2) < 10_000
 
 
@@ -332,3 +337,67 @@ def test_a_text_file_is_split_at_the_right_character(tmp_path):
         df = _read_text_table(str(path), name.rsplit(".", 1)[-1])
         assert list(df.columns) == columns, name
     assert _read_text_table(str(tmp_path / "semi.csv"), "csv")["a"].tolist() == ["1,5", "2,5"]
+
+
+def test_a_csv_download_read_from_disk_in_batches_matches_the_whole_file(client, store, monkeypatch):
+    """The download reads the file a batch of cases at a time; the bytes are
+    the same as writing the whole file at once, with labels or without, and
+    nothing is left behind."""
+    import tempfile as tf
+
+    from tally_engine import datasets
+    from test_engine import data
+
+    f = upload(client, data("study"))
+    files = datasets.Files(store)
+    meta = files.read_meta(f["id"])
+    monkeypatch.setattr(datasets, "CSV_BATCH", 7)         # many batches, one of them short
+    for labels in (0, 1):
+        got = client.get(f"/files/{f['id']}/download?format=csv&labels={labels}")
+        labelled = {v["name"]: v for v in meta["variables"]} if labels else {}
+        assert got.status_code == 200 and got.content == datasets.csv_bytes(files.read_frame(meta), labelled)
+        assert int(got.headers["x-file-bytes"]) == len(got.content)
+    assert not list(Path(tf.gettempdir()).glob("download-*.csv"))
+
+
+# ---------------------------------------------------------------- changes on the columns they touch
+
+COMPUTES = [
+    {"target": "twice", "expr": "age * 2"},
+    {"target": "age", "expr": "age + 1"},                                        # replaces a variable
+    {"target": "band", "expr": "if(age > 50, 'older', 'younger')", "label": "Age band"},
+    {"target": "q_mean", "expr": "mean(q1, q2, q3)"},
+    {"target": "keen", "expr": "1", "if": "satisfied = 1"},                       # a condition, no variable in the formula
+    {"target": "score1", "expr": "score1 * 10", "if": "region = 2"},             # changes some cases only
+    {"target": "word", "expr": "concat(transport, '-', region)"},
+    {"target": "flag", "expr": "missing(income)"},
+]
+
+
+def test_compute_on_the_columns_it_names_matches_the_whole_file_way(store, monkeypatch):
+    """Compute reads only the columns its formulas name and writes only the
+    new one. The file and its description come out exactly as they did
+    when the whole file went through memory (#110)."""
+    from tally_engine import datasets, transforms
+    from test_engine import data
+
+    def run(narrow: bool):
+        files = datasets.Files(store)
+        df, variables = datasets.adopt_frame(data("study"), {})
+        meta = files.create("study", df, {v["name"]: v for v in variables})
+        meta["variables"][3]["missing"] = [99]                                    # a missing code on age
+        files.write_meta(meta)
+        if not narrow:
+            monkeypatch.setattr(transforms, "narrow_compute", lambda *a: None)
+        out = []
+        for o in COMPUTES:
+            meta = transforms.apply(files, meta["id"], "compute", dict(o))["meta"]
+            out.append((files.read_frame(meta), [{k: v for k, v in var.items()} for var in meta["variables"]]))
+        undone = files.undo(meta["id"])
+        out.append((files.read_frame(undone), undone["variables"]))
+        monkeypatch.undo()
+        return out
+
+    for (a, va), (b, vb) in zip(run(True), run(False)):
+        pd.testing.assert_frame_equal(a, b)
+        assert va == vb
