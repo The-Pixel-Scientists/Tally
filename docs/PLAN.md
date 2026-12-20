@@ -46,7 +46,11 @@ Safety Evidence Centre's staff site. Its engine is reused, not rewritten.
 
 ## After v1.0
 
-Raking and post-stratification, confirmatory factor analysis, Bayesian
+First, the [report and chart studio](STUDIO.md): a chart built for each
+test, a chart editor, and a report builder that exports to a web page, PDF,
+Word and slides. It ships as v1.1, v1.2 and v1.3.
+
+Then raking and post-stratification, confirmatory factor analysis, Bayesian
 versions of the common tests, translations, a plugin system for analyses
 written by others, and a link to the Fairfold warehouse snapshot.
 
