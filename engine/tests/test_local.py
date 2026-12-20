@@ -332,3 +332,24 @@ def test_a_text_file_is_split_at_the_right_character(tmp_path):
         df = _read_text_table(str(path), name.rsplit(".", 1)[-1])
         assert list(df.columns) == columns, name
     assert _read_text_table(str(tmp_path / "semi.csv"), "csv")["a"].tolist() == ["1,5", "2,5"]
+
+
+def test_a_csv_download_read_from_disk_in_batches_matches_the_whole_file(client, store, monkeypatch):
+    """The download reads the file a batch of cases at a time; the bytes are
+    the same as writing the whole file at once, with labels or without, and
+    nothing is left behind."""
+    import tempfile as tf
+
+    from tally_engine import datasets
+    from test_engine import data
+
+    f = upload(client, data("study"))
+    files = datasets.Files(store)
+    meta = files.read_meta(f["id"])
+    monkeypatch.setattr(datasets, "CSV_BATCH", 7)         # many batches, one of them short
+    for labels in (0, 1):
+        got = client.get(f"/files/{f['id']}/download?format=csv&labels={labels}")
+        labelled = {v["name"]: v for v in meta["variables"]} if labels else {}
+        assert got.status_code == 200 and got.content == datasets.csv_bytes(files.read_frame(meta), labelled)
+        assert int(got.headers["x-file-bytes"]) == len(got.content)
+    assert not list(Path(tf.gettempdir()).glob("download-*.csv"))

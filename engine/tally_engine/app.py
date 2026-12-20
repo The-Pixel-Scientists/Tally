@@ -72,6 +72,24 @@ def attachment(data: bytes, content_type: str, file_name: str) -> StreamingRespo
     return StreamingResponse(pieces, media_type=content_type, headers={"Content-Disposition": f'attachment; filename="{file_name}"', "Cache-Control": "no-store", "X-File-Bytes": str(len(data))})
 
 
+def attachment_file(path: str, content_type: str, file_name: str) -> StreamingResponse:
+    """A file on disk to download, sent in pieces and deleted once sent (or
+    once the download is abandoned)."""
+    size = os.path.getsize(path)
+
+    def pieces():
+        try:
+            with open(path, "rb") as f:
+                while chunk := f.read(1024 * 1024):
+                    yield chunk
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    return StreamingResponse(pieces(), media_type=content_type, headers={"Content-Disposition": f'attachment; filename="{file_name}"', "Cache-Control": "no-store", "X-File-Bytes": str(size)})
+
+
 def raised_at(e: BaseException) -> str:
     """Where an error came from: the last few steps inside this code, as
     file:line (function), innermost first."""
@@ -432,8 +450,19 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
         files = files_for(request)
         meta = files.read_meta(file_id)
-        data, ctype, ext = export_frame(files.read_frame(meta), meta, format, bool(labels))
         name = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", meta["name"]).strip() or "data"
+        if format == "csv":
+            # Read and written a batch of cases at a time, through a file
+            # beside the data, so the whole file is never in memory.
+            out = tempfile.NamedTemporaryFile(prefix="download-", suffix=".csv", delete=False)
+            try:
+                with out:
+                    files.write_csv_to(meta, bool(labels), out)
+                return attachment_file(out.name, "text/csv; charset=utf-8", f"{name}.csv")
+            except BaseException:
+                os.unlink(out.name)
+                raise
+        data, ctype, ext = export_frame(files.read_frame(meta), meta, format, bool(labels))
         return attachment(data, ctype, f"{name}.{ext}")
 
     @app.post("/files/{file_id}/transform")
