@@ -51,7 +51,10 @@ permissions:
 # progress. A release is its own tag, so nothing replaces it.
 concurrency:
   group: installers-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request replaces its run. On main, where merges
+  # land minutes apart, a run is left to finish and only the newest waiting
+  # run is kept, so main always ends up with a finished installer build.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
