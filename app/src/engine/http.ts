@@ -63,7 +63,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
       await call('DELETE', f(id));
     },
     transform: (id, body) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/transform`, body),
-    undo: (id) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`),
+    undo: (id, to) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`, to ? { to } : undefined),
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },

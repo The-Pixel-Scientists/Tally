@@ -104,6 +104,10 @@ export interface DataFile {
   split: string[];
   rows: number;
   changed_at: string;
+  /** The changes made since the file was opened, oldest first (engine, #14). */
+  steps?: Step[];
+  /** Whether the engine can take back the newest change. */
+  can_undo?: boolean;
 }
 
 export type Cell = string | number | null;
@@ -181,4 +185,12 @@ export interface RunRequest {
   slots: Record<string, string[]>;
   options: Record<string, OptionValue>;
   keep?: boolean;
+}
+
+/** One change to a file, as the step history lists it. */
+export interface Step {
+  id: string;
+  op: string;
+  say: string;
+  at: string;
 }

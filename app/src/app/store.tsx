@@ -10,7 +10,7 @@ import { connectEngine } from '../engine/index.ts';
 import { tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import type { Engine } from '../engine/index.ts';
-import type { Catalogue, DataFile, FileSummary, OptionValue, Result, RunRequest } from '../engine/types.ts';
+import type { Catalogue, DataFile, FileSummary, OptionValue, Result, RunRequest, Step } from '../engine/types.ts';
 
 export type Workspace = 'data' | 'analyse' | 'report';
 
@@ -82,8 +82,10 @@ interface Store {
   deleteResult: (id: string) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
   transform: (body: Record<string, unknown>) => Promise<boolean>;
-  /** Takes back the last change to the open file. */
-  undoChange: () => Promise<void>;
+  /** The changes made to the open file, oldest first. */
+  steps: Step[];
+  /** Goes back to just before a step of the open file: the newest by default. */
+  undoChange: (to?: string) => Promise<void>;
   toasts: Toast[];
   say: (text: string, tone?: Toast['tone'], extra?: Pick<Toast, 'action' | 'onClose'>) => void;
   /** Uses a toast's action and closes it. */
@@ -394,19 +396,33 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, results, fail, say],
   );
 
-  // The engine keeps one step back, so only the newest change's Undo works.
+  // The changes made to each file. An engine that keeps its own history (#14)
+  // sends it as file.steps; until then the steps of this session are kept here.
+  const [kept, setKept] = useState<Record<string, Step[]>>({});
+  const steps = useMemo<Step[]>(() => (file ? (file.steps ?? kept[file.id] ?? []) : []), [file, kept]);
   const lastChange = useRef(0);
-  const undoChange = useCallback(async () => {
-    if (!engine || !file) return;
-    try {
-      lastChange.current += 1;
-      const { file: back, say: words } = await engine.undo(file.id);
-      setFile(back);
-      say(words, 'success');
-    } catch (error) {
-      fail(error);
-    }
-  }, [engine, file, fail, say]);
+
+  /** Goes back to just before a step: the newest by default. */
+  const undoChange = useCallback(
+    async (to?: string) => {
+      if (!engine || !file) return;
+      const id = file.id;
+      try {
+        lastChange.current += 1;
+        const { file: back, say: words } = await engine.undo(id, to);
+        setKept((all) => {
+          const list = all[id] ?? [];
+          const at = to ? list.findIndex((st) => st.id === to) : list.length - 1;
+          return { ...all, [id]: at < 0 ? list : list.slice(0, at) };
+        });
+        setFile((open) => (open?.id === id ? back : open));
+        say(words, 'success');
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, file, fail, say],
+  );
 
   const transform = useCallback(
     async (body: Record<string, unknown>) => {
@@ -415,20 +431,18 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const { file: next, say: words } = await engine.transform(file.id, body);
         const change = ++lastChange.current;
         const id = file.id;
+        setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: String(body['op'] ?? ''), say: words, at: new Date().toISOString() }] }));
         setFile(next);
         say(words, 'success', {
           action: {
             label: 'Undo',
             run: () => {
+              // An older toast's Undo would take back a later change too.
               if (change !== lastChange.current) {
-                say('Only the last change can be undone.', 'neutral');
+                say('Only the last change can be undone from here. Earlier ones are under Steps.', 'neutral');
                 return;
               }
-              lastChange.current += 1;
-              engine.undo(id).then(({ file: back, say: told }) => {
-                setFile((open) => (open?.id === id ? back : open));
-                say(told, 'success');
-              }, fail);
+              void undoChange();
             },
           },
         });
@@ -438,7 +452,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return false;
       }
     },
-    [engine, file, fail, say],
+    [engine, file, fail, say, undoChange],
   );
 
   const [mode, setModeState] = useState<Mode | null>(readMode);
@@ -460,8 +474,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, undoChange, toasts, say, act, dismiss, loading }),
-    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, transform, undoChange, toasts, say, act, dismiss, loading],
+    () => ({ engine, catalogue, files, file, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, transform, steps, undoChange, toasts, say, act, dismiss, loading }),
+    [engine, catalogue, files, file, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, transform, steps, undoChange, toasts, say, act, dismiss, loading],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
