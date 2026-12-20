@@ -324,20 +324,29 @@ def explore(ctx, slots, o):
         if "box" in o["plots"]:
             c = box_chart(ctx.label(name), boxes, y_label=ctx.short(name), x_label=ctx.short(by) if by else "")
             if c:
-                res.chart(c)
+                res.chart(told(c, headline=(f"How {ctx.short(name)} is spread in each group of {ctx.short(by)}" if by else f"How {ctx.short(name)} is spread"),
+                               description=(f"Box plots of {ctx.short(name)} for each of {len(boxes)} groups of {ctx.short(by)}" if by else f"A box plot of {ctx.short(name)}")
+                                           + ": each box spans the middle half of the cases, with a line at the median; points beyond the whiskers are unusual values.",
+                               n=sum(len(x) for _, x in boxes)))
         if "hist" in o["plots"]:
             for label, part in groups[:12]:
                 h = histogram(f"{ctx.short(name)}" + (f": {label}" if by else ""), part[name].to_numpy(), x_label=ctx.short(name), weights=ctx.w(part) if ctx.weighted else None)
                 if h:
-                    res.chart(h)
+                    res.chart(told(h, headline=f"How {ctx.short(name)} is spread" + (f" for “{label}”" if by else ""),
+                                   description=f"A histogram of {ctx.short(name)}" + (f" for “{label}”" if by else "") + f", {fmt_n(len(part))} cases, with a normal curve of the same mean and spread.",
+                                   n=len(part)))
         if "qq" in o["plots"]:
             for label, part in groups[:12]:
                 x = np.sort(part[name].to_numpy(dtype="float64"))
                 if len(x) >= 3 and np.ptp(x) > 0:
                     q = stats.norm.ppf((np.arange(1, len(x) + 1) - 0.375) / (len(x) + 0.25))
                     m, s = x.mean(), x.std(ddof=1)
-                    res.chart(scatter_chart(f"Normal Q-Q plot: {ctx.short(name)}" + (f", {label}" if by else ""), x, q * s + m, x_label="Observed value", y_label="Expected if normal",
-                                            lines=[{"name": "Normal", "points": [[float(x[0]), float(x[0])], [float(x[-1]), float(x[-1])]]}]))
+                    res.chart(told(scatter_chart(f"Normal Q-Q plot: {ctx.short(name)}" + (f", {label}" if by else ""), x, q * s + m, x_label="Observed value", y_label="Expected if normal",
+                                                 lines=[{"name": "Normal", "points": [[float(x[0]), float(x[0])], [float(x[-1]), float(x[-1])]]}]),
+                                   headline=f"How close {ctx.short(name)} is to a normal distribution" + (f" for “{label}”" if by else ""),
+                                   description=f"A normal Q-Q plot of {fmt_n(len(x))} values of {ctx.short(name)}: each value against the value a normal distribution would give in its place. "
+                                               "Points on the diagonal line mean the values are spread normally; a bend at either end means long or short tails.",
+                                   n=len(x)))
     res.code = ctx.code_intro(slots["vars"] + ([by] if by else [])) + "from scipy import stats\n" + "\n".join(
         (f"for g, part in df.groupby({by!r}):\n    x = part[{n!r}].dropna()\n    print(g, x.describe(), stats.shapiro(x))" if by else f"x = df[{n!r}].dropna()\nprint(x.describe(), stats.shapiro(x))") for n in slots["vars"]) + "\n"
     return res
