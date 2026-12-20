@@ -55,3 +55,22 @@ themselves: users would have to download the next version by hand.
 | `invoke("check_for_updates")` | `{ version, notes, date }`, or `null` when up to date |
 | `invoke("install_update")` | Downloads, checks the signature, installs and restarts |
 | Event `update://available` | `{ version, notes, date }`, after the automatic check finds one |
+
+## Installing over an older version
+
+A newer installer upgrades in place; nobody needs to uninstall first.
+Projects, recent files and settings live in the user's own folders (the
+app data and config folders), never in the install folder, so every
+upgrade keeps them.
+
+| Installer | How it upgrades | A running Tally |
+| --- | --- | --- |
+| NSIS `.exe` (per user) | Installs over the same folder | Asks to close Tally, then `windows/hooks.nsh` stops any engine left from the install folder |
+| MSI | Major upgrade, matched by the fixed `upgradeCode` in `tauri.conf.json`. Never change that code: an MSI with a new one installs beside the old version instead of replacing it | Windows Installer's Restart Manager offers to close it |
+| DMG | Drag to Applications and choose Replace | macOS refuses while it is open: quit Tally first |
+| `.deb`, `.rpm` | The package manager upgrades it | Keeps running the old version until it is restarted |
+| AppImage | Replace the file | Keeps running the old version until it is restarted |
+
+In-app updates use the same installers: on Windows the updater stops the
+engine, starts the installer quietly and Tally exits; on macOS and Linux it
+replaces the app and restarts it.

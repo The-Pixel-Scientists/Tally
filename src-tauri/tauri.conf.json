@@ -72,7 +72,16 @@
         "mimeType": "application/x-tally",
         "role": "Editor"
       }
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsh"
+      },
+      "wix": {
+        "upgradeCode": "EDCBF532-25D8-44CA-85C1-1708408322ED"
+      }
+    }
   },
   "plugins": {
     "updater": {

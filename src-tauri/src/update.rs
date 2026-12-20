@@ -202,7 +202,16 @@ pub fn plugin<R: Runtime>() -> Option<tauri::plugin::TauriPlugin<R, tauri_plugin
 fn updater<R: Runtime>(app: &AppHandle<R>) -> Result<tauri_plugin_updater::Updater, String> {
     use tauri_plugin_updater::UpdaterExt;
     let endpoint = ENDPOINT.parse().map_err(|e| format!("{e}"))?;
+    let handle = app.clone();
     app.updater_builder()
+        // On Windows the installer starts and Tally exits at once. Stop the
+        // engine first, so the installer finds no files of the bundled
+        // Python held open.
+        .on_before_exit(move || {
+            if let Some(supervisor) = handle.try_state::<crate::engine::Supervisor>() {
+                supervisor.shutdown();
+            }
+        })
         .endpoints(vec![endpoint])
         .map_err(|e| e.to_string())?
         .build()
