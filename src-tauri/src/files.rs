@@ -148,7 +148,7 @@ pub fn add_recent<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
     recent.add(path);
     if let Some(file) = recent_file(app) {
         if let Err(e) = recent.save(&file) {
-            eprintln!("tally: could not save the recent files list: {e}");
+            crate::log::shell(format!("could not save the recent files list: {e}"));
         }
     }
     drop(recent);

@@ -91,6 +91,8 @@ files itself.
 | `invoke("install_addon", { name: "duckdb" })` | Fetches, checks and installs the add-on, restarts the engine, and returns the new status. Progress arrives as `addon://progress` `{ name, received, total }` |
 | `invoke("remove_addon", { name: "duckdb" })` | Removes a downloaded copy and restarts the engine |
 | `invoke("save_picked_file", { path, data })` | Writes base64 `data` made in the page (a chart, a copied table) to `path`, which must be one `pick_save_path` returned in this run, used once within five minutes. Returns the path |
+| `invoke("log_folder")` | The folder holding `tally.log` (this run) and `tally.1.log` (the run before), for a bug report form |
+| `invoke("open_log_folder")` | Opens that folder in the file manager, as Help > Show Log Folder does |
 | `invoke("recent_files")` | Recent files, newest first, at most 10 |
 | `invoke("add_recent_file", { path })` | Nothing. Adds a file the interface opened or saved to File > Open Recent |
 

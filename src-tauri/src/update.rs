@@ -240,7 +240,7 @@ pub fn check_after_launch<R: Runtime>(app: &AppHandle<R>) {
                     let _ = app.emit(AVAILABLE_EVENT, info);
                 }
                 Ok(None) => {}
-                Err(e) => eprintln!("tally: update check failed: {e}"),
+                Err(e) => crate::log::shell(format!("update check failed: {e}")),
             }
         });
 }
