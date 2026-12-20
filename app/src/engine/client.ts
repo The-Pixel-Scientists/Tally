@@ -40,7 +40,8 @@ export interface Engine {
   /** Runs an analysis. `file` comes back when the analysis saved new variables to it. */
   run(id: string, request: RunRequest): Promise<{ result: Result; file?: DataFile }>;
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
-  transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string }>;
+  /** Changes a file. Merge, aggregate and restructure make a new file instead, named in `new_file`. */
+  transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string } }>;
   /** Takes back the newest change to the file, or, given a step, goes back to just before it. */
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;
   deleteResult(id: string, resultId: string): Promise<void>;

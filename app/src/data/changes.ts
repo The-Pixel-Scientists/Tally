@@ -14,7 +14,11 @@ export type Field =
   | { kind: 'number'; id: string; label: string; hint?: string; min?: number; max?: number; step?: number }
   | { kind: 'choice'; id: string; label: string; options: { value: string; label: string; hint?: string }[] }
   | { kind: 'list'; id: string; label: string; hint?: string; numeric?: boolean }
-  | { kind: 'rules'; id: string; label: string };
+  | { kind: 'rules'; id: string; label: string }
+  /** Another open file. */
+  | { kind: 'file'; id: string; label: string; hint?: string }
+  /** Summaries to make: a variable and a summary of it, as many as wanted. */
+  | { kind: 'measures'; id: string; label: string };
 
 export interface Change {
   op: string;
@@ -61,6 +65,32 @@ export function ruleFrom(raw: string): unknown {
 export function ruleTo(raw: string): unknown {
   const t = raw.trim();
   return /^(missing|copy)$/i.test(t) ? t.toLowerCase() : t;
+}
+
+export interface Summary {
+  var: string;
+  fn: string;
+}
+
+export const SUMMARIES: { value: string; label: string; numbers: boolean }[] = [
+  { value: 'mean', label: 'Mean', numbers: true },
+  { value: 'median', label: 'Median', numbers: true },
+  { value: 'sum', label: 'Sum', numbers: true },
+  { value: 'sd', label: 'Standard deviation', numbers: true },
+  { value: 'min', label: 'Minimum', numbers: true },
+  { value: 'max', label: 'Maximum', numbers: true },
+  { value: 'pct_gt0', label: 'Percentage above zero', numbers: true },
+  { value: 'n', label: 'Number of valid cases', numbers: false },
+  { value: 'first', label: 'First value', numbers: false },
+  { value: 'last', label: 'Last value', numbers: false },
+];
+
+export function measuresOf(v: Values, id = 'measures'): Summary[] {
+  try {
+    return JSON.parse(typeof v[id] === 'string' ? (v[id] as string) : '[]') as Summary[];
+  } catch {
+    return [];
+  }
 }
 
 export function rulesOf(v: Values): Rule[] {
@@ -250,6 +280,73 @@ export const CHANGES: Change[] = [
     verb: 'Select',
   },
   {
+    op: 'merge',
+    title: 'Add cases or variables from another file',
+    group: 'Cases',
+    about: 'Adds another open file’s cases below these, or its variables beside them, matching cases on a key such as an ID.',
+    start: { how: 'add_cases' },
+    fields: [
+      { kind: 'file', id: 'other', label: 'From', hint: 'Open the other file first; it stays as it is.' },
+      {
+        kind: 'choice',
+        id: 'how',
+        label: 'Add',
+        options: [
+          { value: 'add_cases', label: 'Its cases, below these', hint: 'Variables with the same name line up; others are missing where a file lacks them.' },
+          { value: 'add_variables', label: 'Its variables, beside these', hint: 'Each case here gets the values of the case there with the same key.' },
+        ],
+      },
+      { kind: 'vars', id: 'keys', label: 'Match cases on', hint: 'In both files, with the same name.', min: 1, max: 3, when: (v) => one(v, 'how') === 'add_variables' },
+    ],
+    body: (v) => ({ other: text(v, 'other'), how: one(v, 'how'), ...(one(v, 'how') === 'add_variables' ? { keys: many(v, 'keys') } : {}) }),
+    verb: 'Add',
+  },
+  {
+    op: 'aggregate',
+    title: 'Summarise by group into a new file',
+    group: 'Cases',
+    about: 'Makes a new file with one row per group, holding the number of cases and the summaries you choose. The filter, weight and missing codes are used as analyses use them.',
+    start: { measures: JSON.stringify([{ var: '', fn: 'mean' }]) },
+    fields: [
+      { kind: 'vars', id: 'by', label: 'One row for each', min: 1, max: 3 },
+      { kind: 'measures', id: 'measures', label: 'Summaries' },
+      { kind: 'text', id: 'name', label: 'Name of the new file', placeholder: 'Optional' },
+    ],
+    body: (v) => ({ by: many(v, 'by'), measures: measuresOf(v).filter((m) => m.var && m.fn), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }),
+    verb: 'Make the file',
+  },
+  {
+    op: 'restructure',
+    title: 'Restructure into a new file',
+    group: 'Cases',
+    about: 'Makes a new file with the measurements turned round: several columns into rows (long), or rows into columns (wide).',
+    start: { to: 'long' },
+    fields: [
+      {
+        kind: 'choice',
+        id: 'to',
+        label: 'Make it',
+        options: [
+          { value: 'long', label: 'Long: one row per measurement', hint: 'Such as score1, score2 and score3 becoming three rows of score.' },
+          { value: 'wide', label: 'Wide: one row per case', hint: 'Such as three rows of score becoming score_1, score_2 and score_3.' },
+        ],
+      },
+      { kind: 'vars', id: 'id', label: 'Identifies each case', hint: 'Kept on every row.', min: 0, max: 3, when: (v) => one(v, 'to') === 'long' },
+      { kind: 'vars', id: 'id', label: 'Identifies each case', min: 1, max: 3, when: (v) => one(v, 'to') === 'wide' },
+      { kind: 'vars', id: 'vars', label: 'Measurements to stack', hint: 'At least two, all numbers or all text.', min: 2, max: null, when: (v) => one(v, 'to') === 'long' },
+      { kind: 'text', id: 'index_name', label: 'Name for which measurement', placeholder: 'index', name: true, when: (v) => one(v, 'to') === 'long' },
+      { kind: 'text', id: 'value_name', label: 'Name for the value', placeholder: 'value', name: true, when: (v) => one(v, 'to') === 'long' },
+      { kind: 'vars', id: 'index', label: 'Says which measurement a row is', min: 1, max: 1, when: (v) => one(v, 'to') === 'wide' },
+      { kind: 'vars', id: 'vars', label: 'Values to spread into columns', min: 1, max: null, when: (v) => one(v, 'to') === 'wide' },
+      { kind: 'text', id: 'name', label: 'Name of the new file', placeholder: 'Optional' },
+    ],
+    body: (v) =>
+      one(v, 'to') === 'long'
+        ? { to: 'long', id: many(v, 'id'), vars: many(v, 'vars'), ...(text(v, 'index_name') ? { index_name: text(v, 'index_name') } : {}), ...(text(v, 'value_name') ? { value_name: text(v, 'value_name') } : {}), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) }
+        : { to: 'wide', id: many(v, 'id'), index: one(v, 'index'), vars: many(v, 'vars'), ...(text(v, 'name') ? { name: text(v, 'name') } : {}) },
+    verb: 'Make the file',
+  },
+  {
     op: 'clean_cases',
     title: 'Delete copies of cases',
     group: 'Cases',
@@ -377,5 +474,7 @@ export function needs(field: Field, v: Values): string | null {
   if (field.kind === 'vars') return many(v, field.id).length < field.min ? `Choose ${field.max === 1 ? 'a variable' : 'at least one variable'} for ${field.label}.` : null;
   if (field.kind === 'text' && field.required && !text(v, field.id)) return `Fill in ${field.label}.`;
   if (field.kind === 'rules' && !rulesOf(v).some((r) => r.from.trim() && r.to.trim())) return 'Add at least one rule: an old value and its new value.';
+  if (field.kind === 'file' && !text(v, field.id)) return `Choose the file to add from.`;
+  if (field.kind === 'measures' && !measuresOf(v, field.id).some((m) => m.var && m.fn)) return 'Choose at least one variable to summarise.';
   return null;
 }

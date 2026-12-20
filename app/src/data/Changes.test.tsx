@@ -64,6 +64,20 @@ describe('The changes', () => {
     expect(change('Delete copies of cases').body({})).toEqual({ what: 'duplicates' });
   });
 
+  it('builds merge, aggregate and restructure bodies', () => {
+    expect(change('Add cases or variables from another file').body({ other: 'F2', how: 'add_cases', keys: ['id'] })).toEqual({ other: 'F2', how: 'add_cases' });
+    expect(change('Add cases or variables from another file').body({ other: 'F2', how: 'add_variables', keys: ['id'] })).toEqual({ other: 'F2', how: 'add_variables', keys: ['id'] });
+    expect(
+      change('Summarise by group into a new file').body({ by: ['region'], measures: JSON.stringify([{ var: 'income', fn: 'mean' }, { var: '', fn: 'sum' }]), name: '' }),
+    ).toEqual({ by: ['region'], measures: [{ var: 'income', fn: 'mean' }] });
+    const restructure = change('Restructure into a new file');
+    expect(restructure.body({ to: 'long', id: ['id'], vars: ['score1', 'score2'], value_name: 'score' })).toEqual({ to: 'long', id: ['id'], vars: ['score1', 'score2'], value_name: 'score' });
+    expect(restructure.body({ to: 'wide', id: ['id'], index: ['time'], vars: ['score'] })).toEqual({ to: 'wide', id: ['id'], index: 'time', vars: ['score'] });
+    const shown = (to: string) => restructure.fields.filter((f) => !f.when || f.when({ to })).map((f) => f.label);
+    expect(shown('wide')).toContain('Says which measurement a row is');
+    expect(shown('long')).not.toContain('Says which measurement a row is');
+  });
+
   it('says what is still needed', () => {
     const compute = change('Compute a variable');
     expect(compute.fields.map((f) => needs(f, {})).filter(Boolean)).toEqual(['Fill in Into.', 'Fill in Formula.']);
@@ -110,6 +124,25 @@ describe('Changing the file', () => {
     await user.click(within(list).getByRole('button', { name: 'Undo' }));
     expect(undo).toHaveBeenCalledWith(expect.any(String), undefined);
     expect(await screen.findByText('No changes yet')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Steps' })).toBeTruthy();
+  });
+
+  it('opens the new file a summary by group makes, leaving this one unchanged', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const made = await engine.paste('region\tincome_mean\nNorth\t30000\nSouth\t25000\n', 'Sample survey (aggregated)');
+    vi.spyOn(engine, 'transform').mockImplementation(async (id) => ({ file: await engine.file(id), say: 'A new file with 2 rows was made.', new_file: { id: made.id, name: made.name } }));
+    render(<App engine={engine} />);
+    await screen.findByRole('heading', { name: 'Sample survey', level: 1 });
+    await user.click(screen.getByRole('button', { name: /^Change/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Summarise by group into a new file…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Summarise by group into a new file' });
+    await user.click(within(dialog).getByRole('button', { name: 'Add a variable to One row for each' }));
+    await user.keyboard('region{Enter}');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Variable for summary 1' }), 'income');
+    await user.click(within(dialog).getByRole('button', { name: 'Make the file' }));
+    expect(await screen.findByRole('heading', { name: 'Sample survey (aggregated)', level: 1 })).toBeTruthy();
+    expect(screen.getByText(/A new file with 2 rows was made. It is open as Sample survey \(aggregated\)./)).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Steps' })).toBeTruthy();
   });
 

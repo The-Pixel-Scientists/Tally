@@ -428,7 +428,14 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     async (body: Record<string, unknown>) => {
       if (!engine || !file) return false;
       try {
-        const { file: next, say: words } = await engine.transform(file.id, body);
+        const { file: next, say: words, new_file: made } = await engine.transform(file.id, body);
+        if (made) {
+          // Aggregate and restructure leave this file as it was and make another; it opens.
+          setFiles(await engine.files());
+          await openFile(made.id);
+          say(`${words} It is open as ${made.name}.`, 'success');
+          return true;
+        }
         const change = ++lastChange.current;
         const id = file.id;
         setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: String(body['op'] ?? ''), say: words, at: new Date().toISOString() }] }));
@@ -452,7 +459,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return false;
       }
     },
-    [engine, file, fail, say, undoChange],
+    [engine, file, fail, say, undoChange, openFile],
   );
 
   const [mode, setModeState] = useState<Mode | null>(readMode);

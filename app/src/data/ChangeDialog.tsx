@@ -11,11 +11,11 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { useStore } from '../app/store.tsx';
-import type { DataFile, Slot } from '../engine/types.ts';
+import type { DataFile, Slot, Variable } from '../engine/types.ts';
 import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
-import { needs, rulesOf } from './changes.ts';
-import type { Change, Field, Rule, Values } from './changes.ts';
+import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
+import type { Change, Field, Rule, Summary, Values } from './changes.ts';
 
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
 
@@ -67,7 +67,7 @@ export function ChangeDialog({ change, file, onClose }: { change: Change; file: 
     >
       <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className="grid gap-5" noValidate>
         {fields.map((f) => (
-          <FieldInput key={f.id} field={f} file={file} values={values} set={set} id={`${id}-${f.id}`} />
+          <FieldInput key={`${f.id}-${f.label}`} field={f} file={file} values={values} set={set} id={`${id}-${f.id}`} />
         ))}
         {tried && missing.length > 0 && (
           <div role="alert" className="rounded-md bg-warning-soft px-3 py-2 text-sm text-ink">
@@ -111,7 +111,7 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
       return (
         <label className="grid gap-1 text-sm font-semibold">
           {field.label}
-          <input type="number" value={str} min={field.min} max={field.max} step={field.step ?? 1} onChange={(e) => set(field.id, e.target.value)} aria-describedby={described} className={cx(input, 'w-32')} />
+          <input type="number" value={str} min={field.min} max={field.max} step={field.step ?? 1} onChange={(e) => set(field.id, e.target.value)} aria-describedby={described} className="min-h-control w-32 rounded-md border border-edge bg-surface px-2.5 text-sm" />
           {hint}
         </label>
       );
@@ -132,7 +132,90 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
       );
     case 'rules':
       return <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />;
+    case 'file':
+      return <FileInput field={field} file={file} value={str} onChange={(next) => set(field.id, next)} id={id} />;
+    case 'measures':
+      return <SummariesInput variables={file.variables} summaries={measuresOf(values, field.id)} onChange={(list) => set(field.id, JSON.stringify(list))} />;
   }
+}
+
+function FileInput({ field, file, value, onChange, id }: { field: Extract<Field, { kind: 'file' }>; file: DataFile; value: string; onChange: (id: string) => void; id: string }) {
+  const { files } = useStore();
+  const others = files.filter((f) => f.id !== file.id);
+  if (others.length === 0)
+    return (
+      <div className="grid gap-1 text-sm">
+        <span className="font-semibold">{field.label}</span>
+        <p className="text-muted">No other file is open. Open the file to add from, then come back here.</p>
+      </div>
+    );
+  return (
+    <label className="grid gap-1 text-sm font-semibold">
+      {field.label}
+      <select value={value} onChange={(e) => onChange(e.target.value)} className={input} aria-describedby={field.hint ? `${id}-hint` : undefined}>
+        <option value="">Choose a file</option>
+        {others.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name} ({f.rows.toLocaleString('en-GB')} cases, {f.variables} variables)
+          </option>
+        ))}
+      </select>
+      {field.hint && (
+        <span id={`${id}-hint`} className="text-xs font-normal text-muted">
+          {field.hint}
+        </span>
+      )}
+    </label>
+  );
+}
+
+function SummariesInput({ variables, summaries, onChange }: { variables: Variable[]; summaries: Summary[]; onChange: (list: Summary[]) => void }) {
+  const edit = (i: number, next: Partial<Summary>) => onChange(summaries.map((m, j) => (j === i ? { ...m, ...next } : m)));
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-1 text-sm font-semibold">Summaries</legend>
+      <p className="-mt-1 text-xs text-muted">Each makes a variable in the new file, such as income_mean. The number of cases in each group is always there.</p>
+      {summaries.map((m, i) => {
+        const v = variables.find((x) => x.name === m.var);
+        return (
+          <div key={i} className="flex items-center gap-2">
+            <select aria-label={`Kind of summary ${i + 1}`} value={m.fn} onChange={(e) => edit(i, { fn: e.target.value })} className="min-h-control w-56 shrink-0 rounded-md border border-edge bg-surface px-2.5 text-sm">
+              {SUMMARIES.map((s) => (
+                <option key={s.value} value={s.value} disabled={s.numbers && v !== undefined && v.type !== 'number'}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+            <span className="shrink-0 text-sm text-muted">of</span>
+            <select aria-label={`Variable for summary ${i + 1}`} value={m.var} onChange={(e) => edit(i, { var: e.target.value })} className={input}>
+              <option value="">Choose a variable</option>
+              {variables.map((x) => (
+                <option key={x.name} value={x.name} disabled={x.type !== 'number' && SUMMARIES.find((s) => s.value === m.fn)?.numbers}>
+                  {x.name}
+                  {x.label ? ` (${x.label})` : ''}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => onChange(summaries.filter((_, j) => j !== i))}
+              disabled={summaries.length === 1}
+              className="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger disabled:opacity-40"
+            >
+              <Icon name="trash" />
+              <span className="sr-only">Remove summary {i + 1}</span>
+            </button>
+          </div>
+        );
+      })}
+      <div>
+        <Button onClick={() => onChange([...summaries, { var: '', fn: 'mean' }])}>
+          <Icon name="plus" />
+          Add a summary
+        </Button>
+      </div>
+    </fieldset>
+  );
 }
 
 function RulesInput({ rules, onChange }: { rules: Rule[]; onChange: (rules: Rule[]) => void }) {
