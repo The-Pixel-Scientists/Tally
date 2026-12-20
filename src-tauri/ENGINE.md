@@ -93,6 +93,8 @@ files itself.
 | `invoke("save_picked_file", { path, data })` | Writes base64 `data` made in the page (a chart, a copied table) to `path`, which must be one `pick_save_path` returned in this run, used once within five minutes. Returns the path |
 | `invoke("log_folder")` | The folder holding `tally.log` (this run) and `tally.1.log` (the run before), for a bug report form |
 | `invoke("open_log_folder")` | Opens that folder in the file manager, as Help > Show Log Folder does |
+| `invoke("set_unsaved", { unsaved })` | Says whether this window holds unsaved work. Closing it, or quitting, is then held and the window gets `window://close-requested` `{ quitting }` |
+| `invoke("close_window", { quit })` | After asking the person, lets this window close. Pass back `quitting` as `quit`, so a quit carries on to the next unsaved window and then exits. To keep the window, call nothing |
 | `invoke("recent_files")` | Recent files, newest first, at most 10 |
 | `invoke("add_recent_file", { path })` | Nothing. Adds a file the interface opened or saved to File > Open Recent |
 
