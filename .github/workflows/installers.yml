@@ -142,7 +142,24 @@ jobs:
         run: $PY scripts/bundle_runtime.py
       - name: Check the runtime runs a test analysis before it is packaged
         run: $PY scripts/smoke_runtime.py --search src-tauri/pyembed/..
-      # pyembed/ is listed in tauri.bundle.conf.json rather than
+      # The engine's whole test suite, every analysis against its R
+      # reference figures, run with the pruned and stripped interpreter that
+      # ships. Only the test tools come from outside it, pinned and hashed
+      # from the lockfile's dev group, in a folder of their own.
+      - name: Run the engine's tests with the runtime that ships
+        run: |
+          python=src-tauri/pyembed/python/bin/python3
+          [ -f "$python" ] || python=src-tauri/pyembed/python/python.exe
+          python=$PWD/$python
+          if command -v cygpath > /dev/null; then python=$(cygpath -w "$python"); fi
+          tools="$RUNNER_TEMP/test-tools"
+          uv export --project engine --frozen --only-group dev --no-emit-project \
+            --format requirements.txt --output-file "$RUNNER_TEMP/test-tools.txt"
+          uv pip install --no-config --require-hashes --no-deps --python "$python" --target "$tools" \
+            --requirement "$RUNNER_TEMP/test-tools.txt"
+          cd engine
+          PYTHONPATH="$tools" "$python" -m pytest -q -p no:cacheprovider
+
       # tauri.conf.json, so a development build works without the runtime.
       # A release build also compiles the updater in (TALLY_UPDATER_PUBKEY)
       # and signs the updater files; the signing key reaches this step only

@@ -77,6 +77,23 @@ def prune(python_dir: Path) -> None:
             path.unlink()
 
 
+def strip_symbols(python_dir: Path) -> None:
+    """Remove debug symbols from the shared libraries, on Linux only.
+
+    About 55 MB of the Linux runtime is symbols nothing uses at run time.
+    macOS is left alone: changing a library breaks its code signature on
+    Apple silicon, so it would need signing again.
+    """
+    if not sys.platform.startswith("linux") or shutil.which("strip") is None:
+        return
+    libraries = [
+        p for p in python_dir.rglob("*")
+        if p.is_file() and not p.is_symlink() and (p.suffix == ".so" or ".so." in p.name)
+    ]
+    for start in range(0, len(libraries), 200):
+        subprocess.run(["strip", "--strip-unneeded", *map(str, libraries[start:start + 200])], check=True)
+
+
 def python_version(engine: Path, override: str | None) -> str:
     if override:
         return override
@@ -150,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         run([*common, "--no-deps", str(built[0])])
 
     prune(python_dir)
+    strip_symbols(python_dir)
     linked = [p for p in python_dir.rglob("*") if p.is_file() and not p.is_symlink() and p.stat().st_nlink > 1]
     if linked:
         print(f"{len(linked)} files in the runtime are hard links, e.g. {linked[0]}", file=sys.stderr)
