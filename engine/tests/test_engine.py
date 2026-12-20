@@ -916,9 +916,18 @@ def test_scales_classify_time_series_and_planning_say_their_findings(client):
     assert charts("roc", tests=["score1", "age"], state=["satisfied"])[0]["headline"] == "Of the 2 scores, age had the largest area under the curve (0.690)"
     acf = charts("autocorrelation", series=["score1"])[0]
     assert acf["headline"] == "No autocorrelations stood out from zero" and acf["footer"]["n_label"] == "periods"
-    trend, season, _ = charts("decomposition", series=["score1"])
-    assert trend["headline"] == "The trend rose from 56.73 to 61.53" and season["headline"].startswith("A weak season")
-    assert charts("arima", series=["score1"])[0]["headline"].startswith("The forecast for 612 is 60.40")
+    # a real monthly series, whose trend does not end on a half (56.725 rounds
+    # either way, depending on how the processor adds up: issue #118)
+    s = upload(client, data("series"), name="Monthly.csv")
+
+    def series_charts(proc):
+        result = client.post(f"/files/{s['id']}/run", json={"procedure": proc, "spec": {"slots": {"series": ["sales"], "time": ["month"]}}}, headers=ME).json()["result"]
+        return [b["chart"] for b in result["blocks"] if b["type"] == "chart"]
+
+    trend, season, _ = series_charts("decomposition")
+    assert trend["headline"] == "The trend rose from 209.15 to 310.72" and season["headline"] == "A strong season, highest at position 1 of 12 and lowest at 9"
+    assert series_charts("arima")[0]["headline"].startswith("The forecast for 2026-12-01 is ")
+    assert series_charts("autocorrelation")[1]["headline"] == "Partial autocorrelations stood out at lags 1, 2, 4, 8, 9, 10, 13"
     assert charts("power")[0]["headline"] == "64 cases in each group give 80.1% power"
     forest = charts("meta_analysis", effect=["score1"], se=["wt"])[0]
     assert forest["footer"]["n"] == 600 and forest["footer"]["n_label"] == "studies"
