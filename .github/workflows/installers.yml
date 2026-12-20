@@ -61,6 +61,8 @@ env:
   UV_VERSION: 0.14.0
   TAURI_CLI_VERSION: 2.13.1
   NODE_VERSION: '22'
+  # The upgrade test installs a copy with this version first.
+  OLDER_VERSION: 0.0.1
 
 jobs:
   ready:
@@ -106,10 +108,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows, os: windows-2025, bundles: 'nsis,msi' }
-          - { name: macos-arm64, os: macos-15, bundles: dmg }
+          - { name: windows, os: windows-2025, bundles: 'nsis,msi', upgrade: 'nsis,msi' }
+          - { name: macos-arm64, os: macos-15, bundles: dmg, upgrade: dmg }
           - { name: macos-x64, os: macos-15-intel, bundles: dmg }
-          - { name: linux, os: ubuntu-22.04, bundles: 'appimage,deb,rpm' }
+          - { name: linux, os: ubuntu-22.04, bundles: 'appimage,deb,rpm', upgrade: 'deb,rpm' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -225,6 +227,30 @@ jobs:
           path: ${{ runner.temp }}/installers/
           if-no-files-found: error
           retention-days: 14
+      # The upgrade job installs this older copy first and then the one
+      # above over it. Only the version differs, so cargo rebuilds just the
+      # shell crate and the bundler packs the same runtime again.
+      - name: Build an older copy for the upgrade test
+        if: ${{ !inputs.release && matrix.upgrade }}
+        working-directory: src-tauri
+        env:
+          BUNDLES: ${{ matrix.upgrade }}
+        run: |
+          rm -rf target/release/bundle
+          cargo tauri build --config tauri.bundle.conf.json --config "{\"version\":\"$OLDER_VERSION\"}" --bundles "$BUNDLES"
+          out="$RUNNER_TEMP/older"
+          mkdir -p "$out"
+          find target/release/bundle -maxdepth 2 -type f \
+            \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) \
+            -exec cp {} "$out/" \;
+          ls -l "$out"
+      - if: ${{ !inputs.release && matrix.upgrade }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: older-${{ matrix.name }}
+          path: ${{ runner.temp }}/older/
+          if-no-files-found: error
+          retention-days: 3
 
   # Each installer goes onto a runner that has never seen Tally, which is as
   # clean a machine as Actions offers, and the test analysis runs with the
@@ -297,6 +323,121 @@ jobs:
           esac
       - name: Run a test analysis with the installed app's Python
         run: $PY scripts/smoke_runtime.py --search "$ROOTS"
+
+  # A newer installer over an older one, as src-tauri/UPDATES.md promises:
+  # one copy registered afterwards, at the new version, with the person's
+  # files kept and the new install's runtime working. On Windows Tally is
+  # left running across the upgrade, so the installer has a live engine to
+  # stop (windows/hooks.nsh for NSIS, Restart Manager for MSI).
+  upgrade:
+    name: Upgrade in place (${{ matrix.format }})
+    needs: build
+    if: ${{ !inputs.release }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 25
+    env:
+      PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { format: nsis, os: windows-2025, from: windows }
+          - { format: msi, os: windows-2025, from: windows }
+          - { format: dmg, os: macos-15, from: macos-arm64 }
+          - { format: deb, os: ubuntu-24.04, from: linux }
+          - { format: rpm, os: ubuntu-24.04, from: linux, container: 'fedora:43' }
+    steps:
+      - name: Install python3 in the Fedora container to run the test scripts
+        if: matrix.format == 'rpm'
+        run: dnf install --assumeyes python3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/smoke_runtime.py
+            scripts/check_upgrade.py
+            src-tauri/tauri.conf.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: older-${{ matrix.from }}
+          path: older
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installers-${{ matrix.from }}
+          path: newer
+      - name: Install the older version and leave a person's files behind
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          case "$FORMAT" in
+            nsis)
+              powershell -NoProfile -Command "Start-Process -Wait -FilePath '$(ls older/*-setup.exe)' -ArgumentList '/S'"
+              root=$(ls -d "$(cygpath -u "$LOCALAPPDATA")"/*[Tt]ally*) ;;
+            msi)
+              powershell -NoProfile -Command "Start-Process -Wait msiexec -ArgumentList '/i','\"$(cygpath -w "$(ls older/*.msi)")\"','/qn','/norestart'"
+              root=$(ls -d "$(cygpath -u "$PROGRAMFILES")"/*[Tt]ally*) ;;
+            dmg)
+              mount=$(mktemp -d)
+              hdiutil attach -nobrowse -readonly -mountpoint "$mount" older/*.dmg
+              cp -R "$mount"/*.app /Applications/
+              hdiutil detach "$mount"
+              root=$(ls -d /Applications/*.app | grep -i tally | head -1) ;;
+            deb)
+              sudo apt-get update
+              sudo apt-get install --yes ./older/*.deb
+              root=$(ls -d /usr/lib/*[Tt]ally*) ;;
+            rpm)
+              dnf install --assumeyes ./older/*.rpm
+              root=$(ls -d /usr/lib/*[Tt]ally*) ;;
+          esac
+          if command -v cygpath > /dev/null; then root=$(cygpath -w "$root"); fi
+          echo "ROOT=$root" >> "$GITHUB_ENV"
+          $PY scripts/check_upgrade.py mark
+      - name: Start the older Tally so its engine is running
+        if: runner.os == 'Windows'
+        run: |
+          app=$(find "$(cygpath -u "$ROOT")" -maxdepth 1 -iname 'tally*.exe' ! -iname '*uninstall*' | head -1)
+          echo "Starting $app"
+          powershell -NoProfile -Command "Start-Process -FilePath '$(cygpath -w "$app")'"
+          $PY scripts/check_upgrade.py running --install-dir "$ROOT"
+      - name: Install the newer version over it
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          case "$FORMAT" in
+            nsis)
+              powershell -NoProfile -Command "Start-Process -Wait -FilePath '$(ls newer/*-setup.exe)' -ArgumentList '/S'" ;;
+            msi)
+              powershell -NoProfile -Command "Start-Process -Wait msiexec -ArgumentList '/i','\"$(cygpath -w "$(ls newer/*.msi)")\"','/qn','/norestart','/l*v','\"$(cygpath -w "$RUNNER_TEMP")\\msi-upgrade.log\"'" ;;
+            dmg)
+              mount=$(mktemp -d)
+              hdiutil attach -nobrowse -readonly -mountpoint "$mount" newer/*.dmg
+              # What Finder's Replace does.
+              rm -rf "$ROOT"
+              cp -R "$mount"/*.app /Applications/
+              hdiutil detach "$mount" ;;
+            deb)
+              sudo apt-get install --yes ./newer/*.deb ;;
+            rpm)
+              dnf install --assumeyes ./newer/*.rpm ;;
+          esac
+      - name: Check one copy at the new version, the person's files kept, and no engine left behind
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          version=$($PY -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          $PY scripts/check_upgrade.py check --format "$FORMAT" --version "$version" --install-dir "$ROOT"
+      - name: Run a test analysis with the upgraded app's Python
+        run: $PY scripts/smoke_runtime.py --search "$ROOT"
+      - name: Keep the MSI upgrade log
+        if: ${{ failure() && matrix.format == 'msi' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-upgrade-log
+          path: ${{ runner.temp }}/msi-upgrade.log
+          retention-days: 7
 
   # What every release carries beside its installers (docs/ARCHITECTURE.md):
   # a CycloneDX software bill of materials for the engine and for the shell,
