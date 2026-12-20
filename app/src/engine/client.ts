@@ -68,7 +68,8 @@ export interface Engine {
   run(id: string, request: RunRequest): Promise<{ result: Result; file?: DataFile }>;
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   /** Changes a file. Merge, aggregate and restructure make a new file instead, named in `new_file`. */
-  transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string } }>;
+  /** suggest "duckdb": the step ran in pandas on a very large file, and the DuckDB add-on would take less memory (#137). */
+  transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>;
   /** Takes back the newest change to the file, or, given a step, goes back to just before it. */
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;
   /** Takes a result, heading or note out of the Report. */

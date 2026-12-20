@@ -80,6 +80,13 @@ function Window() {
     };
   }, [desktop, openPath, setWorkspace, say]);
 
+  // The DuckDB offer's button opens Preferences, where the add-on is (#137).
+  useEffect(() => {
+    const open = () => setPreferences(true);
+    window.addEventListener('tally:preferences', open);
+    return () => window.removeEventListener('tally:preferences', open);
+  }, []);
+
   // The shell holds closing and quitting while this window has unsaved work (#157).
   useEffect(() => {
     if (!desktop) return;

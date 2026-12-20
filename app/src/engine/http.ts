@@ -92,7 +92,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
     deleteFile: async (id) => {
       await call('DELETE', f(id));
     },
-    transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string } }>('POST', `${f(id)}/transform`, body),
+    transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>('POST', `${f(id)}/transform`, body),
     undo: (id, to) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`, to ? { to } : undefined),
     exportOutput: async (id, request) => {
       if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/output/export`, request)).saved;

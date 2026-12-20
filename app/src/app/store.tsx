@@ -619,11 +619,28 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail, say],
   );
 
+  // Once a session at most: the engine did a step on a very large file the
+  // slow way, and the DuckDB add-on would take less memory (#137). Quiet,
+  // never in the way (principle 8), and only where it can be installed.
+  const offered = useRef(false);
+  const offerDuckdb = useCallback(() => {
+    if (offered.current || !inDesktop()) return;
+    offered.current = true;
+    setTimeout(
+      () =>
+        say('That step worked on a very large file. The free DuckDB add-on would do steps like it with less memory.', 'neutral', {
+          action: { label: 'Get DuckDB', run: () => window.dispatchEvent(new CustomEvent('tally:preferences')) },
+        }),
+      600,
+    );
+  }, [say]);
+
   const transform = useCallback(
     async (body: Record<string, unknown>) => {
       if (!engine || !file) return false;
       try {
-        const { file: next, say: words, new_file: made } = await engine.transform(file.id, body);
+        const { file: next, say: words, new_file: made, suggest } = await engine.transform(file.id, body);
+        if (suggest === 'duckdb') offerDuckdb();
         if (made) {
           // Aggregate and restructure leave this file as it was and make another; it opens.
           setFiles(await engine.files());
@@ -654,7 +671,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return false;
       }
     },
-    [engine, file, fail, say, undoChange, openFile],
+    [offerDuckdb, engine, file, fail, say, undoChange, openFile],
   );
 
   const [mode, setModeState] = useState<Mode | null>(readMode);
