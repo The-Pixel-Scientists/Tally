@@ -13,7 +13,7 @@ from scipy import stats
 from ..datasets import Problem
 from ..models import build_design
 from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, significant
-from . import Opt, Slot, procedure
+from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .predict import reference_note
 
 NUM = ("scale", "ordinal")
@@ -157,6 +157,7 @@ def kaplan_meier_proc(ctx, slots, o):
     options=[EVENT_OPT, Opt("chart", "Chart of the hazard ratios", "check", True)],
     weights="ignored",
     about="The proportional hazards model: a hazard ratio for each predictor, allowing for cases still going when last seen. Ties are handled by Efron's method.",
+    one_of=ONE_PREDICTOR,
 )
 def cox(ctx, slots, o):
     import statsmodels.api as sm

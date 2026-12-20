@@ -138,19 +138,24 @@ class Procedure:
     needs_file: bool = True
     split: bool = True                  # may be run once per split-file group
     about: str = ""
+    one_of: list = field(default_factory=list)   # [(slot ids, message)]: at least one of these slots must be filled
 
     def to_dict(self):
         return {"id": self.id, "family": self.family, "title": self.title, "question": self.question, "about": self.about,
-                "slots": [s.to_dict() for s in self.slots], "options": [o.to_dict() for o in self.options], "weights": self.weights, "needs_file": self.needs_file}
+                "slots": [s.to_dict() for s in self.slots], "options": [o.to_dict() for o in self.options], "weights": self.weights, "needs_file": self.needs_file,
+                "one_of": [{"slots": list(ids), "message": message} for ids, message in self.one_of]}
+
+
+ONE_PREDICTOR = [(("covariates", "factors"), "Add at least one predictor.")]
 
 
 REGISTRY: dict[str, Procedure] = {}
 
 
-def procedure(id: str, family: str, title: str, question: str, *, slots=(), options=(), weights="survey", needs_file=True, split=True, about=""):
+def procedure(id: str, family: str, title: str, question: str, *, slots=(), options=(), weights="survey", needs_file=True, split=True, about="", one_of=()):
     def wrap(fn):
         REGISTRY[id] = Procedure(id=id, family=family, title=title, question=question, fn=fn, slots=list(slots), options=list(options),
-                                 weights=weights, needs_file=needs_file, split=split, about=about)
+                                 weights=weights, needs_file=needs_file, split=split, about=about, one_of=list(one_of))
         return fn
     return wrap
 
@@ -540,6 +545,9 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
         else:
             v = "" if v is None else str(v)[:2000]
         options[o.id] = v
+    for ids, message in proc.one_of:
+        if not any(slots.get(i) for i in ids):
+            raise Problem(message)
     return {"slots": slots, "options": options}
 
 
@@ -595,7 +603,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         except (np.linalg.LinAlgError, ZeroDivisionError, FloatingPointError):
             raise Problem("The sums could not be done on these data: there is too little variation, or some variables repeat one another exactly.")
         except MemoryError:
-            raise Problem("This analysis needs more memory than the server has for it. Try fewer variables or a sample of cases.", 413)
+            raise Problem("This analysis needs more memory than this computer has free for it. Try fewer variables or a sample of cases.", 413)
         finally:
             survey.expects_design.reset(guard)
 

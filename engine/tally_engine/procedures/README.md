@@ -23,7 +23,9 @@ way an analysis is described and run; its opening comment is the reference.
 
 An analysis is one function with `@procedure` above it. The decorator says everything the page needs
 to draw the dialog: the boxes that take variables (`Slot`: which measure levels and how many) and the
-options (`Opt`). The function is handed the file, read the way an analysis should read it (weight,
+options (`Opt`). Where two boxes are each optional but one of them must be filled (a model's two kinds
+of predictor), `one_of=ONE_PREDICTOR` says so in the catalogue, so the page can explain it before Run.
+The function is handed the file, read the way an analysis should read it (weight,
 selected cases, missing values and split already applied), and returns a `Result`: tables, charts, and
 a sentence in plain English.
 
