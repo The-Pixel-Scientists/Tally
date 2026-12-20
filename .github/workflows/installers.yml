@@ -43,6 +43,10 @@ on:
         required: false
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
         required: false
+      # The public key belongs in a repository variable; a secret of the
+      # same name is accepted too, as it is easy to add it there instead.
+      TALLY_UPDATER_PUBKEY:
+        required: false
 
 permissions:
   contents: read
@@ -183,16 +187,22 @@ jobs:
         env:
           BUNDLES: ${{ matrix.bundles }}
           RELEASE: ${{ inputs.release && 'true' || 'false' }}
-          TALLY_UPDATER_PUBKEY: ${{ inputs.release && vars.TALLY_UPDATER_PUBKEY || '' }}
+          TALLY_UPDATER_PUBKEY: ${{ inputs.release && (vars.TALLY_UPDATER_PUBKEY || secrets.TALLY_UPDATER_PUBKEY) || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           extra=()
           if [ "$RELEASE" = true ]; then
-            if [ -z "$TALLY_UPDATER_PUBKEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-              echo "A release needs the TALLY_UPDATER_PUBKEY variable and the TAURI_SIGNING_PRIVATE_KEY secret." >&2
-              exit 1
+            missing=0
+            if [ -z "$TALLY_UPDATER_PUBKEY" ]; then
+              echo "::error::The TALLY_UPDATER_PUBKEY repository variable is empty or missing (src-tauri/UPDATES.md)."
+              missing=1
             fi
+            if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+              echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is empty or missing (src-tauri/UPDATES.md)."
+              missing=1
+            fi
+            [ "$missing" = 0 ] || exit 1
             extra=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
           fi
           cargo tauri build --config tauri.bundle.conf.json "${extra[@]}" --bundles "$BUNDLES"
