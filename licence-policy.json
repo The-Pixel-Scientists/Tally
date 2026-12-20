@@ -1,5 +1,5 @@
 {
-  "$comment": "Licence policy for dependencies, taken from Fairfold's. A licence in allowedPerPackage passes only with an exception naming one package version, with the reason, approver and date; exceptions are reviewed every quarter. A development-only exception fails the check if the package reaches the shipped app. CC-BY-3.0 and CC-BY-4.0 are for data files only, and CC-BY-3.0 only in development dependencies. The engine is stricter: it uses only libraries under a licence in allowed. tools lists CI tools that never ship.",
+  "$comment": "Licence policy for dependencies, taken from Fairfold's. A licence in allowedPerPackage passes only with an exception naming one package version, with the reason, approver and date; exceptions are reviewed every quarter. A development-only exception fails the check if the package reaches the shipped app. CC-BY-3.0 and CC-BY-4.0 are for data files only, and CC-BY-3.0 only in development dependencies. The engine is stricter: it uses only libraries under a licence in allowed. clarifications record the SPDX licence of one package version whose metadata is not SPDX, with where it was read; scripts/check_licences.py uses it in place of the declared licence. Zlib, Unicode-3.0, PSF-2.0, CDLA-Permissive-2.0 and Apache-2.0 WITH LLVM-exception were added to allowed on 20 Dec 2026 (approved by Aaron Gardner) for Tauri's and NumPy's dependencies. tools lists CI and build tools that never ship. Checked by scripts/check_licences.py.",
   "allowed": [
     "MIT",
     "MIT-0",
@@ -10,7 +10,12 @@
     "Apache-2.0",
     "BlueOak-1.0.0",
     "CC0-1.0",
-    "MPL-2.0"
+    "MPL-2.0",
+    "Zlib",
+    "Unicode-3.0",
+    "PSF-2.0",
+    "CDLA-Permissive-2.0",
+    "Apache-2.0 WITH LLVM-exception"
   ],
   "allowedPerPackage": [
     "CC-BY-3.0",
@@ -52,5 +57,35 @@
     "UNLICENSED"
   ],
   "exceptions": [],
-  "tools": []
+  "tools": [
+    {
+      "name": "gitleaks",
+      "kind": "tool",
+      "licence": "MIT"
+    },
+    {
+      "name": "OSV-Scanner",
+      "kind": "tool",
+      "licence": "Apache-2.0"
+    },
+    {
+      "name": "uv",
+      "kind": "tool",
+      "licence": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "Tauri CLI",
+      "kind": "tool",
+      "licence": "MIT OR Apache-2.0"
+    }
+  ],
+  "clarifications": [
+    {
+      "ecosystem": "python",
+      "package": "scipy",
+      "version": "1.18.1",
+      "licence": "BSD-3-Clause",
+      "source": "scipy-1.18.1.dist-info/LICENSE.txt in the manylinux x86_64 wheel, read 20 Dec 2026. SciPy's own code is BSD-3-Clause. The wheel also bundles OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), the GCC runtime (GPL-3.0-or-later WITH GCC-exception-3.1) and libquadmath (LGPL-2.1-or-later) as shared libraries; these are recorded here, not in the licence, as NumPy's own metadata also does."
+    }
+  ]
 }
