@@ -4,21 +4,30 @@
 // right in tabular numerals, a merged first column, totals ruled off, and the
 // group a crosstab's columns belong to spanning them.
 
+import { useId } from 'react';
+
 import { cx } from '../fairfold/cx.ts';
 import type { TableBlock } from '../engine/types.ts';
+import { SideScroll } from '../ui/SideScroll.tsx';
 import { tableCells } from './format.ts';
 
 export function ResultTable({ block }: { block: TableBlock }) {
   const cells = tableCells(block);
   // The first column names the rows, so it reads from the left whatever it holds.
   const numeric = block.columns.map((c, i) => i > 0 && c.format !== 'text');
+  const titleId = useId();
   const spannerFrom = block.spanner ? block.columns.findIndex((c, i) => i > 0 && c.format !== 'text') : -1;
 
   return (
     <figure className="flex flex-col gap-2">
-      <div className="overflow-x-auto">
-        <table className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
-          <caption className="pb-2 text-left font-semibold text-ink">{block.title}</caption>
+      {/* The title sits outside the scroller, so it stays in view when the columns scroll. */}
+      {block.title && (
+        <p id={titleId} className="text-sm font-semibold text-ink">
+          {block.title}
+        </p>
+      )}
+      <SideScroll label={block.title}>
+        <table aria-labelledby={block.title ? titleId : undefined} className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
           <thead>
             {block.spanner && spannerFrom > 0 && (
               <tr>
@@ -33,7 +42,12 @@ export function ResultTable({ block }: { block: TableBlock }) {
                 <th
                   key={c.key}
                   scope="col"
-                  className={cx('border-b-2 border-ink/80 px-4 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0', numeric[i] ? 'text-right' : 'text-left')}
+                  className={cx(
+                    'border-b-2 border-ink/80 px-4 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
+                    numeric[i] ? 'text-right' : 'text-left',
+                    // The first column names the rows, so it stays put while the rest scroll.
+                    i === 0 && 'sticky left-0 z-10 bg-surface',
+                  )}
                 >
                   {c.label}
                 </th>
@@ -46,7 +60,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
               const firstTotal = total && block.rows[r - 1]?.['_total'] !== true;
               const groupStart = block.columns[0]?.merge && row[0] !== '' && r > 0;
               return (
-                <tr key={r} className={cx('hover:bg-canvas', total && 'font-semibold')}>
+                <tr key={r} className={cx('group hover:bg-canvas', total && 'font-semibold')}>
                   {row.map((text, i) => {
                     const Cell = i === 0 ? 'th' : 'td';
                     return (
@@ -55,7 +69,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
                         {...(i === 0 ? { scope: 'row' } : {})}
                         className={cx(
                           'px-4 py-1.5 whitespace-nowrap first:pl-0',
-                          i === 0 ? 'text-left font-medium' : '',
+                          i === 0 ? 'sticky left-0 z-10 bg-surface text-left font-medium group-hover:bg-canvas' : '',
                           numeric[i] ? 'text-right' : 'text-left',
                           firstTotal ? 'border-t border-ink/60' : groupStart ? 'border-t border-divider' : '',
                         )}
@@ -69,7 +83,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
             })}
           </tbody>
         </table>
-      </div>
+      </SideScroll>
       {block.footnotes && block.footnotes.length > 0 && (
         <figcaption className="flex flex-col gap-0.5 border-t border-divider pt-2 text-xs text-muted">
           {block.footnotes.map((note) => (

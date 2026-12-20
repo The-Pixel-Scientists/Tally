@@ -57,12 +57,22 @@ export function httpEngine(info: () => EngineInfo): Engine {
     run: async (id, { procedure, slots, options, keep }: RunRequest) =>
       call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
+    renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
+    duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
+    deleteFile: async (id) => {
+      await call('DELETE', f(id));
+    },
     transform: (id, body) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/transform`, body),
+    undo: (id) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`),
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },
     openPath: async (path, { anyway } = {}) => {
       const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/open', anyway ? { path, anyway } : { path });
+      return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
+    },
+    paste: async (text, name) => {
+      const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/paste', name ? { text, name } : { text });
       return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
     },
     // In pieces, as the engine takes a file it cannot read from a path.

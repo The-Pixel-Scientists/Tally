@@ -45,7 +45,7 @@ export function DataWorkspace() {
             <span aria-hidden="true">·</span>
             <span>{file.variables.length} variables</span>
             <span aria-hidden="true">·</span>
-            <span>{file.source.format}</span>
+            <span>{file.source.kind === 'pasted' ? 'Pasted' : file.source.format}</span>
             <FileState icon="weight" label="Weight" value={file.weight} onClear={() => void transform({ op: 'weight', var: null })} />
             <FileState icon="filter" label="Filter" value={file.filter?.expr ?? null} onClear={() => void transform({ op: 'select', mode: 'all' })} />
             <FileState icon="split" label="Split by" value={file.split.length ? file.split.join(', ') : null} onClear={() => void transform({ op: 'split', vars: [] })} />
@@ -103,7 +103,7 @@ function EmptyData() {
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
       <Icon name="open" className="size-8 text-muted" />
       <h1 className="text-xl font-semibold">Open a file to begin</h1>
-      <p className="max-w-sm text-muted">CSV, SPSS, Stata, SAS, Excel and Parquet files open here. Use the plus beside Files.</p>
+      <p className="max-w-sm text-muted">CSV, SPSS, Stata, SAS, Excel, OpenDocument, JSON and Parquet files open here. Use the plus beside Files, drop a file on this window, or paste a table copied from a spreadsheet.</p>
     </div>
   );
 }

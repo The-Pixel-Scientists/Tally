@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Changing values in the grid and describing variables, against the
+// recorded answers. jsdom has no layout, so the grid is given a size.
+
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import recording from '../../fixtures/recorded-engine.json';
+import { App } from '../app/App.tsx';
+import { recordedEngine } from '../engine/recorded.ts';
+import type { Recording } from '../engine/recorded.ts';
+import { parseCodes } from './VariableEditor.tsx';
+
+const sizes = { offsetHeight: 600, offsetWidth: 1200, clientHeight: 600, clientWidth: 1200 };
+const saved: [keyof typeof sizes, PropertyDescriptor | undefined][] = [];
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  window.matchMedia ??= vi.fn().mockReturnValue({ matches: false, addEventListener() {}, removeEventListener() {} });
+  Element.prototype.scrollIntoView ??= () => {};
+  Element.prototype.scrollTo ??= () => {};
+  for (const key of Object.keys(sizes) as (keyof typeof sizes)[]) {
+    saved.push([key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)]);
+    Object.defineProperty(HTMLElement.prototype, key, { configurable: true, get: () => sizes[key] });
+  }
+});
+afterAll(() => {
+  for (const [key, d] of saved) if (d) Object.defineProperty(HTMLElement.prototype, key, d);
+});
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem('tally.mode', 'expert');
+});
+
+function start() {
+  const engine = recordedEngine(recording as unknown as Recording);
+  const transform = vi.spyOn(engine, 'transform');
+  render(<App engine={engine} />);
+  return { engine, transform };
+}
+
+/** A cell, by case (from 1) and variable name, once its rows have loaded. */
+function cellOf(row: number, name: string) {
+  const grid = screen.getByRole('grid');
+  const col = within(grid).getAllByRole('columnheader').findIndex((h) => h.textContent?.includes(name));
+  const r = within(grid).getAllByRole('row').find((x) => x.getAttribute('aria-rowindex') === String(row + 1));
+  const c = r && within(r).getAllByRole('gridcell').find((x) => x.getAttribute('aria-colindex') === String(col + 1));
+  if (!c || c.querySelector('.rounded-full')) throw new Error(`Case ${row}, ${name} has not loaded`);
+  return c;
+}
+const loaded = () => waitFor(() => cellOf(1, 'id'));
+
+describe('Changing values', () => {
+  it('changes a value from the keyboard and moves down, as in a spreadsheet', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    const grid = await screen.findByRole('grid');
+    await loaded();
+    grid.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}'); // age
+    await user.keyboard('{Enter}');
+    const box = within(grid).getByRole('textbox', { name: 'age, case 1' });
+    expect((box as HTMLInputElement).value).toBe('23');
+    await user.clear(box);
+    await user.type(box, '24{Enter}');
+    expect(transform).toHaveBeenCalledWith(expect.any(String), { op: 'cells', cells: [{ row: 0, var: 'age', value: '24' }] });
+    await waitFor(() => expect(cellOf(1, 'age').textContent).toBe('24'));
+    expect(grid.getAttribute('aria-activedescendant')).toBe('cell-1-3');
+    expect(document.activeElement).toBe(grid);
+    expect(screen.getByText('1 value changed.')).toBeTruthy();
+  });
+
+  it('starts with the key typed, leaves the value on Escape, and clears it on Delete', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    const grid = await screen.findByRole('grid');
+    await loaded();
+    grid.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}7');
+    const box = within(grid).getByRole('textbox', { name: 'age, case 1' });
+    expect((box as HTMLInputElement).value).toBe('7');
+    await user.keyboard('{Escape}');
+    expect(within(grid).queryByRole('textbox')).toBeNull();
+    expect(transform).not.toHaveBeenCalled();
+
+    await user.keyboard('{Delete}');
+    expect(transform).toHaveBeenCalledWith(expect.any(String), { op: 'cells', cells: [{ row: 0, var: 'age', value: '' }] });
+    await waitFor(() => expect(cellOf(1, 'age').querySelector('[aria-label="Missing"]')).toBeTruthy());
+  });
+
+  it('keeps the editor open with the engine’s reason when a value will not do, and Undo takes a change back', async () => {
+    const user = userEvent.setup();
+    start();
+    const grid = await screen.findByRole('grid');
+    await loaded();
+    grid.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}{Enter}');
+    const box = within(grid).getByRole('textbox');
+    await user.clear(box);
+    await user.type(box, 'old{Enter}');
+    expect(await screen.findByText(/age holds numbers; “old” is not one/)).toBeTruthy();
+    expect((within(grid).getByRole('textbox') as HTMLInputElement).value).toBe('old');
+
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Enter}');
+    const again = within(grid).getByRole('textbox');
+    await user.clear(again);
+    await user.type(again, '30{Enter}');
+    await waitFor(() => expect(cellOf(1, 'age').textContent).toBe('30'));
+    await user.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1)!);
+    await waitFor(() => expect(cellOf(1, 'age').textContent).toBe('23'));
+  });
+});
+
+describe('Describing a variable', () => {
+  it('renames and labels a variable, adds a value label and missing codes, in one change', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    await user.click(screen.getByRole('button', { name: /^age, change its description/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Describe age' });
+    const name = within(dialog).getByRole('textbox', { name: /^Name/ });
+    await user.clear(name);
+    await user.type(name, 'age_years');
+    const label = within(dialog).getByRole('textbox', { name: 'Label' });
+    await user.clear(label);
+    await user.type(label, 'Age, years');
+    await user.click(within(dialog).getByRole('button', { name: 'Add a value label' }));
+    await user.type(within(dialog).getByRole('textbox', { name: 'Value 1' }), '99');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Label for value 1' }), 'Refused');
+    await user.type(within(dialog).getByRole('textbox', { name: /^Missing codes/ }), '99, 98');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(transform).toHaveBeenCalledWith(expect.any(String), {
+      op: 'variable',
+      name: 'age',
+      rename: 'age_years',
+      label: 'Age, years',
+      measure: 'scale',
+      values: { '99': 'Refused' },
+      missing: [99, 98],
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('button', { name: /^age_years, change its description/ })).toBeTruthy();
+    expect(screen.getByText('Age, years')).toBeTruthy();
+  });
+
+  it('reads missing codes as numbers for number variables and as words for text', () => {
+    expect(parseCodes('8, 9 -1', true)).toEqual([8, 9, -1]);
+    expect(parseCodes('refused; don’t know, n/a', false)).toEqual(['refused', 'don’t know', 'n/a']);
+    expect(parseCodes('  ', true)).toEqual([]);
+  });
+});

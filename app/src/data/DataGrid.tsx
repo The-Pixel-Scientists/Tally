@@ -4,6 +4,7 @@
 // the engine for rows a window at a time, so a file of a million cases scrolls
 // as easily as one of a hundred. It is an ARIA grid: arrow keys move between
 // cells, Home and End go along a row, Page Up and Page Down move a screenful.
+// Enter, F2, a double-click or simply typing changes a value; Delete clears it.
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,21 +28,27 @@ function widthOf(file: DataFile, name: string): number {
 }
 
 export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
-  const { engine, say } = useStore();
+  const { engine, say, transform } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<Map<number, Cell[][]>>(new Map());
   const asked = useRef(new Set<number>());
   const [active, setActive] = useState<[number, number]>([0, 0]);
+  const [editing, setEditing] = useState<{ text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   const cols = file.variables.map((v) => v.name);
   const widths = cols.map((c) => widthOf(file, c));
   const total = NUMBER_COL + widths.reduce((a, b) => a + b, 0);
 
+  // A new file starts at the top; a change to this one (a new copy of it) keeps the place and fetches the rows again.
+  useEffect(() => {
+    setActive([0, 0]);
+    setEditing(null);
+    scroller.current?.scrollTo({ top: 0, left: 0 });
+  }, [file.id]);
   useEffect(() => {
     setPages(new Map());
     asked.current = new Set();
-    setActive([0, 0]);
-    scroller.current?.scrollTo({ top: 0, left: 0 });
-  }, [file.id, file.changed_at]);
+  }, [file]);
 
   const rows = useVirtualizer({ count: file.rows, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 12 });
   const columns = useVirtualizer({ horizontal: true, count: cols.length, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4 });
@@ -58,7 +65,8 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
         },
       );
     },
-    [engine, file.id, cols.length, say],
+    // A new copy of the file means it changed: the rows in view are asked for again.
+    [engine, file, cols.length, say],
   );
 
   const virtualRows = rows.getVirtualItems();
@@ -70,8 +78,69 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
 
   const cell = (r: number, c: number): Cell | undefined => pages.get(Math.floor(r / PAGE))?.[r % PAGE]?.[c];
 
+  const goTo = (target: [number, number]) => {
+    const to: [number, number] = [Math.min(file.rows - 1, Math.max(0, target[0])), Math.min(cols.length - 1, Math.max(0, target[1]))];
+    setActive(to);
+    rows.scrollToIndex(to[0], { align: 'auto' });
+    columns.scrollToIndex(to[1], { align: 'auto' });
+  };
+
+  const raw = (r: number, c: number) => {
+    const value = cell(r, c);
+    return value == null ? '' : String(value);
+  };
+
+  async function save(text: string, then: [number, number] | null) {
+    const [r, c] = active;
+    const name = cols[c]!;
+    setEditing(null);
+    scroller.current?.focus({ preventScroll: true });
+    if (text.trim() === raw(r, c).trim()) {
+      if (then) goTo(then);
+      return;
+    }
+    setSaving(true);
+    const ok = await transform({ op: 'cells', cells: [{ row: r, var: name, value: text }] });
+    setSaving(false);
+    if (ok && then) goTo(then);
+    if (!ok) setEditing({ text });
+  }
+
+  function editKeys(event: KeyboardEvent<HTMLInputElement>) {
+    const [r, c] = active;
+    event.stopPropagation();
+    const text = event.currentTarget.value;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setEditing(null);
+      scroller.current?.focus({ preventScroll: true });
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      void save(text, [event.shiftKey ? r - 1 : r + 1, c]);
+    } else if (event.key === 'Tab') {
+      event.preventDefault();
+      void save(text, [r, event.shiftKey ? c - 1 : c + 1]);
+    }
+  }
+
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const [r, c] = active;
+    if (editing || saving) return;
+    if (event.key === 'Enter' || event.key === 'F2') {
+      event.preventDefault();
+      if (pages.has(Math.floor(r / PAGE))) setEditing({ text: raw(r, c) });
+      return;
+    }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && raw(r, c) !== '') {
+      event.preventDefault();
+      void transform({ op: 'cells', cells: [{ row: r, var: cols[c], value: '' }] });
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && pages.has(Math.floor(r / PAGE))) {
+      event.preventDefault();
+      setEditing({ text: event.key });
+      return;
+    }
     const screen = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 300) / ROW) - 2);
     const next: Record<string, [number, number]> = {
       ArrowDown: [r + 1, c],
@@ -86,10 +155,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     const to = next[event.key];
     if (!to) return;
     event.preventDefault();
-    const target: [number, number] = [Math.min(file.rows - 1, Math.max(0, to[0])), Math.min(cols.length - 1, Math.max(0, to[1]))];
-    setActive(target);
-    rows.scrollToIndex(target[0], { align: 'auto' });
-    columns.scrollToIndex(target[1], { align: 'auto' });
+    goTo(to);
   }
 
   const activeId = `cell-${active[0]}-${active[1]}`;
@@ -101,11 +167,16 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       aria-label={`Cases in ${file.name}`}
       aria-rowcount={file.rows + 1}
       aria-colcount={cols.length + 1}
-      aria-activedescendant={activeId}
+      aria-activedescendant={editing ? undefined : activeId}
+      aria-describedby="grid-how"
+      aria-busy={saving || undefined}
       tabIndex={0}
       onKeyDown={move}
       className="relative min-h-0 flex-1 overflow-auto focus-visible:-outline-offset-3"
     >
+      <p id="grid-how" className="sr-only">
+        Press Enter or start typing to change a value, Delete to clear it.
+      </p>
       <div style={{ height: rows.getTotalSize() + ROW + 1, width: total }} className="relative">
         {/* Column headings stay in view at the top. */}
         <div role="row" aria-rowindex={1} className="sticky top-0 z-20 flex border-b border-divider bg-surface/95 backdrop-blur-sm" style={{ height: ROW + 1, width: total }}>
@@ -163,7 +234,13 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                       role="gridcell"
                       aria-colindex={col.index + 2}
                       aria-selected={isActive}
-                      onMouseDown={() => setActive([row.index, col.index])}
+                      onMouseDown={() => {
+                        if (!isActive && editing) return;
+                        setActive([row.index, col.index]);
+                      }}
+                      onDoubleClick={() => {
+                        if (loaded && !saving) setEditing({ text: raw(row.index, col.index) });
+                      }}
                       className={cx(
                         'absolute top-0 flex h-full items-center border-r border-divider/70 px-3 text-sm',
                         numeric ? 'justify-end' : 'justify-start',
@@ -171,7 +248,15 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                       )}
                       style={{ left: col.start, width: col.size }}
                     >
-                      {loaded ? (
+                      {isActive && editing && v ? (
+                        <CellEditor
+                          label={`${v.name}, case ${row.index + 1}`}
+                          text={editing.text}
+                          numeric={v.type === 'number'}
+                          onKeyDown={editKeys}
+                          onBlur={(text) => void save(text, null)}
+                        />
+                      ) : loaded ? (
                         value === null ? (
                           <span className="text-muted/70" aria-label="Missing">·</span>
                         ) : (
@@ -189,5 +274,34 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
         })}
       </div>
     </div>
+  );
+}
+
+function CellEditor({ label, text, numeric, onKeyDown, onBlur }: { label: string; text: string; numeric: boolean; onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void; onBlur: (text: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    // Typing a character replaces the value; Enter or F2 keeps it, with the caret at the end.
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  return (
+    <input
+      ref={input}
+      aria-label={label}
+      defaultValue={text}
+      inputMode={numeric ? 'decimal' : undefined}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' || e.key === 'Enter' || e.key === 'Tab') done.current = true;
+        onKeyDown(e);
+      }}
+      onBlur={(e) => {
+        if (!done.current) onBlur(e.currentTarget.value);
+      }}
+      onMouseDown={(e) => e.stopPropagation()}
+      className={cx('absolute inset-0 z-[2] w-full bg-surface px-3 text-sm outline-2 -outline-offset-2 outline-accent', numeric && 'text-right')}
+    />
   );
 }

@@ -41,10 +41,18 @@ export interface Engine {
   run(id: string, request: RunRequest): Promise<{ result: Result; file?: DataFile }>;
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string }>;
+  /** Takes back the last change to the file, and only that one. */
+  undo(id: string): Promise<{ file: DataFile; say: string }>;
   deleteResult(id: string, resultId: string): Promise<void>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
   openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile>;
   /** Reads a file the person chose and keeps it as a data file. */
   upload(file: File, options?: { anyway?: boolean }): Promise<DataFile>;
+  /** Makes a file from a table pasted from the clipboard: tab-separated, as a spreadsheet copies it, or commas. */
+  paste(text: string, name?: string): Promise<DataFile>;
+  renameFile(id: string, name: string): Promise<DataFile>;
+  duplicateFile(id: string): Promise<FileSummary>;
+  /** Removes a file and its results for good. */
+  deleteFile(id: string): Promise<void>;
 }
