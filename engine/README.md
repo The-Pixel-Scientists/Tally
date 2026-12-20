@@ -4,10 +4,9 @@ Tally's statistics engine: the Python program that reads a person's data files a
 analysis. The interface asks it for things; the desktop shell starts it, stops it and restarts it.
 It never reaches the internet.
 
-It came from Stats Studio, the statistics service Lloyd's Register Foundation built for its own staff,
-and is used here with the Foundation's agreement (see `../NOTICE`). The analyses, their checks against
-R and the script written with each result are Stats Studio's; what belonged to running a shared web
-service has been taken out.
+It came from Stats Studio, an earlier statistics web service written by Aaron Ions Gardner (see `../NOTICE`). The
+analyses, their checks against R and the script written with each result are Stats Studio's; what
+belonged to running a shared web service has been taken out.
 
 ## What it does
 
