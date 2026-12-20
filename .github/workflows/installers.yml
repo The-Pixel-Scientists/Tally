@@ -111,10 +111,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows, os: windows-2025, bundles: 'nsis,msi', upgrade: 'nsis,msi' }
-          - { name: macos-arm64, os: macos-15, bundles: dmg, upgrade: dmg }
-          - { name: macos-x64, os: macos-15-intel, bundles: dmg }
-          - { name: linux, os: ubuntu-22.04, bundles: 'appimage,deb,rpm', upgrade: 'deb,rpm' }
+          - { name: windows, os: windows-2025, bundles: 'nsis,msi', upgrade: 'nsis,msi', addon: windows-x86_64, full: 'nsis,msi' }
+          - { name: macos-arm64, os: macos-15, bundles: dmg, upgrade: dmg, addon: darwin-aarch64, full: dmg }
+          - { name: macos-x64, os: macos-15-intel, bundles: dmg, addon: darwin-x86_64, full: dmg }
+          - { name: linux, os: ubuntu-22.04, bundles: 'appimage,deb,rpm', upgrade: 'deb,rpm', addon: linux-x86_64, full: 'deb,rpm' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,6 +164,12 @@ jobs:
             --requirement "$RUNNER_TEMP/test-tools.txt"
           cd engine
           PYTHONPATH="$tools" "$python" -m pytest -q -p no:cacheprovider
+      # The optional DuckDB add-on (#137), built for the same Python and
+      # checked to import with it. Signed below on releases.
+      - name: Build the DuckDB add-on
+        env:
+          ADDON: ${{ matrix.addon }}
+        run: $PY scripts/build_addon.py --platform "$ADDON" --out "$RUNNER_TEMP/addon"
 
       # tauri.conf.json, so a development build works without the runtime.
       # A release build also compiles the updater in (TALLY_UPDATER_PUBKEY)
@@ -224,6 +230,47 @@ jobs:
               for row in rows:
                   summary.write(f"| {row['file']} | {row['bytes'] / 1e6:.0f} MB |\n")
           PY
+      # The signed add-on goes beside the installers; addons.json in the
+      # release points the shell at it.
+      - name: Sign the DuckDB add-on and add it to the files
+        working-directory: src-tauri
+        env:
+          RELEASE: ${{ inputs.release && 'true' || 'false' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          archive=$(ls "$RUNNER_TEMP"/addon/tally-addon-*.tar.gz)
+          if [ "$RELEASE" = true ]; then
+            cargo tauri signer sign "$archive"
+            cp "$archive.sig" "$RUNNER_TEMP/installers/"
+          fi
+          cp "$archive" "$RUNNER_TEMP/installers/"
+      # Installers that already hold the add-on, for offline and managed
+      # installs. Releases and labelled pull requests only: each is another
+      # full bundling pass. In-app updates keep to the plain installers.
+      - name: Build the full installers, with the DuckDB add-on inside
+        if: ${{ inputs.release || github.event_name == 'pull_request' }}
+        working-directory: src-tauri
+        env:
+          BUNDLES: ${{ matrix.full }}
+        run: |
+          mkdir -p pyembed/addons
+          cp -R "$RUNNER_TEMP/addon/duckdb" pyembed/addons/duckdb
+          rm -rf target/release/bundle
+          cargo tauri build --config tauri.bundle.conf.json --bundles "$BUNDLES"
+          rm -rf pyembed/addons
+          out="$RUNNER_TEMP/installers"
+          find target/release/bundle -maxdepth 2 -type f \
+            \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) |
+          while read -r file; do
+            name=$(basename "$file")
+            case "$name" in
+              *-setup.exe) full="${name%-setup.exe}-full-setup.exe" ;;
+              *) full="${name%.*}-full.${name##*.}" ;;
+            esac
+            cp "$file" "$out/$full"
+          done
+          ls -l "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-${{ matrix.name }}
@@ -292,6 +339,8 @@ jobs:
       - name: Install python3 in the Fedora container to run the test script
         if: matrix.format == 'rpm'
         run: dnf install --assumeyes python3
+      - name: Set the full installers aside
+        run: mkdir -p full && find installers -name '*-full*' -exec mv {} full/ \;
       - name: Install
         env:
           FORMAT: ${{ matrix.format }}
@@ -370,6 +419,8 @@ jobs:
         with:
           name: installers-${{ matrix.from }}
           path: newer
+      - name: Set the full installers aside
+        run: mkdir -p full && find newer -name '*-full*' -exec mv {} full/ \;
       - name: Install the older version and leave a person's files behind
         env:
           FORMAT: ${{ matrix.format }}
@@ -482,6 +533,10 @@ jobs:
         run: >-
           uv export --project engine --frozen --no-dev --format cyclonedx1.5
           --output-file "$RUNNER_TEMP/records/sbom-engine.cdx.json"
+      - name: Write the DuckDB add-on's SBOM from uv.lock
+        run: >-
+          uv export --project engine --frozen --only-group duckdb --no-emit-project --format cyclonedx1.5
+          --output-file "$RUNNER_TEMP/records/sbom-addon-duckdb.cdx.json"
       - name: Write the shell's SBOM from Cargo.lock
         run: |
           cargo install cargo-cyclonedx --version "$CARGO_CYCLONEDX_VERSION" --locked

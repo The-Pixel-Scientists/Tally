@@ -465,7 +465,9 @@ def python_packages(root: Path, python: str | None) -> list[Package]:
         python = str(found)
     dump = run([python, "-I", "-c", _PYTHON_DUMP], cwd=root)
     shipped_text = run(
-        ["uv", "export", "--project", str(engine), "--frozen", "--no-dev", "--no-hashes",
+        # Every group but dev ships: the base runtime, and the optional
+        # add-ons such as duckdb (#137) that the shell can fetch.
+        ["uv", "export", "--project", str(engine), "--frozen", "--all-groups", "--no-dev", "--no-hashes",
          "--no-emit-project", "--no-header", "--no-annotate", "--format", "requirements.txt"],
         cwd=root,
     )
