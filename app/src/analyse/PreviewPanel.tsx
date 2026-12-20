@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The dialog's result as the choices stand, under the dialog (#16). It says
+// plainly that nothing is kept until the analysis is run.
+
+import { BlockView } from '../report/ResultCard.tsx';
+import type { Preview } from './usePreview.ts';
+
+export function PreviewPanel({ preview }: { preview: Preview }) {
+  if (preview.state === 'off' && !preview.why) return null;
+  const result = preview.state === 'ready' || preview.state === 'working' ? preview.result : null;
+  const firstSentence = result ? result.blocks.findIndex((b) => b.type === 'sentence') : -1;
+  const status =
+    preview.state === 'off'
+      ? preview.why
+      : preview.state === 'working'
+        ? 'Working out the preview…'
+        : preview.state === 'failed'
+          ? preview.message
+          : 'Updates as you change your choices. Nothing is kept until you run it.';
+
+  return (
+    <section aria-labelledby="preview-heading" className="flex flex-col gap-5 px-7 pb-8">
+      <div className="flex flex-col gap-1 border-b border-divider pb-2">
+        <h2 id="preview-heading" className="text-sm font-semibold tracking-wide text-muted uppercase">
+          Preview
+        </h2>
+        <p role="status" className="text-sm text-muted">
+          {status}
+        </p>
+      </div>
+      {result && (
+        <div aria-busy={preview.state === 'working' || undefined} className={preview.state === 'working' ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
+          <div className="flex flex-col gap-6">
+            {result.blocks.map((block, i) => (
+              <BlockView key={i} block={block} lead={i === firstSentence} />
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

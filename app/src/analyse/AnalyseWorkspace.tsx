@@ -17,6 +17,8 @@ import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, shown } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
+import { PreviewPanel } from './PreviewPanel.tsx';
+import { usePreview } from './usePreview.ts';
 
 export { RECORDED } from './spec.ts';
 
@@ -154,6 +156,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   const variables = file?.variables ?? [];
   const needs = procedure.needs_file && !file ? 'Open a file first.' : missing(procedure, slots);
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
+  const preview = usePreview({ engine, file, procedure: procedure.id, slots, options, needs, cannotRun: cannotReplay, running });
 
   async function submit() {
     setRunning(true);
@@ -221,6 +224,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
             </section>
           )}
         </div>
+        <PreviewPanel preview={preview} />
         {procedure.weights !== 'none' && file?.weight && (
           <div className="px-7 pb-6">
             <Notice tone="info" title={procedure.weights === 'survey' ? `Weighted by ${file.weight}` : `${file.weight} is not used here`}>
