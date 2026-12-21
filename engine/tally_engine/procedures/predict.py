@@ -553,12 +553,15 @@ def regression_multinomial(ctx, slots, o):
             r = sm.MNLogit(codes, d.X).fit(method="newton", maxiter=200, disp=False)
         if not r.mle_retvals.get("converged", True) or not np.all(np.isfinite(r.bse)):
             raise Problem("The model did not settle on an answer: a category is too small, or the predictors pick one out perfectly. Combine small categories or take a predictor out.")
-        chi = 2 * (r.llf - r.llnull)
+        # The model with intercepts alone fits each category's share, so its log likelihood is exact, not fitted:
+        # statsmodels' llnull refits it by Nelder-Mead, which took three quarters of the time on a big file.
+        llnull = float(sum(c * math.log(c / n) for c in counts if c > 0))
+        chi = 2 * (r.llf - llnull)
         pm = float(stats.chi2.sf(chi, dfm))
         cs = 1 - math.exp(-chi / n)
-        nag = cs / (1 - math.exp(2 * r.llnull / n))
+        nag = cs / (1 - math.exp(2 * llnull / n))
         res.table("Model fit", [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("nag", "Nagelkerke R squared"), col("mcf", "McFadden R squared"), col("aic", "AIC")],
-                  [{"chi": chi, "df": dfm, "p": pm, "ll": -2 * r.llf, "nag": nag, "mcf": 1 - r.llf / r.llnull, "aic": r.aic}])
+                  [{"chi": chi, "df": dfm, "p": pm, "ll": -2 * r.llf, "nag": nag, "mcf": 1 - r.llf / llnull, "aic": r.aic}])
         f = GlmFit(np.asarray(r.params).T.ravel(), np.diag(np.asarray(r.bse).T.ravel() ** 2), n, n - d.p * m, np.asarray(r.predict()), "multinomial", False)
         fit_text = f"The model was {'significant' if significant(pm) else 'not significant'}, χ²({dfm}) = {fmt_num(chi)}, {fmt_p(pm)}, Nagelkerke R² = {fmt_num(nag, 3)}"
     else:
