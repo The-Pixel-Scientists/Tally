@@ -14,7 +14,7 @@ from ..datasets import Problem
 from ..results import Result, bar_chart, box_chart, col, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, told
 from . import Opt, Slot, procedure
 from .compare import two_groups
-from .describe import proportion_ci
+from .describe import proportion_ci, shape
 
 CAT = ("nominal", "ordinal")
 MEASURE = ("scale", "ordinal")
@@ -168,7 +168,8 @@ def normality(ctx, slots, o):
             res.notice(f"{name} needs at least four cases that differ.", "warn")
             continue
         ks, ksp = lilliefors(x, dist="norm", pvalmethod="table")
-        row = {"variable": ctx.short(name), "n": len(x), "ks": float(ks), "ks_p": float(ksp), "skew": float(stats.skew(x, bias=False)), "kurt": float(stats.kurtosis(x, bias=False))}
+        sk = shape(x, len(x), float(x.std(ddof=1)))
+        row = {"variable": ctx.short(name), "n": len(x), "ks": float(ks), "ks_p": float(ksp), "skew": sk["skew"], "kurt": sk["kurtosis"]}
         if len(x) <= 5000:
             sw = stats.shapiro(x)
             row.update(sw=float(sw.statistic), sw_p=float(sw.pvalue))
