@@ -50,6 +50,8 @@ export interface HeatChart {
   min: number;
   max: number;
   decimals: number;
+  /** Circles: a square matrix (of correlations) with a circle above the diagonal, its area the size of the value and its colour the sign, and the figure below. */
+  marks?: 'cells' | 'circles';
 }
 
 export interface LineChart {
@@ -75,6 +77,8 @@ export interface ScatterChart {
   points: number[][];
   groups?: string[];
   lines?: { name: string; points: [number, number][] }[];
+  /** A band around the first line, such as its 95% confidence band: [x, low, high] points. */
+  band?: { name: string; points: [number, number, number][] };
   labels?: string[];
   /** Larger values sit lower, as in a funnel plot. */
   flip_y?: boolean;

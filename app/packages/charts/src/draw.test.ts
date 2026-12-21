@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, logTicks, mosaicTiles, slopeWay } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, logTicks, mosaicTiles, slopeWay } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -117,6 +117,23 @@ describe('charts', () => {
     expect(table.rows.map((r) => r.at(-1))).toEqual(['a', 'ab', 'b']);
     expect(table.note).toMatch(/Tukey/);
     expect(describeChart(bar)).toMatch(/share a letter.* Letters by bar: a \(a\), b \(ab\) and c \(b\)\.$/);
+  });
+
+  it('shades a scatter plot\'s confidence band and names it in a translucent swatch', () => {
+    const sc = { ...charts.find((c) => c.title === 'Scatter')!, band: { name: '95% confidence band for the line', points: [[1, 1.5, 2.5], [2, 2.5, 3.5]] } } as Chart;
+    const built = build(sc, palette, 600);
+    expect(built.plot!.querySelector('g[aria-label="area"]')).not.toBeNull();
+    expect(built.legend.at(-1)).toEqual({ name: '95% confidence band for the line', colour: palette.series[0], opacity: 0.22 });
+    expect(describeChart(sc)).toMatch(/line of best fit and a shaded 95% confidence band for the line drawn over them/);
+  });
+
+  it('draws a circles matrix as circles above the diagonal and figures below', () => {
+    expect([heatHalf(0, 1), heatHalf(1, 0), heatHalf(1, 1)]).toEqual(['circle', 'figure', 'diagonal']);
+    const m = { kind: 'heat', title: 'Pearson correlations', rows: ['a', 'b', 'c'], cols: ['a', 'b', 'c'], values: [[1, 0.5, -0.2], [0.5, 1, 0.1], [-0.2, 0.1, 1]], min: -1, max: 1, decimals: 2, marks: 'circles' } as Chart;
+    const plot = build(m, palette, 600).plot!;
+    expect(plot.querySelectorAll('g[aria-label="dot"] circle')).toHaveLength(3);
+    expect([...plot.querySelectorAll('g[aria-label="text"] text')].map((t) => t.textContent)).toEqual(['0.50', '-0.20', '0.10']);
+    expect(describeChart(m)).toMatch(/above the diagonal each pair is a circle/);
   });
 
   it('keeps a dashed reference line out of the series colours', () => {

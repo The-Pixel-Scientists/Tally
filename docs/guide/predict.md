@@ -37,6 +37,7 @@ Its options:
 - **Robust standard errors (HC3)**: off to start with. For errors more spread out in some cases than others, as in a model of countries with one row each.
 - **Checks: collinearity (VIF), Durbin-Watson, unusual cases**: on to start with.
 - **Residual charts**: on to start with.
+- **Coefficient plot with 95% intervals**: off to start with. Each predictor's standardised coefficient (Beta) with its interval, against a line at zero, so predictors in different units can be compared. With fixed effects it draws B instead.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

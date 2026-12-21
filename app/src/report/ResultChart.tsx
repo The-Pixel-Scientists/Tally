@@ -73,7 +73,7 @@ export function ResultChart({ chart }: { chart: Chart }) {
                   {l.line ? (
                     <span aria-hidden="true" className="w-4 border-t-2" style={{ borderColor: l.colour, borderTopStyle: l.line }} />
                   ) : (
-                    <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: l.colour }} />
+                    <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: l.colour, opacity: l.opacity }} />
                   )}
                   {l.name}
                 </li>

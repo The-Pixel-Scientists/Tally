@@ -244,3 +244,8 @@ def test_one_way_anova_letters_come_from_its_post_hoc_table(s):
         # Two groups share a letter exactly when the post hoc test did not find them different.
         assert (not set(letters[r["a"]]) & set(letters[r["b"]])) == (r["p"] < 0.05)
     assert "Tukey" in c["letters_note"] or "Games-Howell" in c["letters_note"]
+
+
+def test_weighted_correlation_scatter_draws_no_least_squares_band(sw):
+    [c] = sw.run("correlations", vars=["age", "score1"]).charts()
+    assert "band" not in c and c["lines"]

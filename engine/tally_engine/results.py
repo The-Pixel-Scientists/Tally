@@ -15,6 +15,7 @@ import math
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from .datasets import json_value
 
@@ -385,7 +386,29 @@ def rain_chart(title, groups, *, x_label="", y_label="", limit=400, seed=1):
     return chart
 
 
-def scatter_chart(title, x, y, *, x_label="", y_label="", groups=None, group_names=None, lines=None, labels=None, limit=3000, seed=1):
+def fit_band(x, y, points=50, level=0.95):
+    """The least-squares line through (x, y) with the confidence band for the
+    mean of y at each x: [[x, fit, lo, hi]] at `points` evenly spaced x, and
+    the slope and intercept. None when x does not vary or n < 3."""
+    x, y = np.asarray(x, dtype="float64"), np.asarray(y, dtype="float64")
+    n = len(x)
+    if n < 3 or np.ptp(x) == 0:
+        return None
+    xbar = x.mean()
+    sxx = float(((x - xbar) ** 2).sum())
+    slope = float(((x - xbar) * (y - y.mean())).sum() / sxx)
+    inter = float(y.mean() - slope * xbar)
+    s = math.sqrt(float(((y - inter - slope * x) ** 2).sum()) / (n - 2))
+    t = float(stats.t.ppf(0.5 + level / 2, n - 2))
+    out = []
+    for x0 in np.linspace(x.min(), x.max(), points):
+        fit = inter + slope * x0
+        h = t * s * math.sqrt(1 / n + (x0 - xbar) ** 2 / sxx)
+        out.append([float(x0), float(fit), float(fit - h), float(fit + h)])
+    return {"slope": slope, "intercept": inter, "points": out}
+
+
+def scatter_chart(title, x, y, *, x_label="", y_label="", groups=None, group_names=None, lines=None, labels=None, limit=3000, seed=1, band=None):
     x = np.asarray(x, dtype="float64")
     y = np.asarray(y, dtype="float64")
     idx = np.arange(len(x))
@@ -404,6 +427,8 @@ def scatter_chart(title, x, y, *, x_label="", y_label="", groups=None, group_nam
         chart["groups"] = [str(g) for g in group_names]
     if lines:
         chart["lines"] = lines
+    if band:
+        chart["band"] = band
     if labels is not None:
         chart["labels"] = [str(labels[i]) for i in idx]
     if note:

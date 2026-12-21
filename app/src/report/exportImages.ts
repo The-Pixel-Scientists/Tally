@@ -62,6 +62,7 @@ export function chartSvg(svg: SVGSVGElement, legend: LegendEntry[], theme: Chart
       mark.setAttribute('height', '12');
       mark.setAttribute('rx', '2');
       mark.setAttribute('fill', entry.colour);
+      if (entry.opacity !== undefined) mark.setAttribute('fill-opacity', String(entry.opacity));
     }
     const label = doc.createElementNS(SVG, 'text');
     label.setAttribute('x', String(x + 22));
