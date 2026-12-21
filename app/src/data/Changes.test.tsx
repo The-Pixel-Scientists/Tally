@@ -127,6 +127,25 @@ describe('Changing the file', () => {
     expect(screen.getByRole('tab', { name: 'Steps' })).toBeTruthy();
   });
 
+  it('marks the steps a connected assistant made', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const file = engine.file.bind(engine);
+    vi.spyOn(engine, 'file').mockImplementation(async (id) => ({
+      ...(await file(id)),
+      steps: [
+        { id: 's1', op: 'compute', say: 'total made.', at: '2026-12-21T02:00:00Z' },
+        { id: 's2', op: 'recode', say: 'q1 recoded into q1r.', at: '2026-12-21T02:05:00Z', by: 'assistant' },
+      ],
+    }));
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('tab', { name: 'Steps (2)' }));
+    const items = within(screen.getByRole('list', { name: /Changes to/ })).getAllByRole('listitem');
+    expect(items[0]!.textContent).not.toContain('by your assistant');
+    expect(items[1]!.textContent).toContain('by your assistant');
+  });
+
   it('opens the new file a summary by group makes, leaving this one unchanged', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);

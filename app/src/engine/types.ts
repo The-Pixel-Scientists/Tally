@@ -123,6 +123,8 @@ export type Cell = string | number | null;
 /** The engine's MCP server for an AI assistant the person runs themselves (#128). Off unless they turn it on. */
 export interface Assistant {
   enabled: boolean;
+  /** Whether the assistant may also make the gentler Data-menu changes. Only counts while enabled; off by default. */
+  changes?: boolean;
   command: string;
   args: string[];
   env: Record<string, string>;
@@ -262,4 +264,6 @@ export interface Step {
   op: string;
   say: string;
   at: string;
+  /** "assistant" when a connected assistant made the change. */
+  by?: string;
 }

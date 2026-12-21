@@ -38,7 +38,10 @@ export function StepsView({ file }: { file: DataFile }) {
               <span className="w-8 shrink-0 text-right text-xs text-muted tabular-nums">{i + 1}</span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm">{st.say}</span>
-                <span className="text-xs text-muted">{time(st.at)}</span>
+                <span className="text-xs text-muted">
+                  {time(st.at)}
+                  {st.by === 'assistant' && ' · by your assistant'}
+                </span>
               </span>
               {newest ? (
                 <Button onClick={() => void undoChange()}>Undo</Button>

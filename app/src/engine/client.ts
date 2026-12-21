@@ -90,7 +90,8 @@ export interface Engine {
   saveProject(id: string, path?: string): Promise<DataFile>;
   /** The MCP server's settings (#128). */
   assistant(): Promise<Assistant>;
-  setAssistant(enabled: boolean): Promise<Assistant>;
+  /** Turns the connection, or the assistant's leave to change data, on or off. Turning the connection off also takes that leave back. */
+  setAssistant(change: { enabled?: boolean; changes?: boolean }): Promise<Assistant>;
   /** The newest calls an assistant made: results and summaries only, never rows. */
   assistantActivity(): Promise<AssistantCall[]>;
   /** Removes a file and its results for good. */
