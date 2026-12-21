@@ -99,6 +99,13 @@ describe('charts', () => {
     expect(describeChart({ ...sl, description: undefined })).toMatch(/^Slope chart from before to after: each case as a line, 1 case higher on after, 1 case lower and 1 case the same/);
   });
 
+  it('gives each point of a line across categories its own interval, not a band between them', () => {
+    const means = charts.find((c) => c.title === 'Means' && c.kind === 'line')!;
+    const plot = build(means, palette, 600).plot!;
+    expect(plot.querySelector('g[aria-label="area"]')).toBeNull();
+    expect(plot.querySelector('g[aria-label="rule"]')).not.toBeNull();
+  });
+
   it('keeps a dashed reference line out of the series colours', () => {
     const legend = build(charts[4]!, palette, 600).legend;
     expect(legend).toEqual([

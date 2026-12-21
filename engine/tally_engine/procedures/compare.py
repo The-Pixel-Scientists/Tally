@@ -520,11 +520,16 @@ def anova_factorial(ctx, slots, o):
         else:
             b = factors[1]
             m = emm(d, f, df, [a, b], w)
-            series = [{"name": d.labels[b][lb], "values": [next(x["mean"] for x in m if x["levels"][a] == la and x["levels"][b] == lb) for la in d.factors[a]]} for lb in d.factors[b]]
+            cell = {(x["levels"][a], x["levels"][b]): x for x in m}
+            series = [{"name": d.labels[b][lb], **{k: [cell[(la, lb)][key] for la in d.factors[a]] for k, key in (("values", "mean"), ("lo", "lo"), ("hi", "hi"))}} for lb in d.factors[b]]
+            # The plot reads the model's own test of these two factors' interaction, when the model has one.
+            inter = next(((F, q, dfe, p) for t, F, q, dfe, p, _ in effects if t.kind == "interaction" and set(t.vars) == {a, b}), None)
             res.chart(told(line_chart(f"Estimated mean of {ctx.short(y_name)}: {ctx.short(a)} by {ctx.short(b)}", [d.labels[a][la] for la in d.factors[a]], series, x_label=ctx.short(a), y_label=f"Mean of {ctx.short(y_name, 40)}"),
-                           headline=f"Estimated mean of {ctx.short(y_name)} by {ctx.short(a)} and {ctx.short(b)}",
-                           description=f"Lines of the estimated marginal mean of {ctx.short(y_name)} across the groups of {ctx.short(a)}, one for each of {len(series)} groups of {ctx.short(b)}. "
-                                       "Lines that are not parallel suggest an interaction; the model's tests are in the table above.",
+                           headline=(f"Estimated mean of {ctx.short(y_name)} by {ctx.short(a)} and {ctx.short(b)}" if inter is None
+                                     else f"The effect of {ctx.short(a)} on {ctx.short(y_name)} {'depended' if significant(inter[3]) else 'did not clearly depend'} on {ctx.short(b)}"),
+                           description=f"Lines of the estimated marginal mean of {ctx.short(y_name)} across the groups of {ctx.short(a)}, one for each of {len(series)} groups of {ctx.short(b)}, each point with its 95% confidence interval. "
+                                       + ("Lines that are not parallel suggest an interaction; the model's tests are in the table above." if inter is None
+                                          else f"Lines that are not parallel suggest an interaction; the model's test of it gives F({inter[1]}, {int(inter[2])}) = {fmt_num(inter[0])}, {fmt_p(inter[3])}."),
                            n=len(df)))
     formula = " * ".join(f"C({x}, Sum)" for x in factors) if o["interactions"] else " + ".join(f"C({x}, Sum)" for x in factors)
     res.code = ctx.code_intro([y_name] + factors + covs) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nmodel = smf.ols('{y_name} ~ {formula}{''.join(' + ' + c for c in covs)}', data=df).fit()\nprint(sm.stats.anova_lm(model, typ=3))\n"

@@ -90,6 +90,7 @@ Its options:
 - **First group (leave empty if there are only two)**: text.
 - **Second group**: text.
 - **Box plot**: on to start with.
+- **Medians with 95% intervals**: off to start with. Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -106,6 +107,7 @@ Its options:
 
 - **Which groups differ (Dunn's test, Bonferroni)**: on to start with.
 - **Box plot**: on to start with.
+- **Medians with 95% intervals**: off to start with. Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals, naming the pairs Dunn's test finds different.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
