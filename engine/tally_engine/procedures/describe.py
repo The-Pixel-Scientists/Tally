@@ -160,6 +160,38 @@ def _scale_chart(ctx, items):
                 n=max(n for *_, n in items))
 
 
+def _most_common(ctx, name: str, sums) -> tuple[str, list[str]]:
+    """The start of the sentence naming the most common answer, and the
+    labels of every answer that ties for it (#254): which of two equal
+    answers came first is only the order they sort in, so both are named.
+    Past three ties it says how many rather than list them."""
+    top = float(sums.max())
+    tops = [ctx.vlabel(name, v) for v, w in sums.items() if np.isclose(float(w), top, rtol=1e-9, atol=0)]
+    short = ctx.short(name)
+    if len(tops) == 1:
+        return f"The most common answer for {short} was “{tops[0]}”, given by", tops
+    if len(tops) == len(sums):
+        return f"All {len(tops)} answers for {short} were equally common, each given by", tops
+    if len(tops) <= 3:
+        return f"The most common answers for {short} were " + _and(tops) + ", each given by", tops
+    return f"{len(tops)} answers tied as the most common for {short}, each given by", tops
+
+
+def _most_common_headline(short: str, tops: list[str], answers: int) -> str:
+    if len(tops) == 1:
+        return f"“{tops[0]}” was the most common answer for {short}"
+    if len(tops) == answers:
+        return f"All {answers} answers for {short} were equally common"
+    if len(tops) <= 3:
+        return _and(tops) + f" tied as the most common answers for {short}"
+    return f"{len(tops)} answers tied as the most common for {short}"
+
+
+def _and(labels: list[str]) -> str:
+    quoted = [f"“{x}”" for x in labels]
+    return ", ".join(quoted[:-1]) + " and " + quoted[-1]
+
+
 @procedure(
     "frequencies", "describe", "Frequencies", "How many cases gave each answer?",
     slots=[Slot("vars", "Variables", types=ANY, max=None, hint="One table for each")],
@@ -226,8 +258,8 @@ def frequencies(ctx, slots, o):
         if o["ci"]:
             notes.append(f"Intervals are for the {'percentages of those asked' if counted else 'valid percentages'}: " + ("made on the logit scale from linearised standard errors." if ctx.weighted else "Wilson's method."))
         res.table(ctx.label(name), cols, rows, notes)
-        top_value = grouped["sum"].idxmax()
-        res.sentence(f"The most common answer for {ctx.short(name)} was “{ctx.vlabel(name, top_value)}”, given by {fmt_num(100 * grouped['sum'].max() / w_valid, 1)}% of the "
+        most, tops = _most_common(ctx, name, grouped["sum"])
+        res.sentence(f"{most} {fmt_num(100 * grouped['sum'].max() / w_valid, 1)}% of the "
                      + (f"{fmt_n(n_valid)} cases asked, {_marked_words(ctx, name)} included" + (f" ({fmt_n(len(df) - n_valid)} were not asked or left it blank)." if len(df) > n_valid else ".")
                         if counted else
                         f"{fmt_n(n_valid)} cases with an answer" + (f" ({fmt_n(len(df) - n_valid)} were missing)." if len(df) > n_valid else ".")))
@@ -245,7 +277,7 @@ def frequencies(ctx, slots, o):
             (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": of_valid, "values": [100 * v / w_valid for v in shown["sum"]]}],
                                      y_label=of_valid, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18,
                                      errors=[[[r["lo"], r["hi"]] for r in rows[:len(shown)]]] if o["ci"] else None),       # design-based with a weight on
-                           headline=f"“{ranked[0][0]}” was the most common answer for {ctx.short(name)}",
+                           headline=_most_common_headline(ctx.short(name), tops, len(grouped)),
                            description=f"A bar chart of {ctx.short(name)}, as a {of_valid.lower()} of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}.",
                            n=n_valid))
         elif o["chart"] in ("bar", "scale") and var["type"] == "number":
