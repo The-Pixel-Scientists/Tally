@@ -453,6 +453,35 @@ mod tests {
         assert!(check(&report).is_err());
     }
 
+    /// Writes sample PDFs to the folder named by TALLY_PDF_SAMPLES, for
+    /// veraPDF to check in CI (#99): sample-ua1.pdf must pass PDF/UA-1.
+    #[test]
+    fn writes_samples_for_verapdf() {
+        let Some(dir) = std::env::var_os("TALLY_PDF_SAMPLES") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut report = sample("Two bars: North 640, South 564.");
+        report.blocks.push(Block::Heading {
+            text: "Method".into(),
+            level: 2,
+        });
+        report.blocks.push(Block::Code {
+            text: "income_band = cut(income, [0, 20000, 40000])".into(),
+        });
+        std::fs::write(
+            dir.join("sample-ua1.pdf"),
+            render(&report, Standard::Ua1).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("sample-tagged.pdf"),
+            render(&report, Standard::Tagged).unwrap(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn fonts_are_the_ones_recorded() {
         use sha2::{Digest, Sha256};

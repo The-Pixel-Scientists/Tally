@@ -332,4 +332,26 @@ jobs:
       # The tests start the stub engine with python3 on 127.0.0.1.
       - name: Run the shell's tests
         working-directory: src-tauri
+        env:
+          TALLY_PDF_SAMPLES: ${{ runner.temp }}/pdf-samples
         run: cargo test --locked
+      # The PDF report export claims PDF/UA-1 when asked (#96); veraPDF, the
+      # reference checker, must agree (#99). Java and Maven come with the
+      # runner, and veraPDF never ships with Tally.
+      - name: Check the PDF/UA-1 sample with veraPDF
+        env:
+          VERAPDF_VERSION: 1.28.2
+          SAMPLES: ${{ runner.temp }}/pdf-samples
+        run: |
+          dir="$RUNNER_TEMP/verapdf"
+          mkdir -p "$dir"
+          cat > "$dir/pom.xml" <<POM
+          <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
+          <groupId>tally</groupId><artifactId>verapdf</artifactId><version>1</version>
+          <dependencies><dependency><groupId>org.verapdf.apps</groupId><artifactId>greenfield-apps</artifactId><version>${VERAPDF_VERSION}</version></dependency></dependencies>
+          </project>
+          POM
+          mvn --batch-mode --quiet -f "$dir/pom.xml" dependency:copy-dependencies -DoutputDirectory="$dir/lib"
+          out=$(java -cp "$dir/lib/*" org.verapdf.apps.GreenfieldCliWrapper --flavour ua1 --format text "$SAMPLES/sample-ua1.pdf")
+          echo "$out"
+          grep -q '^PASS ' <<<"$out"
