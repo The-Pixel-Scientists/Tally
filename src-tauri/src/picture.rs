@@ -22,11 +22,28 @@ static FONTS: LazyLock<Arc<FontdbResolver>> = LazyLock::new(|| Arc::new(FontdbRe
 
 /// Draws `svg` at `scale` times its size and returns the PNG's bytes.
 pub fn render(svg: &str, scale: f32) -> Result<Vec<u8>, String> {
+    render_to(svg, Target::Scale(scale))
+}
+
+/// How big a picture is.
+#[derive(Clone, Copy, Debug)]
+pub enum Target {
+    /// The SVG's own size times this.
+    Scale(f32),
+    /// Exactly this many pixels, such as 1920 by 1080 for a slide (#101):
+    /// the chart as large as fits, centred on white.
+    Fit { width: u32, height: u32 },
+}
+
+/// Draws `svg` to `target` and returns the PNG's bytes.
+pub fn render_to(svg: &str, target: Target) -> Result<Vec<u8>, String> {
     if svg.len() > MAX_SVG {
         return Err("That chart is too large to make a picture of.".into());
     }
-    if !(scale.is_finite() && scale > 0.0 && scale <= 8.0) {
-        return Err("The picture's scale must be between 0 and 8.".into());
+    if let Target::Scale(scale) = target {
+        if !(scale.is_finite() && scale > 0.0 && scale <= 8.0) {
+            return Err("The picture's scale must be between 0 and 8.".into());
+        }
     }
     let options = Options {
         resources_dir: None,
@@ -46,29 +63,53 @@ pub fn render(svg: &str, scale: f32) -> Result<Vec<u8>, String> {
     let tree = usvg::Tree::from_str(svg, &options, &resolvers)
         .map_err(|e| format!("The chart could not be read: {e}"))?;
     let size = tree.size();
-    let width = (size.width() * scale).ceil() as u64;
-    let height = (size.height() * scale).ceil() as u64;
+    let (width, height, transform) = match target {
+        Target::Scale(scale) => (
+            (size.width() * scale).ceil() as u64,
+            (size.height() * scale).ceil() as u64,
+            Transform::from_scale(scale, scale),
+        ),
+        Target::Fit { width, height } => {
+            let scale = (width as f32 / size.width()).min(height as f32 / size.height());
+            let dx = (width as f32 - size.width() * scale) / 2.0;
+            let dy = (height as f32 - size.height() * scale) / 2.0;
+            (
+                u64::from(width),
+                u64::from(height),
+                Transform::from_scale(scale, scale).post_translate(dx, dy),
+            )
+        }
+    };
     if width == 0 || height == 0 || width * height > MAX_PIXELS {
         return Err("That picture would be too large.".into());
     }
     let mut pixmap = Pixmap::new(width as u32, height as u32)
         .ok_or("There is not enough memory for that picture.")?;
-    resvg::render(
-        &tree,
-        Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
-    );
+    if matches!(target, Target::Fit { .. }) {
+        pixmap.fill(resvg::tiny_skia::Color::WHITE);
+    }
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
     pixmap
         .encode_png()
         .map_err(|e| format!("The picture could not be written: {e}"))
 }
 
-/// The SVG `svg` as a PNG at `scale` times its size (2 when left out),
-/// returned as base64, ready for `save_picked_file` or an export.
+/// The SVG `svg` as a PNG, returned as base64, ready for `save_picked_file`
+/// or an export: at `scale` times its size (2 when left out), or, with
+/// `width` and `height`, exactly that size with the chart fitted in.
 #[tauri::command]
-pub async fn svg_to_png(svg: String, scale: Option<f32>) -> Result<String, String> {
-    let scale = scale.unwrap_or(2.0);
-    let png = tauri::async_runtime::spawn_blocking(move || render(&svg, scale))
+pub async fn svg_to_png(
+    svg: String,
+    scale: Option<f32>,
+    width: Option<u32>,
+    height: Option<u32>,
+) -> Result<String, String> {
+    let target = match (width, height) {
+        (Some(width), Some(height)) => Target::Fit { width, height },
+        (None, None) => Target::Scale(scale.unwrap_or(2.0)),
+        _ => return Err("Give both a width and a height, or neither.".into()),
+    };
+    let png = tauri::async_runtime::spawn_blocking(move || render_to(&svg, target))
         .await
         .map_err(|e| e.to_string())??;
     Ok(base64::engine::general_purpose::STANDARD.encode(png))
@@ -123,6 +164,38 @@ mod tests {
         let png = render(&svg, 1.0).unwrap();
         assert_eq!(pixel(&png, 1, 1)[3], 0, "the file was not drawn");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn fits_a_slide_exactly_and_centres_the_chart() {
+        let png = render_to(
+            CHART,
+            Target::Fit {
+                width: 1920,
+                height: 1080,
+            },
+        )
+        .unwrap();
+        let pixmap = Pixmap::decode_png(&png).unwrap();
+        assert_eq!((pixmap.width(), pixmap.height()), (1920, 1080));
+        // 100 by 50 scales by 19.2 to 1920 by 960, leaving 60 pixels of
+        // white above and below. The bar's top left, (10, 10), lands at
+        // (192, 252).
+        assert_eq!(pixel(&png, 960, 20), [255, 255, 255, 255], "white margin");
+        assert_eq!(
+            pixel(&png, 300, 400),
+            [0x2f, 0x6f, 0xde, 255],
+            "inside the bar"
+        );
+        assert_eq!(pixel(&png, 300, 240), [255, 255, 255, 255], "above the bar");
+        assert!(render_to(
+            CHART,
+            Target::Fit {
+                width: 20000,
+                height: 20000
+            }
+        )
+        .is_err());
     }
 
     #[test]
