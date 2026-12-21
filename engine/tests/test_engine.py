@@ -1098,6 +1098,53 @@ def test_only_columns_with_few_values_are_stored_as_dictionaries(tmp_path):
     assert back["income"].equals(df["income"])
 
 
+def test_the_output_as_report_blocks_says_what_the_word_file_says(client):
+    """format "blocks" answers the output as the plain blocks the shell lays
+    out as a PDF (#96), with every word the Word file has, in the same
+    order, and each chart keyed for the page to fill in its picture."""
+    from docx import Document
+
+    f = upload(client, data("study"))
+    run = [client.post(f"/files/{f['id']}/run", json={"procedure": p, "spec": {"slots": s}}, headers=ME).json()["result"]
+           for p, s in (("frequencies", {"vars": ["region"]}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}), ("descriptives", {"vars": ["score1"]}))]
+    at = [i for i, b in enumerate(run[0]["blocks"]) if b["type"] == "chart"][0]
+    key = f"{run[0]['id']}/{at}"
+    charts = {key: {"description": "A bar chart: North has the most.", "table": {"caption": "Region", "columns": ["Region", "Per cent"], "rows": [["North", "31"], ["South"]]}}}
+    url = f"/files/{f['id']}/output/export"
+    got = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME)
+    assert got.status_code == 200 and got.headers["content-type"].startswith("application/json")
+    report = got.json()
+    assert report["title"] == "Tally output" and report["subtitle"] == f"File: {f['name']}. 3 results."
+    blocks = report["blocks"]
+    assert {b["kind"] for b in blocks} <= {"heading", "paragraph", "note", "table", "chart"}
+    for b in blocks:
+        if b["kind"] == "table":
+            assert all(len(r) == len(b["columns"]) for r in b["rows"]) and len(b.get("align", b["columns"])) == len(b["columns"])
+        if b["kind"] == "chart":
+            assert isinstance(b["description"], str) and b["svg"] == "" and "/" in b["key"]
+    chart = next(b for b in blocks if b["kind"] == "chart" and b["key"] == key)
+    assert chart["description"] == "A bar chart: North has the most." and chart["source"] == "Source: survey · N = 600"
+    after = blocks[blocks.index(chart) + 1]
+    assert after["kind"] == "table" and after["rows"] == [["North", "31"], ["South", ""]], "the data under the chart, short rows filled out"
+
+    words = []
+    for b in blocks:
+        words += [b.get(k) or "" for k in ("text", "caption", "description", "source", "note")]
+        words += b.get("columns", []) + [c for r in b.get("rows", []) for c in r]
+    said = " \n".join(words + [report["title"], report["subtitle"]])
+    doc = Document(io.BytesIO(client.post(url, json={"format": "docx", "charts": charts}, headers=ME).content))
+    in_word = [p.text for p in doc.paragraphs if p.text.strip()] + [c.text for t in doc.tables for row in t.rows for c in row.cells if c.text.strip()]
+    assert in_word and [w for w in in_word if w not in said] == []
+    from tally_engine import export
+    bare = export.to_blocks([{"id": "r", "title": "T", "blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "Region"}}]}], {"name": "f"}, {})
+    assert bare["blocks"][-1]["description"] == "", "no words to read out: left empty for the PDF export to refuse, not filled with the title"
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
+    drawn = client.post(url, json={"format": "blocks", "charts": charts, "pictures": {key: {"light": svg, "dark": svg}}}, headers=ME).json()
+    assert next(b for b in drawn["blocks"] if b.get("key") == key)["svg"] == svg, "the light picture the page sent, when it sent one"
+    only = client.post(url, json={"format": "blocks", "only": run[2]["id"]}, headers=ME).json()
+    assert only["subtitle"].endswith("1 result.") and only["blocks"][0] == {"kind": "heading", "level": 1, "text": run[2]["title"]}
+
+
 def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     """Issue #88: running a Report again on another file brings each chart's
     changes to the same chart of the new run. Changes that no longer have a

@@ -152,6 +152,67 @@ def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | N
     raise Problem("Output downloads as Word (docx), Excel (xlsx) or a web page (html).")
 
 
+# ---------------------------------------------------------------- report blocks
+
+def to_blocks(items, meta, charts, pictures=None) -> dict:
+    """The output as the plain blocks a laid-out report is made of (the
+    shell's PDF export, #96): {title, subtitle, blocks}, each block one of
+    heading {level, text}, paragraph {text}, note {text}, table {caption,
+    columns, rows, align, note} and chart {key, svg, description, caption,
+    source}. It says what the Word file says, in the same order and the
+    same words: cells as format_value writes them, the context line, the
+    chart's headline, description and source, and the data the page shows
+    under it. A chart's svg is its light picture when the page sent
+    pictures (svg_pictures), and otherwise left empty for the page to fill
+    in from what it drew, by key ("<result id>/<block number>"). A chart nobody has
+    described keeps an empty description: a title is not alternative text,
+    and the PDF export refuses such a chart in plain words rather than
+    claim it can be read out (docs/STUDIO.md)."""
+    blocks: list[dict] = []
+
+    def table(caption, columns, rows, align, note) -> None:
+        blocks.append({"kind": "table", "caption": caption, "columns": columns, "rows": rows, "note": note, **({"align": align} if align else {})})
+
+    for result in items:
+        if own(result) == "heading":
+            blocks.append({"kind": "heading", "level": 1, "text": result["text"]})
+            continue
+        if own(result) == "note":
+            blocks += [{"kind": "paragraph", "text": line} for line in result["text"].split("\n\n")]
+            continue
+        blocks.append({"kind": "heading", "level": 1, "text": result.get("title") or "Result"})
+        note = describe_context(result)
+        stamp = (result.get("at") or "")[:16].replace("T", " ")
+        if note or stamp:
+            blocks.append({"kind": "note", "text": "; ".join(x for x in (stamp, note) if x)})
+        for i, block in enumerate(result.get("blocks", [])):
+            kind = block.get("type")
+            if kind == "heading":
+                blocks.append({"kind": "heading", "level": 2, "text": block["text"]})
+            elif kind in ("sentence", "text"):
+                blocks.append({"kind": "paragraph", "text": block["text"]})
+            elif kind == "notice":
+                blocks.append({"kind": "note", "text": block["text"]})
+            elif kind == "table":
+                cols = block["columns"]
+                table(block["title"], [c.get("label") or "" for c in cols], table_cells(block),
+                      ["start" if c.get("format") == "text" else "end" for c in cols], " ".join(block.get("footnotes") or []))
+            elif kind == "chart":
+                key = f"{result.get('id')}/{i}"
+                chart, said = block["chart"], charts.get(key)
+                if not (said and said["description"]) and chart.get("description"):
+                    said = {"description": chart["description"], "table": (said or {}).get("table")}
+                if chart.get("subtitle"):
+                    blocks.append({"kind": "note", "text": chart["subtitle"]})
+                blocks.append({"kind": "chart", "key": key, "svg": ((pictures or {}).get(key) or {}).get("light", ""), "description": (said or {}).get("description") or "",
+                               "caption": chart.get("headline") or "", "source": source_line(chart)})
+                if said and said["table"]:
+                    t = said["table"]
+                    table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
+        blocks += [{"kind": "paragraph", "text": line} for line in (result.get("note") or "").split("\n\n") if line]
+    return {"title": TITLE, "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
+
+
 # ---------------------------------------------------------------- Word
 
 def to_docx(items, meta, images, charts) -> bytes:

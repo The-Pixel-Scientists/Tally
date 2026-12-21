@@ -903,7 +903,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     @app.post("/files/{file_id}/output/export")
     async def export_output(file_id: str, request: Request):
         """The output as Word, Excel, a web page or a Python script that works
-        it out again. The page sends the charts it has drawn as PNG pictures
+        it out again, or as the blocks of a report for the page to lay out
+        ("blocks": export.to_blocks, answered as JSON). The page sends the charts it has drawn as PNG pictures
         (images: {"<result id>/<block>": data URL}), and the words and table
         it shows under each (charts: {"<result id>/<block>": {description,
         table: {caption, columns, rows, note?} | null}}). A web page takes
@@ -941,6 +942,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                         images[str(key)] = png
             charts = exporting.chart_words(data.get("charts"))
             pictures = exporting.svg_pictures(data.get("pictures"))
+            if data.get("format") == "blocks":      # for the page to lay out as a PDF (#96): words, no file
+                return exporting.to_blocks(items, meta, charts, pictures)
             out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts, pictures)
             return send(files, out, ctype, f"{name} output.{ext}", path)
         return await run_in_threadpool(work)
