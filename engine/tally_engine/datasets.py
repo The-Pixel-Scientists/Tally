@@ -538,6 +538,7 @@ def add_step(meta: dict, step: dict | None) -> None:
     step = step or {}
     meta["steps"] = (list(meta.get("steps") or []) + [{
         "id": new_id()[:12], "op": str(step.get("op") or "change"), "say": str(step.get("say") or "Data changed."), "at": iso(),
+        **({"by": str(step["by"])} if step.get("by") else {}),     # "assistant": a change a connected assistant made (assistant.py)
     }])[-UNDO_LEVELS:]
 
 
