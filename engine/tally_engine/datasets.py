@@ -31,6 +31,7 @@ import keyword
 import math
 import os
 import re
+import unicodedata
 import secrets
 import tempfile
 from dataclasses import dataclass
@@ -93,9 +94,21 @@ def clean_name(text: str, limit: int = 120) -> str:
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
+# Letters that do not come apart into a plain letter and an accent, and the plain letters that stand for them.
+PLAIN_LETTERS = str.maketrans({"ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE",
+                               "đ": "d", "Đ": "D", "ð": "d", "Ð": "D", "þ": "th", "Þ": "Th", "ı": "i"})
+
+
+def plain_letters(text: str) -> str:
+    """Accents taken off: Région is Region, Ålesund is Alesund, Øre is Ore."""
+    folded = unicodedata.normalize("NFKD", str(text).translate(PLAIN_LETTERS))
+    return "".join(c for c in folded if not unicodedata.combining(c))
+
+
 def safe_var_name(raw: str, taken: set[str]) -> str:
-    """A name an expression can use: letters, digits and underscores."""
-    name = re.sub(r"[^A-Za-z0-9_]+", "_", str(raw).strip()).strip("_") or "var"
+    """A name an expression can use: letters, digits and underscores, with
+    accented letters given without their accents."""
+    name = re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(str(raw).strip())).strip("_") or "var"
     if name[0].isdigit():
         name = "v" + name
     if keyword.iskeyword(name) or name.lower() in ("and", "or", "not", "if", "in", "true", "false", "missing"):
@@ -494,6 +507,21 @@ def maybe_dates(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+NO_HEADING = re.compile(r"^Unnamed: (\d+)(?:_level_\d+)?$")       # what pandas calls a column whose heading was blank
+
+
+def name_and_label(col, taken: set[str]) -> tuple[str, str]:
+    """A column's variable name, and the label to keep when the name is not
+    the heading as it was. A column with no heading is column_8, labelled
+    "Column 8 (no heading)", counted as a person counts."""
+    blank = NO_HEADING.match(str(col))
+    if blank:
+        k = int(blank.group(1)) + 1
+        return safe_var_name(f"column_{k}", taken), f"Column {k} (no heading)"
+    name = safe_var_name(col, taken)
+    return name, (str(col) if str(col) != name else "")
+
+
 def adopt_frame(df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple[pd.DataFrame, list[dict]]:
     """Rename the columns to names an expression can use, keep the original
     as the label where there is none, and describe every variable."""
@@ -501,11 +529,11 @@ def adopt_frame(df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple
     taken: set[str] = set()
     renamed, info = {}, {}
     for col in df.columns:
-        name = safe_var_name(col, taken)
+        name, label = name_and_label(col, taken)
         renamed[col] = name
         k = dict(known.get(col) or {})
-        if not k.get("label") and str(col) != name:
-            k["label"] = str(col)
+        if not k.get("label") and label:
+            k["label"] = label
         info[name] = k
     df = tidy_frame(df.rename(columns=renamed))
     return df, build_variables(df, info)
@@ -890,11 +918,11 @@ class Files:
         info: dict[str, dict] = {}
         names = []
         for col in original:
-            n = safe_var_name(col, taken)
+            n, label = name_and_label(col, taken)
             names.append(n)
             k = dict(known.get(col) or {})
-            if not k.get("label") and str(col) != n:
-                k["label"] = str(col)
+            if not k.get("label") and label:
+                k["label"] = label
             info[n] = k
         variables, arrays, empties = [], [], {}
         for i in range(0, len(original), batch):

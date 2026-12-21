@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import duck, survey
-from .datasets import BASES, NAME_RE, Problem, apply_missing, clean_name, code_key, missing_mask
+from .datasets import BASES, NAME_RE, Problem, apply_missing, clean_name, code_key, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
@@ -268,7 +268,7 @@ def dummies(meta, df, o):
         raise Problem(f"{n} has {len(levels)} categories; indicator variables are made for up to 30.")
     out, known, taken = df.copy(), {}, set(df.columns)
     for v in levels:
-        raw = re.sub(r"[^A-Za-z0-9_]+", "_", f"{n}_{code_key(v)}").strip("_")[:60]
+        raw = re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(f"{n}_{code_key(v)}")).strip("_")[:60]
         name, k = raw, 2
         while name.lower() in {t.lower() for t in taken}:
             name, k = f"{raw}_{k}", k + 1
@@ -713,7 +713,7 @@ def restructure(meta, df, o):
     taken = set(ids)
     for n in names:
         for lv in levels:
-            raw = re.sub(r"[^A-Za-z0-9_]+", "_", f"{n}_{code_key(lv)}").strip("_")[:60]
+            raw = re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(f"{n}_{code_key(lv)}")).strip("_")[:60]
             name, k = raw, 2
             while name.lower() in {t.lower() for t in taken}:
                 name, k = f"{raw}_{k}", k + 1
