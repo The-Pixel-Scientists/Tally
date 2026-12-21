@@ -1220,3 +1220,37 @@ def test_every_export_draws_a_note_as_written(client):
     sheet = client.post(url, json={"format": "xlsx"}, headers=ME)
     cells = [c.value for ws in openpyxl.load_workbook(io.BytesIO(sheet.content)) for row in ws.iter_rows() for c in row if c.value]
     assert "• North" in cells and "1. first" in cells
+
+
+def test_a_figure_in_a_note_follows_its_result_to_a_new_run(client):
+    """Issue #94: a note quotes a figure by its place in a result's table.
+    Every export shows what that place holds, and running the Report on
+    another file points the figure at the new result, so the words follow
+    the new data."""
+    from tally_engine.results import format_value
+
+    study = data("study")
+    a = upload(client, study, name="first wave.csv")
+    b = upload(client, study[study["gender"] == 1], name="second wave.csv")
+    ran = client.post(f"/files/{a['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, blk in enumerate(ran["blocks"]) if blk["type"] == "table")
+    table = ran["blocks"][at]
+    key = next(c["key"] for c in table["columns"] if c["format"] in ("n", "int"))
+    token = f"{{{{figure:{ran['id']}/{at}/0/{key}}}}}"
+    client.post(f"/files/{a['id']}/output", json={"kind": "note", "text": f"The first group had **{token}** people."}, headers=ME)
+    page = client.post(f"/files/{a['id']}/output/export", json={"format": "html"}, headers=ME).text
+    fmt = next(c["format"] for c in table["columns"] if c["key"] == key)
+    first = format_value(table["rows"][0][key], fmt)
+    assert f"<p>The first group had <strong>{first}</strong> people.</p>" in page
+    laid = client.post(f"/files/{a['id']}/output/export", json={"format": "blocks", "charts": {}}, headers=ME).json()
+    assert {"kind": "paragraph", "text": f"The first group had {first} people."} in laid["blocks"]
+
+    out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()["results"]
+    new = next(r for r in out if r.get("procedure") == "frequencies")
+    note = next(r for r in out if r.get("kind") == "note")
+    assert note["text"] == f"The first group had **{{{{figure:{new['id']}/{at}/0/{key}}}}}** people."
+    again = client.post(f"/files/{b['id']}/output/export", json={"format": "html"}, headers=ME).text
+    second = format_value(new["blocks"][at]["rows"][0][key], fmt)
+    assert second != first and f"<strong>{second}</strong>" in again
+    client.delete(f"/files/{b['id']}/output/{new['id']}", headers=ME)
+    assert "[figure no longer in the output]" in client.post(f"/files/{b['id']}/output/export", json={"format": "html"}, headers=ME).text

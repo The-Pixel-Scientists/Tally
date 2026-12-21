@@ -71,7 +71,10 @@ describe('Download', () => {
     await screen.findByRole('grid');
     await user.keyboard('{Control>}3{/Control}');
     await user.click(await screen.findByRole('button', { name: /^Download/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Word document/ }));
+    const word = await screen.findByRole('menuitem', { name: /^Word document/ });
+    // PDFs are laid out by the desktop app's Typst, so a browser does not offer one.
+    expect(screen.queryByRole('menuitem', { name: /^PDF/ })).toBeNull();
+    await user.click(word);
     await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'docx', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object) }));
     // Each chart goes with the description and data table the app shows under it (#80).
     const charts = Object.values(made.mock.calls[0]![1].charts!);

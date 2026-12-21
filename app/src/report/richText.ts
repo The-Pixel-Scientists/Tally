@@ -14,6 +14,24 @@ export interface Span {
   href?: string;
   /** A line break inside the paragraph or item. */
   br?: boolean;
+  /** A figure quoted from a result (#94): its place, "<result id>/<block>/<row>/<column key>". */
+  figure?: string;
+}
+
+/** How a figure is written into a note. The column key is URI-encoded, so the reference holds no braces or slashes of its own. */
+export const FIGURE = /^\{\{figure:([0-9A-Za-z_-]+\/\d+\/\d+\/[^\s{}/]+)\}\}/;
+export const figureRef = (result: string, block: number, row: number, column: string) => `${result}/${block}/${row}/${encodeURIComponent(column)}`;
+export const figureToken = (ref: string) => `{{figure:${ref}}}`;
+
+/** A figure's place, read from its reference. */
+export function figurePlace(ref: string): { result: string; block: number; row: number; column: string } | null {
+  const [result, block, row, column] = ref.split('/');
+  if (!result || block === undefined || row === undefined || !column) return null;
+  try {
+    return { result, block: Number(block), row: Number(row), column: decodeURIComponent(column) };
+  } catch {
+    return null;
+  }
 }
 
 export type NoteBlock = { kind: 'p'; spans: Span[] } | { kind: 'ul' | 'ol'; items: Span[][] };
@@ -93,6 +111,11 @@ export function inline(text: string): Span[] {
       }
       push();
       italic = !italic;
+    } else if (c === '{' && FIGURE.test(text.slice(i))) {
+      const m = FIGURE.exec(text.slice(i))!;
+      push();
+      spans.push({ text: '', figure: m[1]!, ...(bold ? { bold } : {}), ...(italic ? { italic } : {}) });
+      i += m[0].length - 1;
     } else if (c === '[') {
       const link = /^\[([^\]]*)\]\(([^)\s]+)\)/.exec(text.slice(i));
       if (link) {
@@ -106,12 +129,12 @@ export function inline(text: string): Span[] {
   }
   push();
   // Trailing spaces before a break are Markdown's way of writing it, not words.
-  return spans.map((s, k) => (spans[k + 1]?.br ? { ...s, text: s.text.replace(/ {2,}$/, '') } : s)).filter((s) => s.br || s.text);
+  return spans.map((s, k) => (spans[k + 1]?.br ? { ...s, text: s.text.replace(/ {2,}$/, '') } : s)).filter((s) => s.br || s.figure || s.text);
 }
 
-/** The note's words alone, for a title or a screen reader's summary. */
-export function plainNote(text: string): string {
+/** The note's words alone, for a title or a screen reader's summary, with each figure as `figure` gives it. */
+export function plainNote(text: string, figure: (ref: string) => string = () => '…'): string {
   return noteBlocks(text)
-    .map((b) => (b.kind === 'p' ? [b.spans] : b.items).map((spans) => spans.map((s) => (s.br ? ' ' : s.text)).join('')).join('\n'))
+    .map((b) => (b.kind === 'p' ? [b.spans] : b.items).map((spans) => spans.map((s) => (s.br ? ' ' : s.figure ? figure(s.figure) : s.text)).join('')).join('\n'))
     .join('\n\n');
 }

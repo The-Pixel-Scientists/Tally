@@ -98,6 +98,22 @@ describe('The Report', () => {
     expect((await engine.output(FILE)).find((r) => r.id === id)).toMatchObject({ note: text });
   });
 
+  it('quotes a figure from a result in a note, keeping its place and showing its value (#94)', async () => {
+    const { user, engine } = await openReport();
+    await user.click(screen.getByRole('button', { name: 'Add a note on Crosstabs' }));
+    await user.click(await screen.findByRole('button', { name: 'Quote a figure' }));
+    const picker = screen.getByRole('group', { name: 'Quote a figure' });
+    // The note's own result comes first.
+    expect((within(picker).getByRole('combobox', { name: 'Result' }) as HTMLSelectElement).selectedOptions[0]!.textContent).toMatch(/Crosstabs$/);
+    const shown = within(picker).getByText(/^Figure:/).querySelector('span')!.textContent!;
+    await user.click(within(picker).getByRole('button', { name: 'Put the figure in' }));
+    await user.click(screen.getByRole('button', { name: 'Add the note' }));
+    const note = await screen.findByRole('complementary', { name: 'Your note on Crosstabs' });
+    expect(note.textContent).toContain(shown);
+    const kept = (await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')!;
+    expect(isResult(kept) && kept.note).toMatch(new RegExp(`^\\{\\{figure:${kept.id}/\\d+/0/[^}]+\\}\\}$`));
+  });
+
   it('moves a result with its buttons and with Alt+Up, in the page and in the engine', async () => {
     const { user, engine } = await openReport();
     expect(screen.getByRole('button', { name: 'Move Frequencies up' }).hasAttribute('disabled')).toBe(true);

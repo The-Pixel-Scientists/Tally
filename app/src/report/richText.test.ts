@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { inline, noteBlocks, plainNote } from './richText.ts';
+import { figurePlace, figureRef, inline, noteBlocks, plainNote } from './richText.ts';
 
 describe('notes', () => {
   it('reads paragraphs, lists, bold, italic and links', () => {
@@ -27,5 +27,14 @@ describe('notes', () => {
 
   it('gives the words alone', () => {
     expect(plainNote('**Bold** words\n\n- one\n- two')).toBe('Bold words\n\none\ntwo');
+  });
+
+  it('reads a figure by its place, and nothing that only looks like one (#94)', () => {
+    const ref = figureRef('a1b2c3', 2, 0, 'mean diff');
+    expect(ref).toBe('a1b2c3/2/0/mean%20diff');
+    expect(figurePlace(ref)).toEqual({ result: 'a1b2c3', block: 2, row: 0, column: 'mean diff' });
+    expect(inline(`Up by {{figure:${ref}}} points.`)).toEqual([{ text: 'Up by ' }, { text: '', figure: ref }, { text: ' points.' }]);
+    expect(inline('{{figure:}} and {{figure:a/b}}')).toEqual([{ text: '{{figure:}} and {{figure:a/b}}' }]);
+    expect(plainNote(`Up by {{figure:${ref}}}.`, () => '2.5')).toBe('Up by 2.5.');
   });
 });
