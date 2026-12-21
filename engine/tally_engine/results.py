@@ -427,6 +427,49 @@ def dot_chart(title, rows, *, x_label="", decimals=2):
     return {"kind": "dots", "title": title, "x_label": x_label, "rows": rows, "decimals": decimals}
 
 
+def estimation_chart(title, groups, difference, *, y_label="", decimals=2, limit=300, seed=1):
+    """An estimation plot (Gardner-Altman): each group's cases with its
+    mean and 95% interval, then the difference between the means with
+    its interval on an axis of its own, drawn from zero.
+    groups: [{"name", "values", "mean", "lo", "hi", "n"}], the intervals
+    as the analysis's own tables give them; difference: {"label", "est",
+    "lo", "hi"} from the test the analysis reads."""
+    rng = np.random.default_rng(seed)
+    out, sampled = [], False
+    for g in groups:
+        v = np.asarray(g["values"], dtype="float64")
+        v = v[~np.isnan(v)]
+        if len(v) > limit:
+            v = rng.choice(v, size=limit, replace=False)
+            sampled = True
+        out.append({"name": str(g["name"]), "n": g.get("n"), "mean": g["mean"], "lo": g.get("lo"), "hi": g.get("hi"), "points": [float(p) for p in np.sort(v)]})
+    chart = {"kind": "estimation", "title": title, "y_label": y_label, "groups": out, "difference": difference, "decimals": decimals}
+    if sampled:
+        chart["note"] = f"In a group of more than {limit:,} cases, a random {limit:,} are drawn as points; the means and intervals use every case."
+    return chart
+
+
+def slope_chart(title, labels, x, y, means, *, y_label="", decimals=2, limit=200, seed=1):
+    """Each case's two values joined by a line (a random `limit` of the
+    cases in a larger file), with the two means and their 95% intervals,
+    as the analysis's own table gives them. means: [{"mean", "lo", "hi"}]
+    for the first and second measure. Counts of cases higher, lower and
+    the same on the second use every case."""
+    x, y = np.asarray(x, dtype="float64"), np.asarray(y, dtype="float64")
+    keep = ~(np.isnan(x) | np.isnan(y))
+    x, y = x[keep], y[keep]
+    idx = np.arange(len(x))
+    note = None
+    if len(idx) > limit:
+        idx = np.sort(np.random.default_rng(seed).choice(idx, size=limit, replace=False))
+        note = f"A random {limit:,} of {len(x):,} cases are drawn as lines; the means, intervals and counts use every case."
+    chart = {"kind": "slope", "title": title, "y_label": y_label, "labels": [str(v) for v in labels], "pairs": [[float(x[i]), float(y[i])] for i in idx],
+             "means": means, "counts": {"up": int((y > x).sum()), "down": int((y < x).sum()), "same": int((y == x).sum())}, "decimals": decimals}
+    if note:
+        chart["note"] = note
+    return chart
+
+
 def forest_chart(title, rows, *, x_label="", ref=0.0, log=False):
     """rows: [{"label", "est", "lo", "hi", "weight"?, "summary"?}]."""
     return {"kind": "forest", "title": title, "x_label": x_label, "rows": rows, "ref": ref, "log": log}

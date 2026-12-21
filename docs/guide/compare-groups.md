@@ -66,6 +66,7 @@ Its options:
 - **First group (leave empty if there are only two)**: text.
 - **Second group**: text.
 - **Bar chart of the two means**: on to start with.
+- **Estimation plot: each group's cases, then the difference with its 95% interval**: off to start with. Shows every case (a random 300 in a larger group), each group's mean and interval, and the difference between the means on an axis of its own, so its size can be read against zero.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -81,6 +82,7 @@ What goes in its boxes:
 Its options:
 
 - **Bar chart of the two means**: on to start with.
+- **Slope chart: each case's two values joined by a line**: off to start with. Shows how each case moved from the first measure to the second (a random 200 in a larger file), coloured by whether it went up or down, with the two means and their intervals.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

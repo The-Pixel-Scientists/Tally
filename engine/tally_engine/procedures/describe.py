@@ -20,6 +20,23 @@ CAT = ("nominal", "ordinal")
 
 # ---------------------------------------------------------------- shared
 
+def shape(x: np.ndarray, n: int, sd: float) -> dict:
+    """Skewness and excess kurtosis with the small-sample correction (what
+    SPSS and R's e1071 type 2 give; scipy.stats' skew and kurtosis with
+    bias=False), from one pass over the deviations: scipy's own takes each
+    moment separately, a quarter of a second a variable on a million cases."""
+    if not (n > 2 and sd > 0):
+        return {"skew": float("nan"), "kurtosis": float("nan")}
+    d = x - x.mean()
+    d2 = d * d
+    m2, m3 = float(d2.mean()), float((d2 * d).mean())
+    out = {"skew": math.sqrt(n * (n - 1.0)) / (n - 2.0) * m3 / m2 ** 1.5, "kurtosis": float("nan")}
+    if n > 3:
+        m4 = float((d2 * d2).mean())
+        out["kurtosis"] = 1.0 / (n - 2) / (n - 3) * ((n * n - 1.0) * m4 / m2 ** 2 - 3 * (n - 1) ** 2.0)
+    return out
+
+
 def describe_numbers(x: np.ndarray, w: np.ndarray | None = None) -> dict:
     """The usual summaries of one variable. With weights: weighted
     estimates, the mean's standard error by linearisation."""
@@ -29,12 +46,12 @@ def describe_numbers(x: np.ndarray, w: np.ndarray | None = None) -> dict:
     if n == 0:
         return out
     if w is None:
+        quartiles = np.percentile(x, [25, 75], method="weibull")         # one pass for both
         mean = float(x.mean())
         sd = float(x.std(ddof=1)) if n > 1 else float("nan")
         out.update(mean=mean, sd=sd, se=sd / math.sqrt(n) if n > 1 else float("nan"), variance=sd ** 2 if n > 1 else float("nan"),
-                   median=float(np.median(x)), q1=float(np.percentile(x, 25, method="weibull")), q3=float(np.percentile(x, 75, method="weibull")),
-                   skew=float(stats.skew(x, bias=False)) if n > 2 and sd > 0 else float("nan"),
-                   kurtosis=float(stats.kurtosis(x, bias=False)) if n > 3 and sd > 0 else float("nan"), sum=float(x.sum()), wn=float(n))
+                   median=float(np.median(x)), q1=float(quartiles[0]), q3=float(quartiles[1]),
+                   **shape(x, n, sd), sum=float(x.sum()), wn=float(n))
         if n > 2:
             out["se_skew"] = math.sqrt(6.0 * n * (n - 1) / ((n - 2) * (n + 1) * (n + 3)))
         if n > 3:
