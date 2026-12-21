@@ -40,7 +40,7 @@ export function VariablesView({ file }: { file: DataFile }) {
         <thead>
           <tr className="text-left text-xs text-muted">
             {COLUMNS.map((c) => (
-              <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold first:pl-0', c.end && 'text-right')}>
+              <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold whitespace-nowrap first:pl-0', c.end && 'text-right')}>
                 {c.value ? <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={c.end} /> : c.label}
               </th>
             ))}
@@ -55,13 +55,23 @@ export function VariablesView({ file }: { file: DataFile }) {
                   <button
                     type="button"
                     onClick={() => setEditing(v.name)}
-                    className="-mx-1 rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+                    title={v.name.length > 32 ? v.name : undefined}
+                    // A long name (up to 60 characters) is cut short here, so it cannot push the other columns off the page.
+                    className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
                   >
                     {v.name}
                     <span className="sr-only">, change its description</span>
                   </button>
                 </th>
-                <td className="border-b border-divider px-3 py-2">{v.label || <span className="text-muted">None</span>}</td>
+                <td className="max-w-96 min-w-48 border-b border-divider px-3 py-2">
+                  {v.label ? (
+                    <span className="line-clamp-3" title={v.label.length > 120 ? v.label : undefined}>
+                      {v.label}
+                    </span>
+                  ) : (
+                    <span className="text-muted">None</span>
+                  )}
+                </td>
                 <td className="border-b border-divider px-3 py-2">{typeWords[v.type]}</td>
                 <td className="border-b border-divider px-3 py-2">
                   <span className="inline-flex items-center gap-1.5">
