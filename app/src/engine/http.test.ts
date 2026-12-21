@@ -63,6 +63,14 @@ describe('httpEngine', () => {
     expect((await httpEngine(() => ready).openPath('/home/me/survey.sav')).name).toBe('survey');
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ path: '/home/me/survey.sav' });
   });
+
+  it('says when the file opened is the copy already open', async () => {
+    stubFetch((url) => [200, url.endsWith('/open') ? { file: { id: 'F2' }, already_open: true } : { file: { id: 'F2', name: 'survey' } }]);
+    const engine = httpEngine(() => ready);
+    expect(await engine.openPath('/home/me/survey.sav')).toMatchObject({ id: 'F2', alreadyOpen: true });
+    stubFetch((url) => [200, url.endsWith('/open') ? { file: { id: 'F3' } } : { file: { id: 'F3', name: 'survey (2)' } }]);
+    expect(await engine.openPath('/home/me/survey.sav')).not.toHaveProperty('alreadyOpen');
+  });
 });
 
 describe('httpEngine run', () => {

@@ -47,6 +47,7 @@ from __future__ import annotations
 import json
 import base64
 import binascii
+import hashlib
 import logging
 import os
 import re
@@ -408,10 +409,32 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 return {"file": summary(project.open_project(files, path))}
             return await run_in_threadpool(work_project)
         name, size = check_upload({"fileName": os.path.basename(path), "size": os.path.getsize(path)})
+        # The same file opened again (a second double-click, Open Recent) is
+        # the copy already open, unless it has changed on disk since, or a
+        # name of its own is asked for (#189). The path itself is still not
+        # kept: only a hash of it, beside the file's size and time.
+        stat = os.stat(path)
+        seen = {"path_hash": hashlib.sha256(os.path.normcase(path).encode("utf-8")).hexdigest(), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+        if not data.get("name"):
+            same = [f for f in files.list() if (f.get("source") or {}).get("path_hash") == seen["path_hash"]]
+            for f in same:
+                src = f["source"]
+                if src.get("size") == seen["size"] and src.get("mtime_ns") == seen["mtime_ns"]:
+                    return {"file": f, "already_open": True}
+            if same:
+                taken = {f["name"] for f in files.list()}
+                stem = clean_name(re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
+                n = 2
+                while f"{stem} ({n})" in taken:
+                    n += 1
+                data = {**data, "name": f"{stem} ({n})"}
         warn_if_too_big(name, size, data)
 
         def work():
-            return {"file": summary(take_in(files, path, os.path.basename(path), data))}
+            meta = take_in(files, path, os.path.basename(path), data)
+            meta["source"] = {**meta.get("source", {}), **seen}
+            files.write_meta(meta)
+            return {"file": summary(meta)}
         return await run_in_threadpool(work)
 
     @app.post("/files/paste")
