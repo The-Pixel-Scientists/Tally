@@ -160,3 +160,16 @@ def test_a_spreadsheet_libreoffice_saved_reads_as_its_csv_does():
             assert got[col].astype(float).tolist() == pytest.approx(want[col].astype(float).tolist(), nan_ok=True), col
         else:
             assert got[col].astype(str).tolist() == want[col].astype(str).tolist(), col
+
+
+def test_headings_with_accents_or_none_become_plain_names(client, tmp_path):
+    """Région is named Region, not R_gion; a column with no heading is
+    column_3, labelled "Column 3 (no heading)", not pandas' "Unnamed: 2".
+    The label keeps the heading as it was (#208)."""
+    path = tmp_path / "Accents.csv"
+    path.write_text("Région,Øre,,Straße,naïve café\nNord,1,2,3,4\nSud,5,6,7,8\n", encoding="utf-8")
+    opened = client.post("/files/open", json={"path": str(path)}).json()["file"]
+    got = [(v["name"], v["label"]) for v in client.get(f"/files/{opened['id']}").json()["file"]["variables"]]
+    assert got == [("Region", "Région"), ("Ore", "Øre"), ("column_3", "Column 3 (no heading)"), ("Strasse", "Straße"), ("naive_cafe", "naïve café")]
+    pasted = client.post("/files/paste", json={"text": "Ålesund\t\n1\t2\n3\t4"}).json()["file"]
+    assert [v["name"] for v in client.get(f"/files/{pasted['id']}").json()["file"]["variables"]] == ["Alesund", "column_2"]
