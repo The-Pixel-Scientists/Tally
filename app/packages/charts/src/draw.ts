@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, ResidualsChart, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -624,6 +624,75 @@ function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
   return { plot, legend: [...legend, { name: `${centre}, with its 95% confidence interval`, colour: p.ink, line: 'solid' }] };
 }
 
+/** The four panels of a residual check, each with its points, line and labels, in reading order. */
+export function residualPanels(c: ResidualsChart) {
+  const pts = c.points.map(([fitted, resid, std, lev, cook, q]) => ({ fitted, resid, std, lev, cook, q, root: Math.sqrt(Math.abs(std)) }));
+  const qs = pts.map((d) => d.q);
+  const lo = Math.min(...qs);
+  const hi = Math.max(...qs);
+  return [
+    { title: 'Residuals against fitted', x: 'fitted', y: 'resid', x_label: 'Predicted', y_label: 'Residual', zero: true, line: c.smooth.fitted, pts },
+    { title: 'Normal Q-Q', x: 'q', y: 'std', x_label: 'Normal quantile', y_label: 'Standardised residual', zero: false, line: [[lo, lo], [hi, hi]] as [number, number][], pts },
+    { title: 'Scale-location', x: 'fitted', y: 'root', x_label: 'Predicted', y_label: '√|Standardised residual|', zero: false, line: c.smooth.scale, pts },
+    { title: 'Residuals against leverage', x: 'lev', y: 'std', x_label: 'Leverage', y_label: 'Standardised residual', zero: true, line: null, pts },
+  ] as const;
+}
+
+function residuals(c: ResidualsChart, p: ChartTheme, width: number): Built {
+  const doc = target ?? document;
+  const NS = 'http://www.w3.org/2000/svg';
+  const panel = Math.max(220, Math.min(380, Math.floor(width / 2)));
+  const tall = Math.round(panel * 0.78);
+  const head = 22;
+  const out = doc.createElementNS(NS, 'svg') as SVGSVGElement;
+  out.setAttribute('width', String(panel * 2));
+  out.setAttribute('height', String((tall + head) * 2));
+  out.setAttribute('viewBox', `0 0 ${panel * 2} ${(tall + head) * 2}`);
+  const dense = c.points.length > 400;
+  residualPanels(c).forEach((pn, i) => {
+    const x0 = (i % 2) * panel;
+    const y0 = Math.floor(i / 2) * (tall + head);
+    const label = doc.createElementNS(NS, 'text');
+    label.setAttribute('x', String(x0 + 8));
+    label.setAttribute('y', String(y0 + 15));
+    label.setAttribute('fill', p.ink);
+    label.setAttribute('font-size', '12');
+    label.setAttribute('font-weight', '600');
+    label.textContent = pn.title;
+    out.append(label);
+    const marks: Plot.Markish[] = [Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }), Plot.gridY({ stroke: p.grid, strokeOpacity: 1 })];
+    if (pn.zero) marks.push(Plot.ruleY([0], { stroke: p.muted, strokeDasharray: '3,3' }));
+    if (i === 3)
+      for (const k of c.contours)
+        for (const sign of [1, -1]) marks.push(Plot.line(k.points.map(([h, r]) => [h, sign * r]), { x: '0', y: '1', stroke: p.series[1], strokeWidth: 1.25, strokeDasharray: k.cook < 1 ? '4,3' : undefined, clip: true }));
+    marks.push(Plot.dot(pn.pts, { x: pn.x, y: pn.y, r: dense ? 1.8 : 2.6, fill: p.mark, fillOpacity: dense ? 0.4 : 0.6, channels: { "Cook's distance": 'cook' }, tip: { format: { "Cook's distance": (v: number) => fixed(v, 3) } } }));
+    if (pn.line) marks.push(Plot.line(pn.line, { x: '0', y: '1', stroke: p.series[0], strokeWidth: 2, clip: true }));
+    const xs = pn.pts.map((d) => d[pn.x]);
+    const ys = pn.pts.map((d) => d[pn.y]);
+    const plot = render({
+      width: panel,
+      height: tall,
+      marginLeft: 48,
+      marginRight: 12,
+      marginTop: 26,
+      marginBottom: 36,
+      style: { color: p.muted, background: 'transparent' },
+      x: { label: pn.x_label, nice: true, domain: [Math.min(...xs), Math.max(...xs)] },
+      // Cook's lines can run far off; the panel keeps to the cases, with room for the ±3 band.
+      y: { label: pn.y_label, nice: true, domain: [Math.min(...ys, pn.zero ? -0.5 : Infinity), Math.max(...ys, pn.zero ? 0.5 : -Infinity)] },
+      marks,
+    });
+    plot.setAttribute('x', String(x0));
+    plot.setAttribute('y', String(y0 + head));
+    out.append(plot);
+  });
+  const legend: LegendEntry[] = [
+    { name: 'Smooth line (lowess) or the line a normal sample follows', colour: p.series[0]!, line: 'solid' },
+    { name: "Cook's distance 0.5 (dashed) and 1", colour: p.series[1]!, line: 'solid' },
+  ];
+  return { plot: out, legend };
+}
+
 /** Where each tile of a mosaic sits: columns left to right with a gap between, the first answer at the top. */
 export function mosaicTiles(c: MosaicChart, gap = 1) {
   let left = 0;
@@ -707,6 +776,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return estimation(chart, palette, width);
     case 'slope':
       return slope(chart, palette, width);
+    case 'residuals':
+      return residuals(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

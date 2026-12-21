@@ -191,6 +191,25 @@ export interface SlopeChart {
   note?: string;
 }
 
+/**
+ * The four standard checks of a linear model, drawn as four panels in one
+ * picture: residuals against fitted, normal Q-Q, scale-location, and
+ * residuals against leverage with Cook's distance contours.
+ */
+export interface ResidualsChart {
+  kind: 'residuals';
+  title: string;
+  /** [fitted, residual, standardised residual, leverage, Cook's distance, normal quantile] for each case drawn. */
+  points: [number, number, number, number, number, number][];
+  /** Lowess lines over every case: residual and √|standardised residual| against fitted. */
+  smooth: { fitted: [number, number][]; scale: [number, number][] };
+  /** Cook's distance contours: [leverage, standardised residual] points, drawn at plus and minus. */
+  contours: { cook: number; points: [number, number][] }[];
+  n: number;
+  summary: { beyond3: number; max_cook: number; max_leverage: number };
+  note?: string;
+}
+
 /** Estimates, such as means, as dots with their 95% intervals as lines. */
 export interface DotChart {
   kind: 'dots';
@@ -236,4 +255,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart) & ChartWords;

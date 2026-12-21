@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, logTicks, mosaicTiles, slopeWay } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, residualPanels, logTicks, mosaicTiles, slopeWay } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -35,6 +35,7 @@ const charts: Chart[] = [
   { kind: 'dots', title: 'Means', x_label: 'Mean', rows: [{ label: 'q1', est: 3.1, lo: 3.0, hi: 3.2, n: 600 }, { label: 'q2', est: 2.9, lo: 2.8, hi: 3.0 }], decimals: 2 },
   { kind: 'estimation', title: 'Estimation', y_label: 'score', groups: [{ name: 'Men', n: 3, mean: 6, lo: 4, hi: 8, points: [5, 6, 7] }, { name: 'Women', n: 3, mean: 4, lo: 3, hi: 5, points: [3, 4, 5] }], difference: { label: 'Men minus Women', est: 2, lo: 0.5, hi: 3.5 }, decimals: 2 },
   { kind: 'slope', title: 'Slope', y_label: 'Value', labels: ['before', 'after'], pairs: [[1, 2], [3, 2], [2, 2]], means: [{ mean: 2, lo: 1, hi: 3 }, { mean: 2, lo: 1.5, hi: 2.5 }], counts: { up: 1, down: 1, same: 1 }, decimals: 2 },
+  { kind: 'residuals', title: 'Checks of the model', points: [[1, 0.5, 0.6, 0.1, 0.01, -1], [2, -0.4, -0.5, 0.2, 0.02, 0], [3, 0.1, 0.2, 0.3, 0.05, 1]], smooth: { fitted: [[1, 0], [3, 0]], scale: [[1, 0.6], [3, 0.6]] }, contours: [{ cook: 0.5, points: [[0.1, 3], [0.3, 1.5]] }, { cook: 1, points: [[0.1, 4], [0.3, 2]] }], n: 3, summary: { beyond3: 0, max_cook: 0.05, max_leverage: 0.3 } },
   { kind: 'mosaic', title: 'Mosaic', x_label: 'gender', y_label: '% within gender', rows: ['North', 'South'], cols: ['Men', 'Women'], widths: [40, 60], heights: [[25, 75], [50, 50]], decimals: 1 },
   { kind: 'diverging', title: 'Scale', x_label: '% of cases with an answer', categories: ['Disagree', 'Neither', 'Agree'], items: [{ name: 'q1', values: [20, 30, 50] }, { name: 'q2', values: [40, 40, 20] }], neutral: 1, decimals: 1 },
 ];
@@ -134,6 +135,16 @@ describe('charts', () => {
     expect(plot.querySelectorAll('g[aria-label="dot"] circle')).toHaveLength(3);
     expect([...plot.querySelectorAll('g[aria-label="text"] text')].map((t) => t.textContent)).toEqual(['0.50', '-0.20', '0.10']);
     expect(describeChart(m)).toMatch(/above the diagonal each pair is a circle/);
+  });
+
+  it('draws the four checks of a model as four panels in one picture', () => {
+    const r = charts.find((c) => c.kind === 'residuals')!;
+    if (r.kind !== 'residuals') throw new Error('no residual check');
+    expect(residualPanels(r).map((p) => p.title)).toEqual(['Residuals against fitted', 'Normal Q-Q', 'Scale-location', 'Residuals against leverage']);
+    const svg = drawChart(r, { theme: palette, width: 640 }).svg!;
+    expect(svg.tagName.toLowerCase()).toBe('svg');
+    expect(svg.querySelectorAll(':scope > svg')).toHaveLength(4);
+    expect(chartTable(r)?.rows[2]).toEqual(["Largest Cook's distance", '0.050']);
   });
 
   it('keeps a dashed reference line out of the series colours', () => {

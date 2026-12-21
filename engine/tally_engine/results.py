@@ -386,6 +386,53 @@ def rain_chart(title, groups, *, x_label="", y_label="", limit=400, seed=1):
     return chart
 
 
+def ppoints(n: int) -> np.ndarray:
+    """R's ppoints: the probabilities at which a normal Q-Q plot puts n sorted values."""
+    a = 3 / 8 if n <= 10 else 0.5
+    return (np.arange(1, n + 1) - a) / (n + 1 - 2 * a)
+
+
+def residual_check(fitted, resid, std_resid, leverage, n_params, *, limit=2000, seed=1):
+    """The four standard checks of a linear model (R's plot.lm): residuals
+    against fitted values, a normal Q-Q plot of the standardised residuals,
+    scale-location, and standardised residuals against leverage with Cook's
+    distance 0.5 and 1 marked. Smooth lines are lowess (f = 2/3, 3
+    iterations, as R) over every case; points are a random `limit` of them."""
+    from statsmodels.nonparametric.smoothers_lowess import lowess
+
+    fitted, resid, sres, lev = (np.asarray(v, dtype="float64") for v in (fitted, resid, std_resid, leverage))
+    n = len(fitted)
+    cook = sres ** 2 * lev / (np.clip(1 - lev, 1e-12, None) * n_params)
+    idx = np.arange(n)
+    note = None
+    if n > limit:
+        idx = np.sort(np.random.default_rng(seed).choice(idx, size=limit, replace=False))
+        note = f"A random {limit:,} of {n:,} cases are drawn as points; the smooth lines, Q-Q positions and Cook's distances use every case."
+    root = np.sqrt(np.abs(sres))
+
+    def smooth(x, y):
+        out = lowess(y, x, frac=2 / 3, it=3, return_sorted=True)
+        step = max(1, len(out) // 100)
+        return [[float(a), float(b)] for a, b in out[::step]]
+
+    order = np.argsort(sres, kind="stable")
+    theo = np.empty(n)
+    theo[order] = stats.norm.ppf(ppoints(n))
+    hmax = float(lev.max())
+    contours = []
+    for c in (0.5, 1.0):
+        hs = np.linspace(max(1e-3, float(lev.min())), hmax, 40)
+        r = np.sqrt(c * n_params * (1 - hs) / hs)
+        contours.append({"cook": c, "points": [[float(a), float(b)] for a, b in zip(hs, r)]})
+    return {
+        "kind": "residuals", "title": "Checks of the model",
+        "points": [[float(fitted[i]), float(resid[i]), float(sres[i]), float(lev[i]), float(cook[i]), float(theo[i])] for i in idx],
+        "smooth": {"fitted": smooth(fitted, resid), "scale": smooth(fitted, root)},
+        "contours": contours, "n": n, **({"note": note} if note else {}),
+        "summary": {"beyond3": int(np.sum(np.abs(sres) > 3)), "max_cook": float(cook.max()), "max_leverage": hmax},
+    }
+
+
 def fit_band(x, y, points=50, level=0.95):
     """The least-squares line through (x, y) with the confidence band for the
     mean of y at each x: [[x, fit, lo, hi]] at `points` evenly spaced x, and

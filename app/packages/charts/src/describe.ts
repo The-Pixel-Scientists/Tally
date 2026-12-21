@@ -119,6 +119,19 @@ export function chartTable(chart: Chart): ChartTable | null {
       const all = chart.pairs.map(([x, y], i) => [String(i + 1), auto(x), auto(y), auto(y - x)]);
       return { caption: chart.title, columns: ['Case', a, b, `${b} less ${a}`], ...cap(all, 'cases') };
     }
+    case 'residuals': {
+      const s = chart.summary;
+      return {
+        caption: chart.title,
+        columns: ['Check', 'Value'],
+        rows: [
+          ['Cases', chart.n.toLocaleString('en-GB')],
+          ['Cases with a standardised residual beyond ±3', String(s.beyond3)],
+          ["Largest Cook's distance", num(s.max_cook, 3)],
+          ['Largest leverage', num(s.max_leverage, 3)],
+        ],
+      };
+    }
     case 'mosaic':
       return {
         caption: chart.title,
@@ -189,6 +202,8 @@ export function describeChart(chart: Chart): string {
       const k = chart.counts;
       return `Slope chart from ${a} to ${b}: each case as a line, ${plural(k.up, 'case')} higher on ${b}, ${plural(k.down, 'case')} lower and ${plural(k.same, 'case')} the same. A dark line joins the ${chart.centre === 'median' ? 'medians' : 'means'}, ${num(chart.means[0]?.mean, chart.decimals)} and ${num(chart.means[1]?.mean, chart.decimals)}.${chart.note ? ` ${chart.note}` : ''}`;
     }
+    case 'residuals':
+      return `Four checks of the model for ${plural(chart.n, 'case')}: residuals against predicted values, a normal Q-Q plot, scale-location, and residuals against leverage with Cook's distance 0.5 and 1 marked. ${plural(chart.summary.beyond3, 'case')} with a standardised residual beyond ±3; the largest Cook's distance is ${num(chart.summary.max_cook, 3)}.${chart.note ? ` ${chart.note}` : ''}`;
     case 'mosaic':
       return `Mosaic of ${plural(chart.cols.length, 'group')}${chart.x_label ? ` of ${chart.x_label}` : ''}, each a column as wide as its share of the cases, split into the share giving each of ${list(chart.rows)}.`;
     case 'diverging':
