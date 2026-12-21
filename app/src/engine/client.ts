@@ -15,7 +15,7 @@ export function tooBig(error: unknown): { message: string; neededBytes: number; 
   return { message: error.message, neededBytes: t.needed_bytes ?? 0, availableBytes: t.available_bytes ?? 0 };
 }
 
-export type ExportFormat = 'docx' | 'xlsx' | 'html' | 'py' | 'pyzip';
+export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'py' | 'pyzip';
 
 /** The output as the blocks of a laid-out report, for the shell's PDF export (#96). A chart block comes with its key and an empty svg for the page to fill. */
 /** A report theme as a download carries it (#102): the words' colours, type and logo. */

@@ -92,6 +92,25 @@ describe('Download', () => {
     expect(await screen.findByText('Downloaded Sample survey output.docx.')).toBeTruthy();
   });
 
+  it('asks the engine for slides with the same chart pictures and words as Word (#100)', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const made = vi.spyOn(engine, 'exportOutput').mockResolvedValue(new Blob(['pptx']));
+    const clicked = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked(this.download);
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}3{/Control}');
+    await user.click(await screen.findByRole('button', { name: /^Download/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Slides/ }));
+    await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'pptx', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object) }));
+    await waitFor(() => expect(clicked).toHaveBeenCalledWith('Sample survey output.pptx'));
+  });
+
   it('sends a web page every chart as SVG in the light and the dark scheme, and no PNGs (#95)', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);

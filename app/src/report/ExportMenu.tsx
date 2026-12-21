@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Download the report: Word, a PDF (desktop only), Excel, a web page, slide
-// pictures of every chart, or the Python script that works it out again. Charts go as pictures drawn in the light colours. In a
+// Download the report: Word, a PDF (desktop only), Excel, slides, a web page,
+// slide pictures of every chart, or the Python script that works it out again. Charts go as pictures drawn in the light colours. In a
 // browser the file downloads; the desktop app asks where to save it.
 
 import { DropdownMenu } from 'radix-ui';
@@ -22,6 +22,7 @@ export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string
   { format: 'docx', label: 'Word document', ext: 'docx', kind: 'Word document', about: 'Headings, tables and charts, ready to edit.', charts: true },
   { format: 'pdf', label: 'PDF', ext: 'pdf', kind: 'PDF document', about: 'Laid out to print or share, tagged for screen readers.', charts: true, desktop: true },
   { format: 'xlsx', label: 'Excel workbook', ext: 'xlsx', kind: 'Excel workbook', about: 'One sheet for each result, its tables as cells.', charts: false },
+  { format: 'pptx', label: 'Slides', ext: 'pptx', kind: 'Presentation', about: 'One slide for each chart and table, for PowerPoint, Keynote, Google Slides or LibreOffice.', charts: true },
   { format: 'html', label: 'Web page', ext: 'html', kind: 'Web page', about: 'One file for any browser, in light or dark to suit the reader.', charts: true },
   { format: 'pictures', label: 'Slide pictures', ext: 'zip', kind: 'Zip archive', about: 'Every chart at 1920 by 1080, with each one\'s description.', charts: true },
   { format: 'py', label: 'Python script', ext: 'py', kind: 'Python script', about: 'Works every result out again from the data.', charts: false },
