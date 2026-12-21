@@ -1,0 +1,168 @@
+# Compare groups
+
+Compare groups answers whether the average of a measure differs between groups, between occasions or from a value you name. It covers t-tests, ANOVA in its several forms, and MANOVA for several measures at once.
+
+The rest of this guide is in the [index](README.md).
+
+## Method notes
+
+- Every t-test gives a confidence interval for the difference. The independent-samples test gives both Welch's version and Student's, with Levene's test (centred on the mean, as SPSS does) to say which to read, plus Cohen's d and Hedges' g. These are checked against R's `t.test`, `car::leveneTest` and the effectsize package.
+- One-way ANOVA gives F, eta squared, omega squared and Welch's F. For which groups differ, "Choose for me" uses Games-Howell when Levene's test finds unequal spreads (p < .05) and Tukey's HSD otherwise. Bonferroni pairs are also offered. These are checked against `aov`, `oneway.test`, `TukeyHSD`, `rstatix::games_howell_test` and `pairwise.t.test`.
+- Factorial ANOVA and ANCOVA use Type III sums of squares with sum-to-zero contrasts, which is what SPSS uses. Estimated marginal means and their Bonferroni pairs are checked against `car::Anova(type = 3)` and emmeans.
+- Repeated-measures ANOVA gives Mauchly's test of sphericity, with the Greenhouse-Geisser and Huynh-Feldt corrections. Adding a grouping factor makes it a mixed design. Both are checked against `car::Anova` with a within-subjects design.
+- MANOVA gives Pillai's trace, Wilks' lambda, the Hotelling-Lawley trace and Roy's largest root, each checked against car.
+- With a weight on, the t-test and one-way ANOVA are design-based (`svyttest`, and a Wald test from `svyglm`). Repeated measures and MANOVA have no accepted weighted form, so they run unweighted and say so.
+
+## The analyses
+
+<!-- The analyses: written by engine/scripts/family_guides.py from the catalogue. Edit the analyses, not this. -->
+
+### Means
+
+*What is the average of a measure in each group?*
+
+A table of means, counts and standard deviations by group.
+
+What goes in its boxes:
+
+- **What you measured** (one or more): ordinal or scale measures, numbers only.
+- **Groups** (one or two): nominal or ordinal measures, numbers or text. A second one nests inside the first.
+
+Its options:
+
+- **Order of the groups**: “As they are coded” (to start with) or “By their mean, highest first”.
+- **ANOVA table and eta squared (first grouping variable)**: off to start with.
+- **Bar chart of means**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### One-sample t-test
+
+*Is the average different from a value you name?*
+
+What goes in its boxes:
+
+- **What you measured** (one or more): ordinal or scale measures, numbers only.
+
+Its options:
+
+- **Compare with**: a number; 0 to start with. The value the mean is tested against.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Independent-samples t-test
+
+*Do two groups differ on a measure?*
+
+Compares the means of two separate groups. Welch's version, which does not assume equal spread, is the one to read unless Levene's test says the spreads are alike.
+
+What goes in its boxes:
+
+- **What you measured** (one or more): ordinal or scale measures, numbers only.
+- **Groups to compare** (one): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **First group (leave empty if there are only two)**: text.
+- **Second group**: text.
+- **Bar chart of the two means**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Paired-samples t-test
+
+*Did the same people score differently on two occasions or two measures?*
+
+What goes in its boxes:
+
+- **First measure** (one): ordinal or scale measures, numbers only.
+- **Second measure** (one): ordinal or scale measures, numbers only.
+
+Its options:
+
+- **Bar chart of the two means**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### One-way ANOVA
+
+*Do three or more groups differ on a measure?*
+
+Compares the means of several groups, with Levene's test, Welch's robust version, effect sizes and post hoc comparisons.
+
+What goes in its boxes:
+
+- **What you measured** (one or more): ordinal or scale measures, numbers only.
+- **Groups to compare** (one): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **Which groups differ (post hoc)**: “Choose for me” (to start with), “Tukey HSD”, “Games-Howell (unequal spreads)”, “Bonferroni” or “None”.
+- **Chart of means**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Factorial ANOVA and ANCOVA
+
+*How do two or more grouping factors, and their combination, affect a measure?*
+
+The univariate general linear model: Type III tests of each factor, their interactions and any covariates, with partial eta squared and estimated marginal means.
+
+What goes in its boxes:
+
+- **What you measured** (one): ordinal or scale measures, numbers only.
+- **Factors (groups)** (one to four): nominal or ordinal measures, numbers or text.
+- **Covariates to allow for** (optional, any number): ordinal or scale measures, numbers only. Adding one makes it an ANCOVA.
+
+Its options:
+
+- **Interactions between factors**: on to start with.
+- **Estimated means for each factor**: on to start with.
+- **Compare each factor's groups (Bonferroni)**: on to start with.
+- **Chart of means**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Repeated-measures ANOVA
+
+*Did the same people's scores change across three or more occasions or conditions?*
+
+Within-subjects ANOVA with Mauchly's test of sphericity and the Greenhouse-Geisser and Huynh-Feldt corrections; with a grouping factor it is a mixed design.
+
+What goes in its boxes:
+
+- **The repeated measures, in order** (two or more): ordinal or scale measures, numbers only. One variable for each occasion.
+- **Groups of people to compare** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **What the occasions are called**: text; “Time” to start with.
+- **Compare each pair of occasions (Bonferroni)**: on to start with.
+- **Chart of means**: on to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### MANOVA
+
+*Do groups differ on several measures taken together?*
+
+Multivariate analysis of variance: Pillai's trace, Wilks' lambda, Hotelling's trace and Roy's largest root for each effect.
+
+What goes in its boxes:
+
+- **What you measured** (two or more): ordinal or scale measures, numbers only.
+- **Factors (groups)** (one to three): nominal or ordinal measures, numbers or text.
+- **Covariates** (optional, any number): ordinal or scale measures, numbers only.
+
+Its options:
+
+- **Interactions between factors**: on to start with.
+- **Follow-up ANOVA for each measure**: on to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+<!-- End of the analyses. -->
+
+---
+
+This page is licensed under [CC BY 4.0](../../LICENSE-docs), as is the rest of `docs/`.

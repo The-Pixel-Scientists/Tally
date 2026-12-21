@@ -1,0 +1,205 @@
+# Predict
+
+Predict fits models of an outcome: linear, logistic, count, ordinal and multinomial regression, mixed models and GEE for clustered data, and mediation and moderation.
+
+The rest of this guide is in the [index](README.md).
+
+## Method notes
+
+- Linear regression is ordinary least squares, with standardised betas, VIF, the Durbin-Watson statistic and an option for robust (HC3) standard errors. It is checked against R's `lm`, `car::vif` and `car::durbinWatsonTest`.
+- Logistic regression gives odds ratios with confidence intervals, Nagelkerke's R squared and the area under the ROC curve. It is checked against `glm(family = binomial)` and pROC.
+- Generalised linear models cover Poisson, negative binomial (with theta estimated, as `MASS::glm.nb` does), Gamma with a log link, and probit models.
+- Multinomial regression is checked against `nnet::multinom`. Ordinal regression is the proportional odds model, checked against `MASS::polr`.
+- Mixed models are fitted by REML unless you turn it off. They take a random intercept and optionally a random slope, and give the intraclass correlation. They are checked against `lme4::lmer`. GEE offers exchangeable, independent and AR(1) working correlations. The first two are checked against geepack.
+- Mediation gives the indirect effect a × b with a percentile bootstrap interval (seeded, so it repeats exactly) and the Sobel test. Moderation centres both predictors and gives simple slopes at the mean and one standard deviation either side, checked against `emmeans::emtrends`.
+- With a weight on, linear, logistic, count, ordinal and multinomial models are survey-weighted, with design-based standard errors (`svyglm`, quasi-binomial and quasi-Poisson). Mixed models, GEE and mediation run unweighted and say so.
+
+## The analyses
+
+<!-- The analyses: written by engine/scripts/family_guides.py from the catalogue. Edit the analyses, not this. -->
+
+### Linear regression
+
+*Which things predict a measure, and by how much?*
+
+Ordinary least squares with standardised coefficients, confidence intervals and the usual checks. With a weight on it is the survey-weighted regression with standard errors that allow for the weighting. It also takes a cluster for the standard errors, fixed effects, and robust (HC3) standard errors.
+
+What goes in its boxes:
+
+- **Outcome (a measure)** (one): ordinal or scale measures, numbers only.
+- **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
+- **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
+
+Its options:
+
+- **Robust standard errors (HC3)**: off to start with. For errors more spread out in some cases than others, as in a model of countries with one row each.
+- **Checks: collinearity (VIF), Durbin-Watson, unusual cases**: on to start with.
+- **Residual charts**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Binary logistic regression
+
+*Which things predict a yes-or-no outcome?*
+
+Odds ratios with confidence intervals, model fit, a classification table, the Hosmer-Lemeshow test and the area under the ROC curve. It also takes a cluster for the standard errors, and fixed effects.
+
+What goes in its boxes:
+
+- **Outcome (two categories)** (one): any measure, numbers or text.
+- **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
+- **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
+
+Its options:
+
+- **Category to predict (empty: the higher one)**: text.
+- **Charts: odds ratios and ROC curve**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Generalised linear models
+
+*Which things predict a count, a skewed amount or another kind of outcome?*
+
+Poisson, negative binomial, gamma, logit, probit and normal models, with rate or odds ratios where they apply. Each also takes a cluster for the standard errors, and fixed effects.
+
+What goes in its boxes:
+
+- **Outcome** (one): any measure, numbers only.
+- **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Exposure (optional, for counts)** (optional): scale measure, numbers only. Such as population or time at risk; rates are modelled.
+- **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
+- **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
+
+Its options:
+
+- **Kind of outcome**: “A count (Poisson)” (to start with), “A count with extra spread (negative binomial)”, “A positive, skewed amount (gamma)”, “Yes or no, coded 0 and 1 (logit)”, “Yes or no, coded 0 and 1 (probit)” or “An ordinary measure (normal)”.
+- **Chart of the ratios**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Multinomial logistic regression
+
+*Which things predict an outcome with three or more unordered categories?*
+
+Each outcome category is compared with a reference category; the ratios are relative risk ratios. With a survey weight the standard errors allow for the weighting and the file's strata and clusters.
+
+What goes in its boxes:
+
+- **Outcome (categories)** (one): nominal or ordinal measures, numbers or text.
+- **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+
+Its options:
+
+- **Reference category (empty: the first)**: text.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Ordinal regression
+
+*Which things predict an outcome whose categories are in order?*
+
+The proportional odds model: one set of odds ratios for being in a higher category, whichever cut-point is taken. With a survey weight the standard errors allow for the weighting and the file's strata and clusters.
+
+What goes in its boxes:
+
+- **Outcome (ordered categories)** (one): any measure, numbers only.
+- **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+
+Its options:
+
+- **Link**: “Logit (proportional odds)” (to start with) or “Probit”.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Linear mixed model
+
+*Which things predict a measure when cases come in clusters, such as pupils in schools or repeat visits?*
+
+A multilevel model with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, variance components and the intraclass correlation.
+
+What goes in its boxes:
+
+- **Outcome (a measure)** (one): ordinal or scale measures, numbers only.
+- **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Cluster (what the cases are grouped in)** (one): any measure, numbers or text.
+- **Predictor whose effect varies between clusters** (optional): ordinal or scale measures, numbers only.
+
+Its options:
+
+- **Estimate by REML (the usual choice)**: on to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Generalised estimating equations
+
+*Which things predict an outcome measured several times on the same people or within clusters, on average across the population?*
+
+Population-averaged models with robust standard errors that allow for cases in the same cluster being alike.
+
+What goes in its boxes:
+
+- **Outcome** (one): any measure, numbers only.
+- **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
+- **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
+- **Person or cluster** (one): any measure, numbers or text.
+
+Its options:
+
+- **Kind of outcome**: “An ordinary measure” (to start with), “Yes or no, coded 0 and 1” or “A count”.
+- **How a cluster's cases relate**: “All equally alike (exchangeable)” (to start with), “Unrelated (independence)” or “Nearer in order, more alike (AR 1)”.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Mediation
+
+*Does one thing affect an outcome by way of something in between?*
+
+The indirect effect (a × b) of X on Y through M, with a percentile bootstrap confidence interval and the Sobel test.
+
+What goes in its boxes:
+
+- **Cause (X)** (one): ordinal or scale measures, numbers only.
+- **In between (the mediator, M)** (one): ordinal or scale measures, numbers only.
+- **Outcome (Y)** (one): ordinal or scale measures, numbers only.
+- **Allowing for** (optional, any number): ordinal or scale measures, numbers only.
+
+Its options:
+
+- **Bootstrap samples**: a number from 200 to 10000; 2000 to start with.
+- **Random seed**: a number from 0 to 999999; 1 to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Moderation
+
+*Does the effect of one thing depend on the level of another?*
+
+A regression with an interaction between the predictor and the moderator (both centred), and the predictor's effect at low, average and high levels of the moderator.
+
+What goes in its boxes:
+
+- **Predictor (X)** (one): ordinal or scale measures, numbers only.
+- **What its effect may depend on (the moderator)** (one): any measure, numbers only.
+- **Outcome (Y)** (one): ordinal or scale measures, numbers only.
+- **Allowing for** (optional, any number): ordinal or scale measures, numbers only.
+
+Its options:
+
+- **Chart of the simple slopes**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+<!-- End of the analyses. -->
+
+---
+
+This page is licensed under [CC BY 4.0](../../LICENSE-docs), as is the rest of `docs/`.

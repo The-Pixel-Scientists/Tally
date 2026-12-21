@@ -17,7 +17,8 @@ Tally is in development. There is nothing to install yet. The
 says when, with a public beta planned for 12 February 2027 and v1.0 for
 19 March 2027.
 [Getting started](docs/GETTING-STARTED.md) walks through the app as it
-stands.
+stands. [The guide to the analyses](docs/guide/README.md) covers each of the
+55, family by family.
 
 ## What it will do
 
