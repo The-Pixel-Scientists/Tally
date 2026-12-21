@@ -121,6 +121,19 @@ def read_theme(sent) -> dict | None:
     return out
 
 
+def kept_theme(theme: dict) -> dict:
+    """A checked theme as it is kept on a file and in a project (#98): the
+    same shape read_theme takes, with the logo's picture as a data URL
+    again, so a project's theme is checked afresh when it is opened."""
+    out = {k: v for k, v in theme.items() if k != "logo"}
+    if theme.get("logo"):
+        logo = {k: v for k, v in theme["logo"].items() if k != "png"}
+        if theme["logo"].get("png"):
+            logo["png"] = "data:image/png;base64," + base64.b64encode(theme["logo"]["png"]).decode("ascii")
+        out["logo"] = logo
+    return out
+
+
 def font_stack(name: str | None, fallback: str) -> str:
     return f"\"{name}\",{fallback}" if name else fallback
 

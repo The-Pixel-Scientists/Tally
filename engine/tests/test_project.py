@@ -176,3 +176,53 @@ def test_saved_files_get_the_usual_mode_and_keep_one_they_had(client, tmp_path):
     os.chmod(report, 0o664)
     write_to(report, "docx", lambda f: f.write(b"more words"))
     assert stat.S_IMODE(os.stat(report).st_mode) == 0o664 and Path(report).read_bytes() == b"more words"
+
+
+def test_a_project_reopens_as_the_finished_report(client, tmp_path):
+    """Issue #98: the report's order, headings, notes, chart changes, what
+    is left out and its theme are all saved, each counts as an unsaved
+    change, and the theme is checked again when a project is opened."""
+    from test_engine import ACME
+
+    fid, result = worked_on(client)
+    url = f"/files/{fid}"
+    heading = client.post(f"{url}/output", json={"kind": "heading", "text": "Who answered"}).json()["item"]
+    client.patch(f"{url}/output", json={"order": [heading["id"], result["id"]]})
+    path = str(tmp_path / "Report.tally")
+    assert client.post(f"{url}/save", json={"path": path}).json()["file"]["unsaved"] is False
+
+    chart = next(i for i, b in enumerate(result["blocks"]) if b["type"] == "chart")
+    for change in (lambda: client.patch(f"{url}/output/{result['id']}", json={"chart": chart, "edits": {"headline": "Most are in the North"}}),
+                   lambda: client.patch(f"{url}/output/{result['id']}", json={"left_out": True}),
+                   lambda: client.put(f"{url}/report", json={"theme": ACME})):
+        assert change().status_code == 200
+        assert client.get(url).json()["file"]["unsaved"] is True, "every part of the report counts as a change"
+        assert client.post(f"{url}/save", json={}).json()["file"]["unsaved"] is False
+
+    client.delete(url)                               # closed, so the project is read afresh
+    opened = client.post("/files/open", json={"path": path}).json()["file"]
+    opened = client.get(f"/files/{opened['id']}").json()["file"]
+    assert opened["report"]["theme"]["name"] == "Acme" and opened["report"]["theme"]["logo"]["png"].startswith("data:image/png;base64,")
+    out = client.get(f"/files/{opened['id']}/output").json()["results"]
+    assert [r.get("text") or r.get("title") for r in out] == ["Who answered", result["title"]]
+    assert out[1]["chart_edits"] == {str(chart): {"headline": "Most are in the North"}} and out[1]["left_out"] is True
+    client.patch(f"/files/{opened['id']}/output/{out[1]['id']}", json={"left_out": False})
+    page = client.post(f"/files/{opened['id']}/output/export", json={"format": "html"}).text
+    assert "--accent:#0b5d1e" in page, "a download that sends no theme uses the report's"
+    assert "#0b5d1e" not in client.post(f"/files/{opened['id']}/output/export", json={"format": "html", "theme": None}).text
+
+    assert client.put(f"/files/{opened['id']}/report", json={"theme": None}).json()["file"].get("report") is None
+    faint = {**ACME, "light": {**ACME["light"], "ink": "#fefefe"}}
+    assert client.put(f"/files/{opened['id']}/report", json={"theme": faint}).status_code == 400
+
+    with zipfile.ZipFile(path) as z:                 # a project whose theme fails the checks opens without it
+        members = {n: z.read(n) for n in z.namelist()}
+    meta = json.loads(members["meta.json"])
+    meta["report"]["theme"]["logo"]["light"] = "<svg><script>alert(1)</script></svg>"
+    members["meta.json"] = json.dumps(meta).encode()
+    bad = tmp_path / "Tampered.tally"
+    with zipfile.ZipFile(bad, "w") as z:
+        for n, b in members.items():
+            z.writestr(n, b)
+    again = client.post("/files/open", json={"path": str(bad)}).json()["file"]
+    assert "report" not in client.get(f"/files/{again['id']}").json()["file"]
