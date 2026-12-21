@@ -155,7 +155,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
                   choose(shown[active]);
                 }
               }}
-              className="min-h-14 flex-1 bg-transparent text-lg outline-none placeholder:text-muted"
+              className="min-h-14 min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-muted"
             />
             <Kbd>Esc</Kbd>
           </div>
