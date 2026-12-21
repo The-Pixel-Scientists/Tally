@@ -132,6 +132,11 @@ export function chartTable(chart: Chart): ChartTable | null {
         ],
       };
     }
+    case 'splom': {
+      const v = chart.variables;
+      const pairs = v.flatMap((a, i) => v.slice(i + 1).map((b, k) => [a, b, num(chart.r[i]?.[i + 1 + k] ?? null, 2)]));
+      return { caption: chart.title, columns: ['Variable', 'with', chart.symbol], rows: pairs };
+    }
     case 'paths': {
       const f = (v: number) => num(v, chart.decimals);
       const name = (k: 'x' | 'm' | 'y') => chart.nodes[k];
@@ -217,6 +222,8 @@ export function describeChart(chart: Chart): string {
     }
     case 'residuals':
       return `Four checks of the model for ${plural(chart.n, 'case')}: residuals against predicted values, a normal Q-Q plot, scale-location, and residuals against leverage with Cook's distance 0.5 and 1 marked. ${plural(chart.summary.beyond3, 'case')} with a standardised residual beyond ±3; the largest Cook's distance is ${num(chart.summary.max_cook, 3)}.${chart.note ? ` ${chart.note}` : ''}`;
+    case 'splom':
+      return `Scatterplot matrix of ${list(chart.variables)}: each pair as a small scatter plot below the diagonal for ${plural(chart.rows.length, 'case')}, with its ${chart.symbol} above.${chart.note ? ` ${chart.note}` : ''}`;
     case 'paths':
       return `Path diagram from ${chart.nodes.x} to ${chart.nodes.y} through ${chart.nodes.m}: ${list(chart.paths.map((p) => `${p.name} = ${num(p.b, chart.decimals)}`))}. The indirect effect a × b is ${num(chart.indirect.b, chart.decimals)}, 95% interval ${num(chart.indirect.lo, chart.decimals)} to ${num(chart.indirect.hi, chart.decimals)}.`;
     case 'mosaic':

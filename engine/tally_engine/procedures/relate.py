@@ -76,6 +76,7 @@ def describe_pair(ctx, a, b, c, method) -> str:
     options=[Opt("method", "Coefficient", "select", "pearson", (("pearson", "Pearson (straight-line, scale measures)"), ("spearman", "Spearman (ranks; ordinal or skewed)"), ("kendall", "Kendall's tau-b (ranks, many ties)"))),
              Opt("missing", "Cases with something missing", "select", "pairwise", (("pairwise", "Use every pair that has both values"), ("listwise", "Use only cases with every variable"))),
              Opt("chart", "Chart", "check", True),
+             Opt("pairs", "Scatterplot matrix of three to six variables", "check", False, hint="Every pair of variables as a small scatter plot, for cases with every value (a random 600 in a larger file), to see the shapes behind the coefficients."),
              Opt("circles", "Draw three or more as a matrix of circles", "check", False, hint="Each pair above the diagonal is a circle, its area the size of the coefficient and its colour the sign; the figures sit below the diagonal.")],
     about="A matrix of correlations with p values and the number of cases behind each. With a weight on, Pearson's r is weighted and its p value allows for the weighting; the rank coefficients are not weighted.",
 )
@@ -140,6 +141,15 @@ def correlations(ctx, slots, o):
                            description=f"A grid of the {SYMBOL[method]} between each pair of {len(names)} variables, from −1 to 1. "
                                        + (f"{len(sig)} of the {len(found)} pairs were significantly related; the strongest, between {ctx.short(found[0][1], 40)} and {ctx.short(found[0][2], 40)}, was {fmt_num(found[0][0])}." if found else ""),
                            n=len(df) if o["missing"] != "pairwise" else None))
+    if o["pairs"] and 3 <= len(names) <= 6:
+        whole = df[names].dropna()
+        pick = whole if len(whole) <= 600 else whole.sample(600, random_state=1)
+        res.chart(told({"kind": "splom", "title": f"Scatterplot matrix of {len(names)} variables", "variables": [labels[n] for n in names],
+                        "rows": pick.to_numpy(dtype="float64").tolist(), "r": [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names], "symbol": SYMBOL[method],
+                        **({"note": f"A random 600 of {len(whole):,} cases with every value are drawn."} if len(whole) > 600 else {})},
+                       headline=f"Every pair of the {len(names)} variables, case by case",
+                       description=f"A scatter plot for each pair of {', '.join(labels[n] for n in names)}, for {fmt_n(len(whole))} cases with every value, with each pair's {SYMBOL[method]} written in its panel.",
+                       n=len(whole)))
     fn = {"pearson": "pearson", "spearman": "spearman", "kendall": "kendall"}[method]
     res.code = ctx.code_intro(names) + f"print(df[{names!r}].corr(method={fn!r}))\nfrom scipy import stats\npair = df[[{names[0]!r}, {names[1]!r}]].dropna()\nprint(stats.{'pearsonr' if method == 'pearson' else 'spearmanr' if method == 'spearman' else 'kendalltau'}(pair[{names[0]!r}], pair[{names[1]!r}]))\n"
     return res

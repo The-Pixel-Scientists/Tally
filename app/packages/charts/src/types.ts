@@ -221,6 +221,19 @@ export interface PathsChart {
   decimals: number;
 }
 
+/** A scatterplot matrix: every pair of a few variables as a small scatter below the diagonal, its coefficient above. */
+export interface SplomChart {
+  kind: 'splom';
+  title: string;
+  variables: string[];
+  /** One row of values per case drawn, in the order of variables. */
+  rows: number[][];
+  /** The coefficient for each pair, from the analysis's table. */
+  r: (number | null)[][];
+  symbol: string;
+  note?: string;
+}
+
 /** Estimates, such as means, as dots with their 95% intervals as lines. */
 export interface DotChart {
   kind: 'dots';
@@ -266,4 +279,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart) & ChartWords;

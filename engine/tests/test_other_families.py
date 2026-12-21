@@ -591,3 +591,10 @@ def test_johnson_neyman_band_is_the_models_and_its_bounds_sit_where_it_leaves_ze
             b = fit.params[1] + fit.params[3] * at
             se = np.sqrt(V[1, 1] + 2 * at * V[1, 3] + at * at * V[3, 3])
             assert min(abs(b - t * se), abs(b + t * se)) < 0.01 * se
+
+
+def test_scatterplot_matrix_draws_cases_with_every_value(s):
+    out = s.run("correlations", {"pairs": True, "chart": False}, vars=["age", "score1", "score2"])
+    [c] = out.charts()
+    assert c["kind"] == "splom" and c["variables"] == ["age", "score1", "score2"] and len(c["rows"][0]) == 3
+    assert all(not np.isnan(v) for row in c["rows"] for v in row) and len(c["rows"]) == c["footer"]["n"] <= 600

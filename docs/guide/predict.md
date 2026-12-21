@@ -59,6 +59,7 @@ Its options:
 
 - **Category to predict (empty: the higher one)**: text.
 - **Charts: odds ratios and ROC curve**: on to start with.
+- **Predicted chances across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: the model's chance of the outcome across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
