@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, box_chart, col, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, told
+from ..results import Result, bar_chart, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, told
 from . import Opt, Slot, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -25,6 +25,42 @@ ANY_CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"
 def med_iqr(x) -> dict:
     x = np.asarray(x, dtype="float64")
     return {"n": len(x), "median": float(np.median(x)), "q1": float(np.percentile(x, 25)), "q3": float(np.percentile(x, 75)), "mean_rank": None}
+
+
+def median_ci(x, level=0.95) -> tuple[float | None, float | None]:
+    """A distribution-free interval for the median from the order
+    statistics: the k-th smallest and k-th largest values, where k is the
+    binomial(n, 1/2) quantile at (1 - level)/2. Its coverage is at least
+    `level`. None for a group too small to have one (R: DescTools::MedianCI,
+    method "exact")."""
+    xs = np.sort(np.asarray(x, dtype="float64"))
+    n = len(xs)
+    k = int(stats.binom.ppf((1 - level) / 2, n, 0.5)) if n else 0
+    if k < 1:
+        return None, None
+    return float(xs[k - 1]), float(xs[n - k])
+
+
+MEDIAN_COLS = [col("median_lo", "Median 95% CI from"), col("median_hi", "to")]
+
+
+def with_median_ci(row: dict, x) -> dict:
+    lo, hi = median_ci(x)
+    return {**row, "median_lo": lo, "median_hi": hi}
+
+
+def medians_chart(ctx, name, by, rows, *, p, pairs_note=""):
+    """Each group's median with its interval, straight from the group table's rows."""
+    shown = [r for r in rows if r.get("median_lo") is not None]
+    if not shown:
+        return None
+    left = len(rows) - len(shown)
+    return told(dot_chart(f"Median of {ctx.short(name)} by {ctx.short(by)}", [{"label": r["group"], "est": r["median"], "lo": r["median_lo"], "hi": r["median_hi"], "n": r["n"]} for r in shown], x_label=f"Median of {ctx.short(name, 40)}"),
+                headline=(f"The median of {ctx.short(name)} differed between the groups of {ctx.short(by)}" if significant(p) else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
+                description=(f"The median of {ctx.short(name)} for each group of {ctx.short(by)}, each with a distribution-free 95% confidence interval: "
+                             + ", ".join(f"“{r['group']}” {fmt_num(r['median'])} ({fmt_num(r['median_lo'])} to {fmt_num(r['median_hi'])})" for r in shown[:6]) + (" and more" if len(shown) > 6 else "")
+                             + f" ({fmt_p(p)})." + (f" {left} group{'s' if left != 1 else ''} with fewer than six cases {'have' if left != 1 else 'has'} no interval and {'are' if left != 1 else 'is'} left out." if left else "") + pairs_note),
+                n=sum(r["n"] for r in rows))
 
 
 def parse_numbers(text: str) -> list[float]:
@@ -196,7 +232,8 @@ def normality(ctx, slots, o):
 @procedure(
     "mann_whitney", "nonparametric", "Mann-Whitney U test", "Do two groups differ on a measure that is ordinal or skewed?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
-    options=[Opt("group1", "First group (leave empty if there are only two)", "text", "", levels_of="by"), Opt("group2", "Second group", "text", "", levels_of="by"), Opt("chart", "Box plot", "check", True)],
+    options=[Opt("group1", "First group (leave empty if there are only two)", "text", "", levels_of="by"), Opt("group2", "Second group", "text", "", levels_of="by"), Opt("chart", "Box plot", "check", True),
+             Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals.")],
     weights="ignored",
 )
 def mann_whitney(ctx, slots, o):
@@ -220,8 +257,11 @@ def mann_whitney(ctx, slots, o):
         r = abs(z) / math.sqrt(N)
         rb = 2 * u1 / (n1 * n2) - 1
         la, lb = ctx.vlabel(by, a), ctx.vlabel(by, b)
-        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), col("q1", "25th percentile"), col("q3", "75th percentile"), col("mean_rank", "Mean rank")],
-                  [{"group": la, **med_iqr(x1), "mean_rank": float(ranks[:n1].mean())}, {"group": lb, **med_iqr(x2), "mean_rank": float(ranks[n1:].mean())}])
+        group_rows = [{"group": la, **med_iqr(x1), "mean_rank": float(ranks[:n1].mean())}, {"group": lb, **med_iqr(x2), "mean_rank": float(ranks[n1:].mean())}]
+        if o["medians"]:
+            group_rows = [with_median_ci(r, x) for r, x in zip(group_rows, (x1, x2))]
+        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), *(MEDIAN_COLS if o["medians"] else []), col("q1", "25th percentile"), col("q3", "75th percentile"), col("mean_rank", "Mean rank")],
+                  group_rows, ["Each median's interval is distribution-free, from the order statistics, and covers at least 95%."] if o["medians"] else [])
         res.table("Test", [col("u", "Mann-Whitney U"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r"), col("rb", "Rank-biserial correlation")], [{"u": u, "z": z, "p": float(t.pvalue), "r": r, "rb": rb}],
                   ["p is from the normal approximation with a correction for ties and continuity. Effect size r = z / √N: about 0.1 is small, 0.3 medium, 0.5 large."])
         m1, m2 = float(np.median(x1)), float(np.median(x2))
@@ -235,6 +275,8 @@ def mann_whitney(ctx, slots, o):
                                      else f"No clear difference in {ctx.short(name)} between “{la}” and “{lb}”"),
                            description=f"Two box plots of {ctx.short(name)}: the median is {fmt_num(m1)} for “{la}” and {fmt_num(m2)} for “{lb}”; each box spans the middle half of the cases ({fmt_p(float(t.pvalue))}).",
                            n=n1 + n2))
+        if o["medians"] and (c := medians_chart(ctx, name, by, group_rows, p=float(t.pvalue))):
+            res.chart(c)
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.mannwhitneyu(groups[0], groups[1], alternative='two-sided'))\n"
     return res
@@ -262,7 +304,8 @@ def dunn(groups: list[np.ndarray]) -> list[dict]:
 @procedure(
     "kruskal_wallis", "nonparametric", "Kruskal-Wallis test", "Do three or more groups differ on a measure that is ordinal or skewed?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
-    options=[Opt("posthoc", "Which groups differ (Dunn's test, Bonferroni)", "check", True), Opt("chart", "Box plot", "check", True)],
+    options=[Opt("posthoc", "Which groups differ (Dunn's test, Bonferroni)", "check", True), Opt("chart", "Box plot", "check", True),
+             Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals, naming the pairs Dunn's test finds different.")],
     weights="ignored",
 )
 def kruskal_wallis(ctx, slots, o):
@@ -283,8 +326,11 @@ def kruskal_wallis(ctx, slots, o):
         H, p, N, k = float(t.statistic), float(t.pvalue), len(ranks), len(levels)
         eps = H / ((N * N - 1) / (N + 1))
         eta = (H - k + 1) / (N - k)
-        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), col("q1", "25th percentile"), col("q3", "75th percentile"), col("mean_rank", "Mean rank")],
-                  [{"group": labels[i], **med_iqr(g), "mean_rank": float(ranks[bounds[i]:bounds[i + 1]].mean())} for i, g in enumerate(groups)])
+        group_rows = [{"group": labels[i], **med_iqr(g), "mean_rank": float(ranks[bounds[i]:bounds[i + 1]].mean())} for i, g in enumerate(groups)]
+        if o["medians"]:
+            group_rows = [with_median_ci(r, g) for r, g in zip(group_rows, groups)]
+        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), *(MEDIAN_COLS if o["medians"] else []), col("q1", "25th percentile"), col("q3", "75th percentile"), col("mean_rank", "Mean rank")],
+                  group_rows, ["Each median's interval is distribution-free, from the order statistics, and covers at least 95%."] if o["medians"] else [])
         res.table("Test", [col("h", "Kruskal-Wallis H"), col("df", "df", "int"), col("p", "p", "p"), col("eps", "Epsilon squared"), col("eta", "Eta squared (H)")], [{"h": H, "df": k - 1, "p": p, "eps": eps, "eta": eta}], ["H is corrected for ties."])
         pairs = []
         if o["posthoc"] and 2 < k <= 15:
@@ -302,6 +348,12 @@ def kruskal_wallis(ctx, slots, o):
                            headline=(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}" if significant(p) else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
                            description=f"Box plots of {ctx.short(name)} for each of {k} groups of {ctx.short(by)}: each box spans the middle half of the group's cases, with a line at its median ({fmt_p(p)}).",
                            n=sum(len(g) for g in groups)))
+        if o["medians"] and k <= 30:
+            sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]
+            note = (f" Dunn's test (Bonferroni) finds these pairs different: {', '.join(sig[:6])}{' and more' if len(sig) > 6 else ''}." if sig
+                    else " Dunn's test finds no single pair different." if pairs else "")
+            if c := medians_chart(ctx, name, by, group_rows, p=p, pairs_note=note):
+                res.chart(c)
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.kruskal(*groups))\n"
     return res

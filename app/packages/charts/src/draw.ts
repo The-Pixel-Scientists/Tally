@@ -161,9 +161,15 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   const marks: Plot.Markish[] = [Plot.gridY({ stroke: p.grid, strokeOpacity: 1 })];
   for (const s of series) {
     const mine = rows.filter((r) => r.series === s.name);
-    if (s.lo && s.hi) marks.push(Plot.areaY(mine.filter((r) => r.lo !== null && r.hi !== null), { x: 'x', y1: 'lo', y2: 'hi', fill: colour[s.name], fillOpacity: 0.14, curve: s.step ? 'step-after' : 'linear' }));
-    marks.push(Plot.line(mine, { x: 'x', y: 'y', stroke: colour[s.name], strokeWidth: s.dashed ? 1.5 : 2, strokeDasharray: s.dashed ? '4 4' : undefined, curve: s.step ? 'step-after' : 'linear' }));
-    if (category && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
+    const ranged = mine.filter((r) => r.lo !== null && r.hi !== null);
+    // Between categories a band would claim values that do not exist, so
+    // each point takes its own interval, nudged sideways so the series'
+    // intervals do not hide each other's (an interaction plot).
+    const dx = category && many ? (solid.indexOf(s) - (solid.length - 1) / 2) * 7 : 0;
+    if (s.lo && s.hi && !category) marks.push(Plot.areaY(ranged, { x: 'x', y1: 'lo', y2: 'hi', fill: colour[s.name], fillOpacity: 0.14, curve: s.step ? 'step-after' : 'linear' }));
+    if (s.lo && s.hi && category) marks.push(Plot.ruleX(ranged, { x: 'x', y1: 'lo', y2: 'hi', stroke: colour[s.name], strokeWidth: 1.5, dx }));
+    marks.push(Plot.line(mine, { x: 'x', y: 'y', dx, stroke: colour[s.name], strokeWidth: s.dashed ? 1.5 : 2, strokeDasharray: s.dashed ? '4 4' : undefined, curve: s.step ? 'step-after' : 'linear' }));
+    if (category && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', dx, r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
@@ -175,7 +181,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marginLeft: 52,
     style: { color: p.muted, background: 'transparent' },
     x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: 0.3 } : { label: axisLabel(c.x_label) },
-    y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, tickFormat: (v: number) => `${v}${c.suffix}` },
+    y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => `${v}${c.suffix}` },
     marks,
   });
   const legend = series.length > 1 ? series.map((s) => ({ name: s.name, colour: colour[s.name]!, line: s.dashed ? ('dashed' as const) : ('solid' as const) })) : [];

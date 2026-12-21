@@ -208,3 +208,18 @@ def test_paired_t_test_slope_chart_counts_every_case(s):
     assert [m["mean"] for m in c["means"]] == [r["mean"] for r in stats_rows]
     assert all(m["lo"] < m["mean"] < m["hi"] for m in c["means"])
     assert f"{k['up']:,} went up" in c["description"]
+
+
+def test_factorial_interaction_plot_draws_each_cell_with_its_interval_and_reads_the_test(s):
+    out = s.run("anova_factorial", dependent=["score1"], factors=["region", "gender"])
+    [c] = out.charts()
+    assert c["kind"] == "line" and c["x_type"] == "category" and len(c["series"]) == 2
+    for line in c["series"]:
+        assert len(line["values"]) == len(line["lo"]) == len(line["hi"]) == len(c["x"]) == 4
+        assert all(lo < v < hi for lo, v, hi in zip(line["lo"], line["values"], line["hi"]))
+    test = next(r for r in out.table("Tests of between-subjects effects")["rows"] if "×" in r["source"])
+    assert f"F({test['df']}," in c["description"]
+    assert ("did not clearly depend" in c["headline"]) == (test["p"] >= 0.05) and c["headline"].endswith("on Gender")
+    # Without the interaction in the model there is no test of it to read.
+    plain = s.run("anova_factorial", {"interactions": False}, dependent=["score1"], factors=["region", "gender"])
+    assert plain.charts()[0]["headline"].startswith("Estimated mean")

@@ -468,3 +468,28 @@ def test_propensity_matching(s):
     close(out.table("Outcome")["rows"][1]["diff"], r["outcome_diff"], 1e-5)
     made = s.files.read_frame(s.files.read_meta(out.result["new_file"]["id"]))
     assert len(made) == 2 * r["n_matched"] and made["Pair_"].value_counts().eq(2).all()
+
+
+def test_median_interval_from_order_statistics():
+    from tally_engine.procedures.nonparametric import median_ci
+
+    # n = 10: k = qbinom(0.025, 10, 0.5) = 2, so the 2nd smallest and 2nd largest (DescTools::MedianCI(1:10), "exact").
+    assert median_ci(np.arange(1, 11)) == (2.0, 9.0)
+    # The interval covers at least 95%, and a group of five is too small to have one.
+    assert median_ci([5, 1, 4, 2, 3]) == (None, None)
+    lo, hi = median_ci(np.r_[np.arange(1, 6), np.arange(1, 6)])
+    assert lo <= 3 <= hi
+
+
+def test_kruskal_wallis_medians_with_intervals_come_from_the_table(s):
+    out = s.run("kruskal_wallis", {"chart": False, "medians": True}, vars=["score1"], by=["region"])
+    rows = out.table("by Region")["rows"]
+    [c] = out.charts()
+    assert c["kind"] == "dots" and [r["label"] for r in c["rows"]] == [r["group"] for r in rows]
+    for dot, r in zip(c["rows"], rows):
+        assert (dot["est"], dot["lo"], dot["hi"]) == (r["median"], r["median_lo"], r["median_hi"]) and dot["lo"] <= dot["est"] <= dot["hi"]
+    assert "Dunn" in c["description"]
+    plain = s.run("kruskal_wallis", vars=["score1"], by=["region"])
+    assert "median_lo" not in [col["key"] for col in plain.table("by Region")["columns"]]
+    mw = s.run("mann_whitney", {"chart": False, "medians": True}, vars=["score1"], by=["gender"])
+    assert [d["est"] for d in mw.charts()[0]["rows"]] == [r["median"] for r in mw.table("by Gender")["rows"]]
