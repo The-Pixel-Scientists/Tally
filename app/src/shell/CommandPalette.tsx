@@ -45,7 +45,7 @@ export function score(text: string, query: string): number {
 }
 
 export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, onPreferences }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
-  const { catalogue, file, setWorkspace, chooseProcedure, results } = useStore();
+  const { catalogue, file, setWorkspace, chooseProcedure, results, openSample } = useStore();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listId = useId();
@@ -59,6 +59,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
     ];
     const actions: Command[] = [
       { id: 'open', group: 'Actions', title: 'Open a file…', detail: 'CSV, SPSS, Stata, SAS, Excel or Parquet', icon: 'open', words: 'import upload load', run: onOpenFile },
+      { id: 'sample', group: 'Actions', title: 'Open the sample survey', detail: '600 made-up respondents, to try things on', icon: 'open', words: 'example demo try data', run: () => void openSample() },
       { id: 'preferences', group: 'Actions', title: 'Preferences…', detail: 'Basic or Expert, and the appearance', icon: 'chevron', words: 'settings options basic expert mode guide', run: onPreferences },
       { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: onShortcuts },
       { id: 'scheme-dark', group: 'Actions', title: 'Use the dark appearance', icon: 'chevron', words: 'theme night', run: () => setSchemeChoice('dark') },
@@ -84,7 +85,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
       run: () => setWorkspace('data'),
     }));
     return [...go, ...actions, ...analyses, ...variables];
-  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences]);
+  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences, openSample]);
 
   const shown = useMemo(() => {
     if (!query.trim()) return commands.filter((c) => c.group !== 'Variables').slice(0, 14);

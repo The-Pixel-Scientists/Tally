@@ -30,6 +30,8 @@ src-tauri/pyembed/
 *.dta
 *.sas7bdat
 *.tally
+# ...except the sample survey the app offers: made-up cases, written by app/scripts/make-sample.py
+!app/src/samples/sample-survey.sav
 
 # Test artefacts
 playwright-report/

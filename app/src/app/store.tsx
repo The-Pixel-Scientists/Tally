@@ -14,6 +14,7 @@ import type { Engine } from '../engine/index.ts';
 import type { EngineState } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
 import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Result, RunRequest, Step } from '../engine/types.ts';
+import sampleUrl from '../samples/sample-survey.sav?url';
 
 export type Workspace = 'data' | 'analyse' | 'report';
 
@@ -75,6 +76,8 @@ interface Store {
   openPath: (path: string) => Promise<void>;
   /** Makes a file from a table on the clipboard. */
   pasteTable: (text: string) => Promise<void>;
+  /** Opens the sample survey that comes with the app: 600 made-up respondents, labelled. */
+  openSample: () => Promise<void>;
   renameFile: (id: string, name: string) => Promise<void>;
   duplicateFile: (id: string) => Promise<void>;
   /** Takes a file off the list at once, with Undo; the engine deletes it when the toast closes. */
@@ -434,6 +437,16 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail, say],
   );
 
+  const openSample = useCallback(async () => {
+    try {
+      const got = await fetch(sampleUrl);
+      if (!got.ok) throw new Error(`The sample survey could not be read (${got.status}).`);
+      await upload(new File([await got.blob()], 'Sample survey.sav'));
+    } catch (error) {
+      say(error instanceof Error ? error.message : String(error), 'danger');
+    }
+  }, [upload, say]);
+
   const pasteTable = useCallback(
     async (text: string) => {
       if (!engine) return;
@@ -693,8 +706,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

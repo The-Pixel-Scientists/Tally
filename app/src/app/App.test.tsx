@@ -563,3 +563,29 @@ describe('Tally in a narrow window', () => {
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Crosstabs/));
   });
 });
+
+describe('Tally with no file open', () => {
+  it('offers to open a file or the sample survey, and opens the sample through the engine', async () => {
+    const user = userEvent.setup();
+    const recorded = recordedEngine(recording as unknown as Recording);
+    const sample = await recorded.file((await recorded.files())[0]!.id);
+    let opened = false;
+    const upload = vi.fn(async (_file: File) => {
+      opened = true;
+      return sample;
+    });
+    const engine: Engine = { ...recorded, files: async () => (opened ? recorded.files() : []), upload };
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, blob: async () => new Blob(['sav']) })));
+    try {
+      render(<App engine={engine} />);
+      expect(await screen.findByRole('heading', { name: 'Open a file to begin' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Open a file…' })).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Try the sample survey' }));
+      await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+      expect(upload.mock.calls[0]![0].name).toBe('Sample survey.sav');
+      expect(await screen.findByRole('grid')).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
