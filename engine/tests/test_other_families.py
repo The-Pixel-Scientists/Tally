@@ -168,6 +168,16 @@ def test_loadings_heat_map_follows_the_loadings_table(s):
     assert all(abs(h[0] - r["f0"]) < 1e-12 for h, r in zip(heat["values"], rows)) and heat["min"] == -1 and "scale" not in heat
 
 
+def test_biplot_places_scores_and_scaled_loadings(s):
+    out = s.run_keeping("factor", {"biplot": True, "save": True, "count": "fixed", "n": 2}, vars=ITEMS)
+    chart = next(c for c in out.charts() if c.get("arrows"))
+    frame = s.files.read_frame(s.files.read_meta(s.meta["id"]))[["PC1", "PC2"]].dropna()
+    assert [round(v, 9) for v in chart["points"][0]] == [round(v, 9) for v in frame.iloc[0].tolist()]
+    rows = {r["variable"]: r for r in s.run("factor", {"hide": 0, "count": "fixed", "n": 2}, vars=ITEMS).table("Rotated loadings")["rows"]}
+    ratio = [a["x"] / rows[a["name"]]["f0"] for a in chart["arrows"]] + [a["y"] / rows[a["name"]]["f1"] for a in chart["arrows"]]
+    assert max(ratio) - min(ratio) < 1e-9 and "multiplied by" in chart["note"]
+
+
 def test_correspondence(s):
     r = ref("correspondence")
     out = s.run("correspondence", row=["region"], column=["transport"])
@@ -278,7 +288,18 @@ def test_kaplan_meier(s):
     assert f"= {r['logrank']:.3f}" in g.table("Log-rank")["footnotes"][0]
     g4 = s.run("kaplan_meier", time=["time"], event=["event"], by=["region"])
     assert f"= {r['logrank4']:.3f}" in g4.table("Log-rank")["footnotes"][0]
-    assert g.charts()[0]["series"][0]["step"] is True
+    chart = g.charts()[0]
+    times = chart["times"]
+    assert chart["kind"] == "survival" and times[0] == 0 and len(times) >= 4
+    trows = g.table("Share still without the event")["rows"]
+    for grp, row in zip(chart["groups"], g.table("Summary")["rows"]):
+        assert grp["at_risk"][0] == row["n"] and len(grp["censored"]) <= row["censored"]
+        mine = [t for t in trows if t["group"] == grp["name"]]
+        for t in mine:                            # the curve agrees with the table at each of the table's times
+            step = [x for x in grp["steps"] if x[0] <= t["time"]][-1]
+            assert abs(step[1] - t["s"]) < 1e-9 and (t["lo"] is None or abs(step[2] - t["lo"]) < 1e-9)
+    from tally_engine.procedures.survival import nice_ticks
+    assert nice_ticks(37) == [0, 10, 20, 30] and nice_ticks(9.5) == [0, 2, 4, 6, 8] and nice_ticks(0) == [0]
 
 
 def test_cox(s):

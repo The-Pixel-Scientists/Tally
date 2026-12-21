@@ -89,6 +89,8 @@ export interface ScatterChart {
   labels?: string[];
   /** Larger values sit lower, as in a funnel plot. */
   flip_y?: boolean;
+  /** Arrows from the origin, each named at its tip, such as a biplot's variables. */
+  arrows?: { name: string; x: number; y: number }[];
   note?: string;
 }
 
@@ -228,6 +230,26 @@ export interface PathsChart {
   decimals: number;
 }
 
+/** Kaplan-Meier curves: steps with a band, censoring ticks, and the numbers at risk below. */
+export interface SurvivalChart {
+  kind: 'survival';
+  title: string;
+  x_label: string;
+  y_label: string;
+  groups: {
+    name: string;
+    /** [time, % surviving, band low, band high], from time zero; each holds until the next. */
+    steps: [number, number, number, number][];
+    /** [time, % surviving] for each censored time. */
+    censored: [number, number][];
+    /** Still at risk at each of times. */
+    at_risk: number[];
+  }[];
+  /** Where the numbers at risk are counted; also the axis ticks. */
+  times: number[];
+  note?: string;
+}
+
 export interface TreeNode {
   /** The rule that led here from the box above; empty for the first box. */
   rule: string;
@@ -307,4 +329,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart) & ChartWords;

@@ -180,6 +180,7 @@ def tidy_signs(L: np.ndarray, phi):
              Opt("count", "How many factors", "select", "kaiser", (("kaiser", "Eigenvalues above 1"), ("fixed", "A number I choose"))), Opt("n", "Number of factors", "number", 2, min=1, max=50, show_if={"count": "fixed"}),
              Opt("rotation", "Rotation", "select", "varimax", (("varimax", "Varimax (factors kept unrelated)"), ("oblimin", "Direct oblimin (factors may correlate)"), ("promax", "Promax (factors may correlate)"), ("quartimax", "Quartimax"), ("none", "None"))),
              Opt("hide", "Hide loadings below", "number", 0.3, min=0, max=0.9), Opt("save", "Save factor scores as new variables", "check", False), Opt("chart", "Scree plot", "check", True),
+             Opt("biplot", "Biplot of the first two", "check", False, hint="The cases placed on the first two components or factors, with an arrow for each variable showing which way and how strongly it loads. Needs two or more kept."),
              Opt("loadings", "Heat map of the loadings", "check", False, hint="Every loading as a shaded cell, variables in the order of the loadings table, so the groups each factor gathers show as blocks.")],
     weights="ignored",
     about="Checks that the variables suit factoring (KMO, Bartlett), extracts components or factors from their correlations and rotates them so each is easier to name.",
@@ -257,6 +258,17 @@ def factor(ctx, slots, o):
                        "; ".join(groups).capitalize() if groups else f"No variable loaded strongly on any {word.lower()}",
                        f"A grid of the {p} variables against the {m} {word.lower()}{'s' if m != 1 else ''}, each cell the loading from −1 to 1, strong positive loadings in one colour and strong negative ones in the other, near zero pale. "
                        f"Variables are sorted by the {word.lower()} they load on most, so each {word.lower()}'s variables form a block.", n=n))
+    if o["biplot"] and m >= 2:
+        struct2 = Lr @ phi if phi is not None else Lr
+        sc = ((X - X.mean(axis=0)) / sd) @ np.linalg.solve(R, struct2)[:, :2]
+        k = 0.9 * float(np.abs(sc).max()) / max(float(np.abs(Lr[:, :2]).max()), 1e-12)
+        chart = scatter_chart(f"Biplot: the cases and variables on {word.lower()}s 1 and 2", sc[:, 0], sc[:, 1], x_label=f"{word} 1 score", y_label=f"{word} 2 score", limit=1000)
+        chart["arrows"] = [{"name": ctx.short(names[i], 20), "x": k * float(Lr[i, 0]), "y": k * float(Lr[i, 1])} for i in range(p)]
+        chart["note"] = " ".join(filter(None, [chart.get("note"), f"Arrows are the loadings multiplied by {k:.2f} to share the axes with the scores."]))
+        lead = [max(range(p), key=lambda i, j=j: abs(Lr[i, j])) for j in (0, 1)]
+        res.chart(told(chart, f"{ctx.short(names[lead[0]], 30)} pointed along {word.lower()} 1 and {ctx.short(names[lead[1]], 30)} along {word.lower()} 2",
+                       f"Each case placed by its scores on {word.lower()}s 1 and 2, with an arrow from the centre for each of the {p} variables: an arrow's direction shows which {word.lower()} the variable goes with, its length how strongly. "
+                       "Arrows close together are variables that go together; cases lie towards the variables they score high on.", n=n))
     if o["save"]:
         Z = (X - X.mean(axis=0)) / sd
         struct = Lr @ phi if phi is not None else Lr
