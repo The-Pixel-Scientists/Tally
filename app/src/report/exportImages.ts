@@ -9,6 +9,7 @@ import { chartTable, describeChart, drawChart, themeFromCss } from '@tally/chart
 import type { Chart, ChartTable, ChartTheme, LegendEntry } from '@tally/charts';
 
 import type { Result } from '../engine/types.ts';
+import { inDesktop, svgToPngNative } from '../shell/desktop.ts';
 
 const WIDTH = 720;
 const SCALE = 2;
@@ -89,8 +90,24 @@ export function chartSvg(svg: SVGSVGElement, legend: LegendEntry[], theme: Chart
   return new XMLSerializer().serializeToString(out);
 }
 
-/** An SVG document as a PNG data URL, at twice its size for print. */
+/**
+ * An SVG document as a PNG data URL, at twice its size for print. In the
+ * desktop app the shell draws it with resvg, so the picture is the same on
+ * every system rather than whatever each web view's canvas makes of it; if
+ * that fails, or in a browser, the page's canvas draws it.
+ */
 export async function svgToPng(svgText: string, width: number, height: number): Promise<string> {
+  if (inDesktop()) {
+    try {
+      return `data:image/png;base64,${await svgToPngNative(svgText, SCALE)}`;
+    } catch {
+      // The canvas below still makes a picture.
+    }
+  }
+  return canvasPng(svgText, width, height);
+}
+
+async function canvasPng(svgText: string, width: number, height: number): Promise<string> {
   const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
   try {
     const image = new Image();

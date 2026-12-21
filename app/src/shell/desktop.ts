@@ -14,6 +14,12 @@ export async function pickDataFile(): Promise<string | null> {
   return invoke<string | null>('pick_data_file_command');
 }
 
+/** A chart's SVG drawn to PNG by the shell with resvg (#90), as base64, at `scale` times its size. */
+export async function svgToPngNative(svg: string, scale: number): Promise<string> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string>('svg_to_png', { svg, scale });
+}
+
 /** Paths the system asked the app to open before the page was listening. */
 export async function takePendingOpens(): Promise<string[]> {
   const { invoke } = await import('@tauri-apps/api/core');

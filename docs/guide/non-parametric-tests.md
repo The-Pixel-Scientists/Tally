@@ -134,6 +134,7 @@ What goes in its boxes:
 Its options:
 
 - **Also run the sign test**: on to start with.
+- **Slope chart: each case's two values joined by a line**: off to start with. Shows how each case moved from the first measure to the second (a random 200 in a larger file), coloured by whether it went up or down, with the two medians and their distribution-free intervals.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -148,6 +149,7 @@ What goes in its boxes:
 Its options:
 
 - **Compare each pair (Wilcoxon, Bonferroni)**: on to start with.
+- **Medians with 95% intervals**: off to start with. Adds a distribution-free interval for each measure's median to the table, and draws the medians with their intervals in order.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

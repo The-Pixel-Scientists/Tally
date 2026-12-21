@@ -493,3 +493,19 @@ def test_kruskal_wallis_medians_with_intervals_come_from_the_table(s):
     assert "median_lo" not in [col["key"] for col in plain.table("by Region")["columns"]]
     mw = s.run("mann_whitney", {"chart": False, "medians": True}, vars=["score1"], by=["gender"])
     assert [d["est"] for d in mw.charts()[0]["rows"]] == [r["median"] for r in mw.table("by Gender")["rows"]]
+
+
+def test_wilcoxon_slope_chart_counts_match_the_ranks_table(s):
+    out = s.run("wilcoxon", {"slope": True}, first=["score1"], second=["score2"])
+    [c] = out.charts()
+    ranks = {r["what"]: r["n"] for r in out.table("Ranks")["rows"]}
+    assert c["kind"] == "slope" and c["centre"] == "median"
+    assert (c["counts"]["down"], c["counts"]["up"], c["counts"]["same"]) == (ranks["score2 lower than score1"], ranks["score2 higher than score1"], ranks["No change"])
+    assert all(m["lo"] <= m["mean"] <= m["hi"] for m in c["means"])
+
+
+def test_friedman_medians_with_intervals_come_from_the_table(s):
+    out = s.run("friedman", {"medians": True}, measures=["score1", "score2", "score3"])
+    rows = out.table("Ranks")["rows"]
+    [c] = out.charts()
+    assert [(d["est"], d["lo"], d["hi"]) for d in c["rows"]] == [(r["median"], r["median_lo"], r["median_hi"]) for r in rows]
