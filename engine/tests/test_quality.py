@@ -300,3 +300,26 @@ def test_a_measure_with_many_values_is_checked_for_codes_the_same_quick_way():
         assert quick == q._no_answer_codes({"values": labels}, s), trial
         found += bool(quick)
     assert looked >= 60 and found >= 20, (looked, found)
+
+
+def test_a_measure_with_many_values_takes_its_count_from_the_file_when_it_still_holds():
+    """The data check does not count every value of a measure with very
+    many: the count saved with the file, less one for each missing code,
+    is surely past MANY_VALUES. A count that may no longer hold (a range of
+    missing codes, or fewer values than it was made from) is not used, and
+    the whole check comes out as counting would make it."""
+    q = quality
+    rng = np.random.default_rng(5)
+    x = rng.normal(50, 20, 5000).round(2)
+    x[:40] = 99.0
+    var = build_variables(tidy_frame(pd.DataFrame({"x": x})))[0]
+    s = pd.Series(x)
+    assert var["stats"]["distinct"] > q.MANY_VALUES
+    assert q._distinct(var, s) == int(s.nunique())
+    coded = {**var, "missing": [99]}
+    kept = s[s != 99]
+    assert q.MANY_VALUES < q._distinct(coded, kept) <= int(kept.nunique())
+    assert q._distinct({**var, "missing_range": [90, 100]}, kept) == int(kept.nunique())
+    assert q._distinct(var, s.iloc[:4000]) == int(s.iloc[:4000].nunique()), "the count was made from more values than there are now"
+    assert q._distinct({**var, "stats": {}}, s) == int(s.nunique())
+    assert list(q._among(s, [99, 1e9])) == list(s.isin([99, 1e9]))
