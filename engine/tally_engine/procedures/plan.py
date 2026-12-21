@@ -300,6 +300,63 @@ def smd(x: np.ndarray, t: np.ndarray, sd: float) -> float:
     return float((x[t].mean() - x[~t].mean()) / sd) if sd > 0 else 0.0
 
 
+
+def greedy_matches(tps: np.ndarray, cps: np.ndarray, cal: float) -> list[tuple[int, int]]:
+    """One-to-one nearest-neighbour matching without reuse: each treated
+    score in turn (tps, in the order given) takes the nearest control score
+    still free (cps), if it is within cal. Of two equally near, the control
+    that comes first in cps. Returns (treated position, control position)
+    pairs.
+
+    The controls are sorted once, and the nearest free one on each side is
+    found by binary search with taken places skipped (union-find), so this
+    takes n log n time rather than a scan of every control for every treated
+    case, which took over a minute on 300,000 cases (#32)."""
+    m = len(cps)
+    order = np.argsort(cps, kind="stable")             # equal scores stay in their first order
+    s = cps[order]
+    right = list(range(m + 1))                         # right[i] leads to the first free place >= i (m: none)
+    left = list(range(m + 1))                          # left[i + 1] leads to the last free place <= i, plus one (0: none)
+
+    def find(parent, i):
+        root = i
+        while parent[root] != root:
+            root = parent[root]
+        while parent[i] != root:
+            parent[i], i = root, parent[i]
+        return root
+
+    def first_free_from(i):
+        return find(right, i)
+
+    def last_free_to(i):
+        return find(left, i + 1) - 1
+
+    pairs, taken = [], 0
+    for k, p in enumerate(tps):
+        if taken == m:
+            break
+        pos = int(np.searchsorted(s, p, side="left"))
+        best = None
+        r = first_free_from(pos)
+        if r < m:
+            best = r
+        lft = last_free_to(pos - 1)
+        if lft >= 0:
+            lft = first_free_from(int(np.searchsorted(s, s[lft], side="left")))   # the first free of its equal scores
+            if best is None:
+                best = lft
+            else:
+                dl, dr = abs(s[lft] - p), abs(s[best] - p)
+                if dl < dr or (dl == dr and order[lft] < order[best]):
+                    best = lft
+        if best is not None and abs(s[best] - p) <= cal:
+            pairs.append((k, int(order[best])))
+            right[best] = best + 1
+            left[best + 1] = best
+            taken += 1
+    return pairs
+
 @procedure(
     "propensity", "plan", "Propensity score matching", "Can a treated group be compared fairly with an untreated one that looks like it?",
     slots=[Slot("treatment", "Treated or not (two categories)", measures=("nominal", "ordinal", "scale"), types=("number", "text")), Slot("covariates", "Things to balance that are measures", measures=NUM, min=0, max=None),
@@ -328,17 +385,7 @@ def propensity(ctx, slots, o):
     order = np.argsort(-ps[t], kind="stable")                    # treated cases, highest score first
     treated_idx, control_idx = np.nonzero(t)[0][order], np.nonzero(~t)[0]
     cal = float(o["caliper"]) * float(ps.std(ddof=1)) if o["caliper"] > 0 else math.inf
-    free = np.ones(len(control_idx), dtype=bool)
-    cps = ps[control_idx]
-    pairs = []
-    for i in treated_idx:
-        if not free.any():
-            break
-        dist = np.where(free, np.abs(cps - ps[i]), np.inf)
-        j = int(np.argmin(dist))
-        if dist[j] <= cal:
-            free[j] = False
-            pairs.append((i, control_idx[j]))
+    pairs = [(treated_idx[k], control_idx[j]) for k, j in greedy_matches(ps[treated_idx], ps[control_idx], cal)]
     if len(pairs) < 3:
         raise Problem("Almost no treated case has an untreated case close enough to match. Widen the closest match allowed, or balance on fewer things.")
     mt, mc = np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs])

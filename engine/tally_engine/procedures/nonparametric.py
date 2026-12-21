@@ -394,7 +394,7 @@ def friedman(ctx, slots, o):
         raise Problem("There are too few complete cases.")
     t = stats.friedmanchisquare(*[Y[:, j] for j in range(k)])
     chi, p = float(t.statistic), float(t.pvalue)
-    ranks = np.apply_along_axis(stats.rankdata, 1, Y)
+    ranks = stats.rankdata(Y, axis=1)      # a row at a time, without a Python call for each (#32)
     W = chi / (n * (k - 1))
     labels = [ctx.short(v, 40) for v in names]
     res.table("Ranks", [col("measure", "", "text"), col("mean_rank", "Mean rank"), col("median", "Median")], [{"measure": labels[j], "mean_rank": float(ranks[:, j].mean()), "median": float(np.median(Y[:, j]))} for j in range(k)], [f"{n:,} cases with every measure."])
