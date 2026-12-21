@@ -906,7 +906,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         it out again. The page sends the charts it has drawn as PNG pictures
         (images: {"<result id>/<block>": data URL}), and the words and table
         it shows under each (charts: {"<result id>/<block>": {description,
-        table: {caption, columns, rows, note?} | null}})."""
+        table: {caption, columns, rows, note?} | null}}). A web page takes
+        the charts as SVG in both colour schemes instead (pictures:
+        {"<result id>/<block>": {light, dark}}, #95)."""
         files = files_for(request)
         data = await body(request)
         path = data.get("path")
@@ -938,7 +940,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     if png[:8] == b"\x89PNG\r\n\x1a\n":
                         images[str(key)] = png
             charts = exporting.chart_words(data.get("charts"))
-            out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts)
+            pictures = exporting.svg_pictures(data.get("pictures"))
+            out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts, pictures)
             return send(files, out, ctype, f"{name} output.{ext}", path)
         return await run_in_threadpool(work)
 
