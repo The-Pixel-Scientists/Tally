@@ -85,7 +85,7 @@ files itself.
 | Event `menu` | `{ action }`, to the front window: `workspace-data`, `workspace-analyse`, `workspace-report`, `find`, `shortcuts`, `save` or `preferences` |
 | Event `file://save-as` | `{ path }`, to the front window, after File > Save As (Ctrl+Shift+S); the path ends `.tally` |
 | Event `file://pending` | Nothing. Files the system asked Tally to open are waiting: call `take_pending_opens` |
-| `invoke("take_pending_opens")` | The waiting paths, each once. Call it when the page starts and on `file://pending` |
+| `invoke("take_pending_opens")` | The waiting paths, each once. Call it when the page starts and on `file://pending`. Empty while the engine is starting: the paths stay queued and `file://pending` comes again once the engine is ready |
 | `invoke("pick_save_path", { name, filters })` | The path chosen in the system's save dialog, or `null`. `filters` is `[{ name, extensions }]`; the first filter's extension is added if the user typed none. The engine writes the file |
 | `invoke("addon_status", { name: "duckdb" })` | `{ name, installed, bundled, version, canDownload, reason }` |
 | `invoke("install_addon", { name: "duckdb" })` | Fetches, checks and installs the add-on, restarts the engine, and returns the new status. Progress arrives as `addon://progress` `{ name, received, total }` |

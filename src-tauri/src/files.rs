@@ -318,10 +318,42 @@ pub fn add_recent_file<R: Runtime>(app: AppHandle<R>, path: PathBuf) {
 }
 
 /// Files the system asked Tally to open before the interface was
-/// listening. Each is returned once.
+/// listening. Each is returned once. While the engine is still starting
+/// nothing is returned and the files stay queued, because the page could
+/// not open them yet; [`engine_ready`] sends `file://pending` again (#187).
 #[tauri::command]
-pub fn take_pending_opens(files: tauri::State<'_, Files>) -> Vec<PathBuf> {
-    std::mem::take(&mut *files.pending.lock().unwrap_or_else(|p| p.into_inner()))
+pub fn take_pending_opens<R: Runtime>(app: AppHandle<R>) -> Vec<PathBuf> {
+    let ready = app
+        .try_state::<crate::engine::Supervisor>()
+        .map_or(true, |s| {
+            s.status().state == crate::engine::EngineState::Ready
+        });
+    if !ready {
+        return Vec::new();
+    }
+    std::mem::take(
+        &mut *app
+            .state::<Files>()
+            .pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()),
+    )
+}
+
+/// Called when the engine becomes ready: tells the front window about any
+/// files still waiting, such as the one Tally was launched to open.
+pub fn engine_ready<R: Runtime>(app: &AppHandle<R>) {
+    let waiting = app.try_state::<Files>().is_some_and(|f| {
+        !f.pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_empty()
+    });
+    if waiting {
+        if let Some(window) = crate::menu::front_window(app) {
+            let _ = window.emit_to(window.label(), PENDING_EVENT, ());
+        }
+    }
 }
 
 #[cfg(test)]

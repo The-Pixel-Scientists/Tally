@@ -87,7 +87,11 @@ pub fn run() {
                         .map(|m| format!(": {m}"))
                         .unwrap_or_default()
                 ));
+                let ready = status.state == engine::EngineState::Ready;
                 let _ = handle.emit(STATUS_EVENT, status);
+                if ready {
+                    files::engine_ready(&handle);
+                }
             });
             app.manage(supervisor);
             Ok(())
