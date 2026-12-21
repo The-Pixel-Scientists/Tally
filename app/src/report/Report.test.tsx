@@ -60,14 +60,14 @@ describe('The Report', () => {
   it('writes, edits and takes away a note under a result', async () => {
     const { user, engine } = await openReport();
     await user.click(screen.getByRole('button', { name: 'Add a note on Crosstabs' }));
-    await user.type(screen.getByLabelText('Note on Crosstabs'), 'Men worry less.');
+    await user.type(await screen.findByRole('textbox', { name: 'Note on Crosstabs' }), 'Men worry less.');
     await user.click(screen.getByRole('button', { name: 'Add the note' }));
     const note = await screen.findByRole('complementary', { name: 'Your note on Crosstabs' });
     expect(note.textContent).toContain('Men worry less.');
     expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).toMatchObject({ note: 'Men worry less.' });
 
     await user.click(screen.getByRole('button', { name: 'Edit the note on Crosstabs' }));
-    const field = screen.getByLabelText('Note on Crosstabs');
+    const field = await screen.findByRole('textbox', { name: 'Note on Crosstabs' });
     await user.clear(field);
     await user.type(field, 'Men worry a little less.{Control>}{Enter}{/Control}');
     await waitFor(() => expect(screen.getByRole('complementary', { name: 'Your note on Crosstabs' }).textContent).toContain('a little less'));
@@ -75,6 +75,27 @@ describe('The Report', () => {
     await user.click(screen.getByRole('button', { name: 'Remove the note on Crosstabs' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Your note on Crosstabs' })).toBeNull());
     expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).not.toHaveProperty('note');
+  });
+
+  it("shows a note's bold words, lists and links, and keeps its Markdown through an edit (#93)", async () => {
+    const text = 'Men worry **less**.\n\n- North\n- [South](https://example.org)';
+    let id = '';
+    const { user, engine } = await openReport(async (e) => {
+      id = (await e.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')!.id;
+      await e.editOutputItem(FILE, id, { note: text });
+    });
+    const note = await screen.findByRole('complementary', { name: 'Your note on Crosstabs' });
+    expect(within(note).getByText('less').tagName).toBe('STRONG');
+    expect(within(note).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(note).getByRole('link', { name: 'South' }).getAttribute('href')).toBe('https://example.org');
+
+    await user.click(screen.getByRole('button', { name: 'Edit the note on Crosstabs' }));
+    expect(await screen.findByRole('toolbar', { name: 'Formatting' })).toBeTruthy();
+    // The editor loads on first use; Ctrl+Enter goes to it once it has the caret.
+    await user.click(await screen.findByRole('textbox', { name: 'Note on Crosstabs' }));
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull());
+    expect((await engine.output(FILE)).find((r) => r.id === id)).toMatchObject({ note: text });
   });
 
   it('moves a result with its buttons and with Alt+Up, in the page and in the engine', async () => {

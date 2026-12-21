@@ -12,6 +12,7 @@ import html
 import io
 
 from .datasets import Problem, formulas_as_text
+from .notes import note_docx, note_html, plain_lines
 from .results import COUNT_WHOLE_FROM, context_words, format_value
 
 TITLE = "Tally output"
@@ -234,8 +235,7 @@ def to_docx(items, meta, images, charts) -> bytes:
             doc.add_heading(result["text"], level=1)
             continue
         if own(result) == "note":
-            for line in result["text"].split("\n\n"):
-                doc.add_paragraph(line)
+            note_docx(doc, result["text"])
             continue
         doc.add_heading(result.get("title") or "Result", level=1)
         note = describe_context(result)
@@ -322,9 +322,8 @@ def to_docx(items, meta, images, charts) -> bytes:
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
                 if said and said["table"]:
                     chart_table_docx(doc, said["table"], Pt)
-        for line in (result.get("note") or "").split("\n\n"):
-            if line:
-                doc.add_paragraph(line)
+        if result.get("note"):
+            note_docx(doc, result["note"])
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
@@ -465,10 +464,9 @@ def to_xlsx(items, meta, charts=None) -> bytes:
                     ws.cell(r, 1, f).font = Font(italic=True, size=9, color="555555")
                     r += 1
                 r += 1
-        for line in (result.get("note") or "").split("\n\n"):
-            if line:
-                ws.cell(r, 1, line)
-                r += 1
+        for line in plain_lines(result.get("note") or ""):
+            ws.cell(r, 1, line)
+            r += 1
         for j, w in widths.items():
             ws.column_dimensions[get_column_letter(j)].width = w + 3
     if before or not wb.sheetnames:
@@ -486,7 +484,7 @@ def own_lines(ws, items: list[dict], r: int, Font) -> int:
             ws.cell(r, 1, item["text"]).font = Font(bold=True, size=16)
             r += 2
         else:
-            for line in item["text"].split("\n\n"):
+            for line in plain_lines(item["text"]):
                 ws.cell(r, 1, line)
                 r += 1
             r += 1
@@ -518,7 +516,7 @@ def to_html(items, meta, images, charts=None, pictures=None) -> str:
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")
             continue
         if own(result) == "note":
-            out.extend(f"<p>{e(line)}</p>" for line in result["text"].split("\n\n"))
+            out.append(note_html(result["text"]))
             continue
         out.append(f"<h2>{e(result.get('title') or 'Result')}</h2>")
         note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
@@ -576,6 +574,7 @@ def to_html(items, meta, images, charts=None, pictures=None) -> str:
                     caption = f"<caption>{e(t['caption'])}</caption>" if t["caption"] else ""
                     note = f"<p class=\"fn\">{e(t['note'])}</p>" if t["note"] else ""
                     out.append(f"<details><summary>Data behind the chart</summary><div class=\"wrap\"><table>{caption}<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{note}</details>")
-        out.extend(f"<p class=\"note\">{e(line)}</p>" for line in (result.get("note") or "").split("\n\n") if line)
+        if result.get("note"):
+            out.append(note_html(result["note"], "note"))
     out.append("</body></html>")
     return "".join(out)
