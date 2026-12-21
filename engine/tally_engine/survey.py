@@ -63,17 +63,24 @@ class Design:
         kept = self.own and (isinstance(key, slice) or getattr(key, "dtype", None) == bool)
         return Design(self.stratum[key], self.cluster[key], self.clusters_in, kept)
 
+    def strata(self) -> tuple[np.ndarray, np.ndarray]:
+        """The strata among the cases in hand, and each case's place among
+        them (np.unique's answer, without the sort when there is one)."""
+        if len(self.clusters_in) == 1 and len(self.stratum):
+            return np.zeros(1, dtype="int64"), np.zeros(len(self.stratum), dtype="int64")
+        return np.unique(self.stratum, return_inverse=True)
+
     @property
     def df(self) -> int:
         """Design degrees of freedom: clusters less strata, among the cases
         in hand (survey::degf)."""
         clusters = len(self.cluster) if self.own else len(np.unique(self.cluster))
-        return int(clusters - len(np.unique(self.stratum)))
+        return int(clusters - len(self.strata()[0]))
 
     @property
     def lonely(self) -> int:
         """Strata, among the cases in hand, with one cluster in the whole sample."""
-        return int(np.sum(self.clusters_in[np.unique(self.stratum)] == 1))
+        return int(np.sum(self.clusters_in[self.strata()[0]] == 1))
 
     def total_cov(self, z: np.ndarray) -> np.ndarray:
         """The covariance matrix of the totals of the columns of z (one row
@@ -84,7 +91,7 @@ class Design:
             z = z[:, None]
         if self.own:                      # each case is its cluster's total, as on a weight alone
             totals = z
-            strata, where_s = np.unique(self.stratum, return_inverse=True)
+            strata, where_s = self.strata()
             sums = np.stack([z[where_s == h].sum(axis=0) for h in range(len(strata))]) if len(strata) > 1 else z.sum(axis=0)[None, :]
         else:
             clusters, first, where = np.unique(self.cluster, return_index=True, return_inverse=True)
@@ -246,6 +253,10 @@ def cells_cov(cell: np.ndarray, K: int, w: np.ndarray) -> tuple[np.ndarray, np.n
         where = np.arange(n)
         where_s = np.zeros(n, dtype="int64")
         n_h = np.array([float(n)])
+    elif design.own:                        # each case its own cluster: nothing to group
+        where = np.arange(n)
+        strata, where_s = design.strata()
+        n_h = design.clusters_in[strata].astype("float64")
     else:
         _, first, where = np.unique(design.cluster, return_index=True, return_inverse=True)
         strata, where_s = np.unique(design.stratum[first], return_inverse=True)
