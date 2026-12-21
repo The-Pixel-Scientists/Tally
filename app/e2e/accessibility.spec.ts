@@ -2,7 +2,8 @@
 //
 // An accessibility pass over every workspace and dialog, in the light and
 // dark schemes, with axe-core against WCAG 2.2 AA. It runs against the real
-// engine with the study file open and one result in the Report.
+// engine with the study file open and one result in the Report, at full
+// width and in a narrow window.
 
 import { resolve } from 'node:path';
 
@@ -95,6 +96,23 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.keyboard.press('Control+k');
       await page.getByRole('dialog', { name: 'Find anything' }).waitFor();
       await check(page, 'Command palette');
+    });
+
+    test('A narrow window: the folded side column, one analysis and the Report', async ({ page }) => {
+      // 1280 pixels at 200% zoom.
+      await page.setViewportSize({ width: 640, height: 430 });
+      await check(page, 'Narrow Data');
+      await page.getByRole('button', { name: 'Workspaces and files' }).click();
+      await page.getByRole('dialog', { name: 'Workspaces and files' }).waitFor();
+      await check(page, 'Folded side column');
+      await page.getByRole('dialog').getByRole('button', { name: /^Analyse/ }).click();
+      await page.getByRole('navigation', { name: 'Analyses' }).getByRole('button', { name: /^Crosstabs/ }).click();
+      await page.getByRole('button', { name: 'All analyses' }).waitFor();
+      await check(page, 'Narrow Crosstabs dialog');
+      await page.keyboard.press('Control+3');
+      await page.locator('article .tally-chart svg').first().waitFor();
+      await check(page, 'Narrow Report');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     });
   });
 }
