@@ -77,6 +77,51 @@ def prune(python_dir: Path) -> None:
             path.unlink()
 
 
+# pyarrow parts the engine never loads (#49): Arrow Flight (RPC), the S3
+# filesystem and its module (pyarrow.fs imports that only if present, and
+# Tally reads only local files), C++ headers and sources, and its C++ test
+# module. About 60 MB on Linux. The engine's whole test suite runs on the
+# pruned runtime, and missing_libraries() checks nothing left needs them.
+PYARROW_DROP = ("flight", "arrow_s3", "_s3fs", "_pyarrow_cpp_tests")
+PYARROW_DROP_DIRS = ("include", "src")
+
+
+def prune_pyarrow(python_dir: Path) -> None:
+    for pyarrow in python_dir.rglob("site-packages/pyarrow"):
+        for name in PYARROW_DROP_DIRS:
+            shutil.rmtree(pyarrow / name, ignore_errors=True)
+        for path in list(pyarrow.iterdir()):
+            if path.is_file() and any(part in path.name for part in PYARROW_DROP):
+                path.unlink()
+        # Linux wheels hold three identical copies of some libraries
+        # (libX.so, libX.so.N and libX.so.N.M.P); the extensions load the
+        # middle one, by its soname.
+        for path in list(pyarrow.glob("lib*.so*")):
+            match = re.fullmatch(r"(lib.+?\.so)((?:\.\d+)*)", path.name)
+            if not match or match.group(2).count(".") == 1:
+                continue  # the soname itself, or not a library
+            base = match.group(1)
+            sonames = [p for p in pyarrow.glob(f"{base}.*") if re.fullmatch(re.escape(base) + r"\.\d+", p.name)]
+            if len(sonames) == 1 and sonames[0].read_bytes() == path.read_bytes():
+                path.unlink()
+
+
+def missing_libraries(python_dir: Path) -> list[str]:
+    """Libraries the runtime's own libraries need but cannot find (Linux).
+
+    The AppImage bundler refuses a resource whose dependency is missing, so
+    this says which one before it gets that far."""
+    if not sys.platform.startswith("linux") or shutil.which("ldd") is None:
+        return []
+    missing = []
+    for path in python_dir.rglob("*.so*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        out = subprocess.run(["ldd", str(path)], capture_output=True, text=True).stdout
+        missing += [f"{path.name}: {line.split('=>')[0].strip()}" for line in out.splitlines() if "not found" in line]
+    return missing
+
+
 def python_version(engine: Path, override: str | None) -> str:
     if override:
         return override
@@ -150,6 +195,11 @@ def main(argv: list[str] | None = None) -> int:
         run([*common, "--no-deps", str(built[0])])
 
     prune(python_dir)
+    prune_pyarrow(python_dir)
+    missing = missing_libraries(python_dir)
+    if missing:
+        print("The runtime's libraries need libraries it no longer has:\n  " + "\n  ".join(missing), file=sys.stderr)
+        return 1
     linked = [p for p in python_dir.rglob("*") if p.is_file() and not p.is_symlink() and p.stat().st_nlink > 1]
     if linked:
         print(f"{len(linked)} files in the runtime are hard links, e.g. {linked[0]}", file=sys.stderr)
