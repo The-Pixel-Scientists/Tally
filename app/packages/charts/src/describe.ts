@@ -64,7 +64,10 @@ export function chartTable(chart: Chart): ChartTable | null {
       return { caption: chart.title, columns: [chart.y_label && chart.x_label ? `${chart.y_label} by ${chart.x_label.toLowerCase()}` : '', ...chart.cols], rows: chart.rows.map((r, i) => [r, ...chart.cols.map((_, j) => num(chart.values[i]?.[j], chart.decimals))]) };
     case 'line': {
       const v = (x: number | null | undefined) => (x === null || x === undefined ? '' : `${fixed(x, Math.max(1, chart.decimals))}${chart.suffix}`);
-      const all = chart.x.map((x, i) => [typeof x === 'number' ? auto(x) : x, ...chart.series.map((s) => (s.lo && s.hi && s.lo[i] != null ? `${v(s.values[i])} (${v(s.lo[i])} to ${v(s.hi[i])})` : v(s.values[i])))]);
+      const all = chart.x.map((x, i) => [
+        typeof x === 'number' ? auto(x) : x,
+        ...chart.series.map((s) => (s.lo && s.hi && s.lo[i] != null ? `${v(s.values[i])} (${v(s.lo[i])} to ${v(s.hi[i])}${s.lo2 && s.hi2 && s.lo2[i] != null ? `; ${s.bands?.[1] ?? 'inner'} ${v(s.lo2[i])} to ${v(s.hi2[i])}` : ''})` : v(s.values[i]))),
+      ]);
       return { caption: chart.title, columns: [chart.x_label || 'x', ...chart.series.map((s) => s.name)], ...cap(all, 'points') };
     }
     case 'scatter': {
@@ -131,6 +134,22 @@ export function chartTable(chart: Chart): ChartTable | null {
           ['Largest leverage', num(s.max_leverage, 3)],
         ],
       };
+    }
+    case 'missingness':
+      return {
+        caption: chart.title,
+        columns: ['Cases', '%', ...chart.variables],
+        rows: [
+          ...chart.patterns.map((pt) => [pt.n.toLocaleString('en-GB'), `${fixed(pt.pct, 1)}%`, ...pt.missing.map((m) => (m ? 'Missing' : ''))]),
+          ['% missing', '', ...chart.pct.map((v) => `${fixed(v, 1)}%`)],
+        ],
+      };
+    case 'panels': {
+      const cols = chart.panels.flatMap((pn) => pn.series.map((s) => s.name));
+      const uniq = [...new Set(cols)];
+      const value = (name: string, i: number) => chart.panels.flatMap((pn) => pn.series).find((s) => s.name === name)?.values[i];
+      const rows = chart.x.map((x, i) => [x, ...uniq.map((n) => num(value(n, i)))]);
+      return { caption: chart.title, columns: [chart.x_label || 'Period', ...uniq], ...cap(rows, 'periods') };
     }
     case 'survival': {
       const pct = (v: number) => `${fixed(v, 1)}%`;
@@ -244,6 +263,10 @@ export function describeChart(chart: Chart): string {
     }
     case 'residuals':
       return `Four checks of the model for ${plural(chart.n, 'case')}: residuals against predicted values, a normal Q-Q plot, scale-location, and residuals against leverage with Cook's distance 0.5 and 1 marked. ${plural(chart.summary.beyond3, 'case')} with a standardised residual beyond ±3; the largest Cook's distance is ${num(chart.summary.max_cook, 3)}.${chart.note ? ` ${chart.note}` : ''}`;
+    case 'missingness':
+      return `Grid of the ${plural(chart.patterns.length, 'commonest pattern')} of missing values${chart.total > chart.patterns.length ? ` (of ${chart.total.toLocaleString('en-GB')})` : ''} across ${list(chart.variables)}: a dark cell is a missing value, with the number of cases beside each pattern and the % missing under each variable.`;
+    case 'panels':
+      return `${plural(chart.panels.length, 'panel')} on one shared axis of ${plural(chart.x.length, 'period')}: ${list(chart.panels.map((pn) => pn.name))}.`;
     case 'survival':
       return `Kaplan-Meier ${chart.groups.length > 1 ? `curves for ${list(chart.groups.map((g) => g.name))}` : 'curve'}: the % still without the event over ${chart.x_label || 'time'}, as step lines with a shaded 95% band and a tick for each censored case, with the number still at risk at ${list(chart.times.map(auto))} below.${chart.note ? ` ${chart.note}` : ''}`;
     case 'tree': {

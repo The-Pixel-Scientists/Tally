@@ -27,6 +27,7 @@ What goes in its boxes:
 Its options:
 
 - **Chart of the share missing**: on to start with.
+- **Chart of the patterns**: on to start with. A grid of the commonest patterns of gaps, one row per pattern and one column per variable, with how many cases have each. Up to 30 variables.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

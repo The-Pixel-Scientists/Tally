@@ -82,7 +82,8 @@ def little_mcar(X: np.ndarray) -> dict:
 @procedure(
     "missing_analysis", "missing", "Missing value analysis", "How much is missing, in what patterns, and is it missing at random?",
     slots=[Slot("vars", "Variables", **ANY, min=1, max=200)],
-    options=[Opt("chart", "Chart of the share missing", "check", True)],
+    options=[Opt("chart", "Chart of the share missing", "check", True),
+             Opt("patterns", "Chart of the patterns", "check", True, hint="A grid of the commonest patterns of gaps, one row per pattern and one column per variable, with how many cases have each. Up to 30 variables.")],
     weights="ignored",
     about="Counts what is missing in each variable, shows which variables go missing together, and runs Little's test of whether the gaps are completely at random.",
 )
@@ -127,6 +128,16 @@ def missing_analysis(ctx, slots, o):
                        headline=f"{top[0]['variable']} had the most missing, at {fmt_num(top[0]['pct'], 1)}%",
                        description=f"A bar chart of the % of cases missing each variable, most first: {listed([(r['variable'], r['pct']) for r in top])}.",
                        n=len(miss)))
+    if o["patterns"] and miss.any().any() and len(names) <= 30:
+        shown = pat.head(15)
+        plist = [{"n": int(c), "pct": 100 * float(c) / n, "missing": [bool(k) for k in (key if isinstance(key, tuple) else (key,))]} for key, c in shown.items()]
+        whole = next((p_ for p_ in plist if not any(p_["missing"])), None)
+        res.chart(told({"kind": "missingness", "title": "Patterns of missing values", "variables": [ctx.short(v, 20) for v in names], "patterns": plist,
+                        "pct": [100 * float(miss[v].mean()) for v in names], "total": len(pat), "n": n},
+                       headline=(f"{len(pat):,} patterns of gaps; {whole['pct']:.1f}% of cases had every variable" if whole else f"{len(pat):,} patterns of gaps; no case had every variable"),
+                       description=f"A grid with a row for each of the {len(plist)} commonest patterns of missing values{f' (of {len(pat):,})' if len(pat) > len(plist) else ''}, most common first, and a column for each of the {len(names)} variables. "
+                                   "A dark cell is a missing value. Beside each row, how many cases have that pattern; under each column, the % of cases missing that variable.",
+                       n=n))
     res.code = ctx.code_intro(names) + f"d = df[{names!r}]\nprint(d.isna().mean() * 100)                      # % missing\nprint(d.isna().value_counts().head(12))            # patterns\n"
     return res
 
