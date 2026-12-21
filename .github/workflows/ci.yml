@@ -286,6 +286,15 @@ jobs:
         run: cd app && pnpm e2e:cases && git diff --exit-code e2e/cases.json
       - name: Run every analysis through the interface against the engine
         run: cd app && pnpm e2e
+      # What Playwright saw when a case failed (its page snapshot and a screenshot), for a failure that does not repeat (#203).
+      - name: Keep what a failing case saw
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-failures
+          path: app/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
 
   shell:
     name: Shell format, lint and tests
