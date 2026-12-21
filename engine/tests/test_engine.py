@@ -719,6 +719,37 @@ def test_every_suggestion_runs(files):
     assert ran > 40
 
 
+@pytest.mark.parametrize("how", [
+    {"weight": "wt", "design": {"kind": "survey", "cluster": "clinic"}},
+    {"split": ["gender"], "filter": {"expr": "age >= 30"}},
+    {"weight": "wt", "split": ["region"]},
+])
+def test_every_suggestion_runs_on_a_weighted_split_or_filtered_file_and_its_charts_say_their_finding(files, how):
+    """The chooser's suggestions again, on a file with a weight and its
+    clusters, a split and a filter, or a weight and a split. Each runs, and
+    every chart says its finding and the cases behind it (chart description,
+    version 2), a split group of one included."""
+    from conftest import Study
+    from tally_engine.procedures import run
+    from test_compare import KNOWN
+
+    st = Study(files, data("study"), known={**KNOWN, "worry": {"measure": "ordinal"}}, **how)
+    asks = [("describe", {"vars": ["score1", "region"], "by": ["gender"]}), ("groups", {"outcome": ["score1", "score2"], "groups": ["region"]}), ("groups", {"outcome": ["worry"], "groups": ["gender"]}),
+            ("repeated", {"measures": ["score1", "score2", "score3"]}), ("value", {"vars": ["satisfied"]}), ("relate", {"vars": ["score1", "age"]}), ("relate", {"vars": ["region", "transport"]}),
+            ("predict", {"outcome": ["score1"], "predictors": ["age", "income"]}), ("predict", {"outcome": ["satisfied"], "predictors": ["age", "gender"]}), ("scale", {"items": ["q1", "q2", "q3", "q4"]}),
+            ("survival", {"time": ["time"], "event": ["event"], "by": ["gender"]}), ("missing", {"vars": ["score2", "income", "age"]})]
+    charts = 0
+    for goal, slots in asks:
+        for s in chooser.suggest(st.meta, goal, slots):
+            out = run(s["procedure"], {"slots": s["slots"], "options": {**s["options"], "samples": 200, "m": 3}}, files, st.meta)
+            json.dumps(out)
+            for b in out["blocks"]:
+                if b["type"] == "chart":
+                    assert b["chart"].get("headline") and isinstance((b["chart"].get("footer") or {}).get("n"), int), (s["procedure"], b["chart"].get("title"))
+                    charts += 1
+    assert charts > 20
+
+
 def test_the_catalogue_is_in_the_form_the_page_reads():
     """Options the page shows only sometimes, and the ones that name a
     category, point at things that exist."""
