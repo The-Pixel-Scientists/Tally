@@ -35,6 +35,16 @@ app/src/fairfold/fonts/atkinson-hyperlegible-next-latin.woff2
   Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors.
   SIL Open Font License, Version 1.1 (see fonts/OFL.txt beside the file).
 
+src-tauri/fonts/
+  Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono
+  (https://github.com/googlefonts/atkinson-hyperlegible-next and
+  https://github.com/googlefonts/atkinson-hyperlegible-next-mono), by the
+  Braille Institute, unchanged from google/fonts. Built into the app and
+  embedded in PDF reports.
+  Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors and
+  The Atkinson Hyperlegible Mono Project Authors.
+  SIL Open Font License, Version 1.1 (see the OFL-*.txt files beside them).
+
 app/fixtures/recorded-engine.json, app/src/report/format.ts,
 app/src/engine/recorded.ts
   Recorded answers on made-up data, the table number formats and the

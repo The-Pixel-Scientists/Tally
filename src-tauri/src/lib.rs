@@ -8,6 +8,7 @@ pub mod guard;
 pub mod log;
 pub mod menu;
 pub mod picture;
+pub mod report;
 pub mod update;
 
 use std::ffi::OsString;
@@ -109,6 +110,7 @@ pub fn run() {
             files::pick_save_path,
             files::save_picked_file,
             picture::svg_to_png,
+            report::export_pdf,
             log::log_folder,
             log::open_log_folder,
             guard::set_unsaved,

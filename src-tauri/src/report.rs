@@ -1,0 +1,471 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! PDF reports (#96): the page sends the report as plain blocks, and the
+//! shell lays it out with Typst, as a tagged PDF by default and PDF/UA-1 on
+//! request, with Atkinson Hyperlegible embedded.
+//!
+//! Nothing in the report is read as Typst markup: the blocks go to
+//! report/report.typ as JSON, which places each string as text. The Typst
+//! world holds only that template, the report and the bundled fonts, so a
+//! report cannot reach a file, a URL or a package.
+
+use serde::{Deserialize, Serialize};
+
+/// Largest report accepted, in bytes of JSON, pictures included.
+const MAX_REPORT: usize = 128 * 1024 * 1024;
+/// Largest chart SVG, as for chart pictures.
+const MAX_SVG: usize = 16 * 1024 * 1024;
+/// Most blocks in one report.
+const MAX_BLOCKS: usize = 20_000;
+
+/// A report, as the page sends it.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Report {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    /// The language of the text, such as "en" or "cy"; "en" if left out.
+    #[serde(default = "english")]
+    pub lang: String,
+    /// "a4" or "us-letter"; "a4" if left out.
+    #[serde(default = "a4")]
+    pub paper: String,
+    pub blocks: Vec<Block>,
+}
+
+fn english() -> String {
+    "en".into()
+}
+
+fn a4() -> String {
+    "a4".into()
+}
+
+/// One part of a report, in reading order.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Block {
+    /// A heading, level 1 to 3.
+    Heading {
+        text: String,
+        level: u8,
+    },
+    Paragraph {
+        text: String,
+    },
+    /// Small italic words, such as when a result was worked out.
+    Note {
+        text: String,
+    },
+    /// Text set in Atkinson Hyperlegible Mono, line breaks kept, such as a
+    /// formula or a line of a script.
+    Code {
+        text: String,
+    },
+    /// A table of text. `align` gives "start" or "end" for each column; if
+    /// left out, the first column is to the start and the rest to the end.
+    Table {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+        columns: Vec<String>,
+        rows: Vec<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// A chart as SVG, with the description a screen reader gives for it.
+    Chart {
+        svg: String,
+        description: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
+        /// Which chart this is ("<result id>/<block>"), as the engine's
+        /// "blocks" export names it; not shown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+    },
+}
+
+/// Which PDF to make.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Standard {
+    /// Tagged PDF, which Typst makes by default.
+    #[default]
+    Tagged,
+    /// PDF/UA-1, checked by Typst as it writes the file.
+    Ua1,
+}
+
+/// Checks the report before layout, so the person gets a plain reason
+/// rather than a Typst error.
+pub fn check(report: &Report) -> Result<(), String> {
+    if report.title.trim().is_empty() {
+        return Err("The report needs a title before it can be a PDF.".into());
+    }
+    let lang = report.lang.as_str();
+    if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_lowercase()) {
+        return Err(format!(
+            "\"{lang}\" is not a language code Tally knows, such as \"en\"."
+        ));
+    }
+    if !matches!(report.paper.as_str(), "a4" | "us-letter") {
+        return Err("The paper size must be A4 or US Letter.".into());
+    }
+    if report.blocks.len() > MAX_BLOCKS {
+        return Err("That report is longer than Tally can make into one PDF.".into());
+    }
+    let mut charts = 0;
+    for block in &report.blocks {
+        match block {
+            Block::Heading { level, .. } if !(1..=3).contains(level) => {
+                return Err("A heading's level must be 1, 2 or 3.".into());
+            }
+            Block::Table {
+                columns,
+                rows,
+                align,
+                ..
+            } => {
+                if columns.is_empty() {
+                    return Err("A table in the report has no columns.".into());
+                }
+                if rows.iter().any(|r| r.len() != columns.len()) {
+                    return Err(
+                        "A table in the report has rows that do not match its columns.".into(),
+                    );
+                }
+                if let Some(align) = align {
+                    if align.len() != columns.len()
+                        || align.iter().any(|a| a != "start" && a != "end")
+                    {
+                        return Err(
+                            "A table's alignment must give start or end for each column.".into(),
+                        );
+                    }
+                }
+            }
+            Block::Chart {
+                svg,
+                description,
+                caption,
+                ..
+            } => {
+                charts += 1;
+                if svg.len() > MAX_SVG {
+                    return Err("A chart in the report is too large to draw.".into());
+                }
+                if description.trim().is_empty() {
+                    let which = caption
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|c| !c.is_empty())
+                        .map_or_else(
+                            || format!("Chart {charts}"),
+                            |c| format!("The chart \u{201c}{c}\u{201d}"),
+                        );
+                    return Err(format!(
+                        "{which} has no description, so the PDF was not made. Add one and try again."
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "pdf")]
+mod layout {
+    use std::sync::LazyLock;
+
+    use typst::diag::{FileError, FileResult};
+    use typst::foundations::{Bytes, Datetime, Duration};
+    use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
+    use typst::text::{Font, FontBook};
+    use typst::utils::LazyHash;
+    use typst::{Library, LibraryExt, World};
+    use typst_layout::PagedDocument;
+    use typst_pdf::{PdfOptions, PdfStandard, PdfStandards};
+
+    use super::Standard;
+
+    const TEMPLATE: &str = include_str!("../report/report.typ");
+
+    pub(super) const FONT_FILES: [(&str, &[u8]); 4] = [
+        (
+            "AtkinsonHyperlegibleNext.ttf",
+            include_bytes!("../fonts/AtkinsonHyperlegibleNext.ttf"),
+        ),
+        (
+            "AtkinsonHyperlegibleNext-Italic.ttf",
+            include_bytes!("../fonts/AtkinsonHyperlegibleNext-Italic.ttf"),
+        ),
+        (
+            "AtkinsonHyperlegibleMono.ttf",
+            include_bytes!("../fonts/AtkinsonHyperlegibleMono.ttf"),
+        ),
+        (
+            "AtkinsonHyperlegibleMono-Italic.ttf",
+            include_bytes!("../fonts/AtkinsonHyperlegibleMono-Italic.ttf"),
+        ),
+    ];
+
+    struct Shared {
+        library: LazyHash<Library>,
+        book: LazyHash<FontBook>,
+        fonts: Vec<Font>,
+    }
+
+    /// The library and fonts, made once.
+    static SHARED: LazyLock<Shared> = LazyLock::new(|| {
+        let fonts: Vec<Font> = FONT_FILES
+            .iter()
+            .flat_map(|(_, data)| Font::iter(Bytes::new(*data)))
+            .collect();
+        Shared {
+            library: LazyHash::new(Library::builder().build()),
+            book: LazyHash::new(FontBook::from_fonts(&fonts)),
+            fonts,
+        }
+    });
+
+    fn id(name: &str) -> FileId {
+        FileId::new(RootedPath::new(
+            VirtualRoot::Project,
+            VirtualPath::new(name).expect("a fixed path"),
+        ))
+    }
+
+    struct Sheet {
+        main: FileId,
+        data: FileId,
+        report: Bytes,
+        today: Option<(i32, u8, u8)>,
+    }
+
+    impl World for Sheet {
+        fn library(&self) -> &LazyHash<Library> {
+            &SHARED.library
+        }
+        fn book(&self) -> &LazyHash<FontBook> {
+            &SHARED.book
+        }
+        fn main(&self) -> FileId {
+            self.main
+        }
+        fn source(&self, id: FileId) -> FileResult<Source> {
+            if id == self.main {
+                Ok(Source::new(id, TEMPLATE.into()))
+            } else {
+                Err(FileError::NotFound(id.vpath().get_without_slash().into()))
+            }
+        }
+        fn file(&self, id: FileId) -> FileResult<Bytes> {
+            if id == self.data {
+                Ok(self.report.clone())
+            } else {
+                Err(FileError::NotFound(id.vpath().get_without_slash().into()))
+            }
+        }
+        fn font(&self, index: usize) -> Option<Font> {
+            SHARED.fonts.get(index).cloned()
+        }
+        fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
+            let (y, m, d) = self.today?;
+            Datetime::from_ymd(y, m, d)
+        }
+    }
+
+    fn today() -> Option<(i32, u8, u8)> {
+        let now = crate::log::now_utc();
+        let mut parts = now.get(..10)?.split('-');
+        Some((
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ))
+    }
+
+    pub(super) fn pdf(report_json: Vec<u8>, standard: Standard) -> Result<Vec<u8>, String> {
+        let sheet = Sheet {
+            main: id("report.typ"),
+            data: id("report.json"),
+            report: Bytes::new(report_json),
+            today: today(),
+        };
+        let document: PagedDocument = typst::compile(&sheet).output.map_err(|errors| {
+            let first = errors
+                .first()
+                .map(|e| e.message.to_string())
+                .unwrap_or_default();
+            crate::log::shell(format!("report layout failed: {first}"));
+            format!("Tally could not lay out the PDF: {first}")
+        })?;
+        let mut options = PdfOptions::default();
+        if standard == Standard::Ua1 {
+            options.standards =
+                PdfStandards::new(&[PdfStandard::Ua_1]).map_err(|e| e.message().to_string())?;
+        }
+        typst_pdf::pdf(&document, &options).map_err(|errors| {
+            let first = errors
+                .first()
+                .map(|e| e.message.to_string())
+                .unwrap_or_default();
+            crate::log::shell(format!("PDF writing failed: {first}"));
+            format!("Tally could not write the PDF: {first}")
+        })
+    }
+}
+
+/// Lays out `report` and returns the PDF's bytes.
+pub fn render(report: &Report, standard: Standard) -> Result<Vec<u8>, String> {
+    check(report)?;
+    let json = serde_json::to_vec(report).map_err(|e| e.to_string())?;
+    #[cfg(feature = "pdf")]
+    {
+        layout::pdf(json, standard)
+    }
+    #[cfg(not(feature = "pdf"))]
+    {
+        let _ = (json, standard);
+        Err("This build of Tally cannot make PDFs.".into())
+    }
+}
+
+/// Makes the report a PDF and saves it where the person just chose in the
+/// save dialog (`pick_save_path`), as `save_picked_file` does.
+#[tauri::command]
+pub async fn export_pdf<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    path: std::path::PathBuf,
+    report: serde_json::Value,
+    standard: Option<Standard>,
+) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    if !app.state::<crate::files::Files>().take_pick(&path) {
+        return Err("Tally can only save to a place you just chose in the save dialog.".into());
+    }
+    let target = path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let size = serde_json::to_vec(&report)
+            .map(|v| v.len())
+            .unwrap_or(usize::MAX);
+        if size > MAX_REPORT {
+            return Err("That report is larger than Tally can make into one PDF.".to_string());
+        }
+        let report: Report = serde_json::from_value(report)
+            .map_err(|e| format!("The report was not in the expected form: {e}"))?;
+        let bytes = render(&report, standard.unwrap_or_default())?;
+        crate::files::write_atomically(&target, &bytes)
+            .map_err(|e| format!("Could not save the PDF: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(path)
+}
+
+#[cfg(all(test, feature = "pdf"))]
+mod tests {
+    use super::*;
+
+    const CHART: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400"><rect x="40" y="200" width="120" height="160" fill="#4269d0"/><rect x="200" y="120" width="120" height="240" fill="#4269d0"/><text x="40" y="390" font-size="14">Group A</text></svg>"##;
+
+    fn sample(description: &str) -> Report {
+        serde_json::from_value(serde_json::json!({
+            "title": "Tally output",
+            "subtitle": "File: survey.csv. 2 results.",
+            "blocks": [
+                {"kind": "heading", "level": 1, "text": "Frequencies: region"},
+                {"kind": "note", "text": "2026-12-21 17:50; all 1,204 cases"},
+                {"kind": "paragraph", "text": "Most people live in the North. #set text(red) [not markup] $x$ _plain_"},
+                {"kind": "code", "text": "income_band = cut(income, [0, 20000, 40000])"},
+                {"kind": "table", "caption": "Region", "columns": ["Region", "Count", "Per cent"],
+                 "rows": [["North", "640", "53.2"], ["South", "564", "46.8"]], "note": "Valid cases only."},
+                {"kind": "chart", "key": "r1/2", "svg": CHART, "description": description, "caption": "Count by region", "source": "Source: survey.csv · N = 1,204"}
+            ]
+        }))
+        .unwrap()
+    }
+
+    fn text_of(pdf: &[u8]) -> String {
+        String::from_utf8_lossy(pdf).into_owned()
+    }
+
+    #[test]
+    fn makes_a_tagged_pdf_with_the_fonts_embedded() {
+        let pdf = render(&sample("Two bars: North 640, South 564."), Standard::Tagged).unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        let text = text_of(&pdf);
+        assert!(text.contains("/StructTreeRoot"), "tagged");
+        assert!(text.contains("AtkinsonHyperlegibleNext"), "font embedded");
+        assert!(text.contains("AtkinsonHyperlegibleMono"), "mono embedded");
+        assert!(text.contains("/Lang"), "language set");
+    }
+
+    #[test]
+    fn makes_pdf_ua_1_on_request() {
+        let pdf = render(&sample("Two bars: North 640, South 564."), Standard::Ua1).unwrap();
+        assert!(text_of(&pdf).contains("pdfuaid"), "claims PDF/UA");
+    }
+
+    #[test]
+    fn a_chart_with_no_description_is_refused_in_plain_words() {
+        let error = render(&sample("  "), Standard::Tagged).unwrap_err();
+        assert_eq!(
+            error,
+            "The chart \u{201c}Count by region\u{201d} has no description, so the PDF was not made. Add one and try again."
+        );
+    }
+
+    #[test]
+    fn report_text_is_never_run_as_typst() {
+        // Text that would read a file or change the layout if it were markup.
+        let mut report = sample("Two bars.");
+        report.blocks.push(Block::Paragraph {
+            text: "#read(\"/etc/passwd\") #include \"/report.typ\"".into(),
+        });
+        report.title = "#panic(\"no\")".into();
+        render(&report, Standard::Tagged).unwrap();
+    }
+
+    #[test]
+    fn checks_the_shape_first() {
+        let mut report = sample("Two bars.");
+        report.blocks.push(Block::Table {
+            caption: None,
+            columns: vec!["A".into()],
+            rows: vec![vec!["1".into(), "2".into()]],
+            align: None,
+            note: None,
+        });
+        assert!(render(&report, Standard::Tagged)
+            .unwrap_err()
+            .contains("rows that do not match"));
+        let mut report = sample("Two bars.");
+        report.lang = "english".into();
+        assert!(check(&report).is_err());
+        let mut report = sample("Two bars.");
+        report.title = " ".into();
+        assert!(check(&report).is_err());
+    }
+
+    #[test]
+    fn fonts_are_the_ones_recorded() {
+        use sha2::{Digest, Sha256};
+        let recorded = include_str!("../fonts/README.md");
+        for (name, data) in layout::FONT_FILES {
+            let hash: String = Sha256::digest(data)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            assert!(
+                recorded.contains(&format!("{hash}  {name}")),
+                "{name} does not match fonts/README.md"
+            );
+        }
+    }
+}

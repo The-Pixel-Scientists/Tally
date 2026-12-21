@@ -36,6 +36,15 @@ tar = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 getrandom = "0.3"
+# PDF reports (#96): Typst lays them out, tagged, with fonts embedded.
+typst = { version = "0.15.1", optional = true }
+typst-layout = { version = "0.15.1", optional = true }
+typst-pdf = { version = "0.15.1", optional = true }
+
+[features]
+default = ["pdf"]
+# Leave out with --no-default-features for a quicker build without PDF export.
+pdf = ["dep:typst", "dep:typst-layout", "dep:typst-pdf"]
 
 [dev-dependencies]
 minisign = "0.11"
