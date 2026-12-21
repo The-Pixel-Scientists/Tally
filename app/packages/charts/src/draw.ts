@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, ForestChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, ForestChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -307,6 +307,68 @@ function forest(c: ForestChart, p: ChartTheme, width: number): Built {
   return { plot, legend: pooled.length > 0 ? [{ name: pooled[0]!.label, colour: p.series[0]! }] : [] };
 }
 
+/** Where each answer's segment of an item's bar starts and ends, centred on the middle answer. */
+export function divergingSegments(c: DivergingChart) {
+  const k = c.categories.length;
+  const below = c.neutral ?? k / 2;
+  return c.items.flatMap((item, row) => {
+    const v = c.categories.map((_, i) => item.values[i] ?? 0);
+    let at = -(v.slice(0, below).reduce((a, b) => a + b, 0) + (c.neutral === null ? 0 : v[c.neutral]! / 2));
+    return v.map((share, i) => {
+      const seg = { row, item: item.name, answer: c.categories[i]!, index: i, share, x1: at, x2: at + share };
+      at += share;
+      return seg;
+    });
+  });
+}
+
+function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
+  const k = c.categories.length;
+  const segs = divergingSegments(c);
+  const colour = Plot.scale({ color: { type: 'diverging', domain: [0, k - 1], pivot: (k - 1) / 2, range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' } });
+  const fill = c.categories.map((_, i) => String(colour.apply(i)));
+  // The outer answers are strong enough to need light writing on them.
+  const strong = (i: number) => Math.abs(i - (k - 1) / 2) / ((k - 1) / 2 || 1) > 0.6;
+  const reach = Math.max(10, ...segs.map((s) => Math.max(-s.x1, s.x2)));
+  const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
+  const longest = Math.max(...c.items.map((i) => i.name.length), 4);
+  const keys = c.items.map((_, i) => String(i));
+  const names = new Map(c.items.map((item, i) => [String(i), item.name]));
+  const rows = segs.map((s) => ({ ...s, key: String(s.row), mid: (s.x1 + s.x2) / 2 }));
+  const plot = render({
+    width,
+    height: Math.max(120, c.items.length * 34 + 56),
+    marginLeft: Math.min(220, 16 + longest * 6.5),
+    style: { color: p.muted, background: 'transparent' },
+    x: { label: axisLabel(c.x_label), domain: [-reach, reach], nice: true, tickFormat: (v: number) => `${Math.abs(v)}%` },
+    y: { domain: keys, tickFormat: (key: string) => names.get(key) ?? '', label: null, tickSize: 0, padding: 0.25 },
+    marks: [
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.barX(rows, {
+        y: 'key',
+        x1: 'x1',
+        x2: 'x2',
+        fill: (d: (typeof rows)[number]) => fill[d.index],
+        insetLeft: 1,
+        insetRight: 1,
+        channels: { Item: 'item', Answer: 'answer', Share: 'share' },
+        tip: { format: { y: false, x1: false, x2: false, fill: false, Share: fmt } },
+      }),
+      Plot.text(
+        rows.filter((r) => r.share >= 7 && r.index !== c.neutral),
+        { y: 'key', x: 'mid', text: (d: (typeof rows)[number]) => fixed(d.share, 0), fill: (d: (typeof rows)[number]) => (strong(d.index) ? p.surface : p.ink), fontSize: 11 },
+      ),
+      // The middle answer's figure sits just right of the centre line, clear of it.
+      Plot.text(
+        rows.filter((r) => r.share >= 7 && r.index === c.neutral),
+        { y: 'key', x: 0, dx: 6, textAnchor: 'start', text: (d: (typeof rows)[number]) => fixed(d.share, 0), fill: p.ink, fontSize: 11 },
+      ),
+      Plot.ruleX([0], { stroke: p.ink, strokeWidth: 1.5 }),
+    ],
+  });
+  return { plot, legend: c.categories.map((name, i) => ({ name, colour: fill[i]! })) };
+}
+
 /** Draws a chart, or returns no plot for a kind this package does not know. */
 export function build(chart: Chart, palette: ChartTheme, width: number): Built {
   switch (chart.kind) {
@@ -326,6 +388,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return segments(chart, palette, width);
     case 'forest':
       return forest(chart, palette, width);
+    case 'diverging':
+      return diverging(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

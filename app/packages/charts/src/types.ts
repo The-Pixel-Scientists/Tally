@@ -100,6 +100,24 @@ export interface ForestChart {
 }
 
 /**
+ * The items of a rating scale, each a bar centred on the middle answer:
+ * answers below it to the left, those above to the right, and the middle
+ * answer, when there is one, split across the centre.
+ */
+export interface DivergingChart {
+  kind: 'diverging';
+  title: string;
+  x_label: string;
+  /** The answers, lowest first. */
+  categories: string[];
+  /** Each item's percentage giving each answer, in the order of categories. */
+  items: { name: string; values: number[]; n?: number }[];
+  /** The index of the middle answer, or null for an even scale. */
+  neutral: number | null;
+  decimals: number;
+}
+
+/**
  * The words around a chart, from version 2 of the engine's description
  * (#78). All are optional: a chart from an older result has none of them,
  * and the engine writes the headline and description one family of analyses
@@ -117,4 +135,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart) & ChartWords;

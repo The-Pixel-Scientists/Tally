@@ -28,7 +28,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Chart**: “Bar chart” (to start with) or “No chart”.
+- **Chart**: “Bar chart” (to start with), “One chart of all the items, centred on the middle answer” or “No chart”.
 - **Order**: “By value” (to start with) or “Most common first”.
 - **95% confidence intervals for the percentages**: off to start with.
 - **Mean, median and spread for numbers**: off to start with.
