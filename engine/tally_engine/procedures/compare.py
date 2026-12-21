@@ -585,6 +585,8 @@ def anova_repeated(ctx, slots, o):
     glev = ctx.levels(bname, df[bname]) if bname else []
     if n < k + (len(glev) or 1):
         raise Problem("There are too few complete cases for this many repeated measures.")
+    if bname and len(glev) < 2:
+        raise Problem(f"{ctx.short(bname)} has only one group among the cases used, so there are no groups to compare. Leave it out, or choose another.")
     if bname and min((groups == l).sum() for l in glev) < 2:
         raise Problem("Every group needs at least two complete cases.")
     r = repeated_measures(Y, groups)

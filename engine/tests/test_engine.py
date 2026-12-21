@@ -5,15 +5,14 @@ downloads."""
 import datetime as dt
 import io
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
-from fastapi.testclient import TestClient
-
 from conftest import data, figures_only
-from pathlib import Path
+from fastapi.testclient import TestClient
+from scipy import stats
 
 from tally_engine import chooser, datasets, transforms
 from tally_engine.app import create_app
@@ -481,7 +480,8 @@ def test_slow_work_is_kept_off_the_event_loop(client, monkeypatch):
     handed to a thread, where no loop is running."""
     import asyncio
 
-    from tally_engine import app as engine_app, export as exporting
+    from tally_engine import app as engine_app
+    from tally_engine import export as exporting
 
     reached, on_loop = set(), []
 
@@ -667,8 +667,9 @@ def test_on_a_weighted_file_the_chooser_prefers_what_can_use_the_weight(files):
     the weight, and it says why. A question with a few ordered answers is
     compared as shares first, in a crosstab whose test allows for the weight."""
     from conftest import Study
-    from tally_engine.procedures import load_all
     from test_compare import KNOWN
+
+    from tally_engine.procedures import load_all
 
     known = {**KNOWN, "worry": {"measure": "ordinal"}, "satisfied": {"measure": "nominal"}}
     plain, weighted = Study(files, data("study"), known=known).meta, Study(files, data("study"), known=known, weight="wt").meta
@@ -698,8 +699,9 @@ def test_on_a_weighted_file_the_chooser_prefers_what_can_use_the_weight(files):
 def test_every_suggestion_runs(files):
     """Whatever the chooser recommends must run as it stands."""
     from conftest import Study
-    from tally_engine.procedures import run
     from test_compare import KNOWN
+
+    from tally_engine.procedures import run
 
     st = Study(files, data("study"), known={**KNOWN, "worry": {"measure": "ordinal"}})
     asks = [("describe", {"vars": ["score1", "region"]}), ("describe", {"vars": ["score1", "region"], "by": ["gender"]}), ("groups", {"outcome": ["score1", "score2"], "groups": ["region"]}), ("groups", {"outcome": ["worry"], "groups": ["gender"]}),
@@ -730,8 +732,9 @@ def test_every_suggestion_runs_on_a_weighted_split_or_filtered_file_and_its_char
     every chart says its finding and the cases behind it (chart description,
     version 2), a split group of one included."""
     from conftest import Study
-    from tally_engine.procedures import run
     from test_compare import KNOWN
+
+    from tally_engine.procedures import run
 
     st = Study(files, data("study"), known={**KNOWN, "worry": {"measure": "ordinal"}}, **how)
     asks = [("describe", {"vars": ["score1", "region"], "by": ["gender"]}), ("groups", {"outcome": ["score1", "score2"], "groups": ["region"]}), ("groups", {"outcome": ["worry"], "groups": ["gender"]}),
