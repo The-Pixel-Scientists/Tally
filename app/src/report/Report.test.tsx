@@ -57,6 +57,25 @@ describe('The Report', () => {
     expect(within(screen.getByRole('navigation', { name: 'Results' })).getByRole('link', { name: 'Who worries' })).toBeTruthy();
   });
 
+  it('adds a template\'s headings and guiding notes at the end, in order (#103)', async () => {
+    const { user, engine } = await openReport();
+    await user.click(screen.getByRole('button', { name: 'Template' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Methods note/ }));
+    expect(await screen.findByText(/Added the methods note headings at the end/)).toBeTruthy();
+    const kept = names(await engine.output(FILE));
+    expect(kept.slice(-8)).toEqual([
+      'heading: Data',
+      expect.stringMatching(/^note: \*Where the data came from/),
+      'heading: Measures',
+      expect.stringMatching(/^note: \*Each variable used/),
+      'heading: Analysis',
+      expect.stringMatching(/^note: \*Each test/),
+      'heading: Limitations',
+      expect.stringMatching(/^note: \*What the data/),
+    ]);
+    expect(screen.getByRole('heading', { name: 'Limitations' })).toBeTruthy();
+  });
+
   it('writes, edits and takes away a note under a result', async () => {
     const { user, engine } = await openReport();
     await user.click(screen.getByRole('button', { name: 'Add a note on Crosstabs' }));
