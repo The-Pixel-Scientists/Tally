@@ -145,11 +145,12 @@ export function LeaveOutButton({ id, name, leftOut }: { id: string; name: string
       type="button"
       className={cx(quietButton, leftOut && 'bg-warning-soft text-ink')}
       aria-pressed={leftOut}
-      aria-label={`Leave ${name} out of downloads`}
+      // The visible words start the name, as WCAG 2.5.3 asks; pressed says it is left out.
+      aria-label={`Leave out of downloads: ${name}`}
       title={leftOut ? 'Left out of downloads: press to put it back' : 'Leave out of downloads'}
       onClick={() => void editReportItem(id, { left_out: !leftOut })}
     >
-      {leftOut ? 'Left out' : 'Leave out'}
+      Leave out
     </button>
   );
 }

@@ -116,14 +116,14 @@ describe('The Report', () => {
 
   it('leaves a result out of downloads and puts it back, keeping it in the Report (#93)', async () => {
     const { user, engine } = await openReport();
-    const leave = screen.getByRole('button', { name: 'Leave Crosstabs out of downloads' });
+    const leave = screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' });
     expect(leave.getAttribute('aria-pressed')).toBe('false');
     await user.click(leave);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Leave Crosstabs out of downloads' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' }).getAttribute('aria-pressed')).toBe('true'));
     expect(screen.getByText(/1 left out of downloads/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Crosstabs' })).toBeTruthy();
     expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).toMatchObject({ left_out: true });
-    await user.click(screen.getByRole('button', { name: 'Leave Crosstabs out of downloads' }));
+    await user.click(screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' }));
     await waitFor(() => expect(screen.queryByText(/left out of downloads/)).toBeNull());
     expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).not.toHaveProperty('left_out');
   });
