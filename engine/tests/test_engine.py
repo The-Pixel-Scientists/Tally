@@ -1150,3 +1150,26 @@ def test_a_web_page_has_each_chart_as_a_picture_in_both_colour_schemes(client):
     assert "prefers-color-scheme:dark" in page and "<strong>The North leads</strong>" in page
     word = client.post(f"/files/{f['id']}/output/export", json={"format": "docx"}, headers=ME)
     assert b"The North leads" in zipfile.ZipFile(io.BytesIO(word.content)).read("word/document.xml")
+
+
+def test_every_export_draws_a_note_as_written(client):
+    """Issue #93: a note written in the editor keeps its bold, lists and
+    links in the web page and Word, and its words in Excel."""
+    import zipfile
+
+    import openpyxl
+
+    f = upload(client, data("study"))
+    result = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    text = "Men worry **less**.\n\n- North\n- [South](https://example.org)"
+    client.patch(f"/files/{f['id']}/output/{result['id']}", json={"note": text}, headers=ME)
+    client.post(f"/files/{f['id']}/output", json={"kind": "note", "text": "1. *first*\n2. second"}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    page = client.post(url, json={"format": "html"}, headers=ME).text
+    assert "<p class=\"note\">Men worry <strong>less</strong>.</p>" in page
+    assert "<li><a href=\"https://example.org\">South</a></li>" in page and "<ol><li><em>first</em></li><li>second</li></ol>" in page
+    word = zipfile.ZipFile(io.BytesIO(client.post(url, json={"format": "docx"}, headers=ME).content)).read("word/document.xml").decode()
+    assert "<w:b/>" in word and "ListBullet" in word and "(https://example.org)" in word and "**" not in word
+    sheet = client.post(url, json={"format": "xlsx"}, headers=ME)
+    cells = [c.value for ws in openpyxl.load_workbook(io.BytesIO(sheet.content)) for row in ws.iter_rows() for c in row if c.value]
+    assert "• North" in cells and "1. first" in cells

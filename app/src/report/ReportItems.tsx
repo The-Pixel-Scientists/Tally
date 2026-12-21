@@ -5,7 +5,7 @@
 // move an item up or down, and running another file's Report on this one.
 
 import { DropdownMenu } from 'radix-ui';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import { hintAfterClick } from '../app/hints.ts';
@@ -14,6 +14,10 @@ import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import type { OwnItem } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
+import { RichText } from './RichText.tsx';
+
+// The note editor carries ProseMirror, so it loads the first time a note is written rather than with the app.
+const RichEditor = lazy(() => import('./RichEditor.tsx').then((m) => ({ default: m.RichEditor })));
 
 const quietButton = 'inline-flex min-h-control min-w-control items-center justify-center gap-1.5 rounded-md px-2 text-sm text-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';
 
@@ -22,7 +26,17 @@ const quietButton = 'inline-flex min-h-control min-w-control items-center justif
  * a heading; a note saves with Ctrl+Enter or the button. Escape leaves it as
  * it was.
  */
-export function TextEditor({
+export function TextEditor(props: Parameters<typeof LineEditor>[0]) {
+  if (props.lines === 'many')
+    return (
+      <Suspense fallback={<p className="text-sm text-muted">Opening the editor…</p>}>
+        <RichEditor label={props.label} initial={props.initial ?? ''} saveLabel={props.saveLabel ?? 'Save'} onSave={props.onSave} onCancel={props.onCancel} />
+      </Suspense>
+    );
+  return <LineEditor {...props} />;
+}
+
+function LineEditor({
   label,
   initial = '',
   lines,
@@ -142,7 +156,7 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
           {item.kind === 'heading' ? (
             <h2 className="text-2xl font-semibold tracking-tight text-balance">{item.text}</h2>
           ) : (
-            <p className="max-w-3xl text-body whitespace-pre-line">{item.text}</p>
+            <RichText text={item.text} />
           )}
           <div className="flex gap-1">
             {tools}
@@ -193,7 +207,7 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
 
   return (
     <aside aria-label={`Your note on ${title}`} className="flex flex-wrap items-start justify-between gap-3 border-l-4 border-accent bg-accent-soft/40 py-2 pr-2 pl-4">
-      <p className="max-w-3xl text-body whitespace-pre-line">{note}</p>
+      <RichText text={note} />
       <div className="flex gap-1">
         <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={`Edit the note on ${title}`}>
           Edit

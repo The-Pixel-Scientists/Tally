@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Writing a note in the Report (#93): paragraphs, bulleted and numbered
+// lists, bold, italic and links, with Tiptap's open source core. What is
+// kept is a small piece of Markdown (richText.ts), so a note stays plain
+// words underneath and every export can read it.
+
+import { Markdown } from '@tiptap/markdown';
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import { useEffect, useId, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+
+import { Button } from '../fairfold/Button.tsx';
+import { cx } from '../fairfold/cx.ts';
+import { safeHref } from './richText.ts';
+
+const MOST = 4000;
+const tool =
+  'inline-flex min-h-target min-w-target items-center justify-center rounded-md px-1.5 text-sm text-muted hover:bg-sunken hover:text-ink aria-pressed:bg-accent-soft aria-pressed:text-ink';
+
+export function RichEditor({
+  label,
+  initial,
+  saveLabel,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  initial: string;
+  saveLabel: string;
+  /** Resolves true when the words were kept, and the editor closes. */
+  onSave: (text: string) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const [linking, setLinking] = useState<string | null>(null);
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: false,
+        code: false,
+        codeBlock: false,
+        blockquote: false,
+        horizontalRule: false,
+        strike: false,
+        underline: false,
+        link: { openOnClick: false, autolink: true, protocols: ['mailto'], isAllowedUri: (url) => !!safeHref(url) },
+      }),
+      Markdown,
+    ],
+    content: initial,
+    contentType: 'markdown',
+    autofocus: 'end',
+    editorProps: {
+      attributes: {
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-labelledby': `${id}-label`,
+        'aria-describedby': `${id}-keys`,
+        class: 'tally-rich min-h-24 w-full rounded-md border border-edge bg-surface px-3 py-2 text-body text-ink outline-none focus-visible:border-accent focus-visible:ring-4 focus-visible:ring-accent-soft',
+      },
+    },
+  });
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      bold: e?.isActive('bold') ?? false,
+      italic: e?.isActive('italic') ?? false,
+      bullets: e?.isActive('bulletList') ?? false,
+      numbers: e?.isActive('orderedList') ?? false,
+      link: e?.isActive('link') ?? false,
+      length: e ? e.getMarkdown().length : 0,
+    }),
+  });
+  useEffect(() => () => editor?.destroy(), [editor]);
+
+  async function save() {
+    if (!editor || busy) return;
+    const text = editor.getMarkdown().trim();
+    if (text.length > MOST) return;
+    setBusy(true);
+    const kept = await onSave(text);
+    setBusy(false);
+    if (!kept) editor.commands.focus();
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (linking !== null) setLinking(null);
+      else onCancel();
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void save();
+    }
+  }
+
+  function applyLink() {
+    if (!editor || linking === null) return;
+    const href = safeHref(linking);
+    const chain = editor.chain().focus().extendMarkRange('link');
+    if (!linking.trim()) chain.unsetLink().run();
+    else if (href) chain.setLink({ href }).run();
+    else return;
+    setLinking(null);
+  }
+
+  const button = (name: string, pressed: boolean, run: () => void, face: ReactNode, keys?: string) => (
+    <button type="button" className={tool} aria-pressed={pressed} aria-keyshortcuts={keys} onClick={run} title={name}>
+      {face}
+      <span className="sr-only">{name}</span>
+    </button>
+  );
+  const over = (state?.length ?? 0) > MOST;
+
+  return (
+    <div className="flex flex-col gap-2" onKeyDown={onKeyDown}>
+      <span id={`${id}-label`} className="text-sm font-medium">
+        {label}
+      </span>
+      {editor && (
+        <div role="toolbar" aria-label="Formatting" aria-controls={`${id}-text`} className="flex flex-wrap items-center gap-0.5">
+          {button('Bold', !!state?.bold, () => editor.chain().focus().toggleBold().run(), <span aria-hidden="true" className="font-bold">B</span>, 'Control+B')}
+          {button('Italic', !!state?.italic, () => editor.chain().focus().toggleItalic().run(), <span aria-hidden="true" className="font-serif italic">I</span>, 'Control+I')}
+          {button('Bulleted list', !!state?.bullets, () => editor.chain().focus().toggleBulletList().run(), <span aria-hidden="true">•≡</span>, 'Control+Shift+8')}
+          {button('Numbered list', !!state?.numbers, () => editor.chain().focus().toggleOrderedList().run(), <span aria-hidden="true">1.</span>, 'Control+Shift+7')}
+          {button('Link', !!state?.link, () => setLinking((editor.getAttributes('link').href as string | undefined) ?? 'https://'), <span aria-hidden="true" className="underline">Link</span>)}
+        </div>
+      )}
+      {linking !== null && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="grid flex-1 gap-1 text-xs text-muted">
+            Link address
+            <input
+              autoFocus
+              value={linking}
+              onChange={(e) => setLinking(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  applyLink();
+                }
+              }}
+              className="min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm text-ink"
+            />
+          </label>
+          <Button onClick={applyLink}>{linking.trim() ? 'Add the link' : 'Remove the link'}</Button>
+        </div>
+      )}
+      <EditorContent editor={editor} id={`${id}-text`} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" onClick={() => void save()} aria-busy={busy || undefined} aria-disabled={over || undefined}>
+          {saveLabel}
+        </Button>
+        <Button variant="quiet" onClick={onCancel}>
+          Cancel
+        </Button>
+        <span id={`${id}-keys`} className={cx('text-xs', over ? 'font-medium text-danger' : 'text-muted')}>
+          {over ? `Too long to keep: ${state?.length} of ${MOST} characters.` : 'Ctrl+Enter saves. Ctrl+B bold, Ctrl+I italic.'}
+        </span>
+      </div>
+    </div>
+  );
+}
