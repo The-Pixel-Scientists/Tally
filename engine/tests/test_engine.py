@@ -1145,6 +1145,62 @@ def test_the_output_as_report_blocks_says_what_the_word_file_says(client):
     assert only["subtitle"].endswith("1 result.") and only["blocks"][0] == {"kind": "heading", "level": 1, "text": run[2]["title"]}
 
 
+def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(client):
+    """Issue #100: slides say what the report blocks say. Each chart has its
+    own slide titled with its headline, its picture carries the description
+    as alternative text, the shapes are in reading order (title, picture,
+    source), long tables carry on over more slides, and the deck uses only
+    the default layouts, text boxes, pictures and tables."""
+    import base64
+
+    from pptx import Presentation
+
+    f = upload(client, data("study"))
+    run = [client.post(f"/files/{f['id']}/run", json={"procedure": p, "spec": {"slots": s}}, headers=ME).json()["result"]
+           for p, s in (("frequencies", {"vars": ["region"]}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}), ("frequencies", {"vars": ["score1"]}))]
+    at = next(i for i, b in enumerate(run[0]["blocks"]) if b["type"] == "chart")
+    key = f"{run[0]['id']}/{at}"
+    charts = {key: {"description": "A bar chart: North has the most.", "table": {"caption": "Region", "columns": ["Region", "Per cent"], "rows": [["North", "31"]]}}}
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+    url = f"/files/{f['id']}/output/export"
+    got = client.post(url, json={"format": "pptx", "charts": charts, "images": {key: "data:image/png;base64," + base64.b64encode(png).decode()}}, headers=ME)
+    assert got.status_code == 200 and "presentationml" in got.headers["content-type"]
+    deck = Presentation(io.BytesIO(got.content))
+    slides = list(deck.slides)
+    assert deck.slide_width * 9 == deck.slide_height * 16
+    assert slides[0].shapes.title.text == "Tally output" and f["name"] in slides[0].shapes[1].text_frame.text
+
+    pictured = [s for s in slides if any(sh.shape_type == 13 for sh in s.shapes)]
+    assert len(pictured) == 1
+    s = pictured[0]
+    order = [sh.shape_type for sh in s.shapes]
+    assert s.shapes[0] == s.shapes.title and order[1] == 13, "read as title, then picture, then source"
+    assert s.shapes[1]._element.nvPicPr.cNvPr.get("descr") == "A bar chart: North has the most."
+    assert s.shapes[2].text_frame.text == "Source: survey · N = 600"
+    assert s.notes_slide.notes_text_frame.text == "A bar chart: North has the most."
+    for sl in slides:
+        assert sl.slide_layout.name == "Title Only"
+        assert {sh.shape_type for sh in sl.shapes} <= {14, 17, 13, 19}, "placeholder, text box, picture, table: nothing PowerPoint alone draws"
+
+    def said(sl):
+        words = []
+        for sh in sl.shapes:
+            if sh.has_text_frame:
+                words += [p.text for p in sh.text_frame.paragraphs]
+            if sh.has_table:
+                words += [c.text for row in sh.table.rows for c in row.cells]
+        return words
+    on_slides = " \n".join(w for sl in slides for w in said(sl))
+    report = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME).json()
+    for b in report["blocks"]:
+        for w in [b.get(k) or "" for k in ("text", "caption", "source", "note")] + b.get("columns", []) + [c for r in b.get("rows", []) for c in r]:
+            assert w in on_slides, w
+    undrawn = [sl for sl in slides if any(w.startswith("[Chart: ") for w in said(sl))]
+    assert undrawn, "a chart with no picture is named on its slide"
+    long = next(b for b in report["blocks"] if b["kind"] == "table" and len(b["rows"]) > 12)
+    assert any(sl.shapes.title.text == long["caption"] + " (continued)" for sl in slides)
+
+
 def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     """Issue #88: running a Report again on another file brings each chart's
     changes to the same chart of the new run. Changes that no longer have a

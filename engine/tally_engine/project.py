@@ -37,6 +37,7 @@ import pandas as pd
 
 from . import __version__
 from .datasets import BASES, UPLOAD_LIMIT, Files, Problem, clean_name, iso
+from .storage import give_mode
 
 FORMAT = "tally-project"
 VERSION = 1
@@ -80,6 +81,7 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
             with z.open(zipfile.ZipInfo("data.parquet", date_time=_now_tuple()), "w", force_zip64=True) as out:   # stored: Parquet is compressed already
                 files.store.copy_into(files.data_key(meta), out)
             z.writestr("output.json", json.dumps(files.read_output(file_id), ensure_ascii=False))
+        give_mode(tmp, target)
         os.replace(tmp, target)
     except PermissionError:
         raise Problem("Tally may not write there. Choose another folder, or close the project in any other program.", 403) from None

@@ -70,6 +70,33 @@ def test_frequencies(s):
     assert out.charts()[0]["studio"]["chartType"] == "grouped"          # a bar chart can go to Chart Studio
 
 
+def test_frequencies_names_every_answer_that_ties_for_the_most_common(study):
+    """Issue #254: which of two equally common answers sorts first is no
+    reason to name only it. Up to three ties are named, more are counted,
+    and a variable whose answers are all as common says so. Weights that
+    add up the same way tie too."""
+    import pandas as pd
+
+    def said(values, **kw):
+        df = pd.DataFrame({"group": values, "wt": [1.0] * len(values)})
+        out = study(df, **kw).run("frequencies", vars=["group"])
+        words = [b["text"] for b in out.result["blocks"] if b["type"] == "sentence"]
+        return words[0], out.charts()[0]["headline"]
+
+    assert said(list("aabbc")) == ("The most common answers for group were “a” and “b”, each given by 40.0% of the 5 cases with an answer.",
+                                   "“a” and “b” tied as the most common answers for group")
+    assert said(list("aabbccd")) == ("The most common answers for group were “a”, “b” and “c”, each given by 28.6% of the 7 cases with an answer.",
+                                     "“a”, “b” and “c” tied as the most common answers for group")
+    sentence, headline = said(list("aabbccdde"))
+    assert sentence.startswith("4 answers tied as the most common for group, each given by 22.2% of the 9") and headline == "4 answers tied as the most common for group"
+    sentence, headline = said(list("abcd"))
+    assert sentence.startswith("All 4 answers for group were equally common, each given by 25.0%") and headline == "All 4 answers for group were equally common"
+    sentence, headline = said(list("aab"))
+    assert sentence.startswith("The most common answer for group was “a”, given by 66.7%") and headline == "“a” was the most common answer for group"
+    sentence, _ = said(list("aabbc"), weight="wt")
+    assert sentence.startswith("The most common answers for group were “a” and “b”, each given by 40.0%")
+
+
 def test_frequencies_draws_a_rating_scale_as_one_chart(s):
     out = s.run("frequencies", {"chart": "scale"}, vars=["q1", "q2", "q3"])
     charts = out.charts()

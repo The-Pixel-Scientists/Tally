@@ -1,4 +1,4 @@
-"""The output as a file: Word, Excel or a web page.
+"""The output as a file: Word, Excel, slides or a web page.
 
 Tables and sentences are written from the saved results. A chart is drawn
 by the page, not here, so the page sends each chart as a picture when it
@@ -175,7 +175,9 @@ def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | N
         return to_xlsx(items, meta, charts, figure), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "html":
         return to_html(items, meta, images, charts, pictures, figure, theme).encode("utf-8"), "text/html; charset=utf-8", "html"
-    raise Problem("Output downloads as Word (docx), Excel (xlsx) or a web page (html).")
+    if fmt == "pptx":
+        return to_pptx(items, meta, images, charts, figure), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"
+    raise Problem("Output downloads as Word (docx), Excel (xlsx), slides (pptx) or a web page (html).")
 
 
 # ---------------------------------------------------------------- report blocks
@@ -382,6 +384,136 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
         run = doc.add_paragraph().add_run(table["note"])
         run.italic = True
         run.font.size = Pt(8)
+
+
+# ---------------------------------------------------------------- slides
+
+SLIDE_W, SLIDE_H = 12_192_000, 6_858_000      # 16:9, in EMU (33.867 cm by 19.05 cm)
+SLIDE_ROWS = 12                                # table rows on one slide before it carries on
+SLIDE_CHARS = 900                              # words on one slide before they carry on
+
+
+def to_pptx(items, meta, images, charts, figure=None) -> bytes:
+    """The output as slides (#100), made from the same blocks as the PDF so
+    it says the same words. Each chart has a slide of its own: its headline
+    as the slide title, the picture the page drew, with the description as
+    its alternative text and in the speaker notes, and its source beneath.
+    The shapes go in the order they are read: title, picture, source. A
+    table goes on as a plain table, carried on over more slides when it is
+    long, and the words of a result go on a slide before its charts. Only
+    the default layouts, plain text boxes, pictures and tables are used, so
+    the deck opens the same in PowerPoint, Keynote, Google Slides and
+    LibreOffice. A chart with no picture is named on its slide instead."""
+    from pptx import Presentation
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Emu, Pt
+
+    report = to_blocks(items, meta, charts, figure=figure)
+    deck = Presentation()
+    deck.slide_width, deck.slide_height = Emu(SLIDE_W), Emu(SLIDE_H)
+    margin, top = Emu(457_200), Emu(1_371_600)
+    width = Emu(SLIDE_W - 2 * margin)
+
+    def slide(title: str):
+        s = deck.slides.add_slide(deck.slide_layouts[5])          # "Title Only": the title is the slide's name
+        s.shapes.title.text = title
+        s.shapes.title.left, s.shapes.title.top, s.shapes.title.width = margin, Emu(228_600), width
+        s.shapes.title.height = Emu(1_005_840)
+        for p in s.shapes.title.text_frame.paragraphs:
+            for r in p.runs:
+                r.font.size = Pt(28)
+        return s
+
+    def text_box(s, lines: list[tuple[str, int, bool]], y, height):
+        box = s.shapes.add_textbox(margin, y, width, height)
+        frame = box.text_frame
+        frame.word_wrap = True
+        for n, (words, size, italic) in enumerate(lines):
+            p = frame.paragraphs[0] if n == 0 else frame.add_paragraph()
+            run = p.add_run()
+            run.text = words
+            run.font.size, run.font.italic = Pt(size), italic
+            p.space_after = Pt(6)
+        return box
+
+    def notes(s, words: str) -> None:
+        if words:
+            s.notes_slide.notes_text_frame.text = words
+
+    title = slide(report["title"])
+    text_box(title, [(report["subtitle"], 20, False)], Emu(2_743_200), Emu(1_371_600))
+
+    heading, pending = report["title"], []
+
+    def flush() -> None:
+        while pending:
+            take, size = [], 0
+            while pending and (not take or size + len(pending[0][0]) <= SLIDE_CHARS):
+                size += len(pending[0][0])
+                take.append(pending.pop(0))
+            s = slide(heading)
+            text_box(s, take, top, Emu(SLIDE_H - top - margin))
+
+    for b in report["blocks"]:
+        kind = b["kind"]
+        if kind == "heading" and b["level"] == 1:
+            flush()
+            heading = b["text"]
+        elif kind == "heading":
+            pending.append((b["text"], 20, False))
+        elif kind == "paragraph":
+            pending.append((b["text"], 18, False))
+        elif kind == "note":
+            pending.append((b["text"], 14, True))
+        elif kind == "chart":
+            flush()
+            s = slide(b["caption"] or heading)
+            low = Emu(SLIDE_H - margin - 457_200)
+            png, drawn = images.get(b["key"]), None
+            if png:
+                try:
+                    from PIL import Image
+                    w, h = Image.open(io.BytesIO(png)).size
+                    room_w, room_h = width, low - top
+                    scale = min(room_w / w, room_h / h)
+                    pw, ph = Emu(int(w * scale)), Emu(int(h * scale))
+                    drawn = s.shapes.add_picture(io.BytesIO(png), Emu(int(margin + (room_w - pw) / 2)), top, pw, ph)
+                except (OSError, ValueError):          # not a picture Pillow can read
+                    drawn = None
+            if drawn is not None:
+                drawn.name = "Chart"
+                drawn._element.nvPicPr.cNvPr.set("descr", b["description"])     # read out by a screen reader
+            else:
+                text_box(s, [(f"[Chart: {b['caption'] or heading}]", 18, True)] + ([(b["description"], 16, False)] if b["description"] else []),
+                         top, low - top)
+            if b["source"]:
+                text_box(s, [(b["source"], 12, False)], low, Emu(457_200))
+            notes(s, b["description"])
+        elif kind == "table":
+            flush()
+            columns, rows = b["columns"], b["rows"]
+            size = 14 if len(columns) <= 5 else 12 if len(columns) <= 8 else 10
+            for start in range(0, max(len(rows), 1), SLIDE_ROWS):
+                part = rows[start:start + SLIDE_ROWS]
+                s = slide(b["caption"] + (" (continued)" if start else "") if b["caption"] else heading)
+                low = SLIDE_H - margin - (457_200 if b["note"] else 0)
+                shape = s.shapes.add_table(len(part) + 1, max(len(columns), 1), margin, top, width, Emu(min(low - top, 370_000 * (len(part) + 1))))
+                grid = shape.table
+                align = b.get("align") or ["start"] * len(columns)
+                for r, line in enumerate([columns, *part]):
+                    for c, words in enumerate(line):
+                        cell = grid.cell(r, c)
+                        cell.text = words
+                        for p in cell.text_frame.paragraphs:
+                            p.alignment = PP_ALIGN.LEFT if align[c] == "start" else PP_ALIGN.RIGHT
+                            for run in p.runs:
+                                run.font.size, run.font.bold = Pt(size), r == 0
+                if b["note"] and start + SLIDE_ROWS >= len(rows):
+                    text_box(s, [(b["note"], 12, True)], Emu(low), Emu(457_200))
+    flush()
+    out = io.BytesIO()
+    deck.save(out)
+    return out.getvalue()
 
 
 # ---------------------------------------------------------------- Excel

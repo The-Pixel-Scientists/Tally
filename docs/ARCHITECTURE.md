@@ -18,7 +18,7 @@ Interface  <-- commands and events -->  Shell  <-- HTTP on this machine only -->
 | --- | --- | --- |
 | Interface | React 19, Vite, Tailwind 4, Radix, Fairfold's tokens and components, TanStack Table and Virtual, Observable Plot | The Data, Analyse and Report workspaces. Draws each analysis's dialog from the engine's description of it |
 | Shell | Tauri 2 | Windows, menus and file dialogs. Starts the engine, stops it to cancel a long analysis, restarts it if it fails, and checks for signed updates |
-| Engine | Python, FastAPI, pandas, NumPy, SciPy, statsmodels, scikit-learn, pyarrow, pyreadstat, openpyxl, python-docx | Reads files, applies data changes, runs analyses, and returns tables, charts, a plain sentence and a script that repeats the result |
+| Engine | Python, FastAPI, pandas, NumPy, SciPy, statsmodels, scikit-learn, pyarrow, pyreadstat, openpyxl, python-docx, python-pptx | Reads files, applies data changes, runs analyses, and returns tables, charts, a plain sentence and a script that repeats the result |
 
 The interface lives in `app/`. It takes Fairfold's tokens and components as a
 pinned, unedited copy (`app/README.md` says why and how to update it).

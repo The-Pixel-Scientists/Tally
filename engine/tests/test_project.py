@@ -148,3 +148,31 @@ def test_saving_where_it_cannot_says_so(client, tmp_path):
     fid, _ = worked_on(client)
     assert client.post(f"/files/{fid}/save", json={"path": str(tmp_path / "no such folder" / "x.tally")}).status_code == 404
     assert client.post(f"/files/{fid}/save", json={"path": ""}).status_code == 400
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "geteuid"), reason="Windows keeps no file modes")
+def test_saved_files_get_the_usual_mode_and_keep_one_they_had(client, tmp_path):
+    """Issue #257: a project or download written aside and moved into place
+    was readable by its owner alone (mkstemp's 0600), so nobody else could
+    open it in a shared folder, and saving over a file took its mode away."""
+    import os
+    import stat
+    from pathlib import Path
+
+    from tally_engine.app import write_to
+    from tally_engine.storage import UMASK
+
+    usual = 0o666 & ~UMASK
+    fid, _ = worked_on(client)
+    assert client.post(f"/files/{fid}/save", json={"path": str(tmp_path / "Clinic")}).status_code == 200
+    project = tmp_path / "Clinic.tally"
+    assert stat.S_IMODE(project.stat().st_mode) == usual
+    os.chmod(project, 0o640)
+    assert client.post(f"/files/{fid}/save", json={"path": str(project)}).status_code == 200
+    assert stat.S_IMODE(project.stat().st_mode) == 0o640, "saving over it keeps what it had"
+
+    report = write_to(str(tmp_path / "Report"), "docx", lambda f: f.write(b"words"))
+    assert stat.S_IMODE(os.stat(report).st_mode) == usual
+    os.chmod(report, 0o664)
+    write_to(report, "docx", lambda f: f.write(b"more words"))
+    assert stat.S_IMODE(os.stat(report).st_mode) == 0o664 and Path(report).read_bytes() == b"more words"

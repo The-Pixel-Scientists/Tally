@@ -95,7 +95,7 @@ Every library is open source and on the allowed list in
 | Narrative editor | Tiptap 3, core only | MIT | Structured text with charts and live figures as blocks. The paid extensions are not used |
 | PDF | Typst, as a Rust library in the shell | Apache-2.0 | Tagged PDF by default and PDF/UA-1 on request. The export fails if a chart lacks its description |
 | PNG | resvg, in the shell | Apache-2.0 or MIT | Turns the same SVG into a picture with no system libraries, so all three systems give the same pixels |
-| Slides | python-pptx, in the engine | MIT | Places each chart on a slide as a picture with its alt text, title and source |
+| Slides | python-pptx, in the engine | MIT (Pillow, which it needs, is MIT-CMU) | Places each chart on a slide as a picture with its alt text, title and source |
 | Word | python-docx, already in the engine | MIT | Extends the export Tally has |
 | Type | Atkinson Hyperlegible Next, already in Tally | OFL | Fairfold's typeface, embedded in every export |
 | Checks in CI, never shipped | axe-core for web pages, veraPDF for PDF | MPL-2.0; GPL-3.0-or-later or MPL-2.0 | Automated accessibility checks on every exported sample |
