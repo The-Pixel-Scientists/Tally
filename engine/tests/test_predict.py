@@ -142,7 +142,9 @@ def test_multinomial(s):
     car = out.row("Coefficients", outcome="Car", term="age")
     walk = out.row("Coefficients", outcome="Walk", term="Gender: Men")
     close(car["b"], r["b_car_age"], 1e-4); close(car["se"], r["se_car_age"], 1e-4); close(walk["b"], r["b_walk_gender"], 1e-4); close(walk["se"], r["se_walk_gender"], 1e-4)
-    close(out.table("Model fit")["rows"][0]["ll"], r["deviance"], 1e-7)
+    fit = out.table("Model fit")["rows"][0]
+    close(fit["ll"], r["deviance"], 1e-7)
+    close(fit["chi"], r["null_deviance"] - r["deviance"], 1e-9)        # the intercepts-only model, exact rather than refitted
 
 
 def test_ordinal(s):

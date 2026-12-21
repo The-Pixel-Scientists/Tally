@@ -169,7 +169,8 @@ pb <- glm(satisfied ~ genderf + age, data = d, family = binomial(link = "probit"
 ref$glm_probit <- co(pb)
 mn <- nnet::multinom(transport ~ age + genderf, data = d, trace = FALSE, reltol = 1e-14, maxit = 2000); smn <- summary(mn)
 ref$multinomial <- list(b_car_age = smn$coefficients["Car", "age"], se_car_age = smn$standard.errors["Car", "age"], b_walk_gender = smn$coefficients["Walk", "genderf2"],
-                        se_walk_gender = smn$standard.errors["Walk", "genderf2"], deviance = mn$deviance, n = nrow(mn$fitted.values))
+                        se_walk_gender = smn$standard.errors["Walk", "genderf2"], deviance = mn$deviance, n = nrow(mn$fitted.values),
+                        null_deviance = nnet::multinom(transport ~ 1, data = d[complete.cases(d[, c("transport", "age", "genderf")]), ], trace = FALSE, reltol = 1e-14, maxit = 2000)$deviance)
 pl <- MASS::polr(factor(worry) ~ age + genderf, data = d, Hess = TRUE); spl <- coef(summary(pl))
 ref$ordinal <- list(b_age = spl["age", 1], se_age = spl["age", 2], b_gender = spl["genderf2", 1], se_gender = spl["genderf2", 2], cut1 = spl["1|2", 1], cut1_se = spl["1|2", 2], cut2 = spl["2|3", 1], cut2_se = spl["2|3", 2], deviance = pl$deviance)
 mx <- lme4::lmer(score1 ~ genderf + age + (1 | clinic), data = d); smx <- coef(summary(mx)); vc <- as.data.frame(lme4::VarCorr(mx))
