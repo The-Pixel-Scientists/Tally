@@ -523,9 +523,12 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         lines.append(("Count", "n", table, rt, ct, tot))
     within_rows = "row" in o["percentages"] and "col" not in o["percentages"]     # the groups compared run down the side
     cols = [col("row", ctx.short(rname), "text", merge=True), col("stat", "", "text")] + [col(f"c{j}", cl[j], "auto") for j in range(C)] + [col("total", "Total", "auto")]
-    rows = []
+    rows, starts = [], []
     for i in range(R + 1):
+        starts.append(len(rows))
         for label, fmt, cells, rtot, ctot, grand in lines:
+            if i == R and label in ("95% CI from", "to"):
+                continue                # the Total row's column percentages are all 100: nothing to put an interval on
             row = {"row": rl[i] if i < R else "Total", "stat": label, "_format": fmt, "_total": i == R}
             for j in range(C):
                 row[f"c{j}"] = cells[i, j] if i < R else ctot[j]
@@ -543,8 +546,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             eff_r, eff_c, eff_all = rt ** 2 / squares.sum(axis=1), ct ** 2 / squares.sum(axis=0), tot ** 2 / squares.sum()
         if within_rows:
             cols += [col("base_n", "Cases", "int"), col("base_eff", "Effective n", "int")]
-            for k in range(0, len(rows), len(lines)):          # the first line of each row's block carries its base
-                i = k // len(lines)
+            for i, k in enumerate(starts):                      # the first line of each row's block carries its base
+                if k >= len(rows):
+                    continue
                 rows[k]["base_n"] = counts[i].sum() if i < R else len(df)
                 rows[k]["base_eff"] = eff_r[i] if i < R else eff_all
         else:

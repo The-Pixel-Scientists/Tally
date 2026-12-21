@@ -71,3 +71,32 @@ def test_every_analysis_runs_or_says_what_is_wrong_on_an_awkward_file(files, nam
         except Problem as e:
             assert str(e).strip(), pid
     assert ran >= 25
+
+
+MORE_CHANGES = [
+    ("select", {"mode": "filter", "expr": "gender = 1"}), ("select", {"mode": "sample", "percent": 10}),
+    ("aggregate", {"by": ["region"], "measures": [{"var": "score1", "fn": f} for f in ("mean", "median", "sum", "sd", "min", "max", "n", "first", "last")]}),
+    ("sort", {"by": [{"var": "score1", "desc": True}]}), ("weight", {"var": "wt"}), ("split", {"vars": ["region"]}),
+    ("bins", {"var": "score1", "into": "even", "method": "equal_width", "n": 5}), ("bins", {"var": "score1", "into": "tenths", "method": "quantiles", "n": 10}),
+    ("rank", {"var": "score1", "into": "r1"}), ("clean_cases", {}), ("delete_cases", {"rows": [0]}),
+    ("restructure", {"to": "long", "vars": ["score1", "score2", "score3"], "into": "score", "index": "time"}),
+    ("missing_codes", {"vars": ["age"], "codes": [99]}), ("autorecode", {"var": "region", "into": "rc"}), ("standardise", {"vars": ["income"]}),
+]
+
+
+@pytest.mark.parametrize("name", list(awkward()))
+def test_every_change_to_the_data_works_or_says_what_is_wrong_on_an_awkward_file(store, name):
+    """The changes of the Data menu, each on a fresh copy of an awkward
+    file: done, or refused in words."""
+    from test_local import CHANGES
+
+    from tally_engine import datasets, transforms
+
+    for op, o in CHANGES + MORE_CHANGES:
+        files = datasets.Files(store)
+        df, variables = datasets.adopt_frame(awkward()[name].reset_index(drop=True), {})
+        meta = files.create("study", df, {v["name"]: v for v in variables})
+        try:
+            transforms.apply(files, meta["id"], op, json.loads(json.dumps(o)))
+        except Problem as e:
+            assert str(e).strip(), op

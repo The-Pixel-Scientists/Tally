@@ -110,6 +110,7 @@ def test_intervals_on_a_crosstabs_column_percentages(sd, sw, s):
         rows = out.tables()[0]["rows"]
         lo = [r for r in rows if r["stat"] == "95% CI from" and not r["_total"]]
         hi = [r for r in rows if r["stat"] == "to" and not r["_total"]]
+        assert not [r for r in rows if r.get("_total") and r["stat"] in ("95% CI from", "to")], "the Total row's 100% has no interval"
         for j, key in enumerate(["c0", "c1", "total"]):
             for i in range(4):
                 close(lo[i][key], 100 * R[name][j][i][0]); close(hi[i][key], 100 * R[name][j][i][1])

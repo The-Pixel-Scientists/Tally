@@ -191,9 +191,11 @@ def bins(meta, df, o):
         k = int(o.get("n") or 4)
         if not 2 <= k <= 20:
             raise Problem("Choose between 2 and 20 bands.")
+        if not x.notna().any():
+            raise Problem(f"{n} has no valid values to cut into bands.")
         if method == "equal_width":
-            edges = list(np.linspace(x.min(), x.max(), k + 1))
-            edges[0], edges[-1] = -np.inf, np.inf
+            inner = np.unique(np.linspace(x.min(), x.max(), k + 1)[1:-1])        # a variable that never varies has one band
+            edges = [-np.inf] + list(inner) + [np.inf]
         else:
             qs = np.unique(np.nanquantile(x.to_numpy(dtype="float64"), np.linspace(0, 1, k + 1)[1:-1]))
             edges = [-np.inf] + list(qs) + [np.inf]
