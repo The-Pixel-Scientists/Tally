@@ -864,11 +864,22 @@ def mediation(ctx, slots, o):
         B = max(200, 60_000_000 // n)
     rng = np.random.default_rng(int(o["seed"]))
     boots = np.empty(B)
+    # A resample is the cases counted as often as they were drawn, so each fit is the small system
+    # X'WX b = X'Wy with W those counts: the same answer as fitting the resampled rows, without making them.
+    # Columns are scaled to unit size first so the small system stays well conditioned; the paths are
+    # scaled back. Xb is Xa with M after X, so one cross-product serves both fits.
+    Z = np.column_stack([one, xv, mv, C, yv])
+    scale = np.abs(Z).max(axis=0)
+    scale[scale == 0] = 1.0
+    Z = Z / scale
+    ia = [0, 1] + list(range(3, 3 + len(covs)))
+    ib = [0, 1, 2] + list(range(3, 3 + len(covs)))
     for i in range(B):
-        idx = rng.integers(0, n, n)
-        ba = np.linalg.lstsq(Xa[idx], mv[idx], rcond=None)[0]
-        bb = np.linalg.lstsq(Xb[idx], yv[idx], rcond=None)[0]
-        boots[i] = ba[1] * bb[2]
+        w_ = np.bincount(rng.integers(0, n, n), minlength=n).astype("float64")
+        G = Z.T @ (Z * w_[:, None])
+        ba = np.linalg.lstsq(G[np.ix_(ia, ia)], G[ia, 2], rcond=None)[0]
+        bb = np.linalg.lstsq(G[np.ix_(ib, ib)], G[ib, -1], rcond=None)[0]
+        boots[i] = (ba[1] * scale[2] / scale[1]) * (bb[2] * scale[-1] / scale[2])
     lo, hi = np.percentile(boots, [2.5, 97.5])
 
     def path(label, f, j):
