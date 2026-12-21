@@ -6,7 +6,8 @@ figures out. It then lists every analysis in the family: the question it
 answers, what goes in each box, its options, and what it does when the file
 has a weight.
 
-New to Tally? Start with [Getting started](../GETTING-STARTED.md).
+New to Tally? Start with [Getting started](../GETTING-STARTED.md). To turn
+results into a report, see [Charts and reports](reports.md).
 
 | Family | What it is for |
 |---|---|

@@ -1,0 +1,121 @@
+# Charts and reports
+
+Every analysis you run is kept in the **Report** (Ctrl+3, or ⌘3 on a Mac)
+with its sentence, tables and charts. This page covers how to edit a chart,
+arrange the Report into something you can hand over, and download it.
+
+To follow along, open Tally, choose **Try the sample survey** on the Data
+page, and run a few analyses. [A sample report](#a-sample-report) at the end
+walks through one from start to finish.
+
+## Charts
+
+Each analysis draws the charts that suit its figures. A chart only shows
+figures the engine has already worked out, so a chart and its table always
+agree. Under every chart:
+
+- **Description and data** opens the chart in words, as a screen reader
+  reads it, and the chart as a table. Every download uses the same words as
+  the picture's alternative text.
+- **Save chart** saves it as an SVG, which stays sharp at any size and opens
+  in Inkscape or Illustrator, or as a PNG.
+
+With the chart focused, the arrow keys walk through its marks and read out
+each value.
+
+### Editing a chart
+
+**Edit chart** opens the chart editor. What it offers depends on the chart:
+
+| Field | What it changes |
+| --- | --- |
+| Headline | A sentence above the chart that says what it shows. Tally suggests one; leave it empty for none. |
+| Title | The chart's name, as the export names it. |
+| Axis names | The names along the bottom and up the side. |
+| Order | The order of bars or groups, moved one place at a time. **Back to the analysis's order** undoes it. |
+| Stand out | Ticked bars keep their colour and the rest turn grey, to draw the eye to what matters. |
+| Notes on the chart | A short note pinned to a bar or group. |
+| Made for | The report page, a 16:9 slide (1920 by 1080 pixels), or a square social post (1080 by 1080). |
+
+Edits are kept with the result. When you run the Report again on new data,
+each edit follows its chart. An edit that no longer fits, such as a note on a
+category that has gone, is listed in a notice under the chart rather than
+lost without a word. **Undo all changes** puts the chart back as Tally drew
+it.
+
+## Arranging the Report
+
+The Report keeps results in the order you ran them. To turn it into a
+report:
+
+- **Heading** and **Note** add your own headings and notes after the item
+  you are reading. A heading starts a section: everything up to the next
+  heading.
+- **Move** an item with its arrow buttons, or Alt+Up and Alt+Down. On a
+  heading, Alt+Shift+Up and Alt+Shift+Down move the whole section.
+- **Notes** take bold, italics, lists and links. **Quote a figure** in the
+  note editor puts in a figure from a result's table. The figure stays
+  linked to its result, so when the Report is run again on new data the
+  note's figure changes with it.
+- **Leave out** keeps an item in the Report but out of every download. The
+  Report's header counts how many items are left out. A note can still quote
+  a figure from a result that is left out.
+- **Template** adds a starting layout at the end of the Report: a survey
+  topline, a methods note or a short briefing. Each adds headings with a
+  note in italics under each saying what goes there. Move your results
+  under the headings and write over the notes. Tally does not write the
+  findings for you.
+- **Repeat from** runs another open file's analyses, headings and notes on
+  this file, so a report made for one wave of a survey can be made again for
+  the next.
+
+## Themes
+
+**Theme** chooses the colours, type and logo of every download. Fairfold is
+the theme Tally ships with. To use your organisation's brand, choose **Add a
+theme file**. [Report themes](../THEMES.md) describes the file and the
+checks Tally makes, so that every reader can read the words and tell the
+charts apart, in light and dark.
+
+## Downloads
+
+**Download** makes a file of everything in the Report that is not left out.
+In the desktop app you choose where it is saved; in a browser it downloads.
+
+| Download | What you get |
+| --- | --- |
+| Word document | Headings as headings, tables as real tables and charts as pictures with their descriptions as alternative text. Ready to edit. |
+| PDF (desktop app) | Laid out to print or share, and tagged so a screen reader can follow it. Made by Typst inside Tally. A PDF is refused if a chart has no description. |
+| Excel workbook | One sheet for each result, its tables as cells. |
+| Web page | One file that opens in any browser. Charts and colours follow the reader's light or dark setting, and print in light. |
+| Slide pictures | A zip of every chart as a 1920 by 1080 picture, numbered in the Report's order, with a text file of each picture's description to use as its alternative text. For a slide tool that does not open a deck. |
+| Python script | A script that works every result out again from the data, using Tally's engine. **Python script with the engine** packs the two together to run anywhere. |
+
+**Copy script** on a result copies the Python that works out that result
+alone.
+
+## A sample report
+
+This builds a short survey topline from the sample survey. It takes about
+five minutes. [sample-report.html](sample-report.html) is the web page it
+makes; download it and open it in a browser to see it in light and dark.
+
+1. On the Data page, choose **Try the sample survey**.
+2. In Analyse, run **Frequencies** on the region and gender variables, and
+   **Crosstabs** of transport by gender with its chart.
+3. Go to the Report. Choose **Template**, then **Survey topline**. Four
+   headings with notes appear at the end.
+4. Move Frequencies under **Who took part**, and Crosstabs under **Main
+   findings**. Alt+Up on a focused result moves it up one place.
+5. On the crosstab's chart, choose **Edit chart**. Under **Stand out**, tick
+   only "Car", and write a headline that says what the chart shows.
+6. Write over the note under **Summary**. Choose **Quote a figure** to put
+   in the share of people who travel by car, from the crosstab's table.
+7. Choose **Download**, then **Web page**. Open the file, and switch your
+   system between light and dark to see both.
+
+To see the figures follow their results, choose **Make a copy** from the
+sample survey's menu under Files, change something in the copy, such as
+filtering out one region, and on the copy choose **Repeat from** with the
+original. The new Report has the same headings, notes and chart edits, with
+figures from the changed data.
