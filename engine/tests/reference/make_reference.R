@@ -132,7 +132,9 @@ ref$manova <- list(region = lapply(c(Pillai = "Pillai", Wilks = "Wilks", Hotelli
 # ------------------------------------------------------------------ relate
 ct <- cor.test(d$score1, d$age); sp <- suppressWarnings(cor.test(d$score1, d$age, method = "spearman")); kd <- cor.test(d$score1, d$age, method = "kendall")
 cw <- cov.wt(dd[, c("score1", "age")], wt = dd$wt, cor = TRUE)$cor[1, 2]
-dds <- svydesign(ids = ~1, weights = ~wt, data = dd)
+# A weight alone: the whole sample is the design, and the cases a missing
+# value leaves out are a domain of it, as subset() has them (#176).
+dds <- subset(des, !is.na(age))
 dds2 <- update(dds, xy = score1 * age, xx = score1^2, yy = age^2)
 wr <- svycontrast(svymean(~score1 + age + xy + xx + yy, dds2), quote((xy - score1 * age) / sqrt((xx - score1^2) * (yy - age^2))))
 pc <- d[complete.cases(d[, c("score1", "score2", "age", "income")]), ]
@@ -148,7 +150,7 @@ lm1 <- lm(score1 ~ regionf + age + income, data = d); sm1 <- summary(lm1)
 ref$regression_linear <- c(co(lm1), list(r2 = sm1$r.squared, adj = sm1$adj.r.squared, see = sm1$sigma, F = num(sm1$fstatistic[1]), n = nobs(lm1),
                            beta_age = num(coef(lm(scale(score1) ~ regionf + scale(age) + scale(income), data = model.frame(lm1)))[["scale(age)"]]),
                            vif_age = car::vif(lm(score1 ~ age + income + score2, data = d))[["age"]], dw = num(car::durbinWatsonTest(lm1)$dw), ci_age_lo = confint(lm1)["age", 1]))
-dcc <- d[complete.cases(d[, c("score1", "age", "income")]), ]; dsc <- svydesign(ids = ~1, weights = ~wt, data = dcc)
+dsc <- subset(des, complete.cases(d[, c("score1", "age", "income")]))
 wl <- svyglm(score1 ~ regionf + age + income, dsc)
 ref$regression_linear_weighted <- co(wl)
 lg <- glm(satisfied ~ genderf + regionf + age + score1, data = d, family = binomial)
