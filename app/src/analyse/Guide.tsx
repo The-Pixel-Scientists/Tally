@@ -186,6 +186,12 @@ function Look({ goal }: { goal: Goal }) {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <p className="text-muted">The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.</p>
+      {/* A series with no time order is read in the order of the cases (#193): say so before a test is chosen. */}
+      {goal.id === 'series' && !(guide.slots['time'] ?? []).length && (
+        <Notice tone="info" title="Taken in file order">
+          No variable gives the time order, so the cases are read as periods in the order they are in the file. If your file is not already in time order, go back to Variables and add the one that gives it.
+        </Notice>
+      )}
       <ul className="flex flex-col gap-3">
         {variables.map((v) => {
           const findings = (check?.findings ?? []).filter((f) => f.vars.some((x) => x.name === v.name));
