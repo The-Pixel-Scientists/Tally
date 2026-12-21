@@ -57,6 +57,10 @@ describe('Tally', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('heading', { name: /differ between groups/ })).toBeTruthy();
     expect(palette.isConnected).toBe(false);
+    // Opened again, it starts empty rather than adding to the last search.
+    await user.keyboard('{Control>}k{/Control}');
+    expect(((await screen.findByRole('combobox', { name: /Find a workspace/ })) as HTMLInputElement).value).toBe('');
+    await user.keyboard('{Escape}');
     expect(screen.getByRole('group', { name: /Rows/ })).toBeTruthy();
     expect(screen.getByText('Add a variable to Rows.')).toBeTruthy();
   });

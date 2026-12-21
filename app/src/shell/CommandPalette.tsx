@@ -98,6 +98,9 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
 
   const choose = (c: Command | undefined) => {
     if (!c) return;
+    // Closing from here bypasses the dialog's own close, so the search starts empty next time here too.
+    setQuery('');
+    setActive(0);
     onOpenChange(false);
     c.run();
   };
