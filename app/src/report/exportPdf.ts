@@ -6,7 +6,8 @@
 // follow it, and saves it where the person chose. Desktop only: the browser
 // has no Typst.
 
-import type { ChartTheme } from '@tally/charts';
+import { chartFooter, describeChart } from '@tally/charts';
+import type { Chart, ChartTheme } from '@tally/charts';
 
 import type { Engine, ReportBlocks } from '../engine/client.ts';
 import type { Result } from '../engine/types.ts';
@@ -42,6 +43,21 @@ export function withCharts(report: ReportBlocks, results: Result[], draw = chart
 export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string, look?: ExportLook): Promise<string> {
   // The PDF's words keep Fairfold's look for now: the shell lays them out. Its charts take the theme's colours.
   const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results) }), results, chartPicture, look?.light, look?.lightPaper);
+  return savePdf(report, path);
+}
+
+/** One chart as a PDF page (#25): its headline as the title, the chart, its description and source. Desktop only. */
+export function chartReport(chart: Chart, svg: string): ReportBlocks {
+  const source = chartFooter(chart);
+  return {
+    title: chart.headline ?? chart.title,
+    ...(chart.headline && chart.title !== chart.headline ? { subtitle: chart.title } : {}),
+    blocks: [{ kind: 'chart', svg, description: describeChart(chart), ...(source ? { source } : {}) }],
+  };
+}
+
+/** Lays out a report the page made and saves it where the save dialog chose. */
+export async function savePdf(report: ReportBlocks, path: string): Promise<string> {
   const { invoke } = await import('@tauri-apps/api/core');
   try {
     return await invoke<string>('export_pdf', { path, report, standard: 'tagged' });
