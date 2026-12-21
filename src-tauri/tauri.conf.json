@@ -79,7 +79,13 @@
         "installerHooks": "./windows/hooks.nsh"
       },
       "wix": {
-        "upgradeCode": "EDCBF532-25D8-44CA-85C1-1708408322ED"
+        "upgradeCode": "EDCBF532-25D8-44CA-85C1-1708408322ED",
+        "fragmentPaths": [
+          "./windows/open-with.wxs"
+        ],
+        "componentRefs": [
+          "TallyOpenWith"
+        ]
       }
     }
   },
