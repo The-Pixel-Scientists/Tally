@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, residualPanels, logTicks, mosaicTiles, slopeWay } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, residualPanels, logTicks, mosaicTiles, slopeWay } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -36,6 +36,7 @@ const charts: Chart[] = [
   { kind: 'estimation', title: 'Estimation', y_label: 'score', groups: [{ name: 'Men', n: 3, mean: 6, lo: 4, hi: 8, points: [5, 6, 7] }, { name: 'Women', n: 3, mean: 4, lo: 3, hi: 5, points: [3, 4, 5] }], difference: { label: 'Men minus Women', est: 2, lo: 0.5, hi: 3.5 }, decimals: 2 },
   { kind: 'slope', title: 'Slope', y_label: 'Value', labels: ['before', 'after'], pairs: [[1, 2], [3, 2], [2, 2]], means: [{ mean: 2, lo: 1, hi: 3 }, { mean: 2, lo: 1.5, hi: 2.5 }], counts: { up: 1, down: 1, same: 1 }, decimals: 2 },
   { kind: 'residuals', title: 'Checks of the model', points: [[1, 0.5, 0.6, 0.1, 0.01, -1], [2, -0.4, -0.5, 0.2, 0.02, 0], [3, 0.1, 0.2, 0.3, 0.05, 1]], smooth: { fitted: [[1, 0], [3, 0]], scale: [[1, 0.6], [3, 0.6]] }, contours: [{ cook: 0.5, points: [[0.1, 3], [0.3, 1.5]] }, { cook: 1, points: [[0.1, 4], [0.3, 2]] }], n: 3, summary: { beyond3: 0, max_cook: 0.05, max_leverage: 0.3 } },
+  { kind: 'paths', title: 'age → score1 → score2', nodes: { x: 'age', m: 'score1', y: 'score2' }, paths: [{ name: 'a', from: 'x', to: 'm', b: 0.1, lo: 0.05, hi: 0.15, p: 0.0001 }, { name: 'b', from: 'm', to: 'y', b: 0.8, lo: 0.7, hi: 0.9, p: 0.0001 }, { name: 'c′', from: 'x', to: 'y', b: 0.01, lo: -0.02, hi: 0.04, p: 0.4 }], total: { b: 0.09, lo: 0.04, hi: 0.14, p: 0.001 }, indirect: { b: 0.08, lo: 0.04, hi: 0.12 }, decimals: 3 },
   { kind: 'mosaic', title: 'Mosaic', x_label: 'gender', y_label: '% within gender', rows: ['North', 'South'], cols: ['Men', 'Women'], widths: [40, 60], heights: [[25, 75], [50, 50]], decimals: 1 },
   { kind: 'diverging', title: 'Scale', x_label: '% of cases with an answer', categories: ['Disagree', 'Neither', 'Agree'], items: [{ name: 'q1', values: [20, 30, 50] }, { name: 'q2', values: [40, 40, 20] }], neutral: 1, decimals: 1 },
 ];
@@ -145,6 +146,18 @@ describe('charts', () => {
     expect(svg.tagName.toLowerCase()).toBe('svg');
     expect(svg.querySelectorAll(':scope > svg')).toHaveLength(4);
     expect(chartTable(r)?.rows[2]).toEqual(["Largest Cook's distance", '0.050']);
+  });
+
+  it('lays a mediation out as X, M above, then Y, with a dashed path where the interval includes zero', () => {
+    const L = pathLayout(600, 250);
+    expect(L.x.cx).toBeLessThan(L.m.cx);
+    expect(L.m.cx).toBeLessThan(L.y.cx);
+    expect(L.m.cy).toBeLessThan(L.x.cy);
+    const m = charts.find((c) => c.kind === 'paths')!;
+    const svg = build(m, palette, 600).plot!;
+    const lines = [...svg.querySelectorAll('line')];
+    expect(lines.map((l) => l.getAttribute('stroke-dasharray'))).toEqual(['', '', '5 4']);
+    expect(chartTable(m)?.rows.at(-1)).toEqual(['Indirect effect, a × b (bootstrap)', '0.080', '0.040', '0.120']);
   });
 
   it('keeps a dashed reference line out of the series colours', () => {

@@ -177,6 +177,7 @@ Its options:
 
 - **Bootstrap samples**: a number from 200 to 10000; 2000 to start with.
 - **Random seed**: a number from 0 to 999999; 1 to start with.
+- **Path diagram**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -196,6 +197,7 @@ What goes in its boxes:
 Its options:
 
 - **Chart of the simple slopes**: on to start with.
+- **Johnson-Neyman: the effect at every value of the moderator**: off to start with. Draws the effect of the predictor, with its 95% interval, across the whole range of a moderator that is a measure, and gives the values of the moderator where the interval leaves zero.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

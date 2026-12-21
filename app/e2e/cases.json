@@ -595,14 +595,17 @@
     "age"
    ],
    "w": [
-    "score1"
+    "income"
    ],
    "y": [
-    "score3"
+    "score1"
    ]
   },
-  "options": {},
-  "checked_by": "engine/tests/test_predict.py::test_moderation"
+  "options": {
+   "jn": true,
+   "chart": false
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_johnson_neyman_band_is_the_models_and_its_bounds_sit_where_it_leaves_zero"
  },
  {
   "procedure": "multiple_imputation",

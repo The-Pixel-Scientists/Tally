@@ -871,7 +871,8 @@ def gee(ctx, slots, o):
 @procedure(
     "mediation", "predict", "Mediation", "Does one thing affect an outcome by way of something in between?",
     slots=[Slot("x", "Cause (X)", measures=NUM), Slot("m", "In between (the mediator, M)", measures=NUM), Slot("y", "Outcome (Y)", measures=NUM), Slot("covariates", "Allowing for (optional)", measures=NUM, min=0, max=None)],
-    options=[Opt("samples", "Bootstrap samples", "number", 2000, min=200, max=10000), Opt("seed", "Random seed", "number", 1, min=0, max=999999)],
+    options=[Opt("samples", "Bootstrap samples", "number", 2000, min=200, max=10000), Opt("seed", "Random seed", "number", 1, min=0, max=999999),
+             Opt("chart", "Path diagram", "check", True)],
     weights="ignored",
     about="The indirect effect (a × b) of X on Y through M, with a percentile bootstrap confidence interval and the Sobel test.",
 )
@@ -923,9 +924,9 @@ def mediation(ctx, slots, o):
         l, h = f.ci(j)
         return {"path": label, "b": f.beta[j], "se": f.se[j], "stat": t, "p": p, "lo": l, "hi": h}
 
-    res.table("Paths", [col("path", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")], [
-        path(f"a: {ctx.short(x, 30)} → {ctx.short(m, 30)}", fa, 1), path(f"b: {ctx.short(m, 30)} → {ctx.short(y, 30)} (allowing for X)", fb, 2),
-        path(f"c: total effect of {ctx.short(x, 30)} on {ctx.short(y, 30)}", fc, 1), path("c′: direct effect (allowing for M)", fb, 1)], [f"{n:,} cases with every variable." + (" Allowing for " + ", ".join(ctx.short(v, 30) for v in covs) + "." if covs else "")])
+    path_rows = [path(f"a: {ctx.short(x, 30)} → {ctx.short(m, 30)}", fa, 1), path(f"b: {ctx.short(m, 30)} → {ctx.short(y, 30)} (allowing for X)", fb, 2),
+                 path(f"c: total effect of {ctx.short(x, 30)} on {ctx.short(y, 30)}", fc, 1), path("c′: direct effect (allowing for M)", fb, 1)]
+    res.table("Paths", [col("path", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")], path_rows, [f"{n:,} cases with every variable." + (" Allowing for " + ", ".join(ctx.short(v, 30) for v in covs) + "." if covs else "")])
     res.table("Indirect effect (a × b)", [col("effect", "Effect"), col("boot_se", "Bootstrap std. error"), col("lo", "95% CI from"), col("hi", "to"), col("sobel_z", "Sobel z"), col("sobel_p", "Sobel p", "p"), col("share", "Share of total effect", "pct")],
               [{"effect": ind, "boot_se": float(boots.std(ddof=1)), "lo": float(lo), "hi": float(hi), "sobel_z": sobel_z, "sobel_p": float(2 * stats.norm.sf(abs(sobel_z))), "share": 100 * ind / c if abs(c) > 1e-12 and ind * c > 0 else None}],
               [f"Percentile bootstrap interval from {B:,} resamples (seed {int(o['seed'])}). The effect is taken as real when the interval does not include zero.", "A cross-sectional mediation shows a pattern consistent with a pathway; it cannot prove the order of cause and effect."])
@@ -934,14 +935,44 @@ def mediation(ctx, slots, o):
     kind = ("full" if not significant(pc) else "partial") if real else "no"
     res.sentence(f"The indirect effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} through {ctx.short(m, 40)} was {'significant' if real else 'not significant'}, a × b = {fmt_num(ind, 3)}, 95% bootstrap CI [{fmt_num(lo, 3)}, {fmt_num(hi, 3)}]. "
                  + (f"The direct effect {'remained significant' if significant(pc) else 'was no longer significant'} (c′ = {fmt_num(cp, 3)}, {fmt_p(pc)}), a pattern of {kind} mediation." if real else "There is no evidence of mediation."))
+    if o["chart"]:
+        pa, pb, pcc, pcp = path_rows
+        edge = lambda name, r, frm, to: {"name": name, "from": frm, "to": to, "b": r["b"], "lo": r["lo"], "hi": r["hi"], "p": r["p"]}
+        res.chart(told({"kind": "paths", "title": f"{ctx.short(x, 30)} → {ctx.short(m, 30)} → {ctx.short(y, 30)}",
+                        "nodes": {"x": ctx.short(x, 30), "m": ctx.short(m, 30), "y": ctx.short(y, 30)},
+                        "paths": [edge("a", pa, "x", "m"), edge("b", pb, "m", "y"), edge("c′", pcp, "x", "y")],
+                        "total": {"b": pcc["b"], "lo": pcc["lo"], "hi": pcc["hi"], "p": pcc["p"]},
+                        "indirect": {"b": ind, "lo": float(lo), "hi": float(hi)}, "decimals": 3},
+                       headline=(f"{ctx.short(x, 40)} worked on {ctx.short(y, 40)} partly through {ctx.short(m, 40)}" if real and kind == "partial"
+                                 else f"{ctx.short(x, 40)} worked on {ctx.short(y, 40)} through {ctx.short(m, 40)}" if real
+                                 else f"No sign that {ctx.short(x, 40)} worked on {ctx.short(y, 40)} through {ctx.short(m, 40)}"),
+                       description=(f"A path diagram: {ctx.short(x, 40)} to {ctx.short(m, 40)} (a = {fmt_num(pa['b'], 3)}, {fmt_p(pa['p'])}), {ctx.short(m, 40)} to {ctx.short(y, 40)} allowing for {ctx.short(x, 40)} "
+                                    f"(b = {fmt_num(pb['b'], 3)}, {fmt_p(pb['p'])}), and the direct effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (c′ = {fmt_num(pcp['b'], 3)}, {fmt_p(pcp['p'])}). "
+                                    f"The indirect effect a × b is {fmt_num(ind, 3)}, 95% bootstrap interval {fmt_num(lo, 3)} to {fmt_num(hi, 3)}; the total effect c is {fmt_num(pcc['b'], 3)}."),
+                       n=n))
     res.code = ctx.code_intro([x, m, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, m, y] + covs!r}].dropna()\na = smf.ols('{m} ~ {' + '.join([x] + covs)}', d).fit().params[{x!r}]\nb = smf.ols('{y} ~ {' + '.join([x, m] + covs)}', d).fit().params[{m!r}]\nprint('indirect effect', a * b)\n")
     return res
+
+
+def _runs(flags):
+    """The first and last index of each run of True in flags."""
+    out, start = [], None
+    for i, on in enumerate(flags):
+        if on and start is None:
+            start = i
+        if not on and start is not None:
+            out.append((start, i - 1))
+            start = None
+    if start is not None:
+        out.append((start, len(flags) - 1))
+    return out
 
 
 @procedure(
     "moderation", "predict", "Moderation", "Does the effect of one thing depend on the level of another?",
     slots=[Slot("x", "Predictor (X)", measures=NUM), Slot("w", "What its effect may depend on (the moderator)", measures=("scale", "ordinal", "nominal")), Slot("y", "Outcome (Y)", measures=NUM), Slot("covariates", "Allowing for (optional)", measures=NUM, min=0, max=None)],
-    options=[Opt("chart", "Chart of the simple slopes", "check", True)],
+    options=[Opt("chart", "Chart of the simple slopes", "check", True),
+             Opt("jn", "Johnson-Neyman: the effect at every value of the moderator", "check", False, hint="Draws the effect of the predictor, with its 95% interval, across the whole range of a moderator that is a measure, and gives the values of the moderator where the interval leaves zero.")],
     about="A regression with an interaction between the predictor and the moderator (both centred), and the predictor's effect at low, average and high levels of the moderator.",
 )
 def moderation(ctx, slots, o):
@@ -986,6 +1017,38 @@ def moderation(ctx, slots, o):
     lows, highs = slopes[0], slopes[-1]
     res.sentence(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} {'depended' if significant(pi) else 'did not depend significantly'} on {ctx.short(mod, 40)} (interaction B = {fmt_num(f.beta[3], 3)}, t({int(f.df_resid)}) = {fmt_num(ti)}, {fmt_p(pi)}). "
                  + (f"It was {fmt_num(lows['b'], 3)} at “{lows['at']}” ({fmt_p(lows['p'])}) and {fmt_num(highs['b'], 3)} at “{highs['at']}” ({fmt_p(highs['p'])})." if significant(pi) else ""))
+    if o["jn"] and not two:
+        # The effect of x at each value of the moderator, with its interval from the model's own covariance (design-based with a weight on).
+        grid = np.linspace(float(wv.min()), float(wv.max()), 401)
+        crit = stats.t.ppf(0.975, f.df_resid)
+        eff = []
+        for g in grid:
+            L = np.zeros(X.shape[1])
+            L[1], L[3] = 1.0, g - mw
+            est, se = f.contrast(L)
+            eff.append((float(g), est, est - crit * se, est + crit * se))
+        sig = [lo > 0 or hi < 0 for _, _, lo, hi in eff]
+        bounds = []
+        for i in range(1, len(eff)):
+            if sig[i] != sig[i - 1]:
+                # Where the nearer interval end crosses zero, between the two grid points.
+                (g0, _, l0, h0), (g1, _, l1, h1) = eff[i - 1], eff[i]
+                a, b = (l0, l1) if (l0 > 0) != (l1 > 0) else (h0, h1)
+                bounds.append(g0 + (g1 - g0) * (0 - a) / (b - a) if b != a else g1)
+        region = ("everywhere in the range of the data" if all(sig) else "nowhere in the range of the data" if not any(sig) else
+                  "; ".join(f"{fmt_num(eff[a_][0])} to {fmt_num(eff[b_][0])}" for a_, b_ in _runs(sig)))
+        res.table("Johnson-Neyman", [col("what", "", "text"), col("value", ctx.short(mod, 30), "auto")],
+                  [{"what": "The interval leaves zero at", "value": b} for b in bounds] or [{"what": "The interval never crosses zero in the range of the data", "value": None}],
+                  [f"The effect of {ctx.short(x, 30)} is clear of zero (p < .05) where {ctx.short(mod, 30)} is {region}."])
+        res.chart(told(line_chart(f"Effect of {ctx.short(x, 40)} across {ctx.short(mod, 40)}", [e[0] for e in eff[::4]],
+                                  [{"name": f"Effect of {ctx.short(x, 30)}", "values": [e[1] for e in eff[::4]], "lo": [e[2] for e in eff[::4]], "hi": [e[3] for e in eff[::4]]},
+                                   {"name": "No effect", "values": [0.0] * len(eff[::4]), "dashed": True}],
+                                  x_label=ctx.short(mod), y_label=f"Effect of {ctx.short(x, 30)} (B)", numeric_x=True, studio=False, decimals=3),
+                       headline=(f"The effect of {ctx.short(x, 40)} was clear of zero where {ctx.short(mod, 40)} was {region}" if any(sig) and not all(sig)
+                                 else f"The effect of {ctx.short(x, 40)} was clear of zero {region}"),
+                       description=(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (its B) at each value of {ctx.short(mod, 40)}, with a shaded 95% confidence band and a dashed line at zero. "
+                                    + (f"The band leaves zero at {', '.join(fmt_num(b) for b in bounds)}." if bounds else "")),
+                       n=n))
     if o["chart"]:
         xs = [float(np.percentile(xv, 5)), float(np.percentile(xv, 95))]
         cm = C.mean(axis=0) if len(covs) else np.zeros(0)

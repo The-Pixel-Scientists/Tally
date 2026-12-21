@@ -132,6 +132,19 @@ export function chartTable(chart: Chart): ChartTable | null {
         ],
       };
     }
+    case 'paths': {
+      const f = (v: number) => num(v, chart.decimals);
+      const name = (k: 'x' | 'm' | 'y') => chart.nodes[k];
+      return {
+        caption: chart.title,
+        columns: ['Path', 'B', '95% CI from', 'to'],
+        rows: [
+          ...chart.paths.map((p) => [`${p.name}: ${name(p.from)} → ${name(p.to)}`, f(p.b), f(p.lo), f(p.hi)]),
+          [`c: total effect of ${name('x')} on ${name('y')}`, f(chart.total.b), f(chart.total.lo), f(chart.total.hi)],
+          ['Indirect effect, a × b (bootstrap)', f(chart.indirect.b), f(chart.indirect.lo), f(chart.indirect.hi)],
+        ],
+      };
+    }
     case 'mosaic':
       return {
         caption: chart.title,
@@ -204,6 +217,8 @@ export function describeChart(chart: Chart): string {
     }
     case 'residuals':
       return `Four checks of the model for ${plural(chart.n, 'case')}: residuals against predicted values, a normal Q-Q plot, scale-location, and residuals against leverage with Cook's distance 0.5 and 1 marked. ${plural(chart.summary.beyond3, 'case')} with a standardised residual beyond ±3; the largest Cook's distance is ${num(chart.summary.max_cook, 3)}.${chart.note ? ` ${chart.note}` : ''}`;
+    case 'paths':
+      return `Path diagram from ${chart.nodes.x} to ${chart.nodes.y} through ${chart.nodes.m}: ${list(chart.paths.map((p) => `${p.name} = ${num(p.b, chart.decimals)}`))}. The indirect effect a × b is ${num(chart.indirect.b, chart.decimals)}, 95% interval ${num(chart.indirect.lo, chart.decimals)} to ${num(chart.indirect.hi, chart.decimals)}.`;
     case 'mosaic':
       return `Mosaic of ${plural(chart.cols.length, 'group')}${chart.x_label ? ` of ${chart.x_label}` : ''}, each a column as wide as its share of the cases, split into the share giving each of ${list(chart.rows)}.`;
     case 'diverging':
