@@ -79,7 +79,8 @@ export interface Engine {
   exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; charts?: Record<string, { description: string; table: ChartTable | null }>; path?: string }): Promise<Blob | string>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
-  openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile>;
+  /** alreadyOpen: the same file, unchanged on disk, was open already, and this is that copy (#189). */
+  openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile & { alreadyOpen?: boolean }>;
   /** Reads a file the person chose and keeps it as a data file. */
   upload(file: File, options?: { anyway?: boolean }): Promise<DataFile>;
   /** Makes a file from a table pasted from the clipboard: tab-separated, as a spreadsheet copies it, or commas. */

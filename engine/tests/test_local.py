@@ -95,6 +95,24 @@ def test_a_file_is_opened_from_where_it_is(client, tmp_path):
     assert named["name"] == "Wave one"
 
 
+def test_a_file_opened_again_is_the_copy_already_open(client, tmp_path):
+    """#189: a second double-click, or Open Recent, switches to the open
+    copy; once the file has changed on disk it opens as a new copy with a
+    name that tells the two apart."""
+    original = tmp_path / "survey.csv"
+    data("study").to_csv(original, index=False)
+    first = client.post("/files/open", json={"path": str(original)}).json()
+    again = client.post("/files/open", json={"path": str(original)}).json()
+    assert again.get("already_open") is True and again["file"]["id"] == first["file"]["id"]
+    assert str(tmp_path) not in json.dumps(again), "the full path is still not kept"
+    assert [f["name"] for f in client.get("/files").json()["files"]].count("survey") == 1
+    data("study").head(10).to_csv(original, index=False)
+    changed = client.post("/files/open", json={"path": str(original)}).json()
+    assert not changed.get("already_open") and changed["file"]["id"] != first["file"]["id"]
+    assert changed["file"]["name"] == "survey (2)" and changed["file"]["rows"] == 10
+    assert client.post("/files/open", json={"path": str(original)}).json()["file"]["id"] == changed["file"]["id"]
+
+
 def test_opening_a_path_says_what_is_wrong(client, tmp_path):
     assert client.post("/files/open", json={}).status_code == 400
     assert client.post("/files/open", json={"path": str(tmp_path / "gone.csv")}).status_code == 404
@@ -510,7 +528,7 @@ def test_a_file_too_big_to_read_whole_is_read_a_batch_of_columns_at_a_time(clien
             return got
         monkeypatch.setattr(datasets, "read_in_pieces", spy)
         monkeypatch.setattr("tally_engine.app.read_in_pieces", spy)
-        pieces = client.post("/files/open", json={"path": str(path), "anyway": True}).json()["file"]
+        pieces = client.post("/files/open", json={"path": str(path), "anyway": True, "name": "In pieces"}).json()["file"]   # a copy of its own (#189)
         monkeypatch.undo()
         assert read == [True], path.name
         a, b = files.read_meta(pieces["id"]), files.read_meta(whole["id"])

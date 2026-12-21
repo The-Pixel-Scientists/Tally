@@ -363,13 +363,15 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       if (!engine) return;
       setOpening(path.split(/[\\/]/).at(-1) ?? path);
       try {
-        const next = await engine.openPath(path, { anyway });
+        const { alreadyOpen, ...next } = await engine.openPath(path, { anyway });
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         setFiles(await engine.files());
         setFile(next);
-        setResults([]);
+        // The copy already open keeps its results (#189).
+        setResults(alreadyOpen ? await engine.output(next.id) : []);
         setWorkspace('data');
-        say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
+        if (alreadyOpen) say(`${next.name} is already open, so Tally has switched to it.`, 'success');
+        else say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
       } catch (error) {
         const big = tooBig(error);
         if (big && !anyway) setWaiting({ name: path.split(/[\\/]/).at(-1) ?? path, message: big.message, open: () => void openPath(path, true) });
