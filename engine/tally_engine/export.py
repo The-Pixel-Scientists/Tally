@@ -257,6 +257,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     for section in doc.sections:
         section.left_margin = section.right_margin = Cm(2)
         section.top_margin = section.bottom_margin = Cm(2)
+    readable_docx(doc)
     if theme:
         apply_docx(doc, theme)
     doc.add_heading(TITLE, level=0)
@@ -287,13 +288,14 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 run = doc.add_paragraph().add_run(block["text"])
                 run.italic = True
             elif kind == "table":
-                cap = doc.add_paragraph()
+                cap = doc.add_paragraph(style="Caption")
                 cap.add_run(block["title"]).bold = True
                 cap.paragraph_format.space_after = Pt(2)
                 cols = block["columns"]
                 body = table_cells(block)
                 table = doc.add_table(rows=1 + len(body), cols=len(cols))
                 table.style = "Light List Accent 1" if "Light List Accent 1" in [s.name for s in doc.styles] else "Table Grid"
+                header_row(table)
                 for j, c in enumerate(cols):
                     cell = table.rows[0].cells[j]
                     cell.text = c.get("label") or ""
@@ -323,7 +325,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 drawn = False
                 chart = block["chart"]
                 if chart.get("headline"):
-                    cap = doc.add_paragraph()
+                    cap = doc.add_paragraph(style="Caption")
                     cap.add_run(chart["headline"]).bold = True
                     cap.paragraph_format.space_after = Pt(0)
                 if chart.get("subtitle"):
@@ -360,10 +362,44 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     return out.getvalue()
 
 
+def readable_docx(doc) -> None:
+    """What a screen reader and Word's accessibility check look for (#97):
+    the document's title, its language (UK English, so it is read out with
+    the right voice), and captions that look like the text around them
+    rather than the template's blue."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt, RGBColor
+
+    doc.core_properties.title = TITLE
+    doc.core_properties.language = "en-GB"
+    rpr = doc.styles["Normal"].element.get_or_add_rPr()
+    lang = rpr.find(qn("w:lang"))
+    if lang is None:
+        lang = OxmlElement("w:lang")
+        rpr.append(lang)
+    lang.set(qn("w:val"), "en-GB")
+    caption = doc.styles["Caption"].font
+    caption.color.rgb = RGBColor(0x22, 0x22, 0x22)
+    caption.italic = False
+    caption.size = Pt(10.5)
+
+
+def header_row(table) -> None:
+    """Mark a table's first row as its header: read out as the name of each
+    column, and repeated at the top of each page a long table runs onto."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    trpr = table.rows[0]._tr.get_or_add_trPr()
+    if trpr.find(qn("w:tblHeader")) is None:
+        trpr.append(OxmlElement("w:tblHeader"))
+
+
 def chart_table_docx(doc, table: dict, Pt) -> None:
     """The data behind a chart, small, under it."""
     if table["caption"]:
-        cap = doc.add_paragraph()
+        cap = doc.add_paragraph(style="Caption")
         run = cap.add_run(table["caption"])
         run.bold = True
         run.font.size = Pt(8.5)
@@ -372,6 +408,7 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
     if cols:
         grid = doc.add_table(rows=1 + len(table["rows"]), cols=len(cols))
         grid.style = "Table Grid"
+        header_row(grid)
         for r, line in enumerate([cols] + table["rows"]):
             for j in range(len(cols)):
                 cell = grid.rows[r].cells[j]

@@ -1201,6 +1201,40 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     assert any(sl.shapes.title.text == long["caption"] + " (continued)" for sl in slides)
 
 
+def test_the_word_file_is_built_to_be_read_out(client):
+    """Issue #97: headings are Word headings, tables are tables whose first
+    row is marked as their header, every table and chart is named by a
+    caption, charts carry their description as alternative text, and the
+    document says its title and that it is in UK English."""
+    import base64
+
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    f = upload(client, data("study"))
+    run = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, b in enumerate(run["blocks"]) if b["type"] == "chart")
+    key = f"{run['id']}/{at}"
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+    charts = {key: {"description": "A bar chart: North has the most.", "table": {"caption": "Region", "columns": ["Region", "Per cent"], "rows": [["North", "31"]]}}}
+    got = client.post(f"/files/{f['id']}/output/export", json={"format": "docx", "charts": charts,
+                      "images": {key: "data:image/png;base64," + base64.b64encode(png).decode()}}, headers=ME)
+    doc = Document(io.BytesIO(got.content))
+    assert doc.core_properties.title == "Tally output" and doc.core_properties.language == "en-GB"
+    assert doc.styles["Normal"].element.rPr.find(qn("w:lang")).get(qn("w:val")) == "en-GB"
+    styles = [p.style.name for p in doc.paragraphs]
+    assert styles[0] == "Title" and "Heading 1" in styles
+    assert len(doc.tables) == 2
+    for t in doc.tables:
+        assert t.rows[0]._tr.trPr.find(qn("w:tblHeader")) is not None, "the first row is the header"
+        before = t._tbl.getprevious()
+        assert before.tag == qn("w:p") and before.pPr.pStyle.val == "Caption", "named by a caption just above it"
+    captions = [p.text for p in doc.paragraphs if p.style.name == "Caption"]
+    assert run["blocks"][at]["chart"]["headline"] in captions
+    [picture] = doc.inline_shapes
+    assert picture._inline.docPr.get("descr") == "A bar chart: North has the most."
+
+
 def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     """Issue #88: running a Report again on another file brings each chart's
     changes to the same chart of the new run. Changes that no longer have a
