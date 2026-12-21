@@ -48,6 +48,15 @@ def ordered(ctx, slots, extra=()):
     return name, y, labels
 
 
+def file_order(res, ctx, slots) -> None:
+    """Say so when no variable gave the time order: the cases were taken
+    as periods in the order they stand in the file (#193), which on a
+    survey of people is no time order at all."""
+    if not slots["time"]:
+        res.notice(f"Taken in the order of the cases in the file, as no variable gave the time order: case 1 is period 1, and so on. "
+                   f"If {ctx.short(slots['series'][0])} is not one value a period in that order, choose the variable that dates each case under Time order.", "warn")
+
+
 def future_labels(labels: list[str], h: int) -> list[str]:
     try:
         dates = pd.to_datetime(pd.Series(labels), format="%Y-%m-%d")
@@ -106,6 +115,7 @@ def autocorrelation(ctx, slots, o):
 
     name, y, labels = ordered(ctx, slots)
     res = Result("Autocorrelations")
+    file_order(res, ctx, slots)
     if o["difference"]:
         y = np.diff(y)
     n = len(y)
@@ -152,6 +162,7 @@ def decomposition(ctx, slots, o):
     if o["model"] == "multiplicative" and np.any(y <= 0):
         raise Problem("A multiplying season needs every value to be above zero.")
     res = Result("Seasonal decomposition")
+    file_order(res, ctx, slots)
     d = seasonal_decompose(y, model=o["model"], period=period, two_sided=True)
     seas = d.seasonal[:period]
     start = 0
@@ -217,6 +228,7 @@ def smoothing(ctx, slots, o):
     best = min(fits, key=lambda k: fits[k].aic)
     r = fits[best]
     res = Result("Exponential smoothing")
+    file_order(res, ctx, slots)
     if len(fits) > 1:
         res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": float(f.aic), "rmse": accuracy(y, f.fittedvalues)["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
     params = r.params
@@ -268,6 +280,7 @@ def arima(ctx, slots, o):
     if len(y) < need:
         raise Problem(f"The series has {len(y)} periods, too few for this model (it needs about {need}).")
     res = Result("ARIMA")
+    file_order(res, ctx, slots)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

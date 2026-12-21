@@ -312,6 +312,16 @@ def test_smoothing(ts):
     assert out.charts()[0]["series"][2]["name"] == "Forecast"
 
 
+def test_a_series_without_a_time_order_says_it_took_the_file_order(ts):
+    """No time variable: the cases are taken as periods in file order, and
+    the result says so (#193). With one, it says nothing of the kind."""
+    for proc in ("autocorrelation", "decomposition", "smoothing", "arima"):
+        said = [b["text"] for b in ts.run(proc, series=["sales"]).result["blocks"] if b["type"] == "notice"]
+        assert any("order of the cases in the file" in t for t in said), proc
+        timed = [b["text"] for b in ts.run(proc, series=["sales"], time=["month"]).result["blocks"] if b["type"] == "notice"]
+        assert not any("order of the cases in the file" in t for t in timed), proc
+
+
 def test_series_needs_one_case_a_period(s):
     with pytest.raises(Exception, match="one case for each period"):
         s.run("autocorrelation", series=["score1"], time=["region"])
