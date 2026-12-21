@@ -587,7 +587,31 @@ def write_table(table, path: str) -> None:
     through here."""
     import pyarrow.parquet as pq
 
-    pq.write_table(table, path, compression="zstd", row_group_size=ROW_GROUP)
+    pq.write_table(table, path, compression="zstd", row_group_size=ROW_GROUP, use_dictionary=dictionary_columns(table))
+
+
+FEW_VALUES = 1000   # a column with no more different values than this in its first row group is stored as a dictionary
+
+
+def dictionary_columns(table) -> list[str]:
+    """The columns worth storing as a dictionary of their values: text, and
+    numbers or dates with few different values (answer codes). A measure
+    with a different value for nearly every case gains nothing from one, and
+    Parquet builds it anyway before giving up, which took a third of the
+    time of writing a large file. Judged on the first row group; it decides
+    only how a column is stored, never what it holds."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    out = []
+    for i, field in enumerate(table.schema):
+        t = field.type
+        if pa.types.is_string(t) or pa.types.is_large_string(t) or pa.types.is_dictionary(t):
+            out.append(field.name)
+        elif pa.types.is_integer(t) or pa.types.is_floating(t) or pa.types.is_temporal(t):
+            if pc.count_distinct(table.column(i).slice(0, ROW_GROUP)).as_py() <= FEW_VALUES:
+                out.append(field.name)
+    return out
 
 
 def to_parquet_bytes(df: pd.DataFrame) -> bytes:
@@ -595,7 +619,8 @@ def to_parquet_bytes(df: pd.DataFrame) -> bytes:
     import pyarrow.parquet as pq
 
     buf = io.BytesIO()
-    pq.write_table(pa.Table.from_pandas(df, preserve_index=False), buf, compression="zstd", row_group_size=ROW_GROUP)
+    table = pa.Table.from_pandas(df, preserve_index=False)
+    pq.write_table(table, buf, compression="zstd", row_group_size=ROW_GROUP, use_dictionary=dictionary_columns(table))
     return buf.getvalue()
 
 
