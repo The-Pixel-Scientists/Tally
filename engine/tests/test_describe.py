@@ -46,6 +46,22 @@ def test_explore(s):
     assert [c["kind"] for c in out.charts()] == ["box", "hist"]
 
 
+def test_explore_raincloud(s):
+    import numpy as np
+    from tally_engine.results import bandwidth_nrd0
+
+    # bw.nrd0(1:10): 0.9 * min(sd 3.0277, IQR 4.5 / 1.34) * 10^-0.2
+    assert bandwidth_nrd0(np.arange(1, 11)) == pytest.approx(0.9 * np.std(np.arange(1, 11), ddof=1) * 10 ** -0.2)
+    out = s.run("explore", {"plots": ["rain"], "normality": False}, vars=["income"], by=["region"])
+    [c] = out.charts()
+    assert c["kind"] == "rain" and len(c["groups"]) == 4
+    for g in c["groups"]:
+        x = np.array(g["density"])
+        assert np.trapezoid(x[:, 1], x[:, 0]) == pytest.approx(1, abs=0.01)
+        assert len(g["points"]) <= 400 and g["q1"] <= g["median"] <= g["q3"]
+    assert sum(g["n"] for g in c["groups"]) == out.tables()[0]["rows"][0]["n"] + sum(r["n"] for r in out.tables()[0]["rows"][1:])
+
+
 def test_frequencies(s):
     out = s.run("frequencies", vars=["region"])
     rows = out.tables()[0]["rows"]

@@ -31,6 +31,7 @@ const charts: Chart[] = [
   { kind: 'scatter', title: 'Groups', x_label: '', y_label: '', points: [[1, 2, 0], [2, 3, 1]], groups: ['a', 'b'], flip_y: true },
   { kind: 'segments', title: 'Dendrogram', y_label: 'Distance', segments: [[[5, 0], [5, 1], [15, 1], [15, 0]]], leaves: ['1', '2'], leaf_step: 10, leaf_start: 5, cut: 0.5 },
   { kind: 'forest', title: 'Forest', x_label: 'Odds ratio', rows: [{ label: 'age', est: 1.2, lo: 0.9, hi: 1.6 }, { label: 'Pooled', est: 1.1, lo: 1, hi: 1.3, summary: true }], ref: 1, log: true },
+  { kind: 'rain', title: 'Rain', x_label: 'income', y_label: 'region', groups: [{ name: 'North', n: 3, q1: 1, median: 2, q3: 3, lo: 1, hi: 3, mean: 2, density: [[0, 0.1], [2, 0.3], [4, 0.1]], points: [1, 2, 3] }, { name: 'South', n: 2, q1: 2, median: 3, q3: 4, lo: 2, hi: 4, mean: 3, density: [[1, 0.2], [3, 0.4], [5, 0.2]], points: [2, 4] }] },
   { kind: 'dots', title: 'Means', x_label: 'Mean', rows: [{ label: 'q1', est: 3.1, lo: 3.0, hi: 3.2, n: 600 }, { label: 'q2', est: 2.9, lo: 2.8, hi: 3.0 }], decimals: 2 },
   { kind: 'mosaic', title: 'Mosaic', x_label: 'gender', y_label: '% within gender', rows: ['North', 'South'], cols: ['Men', 'Women'], widths: [40, 60], heights: [[25, 75], [50, 50]], decimals: 1 },
   { kind: 'diverging', title: 'Scale', x_label: '% of cases with an answer', categories: ['Disagree', 'Neither', 'Agree'], items: [{ name: 'q1', values: [20, 30, 50] }, { name: 'q2', values: [40, 40, 20] }], neutral: 1, decimals: 1 },
