@@ -409,6 +409,24 @@ def test_headings_and_notes_go_among_the_results_and_into_each_download(client):
     assert client.patch(f"{url}/{second['id']}", json={"note": ""}, headers=ME).json()["item"].get("note") is None
 
 
+def test_a_chart_keeps_the_changes_a_person_made_to_it(client):
+    """Issue #87: the page sends a chart's edits; the engine keeps them with
+    the result, checked and cut to length, and gives them back."""
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}/output"
+    ran = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, b in enumerate(ran["blocks"]) if b["type"] == "chart")
+    edits = {"headline": "  The North\tled  ", "order": ["East", 3], "highlight": ["North"], "notes": [{"at": "North", "text": "New clinic"}, {"at": "South", "text": " "}, "x"],
+             "size": "slide", "colour": "red", "x_label": "Region"}
+    item = client.patch(f"{url}/{ran['id']}", json={"chart": at, "edits": edits}, headers=ME).json()["item"]
+    assert item["chart_edits"] == {str(at): {"headline": "The North led", "x_label": "Region", "order": ["East"], "highlight": ["North"], "notes": [{"at": "North", "text": "New clinic"}], "size": "slide"}}
+    kept = next(r for r in client.get(url, headers=ME).json()["results"] if r["id"] == ran["id"])
+    assert kept["chart_edits"] == item["chart_edits"]
+    for bad in ({"chart": 0, "edits": {}}, {"chart": at, "edits": "x"}, {"chart": 99, "edits": {}}):
+        assert client.patch(f"{url}/{ran['id']}", json=bad, headers=ME).status_code == 400, bad
+    assert "chart_edits" not in client.patch(f"{url}/{ran['id']}", json={"chart": at, "edits": None}, headers=ME).json()["item"]
+
+
 def test_only_some_kinds_of_file_are_taken(client):
     r = client.post("/uploads", json={"fileName": "virus.exe", "size": 10}, headers=ME)
     assert r.status_code == 400 and "CSV, Excel" in r.json()["error"]
@@ -946,7 +964,8 @@ def test_scales_classify_time_series_and_planning_say_their_findings(client):
     assert rel["headline"] == "The 6 items formed a scale of questionable reliability (α = 0.68)" and rel["footer"]["n"] == 590
     assert charts("factor", {"chart": True}, vars=["q1", "q2", "q3", "q4", "q5", "q6"])[0]["headline"] == "2 components explained 67.3% of the variance"
     assert charts("kmeans", vars=["score1", "score2", "age"])[0]["headline"] == "577 cases sorted into 3 clusters of 204, 196 and 177"
-    tree = charts("tree", dependent=["satisfied"], covariates=["age", "income", "score1"])[0]
+    diagram, tree = charts("tree", dependent=["satisfied"], covariates=["age", "income", "score1"])
+    assert diagram["headline"] == "The first split was on age; the tree ends in 7 groups" and diagram["footer"]["n"] == tree["footer"]["n"]
     assert tree["headline"] == "age did most of the tree's work (79.0%)" and "“score1” 19.2%" in tree["description"]
     assert charts("roc", tests=["score1", "age"], state=["satisfied"])[0]["headline"] == "Of the 2 scores, age had the largest area under the curve (0.690)"
     acf = charts("autocorrelation", series=["score1"])[0]
@@ -959,8 +978,8 @@ def test_scales_classify_time_series_and_planning_say_their_findings(client):
         result = client.post(f"/files/{s['id']}/run", json={"procedure": proc, "spec": {"slots": {"series": ["sales"], "time": ["month"]}}}, headers=ME).json()["result"]
         return [b["chart"] for b in result["blocks"] if b["type"] == "chart"]
 
-    trend, season, _ = series_charts("decomposition")
-    assert trend["headline"] == "The trend rose from 209.15 to 310.72" and season["headline"] == "A strong season, highest at position 1 of 12 and lowest at 9"
+    (parts,) = series_charts("decomposition")
+    assert parts["headline"] == "The trend rose from 209.15 to 310.72, with a strong season highest at position 1 of 12 and lowest at 9" and len(parts["panels"]) == 4
     assert series_charts("arima")[0]["headline"].startswith("The forecast for 2026-12-01 is ")
     assert series_charts("autocorrelation")[1]["headline"] == "Partial autocorrelations stood out at lags 1, 2, 4, 8, 9, 10, 13"
     assert charts("power")[0]["headline"] == "64 cases in each group give 80.1% power"
@@ -1121,3 +1140,30 @@ def test_the_output_as_report_blocks_says_what_the_word_file_says(client):
     assert bare["blocks"][-1]["description"] == "", "no words to read out: left empty for the PDF export to refuse, not filled with the title"
     only = client.post(url, json={"format": "blocks", "only": run[2]["id"]}, headers=ME).json()
     assert only["subtitle"].endswith("1 result.") and only["blocks"][0] == {"kind": "heading", "level": 1, "text": run[2]["title"]}
+
+
+def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
+    """Issue #88: running a Report again on another file brings each chart's
+    changes to the same chart of the new run. Changes that no longer have a
+    chart are named under the result, not dropped quietly."""
+    from tally_engine.app import carry_chart_edits
+
+    study = data("study")
+    a = upload(client, study, name="first wave.csv")
+    b = upload(client, study, name="second wave.csv")
+    ran = client.post(f"/files/{a['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, blk in enumerate(ran["blocks"]) if blk["type"] == "chart")
+    client.patch(f"/files/{a['id']}/output/{ran['id']}", json={"chart": at, "edits": {"headline": "The North led"}}, headers=ME)
+    out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()["results"]
+    assert out[0]["chart_edits"] == {str(at): {"headline": "The North led"}}
+
+    chart = {"type": "chart", "chart": {"kind": "bar", "title": "region"}}
+    before = {"blocks": [{"type": "table"}, chart, {"type": "chart", "chart": {"kind": "box", "title": "age"}}],
+              "chart_edits": {"1": {"title": "Where"}, "2": {"title": "Ages"}}}
+    moved = {"blocks": [chart, {"type": "table"}]}
+    carry_chart_edits(before, moved)
+    assert moved["chart_edits"] == {"0": {"title": "Where"}}
+    assert moved["blocks"][-1] == {"type": "notice", "level": "info", "text": "Your changes to “age” were not kept: this run has no such chart."}
+    renamed = {"blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "region (wave 2)"}}]}
+    carry_chart_edits({"blocks": [chart], "chart_edits": {"0": {"title": "Where"}}}, renamed)
+    assert renamed["chart_edits"] == {"0": {"title": "Where"}} and len(renamed["blocks"]) == 1

@@ -19,3 +19,52 @@ reason = "Unmaintained notice for zbus_names, via tauri-plugin-single-instance's
 id = "RUSTSEC-2026-0372"
 ignoreUntil = 2027-03-31
 reason = "Unmaintained notice for zvariant_derive, via tauri-plugin-single-instance's zbus 5; no fix until the plugin moves to zbus 6"
+
+# Typst (PDF reports, #96) brings these. None has a fixed release that
+# typst-library 0.15.1 can use; drop each when Typst moves on (#244).
+#
+# quick-xml 0.38 has two denial-of-service bugs (quadratic attribute checks,
+# unbounded namespace declarations) when parsing XML. Typst reaches it only
+# through citationberg, to read a CSL bibliography style file. Tally's report
+# template never sets a bibliography style, and its Typst world serves no
+# file but the template and the report's JSON, so no XML reaches it.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0194"
+ignoreUntil = 2027-03-31
+reason = "quick-xml 0.38 via Typst's citationberg, used only to parse CSL styles; Tally's report template never loads one (#244)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0195"
+ignoreUntil = 2027-03-31
+reason = "quick-xml 0.38 via Typst's citationberg, used only to parse CSL styles; Tally's report template never loads one (#244)"
+
+# Unmaintained notices, not vulnerabilities, for crates Typst depends on.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0206"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for rustybuzz, via Typst's layout and krilla; no replacement until Typst moves to harfrust (#244)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for ttf-parser, via Typst's fontdb and krilla; no replacement until Typst moves to skrifa (#244)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0141"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for bincode 1.3.3, via Typst's syntect; its authors call 1.3.3 complete (#244)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for paste, a build-time macro, via Typst's hayagriva and biblatex (#244)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for unsafe-libyaml, via Typst's serde_yaml; reached only by Typst's yaml(), which the report template never calls (#244)"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0320"
+ignoreUntil = 2027-03-31
+reason = "Unmaintained notice for yaml-rust, via Typst's syntect; syntax highlighting of Tally's code blocks only (#244)"

@@ -5,13 +5,18 @@
 // in, and sent as a PNG keyed "<result id>/<block number>", as the engine's
 // export reads them.
 
-import { chartTable, describeChart, drawChart, themeFromCss } from '@tally/charts';
+import { applyEdits, chartTable, describeChart, drawChart, themeFromCss } from '@tally/charts';
 import type { Chart, ChartTable, ChartTheme, LegendEntry } from '@tally/charts';
 
 import type { Result } from '../engine/types.ts';
 import { inDesktop, svgToPngNative } from '../shell/desktop.ts';
 
 const WIDTH = 720;
+
+/** A result's chart as the person changed it (#87): what the page shows and every export draws. */
+export function shownChart(result: Result, index: number, chart: Chart): Chart {
+  return applyEdits(chart, result.chart_edits?.[String(index)]).chart;
+}
 const SCALE = 2;
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -97,18 +102,18 @@ export function chartSvg(svg: SVGSVGElement, legend: LegendEntry[], theme: Chart
  * every system rather than whatever each web view's canvas makes of it; if
  * that fails, or in a browser, the page's canvas draws it.
  */
-export async function svgToPng(svgText: string, width: number, height: number): Promise<string> {
+export async function svgToPng(svgText: string, width: number, height: number, frame?: { width: number; height: number }): Promise<string> {
   if (inDesktop()) {
     try {
-      return `data:image/png;base64,${await svgToPngNative(svgText, SCALE)}`;
+      return `data:image/png;base64,${await svgToPngNative(svgText, SCALE, frame)}`;
     } catch {
       // The canvas below still makes a picture.
     }
   }
-  return canvasPng(svgText, width, height);
+  return canvasPng(svgText, width, height, frame);
 }
 
-async function canvasPng(svgText: string, width: number, height: number): Promise<string> {
+async function canvasPng(svgText: string, width: number, height: number, frame?: { width: number; height: number }): Promise<string> {
   const url = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
   try {
     const image = new Image();
@@ -116,12 +121,22 @@ async function canvasPng(svgText: string, width: number, height: number): Promis
     image.src = url;
     await image.decode();
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(width * SCALE);
-    canvas.height = Math.round(height * SCALE);
     const context = canvas.getContext('2d');
     if (!context) throw new Error('No canvas to draw the chart on.');
-    context.scale(SCALE, SCALE);
-    context.drawImage(image, 0, 0, width, height);
+    if (frame) {
+      // Fitted inside the frame with a margin, centred on white, as the shell does it.
+      canvas.width = frame.width;
+      canvas.height = frame.height;
+      const fit = Math.min((frame.width * 0.92) / width, (frame.height * 0.92) / height);
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, frame.width, frame.height);
+      context.drawImage(image, (frame.width - width * fit) / 2, (frame.height - height * fit) / 2, width * fit, height * fit);
+    } else {
+      canvas.width = Math.round(width * SCALE);
+      canvas.height = Math.round(height * SCALE);
+      context.scale(SCALE, SCALE);
+      context.drawImage(image, 0, 0, width, height);
+    }
     return canvas.toDataURL('image/png');
   } finally {
     URL.revokeObjectURL(url);
@@ -129,12 +144,12 @@ async function canvasPng(svgText: string, width: number, height: number): Promis
 }
 
 /** A chart drawn for a file: in the light colours at the export width, its legend drawn in, as an SVG document. Null when it cannot be drawn. */
-export function chartPicture(chart: Chart, theme: ChartTheme = lightTheme()): { svg: string; width: number; height: number } | null {
-  const drawn = drawChart(chart, { theme, width: WIDTH });
+export function chartPicture(chart: Chart, theme: ChartTheme = lightTheme(), width = WIDTH): { svg: string; width: number; height: number } | null {
+  const drawn = drawChart(chart, { theme, width });
   if (!drawn.svg || !(drawn.svg instanceof SVGSVGElement)) return null;
   const svg = chartSvg(drawn.svg, drawn.legend, theme);
   const size = /width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)"/.exec(svg);
-  return { svg, width: Number(size?.[1] ?? WIDTH), height: Number(size?.[2] ?? 400) };
+  return { svg, width: Number(size?.[1] ?? width), height: Number(size?.[2] ?? 400) };
 }
 
 /** PNG pictures of every chart in these results. A chart that cannot be drawn is left out; the export says "[Chart: title]" in its place. */
@@ -145,7 +160,7 @@ export async function chartImages(results: Result[]): Promise<Record<string, str
     for (const [i, block] of result.blocks.entries()) {
       if (block.type !== 'chart') continue;
       try {
-        const picture = chartPicture(block.chart, theme);
+        const picture = chartPicture(shownChart(result, i, block.chart), theme);
         if (picture) images[`${result.id}/${i}`] = await svgToPng(picture.svg, picture.width, picture.height);
       } catch {
         // Left out: the export marks where it would have gone.
@@ -161,7 +176,8 @@ export function chartTexts(results: Result[]): Record<string, { description: str
   for (const result of results)
     for (const [i, block] of result.blocks.entries()) {
       if (block.type !== 'chart') continue;
-      texts[`${result.id}/${i}`] = { description: describeChart(block.chart), table: chartTable(block.chart) };
+      const chart = shownChart(result, i, block.chart);
+      texts[`${result.id}/${i}`] = { description: describeChart(chart), table: chartTable(chart) };
     }
   return texts;
 }

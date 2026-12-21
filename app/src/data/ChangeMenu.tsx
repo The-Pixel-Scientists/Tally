@@ -8,6 +8,7 @@ import { useRef, useState } from 'react';
 
 import { buttonClassName } from '../fairfold/Button.tsx';
 import type { DataFile } from '../engine/types.ts';
+import { useFocusBack } from '../ui/focusBack.ts';
 import { Icon } from '../ui/icons.tsx';
 import { ChangeDialog } from './ChangeDialog.tsx';
 import { CHANGES } from './changes.ts';
@@ -20,10 +21,8 @@ export function ChangeMenu({ file }: { file: DataFile }) {
   // The dialog opens from a menu item that is gone by the time it closes, so
   // focus goes back to the Change button rather than to the page.
   const trigger = useRef<HTMLButtonElement>(null);
-  const close = () => {
-    setOpen(null);
-    requestAnimationFrame(() => trigger.current?.focus());
-  };
+  useFocusBack(open !== null, trigger);
+  const close = () => setOpen(null);
   return (
     <>
       <DropdownMenu.Root>

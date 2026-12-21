@@ -217,6 +217,13 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
         if (isResult(item)) throw new EngineError('Only a heading or a note can be retyped. A result takes a note under it instead.', 400);
         if (!change.text.trim()) throw new EngineError(`Type the ${item.kind}.`, 400);
         item.text = change.text.trim();
+      } else if ('chart' in change) {
+        if (!isResult(item) || item.blocks[change.chart]?.type !== 'chart') throw new EngineError('That is not one of the result\'s charts.', 400);
+        const edits = { ...item.chart_edits };
+        if (change.edits) edits[String(change.chart)] = change.edits;
+        else delete edits[String(change.chart)];
+        if (Object.keys(edits).length) item.chart_edits = edits;
+        else delete item.chart_edits;
       } else {
         if (!isResult(item)) throw new EngineError('A note goes under a result.', 400);
         if (change.note.trim()) item.note = change.note.trim();
@@ -304,6 +311,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     },
     exportOutput: async () => {
       throw cannot('make Word, Excel or web page files of the output');
+    },
+    reportBlocks: async () => {
+      throw cannot('lay the output out as a PDF');
     },
     openPath: async () => {
       throw cannot('open a file by its path');

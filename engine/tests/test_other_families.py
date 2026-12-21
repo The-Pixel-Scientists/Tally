@@ -160,6 +160,24 @@ def test_factor_scores_are_saved(s):
     assert len(scores) == ref("scale", "n") and abs(scores["PC1"].mean()) < 1e-9 and abs(scores["PC1"].corr(scores["PC2"])) < 1e-6
 
 
+def test_loadings_heat_map_follows_the_loadings_table(s):
+    out = s.run("factor", {"loadings": True, "hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
+    heat = next(c for c in out.charts() if c["kind"] == "heat")
+    rows = out.table("Rotated loadings")["rows"]
+    assert heat["rows"] == [r["variable"] for r in rows] and heat["cols"] == ["Component 1", "Component 2"]
+    assert all(abs(h[0] - r["f0"]) < 1e-12 for h, r in zip(heat["values"], rows)) and heat["min"] == -1 and "scale" not in heat
+
+
+def test_biplot_places_scores_and_scaled_loadings(s):
+    out = s.run_keeping("factor", {"biplot": True, "save": True, "count": "fixed", "n": 2}, vars=ITEMS)
+    chart = next(c for c in out.charts() if c.get("arrows"))
+    frame = s.files.read_frame(s.files.read_meta(s.meta["id"]))[["PC1", "PC2"]].dropna()
+    assert [round(v, 9) for v in chart["points"][0]] == [round(v, 9) for v in frame.iloc[0].tolist()]
+    rows = {r["variable"]: r for r in s.run("factor", {"hide": 0, "count": "fixed", "n": 2}, vars=ITEMS).table("Rotated loadings")["rows"]}
+    ratio = [a["x"] / rows[a["name"]]["f0"] for a in chart["arrows"]] + [a["y"] / rows[a["name"]]["f1"] for a in chart["arrows"]]
+    assert max(ratio) - min(ratio) < 1e-9 and "multiplied by" in chart["note"]
+
+
 def test_correspondence(s):
     r = ref("correspondence")
     out = s.run("correspondence", row=["region"], column=["transport"])
@@ -184,12 +202,25 @@ def test_discriminant(s):
     notes = out.table("Classification")["footnotes"][0]
     assert f"{100 * r['lda_acc']:.1f}% of cases classified correctly" in notes and f"{100 * r['lda_cv']:.1f}% when each case is left out" in notes
     assert len(coef["rows"]) == 3
+    chart = s.run("discriminant", {"confusion": True}, group=["region"], vars=["score1", "score2", "age"]).charts()[-1]
+    table = out.table("Classification")["rows"]
+    assert chart["scale"] == "sequential" and chart["min"] == 0 and chart["max"] == 100
+    for row, cells in zip(table, chart["values"]):
+        total = sum(v for k, v in row.items() if k.startswith("p"))
+        assert all(abs(cells[j] - 100 * row[f"p{j}"] / total) < 1e-9 for j in range(len(cells)))
+        assert abs(cells[table.index(row)] - row["right"]) < 1e-9
 
 
 def test_roc(s):
     r = ref("classify")
     row = s.run("roc", tests=["score1"], state=["satisfied"]).table("Area under")["rows"][0]
     close(row["auc"], r["auc"]); close(row["se"], r["auc_se"])
+    out = s.run("roc", tests=["score1", "score2"], state=["satisfied"])
+    cut = out.table("Best cut-off")["rows"]
+    marked = out.charts()[0]["points"]
+    assert [m["series"] for m in marked] == ["score1", "score2"] and [m["label"] for m in marked] == [f"Cut-off {c['cut']:g}" for c in cut]
+    for m, c in zip(marked, cut):
+        assert abs(m["y"] - c["sens"] / 100) < 1e-9 and abs(1 - m["x"] - c["spec"] / 100) < 1e-9
 
 
 def test_clusters(s, study):
@@ -227,6 +258,20 @@ def test_tree(s):
     assert out.table("The tree")["rows"][0]["node"] == "All cases" and out.table("Accuracy")["rows"][0]["value"] > 50
     reg = s.run("tree", {"depth": 2}, dependent=["score2"], covariates=["score1", "age"])
     assert reg.table("Accuracy")["rows"][0]["value"] > 0.4        # score2 was made from score1
+    out = s.run("tree", {"depth": 2, "confusion": True}, dependent=["satisfied"], covariates=["age", "score1"])
+    diagram, conf = (next(c for c in out.charts() if c["kind"] == k) for k in ("tree", "heat"))
+    leaves, stack = [], [diagram["root"]]
+    while stack:
+        node = stack.pop()
+        stack.extend(node["children"])
+        if not node["children"]:
+            leaves.append(node)
+        else:
+            assert sum(c["n"] for c in node["children"]) == node["n"] and len(node["children"]) == 2
+    ends = [r for r in out.table("The tree")["rows"] if r["end"] == "Yes"]
+    assert diagram["kind"] == "tree" and sorted(x["n"] for x in leaves) == sorted(r["n"] for r in ends) and diagram["root"]["n"] == out.table("The tree")["rows"][0]["n"]
+    assert conf["kind"] == "heat" and conf["scale"] == "sequential" and all(abs(sum(r) - 100) < 1e-9 for r in conf["values"])
+    assert [c["kind"] for c in s.run("tree", {"depth": 2, "confusion": True}, dependent=["score2"], covariates=["score1"]).charts()] == ["tree", "bar"]
 
 
 # ---------------------------------------------------------------- survival
@@ -243,7 +288,18 @@ def test_kaplan_meier(s):
     assert f"= {r['logrank']:.3f}" in g.table("Log-rank")["footnotes"][0]
     g4 = s.run("kaplan_meier", time=["time"], event=["event"], by=["region"])
     assert f"= {r['logrank4']:.3f}" in g4.table("Log-rank")["footnotes"][0]
-    assert g.charts()[0]["series"][0]["step"] is True
+    chart = g.charts()[0]
+    times = chart["times"]
+    assert chart["kind"] == "survival" and times[0] == 0 and len(times) >= 4
+    trows = g.table("Share still without the event")["rows"]
+    for grp, row in zip(chart["groups"], g.table("Summary")["rows"]):
+        assert grp["at_risk"][0] == row["n"] and len(grp["censored"]) <= row["censored"]
+        mine = [t for t in trows if t["group"] == grp["name"]]
+        for t in mine:                            # the curve agrees with the table at each of the table's times
+            step = [x for x in grp["steps"] if x[0] <= t["time"]][-1]
+            assert abs(step[1] - t["s"]) < 1e-9 and (t["lo"] is None or abs(step[2] - t["lo"]) < 1e-9)
+    from tally_engine.procedures.survival import nice_ticks
+    assert nice_ticks(37) == [0, 10, 20, 30] and nice_ticks(9.5) == [0, 2, 4, 6, 8] and nice_ticks(0) == [0]
 
 
 def test_cox(s):
@@ -271,6 +327,8 @@ def test_autocorrelation(ts):
     for row, a, p in zip(rows, r["acf"], r["pacf"]):
         close(row["acf"], a); close(row["pacf"], p)
     close(rows[-1]["q"], r["ljung"]); close(rows[-1]["p"], r["ljung_p"])
+    acf = out.charts()[0]
+    assert acf["bounds"][0] == -acf["bounds"][1] and abs(acf["bounds"][1] - 1.959964 / len(data("series").dropna(subset=["sales"])) ** 0.5) < 1e-3 and acf["bounds_name"].startswith("95% bounds")
 
 
 def test_decomposition(ts):
@@ -282,6 +340,11 @@ def test_decomposition(ts):
     for row, e in zip(mult.table("Seasonal pattern")["rows"], r["seasonal_mult"]):
         close(row["effect"], e)
     assert out.table("Seasonal pattern")["rows"][0]["first"] == "2014-01-01"
+    (parts,) = out.charts()
+    season = parts["panels"][2]["series"][0]["values"]
+    assert parts["kind"] == "panels" and [p["name"] for p in parts["panels"]] == ["Observed", "Trend", "Season", "Left over"] and len(parts["x"]) == len(season)
+    assert all(abs(season[i] - row["effect"]) < 1e-9 for i, row in enumerate(out.table("Seasonal pattern")["rows"]))
+    assert parts["panels"][2]["ref"] == 0 and mult.charts()[0]["panels"][2]["ref"] == 1
 
 
 def test_arima(ts):
@@ -294,6 +357,10 @@ def test_arima(ts):
     assert [x["period"] for x in fc][:2] == ["2026-01-01", "2026-02-01"]
     for row, m, se in zip(fc, r["arima_fc"], r["arima_fc_se"]):
         close(row["mean"], m, 1e-3); close((row["hi"] - row["lo"]) / (2 * 1.959964), se, 1e-2)
+    fan = out.charts()[0]["series"][2]
+    for row, lo2, hi2 in zip(fc, fan["lo2"][-6:], fan["hi2"][-6:]):   # the 80% interval: the same standard error, 1.28 of them each side
+        close((hi2 - lo2) / (2 * 1.281552), (row["hi"] - row["lo"]) / (2 * 1.959964), 1e-6)
+    assert fan["bands"] == ["95% interval", "80% interval"]
 
 
 def test_seasonal_arima(ts):
@@ -341,6 +408,13 @@ def test_em_and_little(study):
     out = study(data("gaps")).run("missing_analysis", vars=["score1", "score2", "income"])
     close(out.table("Little")["rows"][0]["chi"], r["little_chi"], 2e-3)
     assert out.table("By variable")["rows"][0]["variable"] == "income"
+    grid = next(c for c in out.charts() if c["kind"] == "missingness")
+    table = out.table("Patterns")["rows"]
+    assert grid["variables"] == ["score1", "score2", "income"] and len(grid["patterns"]) == min(15, grid["total"])
+    for p_, row in zip(grid["patterns"], table):                  # the same patterns, in the same order, as the table
+        assert p_["n"] == row["n"] and p_["missing"] == [row[f"v{j}"] == "✗" for j in range(3)]
+    by = {r["variable"]: r["pct"] for r in out.table("By variable")["rows"]}
+    assert all(abs(v - by[name]) < 1e-9 for name, v in zip(grid["variables"], grid["pct"]))
 
 
 def test_rubins_rules():
@@ -361,6 +435,13 @@ def test_multiple_imputation(study):
     made = out.result["new_file"]
     stacked = g.files.read_frame(g.files.read_meta(made["id"]))
     assert len(stacked) == 5 * 600 and stacked[["score1", "score2", "income"]].isna().sum().sum() == 0 and made["name"] == "Test (imputed)"
+    gaps = data("gaps")[["score1", "score2", "income"]].isna().sum()
+    charts = out.charts()
+    assert [c["title"].split(":")[0] for c in charts] == [v for v in gaps.sort_values(ascending=False, kind="stable").index if gaps[v] > 0][:4]
+    for c in charts:
+        name = c["title"].split(":")[0]
+        observed, imputed = c["groups"]
+        assert observed["n"] == 600 - gaps[name] and imputed["n"] == 5 * gaps[name] and imputed["name"] == "Imputed (5 sets)"
 
 
 # ---------------------------------------------------------------- plan
@@ -385,6 +466,9 @@ def test_power_matches_pwr():
 def test_power_needs_no_file():
     result, rows = power(test="ttest_ind", solve="n", effect=0.5, power=0.8)
     assert rows["Cases in each group"] == "64" and rows["Cases in total"] == "128"
+    chart = next(b["chart"] for b in result["blocks"] if b["type"] == "chart")
+    (mark,) = chart["points"]
+    assert mark["x"] == 64 and abs(mark["y"] - 80.15) < 0.01 and chart["series"][1]["name"] == "80%, the power wanted"
     assert "needs 64 cases in each group" in result["blocks"][0]["text"] and result["blocks"][0]["type"] == "sentence"
     result, rows = power(test="proportions", solve="n", p1=0.6, p2=0.45, power=0.8)
     assert rows["Cases in each group"] == str(int(np.ceil(ref("power", "p_n"))))
@@ -468,6 +552,7 @@ def test_propensity_matching(s):
     close(out.table("Outcome")["rows"][1]["diff"], r["outcome_diff"], 1e-5)
     made = s.files.read_frame(s.files.read_meta(out.result["new_file"]["id"]))
     assert len(made) == 2 * r["n_matched"] and made["Pair_"].value_counts().eq(2).all()
+    assert out.charts()[0]["bounds"] == [0.1]
 
 
 def test_median_interval_from_order_statistics():

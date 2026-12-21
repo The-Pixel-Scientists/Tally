@@ -71,6 +71,7 @@ What goes in its boxes:
 Its options:
 
 - **Chart of the cases on the first two functions**: on to start with.
+- **Chart of who was classified where**: off to start with. Each actual group's cases as percentages across the groups they were put in, shaded so the correct ones on the diagonal stand out.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -92,6 +93,8 @@ Its options:
 - **Deepest the tree may go**: a number from 1 to 8; 3 to start with.
 - **Fewest cases in an end group**: a number from 1 to 100000; 20 to start with.
 - **Random seed**: a number from 0 to 999999; 1 to start with.
+- **Tree diagram**: on to start with. The tree drawn as boxes and splits, when it ends in 32 groups or fewer.
+- **Chart of who was classified where (categories)**: off to start with. For an outcome in categories: each actual category's held-back cases as percentages across the categories the tree predicted for them.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

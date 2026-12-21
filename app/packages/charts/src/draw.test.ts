@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, residualPanels, logTicks, mosaicTiles, slopeWay } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -37,6 +37,10 @@ const charts: Chart[] = [
   { kind: 'slope', title: 'Slope', y_label: 'Value', labels: ['before', 'after'], pairs: [[1, 2], [3, 2], [2, 2]], means: [{ mean: 2, lo: 1, hi: 3 }, { mean: 2, lo: 1.5, hi: 2.5 }], counts: { up: 1, down: 1, same: 1 }, decimals: 2 },
   { kind: 'residuals', title: 'Checks of the model', points: [[1, 0.5, 0.6, 0.1, 0.01, -1], [2, -0.4, -0.5, 0.2, 0.02, 0], [3, 0.1, 0.2, 0.3, 0.05, 1]], smooth: { fitted: [[1, 0], [3, 0]], scale: [[1, 0.6], [3, 0.6]] }, contours: [{ cook: 0.5, points: [[0.1, 3], [0.3, 1.5]] }, { cook: 1, points: [[0.1, 4], [0.3, 2]] }], n: 3, summary: { beyond3: 0, max_cook: 0.05, max_leverage: 0.3 } },
   { kind: 'paths', title: 'age → score1 → score2', nodes: { x: 'age', m: 'score1', y: 'score2' }, paths: [{ name: 'a', from: 'x', to: 'm', b: 0.1, lo: 0.05, hi: 0.15, p: 0.0001 }, { name: 'b', from: 'm', to: 'y', b: 0.8, lo: 0.7, hi: 0.9, p: 0.0001 }, { name: 'c′', from: 'x', to: 'y', b: 0.01, lo: -0.02, hi: 0.04, p: 0.4 }], total: { b: 0.09, lo: 0.04, hi: 0.14, p: 0.001 }, indirect: { b: 0.08, lo: 0.04, hi: 0.12 }, decimals: 3 },
+  { kind: 'missingness', title: 'Gaps', variables: ['a', 'b'], patterns: [{ n: 8, pct: 80, missing: [false, false] }, { n: 2, pct: 20, missing: [false, true] }], pct: [0, 20], total: 2, n: 10 },
+  { kind: 'panels', title: 'Parts', x: ['a', 'b', 'c'], panels: [{ name: 'Observed', y_label: 'y', series: [{ name: 'Observed', values: [1, 2, 3] }, { name: 'Trend', values: [null, 2, null], dashed: true }] }, { name: 'Season', y_label: 'Effect', series: [{ name: 'Season', values: [0.5, -0.5, 0] }], ref: 0 }] },
+  { kind: 'survival', title: 'Survival', x_label: 'Months', y_label: 'Surviving', times: [0, 5, 10], groups: [{ name: 'A', steps: [[0, 100, 100, 100], [3, 80, 60, 92], [12, 80, 60, 92]], censored: [[6, 80]], at_risk: [10, 6, 1] }, { name: 'B', steps: [[0, 100, 100, 100], [8, 50, 30, 70], [9, 50, 30, 70]], censored: [], at_risk: [8, 7, 0] }] },
+  { kind: 'tree', title: 'Tree', what: 'x', classify: true, root: { rule: '', n: 100, pct: 100, label: 'Yes', share: 60, children: [{ rule: 'age ≤ 40', n: 70, pct: 70, label: 'Yes', share: 75, children: [] }, { rule: 'age > 40', n: 30, pct: 30, label: 'No', share: 75, children: [] }] } },
   { kind: 'splom', title: 'Scatterplot matrix', variables: ['a', 'b', 'c'], rows: [[1, 2, 3], [2, 3, 1], [3, 1, 2]], r: [[1, 0.5, -0.5], [0.5, 1, -0.5], [-0.5, -0.5, 1]], symbol: 'r' },
   { kind: 'mosaic', title: 'Mosaic', x_label: 'gender', y_label: '% within gender', rows: ['North', 'South'], cols: ['Men', 'Women'], widths: [40, 60], heights: [[25, 75], [50, 50]], decimals: 1 },
   { kind: 'diverging', title: 'Scale', x_label: '% of cases with an answer', categories: ['Disagree', 'Neither', 'Agree'], items: [{ name: 'q1', values: [20, 30, 50] }, { name: 'q2', values: [40, 40, 20] }], neutral: 1, decimals: 1 },
@@ -167,6 +171,68 @@ describe('charts', () => {
     expect(svg.querySelectorAll('svg')).toHaveLength(3);
     expect([...svg.querySelectorAll(':scope > g > text')].map((t) => t.textContent)).toEqual(['a', 'r = 0.50', 'r = -0.50', 'b', 'r = -0.50', 'c']);
     expect(chartTable(m)?.rows).toEqual([['a', 'b', '0.50'], ['a', 'c', '-0.50'], ['b', 'c', '-0.50']]);
+  });
+
+  it('draws survival curves over their numbers at risk, and tables them at those times', () => {
+    const c = charts.find((x) => x.kind === 'survival')!;
+    const svg = build(c, palette, 600).plot!;
+    expect(svg.querySelectorAll(':scope > g > svg')).toHaveLength(2);
+    expect([...svg.querySelectorAll('text')].some((t) => t.textContent === 'Number at risk')).toBe(true);
+    expect(chartTable(c)?.rows).toEqual([
+      ['0', 'A', '100.0%', '100.0% to 100.0%', '10'],
+      ['0', 'B', '100.0%', '100.0% to 100.0%', '8'],
+      ['5', 'A', '80.0%', '60.0% to 92.0%', '6'],
+      ['5', 'B', '100.0%', '100.0% to 100.0%', '7'],
+      ['10', 'A', '80.0%', '60.0% to 92.0%', '1'],
+      ['10', 'B', '50.0%', '30.0% to 70.0%', '0'],
+    ]);
+  });
+
+  it('draws a missing value dark and tables the patterns with the share missing', () => {
+    const c = charts.find((x) => x.kind === 'missingness')!;
+    const built = build(c, palette, 600);
+    expect([...built.plot!.querySelectorAll('rect')].filter((r) => r.getAttribute('fill') === palette.ink)).toHaveLength(1);
+    expect(chartTable(c)?.rows).toEqual([['8', '80.0%', '', ''], ['2', '20.0%', '', 'Missing'], ['% missing', '', '0.0%', '20.0%']]);
+  });
+
+  it('stacks panels on one axis and tables each series once', () => {
+    const c = charts.find((x) => x.kind === 'panels')!;
+    const svg = build(c, palette, 600).plot!;
+    expect(svg.querySelectorAll(':scope > g > svg')).toHaveLength(2);
+    expect(chartTable(c)?.rows).toEqual([['a', '1.00', '', '0.50'], ['b', '2.00', '2.00', '-0.50'], ['c', '3.00', '', '0.00']]);
+  });
+
+  it('shades a fan and names both bands in the table', () => {
+    const c: Chart = { kind: 'line', title: 'F', x_label: '', y_label: '', x: [1, 2], x_type: 'number', suffix: '', decimals: 1, series: [{ name: 'Forecast', values: [1, 2], lo: [1, 0], hi: [1, 4], lo2: [1, 1], hi2: [1, 3], bands: ['95% interval', '80% interval'] }] };
+    const built = build(c, palette, 500);
+    expect(built.legend.map((l) => l.name)).toEqual(['95% interval', '80% interval']);
+    expect(chartTable(c)?.rows[1]).toEqual(['2', '2.0 (0.0 to 4.0; 80% interval 1.0 to 3.0)']);
+  });
+
+  it('lays a tree out with each box over its end groups and lists every rule', () => {
+    const t = charts.find((c) => c.kind === 'tree')!;
+    const { boxes, leaves, depth } = treeLayout(t.root, 100, 90);
+    expect([leaves, depth]).toEqual([2, 1]);
+    expect(boxes.map((b) => [b.x, b.y])).toEqual([[100, 0], [50, 90], [150, 90]]);
+    expect(chartTable(t)?.rows).toEqual([['All cases', '', 'Yes', '60.0%', '100', '100.0%'], ['age ≤ 40', 'Yes', 'Yes', '75.0%', '70', '70.0%'], ['age > 40', 'Yes', 'No', '75.0%', '30', '30.0%']]);
+    expect(describeChart(t)).toContain('2 end groups');
+  });
+
+  it('gives arrows pointing the same way one label at the longest tip', () => {
+    expect(arrowLabels([{ name: 'a', x: 1, y: 0 }, { name: 'b', x: 2, y: 0.1 }, { name: 'c', x: 0, y: 1 }])).toEqual([{ name: 'a, b', x: 2, y: 0.1 }, { name: 'c', x: 0, y: 1 }]);
+  });
+
+  it('marks a point on a line and writes it into the words', () => {
+    const c: Chart = { kind: 'line', title: 'ROC', x_label: 'FPR', y_label: 'TPR', x: [0, 0.5, 1], x_type: 'number', series: [{ name: 'Score', values: [0, 0.8, 1] }], suffix: '', decimals: 2, points: [{ series: 'Score', x: 0.5, y: 0.8, label: 'Cut-off 12' }] };
+    const svg = build(c, palette, 500).plot!;
+    expect([...svg.querySelectorAll('text')].some((t) => t.textContent === 'Cut-off 12')).toBe(true);
+    expect(describeChart(c)).toContain('Marked: Score, Cut-off 12.');
+  });
+
+  it('colours a sequential heat map in one hue', () => {
+    const c: Chart = { kind: 'heat', title: 'Confusion', rows: ['a', 'b'], cols: ['a', 'b'], values: [[90, 10], [20, 80]], min: 0, max: 100, decimals: 0, scale: 'sequential' };
+    const fills = [...build(c, palette, 500).plot!.querySelectorAll('rect')].map((r) => r.getAttribute('fill'));
+    expect(fills).not.toContain(palette.diverge[0]);
   });
 
   it('keeps a dashed reference line out of the series colours', () => {

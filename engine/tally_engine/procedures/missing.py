@@ -11,7 +11,18 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..models import fit_ols
-from ..results import Result, bar_chart, col, fmt_num, fmt_p, listed, significant, told
+from ..results import (
+    Result,
+    bar_chart,
+    col,
+    fmt_n,
+    fmt_num,
+    fmt_p,
+    listed,
+    rain_chart,
+    significant,
+    told,
+)
 from . import Opt, Slot, procedure
 
 NUM = ("scale", "ordinal")
@@ -82,7 +93,8 @@ def little_mcar(X: np.ndarray) -> dict:
 @procedure(
     "missing_analysis", "missing", "Missing value analysis", "How much is missing, in what patterns, and is it missing at random?",
     slots=[Slot("vars", "Variables", **ANY, min=1, max=200)],
-    options=[Opt("chart", "Chart of the share missing", "check", True)],
+    options=[Opt("chart", "Chart of the share missing", "check", True),
+             Opt("patterns", "Chart of the patterns", "check", True, hint="A grid of the commonest patterns of gaps, one row per pattern and one column per variable, with how many cases have each. Up to 30 variables.")],
     weights="ignored",
     about="Counts what is missing in each variable, shows which variables go missing together, and runs Little's test of whether the gaps are completely at random.",
 )
@@ -127,6 +139,16 @@ def missing_analysis(ctx, slots, o):
                        headline=f"{top[0]['variable']} had the most missing, at {fmt_num(top[0]['pct'], 1)}%",
                        description=f"A bar chart of the % of cases missing each variable, most first: {listed([(r['variable'], r['pct']) for r in top])}.",
                        n=len(miss)))
+    if o["patterns"] and miss.any().any() and len(names) <= 30:
+        shown = pat.head(15)
+        plist = [{"n": int(c), "pct": 100 * float(c) / n, "missing": [bool(k) for k in (key if isinstance(key, tuple) else (key,))]} for key, c in shown.items()]
+        whole = next((p_ for p_ in plist if not any(p_["missing"])), None)
+        res.chart(told({"kind": "missingness", "title": "Patterns of missing values", "variables": [ctx.short(v, 20) for v in names], "patterns": plist,
+                        "pct": [100 * float(miss[v].mean()) for v in names], "total": len(pat), "n": n},
+                       headline=(f"{len(pat):,} patterns of gaps; {whole['pct']:.1f}% of cases had every variable" if whole else f"{len(pat):,} patterns of gaps; no case had every variable"),
+                       description=f"A grid with a row for each of the {len(plist)} commonest patterns of missing values{f' (of {len(pat):,})' if len(pat) > len(plist) else ''}, most common first, and a column for each of the {len(names)} variables. "
+                                   "A dark cell is a missing value. Beside each row, how many cases have that pattern; under each column, the % of cases missing that variable.",
+                       n=n))
     res.code = ctx.code_intro(names) + f"d = df[{names!r}]\nprint(d.isna().mean() * 100)                      # % missing\nprint(d.isna().value_counts().head(12))            # patterns\n"
     return res
 
@@ -159,7 +181,8 @@ def rubin(q: np.ndarray, u: np.ndarray, dfcom: float = math.inf) -> dict:
     slots=[Slot("vars", "Variables to fill and to fill from", measures=NUM, min=2, max=60, hint="Include anything that helps predict the gaps"),
            Slot("dependent", "Outcome for a pooled regression on the others (optional)", measures=NUM, min=0)],
     options=[Opt("m", "Number of imputed data sets", "number", 20, min=2, max=100), Opt("seed", "Random seed", "number", 1, min=0, max=999999),
-             Opt("save", "Make a new file holding the imputed data sets, stacked", "check", False)],
+             Opt("save", "Make a new file holding the imputed data sets, stacked", "check", False),
+             Opt("chart", "Charts of observed against imputed values", "check", True, hint="For up to four variables with gaps: the observed values beside the values imputed for the gaps, from every imputed data set, to see whether the filling looks plausible.")],
     weights="ignored",
     about="Fills each gap several times by chained regressions, analyses every filled-in data set and pools the answers by Rubin's rules, so the standard errors allow for what was never observed.",
 )
@@ -229,6 +252,21 @@ def multiple_imputation(ctx, slots, o):
         worst = max(mrows, key=lambda r: r["fmi"])
         text += f"The gaps cost most information for {worst['variable']} ({worst['fmi']:.0f}% of it)."
     res.sentence(text)
+    if o["chart"]:
+        gappy = sorted((j for j in range(p) if miss[:, j].any()), key=lambda j: -miss[:, j].sum())[:4]
+        for j in gappy:
+            obs = X[~miss[:, j], j]
+            filled = np.concatenate([c[miss[:, j], j] for c in completed])
+            chart = rain_chart(f"{ctx.short(names[j], 40)}: observed and imputed", [("Observed", obs, None), (f"Imputed ({m} sets)", filled, None)], x_label=ctx.short(names[j]))
+            if chart is None:
+                continue
+            shift = float(np.median(filled) - np.median(obs))
+            spread = float(np.std(obs, ddof=1)) or 1.0
+            res.chart(told(chart, (f"The imputed values of {ctx.short(names[j], 40)} sat close to the observed ones" if abs(shift) < 0.25 * spread
+                                   else f"The imputed values of {ctx.short(names[j], 40)} ran {'higher' if shift > 0 else 'lower'} than the observed ones"),
+                           f"The {fmt_n(len(obs))} observed values of {ctx.short(names[j], 40)} beside the {fmt_n(int(miss[:, j].sum()))} gaps filled in each of the {m} imputed data sets ({fmt_n(len(filled))} values), "
+                           f"each as a curve for the shape, a box for the middle half and the values as points. Medians: observed {fmt_num(float(np.median(obs)))}, imputed {fmt_num(float(np.median(filled)))}. "
+                           "A difference is not wrong in itself: it is what happens when the cases with gaps differ from the rest.", n=n))
     if o["save"]:
         frames = []
         for i, c in enumerate(completed):

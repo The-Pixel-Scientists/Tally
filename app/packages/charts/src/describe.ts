@@ -8,7 +8,7 @@
 // version 2), that is used instead.
 
 import { fixed } from './number.ts';
-import type { Chart } from './types.ts';
+import type { Chart, SurvivalChart, TreeNode } from './types.ts';
 
 export interface ChartTable {
   /** Says what the table holds, for its caption. */
@@ -61,10 +61,13 @@ export function chartTable(chart: Chart): ChartTable | null {
     case 'hist':
       return { caption: chart.title, columns: ['From', 'To', chart.y_label || 'Count'], rows: chart.bins.map((b) => [auto(b.x0), auto(b.x1), String(b.count)]) };
     case 'heat':
-      return { caption: chart.title, columns: ['', ...chart.cols], rows: chart.rows.map((r, i) => [r, ...chart.cols.map((_, j) => num(chart.values[i]?.[j], chart.decimals))]) };
+      return { caption: chart.title, columns: [chart.y_label && chart.x_label ? `${chart.y_label} by ${chart.x_label.toLowerCase()}` : '', ...chart.cols], rows: chart.rows.map((r, i) => [r, ...chart.cols.map((_, j) => num(chart.values[i]?.[j], chart.decimals))]) };
     case 'line': {
       const v = (x: number | null | undefined) => (x === null || x === undefined ? '' : `${fixed(x, Math.max(1, chart.decimals))}${chart.suffix}`);
-      const all = chart.x.map((x, i) => [typeof x === 'number' ? auto(x) : x, ...chart.series.map((s) => (s.lo && s.hi && s.lo[i] != null ? `${v(s.values[i])} (${v(s.lo[i])} to ${v(s.hi[i])})` : v(s.values[i])))]);
+      const all = chart.x.map((x, i) => [
+        typeof x === 'number' ? auto(x) : x,
+        ...chart.series.map((s) => (s.lo && s.hi && s.lo[i] != null ? `${v(s.values[i])} (${v(s.lo[i])} to ${v(s.hi[i])}${s.lo2 && s.hi2 && s.lo2[i] != null ? `; ${s.bands?.[1] ?? 'inner'} ${v(s.lo2[i])} to ${v(s.hi2[i])}` : ''})` : v(s.values[i]))),
+      ]);
       return { caption: chart.title, columns: [chart.x_label || 'x', ...chart.series.map((s) => s.name)], ...cap(all, 'points') };
     }
     case 'scatter': {
@@ -132,6 +135,43 @@ export function chartTable(chart: Chart): ChartTable | null {
         ],
       };
     }
+    case 'missingness':
+      return {
+        caption: chart.title,
+        columns: ['Cases', '%', ...chart.variables],
+        rows: [
+          ...chart.patterns.map((pt) => [pt.n.toLocaleString('en-GB'), `${fixed(pt.pct, 1)}%`, ...pt.missing.map((m) => (m ? 'Missing' : ''))]),
+          ['% missing', '', ...chart.pct.map((v) => `${fixed(v, 1)}%`)],
+        ],
+      };
+    case 'panels': {
+      const cols = chart.panels.flatMap((pn) => pn.series.map((s) => s.name));
+      const uniq = [...new Set(cols)];
+      const value = (name: string, i: number) => chart.panels.flatMap((pn) => pn.series).find((s) => s.name === name)?.values[i];
+      const rows = chart.x.map((x, i) => [x, ...uniq.map((n) => num(value(n, i)))]);
+      return { caption: chart.title, columns: [chart.x_label || 'Period', ...uniq], ...cap(rows, 'periods') };
+    }
+    case 'survival': {
+      const pct = (v: number) => `${fixed(v, 1)}%`;
+      const at = (g: SurvivalChart['groups'][number], t: number) => [...g.steps].reverse().find((st) => st[0] <= t) ?? g.steps[0]!;
+      const rows = chart.times.flatMap((t, k) =>
+        chart.groups.map((g) => {
+          const [, s, lo, hi] = at(g, t);
+          return [auto(t), ...(chart.groups.length > 1 ? [g.name] : []), pct(s), `${pct(lo)} to ${pct(hi)}`, (g.at_risk[k] ?? 0).toLocaleString('en-GB')];
+        }),
+      );
+      return { caption: chart.title, columns: [chart.x_label || 'Time', ...(chart.groups.length > 1 ? ['Group'] : []), chart.y_label || 'Surviving', '95% band', 'At risk'], rows };
+    }
+    case 'tree': {
+      const rows: string[][] = [];
+      const walk = (n: TreeNode, path: string[]) => {
+        const here = n.rule ? [...path, n.rule] : path;
+        rows.push([here.length ? here.join(', ') : 'All cases', n.children.length ? '' : 'Yes', n.label, ...(chart.classify ? [n.share === undefined ? '' : `${fixed(n.share, 1)}%`] : []), n.n.toLocaleString('en-GB'), `${fixed(n.pct, 1)}%`]);
+        n.children.forEach((k) => walk(k, here));
+      };
+      walk(chart.root, []);
+      return { caption: chart.title, columns: ['Rule', 'End group', chart.classify ? 'Predicted' : 'Mean', ...(chart.classify ? ['% in it'] : []), 'N', '% of cases'], ...cap(rows, 'groups') };
+    }
     case 'splom': {
       const v = chart.variables;
       const pairs = v.flatMap((a, i) => v.slice(i + 1).map((b, k) => [a, b, num(chart.r[i]?.[i + 1 + k] ?? null, 2)]));
@@ -195,11 +235,12 @@ export function describeChart(chart: Chart): string {
     }
     case 'heat':
       if (chart.marks === 'circles') return `Matrix of ${chart.title} for ${list(chart.rows)}: above the diagonal each pair is a circle, its area the size of the value and its colour the sign, from ${auto(chart.min)} to ${auto(chart.max)}; below the diagonal the values are written out.`;
+      if (chart.x_label && chart.y_label) return `Grid of ${chart.title}, a row for each ${chart.y_label.toLowerCase()} (${list(chart.rows)}) and a column for each ${chart.x_label.toLowerCase()}, shaded from ${auto(chart.min)} to ${auto(chart.max)}, with each value written in its cell.`;
       return `Grid of ${chart.title} for ${list(chart.rows)}, coloured from ${auto(chart.min)} to ${auto(chart.max)}, with each value written in its cell.`;
     case 'line':
-      return `Line chart of ${chart.y_label || 'values'} against ${chart.x_label || 'x'}, ${chart.series.length === 1 ? 'one line' : `${chart.series.length} lines: ${list(chart.series.map((s) => (s.dashed ? `${s.name} (dashed)` : s.name)))}`}.`;
+      return `Line chart of ${chart.y_label || 'values'} against ${chart.x_label || 'x'}, ${chart.series.length === 1 ? 'one line' : `${chart.series.length} lines: ${list(chart.series.map((s) => (s.dashed ? `${s.name} (dashed)` : s.name)))}`}.${chart.points?.length ? ` Marked: ${list(chart.points.map((m) => `${m.series}, ${m.label}`))}.` : ''}`;
     case 'scatter':
-      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list([...chart.lines.map((l) => l.name.toLowerCase()), ...(chart.band ? [`a shaded ${chart.band.name.replace(/^\d+% /, (m) => m).toLowerCase()}`] : [])])} drawn over them` : ''}.${chart.note ? ` ${chart.note}` : ''}`;
+      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list([...chart.lines.map((l) => l.name.toLowerCase()), ...(chart.band ? [`a shaded ${chart.band.name.replace(/^\d+% /, (m) => m).toLowerCase()}`] : [])])} drawn over them` : ''}.${chart.arrows?.length ? ` Arrows from the centre: ${list(chart.arrows.map((a) => a.name))}.` : ''}${chart.note ? ` ${chart.note}` : ''}`;
     case 'segments':
       return `Dendrogram of ${plural(chart.leaves.length, 'branch', 'branches')}, joined from the bottom up; the height of each join is the ${(chart.y_label || 'distance').toLowerCase()} at which the two joined.${chart.cut != null ? ` The dashed line at ${auto(chart.cut)} marks where the clusters are cut.` : ''}`;
     case 'forest': {
@@ -222,6 +263,18 @@ export function describeChart(chart: Chart): string {
     }
     case 'residuals':
       return `Four checks of the model for ${plural(chart.n, 'case')}: residuals against predicted values, a normal Q-Q plot, scale-location, and residuals against leverage with Cook's distance 0.5 and 1 marked. ${plural(chart.summary.beyond3, 'case')} with a standardised residual beyond ±3; the largest Cook's distance is ${num(chart.summary.max_cook, 3)}.${chart.note ? ` ${chart.note}` : ''}`;
+    case 'missingness':
+      return `Grid of the ${plural(chart.patterns.length, 'commonest pattern')} of missing values${chart.total > chart.patterns.length ? ` (of ${chart.total.toLocaleString('en-GB')})` : ''} across ${list(chart.variables)}: a dark cell is a missing value, with the number of cases beside each pattern and the % missing under each variable.`;
+    case 'panels':
+      return `${plural(chart.panels.length, 'panel')} on one shared axis of ${plural(chart.x.length, 'period')}: ${list(chart.panels.map((pn) => pn.name))}.`;
+    case 'survival':
+      return `Kaplan-Meier ${chart.groups.length > 1 ? `curves for ${list(chart.groups.map((g) => g.name))}` : 'curve'}: the % still without the event over ${chart.x_label || 'time'}, as step lines with a shaded 95% band and a tick for each censored case, with the number still at risk at ${list(chart.times.map(auto))} below.${chart.note ? ` ${chart.note}` : ''}`;
+    case 'tree': {
+      const ends: TreeNode[] = [];
+      const walk = (n: TreeNode) => (n.children.length ? n.children.forEach(walk) : ends.push(n));
+      walk(chart.root);
+      return `Tree diagram from all ${chart.root.n.toLocaleString('en-GB')} cases down to ${plural(ends.length, 'end group')}, each split labelled with its rule. End groups: ${list(ends.map((e) => `${chart.classify ? e.label : `mean ${e.label}`} (n ${e.n.toLocaleString('en-GB')})`))}.`;
+    }
     case 'splom':
       return `Scatterplot matrix of ${list(chart.variables)}: each pair as a small scatter plot below the diagonal for ${plural(chart.rows.length, 'case')}, with its ${chart.symbol} above.${chart.note ? ` ${chart.note}` : ''}`;
     case 'paths':
