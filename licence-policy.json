@@ -1,5 +1,5 @@
 {
-  "$comment": "Licence policy for dependencies, taken from Fairfold's. A licence in allowedPerPackage passes only with an exception naming one package version, with the reason, approver and date; exceptions are reviewed every quarter. A development-only exception fails the check if the package reaches the shipped app. CC-BY-3.0 and CC-BY-4.0 are for data files only, and CC-BY-3.0 only in development dependencies. The engine is stricter: it uses only libraries under a licence in allowed. clarifications record the SPDX licence of one package version whose metadata is not SPDX, with where it was read; scripts/check_licences.py uses it in place of the declared licence. Zlib, Unicode-3.0, PSF-2.0, CDLA-Permissive-2.0 and Apache-2.0 WITH LLVM-exception were added to allowed on 20 Dec 2026 (approved by Aaron Gardner) for Tauri's and NumPy's dependencies. OFL-1.1 was added on 21 Dec 2026 (approved by Aaron Gardner) for the Atkinson Hyperlegible fonts the shell embeds in PDF reports, listed with their hashes in src-tauri/fonts/README.md. tools lists CI and build tools that never ship. Checked by scripts/check_licences.py.",
+  "$comment": "Licence policy for dependencies, taken from Fairfold's. A licence in allowedPerPackage passes only with an exception naming one package version, with the reason, approver and date; exceptions are reviewed every quarter. A development-only exception fails the check if the package reaches the shipped app. CC-BY-3.0 and CC-BY-4.0 are for data files only, and CC-BY-3.0 only in development dependencies. The engine is stricter: it uses only libraries under a licence in allowed. clarifications record the SPDX licence of one package version whose metadata is not SPDX, with where it was read; scripts/check_licences.py uses it in place of the declared licence. Zlib, Unicode-3.0, PSF-2.0, CDLA-Permissive-2.0 and Apache-2.0 WITH LLVM-exception were added to allowed on 20 Dec 2026 (approved by Aaron Gardner) for Tauri's and NumPy's dependencies. OFL-1.1 was added on 21 Dec 2026 (approved by Aaron Gardner) for the Atkinson Hyperlegible fonts the shell embeds in PDF reports, listed with their hashes in src-tauri/fonts/README.md. MIT-CMU was added on 21 Dec 2026 (approved by Aaron Gardner) for Pillow, which python-pptx needs for the slides export. tools lists CI and build tools that never ship. Checked by scripts/check_licences.py.",
   "allowed": [
     "MIT",
     "MIT-0",
@@ -16,7 +16,8 @@
     "PSF-2.0",
     "CDLA-Permissive-2.0",
     "Apache-2.0 WITH LLVM-exception",
-    "OFL-1.1"
+    "OFL-1.1",
+    "MIT-CMU"
   ],
   "allowedPerPackage": [
     "CC-BY-3.0",
