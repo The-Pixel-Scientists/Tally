@@ -97,7 +97,9 @@ def means(ctx, slots, o):
             top = max(shown, key=lambda r: r["mean"]) if shown else None
             res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],
                                      y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
-                           headline=f"{ctx.short(name)} was highest on average for “{top['g0']}”" if top and len(shown) > 1 else None,
+                           headline=(f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1
+                                     else f"The mean of {ctx.short(name)} was {fmt_num(top['mean'], 2)} for “{top['g0']}”" if top
+                                     else f"No group had a mean of {ctx.short(name)}"),
                            description=f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: "
                                        + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=2) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
