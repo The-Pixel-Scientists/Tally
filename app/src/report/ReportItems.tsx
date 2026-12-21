@@ -12,7 +12,8 @@ import { hintAfterClick } from '../app/hints.ts';
 import { Button, buttonClassName } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
-import type { OwnItem } from '../engine/types.ts';
+import type { OutputItem, OwnItem } from '../engine/types.ts';
+import { movedSection } from './sections.ts';
 import { Icon } from '../ui/icons.tsx';
 import { RichText } from './RichText.tsx';
 
@@ -129,6 +130,57 @@ export function MoveButtons({ name, at, count, onMove }: { name: string; at: num
         <Icon name="chevron" className="rotate-90" />
         <span className="sr-only">Move {name} down</span>
       </button>
+    </>
+  );
+}
+
+/**
+ * Keeps an item in the Report but out of every download, or puts it back
+ * (#93): the Report is the working space, and what goes out is chosen here.
+ */
+export function LeaveOutButton({ id, name, leftOut }: { id: string; name: string; leftOut: boolean }) {
+  const { editReportItem } = useStore();
+  return (
+    <button
+      type="button"
+      className={cx(quietButton, leftOut && 'bg-warning-soft text-ink')}
+      aria-pressed={leftOut}
+      // The visible words start the name, as WCAG 2.5.3 asks; pressed says it is left out.
+      aria-label={`Leave out of downloads: ${name}`}
+      title={leftOut ? 'Left out of downloads: press to put it back' : 'Leave out of downloads'}
+      onClick={() => void editReportItem(id, { left_out: !leftOut })}
+    >
+      Leave out
+    </button>
+  );
+}
+
+/** Says, over an item left out, that downloads skip it. */
+export function LeftOutNote() {
+  return <p className="rounded-md border border-dashed border-edge px-3 py-1.5 text-sm text-muted">Left out of downloads. It stays here, and Leave out puts it back.</p>;
+}
+
+/** Moves a heading's whole section past the one before or after it (#93). Alt+Shift+Up and Down do the same from the heading. */
+export function SectionButtons({ id, name, items, onMove }: { id: string; name: string; items: readonly OutputItem[]; onMove: (to: 'up' | 'down') => void }) {
+  return (
+    <>
+      {(['up', 'down'] as const).map((to) => (
+        <button
+          key={to}
+          type="button"
+          className={quietButton}
+          disabled={!movedSection(items, id, to)}
+          onClick={() => onMove(to)}
+          aria-keyshortcuts={to === 'up' ? 'Alt+Shift+ArrowUp' : 'Alt+Shift+ArrowDown'}
+          title={`Move the section ${to}`}
+        >
+          <Icon name="chevron" className={to === 'up' ? '-rotate-90' : 'rotate-90'} />
+          <Icon name="chevron" className={cx('-ml-2.5', to === 'up' ? '-rotate-90' : 'rotate-90')} />
+          <span className="sr-only">
+            Move the section “{name}” {to}
+          </span>
+        </button>
+      ))}
     </>
   );
 }

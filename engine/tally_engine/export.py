@@ -159,22 +159,25 @@ def svg_pictures(sent) -> dict[str, dict[str, str]]:
 
 
 def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None, charts: dict[str, dict] | None = None,
-           pictures: dict[str, dict[str, str]] | None = None) -> tuple[bytes, str, str]:
+           pictures: dict[str, dict[str, str]] | None = None, figures_from: list[dict] | None = None) -> tuple[bytes, str, str]:
+    """figures_from: the whole output, where figures quoted in a note are
+    looked up, so a note can quote a result left out of the report."""
     images = images or {}
     charts = charts or {}
     items = edited(items)
+    figure = figures_of(figures_from if figures_from is not None else items)
     if fmt == "docx":
-        return to_docx(items, meta, images, charts), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+        return to_docx(items, meta, images, charts, figure), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
     if fmt == "xlsx":
-        return to_xlsx(items, meta, charts), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
+        return to_xlsx(items, meta, charts, figure), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "html":
-        return to_html(items, meta, images, charts, pictures).encode("utf-8"), "text/html; charset=utf-8", "html"
+        return to_html(items, meta, images, charts, pictures, figure).encode("utf-8"), "text/html; charset=utf-8", "html"
     raise Problem("Output downloads as Word (docx), Excel (xlsx) or a web page (html).")
 
 
 # ---------------------------------------------------------------- report blocks
 
-def to_blocks(items, meta, charts, pictures=None) -> dict:
+def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
     """The output as the plain blocks a laid-out report is made of (the
     shell's PDF export, #96): {title, subtitle, blocks}, each block one of
     heading {level, text}, paragraph {text}, note {text}, table {caption,
@@ -188,7 +191,7 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
     described keeps an empty description: a title is not alternative text,
     and the PDF export refuses such a chart in plain words rather than
     claim it can be read out (docs/STUDIO.md)."""
-    figure = figures_of(items)
+    figure = figure or figures_of(items)
     blocks: list[dict] = []
 
     def table(caption, columns, rows, align, note) -> None:
@@ -236,8 +239,8 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
 
 # ---------------------------------------------------------------- Word
 
-def to_docx(items, meta, images, charts) -> bytes:
-    figure = figures_of(items)
+def to_docx(items, meta, images, charts, figure=None) -> bytes:
+    figure = figure or figures_of(items)
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt, RGBColor
@@ -381,8 +384,8 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
 EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num4": "0.0000", "n": "#,##0.#", "auto": "General"}
 
 
-def to_xlsx(items, meta, charts=None) -> bytes:
-    figure = figures_of(items)
+def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
+    figure = figure or figures_of(items)
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
@@ -527,8 +530,8 @@ figure{margin:1rem 0}figcaption{margin-bottom:.4rem}details{margin:.4rem 0}summa
 .wrap{overflow-x:auto}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}@media print{h2{break-before:auto}table,figure{break-inside:avoid}}"""
 
 
-def to_html(items, meta, images, charts=None, pictures=None) -> str:
-    figure = figures_of(items)
+def to_html(items, meta, images, charts=None, pictures=None, figure=None) -> str:
+    figure = figure or figures_of(items)
     import base64
 
     e = html.escape

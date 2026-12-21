@@ -10,6 +10,7 @@ import { connectEngine } from '../engine/index.ts';
 import { tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
+import { movedSection } from '../report/sections.ts';
 import type { Engine } from '../engine/index.ts';
 import type { EngineState } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
@@ -94,12 +95,14 @@ interface Store {
   /** Adds a heading or a note to the Report, after an item or at the end. Resolves with it, or null. */
   addToReport: (kind: OwnItem['kind'], text: string, after?: string) => Promise<OwnItem | null>;
   /** Retypes a heading or note, or sets the note under a result. Resolves true when the engine took it. */
-  editReportItem: (id: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null }) => Promise<boolean>;
+  editReportItem: (id: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null } | { left_out: boolean }) => Promise<boolean>;
   /**
    * Moves an item of the Report to a new place in it, or one place up or down
    * from wherever it is by then, so a key held down moves it every time.
    */
   moveReportItem: (id: string, to: number | 'up' | 'down') => Promise<void>;
+  /** Moves a heading with everything under it, up to the next heading, past the section before or after it (#93). */
+  moveReportSection: (id: string, to: 'up' | 'down') => Promise<void>;
   /** Runs another file's Report on the open file. */
   replayReport: (from: string) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
@@ -568,7 +571,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   );
 
   const editReportItem = useCallback(
-    async (id: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null }) => {
+    async (id: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null } | { left_out: boolean }) => {
       if (!engine || !file) return false;
       try {
         const item = await engine.editOutputItem(file.id, id, change);
@@ -590,15 +593,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     latestOutput.current = output;
   }, [output]);
   const moves = useRef({ queue: Promise.resolve(), count: 0 });
-  const moveReportItem = useCallback(
-    async (id: string, to: number | 'up' | 'down') => {
+  // Moves can come faster than the engine answers: each starts from the order
+  // the last one left, and only the answer to the latest is shown.
+  const sendOrder = useCallback(
+    async (now: OutputItem[], next: OutputItem[]) => {
       if (!engine || !file) return;
-      const now = latestOutput.current;
-      const from = now.findIndex((r) => r.id === id);
-      const place = to === 'up' ? from - 1 : to === 'down' ? from + 1 : to;
-      if (from < 0 || place < 0 || place >= now.length || place === from) return;
-      const next = [...now];
-      next.splice(place, 0, ...next.splice(from, 1));
       latestOutput.current = next;
       setResults(next); // at once; the engine's answer settles it
       const mine = ++moves.current.count;
@@ -616,6 +615,28 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       }
     },
     [engine, file, fail],
+  );
+
+  const moveReportItem = useCallback(
+    async (id: string, to: number | 'up' | 'down') => {
+      const now = latestOutput.current;
+      const from = now.findIndex((r) => r.id === id);
+      const place = to === 'up' ? from - 1 : to === 'down' ? from + 1 : to;
+      if (from < 0 || place < 0 || place >= now.length || place === from) return;
+      const next = [...now];
+      next.splice(place, 0, ...next.splice(from, 1));
+      await sendOrder(now, next);
+    },
+    [sendOrder],
+  );
+
+  const moveReportSection = useCallback(
+    async (id: string, to: 'up' | 'down') => {
+      const now = latestOutput.current;
+      const next = movedSection(now, id, to);
+      if (next) await sendOrder(now, next);
+    },
+    [sendOrder],
   );
 
   const replayReport = useCallback(
@@ -748,8 +769,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

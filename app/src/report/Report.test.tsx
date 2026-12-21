@@ -114,6 +114,35 @@ describe('The Report', () => {
     expect(isResult(kept) && kept.note).toMatch(new RegExp(`^\\{\\{figure:${kept.id}/\\d+/0/[^}]+\\}\\}$`));
   });
 
+  it('leaves a result out of downloads and puts it back, keeping it in the Report (#93)', async () => {
+    const { user, engine } = await openReport();
+    const leave = screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' });
+    expect(leave.getAttribute('aria-pressed')).toBe('false');
+    await user.click(leave);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(screen.getByText(/1 left out of downloads/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Crosstabs' })).toBeTruthy();
+    expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).toMatchObject({ left_out: true });
+    await user.click(screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' }));
+    await waitFor(() => expect(screen.queryByText(/left out of downloads/)).toBeNull());
+    expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).not.toHaveProperty('left_out');
+  });
+
+  it('moves a heading with everything under it (#93)', async () => {
+    const { user, engine } = await openReport(async (e) => {
+      const items = await e.output(FILE);
+      await e.addToOutput(FILE, { kind: 'heading', text: 'Second part', after: items[2]!.id });
+    });
+    const before = (await engine.output(FILE)).map((r) => r.id);
+    const at = before.findIndex((_, i) => i === 3);
+    await user.click(screen.getByRole('button', { name: 'Move the section “Second part” up' }));
+    await waitFor(async () => {
+      const now = (await engine.output(FILE)).map((r) => r.id);
+      expect(now).toEqual([...before.slice(at), ...before.slice(0, at)]);
+    });
+    expect(screen.getByRole('button', { name: 'Move the section “Second part” up' }).hasAttribute('disabled')).toBe(true);
+  });
+
   it('moves a result with its buttons and with Alt+Up, in the page and in the engine', async () => {
     const { user, engine } = await openReport();
     expect(screen.getByRole('button', { name: 'Move Frequencies up' }).hasAttribute('disabled')).toBe(true);

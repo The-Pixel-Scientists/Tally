@@ -813,7 +813,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         """{text}: change a heading's or a note's words. {note}: the note
         under a result ("" takes it away). {chart, edits}: a person's changes
         to the result's chart at block number `chart` (#87), kept with the
-        result as the page sent them; edits null takes them away."""
+        result as the page sent them; edits null takes them away.
+        {left_out}: true keeps the item in the output but out of every
+        export, false puts it back (#93)."""
         files = files_for(request)
         data = await body(request)
         files.read_meta(file_id)
@@ -839,6 +841,13 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 item["chart_edits"] = kept
             else:
                 item.pop("chart_edits", None)
+        elif "left_out" in data:
+            if not isinstance(data["left_out"], bool):
+                raise Problem("Say whether to leave it out: true or false.")
+            if data["left_out"]:
+                item["left_out"] = True
+            else:
+                item.pop("left_out", None)
         elif "note" in data:
             if item.get("kind") in OWN_ITEMS:
                 raise Problem("A note goes under a result.")
@@ -848,7 +857,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             else:
                 item.pop("note", None)
         else:
-            raise Problem("Send the text, the note, or a chart's edits.")
+            raise Problem("Send the text, the note, a chart's edits, or whether to leave it out.")
         files.write_output(file_id, items)
         return {"item": item}
 
@@ -925,12 +934,14 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
         def work():
             meta = files.read_meta(file_id)
-            items = files.read_output(file_id)
+            items = everything = files.read_output(file_id)
             only = data.get("only")
             if only:
                 items = [r for r in items if r.get("id") == only]
+            else:
+                items = [r for r in items if not r.get("left_out")]     # left out of the report (#93)
             if not items:
-                raise Problem("There is no output to download yet.")
+                raise Problem("There is no output to download yet, or all of it is left out of the report.")
             name = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", meta["name"]).strip() or "output"
             if data.get("format") in ("py", "pyzip"):
                 title = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", items[0].get("title") or "").strip() if only else ""
@@ -950,8 +961,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             charts = exporting.chart_words(data.get("charts"))
             pictures = exporting.svg_pictures(data.get("pictures"))
             if data.get("format") == "blocks":      # for the page to lay out as a PDF (#96): words, no file
-                return exporting.to_blocks(items, meta, charts, pictures)
-            out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts, pictures)
+                return exporting.to_blocks(exporting.edited(items), meta, charts, pictures, exporting.figures_of(everything))
+            out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts, pictures, everything)
             return send(files, out, ctype, f"{name} output.{ext}", path)
         return await run_in_threadpool(work)
 

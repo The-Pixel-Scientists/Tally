@@ -68,7 +68,7 @@ export interface Engine {
   /** Puts the Report in this order; it names every item once. */
   reorderOutput(id: string, order: string[]): Promise<OutputItem[]>;
   /** Retypes a heading or a note ({text}), or sets the note under a result ({note}; "" takes it away). */
-  editOutputItem(id: string, itemId: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null }): Promise<OutputItem>;
+  editOutputItem(id: string, itemId: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null } | { left_out: boolean }): Promise<OutputItem>;
   /** Runs another file's Report on this file: its analyses, headings and notes. What cannot run here comes back in skipped. */
   replayOutput(id: string, from: string, ids?: string[]): Promise<{ results: OutputItem[]; skipped: Skipped[] }>;
   /** Runs an analysis. `file` comes back when the analysis saved new variables to it. */

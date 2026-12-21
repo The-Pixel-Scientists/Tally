@@ -1254,3 +1254,32 @@ def test_a_figure_in_a_note_follows_its_result_to_a_new_run(client):
     assert second != first and f"<strong>{second}</strong>" in again
     client.delete(f"/files/{b['id']}/output/{new['id']}", headers=ME)
     assert "[figure no longer in the output]" in client.post(f"/files/{b['id']}/output/export", json={"format": "html"}, headers=ME).text
+
+
+def test_an_item_left_out_of_the_report_stays_in_the_output_but_out_of_exports(client):
+    """Issue #93: a result or a note can be kept in the output and left out
+    of the report; every export skips it, and it can be put back."""
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}/output"
+    kept = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    out = client.post(f"/files/{f['id']}/run", json={"procedure": "descriptives", "spec": {"slots": {"vars": ["age"]}}}, headers=ME).json()["result"]
+    item = client.patch(f"{url}/{out['id']}", json={"left_out": True}, headers=ME).json()["item"]
+    assert item["left_out"] is True
+    assert len(client.get(url, headers=ME).json()["results"]) == 2
+    page = client.post(f"{url}/export", json={"format": "html"}, headers=ME).text
+    assert kept["title"] in page and "<h2>Descriptives</h2>" not in page
+    laid = client.post(f"{url}/export", json={"format": "blocks", "charts": {}}, headers=ME).json()
+    assert {"kind": "heading", "level": 1, "text": "Descriptives"} not in laid["blocks"]
+    # A note may still quote a figure from a result left out of the report.
+    at = next(i for i, b in enumerate(out["blocks"]) if b["type"] == "table")
+    key = next(c["key"] for c in out["blocks"][at]["columns"] if c["format"] != "text")
+    quoted = client.post(url, json={"kind": "note", "text": f"Quoted: {{{{figure:{out['id']}/{at}/0/{key}}}}}."}, headers=ME).json()["item"]
+    page = client.post(f"{url}/export", json={"format": "html"}, headers=ME).text
+    assert "Quoted: " in page and "no longer in the output" not in page
+    # One result downloaded on its own still comes, left out or not.
+    assert "Descriptives" in client.post(f"{url}/export", json={"format": "html", "only": out["id"]}, headers=ME).text
+    assert client.patch(f"{url}/{out['id']}", json={"left_out": "yes"}, headers=ME).status_code == 400
+    assert "left_out" not in client.patch(f"{url}/{out['id']}", json={"left_out": False}, headers=ME).json()["item"]
+    for every in (kept, out, quoted):
+        client.patch(f"{url}/{every['id']}", json={"left_out": True}, headers=ME)
+    assert "all of it is left out" in client.post(f"{url}/export", json={"format": "html"}, headers=ME).json()["error"]
