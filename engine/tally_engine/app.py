@@ -68,7 +68,7 @@ from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_fr
 from .expressions import FUNCTION_HELP
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
-from .storage import create_store
+from .storage import create_store, give_mode
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
@@ -127,6 +127,7 @@ def write_to(path, ext: str, fill, keep_out: str | None = None) -> str:
     try:
         with os.fdopen(fd, "wb") as f:
             fill(f)
+        give_mode(tmp, target)
         os.replace(tmp, target)
     except PermissionError:
         raise Problem("Tally may not write there. Choose another folder, or close the file in any other program.", 403) from None

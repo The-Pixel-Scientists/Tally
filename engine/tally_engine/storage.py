@@ -32,9 +32,36 @@ import datetime as dt
 import os
 import re
 import shutil
+import stat
 from pathlib import Path
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._/-]*$")
+
+
+def _umask() -> int:
+    old = os.umask(0)
+    os.umask(old)
+    return old
+
+
+UMASK = _umask()        # read once, at start-up: setting it is not safe while other threads make files
+
+
+def give_mode(tmp: str, target: str) -> None:
+    """Before a file written aside is moved over target (#257): give it the
+    mode a file saved there would have. mkstemp makes every file readable
+    by its owner alone, so a report or project saved to a shared or synced
+    folder could be opened by nobody else, and saving over a file took
+    away what others could do with it. An existing file keeps its mode; a
+    new one gets the person's usual (0o666 less the umask). Windows keeps
+    no such modes."""
+    if os.name == "nt":
+        return
+    try:
+        mode = stat.S_IMODE(os.stat(target).st_mode)
+    except FileNotFoundError:
+        mode = 0o666 & ~UMASK
+    os.chmod(tmp, mode)
 
 
 def check_key(key: str) -> str:
