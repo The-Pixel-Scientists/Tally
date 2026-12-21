@@ -42,6 +42,17 @@ ref$mean_split <- list(mean = num(coef(mw)), se = num(SE(mw)), df = degf(women),
 by <- svyby(~score1, ~gender, des, svymean)
 ref$mean_by_gender <- list(mean = num(by$score1), se = num(by$se))
 
+# A weight alone is the same: each case its own cluster in one stratum, and
+# the cases a missing value, a filter, a split or a group leaves out are a
+# domain of the whole sample, as subset() has them (#176).
+wo <- svydesign(ids = ~1, weights = ~wt, data = d)
+domain <- function(design, formula) { m <- svymean(formula, design); c(list(mean = num(coef(m)), se = num(SE(m)), df = degf(design), n = nrow(design$variables)), ci(m, design)) }
+ref$weighted_missing <- domain(subset(wo, !is.na(income)), ~income)
+ref$weighted_filter <- domain(subset(wo, !is.na(age) & age >= 30), ~score1)
+ref$weighted_split <- domain(subset(wo, gender == 1), ~score1)
+wby <- svyby(~score1, ~gender, wo, svymean)
+ref$weighted_by_gender <- list(mean = num(wby$score1), se = num(wby$se))
+
 # Percentages: the interval on the logit scale, and Rao and Scott's test of a two-way table.
 pr <- svyciprop(~I(satisfied == 1), des, method = "logit", df = degf(des))
 ref$proportion <- list(p = num(pr), se = num(SE(pr)), lo = num(attr(pr, "ci")[1]), hi = num(attr(pr, "ci")[2]))
@@ -156,8 +167,8 @@ ref$fixed_nested <- list(b = num(coef(fe3)[2:3]), se = num(coef(summary(fe3))[2:
 # With a weight: the estimates and standard errors are svyglm's. The p
 # values use the design's degrees of freedom less the three listed terms;
 # svyglm would also take one off for each clinic.
-# (A weight alone: the design is the cases the model uses, as in make_reference.R.)
-dw <- svydesign(ids = ~1, weights = ~wt, data = dl)
+# (A weight alone: the whole sample, the cases the model leaves out a domain of it.)
+dw <- subset(wo, complete.cases(d[, c("score1", "age", "income")]))
 with_p <- function(m, design_df, rows) { s <- coef(summary(m))[rows, , drop = FALSE]; t <- num(s[, 3]); list(b = num(s[, 1]), se = num(s[, 2]), stat = t, p = 2 * pt(-abs(t), design_df - length(rows))) }
 few <- svyglm(score1 ~ genderf + age + income + factor(clinic), dw)
 ref$fixed_linear_weighted <- with_p(few, nrow(dl) - 1, rows)
@@ -208,7 +219,7 @@ several <- function(formula, design_of) {
        F = wald, df1 = length(slopes), pF = pf(wald, length(slopes), df, lower.tail = FALSE))
 }
 ref$multinomial_design <- several(transportf ~ genderf + age + income, function(dc) des)
-ref$multinomial_weighted <- several(transportf ~ genderf + age + income, function(dc) svydesign(ids = ~1, weights = ~wt, data = dc))
+ref$multinomial_weighted <- several(transportf ~ genderf + age + income, function(dc) wo)
 
 # Ordinal: survey::svyolr. Left to itself it climbs by BFGS and takes its
 # curvature by differences a thousandth wide, which is good to three digits
@@ -241,7 +252,7 @@ column_cis <- function(design) {
 ref$crosstab_ci_design <- column_cis(des)
 ref$crosstab_ci_weighted <- column_cis(svydesign(ids = ~1, weights = ~wt, data = d))
 
-weight_only <- function(vars) svydesign(ids = ~1, weights = ~wt, data = d[complete.cases(d[, vars]), ])
+weight_only <- function(vars) subset(wo, complete.cases(d[, vars]))
 ref$ordinal_design <- ordered_model(worryf ~ genderf + age + score2, des, "logistic")
 ref$ordinal_design_probit <- ordered_model(worryf ~ genderf + age + score2, des, "probit")
 ref$ordinal_five <- ordered_model(q1f ~ genderf + age + score1, update(des, q1f = factor(q1)), "logistic")

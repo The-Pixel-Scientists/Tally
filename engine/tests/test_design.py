@@ -85,6 +85,28 @@ def test_group_means(sd):
         close(row["mean"], mean); close(row["se"], se)
 
 
+def test_a_weight_alone_takes_groups_as_domains_of_the_whole_sample(study):
+    """With only a weight, each case is its own cluster in one stratum. A
+    missing value, a filter, a split and a group leave cases out, but the
+    standard error still counts the whole sample, as R's survey package does
+    on subset() (#176). Degrees of freedom stay the group's own."""
+    sw = study(data("study"), known=KNOWN, weight="wt")
+    def check(row, r):
+        assert row["n"] == r["n"]
+        close(row["mean"], r["mean"]); close(row["se"], r["se"]); close(row["ci_lo"], r["lo"]); close(row["ci_hi"], r["hi"])
+    check(sw.run("descriptives", {"ci": True}, vars=["income"]).tables()[0]["rows"][0], R["weighted_missing"])
+    filtered = study(data("study"), known=KNOWN, weight="wt", filter={"expr": "age >= 30"})
+    check(filtered.run("descriptives", {"ci": True}, vars=["score1"]).tables()[0]["rows"][0], R["weighted_filter"])
+    split = study(data("study"), known=KNOWN, weight="wt", split=["gender"])
+    check(split.run("descriptives", {"ci": True}, vars=["score1"]).tables()[0]["rows"][0], R["weighted_split"])
+    r = R["weighted_by_gender"]
+    rows = sw.run("ttest_independent", vars=["score1"], by=["gender"]).table("by Gender")["rows"]
+    for row, mean, se in zip(rows, r["mean"], r["se"]):
+        close(row["mean"], mean); close(row["se"], se)
+    notes = " ".join(sw.run("descriptives", vars=["score1"]).notices())
+    assert "sampling design" not in notes, "a weight alone names no strata or clusters to speak of"
+
+
 # ---------------------------------------------------------------- percentages and tables
 
 def test_a_percentage_and_its_interval(sd):

@@ -7,17 +7,16 @@ and their standard errors come from Taylor linearisation.
 Two designs are known:
 
   cases sampled independently   svydesign(ids = ~1, weights = ~w) in R's
-                                survey package. A weight alone means this,
-                                and the sample is then the cases the
-                                analysis uses (n of them, n / (n - 1)).
+                                survey package. A weight alone means this:
+                                one stratum, each case its own cluster.
   strata and clusters           svydesign(ids = ~cluster, strata = ~stratum,
                                 weights = ~w, nest = TRUE): clusters (the
                                 primary sampling units) drawn within strata.
                                 Either can be left out.
 
-The tests check both against R. With strata or clusters, the cases an
-analysis uses are a DOMAIN of the sample: a filter, a split or a missing
-value leaves cases out, but their clusters were still drawn, so each stratum
+The tests check both against R. Either way, the cases an analysis uses are
+a DOMAIN of the sample: a filter, a split, a group or a missing value leaves
+cases out, but they (or their clusters) were still drawn, so each stratum
 is measured over all its clusters (the ones with no case left count as
 nought). That is what R gives for subset() of a design, and it is why a
 Design carries the number of clusters each stratum has in the whole sample.
@@ -25,8 +24,8 @@ A stratum with a single cluster has no spread of its own to measure; its
 cluster is measured about nought instead (R's survey.lonely.psu = "adjust"),
 which errs on the cautious side, and the result says so.
 
-The weights of the cases reach these functions as an array. With strata or
-clusters on, that array is a Weights: it remembers each case's stratum and
+The weights of the cases reach these functions as an array. On a weighted
+file that array is a Weights: it remembers each case's stratum and
 cluster, and a selection of it (w[mask]) remembers them for the cases
 selected. So an analysis passes its weights about as it always did.
 
@@ -52,20 +51,24 @@ class Design:
     """How the cases in hand were sampled: each one's stratum and cluster,
     and the number of clusters every stratum has in the whole sample."""
 
-    def __init__(self, stratum: np.ndarray, cluster: np.ndarray, clusters_in: np.ndarray):
+    def __init__(self, stratum: np.ndarray, cluster: np.ndarray, clusters_in: np.ndarray, own: bool = False):
         self.stratum = stratum            # each case's stratum, as a whole number from 0
         self.cluster = cluster            # each case's cluster, numbered so that no two strata share one
         self.clusters_in = clusters_in    # clusters in each stratum of the whole sample, by stratum number
+        self.own = own                    # every case its own cluster (no clusters named): nothing to group
 
     def take(self, key) -> "Design":
-        """The design of some of these cases: a domain of the same sample."""
-        return Design(self.stratum[key], self.cluster[key], self.clusters_in)
+        """The design of some of these cases: a domain of the same sample.
+        A selection that may repeat a case (by position) is grouped again."""
+        kept = self.own and (isinstance(key, slice) or getattr(key, "dtype", None) == bool)
+        return Design(self.stratum[key], self.cluster[key], self.clusters_in, kept)
 
     @property
     def df(self) -> int:
         """Design degrees of freedom: clusters less strata, among the cases
         in hand (survey::degf)."""
-        return int(len(np.unique(self.cluster)) - len(np.unique(self.stratum)))
+        clusters = len(self.cluster) if self.own else len(np.unique(self.cluster))
+        return int(clusters - len(np.unique(self.stratum)))
 
     @property
     def lonely(self) -> int:
@@ -79,12 +82,17 @@ class Design:
         z = np.asarray(z, dtype="float64")
         if z.ndim == 1:
             z = z[:, None]
-        clusters, first, where = np.unique(self.cluster, return_index=True, return_inverse=True)
-        totals = np.zeros((len(clusters), z.shape[1]))
-        np.add.at(totals, where, z)
-        strata, where_s = np.unique(self.stratum[first], return_inverse=True)
-        sums = np.zeros((len(strata), z.shape[1]))
-        np.add.at(sums, where_s, totals)
+        if self.own:                      # each case is its cluster's total, as on a weight alone
+            totals = z
+            strata, where_s = np.unique(self.stratum, return_inverse=True)
+            sums = np.stack([z[where_s == h].sum(axis=0) for h in range(len(strata))]) if len(strata) > 1 else z.sum(axis=0)[None, :]
+        else:
+            clusters, first, where = np.unique(self.cluster, return_index=True, return_inverse=True)
+            totals = np.zeros((len(clusters), z.shape[1]))
+            np.add.at(totals, where, z)
+            strata, where_s = np.unique(self.stratum[first], return_inverse=True)
+            sums = np.zeros((len(strata), z.shape[1]))
+            np.add.at(sums, where_s, totals)
         n_h = self.clusters_in[strata].astype("float64")
         many = n_h > 1
         scale = np.where(many, n_h / np.where(many, n_h - 1, 1.0), 1.0)
@@ -176,9 +184,8 @@ def domain_mean_se(x, w, inside) -> tuple[float, float]:
     """A weighted mean over a domain of the sample (the cases where inside
     is true) and its linearised standard error, the way survey::svymean
     gives it on a subset: every case of the sample counts, those outside
-    adding nought. With strata or clusters this is what mean_se gives on
-    the domain's own cases; with a weight alone it differs from that by
-    counting the whole sample in the n / (n - 1)."""
+    adding nought. When the weights carry the file's design this is what
+    mean_se gives on the domain's own cases."""
     design = design_of(w)
     x = np.asarray(x, dtype="float64")
     inside = np.asarray(inside, dtype=bool)

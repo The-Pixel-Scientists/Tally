@@ -278,12 +278,15 @@ class Ctx:
 
     # -- the sampling design
     def sample(self, cluster: str | None = None) -> dict | None:
-        """The whole sample's strata and clusters, when the file names any:
-        every case with a usable weight, whatever the filter. The cases an
-        analysis uses are a domain of it (engine/survey.py).
+        """The whole sample's strata and clusters on a weighted file: every
+        case with a usable weight, whatever the filter. The cases an analysis
+        uses are a domain of it (engine/survey.py). A weight alone is one
+        stratum with each case its own cluster, so a group, a filter or a
+        missing value is a domain of the whole sample there too, as R's
+        survey package has it on a subset (#176).
         cluster: a model's own cluster, used in place of the file's."""
         cluster = cluster or self.cluster
-        if not self.weighted or not (self.strata or cluster):
+        if not self.weighted:
             return None
         key = ("sample", self.strata, cluster)
         if key not in self.shared:
@@ -328,7 +331,7 @@ class Ctx:
         if s is None:
             return w
         try:
-            return survey.Weights(w, survey.Design(s["stratum"].loc[frame.index].to_numpy(), s["cluster"].loc[frame.index].to_numpy(), s["clusters_in"]))
+            return survey.Weights(w, survey.Design(s["stratum"].loc[frame.index].to_numpy(), s["cluster"].loc[frame.index].to_numpy(), s["clusters_in"], own=not s["by"]))
         except KeyError:
             raise RuntimeError("an analysis renumbered its cases, or kept one with no cluster, so their strata and clusters cannot be found")
 
@@ -337,7 +340,7 @@ class Ctx:
         An analysis that words this itself (a model with its own cluster)
         calls it, and the line is then not added a second time."""
         s = self.sample(cluster)
-        if s is None:
+        if s is None or not (self.strata or s["by"]):
             return ""
         self.shared["said_design"] = True
         bits = ([f"{s['strata']:,} strata ({self.strata})"] if self.strata and not s["set_aside"] else []) + ([f"{s['clusters']:,} clusters ({s['by']})"] if s["by"] else [])
