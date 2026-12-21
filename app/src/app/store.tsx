@@ -346,7 +346,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         setResults([]);
         setWorkspace('data');
-        say(`Opened ${chosen.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
+        say(`Opened ${chosen.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
       } catch (error) {
         const big = tooBig(error);
         if (big && !anyway) setWaiting({ name: chosen.name, message: big.message, open: () => void upload(chosen, true) });
@@ -371,7 +371,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setResults(alreadyOpen ? await engine.output(next.id) : []);
         setWorkspace('data');
         if (alreadyOpen) say(`${next.name} is already open, so Tally has switched to it.`, 'success');
-        else say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
+        else say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
       } catch (error) {
         const big = tooBig(error);
         if (big && !anyway) setWaiting({ name: path.split(/[\\/]/).at(-1) ?? path, message: big.message, open: () => void openPath(path, true) });
@@ -458,7 +458,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         setResults([]);
         setWorkspace('data');
-        say(`Made ${next.name} from the clipboard: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length} variables.`, 'success');
+        say(`Made ${next.name} from the clipboard: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
       } catch (error) {
         fail(error);
       }

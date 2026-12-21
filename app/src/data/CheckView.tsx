@@ -55,8 +55,8 @@ export function CheckView({ check, error }: { check: Check | null; error: string
       <div className="mx-auto flex max-w-3xl flex-col gap-5">
         <p className="text-lg">
           {check.findings.length === 0
-            ? `Nothing to raise across ${check.cases.toLocaleString('en-GB')} cases and ${check.variables} variables.`
-            : `${check.findings.length} ${check.findings.length === 1 ? 'thing' : 'things'} to look at across ${check.cases.toLocaleString('en-GB')} cases and ${check.variables} variables.`}
+            ? `Nothing to raise across ${check.cases.toLocaleString('en-GB')} cases and ${check.variables.toLocaleString('en-GB')} variables.`
+            : `${check.findings.length} ${check.findings.length === 1 ? 'thing' : 'things'} to look at across ${check.cases.toLocaleString('en-GB')} cases and ${check.variables.toLocaleString('en-GB')} variables.`}
         </p>
         <ul className="flex flex-col gap-3">
           {check.findings.map((f) => (

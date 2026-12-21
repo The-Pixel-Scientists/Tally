@@ -56,7 +56,7 @@ function OpenFile({ file }: { file: DataFile }) {
           <>
             <span>{file.rows.toLocaleString('en-GB')} cases</span>
             <span aria-hidden="true">·</span>
-            <span>{file.variables.length} variables</span>
+            <span>{file.variables.length.toLocaleString('en-GB')} variables</span>
             <span aria-hidden="true">·</span>
             <span>{file.source.kind === 'pasted' ? 'Pasted' : file.source.format}</span>
             {file.project && (

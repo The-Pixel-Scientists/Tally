@@ -187,3 +187,30 @@ describe('Sorting the cases', () => {
     await waitFor(() => expect(firstCase()).toBe('1'));
   });
 });
+
+describe('A wide file', () => {
+  it('fetches the columns in view, a block at a time, past the 200 the engine gives at once', async () => {
+    const user = userEvent.setup();
+    const { engine } = start();
+    const rows = vi.spyOn(engine, 'rows');
+    const names = Array.from({ length: 260 }, (_, i) => `c${i + 1}`);
+    const csv = new File([`${names.join(',')}\n${names.map((n) => `${n}v`).join(',')}\n`], 'wide.csv', { type: 'text/csv' });
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, csv);
+    expect(await screen.findByRole('heading', { name: 'wide', level: 1 })).toBeTruthy();
+    await waitFor(() => cellOf(1, 'c1'));
+    expect(rows.mock.calls.every(([, w]) => (w.count ?? 0) <= 200)).toBe(true);
+    const grid = screen.getByRole('grid');
+    grid.focus();
+    await user.keyboard('{End}');
+    // jsdom does no layout, so scroll the grid to its far side by hand, as End does in a browser.
+    grid.scrollLeft = 260 * 120;
+    grid.dispatchEvent(new Event('scroll'));
+    await waitFor(() => expect(rows).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ first: 200, count: 60 })));
+    // Only the columns in view are drawn: each must show its own value, the ones past the 200th too.
+    await waitFor(() => {
+      const drawn = [...grid.querySelectorAll('[role=row][aria-rowindex="2"] [role=gridcell]')].map((c) => [Number(c.getAttribute('aria-colindex')) - 1, c.textContent] as const);
+      expect(drawn.some(([at]) => at > 200)).toBe(true);
+      for (const [at, text] of drawn) expect(text).toBe(`c${at}v`);
+    });
+  });
+});

@@ -234,7 +234,7 @@ export function ReplayMenu() {
             >
               <span className="text-sm">{f.name}</span>
               <span className="text-xs text-muted">
-                {f.rows.toLocaleString('en-GB')} cases · {f.variables} variables
+                {f.rows.toLocaleString('en-GB')} cases · {f.variables.toLocaleString('en-GB')} variables
               </span>
             </DropdownMenu.Item>
           ))}
