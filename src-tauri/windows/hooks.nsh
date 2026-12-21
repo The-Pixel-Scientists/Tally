@@ -18,3 +18,48 @@
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro TALLY_STOP_ENGINE
 !macroend
+
+; Offer Tally in Explorer's "Open with" list for the data files it reads,
+; without taking over what opens them by default (#167). Tauri's own file
+; associations would make Tally the default for .csv and .xlsx, so the data
+; formats are left out of tauri.conf.json on Windows and listed here
+; instead, under OpenWithProgids. .tally keeps its normal association.
+!define TALLY_DATA_PROGID "Tally.DataFile"
+
+!macro TALLY_OPEN_WITH EXT
+  WriteRegStr SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${TALLY_DATA_PROGID}" ""
+!macroend
+
+!macro TALLY_NOT_OPEN_WITH EXT
+  DeleteRegValue SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${TALLY_DATA_PROGID}"
+!macroend
+
+!macro TALLY_DATA_EXTENSIONS MACRO
+  !insertmacro ${MACRO} "csv"
+  !insertmacro ${MACRO} "tsv"
+  !insertmacro ${MACRO} "xlsx"
+  !insertmacro ${MACRO} "xls"
+  !insertmacro ${MACRO} "ods"
+  !insertmacro ${MACRO} "sav"
+  !insertmacro ${MACRO} "zsav"
+  !insertmacro ${MACRO} "por"
+  !insertmacro ${MACRO} "dta"
+  !insertmacro ${MACRO} "sas7bdat"
+  !insertmacro ${MACRO} "xpt"
+  !insertmacro ${MACRO} "parquet"
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr SHCTX "Software\Classes\${TALLY_DATA_PROGID}" "" "Data file"
+  WriteRegStr SHCTX "Software\Classes\${TALLY_DATA_PROGID}\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
+  WriteRegStr SHCTX "Software\Classes\${TALLY_DATA_PROGID}\shell\open" "FriendlyAppName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "Software\Classes\${TALLY_DATA_PROGID}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+  !insertmacro TALLY_DATA_EXTENSIONS TALLY_OPEN_WITH
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  !insertmacro TALLY_DATA_EXTENSIONS TALLY_NOT_OPEN_WITH
+  DeleteRegKey SHCTX "Software\Classes\${TALLY_DATA_PROGID}"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend

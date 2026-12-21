@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Teaches the desktop Tally's project files and the data formats that
+     shared-mime-info does not know yet, so file managers offer Tally for
+     them (installed by tauri.linux.conf.json). -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-tally">
+    <comment>Tally project</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="x-office-spreadsheet"/>
+    <glob pattern="*.tally" weight="80"/>
+  </mime-type>
+  <mime-type type="application/x-stata-dta">
+    <comment>Stata data</comment>
+    <glob pattern="*.dta"/>
+  </mime-type>
+  <mime-type type="application/x-sas-data">
+    <comment>SAS data</comment>
+    <glob pattern="*.sas7bdat"/>
+  </mime-type>
+  <mime-type type="application/x-sas-xport">
+    <comment>SAS transport file</comment>
+    <glob pattern="*.xpt"/>
+  </mime-type>
+  <mime-type type="application/vnd.apache.parquet">
+    <comment>Parquet data</comment>
+    <magic priority="50">
+      <match type="string" offset="0" value="PAR1"/>
+    </magic>
+    <glob pattern="*.parquet"/>
+  </mime-type>
+</mime-info>

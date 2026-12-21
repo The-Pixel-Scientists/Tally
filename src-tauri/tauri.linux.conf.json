@@ -1,0 +1,128 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "tally"
+        ],
+        "name": "Tally project",
+        "description": "Tally project",
+        "mimeType": "application/x-tally",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "csv"
+        ],
+        "name": "Comma-separated values",
+        "description": "Comma-separated values",
+        "role": "Viewer",
+        "mimeType": "text/csv"
+      },
+      {
+        "ext": [
+          "tsv"
+        ],
+        "name": "Tab-separated values",
+        "description": "Tab-separated values",
+        "role": "Viewer",
+        "mimeType": "text/tab-separated-values"
+      },
+      {
+        "ext": [
+          "xlsx"
+        ],
+        "name": "Excel workbook",
+        "description": "Excel workbook",
+        "role": "Viewer",
+        "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      },
+      {
+        "ext": [
+          "xls"
+        ],
+        "name": "Excel 97-2003 workbook",
+        "description": "Excel 97-2003 workbook",
+        "role": "Viewer",
+        "mimeType": "application/vnd.ms-excel"
+      },
+      {
+        "ext": [
+          "ods"
+        ],
+        "name": "OpenDocument spreadsheet",
+        "description": "OpenDocument spreadsheet",
+        "role": "Viewer",
+        "mimeType": "application/vnd.oasis.opendocument.spreadsheet"
+      },
+      {
+        "ext": [
+          "sav",
+          "zsav"
+        ],
+        "name": "SPSS data",
+        "description": "SPSS data",
+        "role": "Viewer",
+        "mimeType": "application/x-spss-sav"
+      },
+      {
+        "ext": [
+          "por"
+        ],
+        "name": "SPSS portable data",
+        "description": "SPSS portable data",
+        "role": "Viewer",
+        "mimeType": "application/x-spss-por"
+      },
+      {
+        "ext": [
+          "dta"
+        ],
+        "name": "Stata data",
+        "description": "Stata data",
+        "role": "Viewer",
+        "mimeType": "application/x-stata-dta"
+      },
+      {
+        "ext": [
+          "sas7bdat"
+        ],
+        "name": "SAS data",
+        "description": "SAS data",
+        "role": "Viewer",
+        "mimeType": "application/x-sas-data"
+      },
+      {
+        "ext": [
+          "xpt"
+        ],
+        "name": "SAS transport file",
+        "description": "SAS transport file",
+        "role": "Viewer",
+        "mimeType": "application/x-sas-xport"
+      },
+      {
+        "ext": [
+          "parquet"
+        ],
+        "name": "Parquet data",
+        "description": "Parquet data",
+        "role": "Viewer",
+        "mimeType": "application/vnd.apache.parquet"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/mime/packages/org.thepixelscientists.tally.xml": "linux/tally-mime.xml"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/mime/packages/org.thepixelscientists.tally.xml": "linux/tally-mime.xml"
+        }
+      }
+    }
+  }
+}
