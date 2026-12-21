@@ -1055,3 +1055,25 @@ def test_charts_on_a_weighted_clustered_file_count_cases_and_draw_design_based_i
             assert chart["subtitle"] == "weighted by wt (clusters clinic)", proc
             unweighted += 1
     assert unweighted >= 9
+
+
+def test_only_columns_with_few_values_are_stored_as_dictionaries(tmp_path):
+    """Text and answer codes are stored as a dictionary of their values; a
+    measure with a different value for nearly every case is not, which made
+    writing a large file a third slower. Either way the file reads back as
+    it was written."""
+    import pyarrow.parquet as pq
+
+    rng = np.random.default_rng(2)
+    n = 30_000
+    df = pd.DataFrame({"income": rng.normal(30000, 9000, n), "q1": rng.integers(1, 6, n).astype(float),
+                       "town": rng.choice(["Leeds", "Hull", "York"], n), "when": pd.to_datetime("2026-01-01") + pd.to_timedelta(rng.integers(0, 30, n), unit="D")})
+    df.loc[::7, "q1"] = np.nan
+    path = str(tmp_path / "d.parquet")
+    datasets.write_parquet(df, path)
+    meta = pq.ParquetFile(path).metadata
+    encoded = {meta.schema.column(i).name: "RLE_DICTIONARY" in str(meta.row_group(0).column(i).encodings) for i in range(meta.num_columns)}
+    assert encoded == {"income": False, "q1": True, "town": True, "when": True}
+    back = pd.read_parquet(path)
+    pd.testing.assert_frame_equal(back, df, check_dtype=False)
+    assert back["income"].equals(df["income"])
