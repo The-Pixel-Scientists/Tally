@@ -118,5 +118,17 @@ for (const scheme of ['light', 'dark'] as const) {
       await check(page, 'Narrow Report');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     });
+
+    test('At 320 pixels wide, every view of the file can be seen and reached', async ({ page }) => {
+      // 1280 pixels at 400% zoom: content reflows rather than scrolling sideways (WCAG 1.4.10).
+      await page.setViewportSize({ width: 320, height: 640 });
+      const tabs = page.getByRole('tablist', { name: 'Views of the file' }).getByRole('tab');
+      await expect(tabs).toHaveCount(4);
+      for (const tab of await tabs.all()) {
+        const box = (await tab.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    });
   });
 }
