@@ -4,7 +4,7 @@
 
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
 import { EngineError } from '../engine/client.ts';
@@ -518,5 +518,43 @@ describe('Tally', () => {
     await screen.findByRole('grid');
     await user.keyboard('{Control>}s{/Control}');
     expect(await screen.findByText(/Saving a project needs the desktop app/)).toBeTruthy();
+  });
+});
+
+describe('Tally in a narrow window', () => {
+  let width: number;
+  beforeEach(() => {
+    width = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+  });
+
+  it('folds the side column behind a button and closes it once a workspace is chosen', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    expect(screen.queryByRole('navigation', { name: 'Workspaces' })).toBeNull();
+    const fold = screen.getByRole('button', { name: 'Workspaces and files' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    await user.click(fold);
+    const drawer = await screen.findByRole('dialog', { name: 'Workspaces and files' });
+    expect(within(drawer).getByRole('region', { name: 'Files' })).toBeTruthy();
+    await user.click(within(drawer).getByRole('button', { name: /^Analyse/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('navigation', { name: 'Analyses' })).toBeTruthy();
+  });
+
+  it('shows the list of analyses or one analysis, and goes back to the list with focus on it', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}2{/Control}');
+    await user.click(await screen.findByRole('button', { name: /^Crosstabs/ }));
+    expect(await screen.findByRole('heading', { name: /differ between groups/ })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Analyses' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'All analyses' }));
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Crosstabs/));
   });
 });

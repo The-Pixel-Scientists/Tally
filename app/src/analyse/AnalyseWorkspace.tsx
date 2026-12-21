@@ -11,6 +11,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { useStore } from '../app/store.tsx';
+import { useNarrow } from '../app/narrow.ts';
 import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
@@ -29,6 +30,9 @@ export { RECORDED } from './spec.ts';
 export function AnalyseWorkspace() {
   const { catalogue, procedureId, chooseProcedure, engine, mode } = useStore();
   const [query, setQuery] = useState('');
+  const narrow = useNarrow();
+  // The analysis to put focus back on when a narrow window returns to the list.
+  const back = useRef<string | null>(null);
   const procedure = catalogue?.procedures.find((p) => p.id === procedureId) ?? null;
 
   const groups = useMemo(() => {
@@ -60,9 +64,28 @@ export function AnalyseWorkspace() {
     );
   }
 
+  // In a narrow window the list and the chosen analysis take turns: the list
+  // until one is chosen, then the analysis with a way back to the list.
+  if (narrow && procedure)
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-3 border-b border-divider bg-canvas/40 px-4 py-2">
+          <Button
+            onClick={() => {
+              back.current = procedure.id;
+              chooseProcedure(null);
+            }}
+          >
+            All analyses
+          </Button>
+        </div>
+        <ProcedureDialog key={procedure.id} procedure={procedure} />
+      </div>
+    );
+
   return (
     <div className="flex min-h-0 flex-1">
-      <nav aria-label="Analyses" className="flex w-72 shrink-0 flex-col border-r border-divider bg-canvas/40">
+      <nav aria-label="Analyses" className={cx('flex flex-col border-divider bg-canvas/40', narrow ? 'min-w-0 flex-1' : 'w-72 shrink-0 border-r')}>
         <div className="border-b border-divider p-3">
           <label className="flex min-h-control items-center gap-2 rounded-md border border-edge bg-surface px-2.5 shadow-(--shadow-raised) focus-within:outline-(length:--focus-ring-width) focus-within:outline-offset-(length:--focus-ring-offset) focus-within:outline-focus focus-within:outline-solid">
             <Icon name="search" className="text-muted" />
@@ -84,6 +107,12 @@ export function AnalyseWorkspace() {
                     <li key={p.id}>
                       <button
                         type="button"
+                        ref={(el) => {
+                          if (el && back.current === p.id) {
+                            back.current = null;
+                            el.focus();
+                          }
+                        }}
                         aria-current={current ? 'true' : undefined}
                         onClick={() => chooseProcedure(p.id)}
                         className={cx(
@@ -107,7 +136,7 @@ export function AnalyseWorkspace() {
           {groups.length === 0 && <p className="px-2.5 text-sm text-muted">No analysis matches “{query}”.</p>}
         </div>
       </nav>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{procedure ? <ProcedureDialog key={procedure.id} procedure={procedure} /> : <Overview />}</div>
+      {!narrow && <div className="flex min-h-0 min-w-0 flex-1 flex-col">{procedure ? <ProcedureDialog key={procedure.id} procedure={procedure} /> : <Overview />}</div>}
     </div>
   );
 }

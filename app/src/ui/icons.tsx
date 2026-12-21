@@ -31,6 +31,7 @@ const paths = {
   open: <path d="M2 4.25A1.25 1.25 0 0 1 3.25 3H6.5l1.5 1.5h4.75A1.25 1.25 0 0 1 14 5.75V12a1.25 1.25 0 0 1-1.25 1.25h-9.5A1.25 1.25 0 0 1 2 12z" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
   plus: <path d="M8 3.5v9M3.5 8h9" />,
+  menu: <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />,
   minus: <path d="M3.5 8h9" />,
   trash: <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.75h5.8l.6-8.75" />,
   copy: (
