@@ -98,6 +98,21 @@ export function chartTable(chart: Chart): ChartTable | null {
         columns: ['', chart.x_label || 'Estimate', '95% CI from', 'to', ...(chart.rows.some((r) => r.n !== undefined) ? ['N'] : [])],
         rows: chart.rows.map((r) => [r.label, num(r.est, chart.decimals), num(r.lo, chart.decimals), num(r.hi, chart.decimals), ...(chart.rows.some((x) => x.n !== undefined) ? [r.n === undefined ? '' : r.n.toLocaleString('en-GB')] : [])]),
       };
+    case 'estimation': {
+      const g = chart.groups;
+      const d = chart.difference;
+      const f = (v: number | null | undefined) => num(v, chart.decimals);
+      return {
+        caption: chart.title,
+        columns: ['', 'N', chart.y_label ? `Mean ${chart.y_label}` : 'Mean', '95% CI from', 'to'],
+        rows: [...g.map((x) => [x.name, x.n == null ? '' : x.n.toLocaleString('en-GB'), f(x.mean), f(x.lo), f(x.hi)]), [`Difference, ${d.label}`, '', f(d.est), f(d.lo), f(d.hi)]],
+      };
+    }
+    case 'slope': {
+      const [a, b] = chart.labels;
+      const all = chart.pairs.map(([x, y], i) => [String(i + 1), auto(x), auto(y), auto(y - x)]);
+      return { caption: chart.title, columns: ['Case', a, b, `${b} less ${a}`], ...cap(all, 'cases') };
+    }
     case 'mosaic':
       return {
         caption: chart.title,
@@ -156,6 +171,16 @@ export function describeChart(chart: Chart): string {
       return `Raincloud plot of ${chart.x_label || 'values'}${chart.groups.length > 1 ? ` for ${plural(chart.groups.length, 'group')}` : ''}: for each, a curve for the shape of the spread, a box for the middle half of the cases with a line at the median (${list(chart.groups.map((g) => `${g.name}, ${auto(g.median)}`))}), and the cases as points.${chart.note ? ` ${chart.note}` : ''}`;
     case 'dots':
       return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its 95% confidence interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.`;
+    case 'estimation': {
+      const d = chart.difference;
+      const zero = d.lo > 0 || d.hi < 0 ? 'does not include zero' : 'includes zero';
+      return `Estimation plot of ${chart.y_label || 'the measure'}: each case as a point for ${list(chart.groups.map((g) => g.name))}, with each mean and its 95% confidence interval; then the difference, ${d.label}, of ${num(d.est, chart.decimals)} on an axis of its own, with a 95% interval from ${num(d.lo, chart.decimals)} to ${num(d.hi, chart.decimals)} that ${zero}.${chart.note ? ` ${chart.note}` : ''}`;
+    }
+    case 'slope': {
+      const [a, b] = chart.labels;
+      const k = chart.counts;
+      return `Slope chart from ${a} to ${b}: each case as a line, ${plural(k.up, 'case')} higher on ${b}, ${plural(k.down, 'case')} lower and ${plural(k.same, 'case')} the same. A dark line joins the means, ${num(chart.means[0]?.mean, chart.decimals)} and ${num(chart.means[1]?.mean, chart.decimals)}.${chart.note ? ` ${chart.note}` : ''}`;
+    }
     case 'mosaic':
       return `Mosaic of ${plural(chart.cols.length, 'group')}${chart.x_label ? ` of ${chart.x_label}` : ''}, each a column as wide as its share of the cases, split into the share giving each of ${list(chart.rows)}.`;
     case 'diverging':

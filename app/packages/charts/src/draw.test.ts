@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, logTicks, mosaicTiles } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, logTicks, mosaicTiles, slopeWay } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -33,6 +33,8 @@ const charts: Chart[] = [
   { kind: 'forest', title: 'Forest', x_label: 'Odds ratio', rows: [{ label: 'age', est: 1.2, lo: 0.9, hi: 1.6 }, { label: 'Pooled', est: 1.1, lo: 1, hi: 1.3, summary: true }], ref: 1, log: true },
   { kind: 'rain', title: 'Rain', x_label: 'income', y_label: 'region', groups: [{ name: 'North', n: 3, q1: 1, median: 2, q3: 3, lo: 1, hi: 3, mean: 2, density: [[0, 0.1], [2, 0.3], [4, 0.1]], points: [1, 2, 3] }, { name: 'South', n: 2, q1: 2, median: 3, q3: 4, lo: 2, hi: 4, mean: 3, density: [[1, 0.2], [3, 0.4], [5, 0.2]], points: [2, 4] }] },
   { kind: 'dots', title: 'Means', x_label: 'Mean', rows: [{ label: 'q1', est: 3.1, lo: 3.0, hi: 3.2, n: 600 }, { label: 'q2', est: 2.9, lo: 2.8, hi: 3.0 }], decimals: 2 },
+  { kind: 'estimation', title: 'Estimation', y_label: 'score', groups: [{ name: 'Men', n: 3, mean: 6, lo: 4, hi: 8, points: [5, 6, 7] }, { name: 'Women', n: 3, mean: 4, lo: 3, hi: 5, points: [3, 4, 5] }], difference: { label: 'Men minus Women', est: 2, lo: 0.5, hi: 3.5 }, decimals: 2 },
+  { kind: 'slope', title: 'Slope', y_label: 'Value', labels: ['before', 'after'], pairs: [[1, 2], [3, 2], [2, 2]], means: [{ mean: 2, lo: 1, hi: 3 }, { mean: 2, lo: 1.5, hi: 2.5 }], counts: { up: 1, down: 1, same: 1 }, decimals: 2 },
   { kind: 'mosaic', title: 'Mosaic', x_label: 'gender', y_label: '% within gender', rows: ['North', 'South'], cols: ['Men', 'Women'], widths: [40, 60], heights: [[25, 75], [50, 50]], decimals: 1 },
   { kind: 'diverging', title: 'Scale', x_label: '% of cases with an answer', categories: ['Disagree', 'Neither', 'Agree'], items: [{ name: 'q1', values: [20, 30, 50] }, { name: 'q2', values: [40, 40, 20] }], neutral: 1, decimals: 1 },
 ];
@@ -72,6 +74,29 @@ describe('charts', () => {
     const d = charts.find((c) => c.kind === 'dots')!;
     expect(chartTable(d)?.rows).toEqual([['q1', '3.10', '3.00', '3.20', '600'], ['q2', '2.90', '2.80', '3.00', '']]);
     expect(describeChart({ ...d, description: undefined })).toBe('Dot plot of 2 estimates of the mean, each with a line for its 95% confidence interval: q1, 3.10 and q2, 2.90.');
+  });
+
+  it("puts an estimation plot's zero difference level with the second group's mean", () => {
+    const e = charts.find((c) => c.kind === 'estimation')!;
+    if (e.kind !== 'estimation') throw new Error('no estimation plot');
+    const L = estimationLayout(e);
+    // The difference's axis is the measure's scale moved: zero at Women's mean (4), the difference (2) level with Men's (6).
+    expect(L.base).toBe(4);
+    expect(L.base + e.difference.est).toBe(L.first);
+    expect(L.ticks).toContain(0);
+    expect(L.span[0]).toBeLessThanOrEqual(3);
+    expect(L.span[1]).toBeGreaterThanOrEqual(8);
+    expect(chartTable(e)?.rows).toEqual([['Men', '3', '6.00', '4.00', '8.00'], ['Women', '3', '4.00', '3.00', '5.00'], ['Difference, Men minus Women', '', '2.00', '0.50', '3.50']]);
+    expect(describeChart({ ...e, description: undefined })).toMatch(/difference, Men minus Women, of 2.00 on an axis of its own, with a 95% interval from 0.50 to 3.50 that does not include zero/);
+  });
+
+  it('colours a slope chart by which way each case moved, and counts them in the legend', () => {
+    const sl = charts.find((c) => c.kind === 'slope')!;
+    if (sl.kind !== 'slope') throw new Error('no slope chart');
+    expect(sl.pairs.map(slopeWay)).toEqual(['up', 'down', 'same']);
+    expect(build(sl, palette, 600).legend.map((l) => l.name)).toEqual(['Higher on after (1)', 'Lower on after (1)', 'The same (1)', 'Mean, with its 95% confidence interval']);
+    expect(chartTable(sl)?.rows[1]).toEqual(['2', '3', '2', '-1']);
+    expect(describeChart({ ...sl, description: undefined })).toMatch(/^Slope chart from before to after: each case as a line, 1 case higher on after, 1 case lower and 1 case the same/);
   });
 
   it('keeps a dashed reference line out of the series colours', () => {
