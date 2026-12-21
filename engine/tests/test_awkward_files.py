@@ -54,10 +54,19 @@ def words(x):
             yield from words(v)
 
 
-@pytest.mark.parametrize("weight", [None, "wt"], ids=["unweighted", "weighted"])
+HOW = {
+    "plain": {},
+    "weighted": {"weight": "wt"},
+    "survey design": {"weight": "wt", "design": {"kind": "survey", "strata": "region", "cluster": "clinic"}},
+    "split": {"split": ["gender"]},
+    "filtered": {"filter": {"expr": "age >= 30"}},
+}
+
+
+@pytest.mark.parametrize("how", list(HOW))
 @pytest.mark.parametrize("name", list(awkward()))
-def test_every_analysis_runs_or_says_what_is_wrong_on_an_awkward_file(files, name, weight):
-    st = Study(files, awkward()[name].reset_index(drop=True), known={**KNOWN, "worry": {"measure": "ordinal"}}, weight=weight)
+def test_every_analysis_runs_or_says_what_is_wrong_on_an_awkward_file(files, name, how):
+    st = Study(files, awkward()[name].reset_index(drop=True), known={**KNOWN, "worry": {"measure": "ordinal"}}, **HOW[how])
     ran = 0
     for pid, proc in load_all().items():
         if not proc.needs_file:

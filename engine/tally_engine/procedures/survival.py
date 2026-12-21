@@ -188,7 +188,7 @@ def cox(ctx, slots, o):
         r = model.fit()
         ll0 = float(model.loglike(np.zeros(p)))
     beta, se = np.asarray(r.params), np.asarray(r.bse)
-    if not np.all(np.isfinite(se)) or np.max(np.abs(beta)) > 30:
+    if not np.all(np.isfinite(se)) or np.max(np.abs(beta)) > 30 or np.max(np.abs(beta) + 1.96 * se) > 700:      # past 700 the interval's ends are beyond what a number can hold
         raise Problem("The model did not settle on an answer: a predictor picks out the cases with the event perfectly. Take one out, or combine small groups.")
     ll1 = float(r.llf)
     lr = 2 * (ll1 - ll0)
