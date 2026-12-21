@@ -17,6 +17,10 @@ export interface BarChart {
   decimals: number;
   /** For each series, a [low, high] interval per category. */
   errors?: [number, number][][];
+  /** A compact letter display, one per category: categories sharing a letter were not found to differ. */
+  letters?: string[];
+  /** Which comparisons the letters come from. */
+  letters_note?: string;
 }
 
 export interface BoxChart {

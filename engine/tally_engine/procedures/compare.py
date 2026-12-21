@@ -12,7 +12,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import build_design, emm, fit_ols, pairwise
-from ..results import Result, bar_chart, col, estimation_chart, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, col, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 from .describe import describe_numbers, small_base_notice, weights_note
 
@@ -362,6 +362,15 @@ def differing_pairs(labels, pairs, limit=4) -> str:
     return "The groups that differed were " + ", ".join(named) + (f", and {more} more pair{'s' if more != 1 else ''}" if more > 0 else "") + "."
 
 
+def letters_for(rows, pairs, test_name) -> dict:
+    """Letters over the bars of a means chart from the post hoc table's own
+    pairs: groups sharing a letter were not found to differ."""
+    if not pairs or len(rows) < 3 or any(r.get("mean") is None for r in rows):
+        return {}
+    letters = group_letters([r["mean"] for r in rows], [(x["i"], x["j"]) for x in pairs if significant(x["p"])])
+    return {"letters": letters, "letters_note": f"Groups that share a letter did not differ in {test_name}."}
+
+
 @procedure(
     "anova_oneway", "compare", "One-way ANOVA", "Do three or more groups differ on a measure?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"))],
@@ -397,6 +406,7 @@ def anova_oneway(ctx, slots, o):
                       ["With a weight on, the groups are compared by a weighted regression with standard errors that allow for the weighting (R: survey::regTermTest on svyglm)."])
             means_ = emm(d, f, df, [by], ctx.w(df))
             pairs = pairwise(f, means_) if o["posthoc"] != "none" and len(levels) <= 12 else []
+            post_hoc_name = "Bonferroni-adjusted comparisons from the weighted model"
             if pairs:
                 pair_table(res, "Pairwise comparisons", labels, pairs, "Bonferroni-adjusted, from the weighted model.")
             eta = f.r2
@@ -416,11 +426,12 @@ def anova_oneway(ctx, slots, o):
             res.table("Effect size", [col("measure", "", "text"), col("value", "Value")], [{"measure": "Eta squared", "value": a["eta2"]}, {"measure": "Omega squared", "value": a["omega2"]}], ["Eta squared: about 0.01 is small, 0.06 medium, 0.14 large."])
             unequal = lev.pvalue < 0.05
             choice = o["posthoc"] if o["posthoc"] != "auto" else ("games_howell" if unequal else "tukey")
-            pairs = []
+            pairs, post_hoc_name = [], ""
             if choice != "none" and len(levels) > 2 and len(levels) <= 20:
                 mse = a["ssw"] / a["dfw"]
                 pairs = {"tukey": lambda: tukey(groups, mse, a["dfw"]), "bonferroni": lambda: bonferroni(groups, mse, a["dfw"]), "games_howell": lambda: games_howell(groups)}[choice]()
                 title = {"tukey": "Tukey HSD", "bonferroni": "Bonferroni", "games_howell": "Games-Howell"}[choice]
+                post_hoc_name = f"the {title} comparisons"
                 pair_table(res, f"Post hoc comparisons: {title}", labels, pairs, "Games-Howell does not assume the groups have equal spread." if choice == "games_howell" else "")
             eta = a["eta2"]
             F, p = a["F"], a["p"]
@@ -435,7 +446,7 @@ def anova_oneway(ctx, slots, o):
             res.sentence(f"{ctx.short(name)} did not differ significantly between the groups of {ctx.short(by)}, {stat}, {fmt_p(p)}, {'R²' if ctx.weighted else 'η²'} = {fmt_num(eta)}.")
         if o["chart"]:
             res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by)}", labels, [{"name": "Mean", "values": [r["mean"] for r in rows]}], y_label=f"Mean of {ctx.short(name, 40)}", decimals=2,
-                                     errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows]], horizontal=len(labels) > 8),
+                                     errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows]], horizontal=len(labels) > 8) | letters_for(rows, pairs, post_hoc_name),
                            headline=(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, highest for “{hi['group']}”" if significant(p)
                                      else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
                            description=f"A bar chart of the mean of {ctx.short(name)} for each of {len(labels)} groups of {ctx.short(by)}, with 95% confidence intervals: "
