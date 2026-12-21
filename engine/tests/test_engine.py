@@ -1102,7 +1102,7 @@ def test_the_output_as_report_blocks_says_what_the_word_file_says(client):
         if b["kind"] == "table":
             assert all(len(r) == len(b["columns"]) for r in b["rows"]) and len(b.get("align", b["columns"])) == len(b["columns"])
         if b["kind"] == "chart":
-            assert b["description"] and b["svg"] == "" and "/" in b["key"]
+            assert isinstance(b["description"], str) and b["svg"] == "" and "/" in b["key"]
     chart = next(b for b in blocks if b["kind"] == "chart" and b["key"] == key)
     assert chart["description"] == "A bar chart: North has the most." and chart["source"] == "Source: survey · N = 600"
     after = blocks[blocks.index(chart) + 1]
@@ -1116,5 +1116,8 @@ def test_the_output_as_report_blocks_says_what_the_word_file_says(client):
     doc = Document(io.BytesIO(client.post(url, json={"format": "docx", "charts": charts}, headers=ME).content))
     in_word = [p.text for p in doc.paragraphs if p.text.strip()] + [c.text for t in doc.tables for row in t.rows for c in row.cells if c.text.strip()]
     assert in_word and [w for w in in_word if w not in said] == []
+    from tally_engine import export
+    bare = export.to_blocks([{"id": "r", "title": "T", "blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "Region"}}]}], {"name": "f"}, {})
+    assert bare["blocks"][-1]["description"] == "", "no words to read out: left empty for the PDF export to refuse, not filled with the title"
     only = client.post(url, json={"format": "blocks", "only": run[2]["id"]}, headers=ME).json()
     assert only["subtitle"].endswith("1 result.") and only["blocks"][0] == {"kind": "heading", "level": 1, "text": run[2]["title"]}

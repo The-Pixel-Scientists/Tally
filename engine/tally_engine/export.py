@@ -117,7 +117,10 @@ def to_blocks(items, meta, charts) -> dict:
     same words: cells as format_value writes them, the context line, the
     chart's headline, description and source, and the data the page shows
     under it. A chart's svg is left empty for the page to fill in from what
-    it drew, by key ("<result id>/<block number>")."""
+    it drew, by key ("<result id>/<block number>"). A chart nobody has
+    described keeps an empty description: a title is not alternative text,
+    and the PDF export refuses such a chart in plain words rather than
+    claim it can be read out (docs/STUDIO.md)."""
     blocks: list[dict] = []
 
     def table(caption, columns, rows, align, note) -> None:
@@ -154,7 +157,7 @@ def to_blocks(items, meta, charts) -> dict:
                     said = {"description": chart["description"], "table": (said or {}).get("table")}
                 if chart.get("subtitle"):
                     blocks.append({"kind": "note", "text": chart["subtitle"]})
-                blocks.append({"kind": "chart", "key": key, "svg": "", "description": (said or {}).get("description") or f"Chart: {chart.get('title', '')}",
+                blocks.append({"kind": "chart", "key": key, "svg": "", "description": (said or {}).get("description") or "",
                                "caption": chart.get("headline") or "", "source": source_line(chart)})
                 if said and said["table"]:
                     t = said["table"]
