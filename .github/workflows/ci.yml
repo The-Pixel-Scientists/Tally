@@ -352,7 +352,8 @@ jobs:
           </project>
           POM
           mvn --batch-mode --quiet --strict-checksums -Dmaven.wagon.http.retryHandler.count=3 \
-            -f "$dir/pom.xml" dependency:copy-dependencies -DoutputDirectory="$dir/lib"
+            -f "$dir/pom.xml" org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy-dependencies \
+            -DoutputDirectory="$dir/lib"
           # Every jar Maven fetched must be one pinned in tool-checksums.sha256.
           sums="$GITHUB_WORKSPACE/.github/tool-checksums.sha256"
           (cd "$dir/lib" && for jar in *.jar; do
