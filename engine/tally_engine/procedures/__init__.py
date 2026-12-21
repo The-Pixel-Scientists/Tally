@@ -306,7 +306,10 @@ class Ctx:
             # A cluster's number can repeat from one stratum to the next (cluster 1 of each region), so
             # clusters are told apart within their stratum (nest = TRUE in R). No clusters named: each case is its own.
             codes = pd.factorize(pd.MultiIndex.from_arrays([stratum, part[cluster].to_numpy()]))[0] if cluster else np.arange(len(part), dtype="int64")
-            clusters_in = pd.Series(codes).groupby(stratum).nunique().reindex(range(int(stratum.max()) + 1), fill_value=0).to_numpy()
+            if cluster:
+                clusters_in = pd.Series(codes).groupby(stratum).nunique().reindex(range(int(stratum.max()) + 1), fill_value=0).to_numpy()
+            else:                       # each case its own cluster: a stratum has as many as it has cases
+                clusters_in = np.bincount(stratum, minlength=int(stratum.max()) + 1)
             # A model's own clusters that are no finer than the file's strata (a survey with countries as
             # strata, and its pooled models are clustered by country) leave one cluster to a stratum and
             # nothing to measure the spread by. The strata are then set aside for that model, which is the
@@ -317,7 +320,7 @@ class Ctx:
                 codes = pd.factorize(part[cluster])[0]
                 clusters_in = np.array([len(np.unique(codes))])
             self.shared[key] = {"ok": ok, "stratum": pd.Series(stratum, index=part.index), "cluster": pd.Series(codes, index=part.index),
-                                "clusters_in": clusters_in, "strata": int(len(clusters_in)), "clusters": int(len(np.unique(codes))),
+                                "clusters_in": clusters_in, "strata": int(len(clusters_in)), "clusters": int(len(np.unique(codes))) if cluster else len(codes),
                                 "lonely": int(np.sum(clusters_in == 1)), "by": cluster, "set_aside": set_aside}
         return self.shared[key]
 
