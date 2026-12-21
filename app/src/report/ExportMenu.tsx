@@ -16,6 +16,7 @@ import { chartImages, chartSvgs, chartTexts } from './exportImages.ts';
 import { exportPdf } from './exportPdf.ts';
 import { download, fileName, pickSavePath, saveMade } from './saveFile.ts';
 import { slidePictures } from './slidePictures.ts';
+import { engineTheme, exportLook, useThemes } from './theme.ts';
 
 export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string; ext: string; kind: string; about: string; charts: boolean; desktop?: boolean }[] = [
   { format: 'docx', label: 'Word document', ext: 'docx', kind: 'Word document', about: 'Headings, tables and charts, ready to edit.', charts: true },
@@ -29,6 +30,7 @@ export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string
 
 export function ExportMenu() {
   const { engine, file, results, say } = useStore();
+  const { chosen } = useThemes();
   const [busy, setBusy] = useState<(typeof FORMATS)[number]['format'] | null>(null);
   if (!engine || !file) return null;
 
@@ -39,25 +41,28 @@ export function ExportMenu() {
       const base = file.name.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim() || 'output';
       if (choice.format === 'pictures') {
         // The page makes these itself, so the shell saves the bytes it is given.
-        const made = await slidePictures(results);
+        const made = await slidePictures(results, exportLook(chosen));
         const told = await saveMade(new Blob([made.zip as BlobPart], { type: 'application/zip' }), `${base} slide pictures.zip`, { name: choice.kind, extensions: ['zip'] });
         if (told) say(made.missed.length ? `${told} ${made.missed.length === 1 ? 'One chart' : `${made.missed.length} charts`} could not be drawn: ${made.missed.join(', ')}.` : told, made.missed.length ? 'neutral' : 'success');
         return;
       }
       const name = `${base} output.${choice.ext}`;
+      // The chosen theme colours the charts here and the words in the engine (#102); Fairfold sends none.
+      const look = exportLook(chosen);
       const path = await pickSavePath(name, { name: choice.kind, extensions: [choice.ext] });
       if (path === null) return;
       if (choice.format === 'pdf') {
         if (!path) throw new Error('PDFs are made in the desktop app.');
-        say(`Saved ${fileName(await exportPdf(engine, file.id, results, path))}.`, 'success');
+        say(`Saved ${fileName(await exportPdf(engine, file.id, results, path, look))}.`, 'success');
         return;
       }
       // A web page takes the charts as SVG in both colour schemes (#95); Word takes PNG pictures.
-      const pictures = choice.format === 'html' ? chartSvgs(results) : undefined;
-      const images = choice.charts && !pictures ? await chartImages(results) : undefined;
+      const pictures = choice.format === 'html' ? chartSvgs(results, look) : undefined;
+      const images = choice.charts && !pictures ? await chartImages(results, look.light, look.lightPaper) : undefined;
+      const theme = look.theme && (choice.format === 'html' || choice.format === 'docx') ? await engineTheme(look.theme) : undefined;
       // Every document export carries each chart's description and data, picture or not.
       const charts = choice.format === 'py' || choice.format === 'pyzip' ? undefined : chartTexts(results);
-      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(pictures ? { pictures } : {}), ...(charts ? { charts } : {}), ...(path ? { path } : {}) });
+      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(pictures ? { pictures } : {}), ...(charts ? { charts } : {}), ...(theme ? { theme } : {}), ...(path ? { path } : {}) });
       if (typeof made === 'string') say(`Saved ${fileName(made)}.`, 'success');
       else {
         download(made, name);

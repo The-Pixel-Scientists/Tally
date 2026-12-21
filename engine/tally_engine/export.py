@@ -14,6 +14,7 @@ import io
 from .datasets import Problem, formulas_as_text
 from .notes import figure_place, note_docx, note_html, plain_lines
 from .results import COUNT_WHOLE_FROM, context_words, format_value
+from .theme import apply_docx, css_variables, logo_html
 
 TITLE = "Tally output"
 
@@ -159,19 +160,21 @@ def svg_pictures(sent) -> dict[str, dict[str, str]]:
 
 
 def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None, charts: dict[str, dict] | None = None,
-           pictures: dict[str, dict[str, str]] | None = None, figures_from: list[dict] | None = None) -> tuple[bytes, str, str]:
+           pictures: dict[str, dict[str, str]] | None = None, figures_from: list[dict] | None = None,
+           theme: dict | None = None) -> tuple[bytes, str, str]:
     """figures_from: the whole output, where figures quoted in a note are
-    looked up, so a note can quote a result left out of the report."""
+    looked up, so a note can quote a result left out of the report. theme:
+    a checked report theme (theme.read_theme), or None for Fairfold."""
     images = images or {}
     charts = charts or {}
     items = edited(items)
     figure = figures_of(figures_from if figures_from is not None else items)
     if fmt == "docx":
-        return to_docx(items, meta, images, charts, figure), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+        return to_docx(items, meta, images, charts, figure, theme), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
     if fmt == "xlsx":
         return to_xlsx(items, meta, charts, figure), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "html":
-        return to_html(items, meta, images, charts, pictures, figure).encode("utf-8"), "text/html; charset=utf-8", "html"
+        return to_html(items, meta, images, charts, pictures, figure, theme).encode("utf-8"), "text/html; charset=utf-8", "html"
     raise Problem("Output downloads as Word (docx), Excel (xlsx) or a web page (html).")
 
 
@@ -239,7 +242,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
 
 # ---------------------------------------------------------------- Word
 
-def to_docx(items, meta, images, charts, figure=None) -> bytes:
+def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     figure = figure or figures_of(items)
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -252,6 +255,8 @@ def to_docx(items, meta, images, charts, figure=None) -> bytes:
     for section in doc.sections:
         section.left_margin = section.right_margin = Cm(2)
         section.top_margin = section.bottom_margin = Cm(2)
+    if theme:
+        apply_docx(doc, theme)
     doc.add_heading(TITLE, level=0)
     doc.add_paragraph(f"File: {meta.get('name', '')}. {counted(items)}.")
     for result in items:
@@ -530,13 +535,13 @@ figure{margin:1rem 0}figcaption{margin-bottom:.4rem}details{margin:.4rem 0}summa
 .wrap{overflow-x:auto}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}@media print{h2{break-before:auto}table,figure{break-inside:avoid}}"""
 
 
-def to_html(items, meta, images, charts=None, pictures=None, figure=None) -> str:
+def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=None) -> str:
     figure = figure or figures_of(items)
     import base64
 
     e = html.escape
-    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}</style></head><body>",
-           f"<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
+    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body>",
+           f"{logo_html(theme) if theme else ''}<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
     for result in items:
         if own(result) == "heading":
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")

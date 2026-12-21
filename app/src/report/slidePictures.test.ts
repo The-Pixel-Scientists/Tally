@@ -29,7 +29,7 @@ describe('slide pictures', () => {
   it('numbers the charts in Report order, skips those left out, and adds their descriptions', async () => {
     const draw = vi.fn(async () => new Uint8Array([1, 2, 3]));
     const results = [result('r1', [bar('Ages: who/answered?')]), result('r2', [bar('Hidden')], { left_out: true }), result('r3', [bar('Regions')])];
-    const made = await slidePictures(results, draw);
+    const made = await slidePictures(results, undefined, draw);
     expect(draw).toHaveBeenCalledTimes(2);
     expect(made.count).toBe(2);
     expect(made.missed).toEqual([]);
@@ -41,12 +41,12 @@ describe('slide pictures', () => {
       if (chart.title === 'Broken') throw new Error('no');
       return new Uint8Array([1]);
     });
-    const made = await slidePictures([result('r1', [bar('Broken'), bar('Fine')])], draw);
+    const made = await slidePictures([result('r1', [bar('Broken'), bar('Fine')])], undefined, draw);
     expect(made.missed).toEqual(['Broken']);
     expect(names(made.zip)).toEqual(['02 Fine.png', 'Descriptions.txt']);
   });
 
   it('refuses a Report with no charts', async () => {
-    await expect(slidePictures([result('r1', [])], async () => new Uint8Array())).rejects.toThrow('no charts');
+    await expect(slidePictures([result('r1', [])], undefined, async () => new Uint8Array())).rejects.toThrow('no charts');
   });
 });

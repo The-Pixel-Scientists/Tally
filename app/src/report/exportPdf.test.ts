@@ -24,7 +24,7 @@ describe('PDF export', () => {
     };
     const draw = vi.fn(() => ({ svg: '<svg/>', width: 1, height: 1 }));
     const out = withCharts(report, [result], draw);
-    expect(draw).toHaveBeenCalledWith(bar, expect.anything());
+    expect(draw).toHaveBeenCalledWith(bar, expect.anything(), undefined, '#ffffff');
     expect(out.blocks).toEqual([
       { kind: 'heading', level: 1, text: 'Counts' },
       { kind: 'chart', svg: '<svg/>', description: 'A bar chart.' },
