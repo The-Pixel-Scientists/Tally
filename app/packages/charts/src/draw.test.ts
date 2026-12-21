@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, drawChart, logTicks } from './draw.ts';
+import { build, divergingSegments, drawChart, logTicks } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -31,6 +31,7 @@ const charts: Chart[] = [
   { kind: 'scatter', title: 'Groups', x_label: '', y_label: '', points: [[1, 2, 0], [2, 3, 1]], groups: ['a', 'b'], flip_y: true },
   { kind: 'segments', title: 'Dendrogram', y_label: 'Distance', segments: [[[5, 0], [5, 1], [15, 1], [15, 0]]], leaves: ['1', '2'], leaf_step: 10, leaf_start: 5, cut: 0.5 },
   { kind: 'forest', title: 'Forest', x_label: 'Odds ratio', rows: [{ label: 'age', est: 1.2, lo: 0.9, hi: 1.6 }, { label: 'Pooled', est: 1.1, lo: 1, hi: 1.3, summary: true }], ref: 1, log: true },
+  { kind: 'diverging', title: 'Scale', x_label: '% of cases with an answer', categories: ['Disagree', 'Neither', 'Agree'], items: [{ name: 'q1', values: [20, 30, 50] }, { name: 'q2', values: [40, 40, 20] }], neutral: 1, decimals: 1 },
 ];
 
 describe('charts', () => {
@@ -38,6 +39,21 @@ describe('charts', () => {
     const built = build(chart, palette, 600);
     expect(built.plot).not.toBeNull();
     expect(built.plot?.querySelector('g')).not.toBeNull();
+  });
+
+  it('centres a rating scale on its middle answer, and names every answer in the legend', () => {
+    const scale = charts.find((c) => c.kind === 'diverging')!;
+    if (scale.kind !== 'diverging') throw new Error('no scale');
+    const q1 = divergingSegments(scale).filter((s) => s.row === 0);
+    // Disagree 20 sits left of the middle answer's 30, split 15 and 15 across the centre.
+    expect(q1.map((s) => [s.x1, s.x2])).toEqual([[-35, -15], [-15, 15], [15, 65]]);
+    const even = divergingSegments({ ...scale, categories: ['No', 'Yes'], items: [{ name: 'q', values: [30, 70] }], neutral: null });
+    expect(even.map((s) => [s.x1, s.x2])).toEqual([[-30, 0], [0, 70]]);
+    const legend = build(scale, palette, 600).legend;
+    expect(legend.map((l) => l.name)).toEqual(['Disagree', 'Neither', 'Agree']);
+    expect(legend[0]!.colour).not.toBe(legend[2]!.colour);
+    expect(chartTable(scale)?.rows).toEqual([['q1', '20.0%', '30.0%', '50.0%'], ['q2', '40.0%', '40.0%', '20.0%']]);
+    expect(describeChart({ ...scale, description: undefined })).toMatch(/centred on the middle answer, Neither/);
   });
 
   it('keeps a dashed reference line out of the series colours', () => {

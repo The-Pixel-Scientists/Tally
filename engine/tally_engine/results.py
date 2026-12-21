@@ -341,6 +341,15 @@ def heat_chart(title, rows, cols, values, *, lo=-1.0, hi=1.0, decimals=2):
     return {"kind": "heat", "title": title, "rows": [str(r) for r in rows], "cols": [str(c) for c in cols], "values": values, "min": lo, "max": hi, "decimals": decimals}
 
 
+def diverging_chart(title, categories, items, *, neutral=None, x_label="", decimals=1):
+    """A rating scale's items as bars centred on the middle answer.
+    categories: the answers, lowest first; items: [{"name", "values", "n"}],
+    values being each answer's percentage; neutral: the index of the middle
+    answer, split across the centre, or None for an even scale."""
+    return {"kind": "diverging", "title": title, "x_label": x_label, "categories": [str(c) for c in categories],
+            "items": items, "neutral": neutral, "decimals": decimals}
+
+
 def forest_chart(title, rows, *, x_label="", ref=0.0, log=False):
     """rows: [{"label", "est", "lo", "hi", "weight"?, "summary"?}]."""
     return {"kind": "forest", "title": title, "x_label": x_label, "rows": rows, "ref": ref, "log": log}

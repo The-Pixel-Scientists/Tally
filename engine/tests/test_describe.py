@@ -43,6 +43,26 @@ def test_frequencies(s):
     assert out.charts()[0]["studio"]["chartType"] == "grouped"          # a bar chart can go to Chart Studio
 
 
+def test_frequencies_draws_a_rating_scale_as_one_chart(s):
+    out = s.run("frequencies", {"chart": "scale"}, vars=["q1", "q2", "q3"])
+    charts = out.charts()
+    assert [c["kind"] for c in charts] == ["diverging"]
+    c = charts[0]
+    assert len(c["categories"]) == 5 and c["neutral"] == 2
+    tables = out.tables()
+    for item, table in zip(c["items"], tables):
+        # The chart draws the table's valid percentages, answer by answer.
+        assert item["values"] == pytest.approx([r["valid_pct"] for r in table["rows"][:5]])
+        assert sum(item["values"]) == pytest.approx(100)
+    assert c["headline"] and c["description"].startswith("A bar for each of 3 items")
+
+
+def test_frequencies_falls_back_to_a_chart_each_when_the_answers_differ(s):
+    out = s.run("frequencies", {"chart": "scale"}, vars=["q1", "region"])
+    assert [c["kind"] for c in out.charts()] == ["bar", "bar"]
+    assert any("do not share the same answers" in n["text"] for n in out.result["blocks"] if n["type"] == "notice")
+
+
 def test_crosstab_chi_square(s):
     r = ref("crosstab")
     out = s.run("crosstabs", rows=["region"], cols=["satisfied"])

@@ -86,6 +86,12 @@ export function chartTable(chart: Chart): ChartTable | null {
         columns: ['', 'Estimate', '95% CI from', 'to', ...(chart.rows.some((r) => r.weight !== undefined) ? ['Weight'] : [])],
         rows: chart.rows.map((r) => [r.label, num(r.est), num(r.lo), num(r.hi), ...(chart.rows.some((x) => x.weight !== undefined) ? [r.weight === undefined ? '' : num(r.weight, 1)] : [])]),
       };
+    case 'diverging':
+      return {
+        caption: chart.title,
+        columns: ['Item', ...chart.categories],
+        rows: chart.items.map((item) => [item.name, ...chart.categories.map((_, i) => `${fixed(item.values[i] ?? 0, chart.decimals)}%`)]),
+      };
     default:
       return null;
   }
@@ -128,6 +134,8 @@ export function describeChart(chart: Chart): string {
       const summary = chart.rows.find((r) => r.summary);
       return `Forest plot of ${plural(chart.rows.filter((r) => !r.summary).length, 'estimate')} with 95% confidence intervals, against a reference line at ${auto(chart.ref)}${chart.log ? ' on a log scale' : ''}.${summary ? ` ${summary.label}: ${num(summary.est)} (${num(summary.lo)} to ${num(summary.hi)}).` : ''}`;
     }
+    case 'diverging':
+      return `Stacked bars for ${plural(chart.items.length, 'item')}, each split into the answers ${list(chart.categories)}, lowest to the left and centred on ${chart.neutral === null ? 'the line between the two middle answers' : `the middle answer, ${chart.categories[chart.neutral]}`}.`;
     default:
       return (chart as { title?: string }).title ?? '';
   }
