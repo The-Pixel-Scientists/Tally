@@ -3,7 +3,7 @@
 // Arranging the Report (#20): headings and notes of the person's own, a note
 // under a result, moving items, and running another file's Report again.
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -89,6 +89,32 @@ describe('The Report', () => {
     explore.focus();
     await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
     await waitFor(async () => expect(names(await engine.output(FILE)).slice(2, 4)).toEqual(['Explore', 'Crosstabs']));
+  });
+
+  it('moves an item once for every Alt+Up, however fast they come', async () => {
+    const { engine } = await openReport();
+    // The engine takes the moves in the opposite order, as a busy one may.
+    const reorder = engine.reorderOutput.bind(engine);
+    const held: (() => void)[] = [];
+    let settled = 0;
+    vi.spyOn(engine, 'reorderOutput').mockImplementation(async (...args) => {
+      await new Promise<void>((go) => held.push(go));
+      return reorder(...args).finally(() => settled++);
+    });
+    const before = names(await engine.output(FILE));
+    const last = screen.getByRole('heading', { name: before.at(-1) }).closest('article')!;
+    last.focus();
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(last, { key: 'ArrowUp', altKey: true });
+    const moved = [...before];
+    moved.splice(before.length - 4, 0, ...moved.splice(-1, 1));
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    // Let each move through, newest first, until all three have been heard.
+    while (settled < 3) {
+      held.splice(-1, 1).forEach((go) => go());
+      await new Promise((tick) => setTimeout(tick, 10));
+    }
+    expect(names(await engine.output(FILE))).toEqual(moved);
+    await waitFor(() => expect(screen.getAllByRole('article').map((a) => a.querySelector('h2,h3')?.textContent)).toEqual(moved));
   });
 
   it('lets a heading be retyped and removed, with Undo', async () => {

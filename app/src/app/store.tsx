@@ -94,8 +94,11 @@ interface Store {
   addToReport: (kind: OwnItem['kind'], text: string, after?: string) => Promise<OwnItem | null>;
   /** Retypes a heading or note, or sets the note under a result. Resolves true when the engine took it. */
   editReportItem: (id: string, change: { text: string } | { note: string }) => Promise<boolean>;
-  /** Moves an item of the Report to a new place in it. */
-  moveReportItem: (id: string, to: number) => Promise<void>;
+  /**
+   * Moves an item of the Report to a new place in it, or one place up or down
+   * from wherever it is by then, so a key held down moves it every time.
+   */
+  moveReportItem: (id: string, to: number | 'up' | 'down') => Promise<void>;
   /** Runs another file's Report on the open file. */
   replayReport: (from: string) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
@@ -560,22 +563,40 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail],
   );
 
+  // Moves can come faster than React draws: each one starts from the order
+  // the last move left, the engine hears them one at a time and in turn, and
+  // only the answer to the latest one is shown.
+  const latestOutput = useRef(output);
+  useEffect(() => {
+    latestOutput.current = output;
+  }, [output]);
+  const moves = useRef({ queue: Promise.resolve(), count: 0 });
   const moveReportItem = useCallback(
-    async (id: string, to: number) => {
+    async (id: string, to: number | 'up' | 'down') => {
       if (!engine || !file) return;
-      const from = output.findIndex((r) => r.id === id);
-      if (from < 0 || to < 0 || to >= output.length || to === from) return;
-      const next = [...output];
-      next.splice(to, 0, ...next.splice(from, 1));
+      const now = latestOutput.current;
+      const from = now.findIndex((r) => r.id === id);
+      const place = to === 'up' ? from - 1 : to === 'down' ? from + 1 : to;
+      if (from < 0 || place < 0 || place >= now.length || place === from) return;
+      const next = [...now];
+      next.splice(place, 0, ...next.splice(from, 1));
+      latestOutput.current = next;
       setResults(next); // at once; the engine's answer settles it
+      const mine = ++moves.current.count;
+      const sent = moves.current.queue.then(() => engine.reorderOutput(file.id, next.map((r) => r.id)));
+      moves.current.queue = sent.then(
+        () => undefined,
+        () => undefined,
+      );
       try {
-        setResults(await engine.reorderOutput(file.id, next.map((r) => r.id)));
+        const answer = await sent;
+        if (mine === moves.current.count) setResults(answer);
       } catch (error) {
         fail(error);
-        setResults(await engine.output(file.id).catch(() => output));
+        if (mine === moves.current.count) setResults(await engine.output(file.id).catch(() => now));
       }
     },
-    [engine, file, output, fail],
+    [engine, file, fail],
   );
 
   const replayReport = useCallback(

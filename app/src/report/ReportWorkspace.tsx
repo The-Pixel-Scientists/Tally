@@ -88,7 +88,7 @@ export function ReportWorkspace() {
   }
 
   // Moving keeps the item in view and focused, so Alt+Up can be pressed again.
-  function move(id: string, to: number) {
+  function move(id: string, to: number | 'up' | 'down') {
     void moveReportItem(id, to);
     requestAnimationFrame(() => {
       const el = cards.current.get(id);
@@ -97,11 +97,11 @@ export function ReportWorkspace() {
     });
   }
 
-  function onItemKey(e: KeyboardEvent, id: string, at: number) {
+  function onItemKey(e: KeyboardEvent, id: string) {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target !== e.currentTarget) return;
     e.preventDefault();
     learnt('move');
-    move(id, e.key === 'ArrowUp' ? at - 1 : at + 1);
+    move(id, e.key === 'ArrowUp' ? 'up' : 'down');
   }
 
   /** Opens the editor for a new heading or note just after the item being read. */
@@ -183,14 +183,14 @@ export function ReportWorkspace() {
             return (
               <Fragment key={r.id}>
                 {isResult(r) ? (
-                  <ResultCard result={r} highlight={r.id === focusResult} onDelete={() => remove(r.id)} tools={tools} ref={keep} onKeyDown={(e) => onItemKey(e, r.id, at)} />
+                  <ResultCard result={r} highlight={r.id === focusResult} onDelete={() => remove(r.id)} tools={tools} ref={keep} onKeyDown={(e) => onItemKey(e, r.id)} />
                 ) : (
                   <section
                     ref={keep}
                     id={`result-${r.id}`}
                     tabIndex={-1}
                     aria-label={r.kind === 'heading' ? r.text : 'Your note'}
-                    onKeyDown={(e) => onItemKey(e, r.id, at)}
+                    onKeyDown={(e) => onItemKey(e, r.id)}
                     className="scroll-mt-6 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-accent-soft"
                   >
                     <OwnItemView item={r} tools={tools} onDelete={() => remove(r.id)} />

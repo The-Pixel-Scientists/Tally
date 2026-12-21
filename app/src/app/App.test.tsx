@@ -371,6 +371,7 @@ describe('Tally', () => {
     await user.click(within(welcome).getByRole('button', { name: 'Start in Expert' }));
     expect(screen.queryByRole('dialog', { name: 'Welcome to Tally' })).toBeNull();
     expect(localStorage.getItem('tally.mode')).toBe('expert');
+    await waitFor(() => expect(document.activeElement?.id).toBe('workspace'));
     await user.click(screen.getByRole('button', { name: /^Analyse/ }));
     expect(screen.getByRole('navigation', { name: 'Analyses' })).toBeTruthy();
   });
