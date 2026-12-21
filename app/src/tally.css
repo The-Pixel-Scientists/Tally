@@ -92,3 +92,16 @@
   line-height: 1.35rem;
   tab-size: 4;
 }
+
+/*
+ * In forced colours the shaded background that marks the open file, the
+ * workspace, the chosen analysis or the Basic goal is drawn away, so mark
+ * them with an outline in the system's highlight colour instead.
+ */
+@media (forced-colors: active) {
+  :is(button, a)[aria-current]:not([aria-current='false']),
+  button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
