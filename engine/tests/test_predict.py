@@ -205,3 +205,14 @@ def test_moderation(s):
     same_coefficients(out.table("Model")["rows"], r)
     slopes = out.table("Effect of")["rows"]
     close(slopes[0]["b"], r["slope_low"]); close(slopes[0]["se"], r["slope_low_se"]); close(slopes[2]["b"], r["slope_high"])
+
+
+def test_mediation_path_diagram_reads_the_paths_table(s):
+    out = s.run("mediation", {"samples": 500}, x=["age"], m=["score1"], y=["score2"])
+    [c] = out.charts()
+    rows = out.table("Paths")["rows"]
+    ind = out.table("Indirect effect")["rows"][0]
+    assert c["kind"] == "paths" and [p["name"] for p in c["paths"]] == ["a", "b", "c′"]
+    assert [p["b"] for p in c["paths"]] == [rows[0]["b"], rows[1]["b"], rows[3]["b"]] and c["total"]["b"] == rows[2]["b"]
+    assert (c["indirect"]["b"], c["indirect"]["lo"], c["indirect"]["hi"]) == (ind["effect"], ind["lo"], ind["hi"])
+    assert not s.run("mediation", {"samples": 200, "chart": False}, x=["age"], m=["score1"], y=["score2"]).charts()

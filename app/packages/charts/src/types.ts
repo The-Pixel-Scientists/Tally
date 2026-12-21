@@ -210,6 +210,17 @@ export interface ResidualsChart {
   note?: string;
 }
 
+/** A mediation model as a path diagram: X to M (a), M to Y (b) and X to Y directly (c′). */
+export interface PathsChart {
+  kind: 'paths';
+  title: string;
+  nodes: { x: string; m: string; y: string };
+  paths: { name: string; from: 'x' | 'm'; to: 'm' | 'y'; b: number; lo: number; hi: number; p: number }[];
+  total: { b: number; lo: number; hi: number; p: number };
+  indirect: { b: number; lo: number; hi: number };
+  decimals: number;
+}
+
 /** Estimates, such as means, as dots with their 95% intervals as lines. */
 export interface DotChart {
   kind: 'dots';
@@ -255,4 +266,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart) & ChartWords;

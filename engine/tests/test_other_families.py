@@ -565,3 +565,29 @@ def test_linear_regression_four_checks_agree_with_the_unusual_cases_table(s):
     # On the Q-Q plot the smallest standardised residual sits at the lowest normal quantile.
     assert pts[np.argmin(pts[:, 2]), 5] == pts[:, 5].min()
     assert [k["cook"] for k in c["contours"]] == [0.5, 1.0]
+
+
+def test_johnson_neyman_band_is_the_models_and_its_bounds_sit_where_it_leaves_zero(s):
+    import statsmodels.api as sm
+    from scipy import stats as st
+
+    out = s.run("moderation", {"jn": True, "chart": False}, x=["age"], w=["income"], y=["score1"])
+    [c] = out.charts()
+    assert c["kind"] == "line" and c["series"][1]["dashed"]
+    eff = c["series"][0]
+    raw = data("study")[["age", "income", "score1"]].apply(lambda v: v.where(v >= 0)).dropna()
+    x, w, y = (raw[v].to_numpy(dtype=float) for v in ("age", "income", "score1"))
+    xc, wc = x - x.mean(), w - w.mean()
+    fit = sm.OLS(y, np.column_stack([np.ones(len(y)), xc, wc, xc * wc])).fit()
+    V = fit.cov_params()
+    t = st.t.ppf(0.975, fit.df_resid)
+    for g, b, lo in zip(c["x"], eff["values"], eff["lo"]):
+        at = g - w.mean()
+        se = np.sqrt(V[1, 1] + 2 * at * V[1, 3] + at * at * V[3, 3])
+        assert b == pytest.approx(fit.params[1] + fit.params[3] * at) and lo == pytest.approx(b - t * se)
+    for row in out.table("Johnson-Neyman")["rows"]:
+        if row["value"] is not None:
+            at = row["value"] - w.mean()
+            b = fit.params[1] + fit.params[3] * at
+            se = np.sqrt(V[1, 1] + 2 * at * V[1, 3] + at * at * V[3, 3])
+            assert min(abs(b - t * se), abs(b + t * se)) < 0.01 * se

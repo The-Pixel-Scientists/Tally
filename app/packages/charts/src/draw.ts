@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, ResidualsChart, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -624,6 +624,77 @@ function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
   return { plot, legend: [...legend, { name: `${centre}, with its 95% confidence interval`, colour: p.ink, line: 'solid' }] };
 }
 
+/** Where a path diagram's boxes sit, in a picture `w` wide and `h` high: X bottom left, M top centre, Y bottom right. */
+export function pathLayout(w: number, h: number) {
+  const bw = Math.min(170, w * 0.28);
+  const bh = 44;
+  return {
+    box: { w: bw, h: bh },
+    x: { cx: 12 + bw / 2, cy: h - 30 - bh / 2 },
+    m: { cx: w / 2, cy: 16 + bh / 2 },
+    y: { cx: w - 12 - bw / 2, cy: h - 30 - bh / 2 },
+  };
+}
+
+// Each diagram names its own arrowhead, so two on one page never share an id.
+let arrows = 0;
+
+function paths(c: PathsChart, p: ChartTheme, width: number): Built {
+  const doc = target ?? document;
+  const NS = 'http://www.w3.org/2000/svg';
+  const w = Math.min(width, 620);
+  const h = 250;
+  const L = pathLayout(w, h);
+  const el = (tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const e = doc.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const out = el('svg', { width: w, height: h, viewBox: `0 0 ${w} ${h}` }) as SVGSVGElement;
+  const defs = el('defs', {});
+  const arrowId = `tally-arrow-${++arrows}`;
+  const marker = el('marker', { id: arrowId, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: 'auto-start-reverse' });
+  marker.append(el('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: p.ink }));
+  defs.append(marker);
+  out.append(defs);
+  const g = el('g', {});
+  out.append(g);
+  const fmt = (v: number) => fixed(v, c.decimals);
+  const star = (pv: number) => (pv < 0.001 ? 'p < .001' : `p = ${fixed(pv, 3).replace(/^0/, '')}`);
+  // Where a line from one box's centre towards another leaves the box's edge.
+  const edge = (from: { cx: number; cy: number }, to: { cx: number; cy: number }) => {
+    const dx = to.cx - from.cx;
+    const dy = to.cy - from.cy;
+    const k = Math.min(dx === 0 ? Infinity : L.box.w / 2 / Math.abs(dx), dy === 0 ? Infinity : L.box.h / 2 / Math.abs(dy));
+    return { x: from.cx + dx * k, y: from.cy + dy * k };
+  };
+  for (const path of c.paths) {
+    const a = L[path.from];
+    const b = L[path.to];
+    const s0 = edge(a, b);
+    const s1 = edge(b, a);
+    const clear = path.lo > 0 || path.hi < 0;
+    g.append(el('line', { x1: s0.x, y1: s0.y, x2: s1.x, y2: s1.y, stroke: p.ink, 'stroke-width': clear ? 2 : 1.25, 'stroke-dasharray': clear ? '' : '5 4', 'marker-end': `url(#${arrowId})` }));
+    const mx = (s0.x + s1.x) / 2;
+    const my = (s0.y + s1.y) / 2;
+    const above = path.from === 'x' && path.to === 'y';
+    const side = path.from === 'x' ? -1 : 1;
+    const tx = above ? mx : mx + side * 20;
+    const ty = above ? my - 24 : my - 6;
+    const anchor = above ? 'middle' : side < 0 ? 'end' : 'start';
+    g.append(el('text', { x: tx, y: ty, 'text-anchor': anchor, fill: p.ink, 'font-size': 12, 'font-weight': 600 }, `${path.name} = ${fmt(path.b)}`));
+    g.append(el('text', { x: tx, y: ty + 14, 'text-anchor': anchor, fill: p.muted, 'font-size': 11 }, `${star(path.p)}`));
+  }
+  for (const key of ['x', 'm', 'y'] as const) {
+    const n = L[key];
+    g.append(el('rect', { x: n.cx - L.box.w / 2, y: n.cy - L.box.h / 2, width: L.box.w, height: L.box.h, rx: 6, fill: p.surface, stroke: p.ink, 'stroke-width': 1.5 }));
+    g.append(el('text', { x: n.cx, y: n.cy + 4, 'text-anchor': 'middle', fill: p.ink, 'font-size': 13 }, c.nodes[key]));
+  }
+  g.append(el('text', { x: w / 2, y: h - 8, 'text-anchor': 'middle', fill: p.muted, 'font-size': 11 }, `Indirect effect a × b = ${fmt(c.indirect.b)} (95% CI ${fmt(c.indirect.lo)} to ${fmt(c.indirect.hi)}); total effect c = ${fmt(c.total.b)}`));
+  return { plot: out, legend: [{ name: 'Interval clear of zero', colour: p.ink, line: 'solid' }, { name: 'Interval includes zero', colour: p.ink, line: 'dashed' }] };
+}
+
 /** The four panels of a residual check, each with its points, line and labels, in reading order. */
 export function residualPanels(c: ResidualsChart) {
   const pts = c.points.map(([fitted, resid, std, lev, cook, q]) => ({ fitted, resid, std, lev, cook, q, root: Math.sqrt(Math.abs(std)) }));
@@ -778,6 +849,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return slope(chart, palette, width);
     case 'residuals':
       return residuals(chart, palette, width);
+    case 'paths':
+      return paths(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }
