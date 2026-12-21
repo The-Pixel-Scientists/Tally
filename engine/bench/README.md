@@ -56,6 +56,29 @@ The same data opened from CSV (`--format csv`):
   the person sees. DuckDB, which #23 suggested for the grid and simple tables, is not needed for
   now: the Data view reads only its window, and the analyses read only their columns.
 
+## Measured again, 21 December 2026
+
+After the speed-ups of 21 December (PRs 190, 201, 222, 224, 226, 230 and 232), the same machine and
+file:
+
+| Cases | Parquet MB | Open | Data window | Data check | Frequencies | Descriptives | Crosstabs, weighted | Regression | Compute | CSV download | Peak memory |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1,000,000 | 126 | 2.9 s | 0.02 s | 2.5 s | 0.14 s | 0.43 s | 0.76 s | 0.61 s | 1.8 s | 2.4 s | 1.4 GB |
+| 2,000,000 | 252 | 7.5 s | 0.02 s | 5.4 s | 0.26 s | 0.72 s | 1.36 s | 1.52 s | 2.7 s | 4.3 s | 2.5 GB |
+| 5,000,000 | 629 | 24.6 s | 0.03 s | 16.0 s | 0.66 s | 1.89 s | 4.61 s | 3.81 s | 7.6 s | 12.8 s | 4.3 GB |
+
+- The data check at a million cases went from 7.6 s to 2.5 s: it no longer counts every value of a
+  measure with very many (the count saved with the file says enough), and looks up possible no-answer
+  codes by comparing with each rather than through a hash table.
+- Writing the data (opening, and any change that rewrites the file) no longer builds a dictionary of
+  values for a column that has a different value for nearly every case. Compute at five million cases
+  went from 11.0 s to 7.6 s, and the stored file is about a sixth smaller.
+- A CSV download writes up to four batches of cases at once and puts their text out in order: the
+  same bytes, at a million cases in 2.4 s rather than 3.6 s.
+- Descriptives works out skewness and kurtosis in one pass (the same figures as before, to about
+  1e-12), and weighted analyses on a file with only a weight are as quick as before the move to
+  whole-sample standard errors (#176).
+
 ## Memory over time and low-power laptops
 
 `leaks.py` opens a file, runs six analyses, makes and undoes a change, downloads, saves a project and
