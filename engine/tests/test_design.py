@@ -101,6 +101,29 @@ def test_rao_scott(sd):
         assert rs["df"] == f"{r['df1']:.2f}, {r['df2']:.1f}"
 
 
+def test_intervals_on_a_crosstabs_column_percentages(sd, sw, s):
+    """Each column is a domain of the sample: R's svyciprop on a subset, on
+    the logit scale with the subset's own degrees of freedom. The chart
+    draws the same intervals. Without a weight, Wilson's interval."""
+    for fixture, name in ((sd, "crosstab_ci_design"), (sw, "crosstab_ci_weighted")):
+        out = fixture.run("crosstabs", {"ci": True}, rows=["region"], cols=["gender"])
+        rows = out.tables()[0]["rows"]
+        lo = [r for r in rows if r["stat"] == "95% CI from" and not r["_total"]]
+        hi = [r for r in rows if r["stat"] == "to" and not r["_total"]]
+        for j, key in enumerate(["c0", "c1", "total"]):
+            for i in range(4):
+                close(lo[i][key], 100 * R[name][j][i][0]); close(hi[i][key], 100 * R[name][j][i][1])
+        chart = out.charts()[0]
+        assert chart["errors"] == [[[lo[i][f"c{j}"], hi[i][f"c{j}"]] for i in range(4)] for j in range(2)]
+    plain = s.run("crosstabs", {"ci": True}, rows=["region"], cols=["gender"]).tables()[0]["rows"]
+    counts = [r for r in plain if r["stat"] == "Count" and not r["_total"]]
+    women = sum(r["c0"] for r in counts)
+    from statsmodels.stats.proportion import proportion_confint
+    want = proportion_confint(counts[0]["c0"], women, method="wilson")
+    got = [r["c0"] for r in plain if r["stat"] in ("95% CI from", "to")][:2]
+    close(got[0], 100 * want[0]); close(got[1], 100 * want[1])
+
+
 # ---------------------------------------------------------------- tests of means
 
 def test_t_tests(sd):

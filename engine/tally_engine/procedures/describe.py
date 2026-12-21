@@ -429,6 +429,8 @@ def cramers_v(pearson: float, n: float, shape: tuple[int, int]) -> float:
         Opt("bases", "Cases and effective sample size (effective n) of each group, on a weighted file", "check", True),
         Opt("compare", "Compare the groups' percentages, pair by pair", "check", False,
             hint="A two-proportion z-test on each answer, for up to six groups. On a weighted file it uses the groups' effective sample sizes, as many survey reports do"),
+        Opt("ci", "95% confidence intervals for the column percentages", "check", False,
+            hint="Each column is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method"),
         Opt("chart", "Clustered bar chart", "check", True),
     ],
     about="A two-way table with percentages, the chi-square test and measures of association.",
@@ -511,6 +513,10 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             lines.append((f"% within {ctx.short(cname, WHOLE_LABEL)}", "pct", 100 * table / ct[None, :], 100 * rt / tot, np.full(C, 100.0), 100.0))
         if "total" in o["percentages"]:
             lines.append(("% of total", "pct", 100 * table / tot, 100 * rt / tot, 100 * ct / tot, 100.0))
+    if o.get("ci"):
+        ci_lo, ci_hi = column_intervals(ctx, ri, ci, w, table, counts)
+        lines.append(("95% CI from", "pct", 100 * ci_lo[:, :C], 100 * ci_lo[:, C], np.full(C, np.nan), np.nan))
+        lines.append(("to", "pct", 100 * ci_hi[:, :C], 100 * ci_hi[:, C], np.full(C, np.nan), np.nan))
     if o["residuals"]:
         lines.append(("Adjusted residual", "num1", adj, np.full(R, np.nan), np.full(C, np.nan), np.nan))
     if not lines:
@@ -545,6 +551,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             for label, per, whole in (("Cases", counts.sum(axis=0), len(df)), ("Effective n", eff_c, eff_all)):
                 rows.append({"row": "Base", "stat": label, "_format": "int", **{f"c{j}": per[j] for j in range(C)}, "total": whole})
         notes.append("Effective n is the effective sample size: what a group's cases are worth once their weights are unequal, (sum of weights)² / sum of squared weights. Judge a small group by it.")
+    if o.get("ci"):
+        notes.append(f"Intervals are for the % within {ctx.short(cname, WHOLE_LABEL)}, each group of it a part of the sample (the Total column: all the cases in the table): "
+                     + ("made on the logit scale from linearised standard errors, with each group's own design degrees of freedom." if ctx.weighted else "Wilson's method."))
     res.table(title, cols, rows, notes, spanner=ctx.short(cname))
     if within_rows:
         small_base_notice(res, ctx, rname, rl, counts.sum(axis=1))
@@ -667,8 +676,35 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     if o["chart"] and R <= 12 and C <= 8:
         with np.errstate(divide="ignore", invalid="ignore"):
             share = 100 * table / ct[None, :]
-        res.chart(told(bar_chart(title, rl, [{"name": cl[j], "values": [float(share[i, j]) for i in range(R)]} for j in range(C)], y_label=f"% within {ctx.short(cname, 30)}", suffix="%", horizontal=max(len(x) for x in rl) > 18),
+        errors = [[[100 * ci_lo[i, j], 100 * ci_hi[i, j]] for i in range(R)] for j in range(C)] if o.get("ci") else None      # design-based with a weight on
+        res.chart(told(bar_chart(title, rl, [{"name": cl[j], "values": [float(share[i, j]) for i in range(R)]} for j in range(C)], y_label=f"% within {ctx.short(cname, 30)}", suffix="%",
+                                 horizontal=max(len(x) for x in rl) > 18, errors=errors),
                        **crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), float(counts.sum()))))
+
+
+def column_intervals(ctx, ri, ci, w, table, counts) -> tuple[np.ndarray, np.ndarray]:
+    """95% intervals for a crosstab's column percentages, as fractions: R
+    rows by C + 1 columns, the last for the Total column. Each column is a
+    domain of the sample. With a weight on, the interval is made on the
+    logit scale from the domain's linearised standard error and its own
+    design degrees of freedom (survey::svyciprop, method "logit", on a
+    subset); without one, Wilson's."""
+    R, C = table.shape
+    lo, hi = np.full((R, C + 1), np.nan), np.full((R, C + 1), np.nan)
+    for j in range(C + 1):
+        inside = np.ones(len(ri), dtype=bool) if j == C else ci == j
+        if not inside.any():
+            continue
+        n_j = counts.sum() if j == C else counts[:, j].sum()
+        part = table.sum(axis=1) if j == C else table[:, j]
+        df_j = survey.design_df(w[inside]) if ctx.weighted else None
+        for i in range(R):
+            if ctx.weighted:
+                p, se = survey.domain_mean_se((ri == i).astype("float64"), w, inside)
+                lo[i, j], hi[i, j] = logit_ci(p, se, df_j)
+            else:
+                lo[i, j], hi[i, j] = proportion_ci(part[i], n_j)
+    return lo, hi
 
 
 def crosstab_words(share, rl: list[str], cl: list[str], rname: str, cname: str, n: float) -> dict:
