@@ -62,7 +62,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, chooser, export as exporting, memory, project, quality, readers, replay, transforms
+from . import addons, assistant, chooser, export as exporting, memory, notes, project, quality, readers, replay, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -873,7 +873,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             theirs = files.read_output(source)
             if wanted is not None:
                 theirs = [r for r in theirs if r.get("id") in set(wanted)]
-            made, skipped = [], []
+            made, skipped, ran = [], [], []
             for item in theirs:
                 if item.get("kind") in OWN_ITEMS:
                     made.append({**item, "id": secrets.token_hex(6), "at": iso()})
@@ -893,8 +893,15 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     result["note"] = item["note"]
                 carry_chart_edits(item, result)
                 made.append(result)
+                ran.append((item, result))
             if not any(r.get("kind") not in OWN_ITEMS for r in made) and skipped:
                 made = []                           # nothing ran: leave the output as it was
+            # Figures quoted in the notes follow their results to the new run (#94).
+            ids = {old.get("id"): new["id"] for old, new in ran}
+            for item in made:
+                for key in ("text", "note") if item.get("kind") == "note" else ("note",):
+                    if item.get(key):
+                        item[key] = notes.moved_figures(item[key], ids)
             items = files.read_output(file_id) + made
             files.write_output(file_id, items[-OUTPUT_LIMIT:])
             return {"results": made, "skipped": skipped}

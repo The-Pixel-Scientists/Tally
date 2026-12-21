@@ -11,8 +11,12 @@ import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useId, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
+import { useStore } from '../app/store.tsx';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
+import { FigureNode } from './figureNode.ts';
+import { FigurePicker } from './FigurePicker.tsx';
+import { figureAt } from './figures.ts';
 import { safeHref } from './richText.ts';
 
 const MOST = 4000;
@@ -23,10 +27,13 @@ export function RichEditor({
   label,
   initial,
   saveLabel,
+  near,
   onSave,
   onCancel,
 }: {
   label: string;
+  /** The result the note is about, offered first when quoting a figure. */
+  near?: string;
   initial: string;
   saveLabel: string;
   /** Resolves true when the words were kept, and the editor closes. */
@@ -36,6 +43,8 @@ export function RichEditor({
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState<string | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const { results } = useStore();
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -48,6 +57,7 @@ export function RichEditor({
         underline: false,
         link: { openOnClick: false, autolink: true, protocols: ['mailto'], isAllowedUri: (url) => !!safeHref(url) },
       }),
+      FigureNode.configure({ lookup: (ref) => figureAt(results, ref) }),
       Markdown,
     ],
     content: initial,
@@ -91,6 +101,7 @@ export function RichEditor({
       e.preventDefault();
       e.stopPropagation();
       if (linking !== null) setLinking(null);
+      else if (quoting) setQuoting(false);
       else onCancel();
     } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -127,6 +138,7 @@ export function RichEditor({
           {button('Italic', !!state?.italic, () => editor.chain().focus().toggleItalic().run(), <span aria-hidden="true" className="font-serif italic">I</span>, 'Control+I')}
           {button('Bulleted list', !!state?.bullets, () => editor.chain().focus().toggleBulletList().run(), <span aria-hidden="true">•≡</span>, 'Control+Shift+8')}
           {button('Numbered list', !!state?.numbers, () => editor.chain().focus().toggleOrderedList().run(), <span aria-hidden="true">1.</span>, 'Control+Shift+7')}
+          {button('Quote a figure', quoting, () => setQuoting((q) => !q), <span aria-hidden="true" className="tabular-nums">1.23</span>)}
           {button('Link', !!state?.link, () => setLinking((editor.getAttributes('link').href as string | undefined) ?? 'https://'), <span aria-hidden="true" className="underline">Link</span>)}
         </div>
       )}
@@ -149,6 +161,19 @@ export function RichEditor({
           </label>
           <Button onClick={applyLink}>{linking.trim() ? 'Add the link' : 'Remove the link'}</Button>
         </div>
+      )}
+      {quoting && editor && (
+        <FigurePicker
+          near={near}
+          onCancel={() => {
+            setQuoting(false);
+            editor.commands.focus();
+          }}
+          onPick={(ref) => {
+            editor.chain().focus().insertContent({ type: 'figure', attrs: { ref } }).insertContent(' ').run();
+            setQuoting(false);
+          }}
+        />
       )}
       <EditorContent editor={editor} id={`${id}-text`} />
       <div className="flex flex-wrap items-center gap-2">

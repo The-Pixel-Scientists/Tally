@@ -12,7 +12,7 @@ import html
 import io
 
 from .datasets import Problem, formulas_as_text
-from .notes import note_docx, note_html, plain_lines
+from .notes import figure_place, note_docx, note_html, plain_lines
 from .results import COUNT_WHOLE_FROM, context_words, format_value
 
 TITLE = "Tally output"
@@ -93,6 +93,25 @@ def source_line(chart: dict) -> str:
     if isinstance(f.get("n"), (int, float)):
         bits.append(f"N = {int(f['n']):,}" + (f" {f['n_label']}" if f.get("n_label") else ""))
     return " · ".join(bits)
+
+
+def figures_of(items: list[dict]):
+    """What each figure quoted in a note shows (#94): the cell of a result's
+    table at its place, as the table shows it, or "" where it has gone."""
+    by_id = {r.get("id"): r for r in items if not own(r)}
+
+    def figure(ref: str) -> str:
+        place = figure_place(ref)
+        if not place:
+            return ""
+        rid, b, row, key = place
+        blocks = (by_id.get(rid) or {}).get("blocks") or []
+        block = blocks[b] if b < len(blocks) else None
+        if not block or block.get("type") != "table" or row >= len(block.get("rows") or []):
+            return ""
+        column = next((c for c in block["columns"] if c.get("key") == key), None)
+        return cell_text(block["rows"][row], column) if column else ""
+    return figure
 
 
 def edited(items: list[dict]) -> list[dict]:
@@ -217,6 +236,7 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
 # ---------------------------------------------------------------- Word
 
 def to_docx(items, meta, images, charts) -> bytes:
+    figure = figures_of(items)
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt, RGBColor
@@ -235,7 +255,7 @@ def to_docx(items, meta, images, charts) -> bytes:
             doc.add_heading(result["text"], level=1)
             continue
         if own(result) == "note":
-            note_docx(doc, result["text"])
+            note_docx(doc, result["text"], figure)
             continue
         doc.add_heading(result.get("title") or "Result", level=1)
         note = describe_context(result)
@@ -323,7 +343,7 @@ def to_docx(items, meta, images, charts) -> bytes:
                 if said and said["table"]:
                     chart_table_docx(doc, said["table"], Pt)
         if result.get("note"):
-            note_docx(doc, result["note"])
+            note_docx(doc, result["note"], figure)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
@@ -361,6 +381,7 @@ EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", 
 
 
 def to_xlsx(items, meta, charts=None) -> bytes:
+    figure = figures_of(items)
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
@@ -381,7 +402,7 @@ def to_xlsx(items, meta, charts=None) -> bytes:
             name = name[:28] + f"_{len(used)}"
         used.add(name)
         ws = wb.create_sheet(name)
-        r = own_lines(ws, before, 1, Font)
+        r = own_lines(ws, before, 1, Font, figure)
         before = []
         ws.cell(r, 1, result.get("title") or "Result").font = Font(bold=True, size=14)
         note = describe_context(result)
@@ -464,27 +485,27 @@ def to_xlsx(items, meta, charts=None) -> bytes:
                     ws.cell(r, 1, f).font = Font(italic=True, size=9, color="555555")
                     r += 1
                 r += 1
-        for line in plain_lines(result.get("note") or ""):
+        for line in plain_lines(result.get("note") or "", figure):
             ws.cell(r, 1, line)
             r += 1
         for j, w in widths.items():
             ws.column_dimensions[get_column_letter(j)].width = w + 3
     if before or not wb.sheetnames:
-        own_lines(wb.create_sheet("Notes" if before else "Output"), before, 1, Font)
+        own_lines(wb.create_sheet("Notes" if before else "Output"), before, 1, Font, figure)
     formulas_as_text(wb)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
-def own_lines(ws, items: list[dict], r: int, Font) -> int:
+def own_lines(ws, items: list[dict], r: int, Font, figure=None) -> int:
     """The person's headings and notes, from row r; gives the next free row."""
     for item in items:
         if own(item) == "heading":
             ws.cell(r, 1, item["text"]).font = Font(bold=True, size=16)
             r += 2
         else:
-            for line in plain_lines(item["text"]):
+            for line in plain_lines(item["text"], figure):
                 ws.cell(r, 1, line)
                 r += 1
             r += 1
@@ -506,6 +527,7 @@ figure{margin:1rem 0}figcaption{margin-bottom:.4rem}details{margin:.4rem 0}summa
 
 
 def to_html(items, meta, images, charts=None, pictures=None) -> str:
+    figure = figures_of(items)
     import base64
 
     e = html.escape
@@ -516,7 +538,7 @@ def to_html(items, meta, images, charts=None, pictures=None) -> str:
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")
             continue
         if own(result) == "note":
-            out.append(note_html(result["text"]))
+            out.append(note_html(result["text"], "", figure))
             continue
         out.append(f"<h2>{e(result.get('title') or 'Result')}</h2>")
         note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
@@ -575,6 +597,6 @@ def to_html(items, meta, images, charts=None, pictures=None) -> str:
                     note = f"<p class=\"fn\">{e(t['note'])}</p>" if t["note"] else ""
                     out.append(f"<details><summary>Data behind the chart</summary><div class=\"wrap\"><table>{caption}<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{note}</details>")
         if result.get("note"):
-            out.append(note_html(result["note"], "note"))
+            out.append(note_html(result["note"], "note", figure))
     out.append("</body></html>")
     return "".join(out)

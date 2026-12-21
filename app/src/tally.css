@@ -127,3 +127,10 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* A figure quoted from a result (#94): marked so a reader knows it follows the result. */
+.tally-figure {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--color-accent);
+  text-underline-offset: 3px;
+}

@@ -13,6 +13,8 @@ import re
 BULLET = re.compile(r"^\s*[-*+]\s+(.*)$")
 NUMBER = re.compile(r"^\s*\d{1,3}[.)]\s+(.*)$")
 LINK = re.compile(r"^\[([^\]]*)\]\(([^)\s]+)\)")
+FIGURE = re.compile(r"^\{\{figure:([0-9A-Za-z_-]+/\d+/\d+/[^\s{}/]+)\}\}")
+FIGURES = re.compile(r"\{\{figure:([0-9A-Za-z_-]+)(/\d+/\d+/[^\s{}/]+)\}\}")
 
 
 def safe_href(url: str) -> str | None:
@@ -60,6 +62,11 @@ def inline(text: str) -> list[dict]:
             else:
                 push()
                 italic = not italic
+        elif c == "{" and (m := FIGURE.match(text[i:])):
+            push()
+            spans.append({"text": "", "figure": m.group(1), **({"bold": True} if bold else {}), **({"italic": True} if italic else {})})
+            i += len(m.group(0))
+            continue
         elif c == "[" and (m := LINK.match(text[i:])):
             push()
             href = safe_href(m.group(2))
@@ -75,7 +82,7 @@ def inline(text: str) -> list[dict]:
     for k, s in enumerate(spans):
         if k + 1 < len(spans) and spans[k + 1].get("br") and not s.get("br"):
             s = {**s, "text": re.sub(r" {2,}$", "", s["text"])}
-        if s.get("br") or s["text"]:
+        if s.get("br") or s.get("figure") or s["text"]:
             out.append(s)
     return out
 
@@ -112,13 +119,40 @@ def note_blocks(text: str) -> list[dict]:
     return blocks
 
 
-def plain_lines(text: str) -> list[str]:
+def figure_place(ref: str) -> tuple[str, int, int, str] | None:
+    """A figure's place, from its reference: result id, block, row and column key."""
+    from urllib.parse import unquote
+
+    parts = ref.split("/")
+    if len(parts) != 4 or not parts[1].isdigit() or not parts[2].isdigit():
+        return None
+    return parts[0], int(parts[1]), int(parts[2]), unquote(parts[3])
+
+
+def moved_figures(text: str, ids: dict[str, str]) -> str:
+    """The note with each figure pointing at the new result its old one became
+    when the Report was run again (#94); figures of results that did not run
+    are left as they were, and read as gone."""
+    return FIGURES.sub(lambda m: f"{{{{figure:{ids.get(m.group(1), m.group(1))}{m.group(2)}}}}}", text or "")
+
+
+GONE = "[figure no longer in the output]"
+
+
+def shown(span: dict, figure=None) -> str:
+    """A span's words, or for a figure what its place holds now."""
+    if not span.get("figure"):
+        return span["text"]
+    return (figure(span["figure"]) if figure else "") or GONE
+
+
+def plain_lines(text: str, figure=None) -> list[str]:
     """The note's words alone, a line for each paragraph or list item, lists
     marked with a bullet or their number: for a spreadsheet's cells."""
     out = []
     for b in note_blocks(text):
         def words(spans):
-            return "".join(" " if s.get("br") else s["text"] for s in spans)
+            return "".join(" " if s.get("br") else shown(s, figure) for s in spans)
         if b["kind"] == "p":
             out.append(words(b["spans"]))
         else:
@@ -126,11 +160,16 @@ def plain_lines(text: str) -> list[str]:
     return out
 
 
-def html_spans(spans: list[dict]) -> str:
+def html_spans(spans: list[dict], figure=None) -> str:
     out = []
     for s in spans:
         if s.get("br"):
             out.append("<br>")
+            continue
+        if s.get("figure"):
+            t = html.escape(shown(s, figure))
+            t = f"<em>{t}</em>" if s.get("italic") else t
+            out.append(f"<strong>{t}</strong>" if s.get("bold") else t)
             continue
         t = html.escape(s["text"])
         if s.get("italic"):
@@ -143,19 +182,19 @@ def html_spans(spans: list[dict]) -> str:
     return "".join(out)
 
 
-def note_html(text: str, cls: str = "") -> str:
+def note_html(text: str, cls: str = "", figure=None) -> str:
     attr = f" class=\"{cls}\"" if cls else ""
     out = []
     for b in note_blocks(text):
         if b["kind"] == "p":
-            out.append(f"<p{attr}>{html_spans(b['spans'])}</p>")
+            out.append(f"<p{attr}>{html_spans(b['spans'], figure)}</p>")
         else:
-            items = "".join(f"<li>{html_spans(item)}</li>" for item in b["items"])
+            items = "".join(f"<li>{html_spans(item, figure)}</li>" for item in b["items"])
             out.append(f"<{b['kind']}{attr}>{items}</{b['kind']}>")
     return "".join(out)
 
 
-def note_docx(doc, text: str) -> None:
+def note_docx(doc, text: str, figure=None) -> None:
     """The note into a Word document: runs in bold and italic, lists in
     Word's own list styles, and a link's address after its words."""
     def fill(para, spans):
@@ -163,7 +202,7 @@ def note_docx(doc, text: str) -> None:
             if s.get("br"):
                 para.add_run().add_break()
                 continue
-            run = para.add_run(s["text"])
+            run = para.add_run(shown(s, figure))
             run.bold = s.get("bold") or None
             run.italic = s.get("italic") or None
             if s.get("href") and s["href"] != s["text"]:

@@ -30,7 +30,7 @@ export function TextEditor(props: Parameters<typeof LineEditor>[0]) {
   if (props.lines === 'many')
     return (
       <Suspense fallback={<p className="text-sm text-muted">Opening the editor…</p>}>
-        <RichEditor label={props.label} initial={props.initial ?? ''} saveLabel={props.saveLabel ?? 'Save'} onSave={props.onSave} onCancel={props.onCancel} />
+        <RichEditor label={props.label} initial={props.initial ?? ''} saveLabel={props.saveLabel ?? 'Save'} near={props.near} onSave={props.onSave} onCancel={props.onCancel} />
       </Suspense>
     );
   return <LineEditor {...props} />;
@@ -47,6 +47,8 @@ function LineEditor({
   label: string;
   initial?: string;
   lines: 'one' | 'many';
+  /** The result a note is about, offered first when quoting a figure. */
+  near?: string;
   saveLabel?: string;
   /** Resolves true when the words were kept, and the editor closes. */
   onSave: (text: string) => Promise<boolean>;
@@ -185,6 +187,7 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
         label={`Note on ${title}`}
         initial={note ?? ''}
         lines="many"
+        near={id}
         saveLabel={note ? 'Save' : 'Add the note'}
         onSave={async (text) => {
           const kept = await editReportItem(id, { note: text });
