@@ -876,11 +876,15 @@ class Files:
             original, take = list(df.columns), df.take
             rows = None
         else:
-            frame_in = df
             original, rows = list(df.columns), len(df)
+            # The columns are held by name and the frame emptied in one step: taking them out of the
+            # frame one at a time rebuilds its list of blocks each time, which took 11 s on a file of
+            # 1,000 columns (#32). Each column still goes as it is taken, as it did from the frame.
+            held = {c: df[c] for c in original}
+            df.drop(columns=original, inplace=True)
 
             def take(cols):
-                return pd.DataFrame({c: frame_in.pop(c) for c in cols})
+                return pd.DataFrame({c: held.pop(c) for c in cols})
         known = known or {}
         taken: set[str] = set()
         info: dict[str, dict] = {}

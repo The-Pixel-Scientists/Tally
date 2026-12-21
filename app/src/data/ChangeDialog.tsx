@@ -156,7 +156,7 @@ function FileInput({ field, file, value, onChange, id }: { field: Extract<Field,
         <option value="">Choose a file</option>
         {others.map((f) => (
           <option key={f.id} value={f.id}>
-            {f.name} ({f.rows.toLocaleString('en-GB')} cases, {f.variables} variables)
+            {f.name} ({f.rows.toLocaleString('en-GB')} cases, {f.variables.toLocaleString('en-GB')} variables)
           </option>
         ))}
       </select>

@@ -102,7 +102,7 @@ export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
         >
           <span className={cx('truncate text-sm', current ? 'font-semibold' : 'text-ink')}>{f.name}</span>
           <span className="truncate text-xs text-muted">
-            {f.rows.toLocaleString('en-GB')} cases · {f.variables} variables
+            {f.rows.toLocaleString('en-GB')} cases · {f.variables.toLocaleString('en-GB')} variables
             {tell && ` · ${tell}`}
           </span>
         </button>

@@ -20,6 +20,9 @@ import type { Sort } from '../ui/SortHeading.tsx';
 
 const ROW = 30;
 const PAGE = 200;
+/** Variables in one window: the most the engine gives at once. A wider file is fetched a block of columns at a time. */
+const BLOCK = 200;
+const tile = (page: number, block: number) => `${page}:${block}`;
 const NUMBER_COL = 64;
 
 function widthOf(file: DataFile, name: string): number {
@@ -32,12 +35,13 @@ function widthOf(file: DataFile, name: string): number {
 export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
   const { engine, say, transform } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState<Map<number, Cell[][]>>(new Map());
+  // Windows of the data, by page of rows and block of columns (tile).
+  const [pages, setPages] = useState<Map<string, Cell[][]>>(new Map());
   // Each loaded row's case number in the file, so a sorted view shows and changes the right case.
   const [cases, setCases] = useState<Map<number, number[]>>(new Map());
   // The order the cases are shown in (#154): a view only, which the engine works out.
   const [sort, setSort] = useState<Sort | null>(null);
-  const asked = useRef(new Set<number>());
+  const asked = useRef(new Set<string>());
   const [active, setActive] = useState<[number, number]>([0, 0]);
   const [editing, setEditing] = useState<{ text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,11 +70,12 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const columns = useVirtualizer({ horizontal: true, count: cols.length, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4 });
 
   const need = useCallback(
-    (page: number) => {
-      if (!engine || asked.current.has(page)) return;
-      asked.current.add(page);
+    (page: number, block: number) => {
+      const key = tile(page, block);
+      if (!engine || asked.current.has(key)) return;
+      asked.current.add(key);
       const order = sort && sortBy >= 0 ? { by: sortBy, desc: sort.dir === 'desc' } : undefined;
-      engine.rows(file.id, { offset: page * PAGE, limit: PAGE, first: 0, count: cols.length, sort: order }).then(
+      engine.rows(file.id, { offset: page * PAGE, limit: PAGE, first: block * BLOCK, count: Math.min(BLOCK, cols.length - block * BLOCK), sort: order }).then(
         (w) => {
           if (order && !w.sort) {
             // An engine from before sorting: say so rather than show the file's order as sorted.
@@ -78,11 +83,11 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
             say('This version of the engine cannot sort the cases yet.');
             return;
           }
-          setPages((m) => new Map(m).set(page, w.rows));
+          setPages((m) => new Map(m).set(key, w.rows));
           if (w.case) setCases((m) => new Map(m).set(page, w.case!));
         },
         (error: unknown) => {
-          asked.current.delete(page);
+          asked.current.delete(key);
           say(error instanceof Error ? error.message : 'The rows did not load.', 'danger');
         },
       );
@@ -94,11 +99,15 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const virtualRows = rows.getVirtualItems();
   const firstPage = Math.floor((virtualRows[0]?.index ?? 0) / PAGE);
   const lastPage = Math.floor((virtualRows.at(-1)?.index ?? 0) / PAGE);
+  const virtualCols = columns.getVirtualItems();
+  const firstBlock = Math.floor((virtualCols[0]?.index ?? 0) / BLOCK);
+  const lastBlock = Math.floor((virtualCols.at(-1)?.index ?? 0) / BLOCK);
   useEffect(() => {
-    for (let p = firstPage; p <= lastPage; p++) need(p);
-  }, [firstPage, lastPage, need]);
+    for (let p = firstPage; p <= lastPage; p++) for (let b = firstBlock; b <= lastBlock; b++) need(p, b);
+  }, [firstPage, lastPage, firstBlock, lastBlock, need]);
 
-  const cell = (r: number, c: number): Cell | undefined => pages.get(Math.floor(r / PAGE))?.[r % PAGE]?.[c];
+  const cell = (r: number, c: number): Cell | undefined => pages.get(tile(Math.floor(r / PAGE), Math.floor(c / BLOCK)))?.[r % PAGE]?.[c % BLOCK];
+  const loadedAt = (r: number, c: number) => pages.has(tile(Math.floor(r / PAGE), Math.floor(c / BLOCK)));
   /** The case number shown in row r, from 1: the row's own place unless the view is sorted. */
   const caseOf = (r: number): number => cases.get(Math.floor(r / PAGE))?.[r % PAGE] ?? r + 1;
 
@@ -152,7 +161,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     if (editing || saving) return;
     if (event.key === 'Enter' || event.key === 'F2') {
       event.preventDefault();
-      if (pages.has(Math.floor(r / PAGE))) setEditing({ text: raw(r, c) });
+      if (loadedAt(r, c)) setEditing({ text: raw(r, c) });
       return;
     }
     if ((event.key === 'Delete' || event.key === 'Backspace') && raw(r, c) !== '') {
@@ -160,7 +169,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       void transform({ op: 'cells', cells: [{ row: caseOf(r) - 1, var: cols[c], value: '' }] });
       return;
     }
-    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && pages.has(Math.floor(r / PAGE))) {
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && loadedAt(r, c)) {
       event.preventDefault();
       setEditing({ text: event.key });
       return;
@@ -246,7 +255,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
         </div>
 
         {virtualRows.map((row) => {
-          const loaded = pages.has(Math.floor(row.index / PAGE));
+          const loaded = cases.has(Math.floor(row.index / PAGE)) || loadedAt(row.index, virtualCols[0]?.index ?? 0);
           return (
             <div
               key={row.key}
@@ -264,7 +273,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                 {loaded ? caseOf(row.index) : sort ? '' : row.index + 1}
               </div>
               <div className="relative" style={{ width: columns.getTotalSize() }}>
-                {columns.getVirtualItems().map((col) => {
+                {virtualCols.map((col) => {
                   const v = file.variables[col.index];
                   const value = cell(row.index, col.index);
                   const isActive = active[0] === row.index && active[1] === col.index;
@@ -281,7 +290,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                         setActive([row.index, col.index]);
                       }}
                       onDoubleClick={() => {
-                        if (loaded && !saving) setEditing({ text: raw(row.index, col.index) });
+                        if (loadedAt(row.index, col.index) && !saving) setEditing({ text: raw(row.index, col.index) });
                       }}
                       className={cx(
                         'absolute top-0 flex h-full items-center border-r border-divider/70 px-3 text-sm',

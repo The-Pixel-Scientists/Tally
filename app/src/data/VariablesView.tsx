@@ -38,7 +38,7 @@ export function VariablesView({ file }: { file: DataFile }) {
       <table className="w-full border-separate border-spacing-0 text-sm">
         <caption className="sr-only">Variables in {file.name}</caption>
         <thead>
-          <tr className="text-left text-xs tracking-wide text-muted uppercase">
+          <tr className="text-left text-xs text-muted">
             {COLUMNS.map((c) => (
               <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold first:pl-0', c.end && 'text-right')}>
                 {c.value ? <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={c.end} /> : c.label}
