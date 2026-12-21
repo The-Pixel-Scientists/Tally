@@ -360,6 +360,15 @@ describe('Tally', () => {
     expect(localStorage.getItem('tally.mode')).toBe('basic');
   });
 
+  it('puts focus on the new workspace when a key switches to it', async () => {
+    const user = userEvent.setup();
+    start();
+    const grid = await screen.findByRole('grid');
+    grid.focus();
+    await user.keyboard('{Control>}3{/Control}');
+    await waitFor(() => expect(document.activeElement?.id).toBe('workspace'));
+  });
+
   it('asks for a mode on first open and keeps the answer', async () => {
     const user = userEvent.setup();
     localStorage.clear();

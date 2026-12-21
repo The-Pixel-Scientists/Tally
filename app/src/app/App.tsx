@@ -24,6 +24,19 @@ import { CloseAsk } from '../shell/CloseAsk.tsx';
 
 const byKey: Record<string, Workspace> = { '1': 'data', '2': 'analyse', '3': 'report' };
 
+/**
+ * After a workspace is switched by key or menu, the control that had focus
+ * may have gone with the old workspace. Unless the new one has put focus
+ * somewhere itself, put it on the workspace, so the next Tab starts there.
+ */
+function focusWorkspace() {
+  requestAnimationFrame(() => {
+    const at = document.activeElement;
+    if (at && at !== document.body && at.isConnected) return;
+    document.getElementById(MAIN_ID)?.focus();
+  });
+}
+
 function Window() {
   const { workspace, setWorkspace, loading, openPath, say, saveProject, unsaved } = useStore();
   // Set while the shell holds a close or quit for the person's answer (#157).
@@ -68,7 +81,10 @@ function Window() {
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void saveRef.current();
-        else setWorkspace(action.replace('workspace-', '') as Workspace);
+        else {
+          setWorkspace(action.replace('workspace-', '') as Workspace);
+          focusWorkspace();
+        }
       },
     }).then((s) => {
       if (live) stop = s;
@@ -121,6 +137,7 @@ function Window() {
         e.preventDefault();
         learnt(byKey[key]);
         setWorkspace(byKey[key]);
+        focusWorkspace();
       }
     };
     window.addEventListener('keydown', onKey);
