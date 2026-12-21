@@ -280,6 +280,8 @@ def tree(ctx, slots, o):
     res = Result("Decision tree")
     df = ctx.frame([y_name] + covs + factors, numeric=covs)
     n = len(df)
+    if n < 4:
+        raise Problem(f"Only {n} case{'' if n == 1 else 's'} {'has' if n == 1 else 'have'} every variable, too few to grow a tree and check it.")
     v = ctx.var(y_name)
     classify = o["kind"] == "class" or (o["kind"] == "auto" and (v["type"] == "text" or v.get("measure") != "scale"))
     cols, names, kinds = [], [], []
