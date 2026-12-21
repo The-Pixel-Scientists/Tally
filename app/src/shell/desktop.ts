@@ -108,3 +108,46 @@ export async function closeWindow(quit: boolean): Promise<void> {
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('close_window', { quit });
 }
+
+/** Whether Tally checks for updates, and who decided (src-tauri/UPDATES.md, #27). */
+export interface UpdateStatus {
+  enabled: boolean;
+  /** on: checks run. user: the person switched them off. policy: their organisation did. unavailable: this build cannot update itself. */
+  decided: 'on' | 'user' | 'policy' | 'unavailable';
+  currentVersion: string;
+}
+
+export interface UpdateInfo {
+  version: string;
+  notes?: string | null;
+  date?: string | null;
+}
+
+export interface UpdateApi {
+  status: () => Promise<UpdateStatus>;
+  setChecks: (enabled: boolean) => Promise<UpdateStatus>;
+  /** The update found, or null when Tally is up to date. */
+  check: () => Promise<UpdateInfo | null>;
+  /** Downloads, checks the signature, installs and restarts Tally. */
+  install: () => Promise<void>;
+}
+
+/** The shell's update commands. */
+export const desktopUpdates: UpdateApi = {
+  async status() {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<UpdateStatus>('update_status');
+  },
+  async setChecks(enabled) {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<UpdateStatus>('set_update_checks', { enabled });
+  },
+  async check() {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<UpdateInfo | null>('check_for_updates');
+  },
+  async install() {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('install_update');
+  },
+};
