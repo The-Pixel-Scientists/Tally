@@ -17,6 +17,7 @@ import type { OutputItem, OwnItem } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
+import { TemplateMenu } from './TemplateMenu.tsx';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import { LeaveOutButton, LeftOutNote, MoveButtons, OwnItemView, ReplayMenu, SectionButtons, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
@@ -140,11 +141,12 @@ export function ReportWorkspace() {
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
         <Icon name="report" className="size-8 text-muted" />
         <h1 className="text-xl font-semibold">No results yet</h1>
-        <p className="max-w-sm text-muted">Each analysis you run is kept here with its tables, charts and the script that repeats it. You can also repeat the analyses of another file on this one.</p>
+        <p className="max-w-sm text-muted">Each analysis you run is kept here with its tables, charts and the script that repeats it. You can also start from a template of headings, or repeat the analyses of another file on this one.</p>
         <div className="flex gap-2">
           <Button variant="primary" onClick={() => setWorkspace('analyse')}>
             Choose an analysis
           </Button>
+          <TemplateMenu />
           <ReplayMenu />
         </div>
       </div>
@@ -176,6 +178,7 @@ export function ReportWorkspace() {
                 <Icon name="plus" />
                 Note
               </Button>
+              <TemplateMenu onAdded={(id) => requestAnimationFrame(() => cards.current.get(id)?.focus())} />
               <ReplayMenu />
               <ThemeMenu />
               <ExportMenu />
