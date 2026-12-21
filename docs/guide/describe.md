@@ -1,0 +1,144 @@
+# Describe
+
+Describe is where to start with any data set. It tells you what is in it before you test anything: how many cases gave each answer, the average and spread of each measure, and how the answers split between groups.
+
+The rest of this guide is in the [index](README.md).
+
+## Method notes
+
+- Tally works the figures out with its own code, built on NumPy, SciPy and statsmodels. Its tests compare them with the same figures from R, to many decimal places.
+- Percentiles use the definition SPSS uses (R's `quantile(type = 6)`). Skewness and kurtosis are the sample-adjusted forms SPSS reports (`psych::describe(type = 2)`). The normality test is Shapiro-Wilk.
+- In Crosstabs, the chi-square test is Pearson's, without a continuity correction. A 2 by 2 table also gives Yates's corrected chi-square and Fisher's exact test. The likelihood ratio and Cramér's V are checked against R as well.
+- With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
+- Confidence intervals for percentages use Wilson's method without a weight, and design-based intervals on the logit scale with one.
+
+## The analyses
+
+<!-- The analyses: written by engine/scripts/family_guides.py from the catalogue. Edit the analyses, not this. -->
+
+### Frequencies
+
+*How many cases gave each answer?*
+
+A table of counts and percentages for each variable, with a bar chart.
+
+What goes in its boxes:
+
+- **Variables** (one or more): any measure. One table for each.
+
+Its options:
+
+- **Chart**: “Bar chart” (to start with) or “No chart”.
+- **Order**: “By value” (to start with) or “Most common first”.
+- **95% confidence intervals for the percentages**: off to start with.
+- **Mean, median and spread for numbers**: off to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Descriptives
+
+*What are the average and spread of these measures?*
+
+Mean, standard deviation, minimum and maximum for each variable, on one line each.
+
+What goes in its boxes:
+
+- **Variables** (one or more): any measure, numbers only.
+
+Its options:
+
+- **Show**: any of “N”, “Mean”, “Std. error”, “Std. deviation”, “Variance”, “Minimum”, “Maximum”, “Range”, “Sum”, “Median”, “25th percentile”, “75th percentile”, “Skewness” and “Kurtosis”; to start with, “N”, “Mean”, “Std. error”, “Std. deviation”, “Minimum” and “Maximum”.
+- **95% confidence interval for the mean**: off to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Explore
+
+*What does the distribution of a measure look like, overall or in each group?*
+
+Detailed summaries, normality tests, boxplots and histograms, for all cases or for each group.
+
+What goes in its boxes:
+
+- **What you measured** (one or more): ordinal or scale measures, numbers only.
+- **Groups** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **Tests of normality**: on to start with.
+- **Plots**: any of “Boxplot”, “Histogram” and “Normal Q-Q plot”; to start with, “Boxplot” and “Histogram”.
+- **Five highest and lowest values**: off to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Crosstabs
+
+*Do the answers to one question differ between groups?*
+
+A two-way table with percentages, the chi-square test and measures of association.
+
+What goes in its boxes:
+
+- **Rows** (one or more): nominal or ordinal measures, numbers or text. Usually the answer you are interested in.
+- **Columns** (one or more): nominal or ordinal measures, numbers or text. Usually the groups to compare.
+- **Separate tables for each value of** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **Percentages**: any of “Row”, “Column” and “Total”; to start with, “Column”.
+- **Counts**: on to start with.
+- **Expected counts**: off to start with.
+- **Adjusted residuals**: off to start with.
+- **Chi-square test**: on to start with.
+- **Strength of association**: any of “Phi and Cramér's V”, “Gamma, Kendall's tau and Somers' d (ordered categories)”, “Kappa (agreement)”, “Odds ratio and relative risk (2 by 2)” and “McNemar's test (2 by 2, same people twice)”; to start with, “Phi and Cramér's V”.
+- **Order of the rows**: “As they are coded” (to start with) or “By their share of the first column, largest first”.
+- **Cases and effective sample size (effective n) of each group, on a weighted file**: on to start with.
+- **Compare the groups' percentages, pair by pair**: off to start with. A two-proportion z-test on each answer, for up to six groups. On a weighted file it uses the groups' effective sample sizes, as many survey reports do.
+- **95% confidence intervals for the column percentages**: off to start with. Each column is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method.
+- **Clustered bar chart**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Tables
+
+*What do the counts, percentages or means look like for every combination of groups?*
+
+A report table: counts, percentages or the mean of a measure, by rows and columns you choose.
+
+What goes in its boxes:
+
+- **Rows** (one to three): nominal or ordinal measures, numbers or text. Stacked down the side, one block each.
+- **Columns** (optional): nominal or ordinal measures, numbers or text.
+- **Summarise** (optional): ordinal or scale measures, numbers only. Leave empty for counts and percentages.
+
+Its options:
+
+- **Show**: any of “Count”, “Column %”, “Row %”, “Mean”, “Median”, “Std. deviation”, “Minimum”, “Maximum”, “Sum” and “Valid N”; to start with, “Count” and “Column %”.
+- **Totals**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Multiple response
+
+*For a tick-all-that-apply question, how many chose each option?*
+
+Counts and percentages for a question answered with several variables, by responses and by cases.
+
+What goes in its boxes:
+
+- **The question's variables** (two or more): any measure, numbers or text. One per option, or first / second / third choice.
+- **Compare groups** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **The variables are**: “One per option, ticked or not” (to start with) or “First, second, third choice: each holds an option's code”.
+- **The value that means ticked**: text; “1” to start with.
+- **Bar chart**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+<!-- End of the analyses. -->
+
+---
+
+This page is licensed under [CC BY 4.0](../../LICENSE-docs), as is the rest of `docs/`.

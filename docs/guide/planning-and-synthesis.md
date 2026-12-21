@@ -1,0 +1,87 @@
+# Planning and synthesis
+
+Planning and synthesis covers work around a study rather than on one data set: how many cases you need, combining the results of many studies, and matching cases to compare like with like.
+
+The rest of this guide is in the [index](README.md).
+
+## Method notes
+
+- Power and sample size cover t-tests (one, two and paired samples, including unequal groups), one-way ANOVA, correlation, two proportions (by Cohen's h) and chi-square. Each can be solved for the sample size, the power or the smallest effect, checked against R's pwr package. It needs no data file.
+- Meta-analysis gives random effects by REML or DerSimonian-Laird, and the fixed effect. It reports tau squared, I squared, H squared, Cochran's Q, a prediction interval and Egger's test, checked against metafor.
+- Propensity score matching estimates each case's score by logistic regression. It matches one to one by nearest neighbour without reuse, largest score first, within a caliper in standard deviations of the score, as MatchIt does. It shows standardised mean differences before and after matching.
+- With a weight on, these run unweighted and say so.
+
+## The analyses
+
+<!-- The analyses: written by engine/scripts/family_guides.py from the catalogue. Edit the analyses, not this. -->
+
+### Power and sample size
+
+*How many cases does a study need, or how much could it detect?*
+
+Works out the sample size, the power or the smallest detectable effect for the commonest tests (two-sided), allowing for a survey's design effect if you give one.
+
+Its options:
+
+- **The test you plan**: “Two separate groups (independent t-test)” (to start with), “One group, or the same people twice (one-sample or paired t-test)”, “Three or more groups (one-way ANOVA)”, “A correlation”, “Two proportions” or “A chi-square test”.
+- **Work out**: “How many cases I need” (to start with), “The power I would have” or “The smallest effect I could detect”.
+- **Effect size expected**: a number from 0.0001 to 50; 0.5 to start with. d: 0.2 small, 0.5 medium, 0.8 large. f: 0.1, 0.25, 0.4. r and w: 0.1, 0.3, 0.5.
+- **Or, for two proportions: the first share (0 to 1)**: a number from 0 to 1.
+- **and the second share**: a number from 0 to 1.
+- **Cases (in each group, or in all for one group, a correlation or chi-square)**: a number from 3 to 10000000; 50 to start with.
+- **Power wanted**: a number from 0.05 to 0.9999; 0.8 to start with.
+- **Significance level**: a number from 0.0001 to 0.5; 0.05 to start with.
+- **Number of groups (ANOVA)**: a number from 2 to 50; 3 to start with.
+- **Degrees of freedom (chi-square)**: a number from 1 to 1000; 1 to start with.
+- **Second group's size as a multiple of the first**: a number from 0.05 to 20; 1 to start with.
+- **Design effect**: a number from 1 to 50; 1 to start with. 1 for a simple random sample. A weighted survey is worth fewer cases than it has: cases divided by effective sample size, often 1.3 to 2 for a national survey.
+
+It reads no cases, so a weight makes no difference.
+
+### Meta-analysis
+
+*What do several studies say when put together?*
+
+One row per study. Pools the effects by inverse-variance weighting, measures how much the studies disagree (Q, I squared, tau squared) and checks the funnel plot for asymmetry.
+
+What goes in its boxes:
+
+- **Each study's effect size** (one): scale measure, numbers only.
+- **Its standard error** (one): scale measure, numbers only.
+- **Study name** (optional): any measure.
+
+Its options:
+
+- **Model**: “Random effects (REML): studies estimate different true effects” (to start with), “Random effects (DerSimonian-Laird)” or “Common effect: one true effect”.
+- **The effects are logs of ratios (odds, risk or hazard ratios): show the ratios**: off to start with.
+- **Forest and funnel plots**: on to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Propensity score matching
+
+*Can a treated group be compared fairly with an untreated one that looks like it?*
+
+Estimates each case's chance of being treated from the things you name, pairs every treated case with the untreated case whose chance is nearest (one to one, without reuse), and shows how alike the two groups then are.
+
+What goes in its boxes:
+
+- **Treated or not (two categories)** (one): any measure, numbers or text.
+- **Things to balance that are measures** (optional, any number): ordinal or scale measures, numbers only.
+- **Things to balance that are groups** (optional, any number): nominal or ordinal measures, numbers or text.
+- **Outcome to compare afterwards** (optional): ordinal or scale measures, numbers only.
+
+Its options:
+
+- **Category that is “treated” (empty: the higher one)**: text.
+- **Closest match allowed, in standard deviations of the score (0 for any)**: a number from 0 to 5; 0.2 to start with.
+- **Make a new file of the matched cases**: off to start with.
+- **Chart of balance before and after**: on to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+<!-- End of the analyses. -->
+
+---
+
+This page is licensed under [CC BY 4.0](../../LICENSE-docs), as is the rest of `docs/`.

@@ -1,0 +1,50 @@
+# Tally's analyses, family by family
+
+Tally has 55 analyses in eleven families, the same families as its Analyse
+menu. Each page below says what the family is for and how Tally works its
+figures out. It then lists every analysis in the family: the question it
+answers, what goes in each box, its options, and what it does when the file
+has a weight.
+
+New to Tally? Start with [Getting started](../GETTING-STARTED.md).
+
+| Family | What it is for |
+|---|---|
+| [Describe](describe.md) | Counts, averages and spreads, and how answers split between groups |
+| [Compare groups](compare-groups.md) | t-tests, ANOVA in its several forms, and MANOVA |
+| [Relationships](relationships.md) | Correlations, with and without allowing for other variables |
+| [Predict](predict.md) | Regression of every common kind, mixed models, GEE, mediation and moderation |
+| [Non-parametric tests](non-parametric-tests.md) | Tests on ranks, signs and counts |
+| [Scales and structure](scales-and-structure.md) | Reliability, factor analysis and correspondence analysis |
+| [Classify](classify.md) | Cluster analysis, discriminant analysis, decision trees and ROC curves |
+| [Time to event](time-to-event.md) | Kaplan-Meier curves, the log-rank test and Cox regression |
+| [Time series](time-series.md) | Autocorrelation, decomposition, exponential smoothing and ARIMA |
+| [Missing data](missing-data.md) | Patterns of gaps, Little's test and multiple imputation |
+| [Planning and synthesis](planning-and-synthesis.md) | Power and sample size, meta-analysis and propensity score matching |
+
+## Every analysis has these in common
+
+- **Plain words first.** A result opens with a sentence that says what was
+  found, written from the figures by a template. No AI writes results.
+- **Checked against R.** The engine's tests run analyses on made-up data and
+  compare the figures with what R gives for the same data, using the
+  packages statisticians already trust. Each page's method notes name them.
+  Where there is no R figure to compare with, the tests check that the
+  analysis behaves as it should. The pages say where that is the case.
+- **Weights.** An analysis either gives weighted figures with design-based
+  standard errors, or has no accepted weighted form. In that case it runs
+  unweighted and says so on the result. Each analysis below says which.
+- **Repeatable.** "Show the code" on a result gives a script that runs the
+  same analysis again and gives the same figures. Anything random, such as
+  a bootstrap or an imputation, takes a seed that you can set.
+
+## How these pages are kept
+
+The list of analyses on each page is written from the engine's own
+catalogue by `engine/scripts/family_guides.py`, and the engine's tests fail
+when a page falls behind it. The introductions and method notes are written
+by hand: edit those in the pages themselves.
+
+---
+
+This guide is licensed under [CC BY 4.0](../../LICENSE-docs), as is the rest of `docs/`.

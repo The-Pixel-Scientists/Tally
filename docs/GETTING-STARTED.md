@@ -62,6 +62,9 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
+Every analysis, with its boxes, options and how its figures are worked out,
+is in [the guide to the analyses](guide/README.md).
+
 ## The Report workspace (Ctrl+3)
 
 Every result starts with a plain sentence saying what was found, then its tables
