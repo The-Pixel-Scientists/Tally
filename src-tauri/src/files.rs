@@ -71,6 +71,8 @@ pub struct Files {
     /// Paths the save dialog returned, each usable once by
     /// `save_picked_file` within [`PICK_LIFETIME`].
     picked: Mutex<Vec<(PathBuf, Instant)>>,
+    /// The folder of the last file chosen in a file dialog this run.
+    last_folder: Mutex<Option<PathBuf>>,
 }
 
 /// How long a path from the save dialog stays writable.
@@ -109,6 +111,10 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .unwrap_or_default();
     let tmp = path.with_file_name(format!(".{name}.tally-saving"));
     fs::write(&tmp, bytes)?;
+    // A file saved over keeps who may read it (#257).
+    if let Ok(meta) = fs::metadata(path) {
+        let _ = fs::set_permissions(&tmp, meta.permissions());
+    }
     fs::rename(&tmp, path).inspect_err(|_| {
         let _ = fs::remove_file(&tmp);
     })
@@ -130,6 +136,7 @@ impl Files {
             recent: Mutex::new(recent),
             pending: Mutex::default(),
             picked: Mutex::default(),
+            last_folder: Mutex::default(),
         }
     }
 
@@ -138,6 +145,47 @@ impl Files {
             .lock()
             .map(|r| r.paths.clone())
             .unwrap_or_default()
+    }
+}
+
+/// Where a file dialog starts (#253): the folder of the last file chosen in
+/// one this run, else that of the most recent file still there, else the
+/// Documents folder, else home. Without this the dialog starts in the
+/// process's working folder, which is `/` when macOS starts an app.
+pub fn start_folder<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    let files = app.state::<Files>();
+    let last = files
+        .last_folder
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let path = app.path();
+    first_folder(
+        last.into_iter()
+            .chain(
+                files
+                    .recent()
+                    .iter()
+                    .filter_map(|p| p.parent().map(Path::to_path_buf)),
+            )
+            .chain(path.document_dir().ok())
+            .chain(path.home_dir().ok()),
+    )
+}
+
+fn first_folder(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    candidates
+        .into_iter()
+        .find(|p| p.is_absolute() && p.is_dir())
+}
+
+/// Notes the folder of a file chosen in a dialog, for the next dialog.
+pub fn chose<R: Runtime>(app: &AppHandle<R>, file: &Path) {
+    if let Some(folder) = file.parent().filter(|f| !f.as_os_str().is_empty()) {
+        *app.state::<Files>()
+            .last_folder
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(folder.to_path_buf());
     }
 }
 
@@ -210,20 +258,25 @@ pub fn open_from_system<R: Runtime>(app: &AppHandle<R>, paths: Vec<PathBuf>) {
 /// Shows the Save As dialog for a project and sends the path to `label`.
 pub fn save_as<R: Runtime>(app: &AppHandle<R>, label: String) {
     let handle = app.clone();
-    app.dialog()
+    let mut dialog = app
+        .dialog()
         .file()
         .set_title("Save project")
         .add_filter("Tally projects", &["tally"])
-        .set_file_name("Untitled.tally")
-        .save_file(move |file| {
-            let Some(mut path) = file.and_then(|f| f.into_path().ok()) else {
-                return;
-            };
-            if path.extension().is_none() {
-                path.set_extension("tally");
-            }
-            let _ = handle.emit_to(label.as_str(), SAVE_AS_EVENT, SaveAs { path });
-        });
+        .set_file_name("Untitled.tally");
+    if let Some(folder) = start_folder(app) {
+        dialog = dialog.set_directory(folder);
+    }
+    dialog.save_file(move |file| {
+        let Some(mut path) = file.and_then(|f| f.into_path().ok()) else {
+            return;
+        };
+        if path.extension().is_none() {
+            path.set_extension("tally");
+        }
+        chose(&handle, &path);
+        let _ = handle.emit_to(label.as_str(), SAVE_AS_EVENT, SaveAs { path });
+    });
 }
 
 /// A file type offered in a save dialog.
@@ -244,6 +297,9 @@ pub async fn pick_save_path<R: Runtime>(
 ) -> Option<PathBuf> {
     let filters = filters.unwrap_or_default();
     let mut dialog = app.dialog().file().set_title("Save");
+    if let Some(folder) = start_folder(&app) {
+        dialog = dialog.set_directory(folder);
+    }
     if let Some(name) = &name {
         dialog = dialog.set_file_name(name);
     }
@@ -261,6 +317,7 @@ pub async fn pick_save_path<R: Runtime>(
         .flatten()?;
     let default_ext = filters.first().and_then(|f| f.extensions.first()).cloned();
     let path = with_extension(path, default_ext.as_deref());
+    chose(&app, &path);
     app.state::<Files>().remember_pick(path.clone());
     Some(path)
 }
@@ -359,6 +416,39 @@ pub fn engine_ready<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_over_a_file_keeps_its_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("tally-perm-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("chart.png");
+        fs::write(&file, b"old").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomically(&file, b"new").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dialogs_start_in_the_first_folder_that_is_there() {
+        let here = std::env::temp_dir();
+        let gone = here.join("tally-no-such-folder-252");
+        assert_eq!(
+            first_folder([gone.clone(), here.clone()]),
+            Some(here.clone())
+        );
+        assert_eq!(
+            first_folder([PathBuf::from("relative"), here.clone()]),
+            Some(here)
+        );
+        assert_eq!(first_folder([gone]), None);
+    }
 
     #[test]
     fn recent_list_moves_repeats_to_the_front_and_stays_short() {
