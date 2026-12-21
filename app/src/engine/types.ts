@@ -219,6 +219,8 @@ export interface Result {
   context?: ResultContext;
   /** The person's own note under the result. */
   note?: string;
+  /** Kept in the Report but out of every download (#93). */
+  left_out?: boolean;
   /** The person's changes to its charts, by the chart's block number (#87). */
   chart_edits?: Record<string, ChartEdits>;
   kind?: undefined;
@@ -230,6 +232,8 @@ export interface OwnItem {
   kind: 'heading' | 'note';
   text: string;
   at: string;
+  /** Kept in the Report but out of every download (#93). */
+  left_out?: boolean;
 }
 
 /** What the Report holds, in the person's order: results, and their own headings and notes. */

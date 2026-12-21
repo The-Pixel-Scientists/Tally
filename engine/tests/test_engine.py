@@ -1253,3 +1253,139 @@ def test_a_web_page_has_each_chart_as_a_picture_in_both_colour_schemes(client):
     assert "prefers-color-scheme:dark" in page and "<strong>The North leads</strong>" in page
     word = client.post(f"/files/{f['id']}/output/export", json={"format": "docx"}, headers=ME)
     assert b"The North leads" in zipfile.ZipFile(io.BytesIO(word.content)).read("word/document.xml")
+
+
+def test_every_export_draws_a_note_as_written(client):
+    """Issue #93: a note written in the editor keeps its bold, lists and
+    links in the web page and Word, and its words in Excel."""
+    import zipfile
+
+    import openpyxl
+
+    f = upload(client, data("study"))
+    result = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    text = "Men worry **less**.\n\n- North\n- [South](https://example.org)"
+    client.patch(f"/files/{f['id']}/output/{result['id']}", json={"note": text}, headers=ME)
+    client.post(f"/files/{f['id']}/output", json={"kind": "note", "text": "1. *first*\n2. second"}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    page = client.post(url, json={"format": "html"}, headers=ME).text
+    assert "<p class=\"note\">Men worry <strong>less</strong>.</p>" in page
+    assert "<li><a href=\"https://example.org\">South</a></li>" in page and "<ol><li><em>first</em></li><li>second</li></ol>" in page
+    word = zipfile.ZipFile(io.BytesIO(client.post(url, json={"format": "docx"}, headers=ME).content)).read("word/document.xml").decode()
+    assert "<w:b/>" in word and "ListBullet" in word and "(https://example.org)" in word and "**" not in word
+    sheet = client.post(url, json={"format": "xlsx"}, headers=ME)
+    cells = [c.value for ws in openpyxl.load_workbook(io.BytesIO(sheet.content)) for row in ws.iter_rows() for c in row if c.value]
+    assert "• North" in cells and "1. first" in cells
+
+
+def test_a_figure_in_a_note_follows_its_result_to_a_new_run(client):
+    """Issue #94: a note quotes a figure by its place in a result's table.
+    Every export shows what that place holds, and running the Report on
+    another file points the figure at the new result, so the words follow
+    the new data."""
+    from tally_engine.results import format_value
+
+    study = data("study")
+    a = upload(client, study, name="first wave.csv")
+    b = upload(client, study[study["gender"] == 1], name="second wave.csv")
+    ran = client.post(f"/files/{a['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, blk in enumerate(ran["blocks"]) if blk["type"] == "table")
+    table = ran["blocks"][at]
+    key = next(c["key"] for c in table["columns"] if c["format"] in ("n", "int"))
+    token = f"{{{{figure:{ran['id']}/{at}/0/{key}}}}}"
+    client.post(f"/files/{a['id']}/output", json={"kind": "note", "text": f"The first group had **{token}** people."}, headers=ME)
+    page = client.post(f"/files/{a['id']}/output/export", json={"format": "html"}, headers=ME).text
+    fmt = next(c["format"] for c in table["columns"] if c["key"] == key)
+    first = format_value(table["rows"][0][key], fmt)
+    assert f"<p>The first group had <strong>{first}</strong> people.</p>" in page
+    laid = client.post(f"/files/{a['id']}/output/export", json={"format": "blocks", "charts": {}}, headers=ME).json()
+    assert {"kind": "paragraph", "text": f"The first group had {first} people."} in laid["blocks"]
+
+    out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()["results"]
+    new = next(r for r in out if r.get("procedure") == "frequencies")
+    note = next(r for r in out if r.get("kind") == "note")
+    assert note["text"] == f"The first group had **{{{{figure:{new['id']}/{at}/0/{key}}}}}** people."
+    again = client.post(f"/files/{b['id']}/output/export", json={"format": "html"}, headers=ME).text
+    second = format_value(new["blocks"][at]["rows"][0][key], fmt)
+    assert second != first and f"<strong>{second}</strong>" in again
+    client.delete(f"/files/{b['id']}/output/{new['id']}", headers=ME)
+    assert "[figure no longer in the output]" in client.post(f"/files/{b['id']}/output/export", json={"format": "html"}, headers=ME).text
+
+
+def test_an_item_left_out_of_the_report_stays_in_the_output_but_out_of_exports(client):
+    """Issue #93: a result or a note can be kept in the output and left out
+    of the report; every export skips it, and it can be put back."""
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}/output"
+    kept = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    out = client.post(f"/files/{f['id']}/run", json={"procedure": "descriptives", "spec": {"slots": {"vars": ["age"]}}}, headers=ME).json()["result"]
+    item = client.patch(f"{url}/{out['id']}", json={"left_out": True}, headers=ME).json()["item"]
+    assert item["left_out"] is True
+    assert len(client.get(url, headers=ME).json()["results"]) == 2
+    page = client.post(f"{url}/export", json={"format": "html"}, headers=ME).text
+    assert kept["title"] in page and "<h2>Descriptives</h2>" not in page
+    laid = client.post(f"{url}/export", json={"format": "blocks", "charts": {}}, headers=ME).json()
+    assert {"kind": "heading", "level": 1, "text": "Descriptives"} not in laid["blocks"]
+    # A note may still quote a figure from a result left out of the report.
+    at = next(i for i, b in enumerate(out["blocks"]) if b["type"] == "table")
+    key = next(c["key"] for c in out["blocks"][at]["columns"] if c["format"] != "text")
+    quoted = client.post(url, json={"kind": "note", "text": f"Quoted: {{{{figure:{out['id']}/{at}/0/{key}}}}}."}, headers=ME).json()["item"]
+    page = client.post(f"{url}/export", json={"format": "html"}, headers=ME).text
+    assert "Quoted: " in page and "no longer in the output" not in page
+    # One result downloaded on its own still comes, left out or not.
+    assert "Descriptives" in client.post(f"{url}/export", json={"format": "html", "only": out["id"]}, headers=ME).text
+    assert client.patch(f"{url}/{out['id']}", json={"left_out": "yes"}, headers=ME).status_code == 400
+    assert "left_out" not in client.patch(f"{url}/{out['id']}", json={"left_out": False}, headers=ME).json()["item"]
+    for every in (kept, out, quoted):
+        client.patch(f"{url}/{every['id']}", json={"left_out": True}, headers=ME)
+    assert "all of it is left out" in client.post(f"{url}/export", json={"format": "html"}, headers=ME).json()["error"]
+
+
+ACME = {
+    "name": "Acme",
+    "light": {"ink": "#14213d", "muted": "#4a5568", "grid": "#e2e8f0", "paper": "#ffffff", "accent": "#0b5d1e"},
+    "dark": {"ink": "#f1f5f9", "muted": "#a0aec0", "grid": "#2d3748", "paper": "#10141c", "accent": "#7bd88f"},
+    "type": {"body": "Source Sans 3", "headings": "Fraunces; } body {"},
+    "logo": {"light": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0b5d1e"/></svg>', "alt": "Acme Ltd",
+             "png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="},
+}
+
+
+def test_a_theme_sets_the_colours_type_and_logo_of_word_and_the_web_page(client):
+    """Issue #102: a theme file's colours, type and logo reach the downloads.
+    A font name that is not a plain name is dropped, not written into CSS."""
+    import zipfile
+
+    f = upload(client, data("study"))
+    client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    page = client.post(url, json={"format": "html", "theme": ACME}, headers=ME).text
+    assert "--accent:#0b5d1e" in page and "--paper:#10141c" in page and '"Source Sans 3"' in page
+    assert "Fraunces" not in page and 'alt="Acme Ltd"' in page and page.index('class="logo"') < page.index("<h1>")
+    plain = client.post(url, json={"format": "html"}, headers=ME).text
+    assert "#0b5d1e" not in plain and 'class="logo"' not in plain
+    word = zipfile.ZipFile(io.BytesIO(client.post(url, json={"format": "docx", "theme": ACME}, headers=ME).content))
+    styles = word.read("word/styles.xml").decode()
+    assert "Source Sans 3" in styles and "0B5D1E" in styles
+    header = next(n for n in word.namelist() if n.startswith("word/header"))
+    assert 'descr="Acme Ltd"' in word.read(header).decode() and any(n.startswith("word/media/") for n in word.namelist())
+
+
+def test_a_theme_with_text_too_faint_to_read_or_a_logo_that_runs_is_refused(client):
+    from tally_engine.theme import contrast, safe_svg
+
+    assert round(contrast("#000000", "#ffffff"), 1) == 21.0 and round(contrast("#777777", "#ffffff"), 2) == 4.48
+    f = upload(client, data("study"))
+    client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    faint = {**ACME, "dark": {**ACME["dark"], "muted": "#3a4150"}}
+    got = client.post(url, json={"format": "html", "theme": faint}, headers=ME)
+    assert got.status_code == 400 and "Quieter text in the dark colours" in got.json()["error"]
+    for svg in ('<svg onload="alert(1)"/>', '<svg><script>x</script></svg>', '<svg><image href="https://example.com/a.png"/></svg>', '<svg><foreignObject/></svg>'):
+        assert not safe_svg(svg)
+        bad = client.post(url, json={"format": "html", "theme": {**ACME, "logo": {**ACME["logo"], "light": svg}}}, headers=ME)
+        assert bad.status_code == 400 and "plain SVG" in bad.json()["error"]
+    assert safe_svg('<svg><use href="#a"/><image href="data:image/png;base64,AA"/></svg>')
+    no_alt = client.post(url, json={"format": "html", "theme": {**ACME, "logo": {"light": ACME["logo"]["light"], "alt": " "}}}, headers=ME)
+    assert no_alt.status_code == 400 and "alternative text" in no_alt.json()["error"]
+    assert client.post(url, json={"format": "html", "theme": {**ACME, "light": {**ACME["light"], "ink": "red"}}}, headers=ME).status_code == 400

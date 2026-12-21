@@ -12,7 +12,9 @@ import html
 import io
 
 from .datasets import Problem, formulas_as_text
+from .notes import figure_place, note_docx, note_html, plain_lines
 from .results import COUNT_WHOLE_FROM, context_words, format_value
+from .theme import apply_docx, css_variables, logo_html
 
 TITLE = "Tally output"
 
@@ -94,6 +96,25 @@ def source_line(chart: dict) -> str:
     return " · ".join(bits)
 
 
+def figures_of(items: list[dict]):
+    """What each figure quoted in a note shows (#94): the cell of a result's
+    table at its place, as the table shows it, or "" where it has gone."""
+    by_id = {r.get("id"): r for r in items if not own(r)}
+
+    def figure(ref: str) -> str:
+        place = figure_place(ref)
+        if not place:
+            return ""
+        rid, b, row, key = place
+        blocks = (by_id.get(rid) or {}).get("blocks") or []
+        block = blocks[b] if b < len(blocks) else None
+        if not block or block.get("type") != "table" or row >= len(block.get("rows") or []):
+            return ""
+        column = next((c for c in block["columns"] if c.get("key") == key), None)
+        return cell_text(block["rows"][row], column) if column else ""
+    return figure
+
+
 def edited(items: list[dict]) -> list[dict]:
     """The results with the headline and title a person gave each chart
     (#87), so every export names a chart as the page does. The rest of a
@@ -139,24 +160,29 @@ def svg_pictures(sent) -> dict[str, dict[str, str]]:
 
 
 def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None, charts: dict[str, dict] | None = None,
-           pictures: dict[str, dict[str, str]] | None = None) -> tuple[bytes, str, str]:
+           pictures: dict[str, dict[str, str]] | None = None, figures_from: list[dict] | None = None,
+           theme: dict | None = None) -> tuple[bytes, str, str]:
+    """figures_from: the whole output, where figures quoted in a note are
+    looked up, so a note can quote a result left out of the report. theme:
+    a checked report theme (theme.read_theme), or None for Fairfold."""
     images = images or {}
     charts = charts or {}
     items = edited(items)
+    figure = figures_of(figures_from if figures_from is not None else items)
     if fmt == "docx":
-        return to_docx(items, meta, images, charts), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+        return to_docx(items, meta, images, charts, figure, theme), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
     if fmt == "xlsx":
-        return to_xlsx(items, meta, charts), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
+        return to_xlsx(items, meta, charts, figure), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "html":
-        return to_html(items, meta, images, charts, pictures).encode("utf-8"), "text/html; charset=utf-8", "html"
+        return to_html(items, meta, images, charts, pictures, figure, theme).encode("utf-8"), "text/html; charset=utf-8", "html"
     if fmt == "pptx":
-        return to_pptx(items, meta, images, charts), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"
+        return to_pptx(items, meta, images, charts, figure), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"
     raise Problem("Output downloads as Word (docx), Excel (xlsx), slides (pptx) or a web page (html).")
 
 
 # ---------------------------------------------------------------- report blocks
 
-def to_blocks(items, meta, charts, pictures=None) -> dict:
+def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
     """The output as the plain blocks a laid-out report is made of (the
     shell's PDF export, #96): {title, subtitle, blocks}, each block one of
     heading {level, text}, paragraph {text}, note {text}, table {caption,
@@ -170,6 +196,7 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
     described keeps an empty description: a title is not alternative text,
     and the PDF export refuses such a chart in plain words rather than
     claim it can be read out (docs/STUDIO.md)."""
+    figure = figure or figures_of(items)
     blocks: list[dict] = []
 
     def table(caption, columns, rows, align, note) -> None:
@@ -180,7 +207,7 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
             blocks.append({"kind": "heading", "level": 1, "text": result["text"]})
             continue
         if own(result) == "note":
-            blocks += [{"kind": "paragraph", "text": line} for line in result["text"].split("\n\n")]
+            blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result["text"], figure)]
             continue
         blocks.append({"kind": "heading", "level": 1, "text": result.get("title") or "Result"})
         note = describe_context(result)
@@ -211,13 +238,14 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
                 if said and said["table"]:
                     t = said["table"]
                     table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
-        blocks += [{"kind": "paragraph", "text": line} for line in (result.get("note") or "").split("\n\n") if line]
+        blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
     return {"title": TITLE, "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
 
 
 # ---------------------------------------------------------------- Word
 
-def to_docx(items, meta, images, charts) -> bytes:
+def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
+    figure = figure or figures_of(items)
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt, RGBColor
@@ -229,6 +257,8 @@ def to_docx(items, meta, images, charts) -> bytes:
     for section in doc.sections:
         section.left_margin = section.right_margin = Cm(2)
         section.top_margin = section.bottom_margin = Cm(2)
+    if theme:
+        apply_docx(doc, theme)
     doc.add_heading(TITLE, level=0)
     doc.add_paragraph(f"File: {meta.get('name', '')}. {counted(items)}.")
     for result in items:
@@ -236,8 +266,7 @@ def to_docx(items, meta, images, charts) -> bytes:
             doc.add_heading(result["text"], level=1)
             continue
         if own(result) == "note":
-            for line in result["text"].split("\n\n"):
-                doc.add_paragraph(line)
+            note_docx(doc, result["text"], figure)
             continue
         doc.add_heading(result.get("title") or "Result", level=1)
         note = describe_context(result)
@@ -324,9 +353,8 @@ def to_docx(items, meta, images, charts) -> bytes:
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
                 if said and said["table"]:
                     chart_table_docx(doc, said["table"], Pt)
-        for line in (result.get("note") or "").split("\n\n"):
-            if line:
-                doc.add_paragraph(line)
+        if result.get("note"):
+            note_docx(doc, result["note"], figure)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
@@ -365,7 +393,7 @@ SLIDE_ROWS = 12                                # table rows on one slide before 
 SLIDE_CHARS = 900                              # words on one slide before they carry on
 
 
-def to_pptx(items, meta, images, charts) -> bytes:
+def to_pptx(items, meta, images, charts, figure=None) -> bytes:
     """The output as slides (#100), made from the same blocks as the PDF so
     it says the same words. Each chart has a slide of its own: its headline
     as the slide title, the picture the page drew, with the description as
@@ -380,7 +408,7 @@ def to_pptx(items, meta, images, charts) -> bytes:
     from pptx.enum.text import PP_ALIGN
     from pptx.util import Emu, Pt
 
-    report = to_blocks(items, meta, charts)
+    report = to_blocks(items, meta, charts, figure=figure)
     deck = Presentation()
     deck.slide_width, deck.slide_height = Emu(SLIDE_W), Emu(SLIDE_H)
     margin, top = Emu(457_200), Emu(1_371_600)
@@ -493,7 +521,8 @@ def to_pptx(items, meta, images, charts) -> bytes:
 EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num4": "0.0000", "n": "#,##0.#", "auto": "General"}
 
 
-def to_xlsx(items, meta, charts=None) -> bytes:
+def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
+    figure = figure or figures_of(items)
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
@@ -514,7 +543,7 @@ def to_xlsx(items, meta, charts=None) -> bytes:
             name = name[:28] + f"_{len(used)}"
         used.add(name)
         ws = wb.create_sheet(name)
-        r = own_lines(ws, before, 1, Font)
+        r = own_lines(ws, before, 1, Font, figure)
         before = []
         ws.cell(r, 1, result.get("title") or "Result").font = Font(bold=True, size=14)
         note = describe_context(result)
@@ -597,28 +626,27 @@ def to_xlsx(items, meta, charts=None) -> bytes:
                     ws.cell(r, 1, f).font = Font(italic=True, size=9, color="555555")
                     r += 1
                 r += 1
-        for line in (result.get("note") or "").split("\n\n"):
-            if line:
-                ws.cell(r, 1, line)
-                r += 1
+        for line in plain_lines(result.get("note") or "", figure):
+            ws.cell(r, 1, line)
+            r += 1
         for j, w in widths.items():
             ws.column_dimensions[get_column_letter(j)].width = w + 3
     if before or not wb.sheetnames:
-        own_lines(wb.create_sheet("Notes" if before else "Output"), before, 1, Font)
+        own_lines(wb.create_sheet("Notes" if before else "Output"), before, 1, Font, figure)
     formulas_as_text(wb)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
-def own_lines(ws, items: list[dict], r: int, Font) -> int:
+def own_lines(ws, items: list[dict], r: int, Font, figure=None) -> int:
     """The person's headings and notes, from row r; gives the next free row."""
     for item in items:
         if own(item) == "heading":
             ws.cell(r, 1, item["text"]).font = Font(bold=True, size=16)
             r += 2
         else:
-            for line in item["text"].split("\n\n"):
+            for line in plain_lines(item["text"], figure):
                 ws.cell(r, 1, line)
                 r += 1
             r += 1
@@ -639,18 +667,19 @@ figure{margin:1rem 0}figcaption{margin-bottom:.4rem}details{margin:.4rem 0}summa
 .wrap{overflow-x:auto}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}@media print{h2{break-before:auto}table,figure{break-inside:avoid}}"""
 
 
-def to_html(items, meta, images, charts=None, pictures=None) -> str:
+def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=None) -> str:
+    figure = figure or figures_of(items)
     import base64
 
     e = html.escape
-    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}</style></head><body>",
-           f"<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
+    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body>",
+           f"{logo_html(theme) if theme else ''}<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
     for result in items:
         if own(result) == "heading":
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")
             continue
         if own(result) == "note":
-            out.extend(f"<p>{e(line)}</p>" for line in result["text"].split("\n\n"))
+            out.append(note_html(result["text"], "", figure))
             continue
         out.append(f"<h2>{e(result.get('title') or 'Result')}</h2>")
         note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
@@ -708,6 +737,7 @@ def to_html(items, meta, images, charts=None, pictures=None) -> str:
                     caption = f"<caption>{e(t['caption'])}</caption>" if t["caption"] else ""
                     note = f"<p class=\"fn\">{e(t['note'])}</p>" if t["note"] else ""
                     out.append(f"<details><summary>Data behind the chart</summary><div class=\"wrap\"><table>{caption}<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{note}</details>")
-        out.extend(f"<p class=\"note\">{e(line)}</p>" for line in (result.get("note") or "").split("\n\n") if line)
+        if result.get("note"):
+            out.append(note_html(result["note"], "note", figure))
     out.append("</body></html>")
     return "".join(out)

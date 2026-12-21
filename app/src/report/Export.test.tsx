@@ -13,6 +13,7 @@ import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import type { Chart } from '../engine/types.ts';
 import { chartSvg, lightTheme, schemeTheme } from './exportImages.ts';
+import { reloadThemes } from './theme.ts';
 
 vi.mock('./exportImages.ts', async (original) => ({ ...(await original<typeof import('./exportImages.ts')>()), chartImages: vi.fn(async () => ({ 'r1/2': 'data:image/png;base64,AAAA' })) }));
 
@@ -29,7 +30,13 @@ beforeAll(() => {
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('tally.mode', 'expert');
+  reloadThemes();
 });
+
+const SERIES = ['#1f5fa8', '#b8430b', '#2f7d32', '#7b3fa0', '#9c6b00', '#00727a', '#a3214b', '#4c5a6b'];
+const DARK_SERIES = ['#6ea8f0', '#f4955a', '#7cc97f', '#c79af0', '#e5b84a', '#4fc9d1', '#f07aa0', '#a9b6c6'];
+const scheme = (paper: string, ink: string, series: string[], mark: string) => ({ ink, muted: ink, grid: '#cccccc', paper, accent: ink, mark, series, diverge: [series[0], '#888888', series[1]] });
+const ACME = JSON.stringify({ tally_theme: 1, name: 'Acme', light: scheme('#fffdf7', '#14213d', SERIES, '#0b5d1e'), dark: scheme('#10141c', '#f1f5f9', DARK_SERIES, '#7bd88f') });
 
 describe('Chart pictures', () => {
   it('draws the legend into the picture, above the chart, on white', () => {
@@ -71,7 +78,10 @@ describe('Download', () => {
     await screen.findByRole('grid');
     await user.keyboard('{Control>}3{/Control}');
     await user.click(await screen.findByRole('button', { name: /^Download/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Word document/ }));
+    const word = await screen.findByRole('menuitem', { name: /^Word document/ });
+    // PDFs are laid out by the desktop app's Typst, so a browser does not offer one.
+    expect(screen.queryByRole('menuitem', { name: /^PDF/ })).toBeNull();
+    await user.click(word);
     await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'docx', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object) }));
     // Each chart goes with the description and data table the app shows under it (#80).
     const charts = Object.values(made.mock.calls[0]![1].charts!);
@@ -103,6 +113,42 @@ describe('Download', () => {
       expect(p.light.startsWith('<svg')).toBe(true);
       expect(p.dark.startsWith('<svg')).toBe(true);
     }
+  });
+
+  it('draws the charts in the chosen theme and sends the theme with a web page (#102)', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const made = vi.spyOn(engine, 'exportOutput').mockResolvedValue(new Blob(['<!doctype html>'], { type: 'text/html' }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}3{/Control}');
+    // A file that fails the checks is refused with its reasons; a good one is kept and chosen.
+    const input = document.querySelector<HTMLInputElement>('input[type=file][accept^=".json"]')!;
+    await user.upload(input, new File([ACME.replace('"#14213d"', '"#dddddd"')], 'faint.json', { type: 'application/json' }));
+    const refused = await screen.findByRole('dialog', { name: 'faint.json cannot be used' });
+    expect(refused.textContent).toMatch(/Text in the light colours has a contrast of 1\.\d to 1/);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: /^Theme: Fairfold/ })).toBeTruthy();
+    await user.upload(input, new File([ACME], 'acme.json', { type: 'application/json' }));
+    expect(await screen.findByRole('button', { name: /^Theme: Acme/ })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^Download/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Web page/ }));
+    await waitFor(() => expect(made).toHaveBeenCalled());
+    const sent = made.mock.calls[0]![1];
+    expect(sent.theme).toMatchObject({ name: 'Acme', light: { paper: '#fffdf7', ink: '#14213d' }, dark: { paper: '#10141c' } });
+    const pictures = Object.values(sent.pictures!);
+    expect(pictures.every((p) => p.light.includes('#fffdf7') && p.dark.includes('#10141c'))).toBe(true);
+    expect(pictures.some((p) => p.light.includes('#0b5d1e') || p.light.includes('#1f5fa8'))).toBe(true);
+    // Back to Fairfold: nothing is sent.
+    await user.click(screen.getByRole('button', { name: /^Theme: Acme/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: /^Fairfold/ }));
+    await user.click(screen.getByRole('button', { name: /^Download/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Web page/ }));
+    await waitFor(() => expect(made).toHaveBeenCalledTimes(2));
+    expect(made.mock.calls[1]![1].theme).toBeUndefined();
   });
 
   it('sends no pictures where the format has no charts, and says why a download failed', async () => {

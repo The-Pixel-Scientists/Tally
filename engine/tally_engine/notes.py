@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""A person's notes in the output, as the Report's editor writes them (#93):
+a small piece of Markdown with paragraphs, bulleted and numbered lists,
+bold, italic and links. The same subset as app/src/report/richText.ts, read
+here for the exports. Notes written before there was an editor are plain
+text and read as paragraphs, their line breaks kept."""
+
+from __future__ import annotations
+
+import html
+import re
+
+BULLET = re.compile(r"^\s*[-*+]\s+(.*)$")
+NUMBER = re.compile(r"^\s*\d{1,3}[.)]\s+(.*)$")
+LINK = re.compile(r"^\[([^\]]*)\]\(([^)\s]+)\)")
+FIGURE = re.compile(r"^\{\{figure:([0-9A-Za-z_-]+/\d+/\d+/[^\s{}/]+)\}\}")
+FIGURES = re.compile(r"\{\{figure:([0-9A-Za-z_-]+)(/\d+/\d+/[^\s{}/]+)\}\}")
+
+
+def safe_href(url: str) -> str | None:
+    """Only links a reader can safely follow."""
+    url = url.strip()
+    return url if re.match(r"^(https?:|mailto:)", url, re.IGNORECASE) else None
+
+
+def inline(text: str) -> list[dict]:
+    """Spans of a paragraph: {text, bold?, italic?, href?} or {br: True}."""
+    spans: list[dict] = []
+    bold = italic = False
+    buf = ""
+
+    def push(**extra):
+        nonlocal buf
+        if buf:
+            span = {"text": buf, **({"bold": True} if bold else {}), **({"italic": True} if italic else {}), **extra}
+            spans.append(span)
+        buf = ""
+
+    i = 0
+    while i < len(text):
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        prev = text[i - 1] if i > 0 else ""
+        if c == "\\" and nxt:
+            if nxt == "\n":
+                push()
+                spans.append({"text": "", "br": True})
+            else:
+                buf += nxt
+            i += 2
+            continue
+        if c == "\n":
+            push()
+            spans.append({"text": "", "br": True})
+        elif c in "*_" and nxt == c:
+            push()
+            bold = not bold
+            i += 1
+        elif c in "*_" and (italic or (nxt and not nxt.isspace())):
+            if c == "_" and (prev.isalnum() or prev == "_") and (nxt.isalnum() or nxt == "_"):
+                buf += c                            # an underscore inside a word is just an underscore
+            else:
+                push()
+                italic = not italic
+        elif c == "{" and (m := FIGURE.match(text[i:])):
+            push()
+            spans.append({"text": "", "figure": m.group(1), **({"bold": True} if bold else {}), **({"italic": True} if italic else {})})
+            i += len(m.group(0))
+            continue
+        elif c == "[" and (m := LINK.match(text[i:])):
+            push()
+            href = safe_href(m.group(2))
+            buf = re.sub(r"\\(.)", r"\1", m.group(1))
+            push(**({"href": href} if href else {}))
+            i += len(m.group(0))
+            continue
+        else:
+            buf += c
+        i += 1
+    push()
+    out = []
+    for k, s in enumerate(spans):
+        if k + 1 < len(spans) and spans[k + 1].get("br") and not s.get("br"):
+            s = {**s, "text": re.sub(r" {2,}$", "", s["text"])}
+        if s.get("br") or s.get("figure") or s["text"]:
+            out.append(s)
+    return out
+
+
+def note_blocks(text: str) -> list[dict]:
+    """The note as blocks: {"kind": "p", "spans"} or {"kind": "ul"|"ol", "items"}."""
+    blocks: list[dict] = []
+    for chunk in re.split(r"\n\s*\n", (text or "").replace("\r\n", "\n").replace("\r", "\n")):
+        lines = [line for line in chunk.split("\n") if line.strip()]
+        if not lines:
+            continue
+        lst: dict | None = None
+        para: list[str] = []
+        for line in [*lines, None]:
+            if line is None or BULLET.match(line) or NUMBER.match(line):
+                if para:                            # a paragraph ends where a list or the chunk does
+                    blocks.append({"kind": "p", "spans": inline("\n".join(para))})
+                    para = []
+                if line is None:
+                    break
+            m = BULLET.match(line)
+            n = None if m else NUMBER.match(line)
+            kind = "ul" if m else "ol" if n else None
+            if kind:
+                if not lst or lst["kind"] != kind:
+                    lst = {"kind": kind, "items": []}
+                    blocks.append(lst)
+                lst["items"].append(inline((m or n).group(1)))
+            elif lst and re.match(r"^\s{2,}\S", line):
+                lst["items"][-1].extend([{"text": "", "br": True}, *inline(line.strip())])
+            else:
+                lst = None
+                para.append(line)
+    return blocks
+
+
+def figure_place(ref: str) -> tuple[str, int, int, str] | None:
+    """A figure's place, from its reference: result id, block, row and column key."""
+    from urllib.parse import unquote
+
+    parts = ref.split("/")
+    if len(parts) != 4 or not parts[1].isdigit() or not parts[2].isdigit():
+        return None
+    return parts[0], int(parts[1]), int(parts[2]), unquote(parts[3])
+
+
+def moved_figures(text: str, ids: dict[str, str]) -> str:
+    """The note with each figure pointing at the new result its old one became
+    when the Report was run again (#94); figures of results that did not run
+    are left as they were, and read as gone."""
+    return FIGURES.sub(lambda m: f"{{{{figure:{ids.get(m.group(1), m.group(1))}{m.group(2)}}}}}", text or "")
+
+
+GONE = "[figure no longer in the output]"
+
+
+def shown(span: dict, figure=None) -> str:
+    """A span's words, or for a figure what its place holds now."""
+    if not span.get("figure"):
+        return span["text"]
+    return (figure(span["figure"]) if figure else "") or GONE
+
+
+def plain_lines(text: str, figure=None) -> list[str]:
+    """The note's words alone, a line for each paragraph or list item, lists
+    marked with a bullet or their number: for a spreadsheet's cells."""
+    out = []
+    for b in note_blocks(text):
+        def words(spans):
+            return "".join(" " if s.get("br") else shown(s, figure) for s in spans)
+        if b["kind"] == "p":
+            out.append(words(b["spans"]))
+        else:
+            out.extend(f"{'•' if b['kind'] == 'ul' else f'{k}.'} {words(item)}" for k, item in enumerate(b["items"], 1))
+    return out
+
+
+def html_spans(spans: list[dict], figure=None) -> str:
+    out = []
+    for s in spans:
+        if s.get("br"):
+            out.append("<br>")
+            continue
+        if s.get("figure"):
+            t = html.escape(shown(s, figure))
+            t = f"<em>{t}</em>" if s.get("italic") else t
+            out.append(f"<strong>{t}</strong>" if s.get("bold") else t)
+            continue
+        t = html.escape(s["text"])
+        if s.get("italic"):
+            t = f"<em>{t}</em>"
+        if s.get("bold"):
+            t = f"<strong>{t}</strong>"
+        if s.get("href"):
+            t = f"<a href=\"{html.escape(s['href'])}\">{t}</a>"
+        out.append(t)
+    return "".join(out)
+
+
+def note_html(text: str, cls: str = "", figure=None) -> str:
+    attr = f" class=\"{cls}\"" if cls else ""
+    out = []
+    for b in note_blocks(text):
+        if b["kind"] == "p":
+            out.append(f"<p{attr}>{html_spans(b['spans'], figure)}</p>")
+        else:
+            items = "".join(f"<li>{html_spans(item, figure)}</li>" for item in b["items"])
+            out.append(f"<{b['kind']}{attr}>{items}</{b['kind']}>")
+    return "".join(out)
+
+
+def note_docx(doc, text: str, figure=None) -> None:
+    """The note into a Word document: runs in bold and italic, lists in
+    Word's own list styles, and a link's address after its words."""
+    def fill(para, spans):
+        for s in spans:
+            if s.get("br"):
+                para.add_run().add_break()
+                continue
+            run = para.add_run(shown(s, figure))
+            run.bold = s.get("bold") or None
+            run.italic = s.get("italic") or None
+            if s.get("href") and s["href"] != s["text"]:
+                para.add_run(f" ({s['href'].removeprefix('mailto:')})")
+
+    for b in note_blocks(text):
+        if b["kind"] == "p":
+            fill(doc.add_paragraph(), b["spans"])
+        else:
+            style = "List Bullet" if b["kind"] == "ul" else "List Number"
+            for item in b["items"]:
+                fill(doc.add_paragraph(style=style), item)
