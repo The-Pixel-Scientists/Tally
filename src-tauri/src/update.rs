@@ -20,6 +20,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -159,6 +160,9 @@ fn linux_policy_disables(file: &Path) -> bool {
 
 /// The shell's update state, managed by Tauri.
 pub struct Updates {
+    /// Set once the page says it shows its own update prompt; until then
+    /// the shell asks with a native dialog, so an update is never missed.
+    page_prompts: AtomicBool,
     settings: Mutex<Settings>,
     file: Option<PathBuf>,
     policy_off: bool,
@@ -173,6 +177,7 @@ impl Updates {
             .map(|d| d.join("settings.json"));
         let settings = file.as_deref().map(Settings::load).unwrap_or_default();
         Self {
+            page_prompts: AtomicBool::new(false),
             settings: Mutex::new(settings),
             file,
             policy_off: policy_disables(),
@@ -237,7 +242,10 @@ pub fn check_after_launch<R: Runtime>(app: &AppHandle<R>) {
             std::thread::sleep(FIRST_CHECK_DELAY);
             match tauri::async_runtime::block_on(check(&app)) {
                 Ok(Some(info)) => {
-                    let _ = app.emit(AVAILABLE_EVENT, info);
+                    let _ = app.emit(AVAILABLE_EVENT, info.clone());
+                    if !app.state::<Updates>().page_prompts.load(Ordering::Relaxed) {
+                        offer(&app, &info);
+                    }
                 }
                 Ok(None) => {}
                 Err(e) => crate::log::shell(format!("update check failed: {e}")),
@@ -246,12 +254,90 @@ pub fn check_after_launch<R: Runtime>(app: &AppHandle<R>) {
 }
 
 async fn check<R: Runtime>(app: &AppHandle<R>) -> Result<Option<UpdateInfo>, String> {
-    let update = updater(app)?.check().await.map_err(|e| e.to_string())?;
+    let update = updater(app)?.check().await.map_err(|e| plain(&e))?;
     Ok(update.map(|u| UpdateInfo {
         version: u.version.clone(),
         notes: u.body.clone(),
         date: u.date.map(|d| d.to_string()),
     }))
+}
+
+/// Says what went wrong in words a person can act on. The updater's own
+/// messages ("Could not fetch a valid release JSON from the remote") stay
+/// in the log.
+fn plain(error: &tauri_plugin_updater::Error) -> String {
+    use tauri_plugin_updater::Error;
+    crate::log::shell(format!("update check: {error}"));
+    match error {
+        Error::ReleaseNotFound | Error::Network(_) | Error::Reqwest(_) => {
+            "Tally could not reach its update server. Check your internet connection and try again later.".into()
+        }
+        _ => format!("Tally could not check for updates: {error}"),
+    }
+}
+
+/// Asks, in a native dialog, whether to install `info` now.
+pub fn offer<R: Runtime>(app: &AppHandle<R>, info: &UpdateInfo) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let current = app.package_info().version.to_string();
+    let handle = app.clone();
+    app.dialog()
+        .message(format!(
+            "Tally {} is available. You have {current}.\n\nInstalling it restarts Tally. Save your work first.",
+            info.version
+        ))
+        .title("Update available")
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Install and Restart".into(),
+            "Later".into(),
+        ))
+        .show(move |install| {
+            if install {
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = install_update(handle.clone()).await {
+                        crate::log::shell(format!("update install failed: {e}"));
+                        tell(&handle, "Tally could not install the update", &e);
+                    }
+                });
+            }
+        });
+}
+
+fn tell<R: Runtime>(app: &AppHandle<R>, title: &str, text: &str) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    app.dialog()
+        .message(text)
+        .title(title)
+        .kind(MessageDialogKind::Info)
+        .show(|_| {});
+}
+
+/// Help > Check for Updates (the app menu on macOS): checks now and answers
+/// in a native dialog.
+pub fn check_from_menu<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match check_for_updates(app.clone()).await {
+            Ok(Some(info)) => offer(&app, &info),
+            Ok(None) => tell(
+                &app,
+                "Tally is up to date",
+                &format!(
+                    "Tally {} is the latest version.",
+                    app.package_info().version
+                ),
+            ),
+            Err(e) => tell(&app, "Could not check for updates", &e),
+        }
+    });
+}
+
+/// The page says it shows its own prompt on `update://available`, so the
+/// shell stops showing its native one.
+#[tauri::command]
+pub fn page_shows_update_prompts(updates: tauri::State<'_, Updates>) {
+    updates.page_prompts.store(true, Ordering::Relaxed);
 }
 
 /// Whether checks are on, who decided, and the running version.

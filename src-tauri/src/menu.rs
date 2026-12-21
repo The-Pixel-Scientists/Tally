@@ -42,6 +42,7 @@ const NEW_WINDOW: &str = "new-window";
 const SAVE_AS: &str = "save-as";
 const CLEAR_RECENT: &str = "clear-recent";
 const SHOW_LOGS: &str = "show-logs";
+const CHECK_UPDATES: &str = "check-updates";
 const RECENT_PREFIX: &str = "recent:";
 
 #[derive(Clone, Debug, Serialize)]
@@ -164,14 +165,27 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         )?)
         .separator()
         .item(&item(SHOW_LOGS, "Show Log Folder", None)?);
+    // Only builds that can update themselves offer to check (UPDATES.md).
+    let updates = crate::update::PUBKEY.is_some();
+    #[cfg(not(target_os = "macos"))]
+    let help = if updates {
+        help.item(&item(CHECK_UPDATES, "Check for Updates…", None)?)
+    } else {
+        help
+    };
     #[cfg(not(target_os = "macos"))]
     let help = help.separator().about(Some(about.clone()));
 
     let mut menu = MenuBuilder::new(app);
     #[cfg(target_os = "macos")]
     {
-        let app_menu = SubmenuBuilder::new(app, "Tally")
-            .about(Some(about))
+        let app_menu = SubmenuBuilder::new(app, "Tally").about(Some(about));
+        let app_menu = if updates {
+            app_menu.item(&item(CHECK_UPDATES, "Check for Updates…", None)?)
+        } else {
+            app_menu
+        };
+        let app_menu = app_menu
             .separator()
             .item(&item("preferences", "Preferences…", Some("CmdOrCtrl+,"))?)
             .separator()
@@ -219,6 +233,7 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         }
         CLEAR_RECENT => crate::files::clear_recent(app),
         SHOW_LOGS => crate::log::open_folder(app),
+        CHECK_UPDATES => crate::update::check_from_menu(app),
         other if other.starts_with(RECENT_PREFIX) => {
             let index: Option<usize> = other[RECENT_PREFIX.len()..].parse().ok();
             let recent = app.state::<Files>().recent();
