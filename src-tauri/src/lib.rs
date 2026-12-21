@@ -115,6 +115,7 @@ pub fn run() {
             update::set_update_checks,
             update::check_for_updates,
             update::install_update,
+            update::page_shows_update_prompts,
             addons::addon_status,
             addons::install_addon,
             addons::remove_addon

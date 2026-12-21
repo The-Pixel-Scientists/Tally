@@ -55,6 +55,9 @@ themselves: users would have to download the next version by hand.
 | `invoke("check_for_updates")` | `{ version, notes, date }`, or `null` when up to date |
 | `invoke("install_update")` | Downloads, checks the signature, installs and restarts |
 | Event `update://available` | `{ version, notes, date }`, after the automatic check finds one |
+| `invoke("page_shows_update_prompts")` | The page answers `update://available` itself. Until a page calls this, the shell asks with a native dialog (Install and Restart, or Later), so an update is never found and then ignored |
+
+Builds that can update themselves also have **Check for Updates…** in the Help menu (the Tally menu on macOS). It answers in a native dialog: the offer to install, "Tally is up to date", or a plain reason it could not check (switched off, managed by the organisation, or no connection). The updater's own error text goes to the log.
 
 ## Installing over an older version
 
