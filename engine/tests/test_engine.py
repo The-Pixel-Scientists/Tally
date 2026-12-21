@@ -1283,3 +1283,53 @@ def test_an_item_left_out_of_the_report_stays_in_the_output_but_out_of_exports(c
     for every in (kept, out, quoted):
         client.patch(f"{url}/{every['id']}", json={"left_out": True}, headers=ME)
     assert "all of it is left out" in client.post(f"{url}/export", json={"format": "html"}, headers=ME).json()["error"]
+
+
+ACME = {
+    "name": "Acme",
+    "light": {"ink": "#14213d", "muted": "#4a5568", "grid": "#e2e8f0", "paper": "#ffffff", "accent": "#0b5d1e"},
+    "dark": {"ink": "#f1f5f9", "muted": "#a0aec0", "grid": "#2d3748", "paper": "#10141c", "accent": "#7bd88f"},
+    "type": {"body": "Source Sans 3", "headings": "Fraunces; } body {"},
+    "logo": {"light": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0b5d1e"/></svg>', "alt": "Acme Ltd",
+             "png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="},
+}
+
+
+def test_a_theme_sets_the_colours_type_and_logo_of_word_and_the_web_page(client):
+    """Issue #102: a theme file's colours, type and logo reach the downloads.
+    A font name that is not a plain name is dropped, not written into CSS."""
+    import zipfile
+
+    f = upload(client, data("study"))
+    client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    page = client.post(url, json={"format": "html", "theme": ACME}, headers=ME).text
+    assert "--accent:#0b5d1e" in page and "--paper:#10141c" in page and '"Source Sans 3"' in page
+    assert "Fraunces" not in page and 'alt="Acme Ltd"' in page and page.index('class="logo"') < page.index("<h1>")
+    plain = client.post(url, json={"format": "html"}, headers=ME).text
+    assert "#0b5d1e" not in plain and 'class="logo"' not in plain
+    word = zipfile.ZipFile(io.BytesIO(client.post(url, json={"format": "docx", "theme": ACME}, headers=ME).content))
+    styles = word.read("word/styles.xml").decode()
+    assert "Source Sans 3" in styles and "0B5D1E" in styles
+    header = next(n for n in word.namelist() if n.startswith("word/header"))
+    assert 'descr="Acme Ltd"' in word.read(header).decode() and any(n.startswith("word/media/") for n in word.namelist())
+
+
+def test_a_theme_with_text_too_faint_to_read_or_a_logo_that_runs_is_refused(client):
+    from tally_engine.theme import contrast, safe_svg
+
+    assert round(contrast("#000000", "#ffffff"), 1) == 21.0 and round(contrast("#777777", "#ffffff"), 2) == 4.48
+    f = upload(client, data("study"))
+    client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    faint = {**ACME, "dark": {**ACME["dark"], "muted": "#3a4150"}}
+    got = client.post(url, json={"format": "html", "theme": faint}, headers=ME)
+    assert got.status_code == 400 and "Quieter text in the dark colours" in got.json()["error"]
+    for svg in ('<svg onload="alert(1)"/>', '<svg><script>x</script></svg>', '<svg><image href="https://example.com/a.png"/></svg>', '<svg><foreignObject/></svg>'):
+        assert not safe_svg(svg)
+        bad = client.post(url, json={"format": "html", "theme": {**ACME, "logo": {**ACME["logo"], "light": svg}}}, headers=ME)
+        assert bad.status_code == 400 and "plain SVG" in bad.json()["error"]
+    assert safe_svg('<svg><use href="#a"/><image href="data:image/png;base64,AA"/></svg>')
+    no_alt = client.post(url, json={"format": "html", "theme": {**ACME, "logo": {"light": ACME["logo"]["light"], "alt": " "}}}, headers=ME)
+    assert no_alt.status_code == 400 and "alternative text" in no_alt.json()["error"]
+    assert client.post(url, json={"format": "html", "theme": {**ACME, "light": {**ACME["light"], "ink": "red"}}}, headers=ME).status_code == 400

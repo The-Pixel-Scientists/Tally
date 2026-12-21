@@ -17,6 +17,7 @@ import type { OutputItem, OwnItem } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
+import { ThemeMenu } from './ThemeMenu.tsx';
 import { LeaveOutButton, LeftOutNote, MoveButtons, OwnItemView, ReplayMenu, SectionButtons, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
 
@@ -176,6 +177,7 @@ export function ReportWorkspace() {
                 Note
               </Button>
               <ReplayMenu />
+              <ThemeMenu />
               <ExportMenu />
             </>
           }

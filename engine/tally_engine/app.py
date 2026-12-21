@@ -69,6 +69,7 @@ from .expressions import FUNCTION_HELP
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
 from .storage import create_store
+from .theme import read_theme
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
@@ -925,7 +926,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         it shows under each (charts: {"<result id>/<block>": {description,
         table: {caption, columns, rows, note?} | null}}). A web page takes
         the charts as SVG in both colour schemes instead (pictures:
-        {"<result id>/<block>": {light, dark}}, #95)."""
+        {"<result id>/<block>": {light, dark}}, #95). A theme (#102, see
+        theme.py) sets the colours, type and logo of Word and the web page."""
         files = files_for(request)
         data = await body(request)
         path = data.get("path")
@@ -962,7 +964,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             pictures = exporting.svg_pictures(data.get("pictures"))
             if data.get("format") == "blocks":      # for the page to lay out as a PDF (#96): words, no file
                 return exporting.to_blocks(exporting.edited(items), meta, charts, pictures, exporting.figures_of(everything))
-            out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts, pictures, everything)
+            theme = read_theme(data.get("theme"))
+            out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts, pictures, everything, theme)
             return send(files, out, ctype, f"{name} output.{ext}", path)
         return await run_in_threadpool(work)
 

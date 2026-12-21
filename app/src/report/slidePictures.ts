@@ -5,7 +5,7 @@
 // for each chart, numbered in the Report's order, and a text file with each
 // picture's description to paste as its alt text.
 
-import { describeChart, SIZES, type Chart } from '@tally/charts';
+import { describeChart, SIZES, type Chart, type ChartTheme } from '@tally/charts';
 
 import type { Result } from '../engine/types.ts';
 import { chartPicture, lightTheme, shownChart, svgToPng } from './exportImages.ts';
@@ -31,14 +31,14 @@ export interface SlidePictures {
 const { width, frame } = SIZES.slide;
 
 /** A chart as a slide-sized PNG, drawn in the light colours. */
-async function slidePng(chart: Chart): Promise<Uint8Array> {
-  const picture = chartPicture(chart, lightTheme(), width);
+async function slidePng(chart: Chart, theme: ChartTheme = lightTheme(), paper = '#ffffff'): Promise<Uint8Array> {
+  const picture = chartPicture(chart, theme, width, paper);
   if (!picture) throw new Error('not drawn');
   return dataUrlBytes(await svgToPng(picture.svg, picture.width, picture.height, frame));
 }
 
 /** Every chart in these results (those left out of downloads skipped) as slide pictures in one zip. */
-export async function slidePictures(results: Result[], draw: (chart: Chart) => Promise<Uint8Array> = slidePng): Promise<SlidePictures> {
+export async function slidePictures(results: Result[], look?: { light: ChartTheme; lightPaper: string }, draw: (chart: Chart) => Promise<Uint8Array> = (chart) => slidePng(chart, look?.light, look?.lightPaper)): Promise<SlidePictures> {
   const entries: ZipEntry[] = [];
   const notes: string[] = [];
   const missed: string[] = [];

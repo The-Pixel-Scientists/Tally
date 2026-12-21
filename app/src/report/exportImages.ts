@@ -157,14 +157,13 @@ export function chartPicture(chart: Chart, theme: ChartTheme = lightTheme(), wid
 }
 
 /** PNG pictures of every chart in these results. A chart that cannot be drawn is left out; the export says "[Chart: title]" in its place. */
-export async function chartImages(results: Result[]): Promise<Record<string, string>> {
-  const theme = lightTheme();
+export async function chartImages(results: Result[], theme: ChartTheme = lightTheme(), paper = '#ffffff'): Promise<Record<string, string>> {
   const images: Record<string, string> = {};
   for (const result of results) {
     for (const [i, block] of result.blocks.entries()) {
       if (block.type !== 'chart') continue;
       try {
-        const picture = chartPicture(shownChart(result, i, block.chart), theme);
+        const picture = chartPicture(shownChart(result, i, block.chart), theme, WIDTH, paper);
         if (picture) images[`${result.id}/${i}`] = await svgToPng(picture.svg, picture.width, picture.height);
       } catch {
         // Left out: the export marks where it would have gone.
@@ -179,17 +178,19 @@ export async function chartImages(results: Result[]): Promise<Record<string, str
  * a web page that follows the reader's system (#95). Keyed as the pictures
  * are; a chart that cannot be drawn is left out and the page says so.
  */
-export function chartSvgs(results: Result[]): Record<string, { light: string; dark: string }> {
-  const light = lightTheme();
-  const dark = schemeTheme('dark');
+export function chartSvgs(results: Result[], look?: { light: ChartTheme; dark: ChartTheme; lightPaper: string; darkPaper: string }): Record<string, { light: string; dark: string }> {
+  const light = look?.light ?? lightTheme();
+  const dark = look?.dark ?? schemeTheme('dark');
+  const lightPaper = look?.lightPaper ?? '#ffffff';
+  const darkPaper = look?.darkPaper ?? dark.surface;
   const out: Record<string, { light: string; dark: string }> = {};
   for (const result of results)
     for (const [i, block] of result.blocks.entries()) {
       if (block.type !== 'chart') continue;
       try {
         const chart = shownChart(result, i, block.chart);
-        const a = chartPicture(chart, light);
-        const b = chartPicture(chart, dark, WIDTH, dark.surface);
+        const a = chartPicture(chart, light, WIDTH, lightPaper);
+        const b = chartPicture(chart, dark, WIDTH, darkPaper);
         if (a && b) out[`${result.id}/${i}`] = { light: a.svg, dark: b.svg };
       } catch {
         // Left out: the page marks where it would have gone.

@@ -18,6 +18,16 @@ export function tooBig(error: unknown): { message: string; neededBytes: number; 
 export type ExportFormat = 'docx' | 'xlsx' | 'html' | 'py' | 'pyzip';
 
 /** The output as the blocks of a laid-out report, for the shell's PDF export (#96). A chart block comes with its key and an empty svg for the page to fill. */
+/** A report theme as a download carries it (#102): the words' colours, type and logo. */
+export interface EngineTheme {
+  name: string;
+  light: { ink: string; muted: string; grid: string; paper: string; accent: string };
+  dark: { ink: string; muted: string; grid: string; paper: string; accent: string };
+  type?: { body?: string; headings?: string };
+  /** SVG for the web page, and a PNG data URL for Word. */
+  logo?: { light: string; dark?: string; png?: string; alt: string };
+}
+
 export interface ReportBlocks {
   title: string;
   subtitle?: string;
@@ -83,7 +93,7 @@ export interface Engine {
   deleteResult(id: string, resultId: string): Promise<void>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
-  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; path?: string }): Promise<Blob | string>;
+  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme; path?: string }): Promise<Blob | string>;
   /** The kept results as a report's blocks, in the words the Word export uses, for the page to lay out as a PDF. */
   reportBlocks(id: string, request: { only?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */

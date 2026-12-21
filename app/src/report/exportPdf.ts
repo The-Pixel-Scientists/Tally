@@ -6,17 +6,19 @@
 // follow it, and saves it where the person chose. Desktop only: the browser
 // has no Typst.
 
+import type { ChartTheme } from '@tally/charts';
+
 import type { Engine, ReportBlocks } from '../engine/client.ts';
 import type { Result } from '../engine/types.ts';
 import { chartPicture, chartTexts, lightTheme, shownChart } from './exportImages.ts';
+import type { ExportLook } from './theme.ts';
 
 /**
  * Puts each chart's SVG into its block, found by its "<result id>/<block>"
  * key, and drops the key, which the shell does not take. A chart that cannot
  * be drawn becomes a note saying so, as the Word export marks it.
  */
-export function withCharts(report: ReportBlocks, results: Result[], draw = chartPicture): ReportBlocks {
-  const theme = lightTheme();
+export function withCharts(report: ReportBlocks, results: Result[], draw = chartPicture, theme: ChartTheme = lightTheme(), paper = '#ffffff'): ReportBlocks {
   const byId = new Map(results.map((r) => [r.id, r]));
   const blocks = report.blocks.map((block) => {
     if (block.kind !== 'chart') return block;
@@ -26,7 +28,7 @@ export function withCharts(report: ReportBlocks, results: Result[], draw = chart
     const found = result?.blocks[Number(index)];
     let svg: string | undefined;
     try {
-      svg = found?.type === 'chart' ? draw(shownChart(result!, Number(index), found.chart), theme)?.svg : undefined;
+      svg = found?.type === 'chart' ? draw(shownChart(result!, Number(index), found.chart), theme, undefined, paper)?.svg : undefined;
     } catch {
       svg = undefined;
     }
@@ -37,8 +39,9 @@ export function withCharts(report: ReportBlocks, results: Result[], draw = chart
 }
 
 /** Lays the report out and saves it at a path the shell's save dialog returned. Resolves with the path saved to. */
-export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string): Promise<string> {
-  const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results) }), results);
+export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string, look?: ExportLook): Promise<string> {
+  // The PDF's words keep Fairfold's look for now: the shell lays them out. Its charts take the theme's colours.
+  const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results) }), results, chartPicture, look?.light, look?.lightPaper);
   const { invoke } = await import('@tauri-apps/api/core');
   try {
     return await invoke<string>('export_pdf', { path, report, standard: 'tagged' });

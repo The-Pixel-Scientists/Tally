@@ -1,0 +1,30 @@
+{
+  "tally_theme": 1,
+  "name": "Harbour",
+  "light": {
+    "ink": "#14213d",
+    "muted": "#4a5568",
+    "grid": "#e2e8f0",
+    "paper": "#ffffff",
+    "accent": "#0b5d6b",
+    "mark": "#14213d",
+    "series": ["#1f5fa8", "#b8430b", "#2f7d32", "#7b3fa0", "#9c6b00", "#00727a", "#a3214b", "#4c5a6b"],
+    "diverge": ["#b8430b", "#e8e6e1", "#1f5fa8"]
+  },
+  "dark": {
+    "ink": "#f1f5f9",
+    "muted": "#a0aec0",
+    "grid": "#2d3748",
+    "paper": "#10141c",
+    "accent": "#6fd0dc",
+    "mark": "#cbd5e1",
+    "series": ["#6ea8f0", "#f4955a", "#7cc97f", "#c79af0", "#e5b84a", "#4fc9d1", "#f07aa0", "#a9b6c6"],
+    "diverge": ["#f4955a", "#2a2f3a", "#6ea8f0"]
+  },
+  "type": { "body": "Source Sans 3", "headings": "Source Serif 4" },
+  "logo": {
+    "light": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 32\"><rect width=\"32\" height=\"32\" rx=\"6\" fill=\"#0b5d6b\"/><text x=\"40\" y=\"22\" font-family=\"sans-serif\" font-size=\"18\" fill=\"#14213d\">Harbour</text></svg>",
+    "dark": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 32\"><rect width=\"32\" height=\"32\" rx=\"6\" fill=\"#6fd0dc\"/><text x=\"40\" y=\"22\" font-family=\"sans-serif\" font-size=\"18\" fill=\"#f1f5f9\">Harbour</text></svg>",
+    "alt": "Harbour"
+  }
+}
