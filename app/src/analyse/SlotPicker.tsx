@@ -20,6 +20,9 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
   const listId = useId();
   const labelId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLFieldSetElement>(null);
+  const clickedAway = useRef(false);
   const full = slot.max !== null && chosen.length >= slot.max;
 
   const eligible = useMemo(() => variables.filter((v) => fits(slot, v)), [variables, slot]);
@@ -37,7 +40,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
   const byName = new Map(variables.map((v) => [v.name, v]));
 
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset ref={box} className="flex flex-col gap-2">
       <legend id={labelId} className="mb-2 flex w-full items-baseline justify-between gap-3">
         <span className="font-semibold">{slot.label}</span>
         <span className="text-xs text-muted">{slotLimit(slot)}</span>
@@ -51,7 +54,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
               {v && <MeasureIcon measure={v.measure} />}
               <span className="font-medium">{name}</span>
               {v?.label && <span className="max-w-48 truncate text-muted">{v.label}</span>}
-              <button type="button" onClick={() => onChange(chosen.filter((n) => n !== name))} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
+              <button type="button" data-remove onClick={() => onChange(chosen.filter((n) => n !== name))} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
                 <Icon name="close" className="size-3.5" />
                 <span className="sr-only">Remove {name}</span>
               </button>
@@ -61,12 +64,14 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
         <Popover.Root
           open={open}
           onOpenChange={(next) => {
+            if (next) clickedAway.current = false;
             setOpen(next);
             if (!next) setQuery('');
           }}
         >
           <Popover.Trigger asChild>
             <button
+              ref={trigger}
               type="button"
               disabled={full}
               aria-label={`${chosen.length ? 'Add another' : 'Add a variable'} to ${slot.label}`}
@@ -83,6 +88,22 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
               onOpenAutoFocus={(e) => {
                 e.preventDefault();
                 input.current?.focus();
+              }}
+              onInteractOutside={() => {
+                clickedAway.current = true;
+              }}
+              onCloseAutoFocus={(e) => {
+                // Back to the button that opened the list, or, once the slot is
+                // full and the button has gone, to the last variable chosen.
+                // A click elsewhere has put focus where it wants it: leave it.
+                e.preventDefault();
+                if (clickedAway.current) {
+                  clickedAway.current = false;
+                  return;
+                }
+                const button = trigger.current;
+                if (button && !button.disabled) button.focus();
+                else [...(box.current?.querySelectorAll<HTMLButtonElement>('button[data-remove]') ?? [])].at(-1)?.focus();
               }}
               className="z-50 flex w-80 animate-rise flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)"
             >
@@ -107,6 +128,12 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                     } else if (e.key === 'ArrowUp') {
                       e.preventDefault();
                       setActive((a) => Math.max(0, a - 1));
+                    } else if (e.key === 'Tab') {
+                      // The search box is all there is to tab to in the list, so
+                      // Tab would go round in it for ever: close the list instead.
+                      e.preventDefault();
+                      setOpen(false);
+                      setQuery('');
                     } else if (e.key === 'Enter' && offered[active]) {
                       e.preventDefault();
                       add(offered[active].name);
