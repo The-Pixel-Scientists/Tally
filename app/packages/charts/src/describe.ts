@@ -86,6 +86,18 @@ export function chartTable(chart: Chart): ChartTable | null {
         columns: ['', 'Estimate', '95% CI from', 'to', ...(chart.rows.some((r) => r.weight !== undefined) ? ['Weight'] : [])],
         rows: chart.rows.map((r) => [r.label, num(r.est), num(r.lo), num(r.hi), ...(chart.rows.some((x) => x.weight !== undefined) ? [r.weight === undefined ? '' : num(r.weight, 1)] : [])]),
       };
+    case 'dots':
+      return {
+        caption: chart.title,
+        columns: ['', chart.x_label || 'Estimate', '95% CI from', 'to', ...(chart.rows.some((r) => r.n !== undefined) ? ['N'] : [])],
+        rows: chart.rows.map((r) => [r.label, num(r.est, chart.decimals), num(r.lo, chart.decimals), num(r.hi, chart.decimals), ...(chart.rows.some((x) => x.n !== undefined) ? [r.n === undefined ? '' : r.n.toLocaleString('en-GB')] : [])]),
+      };
+    case 'mosaic':
+      return {
+        caption: chart.title,
+        columns: [chart.x_label || 'Group', '% of cases', ...chart.rows],
+        rows: chart.cols.map((col, j) => [col, `${fixed(chart.widths[j] ?? 0, chart.decimals)}%`, ...chart.rows.map((_, i) => `${fixed(chart.heights[j]?.[i] ?? 0, chart.decimals)}%`)]),
+      };
     case 'diverging':
       return {
         caption: chart.title,
@@ -134,6 +146,10 @@ export function describeChart(chart: Chart): string {
       const summary = chart.rows.find((r) => r.summary);
       return `Forest plot of ${plural(chart.rows.filter((r) => !r.summary).length, 'estimate')} with 95% confidence intervals, against a reference line at ${auto(chart.ref)}${chart.log ? ' on a log scale' : ''}.${summary ? ` ${summary.label}: ${num(summary.est)} (${num(summary.lo)} to ${num(summary.hi)}).` : ''}`;
     }
+    case 'dots':
+      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its 95% confidence interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.`;
+    case 'mosaic':
+      return `Mosaic of ${plural(chart.cols.length, 'group')}${chart.x_label ? ` of ${chart.x_label}` : ''}, each a column as wide as its share of the cases, split into the share giving each of ${list(chart.rows)}.`;
     case 'diverging':
       return `Stacked bars for ${plural(chart.items.length, 'item')}, each split into the answers ${list(chart.categories)}, lowest to the left and centred on ${chart.neutral === null ? 'the line between the two middle answers' : `the middle answer, ${chart.categories[chart.neutral]}`}.`;
     default:

@@ -350,6 +350,20 @@ def diverging_chart(title, categories, items, *, neutral=None, x_label="", decim
             "items": items, "neutral": neutral, "decimals": decimals}
 
 
+def mosaic_chart(title, rows, cols, widths, heights, *, x_label="", y_label="", decimals=1):
+    """A crosstab as tiles: each column as wide as its share of the cases
+    (widths, in %), each tile in it as tall as the share giving that row's
+    answer within the column (heights[column][row], in %)."""
+    return {"kind": "mosaic", "title": title, "x_label": x_label, "y_label": y_label, "rows": [str(r) for r in rows], "cols": [str(c) for c in cols],
+            "widths": widths, "heights": heights, "decimals": decimals}
+
+
+def dot_chart(title, rows, *, x_label="", decimals=2):
+    """Estimates as dots with their 95% intervals as lines, one row each:
+    rows: [{"label", "est", "lo", "hi", "n"?}]."""
+    return {"kind": "dots", "title": title, "x_label": x_label, "rows": rows, "decimals": decimals}
+
+
 def forest_chart(title, rows, *, x_label="", ref=0.0, log=False):
     """rows: [{"label", "est", "lo", "hi", "weight"?, "summary"?}]."""
     return {"kind": "forest", "title": title, "x_label": x_label, "rows": rows, "ref": ref, "log": log}

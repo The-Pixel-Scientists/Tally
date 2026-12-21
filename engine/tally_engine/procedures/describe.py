@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem, code_key, missing_mask
-from ..results import (Result, bar_chart, box_chart, col, diverging_chart, fmt_n, fmt_num, fmt_p, histogram, listed, scatter_chart, significant, size_word, told)
+from ..results import (Result, bar_chart, box_chart, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 ANY = ("number", "text", "date")
@@ -264,6 +264,8 @@ STAT_COLS = [("n", "N", "int"), ("mean", "Mean", "num"), ("se", "Std. error", "n
     options=[
         Opt("stats", "Show", "checks", ["n", "mean", "se", "sd", "min", "max"], tuple((k, l) for k, l, _ in STAT_COLS)),
         Opt("ci", "95% confidence interval for the mean", "check", False),
+        Opt("chart", "Dot plot of the means with their 95% intervals", "check", False,
+            hint="One axis for all of them, so it suits measures on the same scale, such as the items of a questionnaire"),
     ],
     about="Mean, standard deviation, minimum and maximum for each variable, on one line each.",
 )
@@ -285,6 +287,17 @@ def descriptives(ctx, slots, o):
     if rows and rows[0].get("n"):
         r = rows[0]
         res.sentence(f"{r['variable']} had a mean of {fmt_num(r['mean'])} (SD = {fmt_num(r['sd'])}, N = {fmt_n(r['n'])})" + (f", as did {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''} shown in the table." if len(rows) > 1 else "."))
+    shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
+    if o.get("chart") and shown:
+        top = max(shown, key=lambda r: r["mean"])
+        res.chart(told(dot_chart("Means with 95% confidence intervals", [{"label": r["variable"], "est": r["mean"], "lo": r["ci_lo"], "hi": r["ci_hi"], "n": r["n"]} for r in shown],
+                                 x_label="Mean"),
+                       headline=(f"{top['variable']} had the highest mean, {fmt_num(top['mean'])}" if len(shown) > 1 else f"The mean of {top['variable']} was {fmt_num(top['mean'])}"),
+                       description=f"A dot for the mean of each of {len(shown)} variable{'s' if len(shown) > 1 else ''}, with a line for its 95% confidence interval"
+                                   + (", allowing for the weighting" if ctx.weighted else "") + ": "
+                                   + ", ".join(f"{r['variable']} {fmt_num(r['mean'])} ({fmt_num(r['ci_lo'])} to {fmt_num(r['ci_hi'])})" for r in shown[:6])
+                                   + (f" and {len(shown) - 6} more" if len(shown) > 6 else "") + ".",
+                       n=max(r["n"] for r in shown)))
     names = slots["vars"]
     res.code = ctx.code_intro(names) + (
         f"x = df[{names!r}]\nprint((x.mul(w, axis=0).sum() / x.notna().mul(w, axis=0).sum()).rename('weighted mean'))\n" if ctx.weighted else f"print(df[{names!r}].describe().T)\n")
@@ -470,6 +483,8 @@ def cramers_v(pearson: float, n: float, shape: tuple[int, int]) -> float:
         Opt("ci", "95% confidence intervals for the column percentages", "check", False,
             hint="Each column is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method"),
         Opt("chart", "Clustered bar chart", "check", True),
+        Opt("mosaic", "Mosaic plot", "check", False,
+            hint="Each group is a column as wide as its share of the cases, split by the share giving each answer within it. For up to 8 answers and 12 groups"),
     ],
     about="A two-way table with percentages, the chi-square test and measures of association.",
 )
@@ -722,6 +737,18 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         res.chart(told(bar_chart(title, rl, [{"name": cl[j], "values": [float(share[i, j]) for i in range(R)]} for j in range(C)], y_label=f"% within {ctx.short(cname, 30)}", suffix="%",
                                  horizontal=max(len(x) for x in rl) > 18, errors=errors),
                        **crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), float(counts.sum()))))
+    if o.get("mosaic") and R <= 8 and C <= 12 and table.sum() > 0:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            share = 100 * table / ct[None, :]
+        widths = [float(100 * ct[j] / table.sum()) for j in range(C)]
+        heights = [[float(share[i, j]) if ct[j] > 0 else 0.0 for i in range(R)] for j in range(C)]
+        words = crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), float(counts.sum()))
+        words["description"] = (f"A mosaic of {ctx.short(rname)} by {ctx.short(cname)}: a column for each of {len(cl)} groups, as wide as its share of the cases ("
+                                + listed([(c, w) for c, w in zip(cl, widths)], most=len(cl)) + "), split into the % giving each of "
+                                + f"{len(rl)} answers within it.")
+        res.chart(told(mosaic_chart(title, rl, cl, widths, heights, x_label=ctx.short(cname, 30), y_label=f"% within {ctx.short(cname, 30)}"), **words))
+    elif o.get("mosaic"):
+        res.notice("A mosaic plot is drawn for up to 8 answers and 12 groups.", "info")
 
 
 def column_intervals(ctx, ri, ci, w, table, counts) -> tuple[np.ndarray, np.ndarray]:
