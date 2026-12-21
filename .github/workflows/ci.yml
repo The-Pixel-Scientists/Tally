@@ -351,7 +351,13 @@ jobs:
           <dependencies><dependency><groupId>org.verapdf.apps</groupId><artifactId>greenfield-apps</artifactId><version>${VERAPDF_VERSION}</version></dependency></dependencies>
           </project>
           POM
-          mvn --batch-mode --quiet -f "$dir/pom.xml" dependency:copy-dependencies -DoutputDirectory="$dir/lib"
+          mvn --batch-mode --quiet --strict-checksums -Dmaven.wagon.http.retryHandler.count=3 \
+            -f "$dir/pom.xml" dependency:copy-dependencies -DoutputDirectory="$dir/lib"
+          # Every jar Maven fetched must be one pinned in tool-checksums.sha256.
+          sums="$GITHUB_WORKSPACE/.github/tool-checksums.sha256"
+          (cd "$dir/lib" && for jar in *.jar; do
+            grep -E "^[0-9a-f]{64}  ${jar//./\\.}\$" "$sums" || { echo "::error::$jar is not pinned in tool-checksums.sha256"; exit 1; }
+          done | sha256sum --strict --check --quiet)
           out=$(java -cp "$dir/lib/*" org.verapdf.apps.GreenfieldCliWrapper --flavour ua1 --format text "$SAMPLES/sample-ua1.pdf")
           echo "$out"
           grep -q '^PASS ' <<<"$out"
