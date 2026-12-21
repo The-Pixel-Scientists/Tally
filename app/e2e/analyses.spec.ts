@@ -15,6 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
@@ -181,5 +182,10 @@ for (const c of CASES) {
     }
     const charts = result.blocks.filter((b) => b.type === 'chart').length;
     await expect(card.locator('svg[role=img]')).toHaveCount(charts);
+
+    // Every result, charts included, meets WCAG 2.2 AA (#91).
+    const { violations } = await new AxeBuilder({ page }).include(`#result-${result.id}`).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+    const found = violations.map((v) => `${v.id} (${v.impact}): ${v.help}\n${v.nodes.map((n) => `  ${n.target.join(' ')}: ${n.failureSummary?.split('\n').slice(1, 2).join(' ').trim()}`).join('\n')}`);
+    expect(found, found.join('\n')).toEqual([]);
   });
 }
