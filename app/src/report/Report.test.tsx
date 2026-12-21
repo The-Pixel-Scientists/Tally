@@ -57,17 +57,36 @@ describe('The Report', () => {
     expect(within(screen.getByRole('navigation', { name: 'Results' })).getByRole('link', { name: 'Who worries' })).toBeTruthy();
   });
 
+  it('adds a template\'s headings and guiding notes at the end, in order (#103)', async () => {
+    const { user, engine } = await openReport();
+    await user.click(screen.getByRole('button', { name: 'Template' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Methods note/ }));
+    expect(await screen.findByText(/Added the methods note headings at the end/)).toBeTruthy();
+    const kept = names(await engine.output(FILE));
+    expect(kept.slice(-8)).toEqual([
+      'heading: Data',
+      expect.stringMatching(/^note: \*Where the data came from/),
+      'heading: Measures',
+      expect.stringMatching(/^note: \*Each variable used/),
+      'heading: Analysis',
+      expect.stringMatching(/^note: \*Each test/),
+      'heading: Limitations',
+      expect.stringMatching(/^note: \*What the data/),
+    ]);
+    expect(screen.getByRole('heading', { name: 'Limitations' })).toBeTruthy();
+  });
+
   it('writes, edits and takes away a note under a result', async () => {
     const { user, engine } = await openReport();
     await user.click(screen.getByRole('button', { name: 'Add a note on Crosstabs' }));
-    await user.type(screen.getByLabelText('Note on Crosstabs'), 'Men worry less.');
+    await user.type(await screen.findByRole('textbox', { name: 'Note on Crosstabs' }), 'Men worry less.');
     await user.click(screen.getByRole('button', { name: 'Add the note' }));
     const note = await screen.findByRole('complementary', { name: 'Your note on Crosstabs' });
     expect(note.textContent).toContain('Men worry less.');
     expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).toMatchObject({ note: 'Men worry less.' });
 
     await user.click(screen.getByRole('button', { name: 'Edit the note on Crosstabs' }));
-    const field = screen.getByLabelText('Note on Crosstabs');
+    const field = await screen.findByRole('textbox', { name: 'Note on Crosstabs' });
     await user.clear(field);
     await user.type(field, 'Men worry a little less.{Control>}{Enter}{/Control}');
     await waitFor(() => expect(screen.getByRole('complementary', { name: 'Your note on Crosstabs' }).textContent).toContain('a little less'));
@@ -75,6 +94,72 @@ describe('The Report', () => {
     await user.click(screen.getByRole('button', { name: 'Remove the note on Crosstabs' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Your note on Crosstabs' })).toBeNull());
     expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).not.toHaveProperty('note');
+  });
+
+  it("shows a note's bold words, lists and links, and keeps its Markdown through an edit (#93)", async () => {
+    const text = 'Men worry **less**.\n\n- North\n- [South](https://example.org)';
+    let id = '';
+    const { user, engine } = await openReport(async (e) => {
+      id = (await e.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')!.id;
+      await e.editOutputItem(FILE, id, { note: text });
+    });
+    const note = await screen.findByRole('complementary', { name: 'Your note on Crosstabs' });
+    expect(within(note).getByText('less').tagName).toBe('STRONG');
+    expect(within(note).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(note).getByRole('link', { name: 'South' }).getAttribute('href')).toBe('https://example.org');
+
+    await user.click(screen.getByRole('button', { name: 'Edit the note on Crosstabs' }));
+    expect(await screen.findByRole('toolbar', { name: 'Formatting' })).toBeTruthy();
+    // The editor loads on first use; Ctrl+Enter goes to it once it has the caret.
+    await user.click(await screen.findByRole('textbox', { name: 'Note on Crosstabs' }));
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull());
+    expect((await engine.output(FILE)).find((r) => r.id === id)).toMatchObject({ note: text });
+  });
+
+  it('quotes a figure from a result in a note, keeping its place and showing its value (#94)', async () => {
+    const { user, engine } = await openReport();
+    await user.click(screen.getByRole('button', { name: 'Add a note on Crosstabs' }));
+    await user.click(await screen.findByRole('button', { name: 'Quote a figure' }));
+    const picker = screen.getByRole('group', { name: 'Quote a figure' });
+    // The note's own result comes first.
+    expect((within(picker).getByRole('combobox', { name: 'Result' }) as HTMLSelectElement).selectedOptions[0]!.textContent).toMatch(/Crosstabs$/);
+    const shown = within(picker).getByText(/^Figure:/).querySelector('span')!.textContent!;
+    await user.click(within(picker).getByRole('button', { name: 'Put the figure in' }));
+    await user.click(screen.getByRole('button', { name: 'Add the note' }));
+    const note = await screen.findByRole('complementary', { name: 'Your note on Crosstabs' });
+    expect(note.textContent).toContain(shown);
+    const kept = (await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')!;
+    expect(isResult(kept) && kept.note).toMatch(new RegExp(`^\\{\\{figure:${kept.id}/\\d+/0/[^}]+\\}\\}$`));
+  });
+
+  it('leaves a result out of downloads and puts it back, keeping it in the Report (#93)', async () => {
+    const { user, engine } = await openReport();
+    const leave = screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' });
+    expect(leave.getAttribute('aria-pressed')).toBe('false');
+    await user.click(leave);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(screen.getByText(/1 left out of downloads/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Crosstabs' })).toBeTruthy();
+    expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).toMatchObject({ left_out: true });
+    await user.click(screen.getByRole('button', { name: 'Leave out of downloads: Crosstabs' }));
+    await waitFor(() => expect(screen.queryByText(/left out of downloads/)).toBeNull());
+    expect((await engine.output(FILE)).find((r) => isResult(r) && r.title === 'Crosstabs')).not.toHaveProperty('left_out');
+  });
+
+  it('moves a heading with everything under it (#93)', async () => {
+    const { user, engine } = await openReport(async (e) => {
+      const items = await e.output(FILE);
+      await e.addToOutput(FILE, { kind: 'heading', text: 'Second part', after: items[2]!.id });
+    });
+    const before = (await engine.output(FILE)).map((r) => r.id);
+    const at = before.findIndex((_, i) => i === 3);
+    await user.click(screen.getByRole('button', { name: 'Move the section “Second part” up' }));
+    await waitFor(async () => {
+      const now = (await engine.output(FILE)).map((r) => r.id);
+      expect(now).toEqual([...before.slice(at), ...before.slice(0, at)]);
+    });
+    expect(screen.getByRole('button', { name: 'Move the section “Second part” up' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('moves a result with its buttons and with Alt+Up, in the page and in the engine', async () => {

@@ -217,6 +217,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
         if (isResult(item)) throw new EngineError('Only a heading or a note can be retyped. A result takes a note under it instead.', 400);
         if (!change.text.trim()) throw new EngineError(`Type the ${item.kind}.`, 400);
         item.text = change.text.trim();
+      } else if ('left_out' in change) {
+        if (change.left_out) item.left_out = true;
+        else delete item.left_out;
       } else if ('chart' in change) {
         if (!isResult(item) || item.blocks[change.chart]?.type !== 'chart') throw new EngineError('That is not one of the result\'s charts.', 400);
         const edits = { ...item.chart_edits };

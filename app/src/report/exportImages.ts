@@ -20,20 +20,24 @@ export function shownChart(result: Result, index: number, chart: Chart): Chart {
 const SCALE = 2;
 const SVG = 'http://www.w3.org/2000/svg';
 
-/** The chart colours of the light scheme, read without a visible change: no frame is drawn in between. */
-export function lightTheme(root: HTMLElement = document.documentElement): ChartTheme {
+/** The chart colours of a colour scheme, read without a visible change: no frame is drawn in between. */
+export function schemeTheme(scheme: 'light' | 'dark', root: HTMLElement = document.documentElement): ChartTheme {
   const was = root.getAttribute('data-scheme');
-  if (was !== 'dark') return themeFromCss(root);
-  root.setAttribute('data-scheme', 'light');
+  if ((was ?? 'light') === scheme || (scheme === 'light' && was !== 'dark')) return themeFromCss(root);
+  root.setAttribute('data-scheme', scheme);
   try {
     return themeFromCss(root);
   } finally {
-    root.setAttribute('data-scheme', was);
+    if (was === null) root.removeAttribute('data-scheme');
+    else root.setAttribute('data-scheme', was);
   }
 }
 
+/** The chart colours of the light scheme, whatever the page shows. */
+export const lightTheme = (root: HTMLElement = document.documentElement): ChartTheme => schemeTheme('light', root);
+
 /** The chart, with its legend above it, as one standalone SVG document. */
-export function chartSvg(svg: SVGSVGElement, legend: LegendEntry[], theme: ChartTheme): string {
+export function chartSvg(svg: SVGSVGElement, legend: LegendEntry[], theme: ChartTheme, paper = '#ffffff'): string {
   const width = Number(svg.getAttribute('width')) || WIDTH;
   const height = Number(svg.getAttribute('height')) || svg.viewBox.baseVal?.height || 400;
   const doc = svg.ownerDocument;
@@ -83,11 +87,11 @@ export function chartSvg(svg: SVGSVGElement, legend: LegendEntry[], theme: Chart
   out.setAttribute('width', String(width));
   out.setAttribute('height', String(height + top));
   out.setAttribute('viewBox', `0 0 ${width} ${height + top}`);
-  const paper = doc.createElementNS(SVG, 'rect');
-  paper.setAttribute('width', '100%');
-  paper.setAttribute('height', '100%');
-  paper.setAttribute('fill', '#ffffff');
-  out.append(paper, ...items);
+  const ground = doc.createElementNS(SVG, 'rect');
+  ground.setAttribute('width', '100%');
+  ground.setAttribute('height', '100%');
+  ground.setAttribute('fill', paper);
+  out.append(ground, ...items);
   const chart = svg.cloneNode(true) as SVGSVGElement;
   chart.setAttribute('y', String(top));
   chart.setAttribute('width', String(width));
@@ -144,23 +148,22 @@ async function canvasPng(svgText: string, width: number, height: number, frame?:
 }
 
 /** A chart drawn for a file: in the light colours at the export width, its legend drawn in, as an SVG document. Null when it cannot be drawn. */
-export function chartPicture(chart: Chart, theme: ChartTheme = lightTheme(), width = WIDTH): { svg: string; width: number; height: number } | null {
+export function chartPicture(chart: Chart, theme: ChartTheme = lightTheme(), width = WIDTH, paper = '#ffffff'): { svg: string; width: number; height: number } | null {
   const drawn = drawChart(chart, { theme, width });
   if (!drawn.svg || !(drawn.svg instanceof SVGSVGElement)) return null;
-  const svg = chartSvg(drawn.svg, drawn.legend, theme);
+  const svg = chartSvg(drawn.svg, drawn.legend, theme, paper);
   const size = /width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)"/.exec(svg);
   return { svg, width: Number(size?.[1] ?? width), height: Number(size?.[2] ?? 400) };
 }
 
 /** PNG pictures of every chart in these results. A chart that cannot be drawn is left out; the export says "[Chart: title]" in its place. */
-export async function chartImages(results: Result[]): Promise<Record<string, string>> {
-  const theme = lightTheme();
+export async function chartImages(results: Result[], theme: ChartTheme = lightTheme(), paper = '#ffffff'): Promise<Record<string, string>> {
   const images: Record<string, string> = {};
   for (const result of results) {
     for (const [i, block] of result.blocks.entries()) {
       if (block.type !== 'chart') continue;
       try {
-        const picture = chartPicture(shownChart(result, i, block.chart), theme);
+        const picture = chartPicture(shownChart(result, i, block.chart), theme, WIDTH, paper);
         if (picture) images[`${result.id}/${i}`] = await svgToPng(picture.svg, picture.width, picture.height);
       } catch {
         // Left out: the export marks where it would have gone.
@@ -168,6 +171,32 @@ export async function chartImages(results: Result[]): Promise<Record<string, str
     }
   }
   return images;
+}
+
+/**
+ * Every chart in these results as SVG in the light and the dark scheme, for
+ * a web page that follows the reader's system (#95). Keyed as the pictures
+ * are; a chart that cannot be drawn is left out and the page says so.
+ */
+export function chartSvgs(results: Result[], look?: { light: ChartTheme; dark: ChartTheme; lightPaper: string; darkPaper: string }): Record<string, { light: string; dark: string }> {
+  const light = look?.light ?? lightTheme();
+  const dark = look?.dark ?? schemeTheme('dark');
+  const lightPaper = look?.lightPaper ?? '#ffffff';
+  const darkPaper = look?.darkPaper ?? dark.surface;
+  const out: Record<string, { light: string; dark: string }> = {};
+  for (const result of results)
+    for (const [i, block] of result.blocks.entries()) {
+      if (block.type !== 'chart') continue;
+      try {
+        const chart = shownChart(result, i, block.chart);
+        const a = chartPicture(chart, light, WIDTH, lightPaper);
+        const b = chartPicture(chart, dark, WIDTH, darkPaper);
+        if (a && b) out[`${result.id}/${i}`] = { light: a.svg, dark: b.svg };
+      } catch {
+        // Left out: the page marks where it would have gone.
+      }
+    }
+  return out;
 }
 
 /** What an export says about each chart, keyed as the pictures are: the text description and the data behind it, as the app shows them under the chart (#80). */

@@ -5,15 +5,20 @@
 // move an item up or down, and running another file's Report on this one.
 
 import { DropdownMenu } from 'radix-ui';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import { hintAfterClick } from '../app/hints.ts';
 import { Button, buttonClassName } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
-import type { OwnItem } from '../engine/types.ts';
+import type { OutputItem, OwnItem } from '../engine/types.ts';
+import { movedSection } from './sections.ts';
 import { Icon } from '../ui/icons.tsx';
+import { RichText } from './RichText.tsx';
+
+// The note editor carries ProseMirror, so it loads the first time a note is written rather than with the app.
+const RichEditor = lazy(() => import('./RichEditor.tsx').then((m) => ({ default: m.RichEditor })));
 
 const quietButton = 'inline-flex min-h-control min-w-control items-center justify-center gap-1.5 rounded-md px-2 text-sm text-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';
 
@@ -22,7 +27,17 @@ const quietButton = 'inline-flex min-h-control min-w-control items-center justif
  * a heading; a note saves with Ctrl+Enter or the button. Escape leaves it as
  * it was.
  */
-export function TextEditor({
+export function TextEditor(props: Parameters<typeof LineEditor>[0]) {
+  if (props.lines === 'many')
+    return (
+      <Suspense fallback={<p className="text-sm text-muted">Opening the editor…</p>}>
+        <RichEditor label={props.label} initial={props.initial ?? ''} saveLabel={props.saveLabel ?? 'Save'} near={props.near} onSave={props.onSave} onCancel={props.onCancel} />
+      </Suspense>
+    );
+  return <LineEditor {...props} />;
+}
+
+function LineEditor({
   label,
   initial = '',
   lines,
@@ -33,6 +48,8 @@ export function TextEditor({
   label: string;
   initial?: string;
   lines: 'one' | 'many';
+  /** The result a note is about, offered first when quoting a figure. */
+  near?: string;
   saveLabel?: string;
   /** Resolves true when the words were kept, and the editor closes. */
   onSave: (text: string) => Promise<boolean>;
@@ -117,6 +134,57 @@ export function MoveButtons({ name, at, count, onMove }: { name: string; at: num
   );
 }
 
+/**
+ * Keeps an item in the Report but out of every download, or puts it back
+ * (#93): the Report is the working space, and what goes out is chosen here.
+ */
+export function LeaveOutButton({ id, name, leftOut }: { id: string; name: string; leftOut: boolean }) {
+  const { editReportItem } = useStore();
+  return (
+    <button
+      type="button"
+      className={cx(quietButton, leftOut && 'bg-warning-soft text-ink')}
+      aria-pressed={leftOut}
+      // The visible words start the name, as WCAG 2.5.3 asks; pressed says it is left out.
+      aria-label={`Leave out of downloads: ${name}`}
+      title={leftOut ? 'Left out of downloads: press to put it back' : 'Leave out of downloads'}
+      onClick={() => void editReportItem(id, { left_out: !leftOut })}
+    >
+      Leave out
+    </button>
+  );
+}
+
+/** Says, over an item left out, that downloads skip it. */
+export function LeftOutNote() {
+  return <p className="rounded-md border border-dashed border-edge px-3 py-1.5 text-sm text-muted">Left out of downloads. It stays here, and Leave out puts it back.</p>;
+}
+
+/** Moves a heading's whole section past the one before or after it (#93). Alt+Shift+Up and Down do the same from the heading. */
+export function SectionButtons({ id, name, items, onMove }: { id: string; name: string; items: readonly OutputItem[]; onMove: (to: 'up' | 'down') => void }) {
+  return (
+    <>
+      {(['up', 'down'] as const).map((to) => (
+        <button
+          key={to}
+          type="button"
+          className={quietButton}
+          disabled={!movedSection(items, id, to)}
+          onClick={() => onMove(to)}
+          aria-keyshortcuts={to === 'up' ? 'Alt+Shift+ArrowUp' : 'Alt+Shift+ArrowDown'}
+          title={`Move the section ${to}`}
+        >
+          <Icon name="chevron" className={to === 'up' ? '-rotate-90' : 'rotate-90'} />
+          <Icon name="chevron" className={cx('-ml-2.5', to === 'up' ? '-rotate-90' : 'rotate-90')} />
+          <span className="sr-only">
+            Move the section “{name}” {to}
+          </span>
+        </button>
+      ))}
+    </>
+  );
+}
+
 /** A heading or a note of the person's own, among the results. */
 export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: ReactNode; onDelete: () => void }) {
   const { editReportItem } = useStore();
@@ -142,7 +210,7 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
           {item.kind === 'heading' ? (
             <h2 className="text-2xl font-semibold tracking-tight text-balance">{item.text}</h2>
           ) : (
-            <p className="max-w-3xl text-body whitespace-pre-line">{item.text}</p>
+            <RichText text={item.text} />
           )}
           <div className="flex gap-1">
             {tools}
@@ -171,6 +239,7 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
         label={`Note on ${title}`}
         initial={note ?? ''}
         lines="many"
+        near={id}
         saveLabel={note ? 'Save' : 'Add the note'}
         onSave={async (text) => {
           const kept = await editReportItem(id, { note: text });
@@ -193,7 +262,7 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
 
   return (
     <aside aria-label={`Your note on ${title}`} className="flex flex-wrap items-start justify-between gap-3 border-l-4 border-accent bg-accent-soft/40 py-2 pr-2 pl-4">
-      <p className="max-w-3xl text-body whitespace-pre-line">{note}</p>
+      <RichText text={note} />
       <div className="flex gap-1">
         <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={`Edit the note on ${title}`}>
           Edit

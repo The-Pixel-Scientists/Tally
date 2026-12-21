@@ -1098,6 +1098,53 @@ def test_only_columns_with_few_values_are_stored_as_dictionaries(tmp_path):
     assert back["income"].equals(df["income"])
 
 
+def test_the_output_as_report_blocks_says_what_the_word_file_says(client):
+    """format "blocks" answers the output as the plain blocks the shell lays
+    out as a PDF (#96), with every word the Word file has, in the same
+    order, and each chart keyed for the page to fill in its picture."""
+    from docx import Document
+
+    f = upload(client, data("study"))
+    run = [client.post(f"/files/{f['id']}/run", json={"procedure": p, "spec": {"slots": s}}, headers=ME).json()["result"]
+           for p, s in (("frequencies", {"vars": ["region"]}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}), ("descriptives", {"vars": ["score1"]}))]
+    at = [i for i, b in enumerate(run[0]["blocks"]) if b["type"] == "chart"][0]
+    key = f"{run[0]['id']}/{at}"
+    charts = {key: {"description": "A bar chart: North has the most.", "table": {"caption": "Region", "columns": ["Region", "Per cent"], "rows": [["North", "31"], ["South"]]}}}
+    url = f"/files/{f['id']}/output/export"
+    got = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME)
+    assert got.status_code == 200 and got.headers["content-type"].startswith("application/json")
+    report = got.json()
+    assert report["title"] == "Tally output" and report["subtitle"] == f"File: {f['name']}. 3 results."
+    blocks = report["blocks"]
+    assert {b["kind"] for b in blocks} <= {"heading", "paragraph", "note", "table", "chart"}
+    for b in blocks:
+        if b["kind"] == "table":
+            assert all(len(r) == len(b["columns"]) for r in b["rows"]) and len(b.get("align", b["columns"])) == len(b["columns"])
+        if b["kind"] == "chart":
+            assert isinstance(b["description"], str) and b["svg"] == "" and "/" in b["key"]
+    chart = next(b for b in blocks if b["kind"] == "chart" and b["key"] == key)
+    assert chart["description"] == "A bar chart: North has the most." and chart["source"] == "Source: survey · N = 600"
+    after = blocks[blocks.index(chart) + 1]
+    assert after["kind"] == "table" and after["rows"] == [["North", "31"], ["South", ""]], "the data under the chart, short rows filled out"
+
+    words = []
+    for b in blocks:
+        words += [b.get(k) or "" for k in ("text", "caption", "description", "source", "note")]
+        words += b.get("columns", []) + [c for r in b.get("rows", []) for c in r]
+    said = " \n".join(words + [report["title"], report["subtitle"]])
+    doc = Document(io.BytesIO(client.post(url, json={"format": "docx", "charts": charts}, headers=ME).content))
+    in_word = [p.text for p in doc.paragraphs if p.text.strip()] + [c.text for t in doc.tables for row in t.rows for c in row.cells if c.text.strip()]
+    assert in_word and [w for w in in_word if w not in said] == []
+    from tally_engine import export
+    bare = export.to_blocks([{"id": "r", "title": "T", "blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "Region"}}]}], {"name": "f"}, {})
+    assert bare["blocks"][-1]["description"] == "", "no words to read out: left empty for the PDF export to refuse, not filled with the title"
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
+    drawn = client.post(url, json={"format": "blocks", "charts": charts, "pictures": {key: {"light": svg, "dark": svg}}}, headers=ME).json()
+    assert next(b for b in drawn["blocks"] if b.get("key") == key)["svg"] == svg, "the light picture the page sent, when it sent one"
+    only = client.post(url, json={"format": "blocks", "only": run[2]["id"]}, headers=ME).json()
+    assert only["subtitle"].endswith("1 result.") and only["blocks"][0] == {"kind": "heading", "level": 1, "text": run[2]["title"]}
+
+
 def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     """Issue #88: running a Report again on another file brings each chart's
     changes to the same chart of the new run. Changes that no longer have a
@@ -1123,3 +1170,166 @@ def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     renamed = {"blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "region (wave 2)"}}]}
     carry_chart_edits({"blocks": [chart], "chart_edits": {"0": {"title": "Where"}}}, renamed)
     assert renamed["chart_edits"] == {"0": {"title": "Where"}} and len(renamed["blocks"]) == 1
+
+
+def test_a_web_page_has_each_chart_as_a_picture_in_both_colour_schemes(client):
+    """Issue #95: the page sends each chart as SVG in light and dark; the web
+    page shows the one the reader's system asks for, with the description as
+    its alternative text. Anything that is not an SVG document is left out,
+    and the headline a person gave the chart (#87) names it."""
+    import base64
+    import zipfile
+
+    f = upload(client, data("study"))
+    result = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, b in enumerate(result["blocks"]) if b["type"] == "chart")
+    client.patch(f"/files/{f['id']}/output/{result['id']}", json={"chart": at, "edits": {"headline": "The North leads"}}, headers=ME)
+    light, dark = '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#fff"/></svg>', '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#000"/></svg>'
+    key = f"{result['id']}/{at}"
+    page = client.post(f"/files/{f['id']}/output/export", json={
+        "format": "html",
+        "pictures": {key: {"light": light, "dark": dark}, "x/1": {"light": "<b>hi</b>", "dark": dark}},
+        "charts": {key: {"description": "Bars of region.", "table": None}},
+    }, headers=ME).text
+    assert page.count("<picture>") == 1 and page.count("<img ") == 1
+    assert base64.b64encode(dark.encode()).decode() in page and base64.b64encode(light.encode()).decode() in page
+    assert 'media="screen and (prefers-color-scheme: dark)"' in page and 'alt="Bars of region."' in page
+    assert "prefers-color-scheme:dark" in page and "<strong>The North leads</strong>" in page
+    word = client.post(f"/files/{f['id']}/output/export", json={"format": "docx"}, headers=ME)
+    assert b"The North leads" in zipfile.ZipFile(io.BytesIO(word.content)).read("word/document.xml")
+
+
+def test_every_export_draws_a_note_as_written(client):
+    """Issue #93: a note written in the editor keeps its bold, lists and
+    links in the web page and Word, and its words in Excel."""
+    import zipfile
+
+    import openpyxl
+
+    f = upload(client, data("study"))
+    result = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    text = "Men worry **less**.\n\n- North\n- [South](https://example.org)"
+    client.patch(f"/files/{f['id']}/output/{result['id']}", json={"note": text}, headers=ME)
+    client.post(f"/files/{f['id']}/output", json={"kind": "note", "text": "1. *first*\n2. second"}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    page = client.post(url, json={"format": "html"}, headers=ME).text
+    assert "<p class=\"note\">Men worry <strong>less</strong>.</p>" in page
+    assert "<li><a href=\"https://example.org\">South</a></li>" in page and "<ol><li><em>first</em></li><li>second</li></ol>" in page
+    word = zipfile.ZipFile(io.BytesIO(client.post(url, json={"format": "docx"}, headers=ME).content)).read("word/document.xml").decode()
+    assert "<w:b/>" in word and "ListBullet" in word and "(https://example.org)" in word and "**" not in word
+    sheet = client.post(url, json={"format": "xlsx"}, headers=ME)
+    cells = [c.value for ws in openpyxl.load_workbook(io.BytesIO(sheet.content)) for row in ws.iter_rows() for c in row if c.value]
+    assert "• North" in cells and "1. first" in cells
+
+
+def test_a_figure_in_a_note_follows_its_result_to_a_new_run(client):
+    """Issue #94: a note quotes a figure by its place in a result's table.
+    Every export shows what that place holds, and running the Report on
+    another file points the figure at the new result, so the words follow
+    the new data."""
+    from tally_engine.results import format_value
+
+    study = data("study")
+    a = upload(client, study, name="first wave.csv")
+    b = upload(client, study[study["gender"] == 1], name="second wave.csv")
+    ran = client.post(f"/files/{a['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, blk in enumerate(ran["blocks"]) if blk["type"] == "table")
+    table = ran["blocks"][at]
+    key = next(c["key"] for c in table["columns"] if c["format"] in ("n", "int"))
+    token = f"{{{{figure:{ran['id']}/{at}/0/{key}}}}}"
+    client.post(f"/files/{a['id']}/output", json={"kind": "note", "text": f"The first group had **{token}** people."}, headers=ME)
+    page = client.post(f"/files/{a['id']}/output/export", json={"format": "html"}, headers=ME).text
+    fmt = next(c["format"] for c in table["columns"] if c["key"] == key)
+    first = format_value(table["rows"][0][key], fmt)
+    assert f"<p>The first group had <strong>{first}</strong> people.</p>" in page
+    laid = client.post(f"/files/{a['id']}/output/export", json={"format": "blocks", "charts": {}}, headers=ME).json()
+    assert {"kind": "paragraph", "text": f"The first group had {first} people."} in laid["blocks"]
+
+    out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()["results"]
+    new = next(r for r in out if r.get("procedure") == "frequencies")
+    note = next(r for r in out if r.get("kind") == "note")
+    assert note["text"] == f"The first group had **{{{{figure:{new['id']}/{at}/0/{key}}}}}** people."
+    again = client.post(f"/files/{b['id']}/output/export", json={"format": "html"}, headers=ME).text
+    second = format_value(new["blocks"][at]["rows"][0][key], fmt)
+    assert second != first and f"<strong>{second}</strong>" in again
+    client.delete(f"/files/{b['id']}/output/{new['id']}", headers=ME)
+    assert "[figure no longer in the output]" in client.post(f"/files/{b['id']}/output/export", json={"format": "html"}, headers=ME).text
+
+
+def test_an_item_left_out_of_the_report_stays_in_the_output_but_out_of_exports(client):
+    """Issue #93: a result or a note can be kept in the output and left out
+    of the report; every export skips it, and it can be put back."""
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}/output"
+    kept = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    out = client.post(f"/files/{f['id']}/run", json={"procedure": "descriptives", "spec": {"slots": {"vars": ["age"]}}}, headers=ME).json()["result"]
+    item = client.patch(f"{url}/{out['id']}", json={"left_out": True}, headers=ME).json()["item"]
+    assert item["left_out"] is True
+    assert len(client.get(url, headers=ME).json()["results"]) == 2
+    page = client.post(f"{url}/export", json={"format": "html"}, headers=ME).text
+    assert kept["title"] in page and "<h2>Descriptives</h2>" not in page
+    laid = client.post(f"{url}/export", json={"format": "blocks", "charts": {}}, headers=ME).json()
+    assert {"kind": "heading", "level": 1, "text": "Descriptives"} not in laid["blocks"]
+    # A note may still quote a figure from a result left out of the report.
+    at = next(i for i, b in enumerate(out["blocks"]) if b["type"] == "table")
+    key = next(c["key"] for c in out["blocks"][at]["columns"] if c["format"] != "text")
+    quoted = client.post(url, json={"kind": "note", "text": f"Quoted: {{{{figure:{out['id']}/{at}/0/{key}}}}}."}, headers=ME).json()["item"]
+    page = client.post(f"{url}/export", json={"format": "html"}, headers=ME).text
+    assert "Quoted: " in page and "no longer in the output" not in page
+    # One result downloaded on its own still comes, left out or not.
+    assert "Descriptives" in client.post(f"{url}/export", json={"format": "html", "only": out["id"]}, headers=ME).text
+    assert client.patch(f"{url}/{out['id']}", json={"left_out": "yes"}, headers=ME).status_code == 400
+    assert "left_out" not in client.patch(f"{url}/{out['id']}", json={"left_out": False}, headers=ME).json()["item"]
+    for every in (kept, out, quoted):
+        client.patch(f"{url}/{every['id']}", json={"left_out": True}, headers=ME)
+    assert "all of it is left out" in client.post(f"{url}/export", json={"format": "html"}, headers=ME).json()["error"]
+
+
+ACME = {
+    "name": "Acme",
+    "light": {"ink": "#14213d", "muted": "#4a5568", "grid": "#e2e8f0", "paper": "#ffffff", "accent": "#0b5d1e"},
+    "dark": {"ink": "#f1f5f9", "muted": "#a0aec0", "grid": "#2d3748", "paper": "#10141c", "accent": "#7bd88f"},
+    "type": {"body": "Source Sans 3", "headings": "Fraunces; } body {"},
+    "logo": {"light": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0b5d1e"/></svg>', "alt": "Acme Ltd",
+             "png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="},
+}
+
+
+def test_a_theme_sets_the_colours_type_and_logo_of_word_and_the_web_page(client):
+    """Issue #102: a theme file's colours, type and logo reach the downloads.
+    A font name that is not a plain name is dropped, not written into CSS."""
+    import zipfile
+
+    f = upload(client, data("study"))
+    client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    page = client.post(url, json={"format": "html", "theme": ACME}, headers=ME).text
+    assert "--accent:#0b5d1e" in page and "--paper:#10141c" in page and '"Source Sans 3"' in page
+    assert "Fraunces" not in page and 'alt="Acme Ltd"' in page and page.index('class="logo"') < page.index("<h1>")
+    plain = client.post(url, json={"format": "html"}, headers=ME).text
+    assert "#0b5d1e" not in plain and 'class="logo"' not in plain
+    word = zipfile.ZipFile(io.BytesIO(client.post(url, json={"format": "docx", "theme": ACME}, headers=ME).content))
+    styles = word.read("word/styles.xml").decode()
+    assert "Source Sans 3" in styles and "0B5D1E" in styles
+    header = next(n for n in word.namelist() if n.startswith("word/header"))
+    assert 'descr="Acme Ltd"' in word.read(header).decode() and any(n.startswith("word/media/") for n in word.namelist())
+
+
+def test_a_theme_with_text_too_faint_to_read_or_a_logo_that_runs_is_refused(client):
+    from tally_engine.theme import contrast, safe_svg
+
+    assert round(contrast("#000000", "#ffffff"), 1) == 21.0 and round(contrast("#777777", "#ffffff"), 2) == 4.48
+    f = upload(client, data("study"))
+    client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    faint = {**ACME, "dark": {**ACME["dark"], "muted": "#3a4150"}}
+    got = client.post(url, json={"format": "html", "theme": faint}, headers=ME)
+    assert got.status_code == 400 and "Quieter text in the dark colours" in got.json()["error"]
+    for svg in ('<svg onload="alert(1)"/>', '<svg><script>x</script></svg>', '<svg><image href="https://example.com/a.png"/></svg>', '<svg><foreignObject/></svg>'):
+        assert not safe_svg(svg)
+        bad = client.post(url, json={"format": "html", "theme": {**ACME, "logo": {**ACME["logo"], "light": svg}}}, headers=ME)
+        assert bad.status_code == 400 and "plain SVG" in bad.json()["error"]
+    assert safe_svg('<svg><use href="#a"/><image href="data:image/png;base64,AA"/></svg>')
+    no_alt = client.post(url, json={"format": "html", "theme": {**ACME, "logo": {"light": ACME["logo"]["light"], "alt": " "}}}, headers=ME)
+    assert no_alt.status_code == 400 and "alternative text" in no_alt.json()["error"]
+    assert client.post(url, json={"format": "html", "theme": {**ACME, "light": {**ACME["light"], "ink": "red"}}}, headers=ME).status_code == 400

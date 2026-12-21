@@ -12,7 +12,9 @@ import html
 import io
 
 from .datasets import Problem, formulas_as_text
+from .notes import figure_place, note_docx, note_html, plain_lines
 from .results import COUNT_WHOLE_FROM, context_words, format_value
+from .theme import apply_docx, css_variables, logo_html
 
 TITLE = "Tally output"
 
@@ -94,21 +96,154 @@ def source_line(chart: dict) -> str:
     return " · ".join(bits)
 
 
-def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None, charts: dict[str, dict] | None = None) -> tuple[bytes, str, str]:
+def figures_of(items: list[dict]):
+    """What each figure quoted in a note shows (#94): the cell of a result's
+    table at its place, as the table shows it, or "" where it has gone."""
+    by_id = {r.get("id"): r for r in items if not own(r)}
+
+    def figure(ref: str) -> str:
+        place = figure_place(ref)
+        if not place:
+            return ""
+        rid, b, row, key = place
+        blocks = (by_id.get(rid) or {}).get("blocks") or []
+        block = blocks[b] if b < len(blocks) else None
+        if not block or block.get("type") != "table" or row >= len(block.get("rows") or []):
+            return ""
+        column = next((c for c in block["columns"] if c.get("key") == key), None)
+        return cell_text(block["rows"][row], column) if column else ""
+    return figure
+
+
+def edited(items: list[dict]) -> list[dict]:
+    """The results with the headline and title a person gave each chart
+    (#87), so every export names a chart as the page does. The rest of a
+    chart's edits (order, highlight, notes) are in the pictures the page
+    draws and the words it sends."""
+    out = []
+    for item in items:
+        edits = item.get("chart_edits")
+        if not isinstance(edits, dict) or not edits:
+            out.append(item)
+            continue
+        blocks = []
+        for i, block in enumerate(item.get("blocks") or []):
+            change = edits.get(str(i))
+            if block.get("type") == "chart" and isinstance(change, dict):
+                chart = dict(block["chart"])
+                for key in ("headline", "title"):
+                    if isinstance(change.get(key), str):
+                        chart[key] = change[key]
+                if not chart.get("headline"):
+                    chart.pop("headline", None)
+                block = {**block, "chart": chart}
+            blocks.append(block)
+        out.append({**item, "blocks": blocks})
+    return out
+
+
+def svg_pictures(sent) -> dict[str, dict[str, str]]:
+    """The charts as the page drew them for a web page (#95), by "<result
+    id>/<block>": {light, dark} SVG documents. Each goes into the page as a
+    picture (an img), where a browser runs no script, so the page cannot be
+    made to do anything by one. Anything not of that shape is left out."""
+    out: dict[str, dict[str, str]] = {}
+    if not isinstance(sent, dict):
+        return out
+    for key, v in list(sent.items())[:300]:
+        if not isinstance(v, dict):
+            continue
+        both = {k: v.get(k) for k in ("light", "dark")}
+        if all(isinstance(x, str) and x.lstrip().startswith(("<svg", "<?xml")) and len(x) < 2_000_000 for x in both.values()):
+            out[str(key)] = both
+    return out
+
+
+def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | None = None, charts: dict[str, dict] | None = None,
+           pictures: dict[str, dict[str, str]] | None = None, figures_from: list[dict] | None = None,
+           theme: dict | None = None) -> tuple[bytes, str, str]:
+    """figures_from: the whole output, where figures quoted in a note are
+    looked up, so a note can quote a result left out of the report. theme:
+    a checked report theme (theme.read_theme), or None for Fairfold."""
     images = images or {}
     charts = charts or {}
+    items = edited(items)
+    figure = figures_of(figures_from if figures_from is not None else items)
     if fmt == "docx":
-        return to_docx(items, meta, images, charts), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
+        return to_docx(items, meta, images, charts, figure, theme), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
     if fmt == "xlsx":
-        return to_xlsx(items, meta, charts), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
+        return to_xlsx(items, meta, charts, figure), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "html":
-        return to_html(items, meta, images, charts).encode("utf-8"), "text/html; charset=utf-8", "html"
+        return to_html(items, meta, images, charts, pictures, figure, theme).encode("utf-8"), "text/html; charset=utf-8", "html"
     raise Problem("Output downloads as Word (docx), Excel (xlsx) or a web page (html).")
+
+
+# ---------------------------------------------------------------- report blocks
+
+def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
+    """The output as the plain blocks a laid-out report is made of (the
+    shell's PDF export, #96): {title, subtitle, blocks}, each block one of
+    heading {level, text}, paragraph {text}, note {text}, table {caption,
+    columns, rows, align, note} and chart {key, svg, description, caption,
+    source}. It says what the Word file says, in the same order and the
+    same words: cells as format_value writes them, the context line, the
+    chart's headline, description and source, and the data the page shows
+    under it. A chart's svg is its light picture when the page sent
+    pictures (svg_pictures), and otherwise left empty for the page to fill
+    in from what it drew, by key ("<result id>/<block number>"). A chart nobody has
+    described keeps an empty description: a title is not alternative text,
+    and the PDF export refuses such a chart in plain words rather than
+    claim it can be read out (docs/STUDIO.md)."""
+    figure = figure or figures_of(items)
+    blocks: list[dict] = []
+
+    def table(caption, columns, rows, align, note) -> None:
+        blocks.append({"kind": "table", "caption": caption, "columns": columns, "rows": rows, "note": note, **({"align": align} if align else {})})
+
+    for result in items:
+        if own(result) == "heading":
+            blocks.append({"kind": "heading", "level": 1, "text": result["text"]})
+            continue
+        if own(result) == "note":
+            blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result["text"], figure)]
+            continue
+        blocks.append({"kind": "heading", "level": 1, "text": result.get("title") or "Result"})
+        note = describe_context(result)
+        stamp = (result.get("at") or "")[:16].replace("T", " ")
+        if note or stamp:
+            blocks.append({"kind": "note", "text": "; ".join(x for x in (stamp, note) if x)})
+        for i, block in enumerate(result.get("blocks", [])):
+            kind = block.get("type")
+            if kind == "heading":
+                blocks.append({"kind": "heading", "level": 2, "text": block["text"]})
+            elif kind in ("sentence", "text"):
+                blocks.append({"kind": "paragraph", "text": block["text"]})
+            elif kind == "notice":
+                blocks.append({"kind": "note", "text": block["text"]})
+            elif kind == "table":
+                cols = block["columns"]
+                table(block["title"], [c.get("label") or "" for c in cols], table_cells(block),
+                      ["start" if c.get("format") == "text" else "end" for c in cols], " ".join(block.get("footnotes") or []))
+            elif kind == "chart":
+                key = f"{result.get('id')}/{i}"
+                chart, said = block["chart"], charts.get(key)
+                if not (said and said["description"]) and chart.get("description"):
+                    said = {"description": chart["description"], "table": (said or {}).get("table")}
+                if chart.get("subtitle"):
+                    blocks.append({"kind": "note", "text": chart["subtitle"]})
+                blocks.append({"kind": "chart", "key": key, "svg": ((pictures or {}).get(key) or {}).get("light", ""), "description": (said or {}).get("description") or "",
+                               "caption": chart.get("headline") or "", "source": source_line(chart)})
+                if said and said["table"]:
+                    t = said["table"]
+                    table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
+        blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
+    return {"title": TITLE, "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
 
 
 # ---------------------------------------------------------------- Word
 
-def to_docx(items, meta, images, charts) -> bytes:
+def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
+    figure = figure or figures_of(items)
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.shared import Cm, Pt, RGBColor
@@ -120,6 +255,8 @@ def to_docx(items, meta, images, charts) -> bytes:
     for section in doc.sections:
         section.left_margin = section.right_margin = Cm(2)
         section.top_margin = section.bottom_margin = Cm(2)
+    if theme:
+        apply_docx(doc, theme)
     doc.add_heading(TITLE, level=0)
     doc.add_paragraph(f"File: {meta.get('name', '')}. {counted(items)}.")
     for result in items:
@@ -127,8 +264,7 @@ def to_docx(items, meta, images, charts) -> bytes:
             doc.add_heading(result["text"], level=1)
             continue
         if own(result) == "note":
-            for line in result["text"].split("\n\n"):
-                doc.add_paragraph(line)
+            note_docx(doc, result["text"], figure)
             continue
         doc.add_heading(result.get("title") or "Result", level=1)
         note = describe_context(result)
@@ -215,9 +351,8 @@ def to_docx(items, meta, images, charts) -> bytes:
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
                 if said and said["table"]:
                     chart_table_docx(doc, said["table"], Pt)
-        for line in (result.get("note") or "").split("\n\n"):
-            if line:
-                doc.add_paragraph(line)
+        if result.get("note"):
+            note_docx(doc, result["note"], figure)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
@@ -254,7 +389,8 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
 EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num4": "0.0000", "n": "#,##0.#", "auto": "General"}
 
 
-def to_xlsx(items, meta, charts=None) -> bytes:
+def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
+    figure = figure or figures_of(items)
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
@@ -275,7 +411,7 @@ def to_xlsx(items, meta, charts=None) -> bytes:
             name = name[:28] + f"_{len(used)}"
         used.add(name)
         ws = wb.create_sheet(name)
-        r = own_lines(ws, before, 1, Font)
+        r = own_lines(ws, before, 1, Font, figure)
         before = []
         ws.cell(r, 1, result.get("title") or "Result").font = Font(bold=True, size=14)
         note = describe_context(result)
@@ -358,28 +494,27 @@ def to_xlsx(items, meta, charts=None) -> bytes:
                     ws.cell(r, 1, f).font = Font(italic=True, size=9, color="555555")
                     r += 1
                 r += 1
-        for line in (result.get("note") or "").split("\n\n"):
-            if line:
-                ws.cell(r, 1, line)
-                r += 1
+        for line in plain_lines(result.get("note") or "", figure):
+            ws.cell(r, 1, line)
+            r += 1
         for j, w in widths.items():
             ws.column_dimensions[get_column_letter(j)].width = w + 3
     if before or not wb.sheetnames:
-        own_lines(wb.create_sheet("Notes" if before else "Output"), before, 1, Font)
+        own_lines(wb.create_sheet("Notes" if before else "Output"), before, 1, Font, figure)
     formulas_as_text(wb)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
-def own_lines(ws, items: list[dict], r: int, Font) -> int:
+def own_lines(ws, items: list[dict], r: int, Font, figure=None) -> int:
     """The person's headings and notes, from row r; gives the next free row."""
     for item in items:
         if own(item) == "heading":
             ws.cell(r, 1, item["text"]).font = Font(bold=True, size=16)
             r += 2
         else:
-            for line in item["text"].split("\n\n"):
+            for line in plain_lines(item["text"], figure):
                 ws.cell(r, 1, line)
                 r += 1
             r += 1
@@ -388,27 +523,31 @@ def own_lines(ws, items: list[dict], r: int, Font) -> int:
 
 # ---------------------------------------------------------------- web page
 
-CSS = """body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#1b1b1b;max-width:980px;margin:2rem auto;padding:0 1rem}
-h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-top:1px solid #ccc;padding-top:1rem}h3{font-size:1.05rem}
+CSS = """:root{color-scheme:light dark;--ink:#1b1b1b;--muted:#4d4d4d;--rule:#d4d4d4;--strong:#333;--paper:#fff;--soft:#f4f4f4;--accent:#bc005b}
+@media screen and (prefers-color-scheme:dark){:root{--ink:#ececec;--muted:#b4b4b4;--rule:#3a3a3d;--strong:#c8c8c8;--paper:#151517;--soft:#202023;--accent:#ff7db5}}
+body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper);max-width:980px;margin:2rem auto;padding:0 1rem}
+a{color:var(--accent)}h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-top:1px solid var(--rule);padding-top:1rem}h3{font-size:1.05rem}
 table{border-collapse:collapse;margin:.3rem 0 .2rem;font-variant-numeric:tabular-nums}caption{text-align:left;font-weight:700;padding:.5rem 0 .3rem}
-th,td{padding:.28rem .7rem;border-bottom:1px solid #ddd;text-align:right;vertical-align:top}th{border-bottom:2px solid #333;vertical-align:bottom}
-.t{text-align:left}tr.total td{font-weight:700;border-top:1px solid #333}.fn{font-size:.85rem;color:#444;margin:.1rem 0}.meta{color:#555;font-style:italic;font-size:.9rem}
-.notice{border-left:4px solid #bc005b;padding:.3rem .8rem;background:#f6f6f6}.finding{font-size:1.02rem}img{max-width:100%}
-.wrap{overflow-x:auto}@media print{h2{break-before:auto}table{break-inside:avoid}}"""
+th,td{padding:.28rem .7rem;border-bottom:1px solid var(--rule);text-align:right;vertical-align:top}th{border-bottom:2px solid var(--strong);vertical-align:bottom}
+.t{text-align:left}tr.total td{font-weight:700;border-top:1px solid var(--strong)}.fn{font-size:.875rem;color:var(--muted);margin:.1rem 0}.meta{color:var(--muted);font-style:italic;font-size:.9rem}
+.notice{border-left:4px solid var(--accent);padding:.3rem .8rem;background:var(--soft)}.finding{font-size:1.05rem}img{max-width:100%;height:auto}
+figure{margin:1rem 0}figcaption{margin-bottom:.4rem}details{margin:.4rem 0}summary{cursor:pointer;color:var(--muted)}
+.wrap{overflow-x:auto}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}@media print{h2{break-before:auto}table,figure{break-inside:avoid}}"""
 
 
-def to_html(items, meta, images, charts=None) -> str:
+def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=None) -> str:
+    figure = figure or figures_of(items)
     import base64
 
     e = html.escape
-    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}</style></head><body>",
-           f"<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
+    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body>",
+           f"{logo_html(theme) if theme else ''}<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
     for result in items:
         if own(result) == "heading":
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")
             continue
         if own(result) == "note":
-            out.extend(f"<p>{e(line)}</p>" for line in result["text"].split("\n\n"))
+            out.append(note_html(result["text"], "", figure))
             continue
         out.append(f"<h2>{e(result.get('title') or 'Result')}</h2>")
         note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
@@ -435,19 +574,28 @@ def to_html(items, meta, images, charts=None) -> str:
                 out.extend(f"<p class=\"fn\">{e(f)}</p>" for f in block.get("footnotes") or [])
             elif kind == "chart":
                 key = f"{result.get('id')}/{i}"
-                png, said = images.get(key), (charts or {}).get(key)
+                png, said, svg = images.get(key), (charts or {}).get(key), (pictures or {}).get(key)
                 chart = block["chart"]
                 title = e(chart.get("title", ""))
                 described = e(said["description"]) if said and said["description"] else e(chart.get("description") or "")
-                if chart.get("headline") or chart.get("subtitle"):
-                    out.append("<p class=\"chart-head\">" + (f"<strong>{e(chart['headline'])}</strong>" if chart.get("headline") else "")
-                               + ("<br>" if chart.get("headline") and chart.get("subtitle") else "") + (f"<span class=\"meta\">{e(chart['subtitle'])}</span>" if chart.get("subtitle") else "") + "</p>")
-                if png:
-                    out.append(f"<p><img alt=\"{described or 'Chart: ' + title}\" src=\"data:image/png;base64,{base64.b64encode(png).decode('ascii')}\"></p>")
+                head = []
+                if chart.get("headline"):
+                    head.append(f"<strong>{e(chart['headline'])}</strong>")
+                if chart.get("subtitle"):
+                    head.append(f"<span class=\"meta\">{e(chart['subtitle'])}</span>")
+                caption = f"<figcaption>{'<br>'.join(head)}</figcaption>" if head else ""
+                alt = described or "Chart: " + title
+                if svg:
+                    # Both schemes in one picture: the browser shows the one the reader's system asks for, and prints the light one.
+                    light, dark = (base64.b64encode(svg[k].encode("utf-8")).decode("ascii") for k in ("light", "dark"))
+                    out.append(f"<figure>{caption}<picture><source media=\"screen and (prefers-color-scheme: dark)\" srcset=\"data:image/svg+xml;base64,{dark}\">"
+                               f"<img alt=\"{alt}\" src=\"data:image/svg+xml;base64,{light}\"></picture></figure>")
+                elif png:
+                    out.append(f"<figure>{caption}<img alt=\"{alt}\" src=\"data:image/png;base64,{base64.b64encode(png).decode('ascii')}\"></figure>")
                 elif described:
-                    out.append(f"<p>{described}</p>")
+                    out.append(f"<figure>{caption}<p>{described}</p></figure>")
                 else:
-                    out.append(f"<p class=\"meta\">[Chart: {title}]</p>")
+                    out.append(f"<figure>{caption}<p class=\"meta\">[Chart: {title}]</p></figure>")
                 if source_line(chart):
                     out.append(f"<p class=\"fn\">{e(source_line(chart))}</p>")
                 if said and said["table"]:
@@ -457,6 +605,7 @@ def to_html(items, meta, images, charts=None) -> str:
                     caption = f"<caption>{e(t['caption'])}</caption>" if t["caption"] else ""
                     note = f"<p class=\"fn\">{e(t['note'])}</p>" if t["note"] else ""
                     out.append(f"<details><summary>Data behind the chart</summary><div class=\"wrap\"><table>{caption}<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{note}</details>")
-        out.extend(f"<p class=\"note\">{e(line)}</p>" for line in (result.get("note") or "").split("\n\n") if line)
+        if result.get("note"):
+            out.append(note_html(result["note"], "note", figure))
     out.append("</body></html>")
     return "".join(out)
