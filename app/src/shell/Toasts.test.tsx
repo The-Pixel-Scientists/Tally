@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Toasts keep clear of an open dialog's buttons (#115).
+// Toasts keep clear of an open dialog's buttons (#115), and close themselves
+// on time however busy the window is.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { useEffect, useState } from 'react';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
 import { App } from '../app/App.tsx';
+import { StoreProvider, useStore } from '../app/store.tsx';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
+import { Toasts } from './Toasts.tsx';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -25,6 +29,9 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('tally.mode', 'expert');
 });
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 it('moves the toasts to the top of the window while a dialog is open, and back after', async () => {
   const user = userEvent.setup();
@@ -37,4 +44,36 @@ it('moves the toasts to the top of the window while a dialog is open, and back a
   await waitFor(() => expect(stack().getAttribute('data-placement')).toBe('top'));
   await user.keyboard('{Escape}');
   await waitFor(() => expect(stack().getAttribute('data-placement')).toBe('bottom'));
+});
+
+/** Says one thing, then keeps the window drawing again every half second. */
+function Busy() {
+  const { say } = useStore();
+  const [, setTick] = useState(0);
+  useEffect(() => say('Opened study.csv.', 'success'), [say]);
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 500);
+    return () => clearInterval(t);
+  }, []);
+  return <Toasts />;
+}
+
+it('closes a toast after five seconds while the window keeps drawing', async () => {
+  vi.useFakeTimers();
+  render(
+    <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+      <Busy />
+    </StoreProvider>,
+  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(100);
+  });
+  expect(screen.getByText('Opened study.csv.')).toBeTruthy();
+  // Half a second at a time, so the window draws again between steps.
+  for (let i = 0; i < 11; i++) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+  }
+  expect(screen.queryByText('Opened study.csv.')).toBeNull();
 });

@@ -5,7 +5,7 @@
 // unless the pointer or focus is on it. While a dialog is open they move to
 // the top of the window, clear of the dialog's buttons at its foot (#115).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
@@ -14,11 +14,17 @@ import { Icon } from '../ui/icons.tsx';
 
 function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct: () => void }) {
   const [held, setHeld] = useState(false);
+  // onDone is made afresh each time the window draws; reading it through a ref
+  // keeps the clock running, rather than starting it again on every change.
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  }, [onDone]);
   useEffect(() => {
     if (held) return;
-    const t = setTimeout(onDone, toast.tone === 'danger' || toast.action ? 9000 : 5000);
+    const t = setTimeout(() => done.current(), toast.tone === 'danger' || toast.action ? 9000 : 5000);
     return () => clearTimeout(t);
-  }, [held, onDone, toast.tone, toast.action]);
+  }, [held, toast.tone, toast.action]);
   return (
     <li
       onMouseEnter={() => setHeld(true)}
