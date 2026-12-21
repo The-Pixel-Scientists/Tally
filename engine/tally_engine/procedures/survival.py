@@ -12,7 +12,7 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..models import build_design
-from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, significant, told
+from ..results import Result, col, fmt_num, fmt_p, forest_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .predict import reference_note
 
@@ -88,6 +88,17 @@ def log_rank(time: np.ndarray, event: np.ndarray, codes: np.ndarray, k: int) -> 
     return {"chi": chi, "df": k - 1, "p": float(stats.chi2.sf(chi, k - 1)), "observed": O, "expected": E}
 
 
+def nice_ticks(top: float, count: int = 7) -> list[float]:
+    """Round times from zero to the longest one seen, about count of them,
+    in steps of 1, 2 or 5 times a power of ten: where the numbers at risk go."""
+    if top <= 0:
+        return [0.0]
+    raw = top / (count - 1)
+    base = 10 ** math.floor(math.log10(raw))
+    step = next(m * base for m in (1, 2, 5, 10) if m * base >= raw)
+    return [round(k * step, 10) for k in range(int(top // step) + 1)]
+
+
 @procedure(
     "kaplan_meier", "survival", "Kaplan-Meier survival", "How long until an event happens, and does that differ between groups?",
     slots=[TIME, EVENT, Slot("by", "Groups to compare (optional)", **CAT, min=0)],
@@ -136,19 +147,26 @@ def kaplan_meier_proc(ctx, slots, o):
         km = kms[0]
         res.sentence(f"Of {km['n']:,} cases, {km['events']:,} had the event and {km['n'] - km['events']:,} were censored. " + (f"Median survival time was {fmt_num(km['median'])} (95% CI {fmt_num(km['median_lo']) if km['median_lo'] is not None else 'not reached'} to {fmt_num(km['median_hi']) if km['median_hi'] is not None else 'not reached'})." if km["median"] is not None else "Fewer than half had the event, so the median survival time was not reached."))
     if o["chart"]:
-        grid = np.unique(np.r_[0.0, np.concatenate([km["t"] for km in kms]), time.max()])
-        if len(grid) > 400:
-            grid = np.unique(np.r_[0.0, np.quantile(grid, np.linspace(0, 1, 400))])
-        series = []
+        ticks = nice_ticks(float(time.max()))
+        groups = []
         for i, km in enumerate(kms):
-            idx = np.searchsorted(km["t"], grid, side="right") - 1
-            vals = [100.0 if j < 0 else float(km["s"][j]) * 100 for j in idx]
-            vals = [v if g <= km["tmax"] else None for v, g in zip(vals, grid)]
-            series.append({"name": labels[i], "values": vals, "step": True})
-        res.chart(told(line_chart("Survival curves", [float(g) for g in grid], series, x_label=ctx.short(t_name), y_label="Still without the event", numeric_x=True, suffix="%", decimals=0, studio=False, y_min=0, y_max=100),
+            mine_t, mine_e = time[codes == i], event[codes == i]
+            steps = [[0.0, 100.0, 100.0, 100.0]] + [[float(t_), 100 * float(s_), 100 * float(l_), 100 * float(h_)] for t_, s_, l_, h_ in zip(km["t"], km["s"], km["lo"], km["hi"])]
+            if len(steps) > 400:
+                steps = [steps[j] for j in np.unique(np.linspace(0, len(steps) - 1, 400).round().astype(int))]
+            steps.append([km["tmax"], *steps[-1][1:]])
+            cens = np.unique(mine_t[~mine_e])
+            if len(cens) > 300:
+                cens = cens[np.unique(np.linspace(0, len(cens) - 1, 300).round().astype(int))]
+            at = np.searchsorted(km["t"], cens, side="right") - 1
+            groups.append({"name": labels[i], "steps": steps, "censored": [[float(c), 100.0 if j < 0 else 100 * float(km["s"][j])] for c, j in zip(cens, at)],
+                           "at_risk": [int((mine_t >= m).sum()) for m in ticks]})
+        res.chart(told({"kind": "survival", "title": "Survival curves", "x_label": ctx.short(t_name), "y_label": "Still without the event", "groups": groups, "times": [float(m) for m in ticks],
+                        "note": "Shaded: 95% confidence band (log-log). Ticks: cases censored, still without the event when last seen." + (" Fewer censoring ticks are drawn than there are." if (~event).sum() > 300 * len(kms) else "")},
                        headline=(f"How long cases went without the event, by {ctx.short(by)}" if by else "How long cases went without the event"),
                        description=f"Kaplan-Meier {'curves' if len(kms) > 1 else 'curve'}: the % of cases still without the event over {ctx.short(t_name)}"
-                                   + (f", one step line for each of {len(kms)} groups of {ctx.short(by)}." if by else ", as a step line.")
+                                   + (f", one step line for each of {len(kms)} groups of {ctx.short(by)}" if by else ", as a step line")
+                                   + ", with a shaded 95% confidence band, a tick for each case censored, and the number still at risk below the axis."
                                    + f" {sum(km['events'] for km in kms):,} of {sum(km['n'] for km in kms):,} cases had the event.",
                        n=sum(km["n"] for km in kms)))
     res.code = ctx.code_intro([t_name, e_name] + ([by] if by else [])) + (f"import statsmodels.api as sm\nd = df[{[t_name, e_name] + ([by] if by else [])!r}].dropna()\nevent = (d[{e_name!r}] == d[{e_name!r}].max()).astype(int)\nprint(sm.SurvfitRight(d[{t_name!r}], event).summary())\n"

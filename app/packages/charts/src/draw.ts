@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -249,6 +249,21 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   return { plot, legend };
 }
 
+/** Arrows pointing almost the same way share one label at the longest tip, so their names do not pile up. */
+export function arrowLabels(arrows: { name: string; x: number; y: number }[]): { name: string; x: number; y: number }[] {
+  const sorted = arrows.map((a) => ({ ...a, angle: Math.atan2(a.y, a.x), length: Math.hypot(a.x, a.y) })).sort((a, b) => a.angle - b.angle);
+  const groups: (typeof sorted)[] = [];
+  for (const a of sorted) {
+    const last = groups[groups.length - 1];
+    if (last && a.angle - last[last.length - 1]!.angle < 0.15) last.push(a);
+    else groups.push([a]);
+  }
+  return groups.map((g) => {
+    const tip = g.reduce((m, a) => (a.length > m.length ? a : m));
+    return { name: g.map((a) => a.name).join(', '), x: tip.x, y: tip.y };
+  });
+}
+
 function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const groups = (c.groups ?? []).slice(0, MAX_SERIES);
   const grouped = groups.length > 0;
@@ -282,6 +297,20 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
       }),
       // A confidence band sits over the cases, light enough to see them through it.
       ...(c.band ? [Plot.areaY(c.band.points, { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
+      // Arrows sit over the cases in ink, each named just beyond its tip on the side it points to.
+      ...(c.arrows?.length
+        ? [
+            Plot.arrow(c.arrows, { x1: 0, y1: 0, x2: 'x', y2: 'y', stroke: p.ink, strokeWidth: 1.5, headLength: 7 }),
+            ...[1, -1].flatMap((sx) =>
+              [1, -1].map((sy) =>
+                Plot.text(
+                  arrowLabels(c.arrows!).filter((a) => (a.x >= 0 ? 1 : -1) === sx && (a.y >= 0 ? 1 : -1) === sy),
+                  { x: 'x', y: 'y', text: 'name', dx: 5 * sx, dy: -7 * sy * (c.flip_y ? -1 : 1), textAnchor: sx > 0 ? 'start' : 'end', fill: p.ink, fontSize: 11, fontWeight: 600, stroke: p.surface, strokeWidth: 3, paintOrder: 'stroke' },
+                ),
+              ),
+            ),
+          ]
+        : []),
       // The first line is the estimate and is solid; any others are limits.
       Plot.line(lines.filter((l) => l.name === c.lines?.[0]?.name), { x: 'x', y: 'y', stroke: p.ink, strokeWidth: 1.5 }),
       Plot.line(lines.filter((l) => l.name !== c.lines?.[0]?.name), { x: 'x', y: 'y', z: 'name', stroke: p.ink, strokeWidth: 1.25, strokeDasharray: '4 4' }),
@@ -711,6 +740,71 @@ function paths(c: PathsChart, p: ChartTheme, width: number): Built {
   return { plot: out, legend: [{ name: 'Interval clear of zero', colour: p.ink, line: 'solid' }, { name: 'Interval includes zero', colour: p.ink, line: 'dashed' }] };
 }
 
+function survival(c: SurvivalChart, p: ChartTheme, width: number): Built {
+  const doc = target ?? document;
+  const NS = 'http://www.w3.org/2000/svg';
+  const many = c.groups.length > 1;
+  const colour = (i: number) => (many ? (p.series[i] ?? p.muted) : p.mark);
+  const end = Math.max(...c.times, ...c.groups.map((g) => g.steps[g.steps.length - 1]?.[0] ?? 0));
+  const left = Math.min(130, 24 + Math.max(...c.groups.map((g) => g.name.length)) * 6.2, 130);
+  const margins = { marginLeft: Math.max(52, left + 18), marginRight: 20 };
+  const x = { domain: [0, end], ticks: c.times, tickFormat: (v: number) => (Number.isInteger(v) ? String(v) : fixed(v, 2)) };
+  const tall = 300;
+  const rows = c.groups.length;
+  const riskHead = 26;
+  const riskTall = 14 + rows * 18;
+  const marks: Plot.Markish[] = [Plot.gridY({ stroke: p.grid, strokeOpacity: 1 })];
+  c.groups.forEach((g, i) => {
+    const steps = g.steps.map(([t, s, lo, hi]) => ({ t, s, lo, hi }));
+    marks.push(
+      Plot.areaY(steps, { x: 't', y1: 'lo', y2: 'hi', curve: 'step-after', fill: colour(i), fillOpacity: BAND_OPACITY * 0.7 }),
+      Plot.line(steps, { x: 't', y: 's', curve: 'step-after', stroke: colour(i), strokeWidth: 2 }),
+      // A censored case is a short upright tick on its curve.
+      Plot.link(g.censored, { x1: '0', x2: '0', y1: (d: [number, number]) => d[1] - 2, y2: (d: [number, number]) => d[1] + 2, stroke: colour(i), strokeWidth: 1.25 }),
+    );
+  });
+  const top = render({
+    width,
+    height: tall,
+    ...margins,
+    style: { color: p.muted, background: 'transparent' },
+    x: { ...x, label: axisLabel(c.x_label) },
+    y: { label: axisLabel(c.y_label), domain: [0, 100], tickFormat: (v: number) => `${v}%` },
+    marks,
+  });
+  const risk = render({
+    width,
+    height: riskTall,
+    ...margins,
+    marginTop: 4,
+    marginBottom: 6,
+    style: { color: p.muted, background: 'transparent' },
+    x: { ...x, axis: null },
+    y: { domain: c.groups.map((g) => g.name), axis: 'left', tickSize: 0, tickPadding: 24, label: null },
+    marks: [Plot.text(c.groups.flatMap((g) => g.at_risk.map((n, k) => ({ t: c.times[k]!, g: g.name, n: n.toLocaleString('en-GB') }))), { x: 't', y: 'g', text: 'n', fill: p.ink, fontSize: 11 })],
+  });
+  const out = doc.createElementNS(NS, 'svg') as SVGSVGElement;
+  const h = tall + riskHead + riskTall;
+  out.setAttribute('width', String(width));
+  out.setAttribute('height', String(h));
+  out.setAttribute('viewBox', `0 0 ${width} ${h}`);
+  const g = doc.createElementNS(NS, 'g');
+  out.append(g);
+  g.append(top);
+  const head = doc.createElementNS(NS, 'text');
+  head.setAttribute('x', '0');
+  head.setAttribute('y', String(tall + 18));
+  head.setAttribute('fill', p.ink);
+  head.setAttribute('font-size', '12');
+  head.setAttribute('font-weight', '600');
+  head.textContent = 'Number at risk';
+  g.append(head);
+  risk.setAttribute('y', String(tall + riskHead));
+  g.append(risk);
+  const legend: LegendEntry[] = many ? c.groups.map((gr, i) => ({ name: gr.name, colour: colour(i), line: 'solid' as const })) : [];
+  return { plot: out, legend };
+}
+
 export interface TreeBox {
   node: TreeNode;
   x: number;
@@ -997,6 +1091,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return splom(chart, palette, width);
     case 'tree':
       return tree(chart, palette, width);
+    case 'survival':
+      return survival(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

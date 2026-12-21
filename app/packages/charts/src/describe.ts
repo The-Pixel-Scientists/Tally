@@ -8,7 +8,7 @@
 // version 2), that is used instead.
 
 import { fixed } from './number.ts';
-import type { Chart, TreeNode } from './types.ts';
+import type { Chart, SurvivalChart, TreeNode } from './types.ts';
 
 export interface ChartTable {
   /** Says what the table holds, for its caption. */
@@ -132,6 +132,17 @@ export function chartTable(chart: Chart): ChartTable | null {
         ],
       };
     }
+    case 'survival': {
+      const pct = (v: number) => `${fixed(v, 1)}%`;
+      const at = (g: SurvivalChart['groups'][number], t: number) => [...g.steps].reverse().find((st) => st[0] <= t) ?? g.steps[0]!;
+      const rows = chart.times.flatMap((t, k) =>
+        chart.groups.map((g) => {
+          const [, s, lo, hi] = at(g, t);
+          return [auto(t), ...(chart.groups.length > 1 ? [g.name] : []), pct(s), `${pct(lo)} to ${pct(hi)}`, (g.at_risk[k] ?? 0).toLocaleString('en-GB')];
+        }),
+      );
+      return { caption: chart.title, columns: [chart.x_label || 'Time', ...(chart.groups.length > 1 ? ['Group'] : []), chart.y_label || 'Surviving', '95% band', 'At risk'], rows };
+    }
     case 'tree': {
       const rows: string[][] = [];
       const walk = (n: TreeNode, path: string[]) => {
@@ -210,7 +221,7 @@ export function describeChart(chart: Chart): string {
     case 'line':
       return `Line chart of ${chart.y_label || 'values'} against ${chart.x_label || 'x'}, ${chart.series.length === 1 ? 'one line' : `${chart.series.length} lines: ${list(chart.series.map((s) => (s.dashed ? `${s.name} (dashed)` : s.name)))}`}.${chart.points?.length ? ` Marked: ${list(chart.points.map((m) => `${m.series}, ${m.label}`))}.` : ''}`;
     case 'scatter':
-      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list([...chart.lines.map((l) => l.name.toLowerCase()), ...(chart.band ? [`a shaded ${chart.band.name.replace(/^\d+% /, (m) => m).toLowerCase()}`] : [])])} drawn over them` : ''}.${chart.note ? ` ${chart.note}` : ''}`;
+      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list([...chart.lines.map((l) => l.name.toLowerCase()), ...(chart.band ? [`a shaded ${chart.band.name.replace(/^\d+% /, (m) => m).toLowerCase()}`] : [])])} drawn over them` : ''}.${chart.arrows?.length ? ` Arrows from the centre: ${list(chart.arrows.map((a) => a.name))}.` : ''}${chart.note ? ` ${chart.note}` : ''}`;
     case 'segments':
       return `Dendrogram of ${plural(chart.leaves.length, 'branch', 'branches')}, joined from the bottom up; the height of each join is the ${(chart.y_label || 'distance').toLowerCase()} at which the two joined.${chart.cut != null ? ` The dashed line at ${auto(chart.cut)} marks where the clusters are cut.` : ''}`;
     case 'forest': {
@@ -233,6 +244,8 @@ export function describeChart(chart: Chart): string {
     }
     case 'residuals':
       return `Four checks of the model for ${plural(chart.n, 'case')}: residuals against predicted values, a normal Q-Q plot, scale-location, and residuals against leverage with Cook's distance 0.5 and 1 marked. ${plural(chart.summary.beyond3, 'case')} with a standardised residual beyond ±3; the largest Cook's distance is ${num(chart.summary.max_cook, 3)}.${chart.note ? ` ${chart.note}` : ''}`;
+    case 'survival':
+      return `Kaplan-Meier ${chart.groups.length > 1 ? `curves for ${list(chart.groups.map((g) => g.name))}` : 'curve'}: the % still without the event over ${chart.x_label || 'time'}, as step lines with a shaded 95% band and a tick for each censored case, with the number still at risk at ${list(chart.times.map(auto))} below.${chart.note ? ` ${chart.note}` : ''}`;
     case 'tree': {
       const ends: TreeNode[] = [];
       const walk = (n: TreeNode) => (n.children.length ? n.children.forEach(walk) : ends.push(n));
