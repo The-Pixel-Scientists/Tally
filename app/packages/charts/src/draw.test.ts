@@ -48,6 +48,14 @@ describe('charts', () => {
     ]);
   });
 
+  it('names the interval lines on a bar chart in its legend and its description', () => {
+    const bar = { ...charts[0]!, series: [{ name: 'Men', values: [40, 60] }, { name: 'Women', values: [55, 45] }], errors: [[[30, 50], [50, 70]], [[45, 65], [35, 55]]] } as Chart;
+    expect(build(bar, palette, 600).legend.at(-1)).toEqual({ name: 'Confidence interval', colour: palette.ink, line: 'solid' });
+    expect(describeChart(bar)).toMatch(/A line through each bar shows its confidence interval\.$/);
+    expect(build(charts[0]!, palette, 600).legend).toEqual([]);
+    expect(describeChart(charts[0]!)).not.toMatch(/interval/);
+  });
+
   it('colours scatter groups in the fixed series order', () => {
     const legend = build(charts[7]!, palette, 600).legend;
     expect(legend.map((l) => l.colour)).toEqual([palette.series[0], palette.series[1]]);

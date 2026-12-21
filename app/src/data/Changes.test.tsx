@@ -159,6 +159,8 @@ describe('Changing the file', () => {
     await user.keyboard('region{Enter}');
     await user.click(within(dialog).getByRole('button', { name: 'Weight' }));
     expect(await screen.findByText('Weight wt (strata region)')).toBeTruthy();
+    // The menu item that opened the dialog is gone, so focus goes back to the Change button.
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Change/));
 
     await user.click(screen.getByRole('button', { name: /^Change/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Base for percentages…' }));
