@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Chart } from '@tally/charts';
 import type { ReportBlocks } from '../engine/client.ts';
 import type { Result } from '../engine/types.ts';
-import { withCharts } from './exportPdf.ts';
+import { chartReport, withCharts } from './exportPdf.ts';
 
 const bar: Chart = { kind: 'bar', title: 'Counts', x_label: '', y_label: '', categories: ['a'], series: [{ name: 'n', values: [1] }], suffix: '', decimals: 0 } as Chart;
 const result = { id: 'r1', blocks: [{ type: 'text', text: 'x' }, { type: 'chart', chart: bar }] } as unknown as Result;
@@ -38,5 +38,13 @@ describe('PDF export', () => {
       throw new Error('no');
     });
     expect(out.blocks).toEqual([{ kind: 'note', text: '[Chart: A bar chart.]' }]);
+  });
+
+  it('makes one chart a page of its own, titled by its headline, with its description and source (#25)', () => {
+    const chart = { ...bar, headline: 'Most said a', footer: { source: 'Survey', n: 12 } } as Chart;
+    const report = chartReport(chart, '<svg/>');
+    expect(report.title).toBe('Most said a');
+    expect(report.subtitle).toBe('Counts');
+    expect(report.blocks).toEqual([{ kind: 'chart', svg: '<svg/>', description: expect.stringMatching(/./), source: 'Source: Survey · N = 12' }]);
   });
 });

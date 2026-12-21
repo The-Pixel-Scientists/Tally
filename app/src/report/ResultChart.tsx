@@ -13,7 +13,9 @@ import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { ChartEditor } from './ChartEditor.tsx';
 import { chartPicture, svgToPng } from './exportImages.ts';
-import { saveMade } from './saveFile.ts';
+import { chartReport, savePdf } from './exportPdf.ts';
+import { fileName, pickSavePath, saveMade } from './saveFile.ts';
+import { inDesktop } from '../shell/desktop.ts';
 
 import { usePalette } from './palette.ts';
 
@@ -236,12 +238,19 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
   const { say } = useStore();
   const [busy, setBusy] = useState(false);
 
-  async function save(format: 'svg' | 'png') {
+  async function save(format: 'svg' | 'png' | 'pdf') {
     setBusy(true);
     try {
       const made = SIZES[size ?? 'report'];
       const picture = chartPicture(chart, undefined, made.width);
       if (!picture) throw new Error('This chart could not be drawn as a picture.');
+      if (format === 'pdf') {
+        // Laid out by the desktop app's Typst, tagged, with the description the screen reader reads (#25).
+        const path = await pickSavePath(`${fileSafe(chart.headline ?? chart.title)}.pdf`, { name: 'PDF document', extensions: ['pdf'] });
+        if (!path) return;
+        say(`Saved ${fileName(await savePdf(chartReport(chart, picture.svg), path))}.`, 'success');
+        return;
+      }
       const blob =
         format === 'svg'
           ? new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${picture.svg}`], { type: 'image/svg+xml' })
@@ -276,6 +285,14 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
             </span>
             <span className="text-xs text-muted">{size && SIZES[size].frame ? `${SIZES[size].frame!.width} by ${SIZES[size].frame!.height} pixels, for ${size === 'slide' ? 'a slide' : 'a social post'}.` : 'At twice screen size, for documents and slides.'}</span>
           </DropdownMenu.Item>
+          {inDesktop() && (
+            <DropdownMenu.Item onSelect={() => void save('pdf')} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
+              <span className="text-sm">
+                PDF <span className="text-muted">.pdf</span>
+              </span>
+              <span className="text-xs text-muted">One page, sharp at any size, tagged for screen readers.</span>
+            </DropdownMenu.Item>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
