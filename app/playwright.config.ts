@@ -25,6 +25,7 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PAGE}`,
     viewport: { width: 1440, height: 900 },
     trace: 'off',
+    screenshot: 'only-on-failure',
     ...(process.env['PW_CHROMIUM'] ? { launchOptions: { executablePath: process.env['PW_CHROMIUM'] } } : {}),
   },
   webServer: [

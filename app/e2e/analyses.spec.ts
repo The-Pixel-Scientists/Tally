@@ -89,8 +89,11 @@ async function openFile(page: Page, c: Case) {
     await page.reload();
     await expect(page.getByText('Engine ready')).toBeVisible();
   }
-  // Open it from the side column.
-  await page.getByRole('button', { name: new RegExp(`^${escape(name)} \\d`) }).click();
+  // Open it from the side column, and wait until it is the open file: the page's own start-up opens
+  // the most recent file too, and an analysis chosen before either has finished has no variables yet (#203).
+  const button = page.getByRole('button', { name: new RegExp(`^${escape(name)} \\d`) });
+  await button.click();
+  await expect(button).toHaveAttribute('aria-current', 'true');
   return found.id;
 }
 
