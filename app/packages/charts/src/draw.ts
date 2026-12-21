@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -171,18 +171,27 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
   if (c.marks === 'circles' && c.rows.length === c.cols.length) return heatCircles(c, p, width);
   const cells = c.rows.flatMap((r, i) => c.cols.map((col, j) => ({ r, col, v: c.values[i]?.[j] ?? null })));
   const size = Math.min(64, Math.max(36, (width - 120) / c.cols.length));
+  const sequential = c.scale === 'sequential';
   const mid = (c.min + c.max) / 2;
   const half = (c.max - c.min) / 2 || 1;
-  const strong = (v: number | null) => v !== null && Math.abs(v - mid) / half > 0.6;
+  const strong = (v: number | null) => v !== null && (sequential ? (v - c.min) / (2 * half) > 0.6 : Math.abs(v - mid) / half > 0.6);
+  // Long column names lean, and need the room above and to the right that leaning takes.
+  const longest = Math.max(...c.cols.map((x) => x.length));
+  const lean = longest > 6;
+  const top = (lean ? Math.min(120, 14 + longest * 4.2) : 30) + (c.x_label ? 18 : 6);
+  const right = lean ? Math.min(90, longest * 5.5) : 20;
   const plot = render({
-    width: Math.min(width, 120 + size * c.cols.length),
-    height: 40 + size * c.rows.length,
+    width: Math.min(width, 120 + right + size * c.cols.length),
+    height: top + 4 + size * c.rows.length,
     marginLeft: 110,
-    marginTop: 36,
+    marginTop: top,
+    marginRight: right,
     style: { color: p.muted, background: 'transparent' },
-    x: { axis: 'top', label: null, domain: c.cols, tickRotate: c.cols.some((x) => x.length > 6) ? -30 : 0 },
-    y: { label: null, domain: c.rows },
-    color: { type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' },
+    x: { axis: 'top', label: c.x_label || null, labelAnchor: 'center', labelArrow: 'none', domain: c.cols, tickRotate: lean ? -30 : 0 },
+    y: { label: c.y_label || null, labelAnchor: 'center', labelArrow: 'none', domain: c.rows },
+    color: sequential
+      ? { type: 'linear', domain: [c.min, c.max], range: [p.diverge[1], p.diverge[2]], interpolate: 'rgb' }
+      : { type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' },
     marks: [
       Plot.cell(cells, { x: 'col', y: 'r', fill: 'v', inset: 1, rx: 3, tip: { format: { fill: (v: number) => fixed(v, c.decimals) } } }),
       // A strongly coloured cell takes its figure in the surface colour, so it stays legible in either scheme.
@@ -215,6 +224,13 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     if (s.lo && s.hi && category) marks.push(Plot.ruleX(ranged, { x: 'x', y1: 'lo', y2: 'hi', stroke: colour[s.name], strokeWidth: 1.5, dx }));
     marks.push(Plot.line(mine, { x: 'x', y: 'y', dx, stroke: colour[s.name], strokeWidth: s.dashed ? 1.5 : 2, strokeDasharray: s.dashed ? '4 4' : undefined, curve: s.step ? 'step-after' : 'linear' }));
     if (category && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', dx, r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
+  }
+  const marked = (c.points ?? []).filter((m) => colour[m.series] !== undefined);
+  if (marked.length) {
+    marks.push(
+      Plot.dot(marked, { x: 'x', y: 'y', r: 5, fill: (m: (typeof marked)[number]) => colour[m.series], stroke: p.surface, strokeWidth: 2 }),
+      Plot.text(marked, { x: 'x', y: 'y', text: 'label', dx: 9, dy: 10, textAnchor: 'start', fill: p.ink, fontSize: 11 }),
+    );
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
@@ -695,6 +711,77 @@ function paths(c: PathsChart, p: ChartTheme, width: number): Built {
   return { plot: out, legend: [{ name: 'Interval clear of zero', colour: p.ink, line: 'solid' }, { name: 'Interval includes zero', colour: p.ink, line: 'dashed' }] };
 }
 
+export interface TreeBox {
+  node: TreeNode;
+  x: number;
+  y: number;
+  depth: number;
+  parent?: TreeBox;
+}
+
+/** Each box's centre: end groups spread evenly along the bottom in order, every other box centred over its two. */
+export function treeLayout(root: TreeNode, slot: number, row: number): { boxes: TreeBox[]; leaves: number; depth: number } {
+  const boxes: TreeBox[] = [];
+  let leaf = 0;
+  let deepest = 0;
+  const place = (node: TreeNode, depth: number, parent?: TreeBox): TreeBox => {
+    const box: TreeBox = { node, x: 0, y: depth * row, depth, parent };
+    boxes.push(box);
+    deepest = Math.max(deepest, depth);
+    if (node.children.length === 0) box.x = (leaf++ + 0.5) * slot;
+    else {
+      const kids = node.children.map((k) => place(k, depth + 1, box));
+      box.x = (kids[0]!.x + kids[kids.length - 1]!.x) / 2;
+    }
+    return box;
+  };
+  place(root, 0);
+  return { boxes, leaves: leaf, depth: deepest };
+}
+
+function tree(c: TreeChart, p: ChartTheme, width: number): Built {
+  const doc = target ?? document;
+  const NS = 'http://www.w3.org/2000/svg';
+  const row = 92;
+  const bw = 104;
+  const bh = 40;
+  const count = treeLayout(c.root, 1, row).leaves;
+  const slot = Math.max(bw + 14, Math.min(180, width / count));
+  const { boxes, depth } = treeLayout(c.root, slot, row);
+  const w = slot * count;
+  const h = depth * row + bh + 30;
+  const el = (tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const e = doc.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  // A wide tree is drawn whole and scaled down to the room there is, rather than cut off.
+  const shown = Math.min(w, width);
+  const out = el('svg', { width: shown, height: Math.round((h * shown) / w), viewBox: `0 0 ${w} ${h}` }) as SVGSVGElement;
+  const g = el('g', { transform: 'translate(0, 24)' });
+  out.append(g);
+  const fit = (text: string, room: number) => (text.length * 5.6 > room ? `${text.slice(0, Math.max(3, Math.floor(room / 5.6) - 1))}…` : text);
+  for (const b of boxes) {
+    if (!b.parent) continue;
+    const mid = b.parent.y + bh + (b.y - b.parent.y - bh) / 2;
+    g.append(el('path', { d: `M ${b.parent.x} ${b.parent.y + bh} V ${mid} H ${b.x} V ${b.y}`, fill: 'none', stroke: p.muted, 'stroke-width': 1.25 }));
+    // A halo in the surface colour keeps the rule legible where it crosses its line.
+    const label = el('text', { x: b.x, y: b.y - 7, 'text-anchor': 'middle', 'font-size': 10.5, fill: p.ink, stroke: p.surface, 'stroke-width': 4, 'paint-order': 'stroke' }, fit(b.node.rule, slot - 8));
+    label.append(el('title', {}, b.node.rule));
+    g.append(label);
+  }
+  for (const b of boxes) {
+    const end = b.node.children.length === 0;
+    g.append(el('rect', { x: b.x - bw / 2, y: b.y, width: bw, height: bh, rx: 5, fill: p.surface, stroke: end ? p.ink : p.grid, 'stroke-width': end ? 1.5 : 1.25 }));
+    const head = c.classify ? b.node.label : `Mean ${b.node.label}`;
+    g.append(el('text', { x: b.x, y: b.y + 16, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: p.ink }, fit(head, bw - 8)));
+    const sub = c.classify && b.node.share !== undefined ? `${fixed(b.node.share, 0)}% · n ${b.node.n.toLocaleString('en-GB')}` : `n ${b.node.n.toLocaleString('en-GB')} (${fixed(b.node.pct, 0)}%)`;
+    g.append(el('text', { x: b.x, y: b.y + 31, 'text-anchor': 'middle', 'font-size': 10.5, fill: p.muted }, sub));
+  }
+  return { plot: out, legend: [] };
+}
+
 function splom(c: SplomChart, p: ChartTheme, width: number): Built {
   const doc = target ?? document;
   const NS = 'http://www.w3.org/2000/svg';
@@ -908,6 +995,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return paths(chart, palette, width);
     case 'splom':
       return splom(chart, palette, width);
+    case 'tree':
+      return tree(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

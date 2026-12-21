@@ -52,6 +52,11 @@ export interface HeatChart {
   decimals: number;
   /** Circles: a square matrix (of correlations) with a circle above the diagonal, its area the size of the value and its colour the sign, and the figure below. */
   marks?: 'cells' | 'circles';
+  /** Sequential: one hue, light to dark, for amounts such as the share of a row (a confusion matrix). Diverging otherwise. */
+  scale?: 'diverging' | 'sequential';
+  /** What the columns and rows are, such as Predicted and Actual. */
+  x_label?: string;
+  y_label?: string;
 }
 
 export interface LineChart {
@@ -66,6 +71,8 @@ export interface LineChart {
   decimals: number;
   y_min?: number;
   y_max?: number;
+  /** Points marked on the curves, such as a chosen cut-off: each in its series' colour with a short label. */
+  points?: { series: string; x: number; y: number; label: string }[];
 }
 
 export interface ScatterChart {
@@ -221,6 +228,27 @@ export interface PathsChart {
   decimals: number;
 }
 
+export interface TreeNode {
+  /** The rule that led here from the box above; empty for the first box. */
+  rule: string;
+  n: number;
+  pct: number;
+  /** The predicted category, or the mean as written. */
+  label: string;
+  /** With categories: the share of this box's cases in its predicted category. */
+  share?: number;
+  children: TreeNode[];
+}
+
+/** A decision tree as boxes and splits, read from the top. */
+export interface TreeChart {
+  kind: 'tree';
+  title: string;
+  root: TreeNode;
+  what: string;
+  classify: boolean;
+}
+
 /** A scatterplot matrix: every pair of a few variables as a small scatter below the diagonal, its coefficient above. */
 export interface SplomChart {
   kind: 'splom';
@@ -279,4 +307,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart) & ChartWords;

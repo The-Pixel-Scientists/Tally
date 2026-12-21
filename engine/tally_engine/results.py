@@ -483,21 +483,47 @@ def scatter_chart(title, x, y, *, x_label="", y_label="", groups=None, group_nam
     return chart
 
 
-def line_chart(title, x, series, *, x_label="", y_label="", numeric_x=False, suffix="", decimals=2, studio=True, y_min=None, y_max=None):
-    """series: [{"name", "values", "lo"?, "hi"?, "step"?, "dashed"?}]."""
+def line_chart(title, x, series, *, x_label="", y_label="", numeric_x=False, suffix="", decimals=2, studio=True, y_min=None, y_max=None, points=None):
+    """series: [{"name", "values", "lo"?, "hi"?, "step"?, "dashed"?}].
+    points: [{"series", "x", "y", "label"}], marked on the curves."""
     chart = {"kind": "line", "title": title, "x_label": x_label, "y_label": y_label, "x": list(x), "x_type": "number" if numeric_x else "category",
              "series": series, "suffix": suffix, "decimals": decimals}
     if y_min is not None:
         chart["y_min"] = y_min
     if y_max is not None:
         chart["y_max"] = y_max
+    if points:
+        chart["points"] = points
     if studio:
         chart["studio"] = {"chartType": "line", "orientation": "vertical"}
     return chart
 
 
-def heat_chart(title, rows, cols, values, *, lo=-1.0, hi=1.0, decimals=2):
-    return {"kind": "heat", "title": title, "rows": [str(r) for r in rows], "cols": [str(c) for c in cols], "values": values, "min": lo, "max": hi, "decimals": decimals}
+def heat_chart(title, rows, cols, values, *, lo=-1.0, hi=1.0, decimals=2, sequential=False, x_label="", y_label=""):
+    chart = {"kind": "heat", "title": title, "rows": [str(r) for r in rows], "cols": [str(c) for c in cols], "values": values, "min": lo, "max": hi, "decimals": decimals}
+    if sequential:
+        chart["scale"] = "sequential"
+    if x_label:
+        chart["x_label"] = x_label
+    if y_label:
+        chart["y_label"] = y_label
+    return chart
+
+
+def confusion_chart(actual, predicted, labels, *, what="cases"):
+    """Who was put where: each actual group's row as percentages across the
+    groups it was predicted to be, in one hue, so the diagonal stands out."""
+    k = len(labels)
+    counts = np.array([[int(np.sum((actual == i) & (predicted == j))) for j in range(k)] for i in range(k)])
+    totals = counts.sum(axis=1)
+    pct = [[100 * float(counts[i, j]) / totals[i] if totals[i] else None for j in range(k)] for i in range(k)]
+    right = 100 * float(np.trace(counts)) / max(int(counts.sum()), 1)
+    worst = min(range(k), key=lambda i: pct[i][i] if pct[i][i] is not None else 101)
+    chart = heat_chart("Who was classified where (% of each actual group)", labels, labels, pct, lo=0.0, hi=100.0, decimals=0, sequential=True, x_label="Predicted", y_label="Actual")
+    return told(chart, f"{right:.1f}% of {what} were put in their own group; {labels[worst]} was hardest to place ({pct[worst][worst] or 0:.0f}% right)",
+                f"A grid with a row for each actual group and a column for each predicted one, each cell the percentage of that row's {what}, shaded from 0% (light) to 100% (dark). "
+                f"The diagonal holds the {what} placed correctly: " + ", ".join(f"{l} {pct[i][i] or 0:.0f}%" for i, l in enumerate(labels)) + ".",
+                n=int(counts.sum()))
 
 
 def diverging_chart(title, categories, items, *, neutral=None, x_label="", decimals=1):
