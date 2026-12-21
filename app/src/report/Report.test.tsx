@@ -91,6 +91,8 @@ describe('The Report', () => {
 
     await user.click(screen.getByRole('button', { name: 'Edit the note on Crosstabs' }));
     expect(await screen.findByRole('toolbar', { name: 'Formatting' })).toBeTruthy();
+    // The editor loads on first use; Ctrl+Enter goes to it once it has the caret.
+    await user.click(await screen.findByRole('textbox', { name: 'Note on Crosstabs' }));
     await user.keyboard('{Control>}{Enter}{/Control}');
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Formatting' })).toBeNull());
     expect((await engine.output(FILE)).find((r) => r.id === id)).toMatchObject({ note: text });
