@@ -296,10 +296,20 @@ pub fn pick_data_file<R: Runtime>(
     done: impl FnOnce(Option<PathBuf>) + Send + 'static,
 ) {
     let mut dialog = app.dialog().file().set_title("Open data");
+    if let Some(folder) = crate::files::start_folder(app) {
+        dialog = dialog.set_directory(folder);
+    }
     for (name, extensions) in DATA_FILTERS {
         dialog = dialog.add_filter(*name, extensions);
     }
-    dialog.pick_file(move |file| done(file.and_then(|f| f.into_path().ok())));
+    let handle = app.clone();
+    dialog.pick_file(move |file| {
+        let path = file.and_then(|f| f.into_path().ok());
+        if let Some(path) = &path {
+            crate::files::chose(&handle, path);
+        }
+        done(path)
+    });
 }
 
 /// Shows the Open dialog for the interface, such as from the plus beside
