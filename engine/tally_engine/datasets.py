@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import csv
 import hashlib
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import io
 import json
@@ -608,9 +610,8 @@ def dictionary_columns(table) -> list[str]:
         t = field.type
         if pa.types.is_string(t) or pa.types.is_large_string(t) or pa.types.is_dictionary(t):
             out.append(field.name)
-        elif pa.types.is_integer(t) or pa.types.is_floating(t) or pa.types.is_temporal(t):
-            if pc.count_distinct(table.column(i).slice(0, ROW_GROUP)).as_py() <= FEW_VALUES:
-                out.append(field.name)
+        elif (pa.types.is_integer(t) or pa.types.is_floating(t) or pa.types.is_temporal(t)) and pc.count_distinct(table.column(i).slice(0, ROW_GROUP)).as_py() <= FEW_VALUES:
+            out.append(field.name)
     return out
 
 
@@ -1229,7 +1230,6 @@ def write_csv(out, columns: list[str], batches, whole: dict, labelled: dict) -> 
     quoted, a missing value is left empty, a date is written as 2026-12-20
     and a whole number with no ".0" (whole: such columns). Numbers are
     written in full, so a column of identifiers stays readable."""
-    import pyarrow as pa
     import pyarrow.csv as pacsv
 
     out.write(b"\xef\xbb\xbf")
@@ -1237,8 +1237,32 @@ def write_csv(out, columns: list[str], batches, whole: dict, labelled: dict) -> 
     csv.writer(head, lineterminator="\n").writerow([str(c) for c in columns])
     out.write(head.getvalue().encode("utf-8"))
     options = pacsv.WriteOptions(include_header=False, quoting_style="needed")
-    writer = None
+
+    def text(table) -> bytes:
+        buf = io.BytesIO()
+        pacsv.write_csv(table, buf, write_options=options)
+        return buf.getvalue()
+
+    # Writing numbers out as text is most of the time, and Arrow lets go of Python while it does it, so a
+    # few batches are written at once and their text put out in order: the same bytes, a few at a time held.
+    ahead = max(1, min(4, os.cpu_count() or 1))
+    pending: deque = deque()
+    with ThreadPoolExecutor(max_workers=ahead) as pool:
+        for table in _csv_tables(batches, columns, whole, labelled):
+            pending.append(pool.submit(text, table))
+            if len(pending) > ahead:
+                out.write(pending.popleft().result())
+        while pending:
+            out.write(pending.popleft().result())
+
+
+def _csv_tables(batches, columns: list[str], whole: dict, labelled: dict):
+    """Each batch of cases as the Arrow table write_csv writes."""
+    import pyarrow as pa
+
     for part in batches:
+        if not len(part):
+            continue
         arrays = []
         for col in columns:
             s = part[col]
@@ -1256,13 +1280,7 @@ def write_csv(out, columns: list[str], batches, whole: dict, labelled: dict) -> 
                     arrays.append(pa.array(s, type=pa.string(), from_pandas=True))
                 except (pa.ArrowInvalid, pa.ArrowTypeError):     # not all text: written as Python writes each
                     arrays.append(pa.array(s.astype(object).where(s.notna(), None).map(lambda x: x if x is None else str(x)), type=pa.string()))
-        table = pa.Table.from_arrays(arrays, names=[str(c) for c in columns])
-        if writer is None:
-            writer = pacsv.CSVWriter(out, table.schema, write_options=options)
-        if len(part):
-            writer.write_table(table)
-    if writer is not None:
-        writer.close()
+        yield pa.Table.from_arrays(arrays, names=[str(c) for c in columns])
 
 
 def csv_bytes(df: pd.DataFrame, labelled: dict) -> bytes:
