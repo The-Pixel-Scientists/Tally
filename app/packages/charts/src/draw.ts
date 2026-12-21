@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, ForestChart, MosaicChart, RainChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -440,6 +440,135 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
   return { plot, legend: [{ name: '95% confidence interval', colour: p.ink, line: 'solid' }] };
 }
 
+/**
+ * Where an estimation plot puts things. Both panels share one scale in the
+ * measure's units: the difference's own axis is that scale moved so its zero
+ * is level with the second group's mean, which is how the difference reads
+ * as a distance from it. Groups sit at 0 and 1, the difference at 2.4.
+ */
+export function estimationLayout(c: EstimationChart) {
+  const [a, b] = c.groups;
+  const base = b?.mean ?? 0;
+  const d = c.difference;
+  const at = { diff: 2.4 };
+  const lows = c.groups.flatMap((g) => [...g.points, g.lo ?? g.mean]).concat(base + d.lo, base);
+  const highs = c.groups.flatMap((g) => [...g.points, g.hi ?? g.mean]).concat(base + d.hi, base);
+  const span: [number, number] = [Math.min(...lows), Math.max(...highs)];
+  // Ticks for the difference's axis: round differences, placed at base + difference.
+  const step = niceStep((span[1] - span[0]) / 5);
+  const ticks: number[] = [];
+  for (let t = Math.ceil((span[0] - base) / step) * step; t <= span[1] - base + 1e-9; t += step) ticks.push(Number(t.toPrecision(12)));
+  return { base, first: a?.mean ?? 0, at, span, ticks, step };
+}
+
+function niceStep(raw: number) {
+  if (!(raw > 0) || !Number.isFinite(raw)) return 1;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const f = raw / p;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+}
+
+function estimation(c: EstimationChart, p: ChartTheme, width: number): Built {
+  const L = estimationLayout(c);
+  const groups = c.groups.slice(0, 2);
+  const d = c.difference;
+  const fmt = (v: number) => fixed(v, c.decimals);
+  const stepDecimals = Math.max(0, -Math.floor(Math.log10(L.step) + 1e-9));
+  const drops = groups.flatMap((g, i) => g.points.map((v, k) => ({ x: i - 0.12 + 0.24 * jitter(k + 1), v, name: g.name })));
+  const means = groups.map((g, i) => ({ x: i + 0.3, mean: g.mean, lo: g.lo ?? g.mean, hi: g.hi ?? g.mean, name: g.name, n: g.n ?? undefined }));
+  const diff = [{ x: L.at.diff, y: L.base + d.est, y1: L.base + d.lo, y2: L.base + d.hi, est: d.est, lo: d.lo, hi: d.hi, label: d.label }];
+  const names = new Map<number, string>([[0, groups[0]?.name ?? ''], [1, groups[1]?.name ?? ''], [L.at.diff, 'Difference']]);
+  const plot = render({
+    width: Math.min(width, 560),
+    height: 340,
+    marginLeft: 56,
+    marginRight: 60,
+    marginBottom: 40,
+    style: { color: p.muted, background: 'transparent' },
+    x: { domain: [-0.5, L.at.diff + 0.5], ticks: [0, 1, L.at.diff], tickFormat: (x: number) => names.get(x) ?? '', tickSize: 0, label: null },
+    y: { domain: L.span, nice: true },
+    marks: [
+      Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
+      // Level lines: the second group's mean is zero on the difference's axis, the first's is the difference.
+      Plot.ruleY([L.base], { x1: 1.3, x2: L.at.diff + 0.35, stroke: p.muted, strokeDasharray: '3,3' }),
+      Plot.ruleY([L.first], { x1: 0.3, x2: L.at.diff + 0.35, stroke: p.muted, strokeDasharray: '3,3' }),
+      Plot.ruleX([1.85], { stroke: p.grid }),
+      Plot.dot(drops, { x: 'x', y: 'v', r: 2.2, fill: p.mark, fillOpacity: 0.45 }),
+      Plot.ruleX(means, { x: 'x', y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 2 }),
+      Plot.dot(means, {
+        x: 'x',
+        y: 'mean',
+        r: 5,
+        fill: p.mark,
+        stroke: p.surface,
+        strokeWidth: 2,
+        channels: { Group: 'name', N: 'n', Mean: 'mean', From: 'lo', To: 'hi' },
+        tip: { format: { x: false, y: false, Mean: fmt, From: fmt, To: fmt } },
+      }),
+      Plot.ruleX(diff, { x: 'x', y1: 'y1', y2: 'y2', stroke: p.ink, strokeWidth: 2 }),
+      Plot.dot(diff, {
+        x: 'x',
+        y: 'y',
+        r: 6,
+        fill: p.series[0],
+        stroke: p.surface,
+        strokeWidth: 2,
+        channels: { Difference: 'label', Estimate: 'est', From: 'lo', To: 'hi' },
+        tip: { format: { x: false, y: false, Estimate: fmt, From: fmt, To: fmt } },
+      }),
+      Plot.axisY({ anchor: 'left', label: axisLabel(c.y_label) }),
+      Plot.axisY(L.ticks.map((t) => L.base + t), { anchor: 'right', tickFormat: (v: number) => fixed(v - L.base, stepDecimals), label: 'Difference', labelAnchor: 'top' }),
+    ],
+  });
+  return { plot, legend: [{ name: '95% confidence interval', colour: p.ink, line: 'solid' }] };
+}
+
+/** Which way each case moved from the first measure to the second. */
+export const slopeWay = ([a, b]: [number, number]): 'up' | 'down' | 'same' => (b > a ? 'up' : b < a ? 'down' : 'same');
+
+function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
+  const [first, second] = c.labels;
+  const names = { up: `Higher on ${second}`, down: `Lower on ${second}`, same: 'The same' } as const;
+  const colour = { up: p.series[0]!, down: p.series[1]!, same: p.muted };
+  const lines = c.pairs.flatMap(([a, b], i) => {
+    const way = slopeWay([a, b]);
+    return [
+      { x: 0, v: a, id: i, way },
+      { x: 1, v: b, id: i, way },
+    ];
+  });
+  const fmt = (v: number) => fixed(v, c.decimals);
+  const means = c.means.slice(0, 2).map((m, i) => ({ x: i === 0 ? -0.12 : 1.12, mean: m.mean, lo: m.lo ?? m.mean, hi: m.hi ?? m.mean, name: c.labels[i] }));
+  const plot = render({
+    width: Math.min(width, 440),
+    height: 340,
+    marginLeft: 56,
+    marginRight: 24,
+    marginBottom: 40,
+    style: { color: p.muted, background: 'transparent' },
+    x: { domain: [-0.3, 1.3], ticks: [0, 1], tickFormat: (x: number) => (x === 0 ? first : second), tickSize: 0, label: null },
+    y: { nice: true, label: axisLabel(c.y_label) },
+    marks: [
+      Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.line(lines, { x: 'x', y: 'v', z: 'id', stroke: (d: (typeof lines)[number]) => colour[d.way], strokeOpacity: 0.4, strokeWidth: 1 }),
+      Plot.line(means, { x: 'x', y: 'mean', stroke: p.ink, strokeWidth: 2.5 }),
+      Plot.ruleX(means, { x: 'x', y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 2 }),
+      Plot.dot(means, {
+        x: 'x',
+        y: 'mean',
+        r: 5,
+        fill: p.mark,
+        stroke: p.surface,
+        strokeWidth: 2,
+        channels: { Measure: 'name', Mean: 'mean', From: 'lo', To: 'hi' },
+        tip: { format: { x: false, y: false, Mean: fmt, From: fmt, To: fmt } },
+      }),
+    ],
+  });
+  const legend: LegendEntry[] = (['up', 'down', 'same'] as const).filter((w) => c.counts[w] > 0).map((w) => ({ name: `${names[w]} (${c.counts[w].toLocaleString('en-GB')})`, colour: colour[w], line: 'solid' }));
+  return { plot, legend: [...legend, { name: 'Mean, with its 95% confidence interval', colour: p.ink, line: 'solid' }] };
+}
+
 /** Where each tile of a mosaic sits: columns left to right with a gap between, the first answer at the top. */
 export function mosaicTiles(c: MosaicChart, gap = 1) {
   let left = 0;
@@ -519,6 +648,10 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return dots(chart, palette, width);
     case 'rain':
       return rain(chart, palette, width);
+    case 'estimation':
+      return estimation(chart, palette, width);
+    case 'slope':
+      return slope(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

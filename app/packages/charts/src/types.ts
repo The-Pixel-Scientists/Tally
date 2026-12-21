@@ -144,6 +144,42 @@ export interface RainChart {
   note?: string;
 }
 
+/**
+ * An estimation plot (Gardner-Altman): two groups' cases with each mean and
+ * its 95% interval, then the difference between the means with its interval
+ * on an axis of its own, whose zero sits level with the second group's mean.
+ */
+export interface EstimationChart {
+  kind: 'estimation';
+  title: string;
+  /** The measure. */
+  y_label: string;
+  groups: { name: string; n?: number | null; mean: number; lo?: number | null; hi?: number | null; points: number[] }[];
+  /** The first group's mean less the second's, from the test the analysis reads. */
+  difference: { label: string; est: number; lo: number; hi: number };
+  decimals: number;
+  note?: string;
+}
+
+/**
+ * A slope chart: each case's two values joined by a line, coloured by
+ * whether it went up or down, with the two means and their intervals.
+ */
+export interface SlopeChart {
+  kind: 'slope';
+  title: string;
+  y_label: string;
+  /** The two measures, first then second. */
+  labels: [string, string];
+  /** [first, second] for each case drawn. */
+  pairs: [number, number][];
+  means: { mean: number; lo?: number | null; hi?: number | null }[];
+  /** Cases higher, lower and the same on the second measure, from every case. */
+  counts: { up: number; down: number; same: number };
+  decimals: number;
+  note?: string;
+}
+
 /** Estimates, such as means, as dots with their 95% intervals as lines. */
 export interface DotChart {
   kind: 'dots';
@@ -189,4 +225,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart) & ChartWords;

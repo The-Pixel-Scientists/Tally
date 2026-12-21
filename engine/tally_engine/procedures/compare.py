@@ -12,7 +12,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import build_design, emm, fit_ols, pairwise
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, told
+from ..results import Result, bar_chart, col, estimation_chart, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 from .describe import describe_numbers, small_base_notice, weights_note
 
@@ -146,7 +146,9 @@ def ttest_one(ctx, slots, o):
     "ttest_independent", "compare", "Independent-samples t-test", "Do two groups differ on a measure?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"))],
     options=[Opt("group1", "First group (leave empty if there are only two)", "text", "", levels_of="by"), Opt("group2", "Second group", "text", "", levels_of="by"),
-             Opt("chart", "Bar chart of the two means", "check", True)],
+             Opt("chart", "Bar chart of the two means", "check", True),
+             Opt("estimation", "Estimation plot: each group's cases, then the difference with its 95% interval", "check", False,
+                 hint="Shows every case (a random 300 in a larger group), each group's mean and interval, and the difference between the means on an axis of its own, so its size can be read against zero.")],
     about="Compares the means of two separate groups. Welch's version, which does not assume equal spread, is the one to read unless Levene's test says the spreads are alike.",
 )
 def ttest_independent(ctx, slots, o):
@@ -161,7 +163,8 @@ def ttest_independent(ctx, slots, o):
             res.notice(f"{name}: each group needs at least two cases.", "warn")
             continue
         la, lb = ctx.vlabel(by, a), ctx.vlabel(by, b)
-        rows = [r for r in group_table(ctx, df, name, by, ctx.weighted)]
+        # The first group named comes first, whatever order the codes sort in: the difference, d and the sentence all read first minus second.
+        rows = sorted(group_table(ctx, df, name, by, ctx.weighted), key=lambda r: r["_level"] != a)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, len(df))])
         m1, m2, s1, s2 = rows[0]["mean"], rows[1]["mean"], rows[0]["sd"], rows[1]["sd"]
         d, g = cohens_d(m1, m2, s1, s2, len(x1), len(x2))
@@ -174,6 +177,7 @@ def ttest_independent(ctx, slots, o):
                       [{"test": "Design-based t-test", "t": t, "df": f.df_resid, "p": p, "diff": f.beta[1], "se": f.se[1], "lo": lo, "hi": hi}],
                       ["With a weight on, the difference is tested by a weighted regression with standard errors that allow for the weighting (R: survey::svyttest)."])
             dfree, main_t, main_p, kind = f.df_resid, t, p, "design-based t"
+            main_ci = (lo, hi)
         else:
             lev = stats.levene(x1, x2, center="mean")
             st = stats.ttest_ind(x1, x2, equal_var=True)
@@ -187,6 +191,7 @@ def ttest_independent(ctx, slots, o):
                 [f"Levene's test for equal variances: F(1, {len(x1) + len(x2) - 2}) = {lev.statistic:.3f}, {fmt_p(float(lev.pvalue))}. "
                  + ("The spreads differ, so read Welch's line." if lev.pvalue < 0.05 else "The spreads are similar; the two lines agree closely, and Welch's is safe either way.")])
             dfree, main_t, main_p, kind = float(we.df), float(we.statistic), float(we.pvalue), "Welch's t"
+            main_ci = (float(ci_w.low), float(ci_w.high))
         res.table("Effect size", [col("measure", "", "text"), col("value", "Value")], [{"measure": "Cohen's d", "value": d}, {"measure": "Hedges' g", "value": g}], ["About 0.2 is small, 0.5 medium, 0.8 large." + (" Unweighted group sizes are used." if ctx.weighted else "")])
         size = size_word(d, D_CUTS)
         if significant(main_p):
@@ -202,6 +207,18 @@ def ttest_independent(ctx, slots, o):
                                      else f"No clear difference in {ctx.short(name)} between “{la}” and “{lb}”"),
                            description=f"Two bars with 95% confidence intervals: the mean of {ctx.short(name)} is {fmt_num(m1)} for “{la}” and {fmt_num(m2)} for “{lb}” ({fmt_p(main_p)}).",
                            n=(rows[0].get("n") or 0) + (rows[1].get("n") or 0)))
+        if o["estimation"]:
+            diff_label = f"“{la}” minus “{lb}”"
+            res.chart(told(estimation_chart(f"{ctx.short(name)}: “{la}” and “{lb}”, and the difference", [
+                {"name": la, "values": x1, "mean": m1, "lo": rows[0].get("ci_lo"), "hi": rows[0].get("ci_hi"), "n": rows[0].get("n")},
+                {"name": lb, "values": x2, "mean": m2, "lo": rows[1].get("ci_lo"), "hi": rows[1].get("ci_hi"), "n": rows[1].get("n")}],
+                {"label": diff_label, "est": m1 - m2, "lo": main_ci[0], "hi": main_ci[1]}, y_label=ctx.short(name, 40)),
+                headline=(f"“{la}” scored {fmt_num(abs(m1 - m2))} {'higher' if m1 > m2 else 'lower'} on {ctx.short(name)} than “{lb}”" if significant(main_p)
+                          else f"The difference in {ctx.short(name)} between “{la}” and “{lb}” could be zero"),
+                description=(f"Each case of {ctx.short(name)} as a point for “{la}” and “{lb}”, with each group's mean and 95% interval; then the difference, {diff_label}, "
+                             f"of {fmt_num(m1 - m2)} with a 95% interval from {fmt_num(main_ci[0])} to {fmt_num(main_ci[1])} ({kind}), which "
+                             + ("does not include zero." if main_ci[0] > 0 or main_ci[1] < 0 else "includes zero.")),
+                n=(rows[0].get("n") or 0) + (rows[1].get("n") or 0)))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.ttest_ind(groups[0], groups[1], equal_var=False))  # Welch\n"
     return res
@@ -210,7 +227,9 @@ def ttest_independent(ctx, slots, o):
 @procedure(
     "ttest_paired", "compare", "Paired-samples t-test", "Did the same people score differently on two occasions or two measures?",
     slots=[Slot("first", "First measure", measures=MEASURE), Slot("second", "Second measure", measures=MEASURE)],
-    options=[Opt("chart", "Bar chart of the two means", "check", True)],
+    options=[Opt("chart", "Bar chart of the two means", "check", True),
+             Opt("slope", "Slope chart: each case's two values joined by a line", "check", False,
+                 hint="Shows how each case moved from the first measure to the second (a random 200 in a larger file), coloured by whether it went up or down, with the two means and their intervals.")],
 )
 def ttest_paired(ctx, slots, o):
     res = Result("Paired-samples t-test")
@@ -245,6 +264,16 @@ def ttest_paired(ctx, slots, o):
                        headline=(f"{ctx.short(a)} was {direction(da['mean'], db['mean'])} {ctx.short(b)}" if significant(p) else f"No clear difference between {ctx.short(a)} and {ctx.short(b)}"),
                        description=f"Two bars with 95% confidence intervals: the mean of {ctx.short(a)} is {fmt_num(da['mean'])} and of {ctx.short(b)} {fmt_num(db['mean'])}, for the same {fmt_n(dfree + 1)} cases ({fmt_p(p)}).",
                        n=dfree + 1))
+    if o["slope"]:
+        sa, sb = ctx.short(a, 40), ctx.short(b, 40)
+        c = slope_chart(f"{ctx.short(a)} and {ctx.short(b)}, case by case", [sa, sb], x, y,
+                        [{"mean": da["mean"], "lo": da.get("ci_lo"), "hi": da.get("ci_hi")}, {"mean": db["mean"], "lo": db.get("ci_lo"), "hi": db.get("ci_hi")}], y_label="Value")
+        k = c["counts"]
+        res.chart(told(c, headline=(f"{ctx.short(b)} was {'lower' if dd['mean'] > 0 else 'higher'} than {ctx.short(a)} for most cases" if significant(p) and k["down" if dd["mean"] > 0 else "up"] > len(x) / 2
+                                    else f"{ctx.short(a)} to {ctx.short(b)}: {fmt_n(k['up'])} cases went up and {fmt_n(k['down'])} went down"),
+                       description=(f"Each case as a line from its {sa} to its {sb}: {fmt_n(k['up'])} went up, {fmt_n(k['down'])} went down and {fmt_n(k['same'])} stayed the same. "
+                                    f"The means, with 95% intervals, are {fmt_num(da['mean'])} and {fmt_num(db['mean'])}."),
+                       n=len(x)))
     res.code = ctx.code_intro([a, b]) + f"from scipy import stats\npair = df[[{a!r}, {b!r}]].dropna()\nprint(stats.ttest_rel(pair[{a!r}], pair[{b!r}]))\n"
     return res
 

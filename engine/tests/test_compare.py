@@ -166,3 +166,45 @@ def test_means_table(s):
     out = s.run("means", {"anova": True}, vars=["score1"], by=["region"])
     assert out.table("by Region")["rows"][-1]["g0"] == "Total"
     close(out.table("ANOVA table")["rows"][0]["F"], ref("anova_oneway", "F"))
+
+
+def test_independent_t_test_reads_first_group_minus_second_in_either_order(study):
+    s = study(data("study"), known=KNOWN)
+    one = s.run("ttest_independent", {"group1": "1", "group2": "2"}, vars=["score1"], by=["gender"])
+    two = s.run("ttest_independent", {"group1": "2", "group2": "1"}, vars=["score1"], by=["gender"])
+    for out, first in ((one, "Women"), (two, "Men")):
+        rows = out.tables()[0]["rows"]
+        test = out.tables()[1]["rows"][0]
+        assert rows[0]["group"] == first
+        # The difference is the first group's mean less the second's, with the same sign as t.
+        assert test["diff"] == pytest.approx(rows[0]["mean"] - rows[1]["mean"]) and (test["diff"] > 0) == (test["t"] > 0)
+    words = next(b["text"] for b in two.result["blocks"] if b["type"] == "sentence")
+    assert words.startswith("score1 was significantly higher for “Men” (M = 61.73")
+
+
+def test_independent_t_test_estimation_plot_takes_its_figures_from_the_tables(study, sw):
+    s = study(data("study"), known=KNOWN)
+    for run in (s, sw):
+        out = run.run("ttest_independent", {"chart": False, "estimation": True}, vars=["score1"], by=["gender"])
+        [c] = out.charts()
+        groups, test = out.tables()[0]["rows"], out.tables()[1]["rows"][0]
+        assert c["kind"] == "estimation" and [g["name"] for g in c["groups"]] == [r["group"] for r in groups]
+        for g, r in zip(c["groups"], groups):
+            # Each group's interval is the one its table gives (design-based with a weight on), not one worked out again.
+            assert (g["mean"], g["lo"], g["hi"]) == (r["mean"], r["ci_lo"], r["ci_hi"]) and g["lo"] < g["mean"] < g["hi"]
+            assert 0 < len(g["points"]) <= 300 and g["points"] == sorted(g["points"])
+        d = c["difference"]
+        assert (d["est"], d["lo"], d["hi"]) == pytest.approx((test["diff"], test["lo"], test["hi"]))
+        assert c["headline"] and "zero" in c["description"]
+
+
+def test_paired_t_test_slope_chart_counts_every_case(s):
+    out = s.run("ttest_paired", {"chart": False, "slope": True}, first=["score1"], second=["score2"])
+    [c] = out.charts()
+    stats_rows = out.tables()[0]["rows"]
+    assert c["kind"] == "slope" and len(c["pairs"]) <= 200
+    k = c["counts"]
+    assert k["up"] + k["down"] + k["same"] == stats_rows[0]["n"] == c["footer"]["n"]
+    assert [m["mean"] for m in c["means"]] == [r["mean"] for r in stats_rows]
+    assert all(m["lo"] < m["mean"] < m["hi"] for m in c["means"])
+    assert f"{k['up']:,} went up" in c["description"]
