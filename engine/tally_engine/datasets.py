@@ -206,13 +206,15 @@ def without_codes(series: pd.Series, known: dict) -> pd.Series:
     return out
 
 
-def guess_measure(series: pd.Series, kind: str, labelled: bool) -> str:
+def guess_measure(series: pd.Series, kind: str, labelled: bool, distinct: int | None = None) -> str:
+    """distinct: the series' number of different values, when already
+    counted (column_stats does), so a large file is not counted twice."""
     if kind == "text":
         return "nominal"
     if kind == "date":
         return "scale"
     valid = series.dropna()
-    distinct = valid.nunique()
+    distinct = valid.nunique() if distinct is None else distinct
     whole = bool(len(valid)) and bool(np.all(np.mod(valid.to_numpy(dtype="float64"), 1) == 0))
     if distinct <= 2:
         return "nominal"
@@ -258,16 +260,18 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
         kind = var_type(s)
         k = dict(known.get(col) or {})
         values = {code_key(a): clean_name(b, 200) for a, b in (k.get("values") or {}).items()} if kind != "date" else {}
+        stats = column_stats(s, kind)
+        coded = kind == "number" and (any(isinstance(c, (int, float)) for c in k.get("missing") or []) or k.get("missing_range"))
         v = {
             "name": col,
             "label": clean_name(k.get("label") or "", 400),
             "type": kind,
-            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if kind == "number" else s, kind, bool(values)),
+            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, bool(values), None if coded else stats["distinct"]),
             "values": values,
             "missing": list(k.get("missing") or []) if kind != "date" else [],
             "missing_range": k.get("missing_range") if kind == "number" else None,
             "decimals": int(k["decimals"]) if isinstance(k.get("decimals"), int) and kind == "number" else (guess_decimals(s) if kind == "number" else 0),
-            "stats": column_stats(s, kind),
+            "stats": stats,
         }
         out.append(v)
     return out
