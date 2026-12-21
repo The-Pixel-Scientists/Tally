@@ -4,7 +4,7 @@
 // group, each opening its dialog.
 
 import { DropdownMenu } from 'radix-ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { buttonClassName } from '../fairfold/Button.tsx';
 import type { DataFile } from '../engine/types.ts';
@@ -17,10 +17,17 @@ const GROUPS = ['Make variables', 'Cases', 'How the file is read', 'Tidy'] as co
 
 export function ChangeMenu({ file }: { file: DataFile }) {
   const [open, setOpen] = useState<Change | null>(null);
+  // The dialog opens from a menu item that is gone by the time it closes, so
+  // focus goes back to the Change button rather than to the page.
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(null);
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
   return (
     <>
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className={buttonClassName('secondary')}>
+        <DropdownMenu.Trigger ref={trigger} className={buttonClassName('secondary')}>
           Change
           <Icon name="chevron" className="rotate-90" />
         </DropdownMenu.Trigger>
@@ -44,7 +51,7 @@ export function ChangeMenu({ file }: { file: DataFile }) {
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
-      {open && <ChangeDialog key={open.title} change={open} file={file} onClose={() => setOpen(null)} />}
+      {open && <ChangeDialog key={open.title} change={open} file={file} onClose={close} />}
     </>
   );
 }

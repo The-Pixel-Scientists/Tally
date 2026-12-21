@@ -428,6 +428,7 @@ describe('Tally', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(within(dialog).getByRole('radio', { name: /With intervals, the starting point/ })).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Presets/));
 
     await user.click(within(list).getAllByRole('button', { name: /^Descriptives/ })[0]!);
     await user.click(within(list).getAllByRole('button', { name: /^Frequencies/ })[0]!);

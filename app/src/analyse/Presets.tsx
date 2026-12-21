@@ -17,12 +17,18 @@ const item = 'flex cursor-default items-center gap-2 rounded-sm px-2.5 py-1.5 te
 export function Presets({ procedure, options, onUse }: { procedure: Procedure; options: Record<string, OptionValue>; onUse: (options: Record<string, OptionValue>, name: string) => void }) {
   const presets = usePresets(procedure.id);
   const [managing, setManaging] = useState(false);
+  // The dialog opens from a menu item, so focus goes back to the Presets button when it closes.
+  const trigger = useRef<HTMLButtonElement>(null);
+  const manage = (open: boolean) => {
+    setManaging(open);
+    if (!open) requestAnimationFrame(() => trigger.current?.focus());
+  };
   if (procedure.options.length === 0) return null;
 
   return (
     <>
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className={buttonClassName('quiet')}>
+        <DropdownMenu.Trigger ref={trigger} className={buttonClassName('quiet')}>
           Presets
           <Icon name="chevron" className="rotate-90" />
         </DropdownMenu.Trigger>
@@ -48,7 +54,7 @@ export function Presets({ procedure, options, onUse }: { procedure: Procedure; o
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
-      <ManagePresets open={managing} onOpenChange={setManaging} procedure={procedure} options={options} />
+      <ManagePresets open={managing} onOpenChange={manage} procedure={procedure} options={options} />
     </>
   );
 }

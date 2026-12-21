@@ -100,13 +100,14 @@ export function describeChart(chart: Chart): string {
       const what = chart.y_label || 'Values';
       const by = chart.x_label ? ` by ${chart.x_label}` : '';
       const shape = chart.horizontal ? 'Horizontal bar chart' : 'Bar chart';
-      if (chart.series.length > 1) return `${shape} of ${what}${by}: ${plural(chart.categories.length, 'category', 'categories')}, each with ${list(chart.series.map((s) => s.name))}.`;
+      const lines = chart.errors?.length ? ' A line through each bar shows its confidence interval.' : '';
+      if (chart.series.length > 1) return `${shape} of ${what}${by}: ${plural(chart.categories.length, 'category', 'categories')}, each with ${list(chart.series.map((s) => s.name))}.${lines}`;
       const vals = chart.categories.map((c, i) => ({ c, v: chart.series[0]?.values[i] ?? NaN })).filter((x) => Number.isFinite(x.v));
-      if (vals.length === 0) return `${shape} of ${what}${by}.`;
+      if (vals.length === 0) return `${shape} of ${what}${by}.${lines}`;
       const hi = vals.reduce((a, b) => (b.v > a.v ? b : a));
       const lo = vals.reduce((a, b) => (b.v < a.v ? b : a));
       const f = (v: number) => `${fixed(v, chart.decimals)}${chart.suffix}`;
-      return `${shape} of ${what}${by}, ${plural(vals.length, 'category', 'categories')}. Highest: ${hi.c}, ${f(hi.v)}. Lowest: ${lo.c}, ${f(lo.v)}.`;
+      return `${shape} of ${what}${by}, ${plural(vals.length, 'category', 'categories')}. Highest: ${hi.c}, ${f(hi.v)}. Lowest: ${lo.c}, ${f(lo.v)}.${lines}`;
     }
     case 'box':
       return `Box plot of ${chart.y_label || 'values'}${chart.x_label ? ` for each ${chart.x_label}` : ''}: ${list(chart.groups.map((g) => `${g.name}, median ${auto(g.median)}`))}. Each box runs from the lower to the upper quartile.`;

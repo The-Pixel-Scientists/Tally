@@ -84,7 +84,10 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
     fy: many && horizontal ? { label: null, domain: c.categories, padding: 0.15 } : undefined,
     marks,
   });
-  return { plot, legend: many ? series.map((s) => ({ name: s.name, colour: colour[s.name]! })) : [] };
+  // The interval lines are named in the legend, so they are never read as part of the bars.
+  const legend: LegendEntry[] = many ? series.map((s) => ({ name: s.name, colour: colour[s.name]! })) : [];
+  if (c.errors) legend.push({ name: 'Confidence interval', colour: p.ink, line: 'solid' });
+  return { plot, legend };
 }
 
 function box(c: BoxChart, p: ChartTheme, width: number): Built {
