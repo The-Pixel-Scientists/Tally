@@ -9,7 +9,9 @@ import { resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 export const TOKEN = 'e2e-token-0123456789abcdef0123456789abcdef';
-const ENGINE = 41_666;
+// Below Linux's ephemeral range (32768 to 60999), so an outgoing connection
+// on the runner can't already hold it (it did once, on 21 Dec 2026).
+const ENGINE = 21_666;
 const PAGE = 5_166;
 
 export default defineConfig({
