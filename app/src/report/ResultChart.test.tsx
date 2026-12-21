@@ -2,7 +2,7 @@
 //
 // Moving through a chart by keyboard (#89).
 
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, expect, it, vi } from 'vitest';
 
@@ -57,4 +57,40 @@ it('steps through the values with the arrow keys and says each one', async () =>
   expect(screen.getByText('Unsure, Men: 15%. 3 of 3.')).toBeTruthy();
   await user.keyboard('{ArrowRight}{Home}');
   expect(screen.getByText('Yes, Men: 50%. 1 of 3.')).toBeTruthy();
+});
+
+it('draws a chart only once it comes near the window', async () => {
+  let seen: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private report: (entries: { contentRect: { width: number } }[]) => void) {}
+      observe() {
+        this.report([{ contentRect: { width: 600 } }]);
+      }
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(report: (entries: { isIntersecting: boolean }[]) => void) {
+        seen = report;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    const { container } = render(
+      <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+        <ResultChart chart={bar} />
+      </StoreProvider>,
+    );
+    expect(container.querySelector('.tally-chart svg')).toBeNull();
+    act(() => seen?.([{ isIntersecting: true }]));
+    expect(container.querySelector('.tally-chart svg')).not.toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

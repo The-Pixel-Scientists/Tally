@@ -152,7 +152,7 @@ export function ReportWorkspace() {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <div ref={scroller} className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas/50">
+      <div ref={scroller} data-scroll-root className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas/50">
         <WorkspaceHeader
           eyebrow="Report"
           title={file?.name ?? 'Results'}
