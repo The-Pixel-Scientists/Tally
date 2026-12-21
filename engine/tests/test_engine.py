@@ -409,6 +409,24 @@ def test_headings_and_notes_go_among_the_results_and_into_each_download(client):
     assert client.patch(f"{url}/{second['id']}", json={"note": ""}, headers=ME).json()["item"].get("note") is None
 
 
+def test_a_chart_keeps_the_changes_a_person_made_to_it(client):
+    """Issue #87: the page sends a chart's edits; the engine keeps them with
+    the result, checked and cut to length, and gives them back."""
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}/output"
+    ran = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, b in enumerate(ran["blocks"]) if b["type"] == "chart")
+    edits = {"headline": "  The North\tled  ", "order": ["East", 3], "highlight": ["North"], "notes": [{"at": "North", "text": "New clinic"}, {"at": "South", "text": " "}, "x"],
+             "size": "slide", "colour": "red", "x_label": "Region"}
+    item = client.patch(f"{url}/{ran['id']}", json={"chart": at, "edits": edits}, headers=ME).json()["item"]
+    assert item["chart_edits"] == {str(at): {"headline": "The North led", "x_label": "Region", "order": ["East"], "highlight": ["North"], "notes": [{"at": "North", "text": "New clinic"}], "size": "slide"}}
+    kept = next(r for r in client.get(url, headers=ME).json()["results"] if r["id"] == ran["id"])
+    assert kept["chart_edits"] == item["chart_edits"]
+    for bad in ({"chart": 0, "edits": {}}, {"chart": at, "edits": "x"}, {"chart": 99, "edits": {}}):
+        assert client.patch(f"{url}/{ran['id']}", json=bad, headers=ME).status_code == 400, bad
+    assert "chart_edits" not in client.patch(f"{url}/{ran['id']}", json={"chart": at, "edits": None}, headers=ME).json()["item"]
+
+
 def test_only_some_kinds_of_file_are_taken(client):
     r = client.post("/uploads", json={"fileName": "virus.exe", "size": 10}, headers=ME)
     assert r.status_code == 400 and "CSV, Excel" in r.json()["error"]
@@ -1078,3 +1096,30 @@ def test_only_columns_with_few_values_are_stored_as_dictionaries(tmp_path):
     back = pd.read_parquet(path)
     pd.testing.assert_frame_equal(back, df, check_dtype=False)
     assert back["income"].equals(df["income"])
+
+
+def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
+    """Issue #88: running a Report again on another file brings each chart's
+    changes to the same chart of the new run. Changes that no longer have a
+    chart are named under the result, not dropped quietly."""
+    from tally_engine.app import carry_chart_edits
+
+    study = data("study")
+    a = upload(client, study, name="first wave.csv")
+    b = upload(client, study, name="second wave.csv")
+    ran = client.post(f"/files/{a['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, blk in enumerate(ran["blocks"]) if blk["type"] == "chart")
+    client.patch(f"/files/{a['id']}/output/{ran['id']}", json={"chart": at, "edits": {"headline": "The North led"}}, headers=ME)
+    out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()["results"]
+    assert out[0]["chart_edits"] == {str(at): {"headline": "The North led"}}
+
+    chart = {"type": "chart", "chart": {"kind": "bar", "title": "region"}}
+    before = {"blocks": [{"type": "table"}, chart, {"type": "chart", "chart": {"kind": "box", "title": "age"}}],
+              "chart_edits": {"1": {"title": "Where"}, "2": {"title": "Ages"}}}
+    moved = {"blocks": [chart, {"type": "table"}]}
+    carry_chart_edits(before, moved)
+    assert moved["chart_edits"] == {"0": {"title": "Where"}}
+    assert moved["blocks"][-1] == {"type": "notice", "level": "info", "text": "Your changes to “age” were not kept: this run has no such chart."}
+    renamed = {"blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "region (wave 2)"}}]}
+    carry_chart_edits({"blocks": [chart], "chart_edits": {"0": {"title": "Where"}}}, renamed)
+    assert renamed["chart_edits"] == {"0": {"title": "Where"}} and len(renamed["blocks"]) == 1

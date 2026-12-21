@@ -11,7 +11,18 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..models import fit_ols
-from ..results import Result, bar_chart, col, fmt_num, fmt_p, listed, significant, told
+from ..results import (
+    Result,
+    bar_chart,
+    col,
+    fmt_n,
+    fmt_num,
+    fmt_p,
+    listed,
+    rain_chart,
+    significant,
+    told,
+)
 from . import Opt, Slot, procedure
 
 NUM = ("scale", "ordinal")
@@ -170,7 +181,8 @@ def rubin(q: np.ndarray, u: np.ndarray, dfcom: float = math.inf) -> dict:
     slots=[Slot("vars", "Variables to fill and to fill from", measures=NUM, min=2, max=60, hint="Include anything that helps predict the gaps"),
            Slot("dependent", "Outcome for a pooled regression on the others (optional)", measures=NUM, min=0)],
     options=[Opt("m", "Number of imputed data sets", "number", 20, min=2, max=100), Opt("seed", "Random seed", "number", 1, min=0, max=999999),
-             Opt("save", "Make a new file holding the imputed data sets, stacked", "check", False)],
+             Opt("save", "Make a new file holding the imputed data sets, stacked", "check", False),
+             Opt("chart", "Charts of observed against imputed values", "check", True, hint="For up to four variables with gaps: the observed values beside the values imputed for the gaps, from every imputed data set, to see whether the filling looks plausible.")],
     weights="ignored",
     about="Fills each gap several times by chained regressions, analyses every filled-in data set and pools the answers by Rubin's rules, so the standard errors allow for what was never observed.",
 )
@@ -240,6 +252,21 @@ def multiple_imputation(ctx, slots, o):
         worst = max(mrows, key=lambda r: r["fmi"])
         text += f"The gaps cost most information for {worst['variable']} ({worst['fmi']:.0f}% of it)."
     res.sentence(text)
+    if o["chart"]:
+        gappy = sorted((j for j in range(p) if miss[:, j].any()), key=lambda j: -miss[:, j].sum())[:4]
+        for j in gappy:
+            obs = X[~miss[:, j], j]
+            filled = np.concatenate([c[miss[:, j], j] for c in completed])
+            chart = rain_chart(f"{ctx.short(names[j], 40)}: observed and imputed", [("Observed", obs, None), (f"Imputed ({m} sets)", filled, None)], x_label=ctx.short(names[j]))
+            if chart is None:
+                continue
+            shift = float(np.median(filled) - np.median(obs))
+            spread = float(np.std(obs, ddof=1)) or 1.0
+            res.chart(told(chart, (f"The imputed values of {ctx.short(names[j], 40)} sat close to the observed ones" if abs(shift) < 0.25 * spread
+                                   else f"The imputed values of {ctx.short(names[j], 40)} ran {'higher' if shift > 0 else 'lower'} than the observed ones"),
+                           f"The {fmt_n(len(obs))} observed values of {ctx.short(names[j], 40)} beside the {fmt_n(int(miss[:, j].sum()))} gaps filled in each of the {m} imputed data sets ({fmt_n(len(filled))} values), "
+                           f"each as a curve for the shape, a box for the middle half and the values as points. Medians: observed {fmt_num(float(np.median(obs)))}, imputed {fmt_num(float(np.median(filled)))}. "
+                           "A difference is not wrong in itself: it is what happens when the cases with gaps differ from the rest.", n=n))
     if o["save"]:
         frames = []
         for i, c in enumerate(completed):

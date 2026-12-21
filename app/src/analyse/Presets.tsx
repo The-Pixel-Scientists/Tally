@@ -9,6 +9,7 @@ import { useId, useRef, useState } from 'react';
 import { Button, buttonClassName } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import type { OptionValue, Procedure } from '../engine/types.ts';
+import { useFocusBack } from '../ui/focusBack.ts';
 import { Icon } from '../ui/icons.tsx';
 import { removePreset, savePreset, startWith, usePresets } from './presets.ts';
 
@@ -19,10 +20,8 @@ export function Presets({ procedure, options, onUse }: { procedure: Procedure; o
   const [managing, setManaging] = useState(false);
   // The dialog opens from a menu item, so focus goes back to the Presets button when it closes.
   const trigger = useRef<HTMLButtonElement>(null);
-  const manage = (open: boolean) => {
-    setManaging(open);
-    if (!open) requestAnimationFrame(() => trigger.current?.focus());
-  };
+  useFocusBack(managing, trigger);
+  const manage = (open: boolean) => setManaging(open);
   if (procedure.options.length === 0) return null;
 
   return (

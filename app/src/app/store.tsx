@@ -14,6 +14,7 @@ import type { Engine } from '../engine/index.ts';
 import type { EngineState } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
 import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Result, RunRequest, Step } from '../engine/types.ts';
+import type { ChartEdits } from '@tally/charts';
 import sampleUrl from '../samples/sample-survey.sav?url';
 
 export type Workspace = 'data' | 'analyse' | 'report';
@@ -93,7 +94,7 @@ interface Store {
   /** Adds a heading or a note to the Report, after an item or at the end. Resolves with it, or null. */
   addToReport: (kind: OwnItem['kind'], text: string, after?: string) => Promise<OwnItem | null>;
   /** Retypes a heading or note, or sets the note under a result. Resolves true when the engine took it. */
-  editReportItem: (id: string, change: { text: string } | { note: string }) => Promise<boolean>;
+  editReportItem: (id: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null }) => Promise<boolean>;
   /**
    * Moves an item of the Report to a new place in it, or one place up or down
    * from wherever it is by then, so a key held down moves it every time.
@@ -549,7 +550,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   );
 
   const editReportItem = useCallback(
-    async (id: string, change: { text: string } | { note: string }) => {
+    async (id: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null }) => {
       if (!engine || !file) return false;
       try {
         const item = await engine.editOutputItem(file.id, id, change);

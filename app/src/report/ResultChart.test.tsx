@@ -94,3 +94,46 @@ it('draws a chart only once it comes near the window', async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it('edits a chart: new words, a new order and a highlight, kept beside the chart the analysis drew (#87)', async () => {
+  const user = userEvent.setup();
+  const save = vi.fn(async () => true);
+  const { rerender } = render(
+    <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+      <ResultChart chart={bar} editing={{ edits: undefined, save }} />
+    </StoreProvider>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Edit chart' }));
+  const dialog = screen.getByRole('dialog', { name: 'Edit chart' });
+  expect(dialog).toBeTruthy();
+  await user.type(screen.getByRole('textbox', { name: /Headline/ }), 'Most women worry');
+  await user.click(screen.getByRole('button', { name: 'Move Unsure up' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Yes' }));
+  await user.click(screen.getByRole('radio', { name: /Slide/ }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(save).toHaveBeenCalledWith({ headline: 'Most women worry', order: ['Yes', 'Unsure', 'No'], highlight: ['Yes'], size: 'slide' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  // Edits naming a category the chart no longer has say so under it.
+  rerender(
+    <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+      <ResultChart chart={bar} editing={{ edits: { headline: 'Most women worry', highlight: ['Maybe'] }, save }} />
+    </StoreProvider>,
+  );
+  expect(screen.getByText('Most women worry')).toBeTruthy();
+  expect(screen.getByText(/the highlight on “Maybe”, which this chart no longer has/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Edit chart (changed)' })).toBeTruthy();
+});
+
+it('takes every change back at once', async () => {
+  const user = userEvent.setup();
+  const save = vi.fn(async () => true);
+  render(
+    <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+      <ResultChart chart={bar} editing={{ edits: { title: 'Worry' }, save }} />
+    </StoreProvider>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Edit chart (changed)' }));
+  await user.click(screen.getByRole('button', { name: 'Undo all changes' }));
+  expect(save).toHaveBeenCalledWith(null);
+});

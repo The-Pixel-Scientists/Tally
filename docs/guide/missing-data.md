@@ -47,6 +47,7 @@ Its options:
 - **Number of imputed data sets**: a number from 2 to 100; 20 to start with.
 - **Random seed**: a number from 0 to 999999; 1 to start with.
 - **Make a new file holding the imputed data sets, stacked**: off to start with.
+- **Charts of observed against imputed values**: on to start with. For up to four variables with gaps: the observed values beside the values imputed for the gaps, from every imputed data set, to see whether the filling looks plausible.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

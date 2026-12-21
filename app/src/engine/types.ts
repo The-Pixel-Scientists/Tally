@@ -179,7 +179,7 @@ export interface TableBlock {
 }
 
 export type { BarChart, BoxChart, Chart, ForestChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from '@tally/charts';
-import type { Chart } from '@tally/charts';
+import type { Chart, ChartEdits } from '@tally/charts';
 
 
 export type Block =
@@ -219,6 +219,8 @@ export interface Result {
   context?: ResultContext;
   /** The person's own note under the result. */
   note?: string;
+  /** The person's changes to its charts, by the chart's block number (#87). */
+  chart_edits?: Record<string, ChartEdits>;
   kind?: undefined;
 }
 

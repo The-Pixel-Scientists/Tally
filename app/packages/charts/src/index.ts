@@ -8,6 +8,8 @@ export { build, drawChart, logTicks } from './draw.ts';
 export type { DrawOptions, Drawn, LegendEntry } from './draw.ts';
 export { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
 export type { ChartTable } from './describe.ts';
+export { applyEdits, canHighlight, canNote, canOrder, categoriesOf, hasAxes, SIZES } from './edits.ts';
+export type { ChartEdits, ChartSize } from './edits.ts';
 export { fixed } from './number.ts';
 export { themeFromCss } from './theme.ts';
 export type { ChartTheme } from './theme.ts';

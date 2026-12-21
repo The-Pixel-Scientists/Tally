@@ -65,7 +65,9 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const colour = Object.fromEntries(series.map((s, i) => [s.name, many ? p.series[i]! : p.mark]));
   const fmt = (v: number) => `${fixed(v, c.decimals)}${c.suffix}`;
   const horizontal = c.horizontal;
-  const common = { fill: (d: (typeof rows)[number]) => colour[d.series], rx: 3, tip: { format: { fill: false, y: horizontal ? true : (v: number) => fmt(v), x: horizontal ? (v: number) => fmt(v) : true } } } as const;
+  // A highlight keeps its categories in colour and mutes the rest, so the eye goes where the person wants it.
+  const lit = (d: (typeof rows)[number]) => !c.highlight?.length || c.highlight.includes(d.category);
+  const common = { fill: (d: (typeof rows)[number]) => (lit(d) ? colour[d.series] : p.grid), rx: 3, tip: { format: { fill: false, y: horizontal ? true : (v: number) => fmt(v), x: horizontal ? (v: number) => fmt(v) : true } } } as const;
   const marks: Plot.Markish[] = [];
   if (horizontal) {
     marks.push(Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }), Plot.barX(rows, { ...common, y: many ? 'series' : 'category', fy: many ? 'category' : undefined, x: 'value', insetTop: 2, insetBottom: 2 }), Plot.ruleX([0], { stroke: p.muted }));
@@ -73,6 +75,18 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
     marks.push(Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }), Plot.barY(rows, { ...common, x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y: 'value', insetLeft: 1, insetRight: 1 }), Plot.ruleY([0], { stroke: p.muted }));
     if (c.errors) marks.push(Plot.ruleX(rows.filter((r) => r.lo !== undefined), { x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 1.5 }));
     if (!many && c.categories.length <= 12) marks.push(Plot.text(rows, { x: 'category', y: 'top', text: (d: (typeof rows)[number]) => fmt(d.value), dy: -11, fill: p.ink, fontSize: 11 }));
+  }
+  if (c.notes?.length) {
+    // A person's note sits above its category (past the end of a horizontal bar), in italic so it reads as a remark, not a figure.
+    const tops = new Map<string, number>();
+    for (const r of rows) tops.set(r.category, Math.max(tops.get(r.category) ?? -Infinity, r.top));
+    const noted = c.notes.filter((n) => tops.has(n.at)).map((n) => ({ ...n, top: tops.get(n.at)! }));
+    const above = !many && c.letters?.length ? -40 : -26;
+    marks.push(
+      horizontal
+        ? Plot.text(noted, { y: 'at', x: 'top', text: 'text', dx: c.letters?.length ? 34 : 10, textAnchor: 'start', fill: p.ink, fontSize: 11, fontStyle: 'italic', fy: many ? 'at' : undefined })
+        : Plot.text(noted, { x: many ? undefined : 'at', fx: many ? 'at' : undefined, y: 'top', text: 'text', dy: many ? -12 : above, fill: p.ink, fontSize: 11, fontStyle: 'italic', lineWidth: 12 }),
+    );
   }
   if (!many && c.letters?.length) {
     const lettered = rows.map((r, i) => ({ ...r, letters: c.letters![i] ?? '' }));
@@ -88,7 +102,8 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
     width: horizontal ? width : Math.min(width, 140 + rows.length * (many ? 56 : 110)),
     height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300,
     marginLeft: horizontal ? 120 : 52,
-    marginTop: !horizontal && !many && c.letters?.length ? 40 : undefined,
+    marginTop: !horizontal && c.notes?.length ? (c.letters?.length ? 64 : 50) : !horizontal && !many && c.letters?.length ? 40 : undefined,
+    marginRight: horizontal && c.notes?.length ? 140 : undefined,
     marginBottom: many ? 36 : 40,
     style: { color: p.muted, background: 'transparent' },
     // The engine's order, never sorted: categories often run low to high.
@@ -232,6 +247,18 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     if (s.lo && s.hi && spaced) marks.push(Plot.ruleX(ranged, { x: 'x', y1: 'lo', y2: 'hi', stroke: colour[s.name], strokeWidth: 1.5, dx }));
     marks.push(Plot.line(mine, { x: 'x', y: 'y', dx, stroke: colour[s.name], strokeWidth: s.dashed ? 1.5 : 2, strokeDasharray: s.dashed ? '4 4' : undefined, curve: s.step ? 'step-after' : 'linear' }));
     if (spaced && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', dx, r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
+  }
+  if (c.notes?.length) {
+    // A person's note sits over the first line's value at its point, which is ringed.
+    const first = series.find((x) => !x.dashed) ?? series[0]!;
+    const noted = c.notes
+      .map((n) => ({ ...n, i: c.x.findIndex((x) => String(x) === n.at) }))
+      .filter((n) => n.i >= 0 && first.values[n.i] != null)
+      .map((n) => ({ text: n.text, x: c.x[n.i]!, y: first.values[n.i]! }));
+    marks.push(
+      Plot.dot(noted, { x: 'x', y: 'y', r: 5, fill: 'none', stroke: p.ink, strokeWidth: 1.5 }),
+      Plot.text(noted, { x: 'x', y: 'y', text: 'text', dy: -16, lineAnchor: 'bottom', fill: p.ink, fontSize: 11, fontStyle: 'italic', lineWidth: 14 }),
+    );
   }
   const marked = (c.points ?? []).filter((m) => colour[m.series] !== undefined);
   if (marked.length) {

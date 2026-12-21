@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const shell = vi.hoisted(() => ({ desktop: true, native: vi.fn(async (_svg: string, _scale: number) => 'iVBORw0KGgo=') }));
+const shell = vi.hoisted(() => ({ desktop: true, native: vi.fn(async (_svg: string, _scale: number, _frame?: { width: number; height: number }) => 'iVBORw0KGgo=') }));
 vi.mock('../shell/desktop.ts', () => ({ inDesktop: () => shell.desktop, svgToPngNative: shell.native }));
 
 import { svgToPng } from './exportImages.ts';
@@ -21,7 +21,12 @@ describe('chart pictures', () => {
 
   it('asks the shell for the picture at twice the size in the desktop app', async () => {
     await expect(svgToPng(SVG, 10, 10)).resolves.toBe('data:image/png;base64,iVBORw0KGgo=');
-    expect(shell.native).toHaveBeenCalledWith(SVG, 2);
+    expect(shell.native).toHaveBeenCalledWith(SVG, 2, undefined);
+  });
+
+  it('asks the shell for an exact frame for a slide or a social post', async () => {
+    await svgToPng(SVG, 10, 10, { width: 1920, height: 1080 });
+    expect(shell.native).toHaveBeenCalledWith(SVG, 2, { width: 1920, height: 1080 });
   });
 
   it("falls back to the page's canvas when the shell cannot draw it, and in a browser", async () => {

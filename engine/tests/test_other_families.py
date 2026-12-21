@@ -435,6 +435,13 @@ def test_multiple_imputation(study):
     made = out.result["new_file"]
     stacked = g.files.read_frame(g.files.read_meta(made["id"]))
     assert len(stacked) == 5 * 600 and stacked[["score1", "score2", "income"]].isna().sum().sum() == 0 and made["name"] == "Test (imputed)"
+    gaps = data("gaps")[["score1", "score2", "income"]].isna().sum()
+    charts = out.charts()
+    assert [c["title"].split(":")[0] for c in charts] == [v for v in gaps.sort_values(ascending=False, kind="stable").index if gaps[v] > 0][:4]
+    for c in charts:
+        name = c["title"].split(":")[0]
+        observed, imputed = c["groups"]
+        assert observed["n"] == 600 - gaps[name] and imputed["n"] == 5 * gaps[name] and imputed["name"] == "Imputed (5 sets)"
 
 
 # ---------------------------------------------------------------- plan
