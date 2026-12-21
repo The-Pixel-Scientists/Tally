@@ -6,6 +6,7 @@ Problem); none fails with an error a person cannot read."""
 from __future__ import annotations
 
 import json
+import re
 
 import numpy as np
 import pytest
@@ -40,15 +41,32 @@ def slots_for(meta, proc):
     return slots
 
 
+def words(x):
+    """Every sentence, title and chart's words in a result."""
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if k in ("text", "headline", "description", "subtitle", "title", "label") and isinstance(v, str):
+                yield v
+            else:
+                yield from words(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from words(v)
+
+
+@pytest.mark.parametrize("weight", [None, "wt"], ids=["unweighted", "weighted"])
 @pytest.mark.parametrize("name", list(awkward()))
-def test_every_analysis_runs_or_says_what_is_wrong_on_an_awkward_file(files, name):
-    st = Study(files, awkward()[name].reset_index(drop=True), known={**KNOWN, "worry": {"measure": "ordinal"}})
+def test_every_analysis_runs_or_says_what_is_wrong_on_an_awkward_file(files, name, weight):
+    st = Study(files, awkward()[name].reset_index(drop=True), known={**KNOWN, "worry": {"measure": "ordinal"}}, weight=weight)
     ran = 0
     for pid, proc in load_all().items():
         if not proc.needs_file:
             continue
         try:
-            json.dumps(run(pid, {"slots": slots_for(st.meta, proc), "options": {"samples": 200, "m": 2}}, files, st.meta))
+            out = run(pid, {"slots": slots_for(st.meta, proc), "options": {"samples": 200, "m": 2}}, files, st.meta)
+            json.dumps(out)
+            said = [t for t in words(out["blocks"]) if re.search(r"\bnan\b|\binf\b|NaN|None", t)]
+            assert not said, f"{pid}: {said[:2]}"
             ran += 1
         except Problem as e:
             assert str(e).strip(), pid
