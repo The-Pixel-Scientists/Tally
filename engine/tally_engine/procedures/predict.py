@@ -791,6 +791,8 @@ def gee(ctx, slots, o):
         raise Problem(f"{ctx.short(y_name)} must be coded 0 and 1 for a yes-or-no model.")
     if fam == "poisson" and (np.any(y < 0) or np.any(np.mod(y, 1) != 0)):
         raise Problem(f"{ctx.short(y_name)} is not a count.")
+    if len(y) and np.ptp(y) == 0:
+        raise Problem(f"{ctx.short(y_name)} is the same for every case used, so there is nothing to model.")
     groups = pd.factorize(df[cluster])[0]
     n_groups = int(groups.max()) + 1
     if n_groups < 10:
@@ -800,7 +802,10 @@ def gee(ctx, slots, o):
     struct = {"exchangeable": sm.cov_struct.Exchangeable(), "independence": sm.cov_struct.Independence(), "ar1": sm.cov_struct.Autoregressive(grid=True)}[o["structure"]]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        r = sm.GEE(y, d.X, groups=groups, family=family, cov_struct=struct).fit(maxiter=200)
+        try:
+            r = sm.GEE(y, d.X, groups=groups, family=family, cov_struct=struct).fit(maxiter=200)
+        except ValueError:
+            raise Problem("The model could not be fitted to these data. Try fewer predictors, or another kind of outcome.") from None
     beta, se = np.asarray(r.params), np.asarray(r.bse)
     ratio = fam in ("logit", "poisson")
     rows = []
