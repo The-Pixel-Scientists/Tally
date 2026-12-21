@@ -91,16 +91,21 @@ def ljung_box(resid: np.ndarray, lags: int, fitted_params: int = 0) -> tuple[flo
     return float(q), dfree, float(stats.chi2.sf(q, dfree))
 
 
-def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label):
+def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo80=None, hi80=None):
     """Observed, fitted and forecast values, which say the last forecast
-    as their headline (chart description, version 2)."""
+    as their headline (chart description, version 2). Given 80% limits too,
+    the forecast is a fan: the 80% interval shaded darker inside the 95%."""
     n, h = len(y), len(mean)
     pad_h, pad_n = [None] * h, [None] * n
-    series = [{"name": "Observed", "values": [float(v) for v in y] + pad_h}, {"name": "Fitted", "values": [None if v != v else float(v) for v in fitted] + pad_h, "dashed": True},
-              {"name": "Forecast", "values": pad_n[:-1] + [float(y[-1])] + [float(v) for v in mean], "lo": pad_n[:-1] + [float(y[-1])] + [float(v) for v in lo], "hi": pad_n[:-1] + [float(y[-1])] + [float(v) for v in hi]}]
+    join = pad_n[:-1] + [float(y[-1])]
+    fc = {"name": "Forecast", "values": join + [float(v) for v in mean], "lo": join + [float(v) for v in lo], "hi": join + [float(v) for v in hi]}
+    if lo80 is not None and hi80 is not None:
+        fc |= {"lo2": join + [float(v) for v in lo80], "hi2": join + [float(v) for v in hi80], "bands": ["95% interval", "80% interval"]}
+    series = [{"name": "Observed", "values": [float(v) for v in y] + pad_h}, {"name": "Fitted", "values": [None if v != v else float(v) for v in fitted] + pad_h, "dashed": True}, fc]
     return told(line_chart(title, labels + flabels, series, y_label=y_label),
                 f"The forecast for {flabels[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))})",
-                f"{y_label} over the {fmt_n(n)} observed periods, with the model's fitted values dashed, then a forecast for the next {h} with its 95% interval shaded.",
+                f"{y_label} over the {fmt_n(n)} observed periods, with the model's fitted values dashed, then a forecast for the next {h} "
+                + ("as a fan: its 80% interval shaded darker inside its 95% interval." if lo80 is not None else "with its 95% interval shaded."),
                 n=n, n_label="periods")
 
 
@@ -135,7 +140,7 @@ def autocorrelation(ctx, slots, o):
     res.sentence(f"The series {'was' if significant(rows[-1]['p']) else 'was not significantly'} autocorrelated over {lags} lags (Ljung-Box Q = {fmt_num(rows[-1]['q'])}, {fmt_p(rows[-1]['p'])})." + (f" Lags beyond the bounds: {', '.join(str(b) for b in big[:12])}." if big else ""))
     for key, title in (("acf", "Autocorrelations"), ("pacf", "Partial autocorrelations")):
         beyond = [r["lag"] for r in rows if abs(r[key]) > bound]
-        res.chart(told(bar_chart(title, [str(r["lag"]) for r in rows], [{"name": title, "values": [r[key] for r in rows]}], x_label="Lag", decimals=2, studio=False) | {"bounds": [-bound, bound]},
+        res.chart(told(bar_chart(title, [str(r["lag"]) for r in rows], [{"name": title, "values": [r[key] for r in rows]}], x_label="Lag", decimals=2, studio=False) | {"bounds": [-bound, bound], "bounds_name": "95% bounds for no autocorrelation"},
                        (f"{title} stood out at lag{'s' if len(beyond) > 1 else ''} " + ", ".join(str(b) for b in beyond[:8]) + (" and more" if len(beyond) > 8 else "")) if beyond else f"No {title.lower()} stood out from zero",
                        f"The {title.lower()[:-1]} of {ctx.short(name, 40)}" + (" (differenced)" if o["difference"] else "") + f" at each lag from 1 to {lags}. Bars beyond the lines at ±{bound:.3f} differ from zero at the 5% level.",
                        n=n, n_label="periods"))
@@ -181,16 +186,16 @@ def decomposition(ctx, slots, o):
     nn = lambda arr: [None if v != v else float(v) for v in arr]
     word = "strong" if strength > 0.64 else "moderate" if strength > 0.4 else "weak"
     who = ctx.short(name, 40)
-    res.chart(told(line_chart("Observed and trend", labels, [{"name": "Observed", "values": nn(y)}, {"name": "Trend", "values": nn(d.trend)}], y_label=who),
-                   f"The trend {'rose' if change > 0 else 'fell'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}",
-                   f"{who} in each of the {fmt_n(len(y))} periods, with the trend: a moving average over each season of {period}.", n=len(y), n_label="periods"))
-    res.chart(told(line_chart("Seasonal pattern", labels, [{"name": "Season", "values": nn(d.seasonal)}], y_label="Seasonal effect" if o["model"] == "additive" else "Seasonal factor"),
-                   f"A {word} season, highest at position {hi + 1} of {period} and lowest at {lo + 1}",
-                   f"The seasonal {'effect' if o['model'] == 'additive' else 'factor'} in each period, repeating every {period}. "
-                   + ("It is added to the trend." if o["model"] == "additive" else "It multiplies the trend: 1.1 means 10% above it."), n=len(y), n_label="periods"))
-    res.chart(told(line_chart("What is left over", labels, [{"name": "Remainder", "values": nn(d.resid)}], y_label="Remainder"),
-                   "What the trend and season leave unexplained",
-                   "The remainder in each period once the trend and season are taken out. A pattern left here is something the decomposition missed.", n=len(y), n_label="periods"))
+    add = o["model"] == "additive"
+    res.chart(told({"kind": "panels", "title": "The series taken apart", "x": [str(v) for v in labels], "panels": [
+                        {"name": "Observed", "y_label": who, "series": [{"name": "Observed", "values": nn(y)}, {"name": "Trend", "values": nn(d.trend), "dashed": True}]},
+                        {"name": "Trend", "y_label": who, "series": [{"name": "Trend", "values": nn(d.trend)}]},
+                        {"name": "Season", "y_label": "Effect" if add else "Factor", "series": [{"name": "Season", "values": nn(d.seasonal)}], "ref": 0.0 if add else 1.0},
+                        {"name": "Left over", "y_label": "Remainder", "series": [{"name": "Remainder", "values": nn(d.resid)}], "ref": 0.0 if add else 1.0}]},
+                   f"The trend {'rose' if change > 0 else 'fell'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}, with a {word} season highest at position {hi + 1} of {period} and lowest at {lo + 1}",
+                   f"Four panels sharing one time axis, over {fmt_n(len(y))} periods: {who} with its trend dashed; the trend alone, a moving average over each season of {period}; "
+                   f"the seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend (1.1 is 10% above it)'}, repeating every {period}; "
+                   "and what is left over, where a pattern would be something the decomposition missed.", n=len(y), n_label="periods"))
     res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.seasonal import seasonal_decompose\nd = seasonal_decompose(df[{name!r}].dropna().to_numpy(), model={o['model']!r}, period={period})\nprint(d.seasonal[:{period}])\n"
     return res
 
@@ -249,7 +254,8 @@ def smoothing(ctx, slots, o):
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
               ["The intervals are approximate: they widen with the level's weight and take no account of uncertainty in the trend or season."])
     res.sentence(f"{titles[best]} smoothing fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
-    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, np.asarray(r.fittedvalues), fl, mean, lo, hi, ctx.short(name, 40)))
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, np.asarray(r.fittedvalues), fl, mean, lo, hi, ctx.short(name, 40),
+                             mean - 1.281552 * sigma * grow, mean + 1.281552 * sigma * grow))
     args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
     res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.holtwinters import ExponentialSmoothing\ny = df[{name!r}].dropna().to_numpy()\nfit = ExponentialSmoothing(y, initialization_method='estimated'{', ' + args if args else ''}).fit()\nprint(fit.params)\nprint(fit.forecast({h}))\n"
     return res
@@ -310,6 +316,7 @@ def arima(ctx, slots, o):
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(ci[i, 0]), "hi": float(ci[i, 1])} for i in range(h)])
     res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(ci[-1, 0]))} to {fmt_num(float(ci[-1, 1]))}).")
-    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, ci[:, 0], ci[:, 1], ctx.short(name, 40)))
+    ci80 = np.asarray(fc.conf_int(alpha=0.2))
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, ci[:, 0], ci[:, 1], ctx.short(name, 40), ci80[:, 0], ci80[:, 1]))
     res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = df[{name!r}].dropna().to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
     return res

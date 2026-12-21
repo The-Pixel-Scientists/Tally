@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -83,6 +83,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
         : Plot.text(lettered, { x: 'category', y: 'top', text: 'letters', dy: c.categories.length <= 12 ? -26 : -11, fill: p.muted, fontSize: 11, fontWeight: 600 }),
     );
   }
+  if (c.bounds?.length) marks.push(horizontal ? Plot.ruleX(c.bounds, { stroke: p.muted, strokeDasharray: '4 4', strokeWidth: 1.25 }) : Plot.ruleY(c.bounds, { stroke: p.muted, strokeDasharray: '4 4', strokeWidth: 1.25 }));
   const plot = render({
     width: horizontal ? width : Math.min(width, 140 + rows.length * (many ? 56 : 110)),
     height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300,
@@ -100,6 +101,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   // The interval lines are named in the legend, so they are never read as part of the bars.
   const legend: LegendEntry[] = many ? series.map((s) => ({ name: s.name, colour: colour[s.name]! })) : [];
   if (c.errors) legend.push({ name: 'Confidence interval', colour: p.ink, line: 'solid' });
+  if (c.bounds?.length) legend.push({ name: c.bounds_name ?? 'Reference', colour: p.muted, line: 'dashed' });
   return { plot, legend };
 }
 
@@ -208,8 +210,13 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   const solid = series.filter((s) => !s.dashed);
   const many = solid.length > 1;
   const category = c.x_type === 'category';
+  // A few categories are separate points, each with its own interval; a long
+  // run of them (periods of a time series) reads as a line with a band, and
+  // labels only every so often.
+  const spaced = category && c.x.length <= 24;
+  const every = category ? Math.max(1, Math.ceil(c.x.length / Math.max(4, Math.floor(width / 110)))) : 1;
   const rows = series.flatMap((s) =>
-    c.x.map((x, i) => ({ x, y: s.values[i] ?? null, lo: s.lo?.[i] ?? null, hi: s.hi?.[i] ?? null, series: s.name })),
+    c.x.map((x, i) => ({ x, y: s.values[i] ?? null, lo: s.lo?.[i] ?? null, hi: s.hi?.[i] ?? null, lo2: s.lo2?.[i] ?? null, hi2: s.hi2?.[i] ?? null, series: s.name })),
   );
   const colour = Object.fromEntries(series.map((s) => [s.name, s.dashed ? p.muted : many ? p.series[solid.indexOf(s)]! : p.mark]));
   const marks: Plot.Markish[] = [Plot.gridY({ stroke: p.grid, strokeOpacity: 1 })];
@@ -219,11 +226,12 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     // Between categories a band would claim values that do not exist, so
     // each point takes its own interval, nudged sideways so the series'
     // intervals do not hide each other's (an interaction plot).
-    const dx = category && many ? (solid.indexOf(s) - (solid.length - 1) / 2) * 7 : 0;
-    if (s.lo && s.hi && !category) marks.push(Plot.areaY(ranged, { x: 'x', y1: 'lo', y2: 'hi', fill: colour[s.name], fillOpacity: 0.14, curve: s.step ? 'step-after' : 'linear' }));
-    if (s.lo && s.hi && category) marks.push(Plot.ruleX(ranged, { x: 'x', y1: 'lo', y2: 'hi', stroke: colour[s.name], strokeWidth: 1.5, dx }));
+    const dx = spaced && many ? (solid.indexOf(s) - (solid.length - 1) / 2) * 7 : 0;
+    if (s.lo && s.hi && !spaced) marks.push(Plot.areaY(ranged, { x: 'x', y1: 'lo', y2: 'hi', fill: colour[s.name], fillOpacity: 0.14, curve: s.step ? 'step-after' : 'linear' }));
+    if (s.lo2 && s.hi2 && !spaced) marks.push(Plot.areaY(mine.filter((r) => r.lo2 !== null && r.hi2 !== null), { x: 'x', y1: 'lo2', y2: 'hi2', fill: colour[s.name], fillOpacity: 0.22, curve: s.step ? 'step-after' : 'linear' }));
+    if (s.lo && s.hi && spaced) marks.push(Plot.ruleX(ranged, { x: 'x', y1: 'lo', y2: 'hi', stroke: colour[s.name], strokeWidth: 1.5, dx }));
     marks.push(Plot.line(mine, { x: 'x', y: 'y', dx, stroke: colour[s.name], strokeWidth: s.dashed ? 1.5 : 2, strokeDasharray: s.dashed ? '4 4' : undefined, curve: s.step ? 'step-after' : 'linear' }));
-    if (category && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', dx, r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
+    if (spaced && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', dx, r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
   }
   const marked = (c.points ?? []).filter((m) => colour[m.series] !== undefined);
   if (marked.length) {
@@ -241,12 +249,92 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     height: 300,
     marginLeft: 52,
     style: { color: p.muted, background: 'transparent' },
-    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: 0.3 } : { label: axisLabel(c.x_label) },
+    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...(every > 1 ? { ticks: c.x.map(String).filter((_, i) => i % every === 0) } : {}) } : { label: axisLabel(c.x_label) },
     y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => `${v}${c.suffix}` },
     marks,
   });
-  const legend = series.length > 1 ? series.map((s) => ({ name: s.name, colour: colour[s.name]!, line: s.dashed ? ('dashed' as const) : ('solid' as const) })) : [];
+  const legend: LegendEntry[] = series.length > 1 ? series.map((s) => ({ name: s.name, colour: colour[s.name]!, line: s.dashed ? ('dashed' as const) : ('solid' as const) })) : [];
+  // A fan names its two bands: the outer at its own shade, the inner as the two shades laid together.
+  for (const s of series)
+    if (s.bands && s.lo2) legend.push({ name: s.bands[0], colour: colour[s.name]!, opacity: 0.14 }, { name: s.bands[1], colour: colour[s.name]!, opacity: 0.14 + 0.22 * 0.86 });
   return { plot, legend };
+}
+
+function missingness(c: MissingnessChart, p: ChartTheme, width: number): Built {
+  const size = Math.min(44, Math.max(24, (width - 230) / c.variables.length));
+  const rows = c.patterns.map((_, i) => `Pattern ${i + 1}`);
+  const foot = '% missing';
+  const cells = c.patterns.flatMap((pt, i) => c.variables.map((v, j) => ({ row: rows[i]!, v, gone: pt.missing[j] ?? false })));
+  const counts = c.patterns.map((pt, i) => ({ row: rows[i]!, text: `${pt.n.toLocaleString('en-GB')} (${fixed(pt.pct, 1)}%)` }));
+  const lean = c.variables.some((v) => v.length > 5);
+  const plot = render({
+    width: Math.min(width, 60 + size * c.variables.length + 130),
+    height: (lean ? 90 : 40) + size * 0.8 * (rows.length + 1),
+    marginLeft: 16,
+    marginRight: 130,
+    marginTop: lean ? 84 : 34,
+    style: { color: p.muted, background: 'transparent' },
+    x: { axis: 'top', label: null, domain: c.variables, tickRotate: lean ? -40 : 0, tickSize: 0 },
+    y: { axis: null, domain: [...rows, foot] },
+    marks: [
+      Plot.cell(cells, { x: 'v', y: 'row', fill: (d: { gone: boolean }) => (d.gone ? p.ink : p.grid), fillOpacity: (d: { gone: boolean }) => (d.gone ? 0.85 : 0.45), inset: 1.5, rx: 2, title: (d: { v: string; gone: boolean }) => `${d.v}: ${d.gone ? 'missing' : 'present'}` }),
+      Plot.text(counts, { y: 'row', text: 'text', frameAnchor: 'right', dx: 10, textAnchor: 'start', fill: p.ink, fontSize: 11 }),
+      Plot.text(c.variables.map((v, j) => ({ v, t: `${fixed(c.pct[j] ?? 0, 1)}%` })), { x: 'v', y: () => foot, text: 't', fill: p.muted, fontSize: 10.5 }),
+      Plot.text([foot], { y: () => foot, text: () => 'missing, of all cases', frameAnchor: 'right', dx: 10, textAnchor: 'start', fill: p.muted, fontSize: 10.5 }),
+    ],
+  });
+  return { plot, legend: [{ name: 'Missing', colour: p.ink, opacity: 0.85 }, { name: 'Present', colour: p.grid }] };
+}
+
+function panels(c: PanelsChart, p: ChartTheme, width: number): Built {
+  const doc = target ?? document;
+  const NS = 'http://www.w3.org/2000/svg';
+  const tall = 112;
+  const axis = 34;
+  const head = 20;
+  const every = Math.max(1, Math.ceil(c.x.length / Math.max(4, Math.floor(width / 110))));
+  const ticks = c.x.filter((_, i) => i % every === 0);
+  const out = doc.createElementNS(NS, 'svg') as SVGSVGElement;
+  const h = c.panels.length * (tall + head) + axis;
+  out.setAttribute('width', String(width));
+  out.setAttribute('height', String(h));
+  out.setAttribute('viewBox', `0 0 ${width} ${h}`);
+  const g = doc.createElementNS(NS, 'g');
+  out.append(g);
+  c.panels.forEach((pn, k) => {
+    const last = k === c.panels.length - 1;
+    const rows = pn.series.flatMap((s) => c.x.map((x, i) => ({ x, y: s.values[i] ?? null, series: s.name })));
+    const marks: Plot.Markish[] = [Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: 3 })];
+    if (pn.ref !== undefined) marks.push(Plot.ruleY([pn.ref], { stroke: p.muted }));
+    for (const s of pn.series)
+      marks.push(Plot.line(rows.filter((r) => r.series === s.name), { x: 'x', y: 'y', stroke: s.dashed ? p.series[0] : p.mark, strokeWidth: s.dashed ? 1.5 : 1.75, strokeDasharray: s.dashed ? '5 3' : undefined }));
+    const plot = render({
+      width,
+      height: tall + (last ? axis : 0),
+      marginLeft: 60,
+      marginRight: 16,
+      marginTop: 6,
+      marginBottom: last ? axis : 6,
+      style: { color: p.muted, background: 'transparent' },
+      x: { type: 'point', domain: c.x, ticks, axis: last ? 'bottom' : null, label: last ? axisLabel(c.x_label ?? '') : null },
+      y: { label: null, ticks: 3, nice: true, zero: false },
+      marks,
+    });
+    const y0 = k * (tall + head);
+    const label = doc.createElementNS(NS, 'text');
+    label.setAttribute('x', '0');
+    label.setAttribute('y', String(y0 + 14));
+    label.setAttribute('fill', p.ink);
+    label.setAttribute('font-size', '12');
+    label.setAttribute('font-weight', '600');
+    label.textContent = pn.name === pn.y_label || pn.series.length > 1 ? pn.name : `${pn.name} (${pn.y_label.toLowerCase()})`;
+    g.append(label);
+    plot.setAttribute('y', String(y0 + head));
+    g.append(plot);
+  });
+  const dashed = c.panels.flatMap((pn) => pn.series.filter((s) => s.dashed));
+  const legend: LegendEntry[] = dashed.length ? [{ name: dashed[0]!.name, colour: p.series[0]!, line: 'dashed' }] : [];
+  return { plot: out, legend };
 }
 
 /** Arrows pointing almost the same way share one label at the longest tip, so their names do not pile up. */
@@ -392,12 +480,22 @@ function forest(c: ForestChart, p: ChartTheme, width: number): Built {
     }),
     Plot.dot(pooled, { y: 'key', x: 'est', symbol: 'diamond2', r: 7, fill: p.series[0], channels: { Row: 'name', ...tipChannels }, tip: { format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } } }),
   ];
+  // Each study's share of the pooled result, written at the right as a forest plot's weight column.
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (sum > 0) {
+    marks.push(
+      Plot.text(plain, { y: 'key', text: (d: (typeof rows)[number]) => `${fixed((100 * (d.weight ?? 0)) / sum, 1)}%`, frameAnchor: 'right', dx: 52, textAnchor: 'end', fill: p.muted, fontSize: 10.5 }),
+      Plot.text(['Weight'], { frameAnchor: 'top-right', dx: 52, dy: -14, textAnchor: 'end', fill: p.muted, fontSize: 10.5, fontWeight: 600 }),
+    );
+  }
   const label = new Map(rows.map((r) => [r.key, r.label]));
   const longest = Math.max(...rows.map((r) => r.label.length), 4);
   const plot = render({
     width,
     height: Math.max(140, rows.length * (rows.length > 24 ? 16 : 26) + 56),
     marginLeft: Math.min(220, 16 + longest * 6.5),
+    marginRight: sum > 0 ? 64 : undefined,
+    marginTop: sum > 0 ? 28 : undefined,
     style: { color: p.muted, background: 'transparent' },
     x: { type: c.log ? 'log' : 'linear', label: axisLabel(c.x_label), nice: !c.log, tickFormat: c.log ? '~g' : undefined, ticks },
     y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => label.get(k) ?? '', label: null, tickSize: 0, padding: 0.4 },
@@ -1093,6 +1191,10 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return tree(chart, palette, width);
     case 'survival':
       return survival(chart, palette, width);
+    case 'panels':
+      return panels(chart, palette, width);
+    case 'missingness':
+      return missingness(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

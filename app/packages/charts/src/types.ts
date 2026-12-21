@@ -21,6 +21,10 @@ export interface BarChart {
   letters?: string[];
   /** Which comparisons the letters come from. */
   letters_note?: string;
+  /** Dashed reference lines across the bars, such as an autocorrelation's 95% bounds or a balance threshold. */
+  bounds?: number[];
+  /** What the dashed lines are, for the legend. */
+  bounds_name?: string;
 }
 
 export interface BoxChart {
@@ -66,7 +70,8 @@ export interface LineChart {
   y_label: string;
   x: (number | string)[];
   x_type?: 'number' | 'category';
-  series: { name: string; values: (number | null)[]; step?: boolean; dashed?: boolean; lo?: (number | null)[]; hi?: (number | null)[] }[];
+  /** lo2 and hi2: an inner band inside lo and hi, shaded darker, as a forecast fan's 80% inside its 95%; bands names the outer and the inner. */
+  series: { name: string; values: (number | null)[]; step?: boolean; dashed?: boolean; lo?: (number | null)[]; hi?: (number | null)[]; lo2?: (number | null)[]; hi2?: (number | null)[]; bands?: [string, string] }[];
   suffix: string;
   decimals: number;
   y_min?: number;
@@ -230,6 +235,28 @@ export interface PathsChart {
   decimals: number;
 }
 
+/** The commonest patterns of missing values: a row per pattern, a column per variable, a dark cell where a value is missing. */
+export interface MissingnessChart {
+  kind: 'missingness';
+  title: string;
+  variables: string[];
+  patterns: { n: number; pct: number; missing: boolean[] }[];
+  /** The % of cases missing each variable. */
+  pct: number[];
+  /** Patterns in all, shown or not. */
+  total: number;
+  n: number;
+}
+
+/** Small line charts stacked on one shared axis, such as a series taken apart into trend, season and remainder. */
+export interface PanelsChart {
+  kind: 'panels';
+  title: string;
+  x: string[];
+  x_label?: string;
+  panels: { name: string; y_label: string; series: { name: string; values: (number | null)[]; dashed?: boolean }[]; ref?: number }[];
+}
+
 /** Kaplan-Meier curves: steps with a band, censoring ticks, and the numbers at risk below. */
 export interface SurvivalChart {
   kind: 'survival';
@@ -329,4 +356,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart) & ChartWords;
