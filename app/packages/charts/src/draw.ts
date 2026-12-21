@@ -69,12 +69,22 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   } else {
     marks.push(Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }), Plot.barY(rows, { ...common, x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y: 'value', insetLeft: 1, insetRight: 1 }), Plot.ruleY([0], { stroke: p.muted }));
     if (c.errors) marks.push(Plot.ruleX(rows.filter((r) => r.lo !== undefined), { x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 1.5 }));
-    if (!many && c.categories.length <= 12) marks.push(Plot.text(rows, { x: 'category', y: 'top', text: (d: (typeof rows)[number]) => fmt(d.value), dy: -8, fill: p.ink, fontSize: 11 }));
+    if (!many && c.categories.length <= 12) marks.push(Plot.text(rows, { x: 'category', y: 'top', text: (d: (typeof rows)[number]) => fmt(d.value), dy: -11, fill: p.ink, fontSize: 11 }));
+  }
+  if (!many && c.letters?.length) {
+    const lettered = rows.map((r, i) => ({ ...r, letters: c.letters![i] ?? '' }));
+    // Above the figure over each bar, or past the end of a horizontal one; in the muted ink, as a note on the bar.
+    marks.push(
+      horizontal
+        ? Plot.text(lettered, { y: 'category', x: 'top', text: 'letters', dx: 8, textAnchor: 'start', fill: p.muted, fontSize: 11, fontWeight: 600 })
+        : Plot.text(lettered, { x: 'category', y: 'top', text: 'letters', dy: c.categories.length <= 12 ? -26 : -11, fill: p.muted, fontSize: 11, fontWeight: 600 }),
+    );
   }
   const plot = render({
     width: horizontal ? width : Math.min(width, 140 + rows.length * (many ? 56 : 110)),
     height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300,
     marginLeft: horizontal ? 120 : 52,
+    marginTop: !horizontal && !many && c.letters?.length ? 40 : undefined,
     marginBottom: many ? 36 : 40,
     style: { color: p.muted, background: 'transparent' },
     // The engine's order, never sorted: categories often run low to high.

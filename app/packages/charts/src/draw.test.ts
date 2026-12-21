@@ -108,6 +108,17 @@ describe('charts', () => {
     expect(plot.querySelector('g[aria-label="rule"]')).not.toBeNull();
   });
 
+  it("writes a means chart's letters over its bars and into its table", () => {
+    const bar = { ...charts[0]!, categories: ['a', 'b', 'c'], series: [{ name: 'Mean', values: [3, 2, 1] }], letters: ['a', 'ab', 'b'], letters_note: 'Groups that share a letter did not differ in the Tukey HSD comparisons.' } as Chart;
+    const plot = build(bar, palette, 600).plot!;
+    expect([...plot.querySelectorAll('text')].map((t) => t.textContent)).toEqual(expect.arrayContaining(['a', 'ab', 'b']));
+    const table = chartTable(bar)!;
+    expect(table.columns.at(-1)).toBe('Letters');
+    expect(table.rows.map((r) => r.at(-1))).toEqual(['a', 'ab', 'b']);
+    expect(table.note).toMatch(/Tukey/);
+    expect(describeChart(bar)).toMatch(/share a letter.* Letters by bar: a \(a\), b \(ab\) and c \(b\)\.$/);
+  });
+
   it('keeps a dashed reference line out of the series colours', () => {
     const legend = build(charts[4]!, palette, 600).legend;
     expect(legend).toEqual([

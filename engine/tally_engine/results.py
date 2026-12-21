@@ -244,6 +244,30 @@ def bar_chart(title, categories, series, *, x_label="", y_label="", stacked=Fals
     return chart
 
 
+def group_letters(means, different):
+    """A compact letter display: a letter set for each group, where two
+    groups that share a letter were not found to differ. `different` holds
+    (i, j) pairs of group indexes that did. Built by inserting and absorbing
+    (Piepho 2004); the letter a goes to the group with the highest mean."""
+    k = len(means)
+    cols = [set(range(k))]
+    for i, j in different:
+        nxt = []
+        for c in cols:
+            if i in c and j in c:
+                nxt += [c - {i}, c - {j}]
+            else:
+                nxt.append(c)
+        # Absorb: a column inside another says nothing more.
+        nxt = [c for n, c in enumerate(nxt) if c and not any((c < d) or (c == d and m < n) for m, d in enumerate(nxt) if m != n)]
+        cols = nxt
+    order = sorted(range(k), key=lambda g: -means[g])
+    rank = {g: r for r, g in enumerate(order)}
+    cols.sort(key=lambda c: min(rank[g] for g in c))
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    return ["".join(letters[n] for n, c in enumerate(cols) if g in c) for g in range(k)]
+
+
 def histogram(title, values, *, x_label="", weights=None, bins=None, normal=True):
     values = np.asarray(values, dtype="float64")
     ok = ~np.isnan(values)

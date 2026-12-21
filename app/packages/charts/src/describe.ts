@@ -44,7 +44,13 @@ export function chartTable(chart: Chart): ChartTable | null {
           return e ? `${v(s.values[ci])} (${v(e[0])} to ${v(e[1])})` : v(s.values[ci]);
         }),
       ]);
-      return { caption: chart.title, columns: [chart.x_label || 'Category', ...chart.series.map((s) => s.name || chart.y_label || 'Value')], rows };
+      const letters = chart.series.length === 1 && chart.letters?.length === chart.categories.length ? chart.letters : null;
+      return {
+        caption: chart.title,
+        columns: [chart.x_label || 'Category', ...chart.series.map((s) => s.name || chart.y_label || 'Value'), ...(letters ? ['Letters'] : [])],
+        rows: letters ? rows.map((r, i) => [...r, letters[i]!]) : rows,
+        ...(letters && chart.letters_note ? { note: chart.letters_note } : {}),
+      };
     }
     case 'box':
       return {
@@ -146,7 +152,8 @@ export function describeChart(chart: Chart): string {
       const hi = vals.reduce((a, b) => (b.v > a.v ? b : a));
       const lo = vals.reduce((a, b) => (b.v < a.v ? b : a));
       const f = (v: number) => `${fixed(v, chart.decimals)}${chart.suffix}`;
-      return `${shape} of ${what}${by}, ${plural(vals.length, 'category', 'categories')}. Highest: ${hi.c}, ${f(hi.v)}. Lowest: ${lo.c}, ${f(lo.v)}.${lines}`;
+      const letters = chart.letters?.length === chart.categories.length ? ` Each bar carries letters: ${chart.letters_note ?? 'bars that share a letter were not found to differ.'} Letters by bar: ${list(chart.categories.map((c, i) => `${c} (${chart.letters![i]})`))}.` : '';
+      return `${shape} of ${what}${by}, ${plural(vals.length, 'category', 'categories')}. Highest: ${hi.c}, ${f(hi.v)}. Lowest: ${lo.c}, ${f(lo.v)}.${lines}${letters}`;
     }
     case 'box':
       return `Box plot of ${chart.y_label || 'values'}${chart.x_label ? ` for each ${chart.x_label}` : ''}: ${list(chart.groups.map((g) => `${g.name}, median ${auto(g.median)}`))}. Each box runs from the lower to the upper quartile.`;

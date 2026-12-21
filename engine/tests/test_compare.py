@@ -223,3 +223,24 @@ def test_factorial_interaction_plot_draws_each_cell_with_its_interval_and_reads_
     # Without the interaction in the model there is no test of it to read.
     plain = s.run("anova_factorial", {"interactions": False}, dependent=["score1"], factors=["region", "gender"])
     assert plain.charts()[0]["headline"].startswith("Estimated mean")
+
+
+def test_group_letters_join_the_groups_that_did_not_differ():
+    from tally_engine.results import group_letters
+
+    # Four groups, highest first: 0 and 1 alike, 1 and 2 alike, 3 apart from all.
+    letters = group_letters([10, 9, 8, 1], [(0, 2), (0, 3), (1, 3), (2, 3)])
+    assert letters == ["a", "ab", "b", "c"]
+    assert group_letters([3, 2, 1], []) == ["a", "a", "a"]
+    assert group_letters([1, 2, 3], [(0, 1), (0, 2), (1, 2)]) == ["c", "b", "a"]
+
+
+def test_one_way_anova_letters_come_from_its_post_hoc_table(s):
+    out = s.run("anova_oneway", vars=["score1"], by=["region"])
+    [c] = out.charts()
+    pairs = next(t for t in out.tables() if t["title"].startswith("Post hoc"))["rows"]
+    letters = dict(zip(c["categories"], c["letters"]))
+    for r in pairs:
+        # Two groups share a letter exactly when the post hoc test did not find them different.
+        assert (not set(letters[r["a"]]) & set(letters[r["b"]])) == (r["p"] < 0.05)
+    assert "Tukey" in c["letters_note"] or "Games-Howell" in c["letters_note"]
