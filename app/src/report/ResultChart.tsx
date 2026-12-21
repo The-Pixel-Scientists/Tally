@@ -30,15 +30,33 @@ export function ResultChart({ chart }: { chart: Chart }) {
     return () => observer.disconnect();
   }, []);
 
+  // A long report draws each chart as it comes near the window, not all of
+  // them at once when the Report opens: a hundred charts drawn together held
+  // the window for a second. Once drawn, a chart stays drawn.
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
   useEffect(() => {
     const el = holder.current;
-    if (!el || width < 80) return;
+    if (!el || near) return;
+    // Watched against the column that scrolls (the Report marks its own), so the margin reaches past its edges.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setNear(true);
+      },
+      { root: el.closest<HTMLElement>('[data-scroll-root]'), rootMargin: '800px 0px' },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [near]);
+
+  useEffect(() => {
+    const el = holder.current;
+    if (!el || !near || width < 80) return;
     const drawn = drawChart(chart, { theme: palette, width: Math.min(width, 760) });
     setLegend(drawn.legend);
     if (!drawn.svg) return;
     el.replaceChildren(drawn.svg);
     return () => drawn.svg?.remove();
-  }, [chart, palette, width]);
+  }, [chart, palette, width, near]);
 
   const footer = chartFooter(chart);
   return (
@@ -65,7 +83,7 @@ export function ResultChart({ chart }: { chart: Chart }) {
         </div>
       </figcaption>
       <ChartKeys chart={chart}>
-        <div ref={holder} className="tally-chart min-h-10 w-full text-muted" />
+        <div ref={holder} className="tally-chart min-h-10 w-full text-muted" style={near ? undefined : { minHeight: '20rem' }} />
       </ChartKeys>
       {'note' in chart && chart.note ? <p className="text-xs text-muted">{chart.note}</p> : null}
       {!chart.headline && chart.subtitle && <p className="text-xs text-muted">{chart.subtitle}</p>}

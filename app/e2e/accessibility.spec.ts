@@ -80,6 +80,8 @@ for (const scheme of ['light', 'dark'] as const) {
 
     test('Report with a result', async ({ page }) => {
       await page.keyboard.press('Control+3');
+      // Charts draw as they come near the window, so scroll to the first, as reading down would.
+      await page.locator('article .tally-chart').first().scrollIntoViewIfNeeded();
       await page.locator('article .tally-chart svg').first().waitFor();
       await check(page, 'Report');
     });
@@ -110,6 +112,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'All analyses' }).waitFor();
       await check(page, 'Narrow Crosstabs dialog');
       await page.keyboard.press('Control+3');
+      // Charts draw as they come near the window, so scroll to the first, as reading down would.
+      await page.locator('article .tally-chart').first().scrollIntoViewIfNeeded();
       await page.locator('article .tally-chart svg').first().waitFor();
       await check(page, 'Narrow Report');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);

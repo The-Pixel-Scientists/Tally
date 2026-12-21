@@ -181,6 +181,8 @@ for (const c of CASES) {
       expect(got.map((row) => row.filter((_, j) => j < want[0]!.length)), `table "${block.title}"`).toEqual(want.map((row) => row.map((x) => x.trim())));
     }
     const charts = result.blocks.filter((b) => b.type === 'chart').length;
+    // Charts are drawn as they come near the window, so bring each one there, as reading down would.
+    for (const holder of await card.locator('.tally-chart').all()) await holder.scrollIntoViewIfNeeded();
     await expect(card.locator('svg[role=img]')).toHaveCount(charts);
 
     // Every result, charts included, meets WCAG 2.2 AA (#91).
