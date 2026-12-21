@@ -196,6 +196,14 @@ def main(argv: list[str] | None = None) -> int:
 
     prune(python_dir)
     prune_pyarrow(python_dir)
+    # Bytecode caches that do not depend on file times (#219). uv's caches
+    # record each source's modification time, and an installer that gives
+    # files new times makes them all stale; Python cannot write fresh ones
+    # under Program Files, /usr or a signed app bundle, so every launch
+    # would compile the engine again (1.4 s against 4.4 s to import it on a
+    # fast machine). Hash-based caches stay valid wherever the files land.
+    run([str(python), "-I", "-m", "compileall", "-f", "-q", "-j", "0",
+         "--invalidation-mode", "unchecked-hash", str(python_dir)])
     missing = missing_libraries(python_dir)
     if missing:
         print("The runtime's libraries need libraries it no longer has:\n  " + "\n  ".join(missing), file=sys.stderr)
