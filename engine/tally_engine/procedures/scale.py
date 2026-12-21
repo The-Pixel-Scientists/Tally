@@ -179,7 +179,8 @@ def tidy_signs(L: np.ndarray, phi):
     options=[Opt("method", "Method", "select", "pca", (("pca", "Principal components"), ("paf", "Principal axis factoring"))),
              Opt("count", "How many factors", "select", "kaiser", (("kaiser", "Eigenvalues above 1"), ("fixed", "A number I choose"))), Opt("n", "Number of factors", "number", 2, min=1, max=50, show_if={"count": "fixed"}),
              Opt("rotation", "Rotation", "select", "varimax", (("varimax", "Varimax (factors kept unrelated)"), ("oblimin", "Direct oblimin (factors may correlate)"), ("promax", "Promax (factors may correlate)"), ("quartimax", "Quartimax"), ("none", "None"))),
-             Opt("hide", "Hide loadings below", "number", 0.3, min=0, max=0.9), Opt("save", "Save factor scores as new variables", "check", False), Opt("chart", "Scree plot", "check", True)],
+             Opt("hide", "Hide loadings below", "number", 0.3, min=0, max=0.9), Opt("save", "Save factor scores as new variables", "check", False), Opt("chart", "Scree plot", "check", True),
+             Opt("loadings", "Heat map of the loadings", "check", False, hint="Every loading as a shaded cell, variables in the order of the loadings table, so the groups each factor gathers show as blocks.")],
     weights="ignored",
     about="Checks that the variables suit factoring (KMO, Bartlett), extracts components or factors from their correlations and rotates them so each is easier to name.",
 )
@@ -249,6 +250,13 @@ def factor(ctx, slots, o):
         res.chart(told(line_chart("Scree plot", [str(j + 1) for j in range(p)], [{"name": "Eigenvalue", "values": [float(v) for v in vals]}, {"name": "1", "values": [1.0] * p, "dashed": True}], x_label=word, y_label="Eigenvalue"),
                        f"{m} {word.lower()}{'s' if m != 1 else ''} explained {vals[:m].sum() / p * 100:.1f}% of the variance",
                        f"The eigenvalue of each of the {p} possible {word.lower()}s, largest first, with a dashed line at 1, the usual cut-off. {m} {'were' if m != 1 else 'was'} kept.", n=n))
+    if o["loadings"]:
+        heads = [f"{word[:4] + '.' if m > 4 else word} {j + 1}" for j in range(m)]
+        res.chart(told(heat_chart(f"{'Pattern' if phi is not None else 'Rotated' if rot_name != 'no' else ''} loadings".strip().capitalize(), [ctx.short(names[i], 24) for i in sort_rows], heads,
+                                  [[float(Lr[i, j]) for j in range(m)] for i in sort_rows]),
+                       "; ".join(groups).capitalize() if groups else f"No variable loaded strongly on any {word.lower()}",
+                       f"A grid of the {p} variables against the {m} {word.lower()}{'s' if m != 1 else ''}, each cell the loading from −1 to 1, strong positive loadings in one colour and strong negative ones in the other, near zero pale. "
+                       f"Variables are sorted by the {word.lower()} they load on most, so each {word.lower()}'s variables form a block.", n=n))
     if o["save"]:
         Z = (X - X.mean(axis=0)) / sd
         struct = Lr @ phi if phi is not None else Lr

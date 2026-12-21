@@ -946,7 +946,8 @@ def test_scales_classify_time_series_and_planning_say_their_findings(client):
     assert rel["headline"] == "The 6 items formed a scale of questionable reliability (α = 0.68)" and rel["footer"]["n"] == 590
     assert charts("factor", {"chart": True}, vars=["q1", "q2", "q3", "q4", "q5", "q6"])[0]["headline"] == "2 components explained 67.3% of the variance"
     assert charts("kmeans", vars=["score1", "score2", "age"])[0]["headline"] == "577 cases sorted into 3 clusters of 204, 196 and 177"
-    tree = charts("tree", dependent=["satisfied"], covariates=["age", "income", "score1"])[0]
+    diagram, tree = charts("tree", dependent=["satisfied"], covariates=["age", "income", "score1"])
+    assert diagram["headline"] == "The first split was on age; the tree ends in 7 groups" and diagram["footer"]["n"] == tree["footer"]["n"]
     assert tree["headline"] == "age did most of the tree's work (79.0%)" and "“score1” 19.2%" in tree["description"]
     assert charts("roc", tests=["score1", "age"], state=["satisfied"])[0]["headline"] == "Of the 2 scores, age had the largest area under the curve (0.690)"
     acf = charts("autocorrelation", series=["score1"])[0]

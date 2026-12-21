@@ -13,7 +13,7 @@ from scipy import stats
 from .. import memory
 from ..datasets import Problem
 from ..models import auc, roc_points
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, line_chart, listed, scatter_chart, significant, told
+from ..results import Result, bar_chart, col, confusion_chart, fmt_n, fmt_num, fmt_p, line_chart, listed, scatter_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .compare import oneway_anova
 from .predict import binary_outcome
@@ -173,7 +173,8 @@ def lda_classify(X: np.ndarray, means: np.ndarray, pooled: np.ndarray, priors: n
 @procedure(
     "discriminant", "classify", "Discriminant analysis", "Which measures best tell known groups apart, and how well?",
     slots=[Slot("group", "Groups", **CAT), Slot("vars", "Measures that might tell them apart", measures=NUM, min=1, max=100)],
-    options=[Opt("chart", "Chart of the cases on the first two functions", "check", True)],
+    options=[Opt("chart", "Chart of the cases on the first two functions", "check", True),
+             Opt("confusion", "Chart of who was classified where", "check", False, hint="Each actual group's cases as percentages across the groups they were put in, shaded so the correct ones on the diagonal stand out.")],
     weights="ignored",
     about="Linear discriminant analysis: the combinations of measures that separate the groups most, how significant each is, and how many cases they classify correctly (also leaving each case out in turn).",
 )
@@ -254,6 +255,8 @@ def discriminant(ctx, slots, o):
                        f"The measures told the groups of {ctx.short(g_name, 40)} apart" if significant(f1["p"]) else f"No clear way to tell the groups of {ctx.short(g_name, 40)} apart on these measures",
                        f"Each case placed on the {'first two discriminant functions' if m > 1 else 'discriminant function'}, coloured by its group of {ctx.short(g_name, 40)}."
                        f" Groups that sit apart are easy to tell apart; {acc_cv:.1f}% of cases were classified correctly on cross-validation.", n=n))
+    if o["confusion"]:
+        res.chart(confusion_chart(codes, pred, [str(l) for l in labels]))
     res.code = ctx.code_intro([g_name] + names) + f"from sklearn.discriminant_analysis import LinearDiscriminantAnalysis\nd = df[{[g_name] + names!r}].dropna()\nlda = LinearDiscriminantAnalysis().fit(d[{names!r}], d[{g_name!r}])\nprint(lda.scalings_)\nprint(lda.score(d[{names!r}], d[{g_name!r}]))  # scikit-learn pools the covariance a little differently, so a case or two may differ\n"
     return res
 
@@ -265,7 +268,9 @@ def discriminant(ctx, slots, o):
     slots=[Slot("dependent", "Outcome", measures=("nominal", "ordinal", "scale"), types=("number", "text")), Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None),
            Slot("factors", "Predictors that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None)],
     options=[Opt("kind", "The outcome is", "select", "auto", (("auto", "Decide from its measure"), ("class", "Categories (classification)"), ("number", "A measure (regression)"))),
-             Opt("depth", "Deepest the tree may go", "number", 3, min=1, max=8), Opt("leaf", "Fewest cases in an end group", "number", 20, min=1, max=100000), Opt("seed", "Random seed", "number", 1, min=0, max=999999)],
+             Opt("depth", "Deepest the tree may go", "number", 3, min=1, max=8), Opt("leaf", "Fewest cases in an end group", "number", 20, min=1, max=100000), Opt("seed", "Random seed", "number", 1, min=0, max=999999),
+             Opt("diagram", "Tree diagram", "check", True, hint="The tree drawn as boxes and splits, when it ends in 32 groups or fewer."),
+             Opt("confusion", "Chart of who was classified where (categories)", "check", False, hint="For an outcome in categories: each actual category's held-back cases as percentages across the categories the tree predicted for them.")],
     weights="ignored",
     about="A classification and regression tree (CART): splits the cases in two again and again by whichever predictor separates the outcome best. Accuracy is also checked on cases held back from building the tree.",
     one_of=ONE_PREDICTOR,
@@ -322,6 +327,7 @@ def tree(ctx, slots, o):
         return f"{ctx.short(var, 30)} {'=' if right else '≠'} {ctx.vlabel(var, extra)}"
 
     rows = []
+    shape = {}                                    # node -> its box in the diagram
 
     def walk(node: int, depth: int, text: str):
         cnt = int(t.n_node_samples[node])
@@ -334,10 +340,15 @@ def tree(ctx, slots, o):
         else:
             row.update(pred_num=float(t.value[node][0][0]))
         rows.append(row)
+        shape[node] = {"rule": text, "n": cnt, "pct": 100 * cnt / n, "label": str(row["pred"]) if classify else fmt_num(row["pred_num"]),
+                       **({"share": row["share"]} if classify else {}), "children": []}
+        if node:
+            shape[parent[node]]["children"].append(shape[node])
         if not is_leaf:
             walk(t.children_left[node], depth + 1, rule(node, False))
             walk(t.children_right[node], depth + 1, rule(node, True))
 
+    parent = {int(c): j for j in range(t.node_count) for c in (t.children_left[j], t.children_right[j]) if c != -1}
     walk(0, 0, "")
     tcols = [col("node", "Rule", "text"), col("n", "N", "int"), col("pct", "% of cases", "pct")] + ([col("pred", "Predicted", "text"), col("share", "% in that category", "pct")] if classify else [col("pred_num", f"Mean of {ctx.short(y_name, 24)}")]) + [col("end", "End group", "text")]
     res.table("The tree", tcols, rows, ["Each indented row splits the row above it. Read down to an end group to get its rule."])
@@ -349,12 +360,22 @@ def tree(ctx, slots, o):
     if classify:
         acc, acc_cv, base = 100 * float(np.mean(pred == y)), 100 * float(np.mean(pred_cv == y)), 100 * float(np.bincount(y).max() / n)
         res.table("Accuracy", [col("what", "", "text"), col("value", "% correct", "pct")], [{"what": "On the cases the tree was built from", "value": acc}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": acc_cv}, {"what": "Always guessing the commonest category", "value": base}])
+        if o["confusion"]:
+            res.chart(confusion_chart(y, pred_cv, [str(l) for l in ylab], what="held-back cases"))
         res.sentence(f"A tree with {int(t.n_leaves)} end groups predicted {ctx.short(y_name, 40)} correctly for {acc_cv:.1f}% of held-back cases (against {base:.1f}% by guessing the commonest category). The first split was on {names[t.feature[0]] if t.feature[0] >= 0 else 'nothing'}.")
     else:
         sst = float(((y - y.mean()) ** 2).sum())
         r2, r2_cv = 1 - float(((y - pred) ** 2).sum()) / sst, 1 - float(((y - pred_cv) ** 2).sum()) / sst
         res.table("Accuracy", [col("what", "", "text"), col("value", "R squared")], [{"what": "On the cases the tree was built from", "value": r2}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": r2_cv}])
         res.sentence(f"A tree with {int(t.n_leaves)} end groups explained {100 * max(r2_cv, 0):.1f}% of the variation in {ctx.short(y_name, 40)} among held-back cases. The first split was on {names[t.feature[0]] if t.feature[0] >= 0 else 'nothing'}.")
+    if o["diagram"] and 2 <= t.n_leaves <= 32:
+        first = names[t.feature[0]]
+        res.chart(told({"kind": "tree", "title": f"Tree for {ctx.short(y_name, 40)}", "root": shape[0],
+                        "what": f"% {ctx.short(y_name, 24)} in the commonest category" if classify else f"Mean {ctx.short(y_name, 24)}", "classify": classify},
+                       f"The first split was on {first}; the tree ends in {int(t.n_leaves)} groups",
+                       f"A tree diagram read from the top: every box is a group of cases, with its {'predicted category and the share of its cases in it' if classify else 'mean of ' + ctx.short(y_name, 40)}, "
+                       f"its number of cases and its share of all {fmt_n(n)}. Each split is labelled with its rule, and the {int(t.n_leaves)} boxes at the bottom are the end groups.",
+                       n=n))
     used = [(nm, 100 * float(v_)) for v_, nm in imp if v_ > 0]
     res.chart(told(bar_chart("Importance of each predictor", [nm for nm, v_ in used][:15], [{"name": "Importance", "values": [v_ for nm, v_ in used][:15]}], suffix="%", horizontal=True, decimals=1),
                    f"{used[0][0]} did most of the tree's work ({used[0][1]:.1f}%)" if used else "The tree made no splits",
@@ -406,7 +427,7 @@ def roc(ctx, slots, o):
         rows.append({"test": ctx.short(name, 40), "auc": a, "se": se, "lo": max(0.0, a - 1.959964 * se), "hi": min(1.0, a + 1.959964 * se), "p": float(2 * stats.norm.sf(abs(z))), "n1": int(y.sum()), "n0": int(len(y) - y.sum()),
                      "cut": float(-cut if flipped else cut), "_word": None, "dir": "at or below" if flipped else "at or above", "sens": 100 * pts[best][1], "spec": 100 * (1 - pts[best][0]), "_yes": yes})
         thin = roc_points(y, s)
-        curves.append({"name": ctx.short(name, 30), "points": thin})
+        curves.append({"name": ctx.short(name, 30), "points": thin, "best": pts[best], "cut": rows[-1]["cut"]})
         word = rows[-1]["_word"] = "outstanding" if a >= 0.9 else "excellent" if a >= 0.8 else "acceptable" if a >= 0.7 else "poor" if a >= 0.6 else "little better than chance"
         res.sentence(f"{ctx.short(name, 40)} picked out “{yes}” with {word} accuracy, AUC = {fmt_num(a, 3)}, 95% CI [{fmt_num(rows[-1]['lo'], 3)}, {fmt_num(rows[-1]['hi'], 3)}], {fmt_p(rows[-1]['p'])}. "
                      f"The best cut-off was a score {rows[-1]['dir']} {rows[-1]['cut']:g} (sensitivity {rows[-1]['sens']:.1f}%, specificity {rows[-1]['spec']:.1f}%)." + (" Lower scores went with the outcome." if flipped else ""))
@@ -419,11 +440,13 @@ def roc(ctx, slots, o):
         series = [{"name": c["name"], "values": [float(np.interp(g, [p[0] for p in c["points"]], [p[1] for p in c["points"]])) for g in grid]} for c in curves]
         series.append({"name": "Chance", "values": grid, "dashed": True})
         top = max(rows, key=lambda r: r["auc"])
-        res.chart(told(line_chart("ROC curve", grid, series, x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1),
+        marked = [{"series": c["name"], "x": float(c["best"][0]), "y": float(c["best"][1]), "label": f"Cut-off {c['cut']:g}"} for c in curves]
+        res.chart(told(line_chart("ROC curve", grid, series, x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1, points=marked),
                        (f"{top['test']} picked out “{top['_yes']}” with {top['_word']} accuracy (AUC = {fmt_num(top['auc'], 3)})" if len(rows) == 1
                         else f"Of the {len(rows)} scores, {top['test']} had the largest area under the curve ({fmt_num(top['auc'], 3)})"),
                        f"The share of “{top['_yes']}” cases picked out (sensitivity) against the share of others wrongly picked out, at every cut-off"
-                       + (f", for each of the {len(rows)} scores" if len(rows) > 1 else "") + ". The dashed line is chance; a curve nearer the top left picks out the cases better.",
+                       + (f", for each of the {len(rows)} scores" if len(rows) > 1 else "") + ". The dashed line is chance; a curve nearer the top left picks out the cases better. "
+                       + "The marked point" + ("s are" if len(rows) > 1 else " is") + " the best cut-off by Youden's index: " + "; ".join(f"{r['test']} {r['dir']} {r['cut']:g} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%)" for r in rows) + ".",
                        n=top["n1"] + top["n0"] if len(rows) == 1 else None))
     res.code = ctx.code_intro(tests + [state]) + f"from sklearn.metrics import roc_auc_score, roc_curve\nd = df[[{tests[0]!r}, {state!r}]].dropna()\ny = (d[{state!r}] == d[{state!r}].max()).astype(int)\nprint(roc_auc_score(y, d[{tests[0]!r}]))\n"
     return res

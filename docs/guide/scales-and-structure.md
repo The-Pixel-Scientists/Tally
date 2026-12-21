@@ -50,6 +50,7 @@ Its options:
 - **Hide loadings below**: a number from 0 to 0.9; 0.3 to start with.
 - **Save factor scores as new variables**: off to start with.
 - **Scree plot**: on to start with.
+- **Heat map of the loadings**: off to start with. Every loading as a shaded cell, variables in the order of the loadings table, so the groups each factor gathers show as blocks.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

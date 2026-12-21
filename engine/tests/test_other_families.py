@@ -160,6 +160,14 @@ def test_factor_scores_are_saved(s):
     assert len(scores) == ref("scale", "n") and abs(scores["PC1"].mean()) < 1e-9 and abs(scores["PC1"].corr(scores["PC2"])) < 1e-6
 
 
+def test_loadings_heat_map_follows_the_loadings_table(s):
+    out = s.run("factor", {"loadings": True, "hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
+    heat = next(c for c in out.charts() if c["kind"] == "heat")
+    rows = out.table("Rotated loadings")["rows"]
+    assert heat["rows"] == [r["variable"] for r in rows] and heat["cols"] == ["Component 1", "Component 2"]
+    assert all(abs(h[0] - r["f0"]) < 1e-12 for h, r in zip(heat["values"], rows)) and heat["min"] == -1 and "scale" not in heat
+
+
 def test_correspondence(s):
     r = ref("correspondence")
     out = s.run("correspondence", row=["region"], column=["transport"])
@@ -184,12 +192,25 @@ def test_discriminant(s):
     notes = out.table("Classification")["footnotes"][0]
     assert f"{100 * r['lda_acc']:.1f}% of cases classified correctly" in notes and f"{100 * r['lda_cv']:.1f}% when each case is left out" in notes
     assert len(coef["rows"]) == 3
+    chart = s.run("discriminant", {"confusion": True}, group=["region"], vars=["score1", "score2", "age"]).charts()[-1]
+    table = out.table("Classification")["rows"]
+    assert chart["scale"] == "sequential" and chart["min"] == 0 and chart["max"] == 100
+    for row, cells in zip(table, chart["values"]):
+        total = sum(v for k, v in row.items() if k.startswith("p"))
+        assert all(abs(cells[j] - 100 * row[f"p{j}"] / total) < 1e-9 for j in range(len(cells)))
+        assert abs(cells[table.index(row)] - row["right"]) < 1e-9
 
 
 def test_roc(s):
     r = ref("classify")
     row = s.run("roc", tests=["score1"], state=["satisfied"]).table("Area under")["rows"][0]
     close(row["auc"], r["auc"]); close(row["se"], r["auc_se"])
+    out = s.run("roc", tests=["score1", "score2"], state=["satisfied"])
+    cut = out.table("Best cut-off")["rows"]
+    marked = out.charts()[0]["points"]
+    assert [m["series"] for m in marked] == ["score1", "score2"] and [m["label"] for m in marked] == [f"Cut-off {c['cut']:g}" for c in cut]
+    for m, c in zip(marked, cut):
+        assert abs(m["y"] - c["sens"] / 100) < 1e-9 and abs(1 - m["x"] - c["spec"] / 100) < 1e-9
 
 
 def test_clusters(s, study):
@@ -227,6 +248,20 @@ def test_tree(s):
     assert out.table("The tree")["rows"][0]["node"] == "All cases" and out.table("Accuracy")["rows"][0]["value"] > 50
     reg = s.run("tree", {"depth": 2}, dependent=["score2"], covariates=["score1", "age"])
     assert reg.table("Accuracy")["rows"][0]["value"] > 0.4        # score2 was made from score1
+    out = s.run("tree", {"depth": 2, "confusion": True}, dependent=["satisfied"], covariates=["age", "score1"])
+    diagram, conf = (next(c for c in out.charts() if c["kind"] == k) for k in ("tree", "heat"))
+    leaves, stack = [], [diagram["root"]]
+    while stack:
+        node = stack.pop()
+        stack.extend(node["children"])
+        if not node["children"]:
+            leaves.append(node)
+        else:
+            assert sum(c["n"] for c in node["children"]) == node["n"] and len(node["children"]) == 2
+    ends = [r for r in out.table("The tree")["rows"] if r["end"] == "Yes"]
+    assert diagram["kind"] == "tree" and sorted(x["n"] for x in leaves) == sorted(r["n"] for r in ends) and diagram["root"]["n"] == out.table("The tree")["rows"][0]["n"]
+    assert conf["kind"] == "heat" and conf["scale"] == "sequential" and all(abs(sum(r) - 100) < 1e-9 for r in conf["values"])
+    assert [c["kind"] for c in s.run("tree", {"depth": 2, "confusion": True}, dependent=["score2"], covariates=["score1"]).charts()] == ["tree", "bar"]
 
 
 # ---------------------------------------------------------------- survival
