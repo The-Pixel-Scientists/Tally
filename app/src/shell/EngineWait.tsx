@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
+import { inDesktop, openLogFolder } from './desktop.ts';
 
 export function Working({ label }: { label: string }) {
   return (
@@ -30,7 +31,15 @@ export function EngineWait() {
       <div className="m-auto flex max-w-md flex-col items-center gap-3 text-center" role="alert">
         <p className="font-semibold">The engine could not start</p>
         <p className="text-sm text-muted">{engineMessage ?? 'Tally’s statistics engine stopped before it was ready.'}</p>
-        {engine?.life && <Button onClick={() => void engine.life?.restart()}>Try again</Button>}
+        {engine?.life && (
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button variant="primary" onClick={() => void engine.life?.restart()}>
+              Try again
+            </Button>
+            {inDesktop() && <Button onClick={() => void openLogFolder().catch(() => undefined)}>Show the log</Button>}
+          </div>
+        )}
+        {inDesktop() && <p className="text-xs text-muted">If it keeps failing, the log helps us see why: attach tally.log to a bug report.</p>}
       </div>
     );
   }

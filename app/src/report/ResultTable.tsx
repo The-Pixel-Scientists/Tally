@@ -128,7 +128,8 @@ function CopyTable({ block }: { block: TableBlock }) {
           setTimeout(() => setCopied(false), 1600);
         });
       }}
-      aria-label={copied ? `Copied ${block.title || 'the table'}` : `Copy ${block.title || 'the table'}`}
+      // The name starts with the words shown, as speech recognition users say them.
+      aria-label={copied ? `Copied table: ${block.title || 'the table'}` : `Copy table: ${block.title || 'the table'}`}
       className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-xs text-muted hover:text-ink"
     >
       <Icon name={copied ? 'check' : 'copy'} className="size-3.5" />

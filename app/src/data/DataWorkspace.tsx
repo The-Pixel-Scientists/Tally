@@ -84,9 +84,11 @@ function OpenFile({ file }: { file: DataFile }) {
       >
         <Primitive.List aria-label="Views of the file" className="-mb-px flex gap-x-5">
           {tabs.map((t) => (
-            <Primitive.Trigger key={t.id} value={t.id} className={tabClass} aria-label={t.id === 'check' && count > 0 ? `Data check: ${count} to ${fixes > 0 ? `look at, ${fixes} of them to fix` : 'look at'}` : undefined}>
+            <Primitive.Trigger key={t.id} value={t.id} className={tabClass} aria-label={t.id === 'check' && count > 0 ? `Data check ${count} to ${fixes > 0 ? `look at, ${fixes} of them to fix` : 'look at'}` : undefined}>
               <Icon name={t.icon} />
               {t.label}
+              {/* A space, so the words shown read "Data check 2", as the tab's name begins. */}
+              {t.id === 'check' && count > 0 && ' '}
               {t.id === 'check' && count > 0 && (
                 <span aria-hidden="true" className={cx('rounded-full px-1.5 text-xs font-semibold tabular-nums', fixes > 0 ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning')}>
                   {count}

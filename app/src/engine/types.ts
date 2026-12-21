@@ -120,6 +120,23 @@ export interface DataFile {
 
 export type Cell = string | number | null;
 
+/** The engine's MCP server for an AI assistant the person runs themselves (#128). Off unless they turn it on. */
+export interface Assistant {
+  enabled: boolean;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  /** A ready {"mcpServers": {"tally": ...}} block for the person to paste into their assistant's settings. */
+  config: unknown;
+}
+
+export interface AssistantCall {
+  at: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+  outcome: string;
+}
+
 export interface RowWindow {
   offset: number;
   total: number;

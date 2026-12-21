@@ -116,6 +116,13 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       file.name = name.trim();
       return copy(file);
     },
+    assistant: async () => {
+      throw cannot('connect an assistant');
+    },
+    setAssistant: async () => {
+      throw cannot('connect an assistant');
+    },
+    assistantActivity: async () => [],
     saveProject: async () => {
       throw cannot('save a project');
     },

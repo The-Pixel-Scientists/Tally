@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Assistant, AssistantCall } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -88,6 +88,11 @@ export interface Engine {
   duplicateFile(id: string): Promise<FileSummary>;
   /** Saves the file, its results and steps as a .tally project: to path, or where it was last saved. */
   saveProject(id: string, path?: string): Promise<DataFile>;
+  /** The MCP server's settings (#128). */
+  assistant(): Promise<Assistant>;
+  setAssistant(enabled: boolean): Promise<Assistant>;
+  /** The newest calls an assistant made: results and summaries only, never rows. */
+  assistantActivity(): Promise<AssistantCall[]>;
   /** Removes a file and its results for good. */
   deleteFile(id: string): Promise<void>;
 }

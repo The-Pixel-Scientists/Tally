@@ -14,6 +14,7 @@ import type { Mode } from '../app/store.tsx';
 import { ModeChoice } from '../analyse/ModeChoice.tsx';
 import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { AddonSettings } from './AddonSettings.tsx';
+import { AssistantSettings } from './AssistantSettings.tsx';
 import { desktopAddons, inDesktop } from './desktop.ts';
 import type { AddonApi } from './desktop.ts';
 import { FONTS, SIZES, setReading, useReading } from '../app/reading.ts';
@@ -80,6 +81,7 @@ export function PreferencesDialog({ open, onOpenChange, addons = inDesktop() ? d
         <ReadingSettings />
         <ShortcutSettings />
         {addons && <AddonSettings api={addons} />}
+        <AssistantSettings />
       </div>
     </Dialog>
   );
