@@ -31,7 +31,15 @@ on:
   # runners are shared by every branch.
   pull_request:
     types: [opened, synchronize, reopened, labeled]
+  # By hand, "release" builds and signs the updater files exactly as a
+  # release does, without tagging or publishing anything: a check of the
+  # signing set-up before a tag.
   workflow_dispatch:
+    inputs:
+      release:
+        description: Sign the updater files as a release would
+        type: boolean
+        default: false
   # release.yml calls this with release: true to build signed updater files.
   workflow_call:
     inputs:
@@ -203,7 +211,12 @@ jobs:
               missing=1
             fi
             [ "$missing" = 0 ] || exit 1
-            extra=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+            # The CLI checks each updater signature against the public key in
+            # the config, so the key goes there as well as into the shell.
+            extra=(--config "$($PY -c 'import json, os; print(json.dumps({"bundle": {"createUpdaterArtifacts": True}, "plugins": {"updater": {"pubkey": os.environ["TALLY_UPDATER_PUBKEY"]}}}))')")
+            # The macOS updater file comes from the app bundle, which is
+            # only made into one when "app" is asked for.
+            if [ "$RUNNER_OS" = macOS ]; then BUNDLES="app,$BUNDLES"; fi
           fi
           cargo tauri build --config tauri.bundle.conf.json "${extra[@]}" --bundles "$BUNDLES"
       - name: Gather the installers and record their sizes
