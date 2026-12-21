@@ -3,6 +3,7 @@
 import { Tabs as Primitive } from 'radix-ui';
 import { useState } from 'react';
 
+import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -25,9 +26,9 @@ const tabClass = cx(
   'aria-selected:after:bg-accent',
 );
 
-export function DataWorkspace() {
+export function DataWorkspace({ onOpenFile }: { onOpenFile: () => void }) {
   const { file } = useStore();
-  if (!file) return <EmptyData />;
+  if (!file) return <EmptyData onOpenFile={onOpenFile} />;
   return <OpenFile file={file} />;
 }
 
@@ -139,12 +140,22 @@ function FileState({ icon, label, value, onClear, clear }: { icon: IconName; lab
   );
 }
 
-function EmptyData() {
+function EmptyData({ onOpenFile }: { onOpenFile: () => void }) {
+  const { openSample, opening } = useStore();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
       <Icon name="open" className="size-8 text-muted" />
       <h1 className="text-xl font-semibold">Open a file to begin</h1>
       <p className="max-w-sm text-muted">CSV, SPSS, Stata, SAS, Excel, OpenDocument, JSON and Parquet files open here. Use the plus beside Files, drop a file on this window, or paste a table copied from a spreadsheet.</p>
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
+        <Button variant="primary" onClick={onOpenFile} aria-keyshortcuts="Control+O Meta+O">
+          Open a file…
+        </Button>
+        <Button onClick={() => void openSample()} aria-disabled={opening !== null || undefined}>
+          Try the sample survey
+        </Button>
+      </div>
+      <p className="max-w-sm text-xs text-muted">The sample is 600 made-up respondents, so you can try every analysis before using your own data.</p>
     </div>
   );
 }

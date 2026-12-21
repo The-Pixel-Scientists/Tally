@@ -133,7 +133,7 @@ function Window() {
         {loading ? (
           <EngineWait />
         ) : workspace === 'data' ? (
-          <DataWorkspace />
+          <DataWorkspace onOpenFile={openFile} />
         ) : workspace === 'analyse' ? (
           <AnalyseWorkspace />
         ) : (
