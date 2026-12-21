@@ -1,0 +1,124 @@
+# Getting started with Tally
+
+Tally runs statistics on your own computer. Your data stays on it: nothing is
+sent anywhere unless you turn on an AI assistant and choose to let it read your
+results.
+
+This guide takes you from opening Tally to a finished report. Shortcuts are
+written for Windows and Linux; on a Mac, use Cmd where it says Ctrl.
+
+Last updated 21 December 2026.
+
+## The first time you open Tally
+
+Tally asks how you would like to choose your analyses:
+
+- **Basic** walks you from your question to the right test, a step at a time,
+  and explains its choice.
+- **Expert** lists all 55 analyses, with every setting in view.
+
+You can change this at any time in Preferences (Ctrl+,).
+
+## Open your data
+
+Choose **Open a file…** (Ctrl+O), drop a file on the window, or paste a table
+copied from a spreadsheet. Tally reads CSV and other text files, Excel,
+OpenDocument, SPSS, Stata, SAS, Parquet and JSON. Variable and value labels come
+across from SPSS and Stata files, and missing-value codes from SPSS.
+
+To try Tally before using your own data, choose **Try the sample survey**. It is
+600 made-up respondents to a clinic survey, with labels on every question.
+
+If a file looks too large for the memory on your computer, Tally says so before
+reading it, and you choose whether to go ahead.
+
+## The Data workspace (Ctrl+1)
+
+- **Cases** shows the data. Type into a cell to change it. Click a column's
+  heading, or press Alt+Up or Alt+Down in it, to sort the view.
+- **Variables** lists every variable. Choose one to change its name, label,
+  measure (nominal, ordinal or scale), value labels and missing-value codes.
+- **Data check** lists what is worth a look before you analyse, such as codes
+  that look like missing values or a variable read as text. Where one safe
+  change would fix it, the check offers it as a button.
+- **Steps** lists every change you have made to the file. Undo the newest, or
+  go back to before any step.
+
+The **Change** menu holds the rest: compute a variable, recode values, cut into
+bands, select or sort cases, weight cases (with a survey design if you have
+one), split the output by group, merge files, summarise by group and
+restructure.
+
+## The Analyse workspace (Ctrl+2)
+
+In **Basic**, answer four steps: your question, the variables, a look at them,
+and the test Tally suggests, with the reason it chose it.
+
+In **Expert**, choose an analysis from the list, or press Ctrl+K and type its
+name. Add variables to each slot, set the options, and choose **Run** (or press
+Ctrl+Enter). On smaller files a preview updates as you go. Press Escape to stop
+a long analysis.
+
+Expert can keep an analysis's options as a **preset**, to use again on any file.
+Mark one as the starting point and the analysis opens with it.
+
+## The Report workspace (Ctrl+3)
+
+Every result starts with a plain sentence saying what was found, then its tables
+and charts.
+
+- Click a table's column heading to sort it. **Copy table** puts it on the
+  clipboard ready to paste into Word or a spreadsheet.
+- Under each chart, **Description and data** gives the chart in words and the
+  figures behind it. Tab to a chart and use the arrow keys to read its values one
+  by one.
+- **Save chart** saves it as SVG or PNG.
+- Add your own **headings** and **notes**, and move any item up or down, or with
+  Alt+Up and Alt+Down.
+- **Repeat from** runs another file's report on this file: the same analyses,
+  headings and notes.
+- **Download** gives the report as a Word document, an Excel workbook, a web
+  page, or a Python script that works every result out again from the data.
+
+## Save your work
+
+**Save** (Ctrl+S) keeps the data, its steps and the report together as a Tally
+project (.tally). **Save As** (Ctrl+Shift+S) saves a copy somewhere new. If you
+close Tally with unsaved changes, it asks first.
+
+## Make Tally fit you
+
+In Preferences (Ctrl+,):
+
+- **Appearance**: light, dark, or the same as your computer.
+- **Reading**: a larger text size, a font for results and data (including a
+  serif and a wide one), and whether results stay dark on light in the dark
+  scheme.
+- **Shortcuts**: after you click a button that has a shortcut, a quiet tip names
+  it. Turn the tips off here.
+- **Add-ons**: DuckDB, for very large files. It is only offered when a file
+  would benefit.
+- **AI assistant**: Tally has no AI built in. If you use an assistant that can
+  connect to other apps, you can let it read your results and summaries, and
+  separately let it make gentler changes to the data. Both are off unless you
+  turn them on, and what the assistant reads goes to the company that runs it.
+
+In a narrow or zoomed window, the side column folds behind a **Workspaces and
+files** button.
+
+## Keyboard shortcuts
+
+| Keys | What they do |
+|---|---|
+| Ctrl+K | Find a workspace, analysis, variable or action |
+| Ctrl+1, Ctrl+2, Ctrl+3 | Go to Data, Analyse or Report |
+| Ctrl+O | Open a file |
+| Ctrl+S, Ctrl+Shift+S | Save the project, or save it somewhere new |
+| Ctrl+, | Open Preferences |
+| Ctrl+/ | Show every shortcut |
+| Ctrl+Enter | Run the analysis |
+| Alt+Up, Alt+Down | Sort the cases by a column, or move a report item |
+
+---
+
+This guide is licensed under [CC BY 4.0](../LICENSE-docs), as is the rest of `docs/`.
