@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, ForestChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, ForestChart, MosaicChart, RainChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -307,6 +307,191 @@ function forest(c: ForestChart, p: ChartTheme, width: number): Built {
   return { plot, legend: pooled.length > 0 ? [{ name: pooled[0]!.label, colour: p.series[0]! }] : [] };
 }
 
+/** Where each answer's segment of an item's bar starts and ends, centred on the middle answer. */
+export function divergingSegments(c: DivergingChart) {
+  const k = c.categories.length;
+  const below = c.neutral ?? k / 2;
+  return c.items.flatMap((item, row) => {
+    const v = c.categories.map((_, i) => item.values[i] ?? 0);
+    let at = -(v.slice(0, below).reduce((a, b) => a + b, 0) + (c.neutral === null ? 0 : v[c.neutral]! / 2));
+    return v.map((share, i) => {
+      const seg = { row, item: item.name, answer: c.categories[i]!, index: i, share, x1: at, x2: at + share };
+      at += share;
+      return seg;
+    });
+  });
+}
+
+function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
+  const k = c.categories.length;
+  const segs = divergingSegments(c);
+  const colour = Plot.scale({ color: { type: 'diverging', domain: [0, k - 1], pivot: (k - 1) / 2, range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' } });
+  const fill = c.categories.map((_, i) => String(colour.apply(i)));
+  // The outer answers are strong enough to need light writing on them.
+  const strong = (i: number) => Math.abs(i - (k - 1) / 2) / ((k - 1) / 2 || 1) > 0.6;
+  const reach = Math.max(10, ...segs.map((s) => Math.max(-s.x1, s.x2)));
+  const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
+  const longest = Math.max(...c.items.map((i) => i.name.length), 4);
+  const keys = c.items.map((_, i) => String(i));
+  const names = new Map(c.items.map((item, i) => [String(i), item.name]));
+  const rows = segs.map((s) => ({ ...s, key: String(s.row), mid: (s.x1 + s.x2) / 2 }));
+  const plot = render({
+    width,
+    height: Math.max(120, c.items.length * 34 + 56),
+    marginLeft: Math.min(220, 16 + longest * 6.5),
+    style: { color: p.muted, background: 'transparent' },
+    x: { label: axisLabel(c.x_label), domain: [-reach, reach], nice: true, tickFormat: (v: number) => `${Math.abs(v)}%` },
+    y: { domain: keys, tickFormat: (key: string) => names.get(key) ?? '', label: null, tickSize: 0, padding: 0.25 },
+    marks: [
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.barX(rows, {
+        y: 'key',
+        x1: 'x1',
+        x2: 'x2',
+        fill: (d: (typeof rows)[number]) => fill[d.index],
+        insetLeft: 1,
+        insetRight: 1,
+        channels: { Item: 'item', Answer: 'answer', Share: 'share' },
+        tip: { format: { y: false, x1: false, x2: false, fill: false, Share: fmt } },
+      }),
+      Plot.text(
+        rows.filter((r) => r.share >= 7 && r.index !== c.neutral),
+        { y: 'key', x: 'mid', text: (d: (typeof rows)[number]) => fixed(d.share, 0), fill: (d: (typeof rows)[number]) => (strong(d.index) ? p.surface : p.ink), fontSize: 11 },
+      ),
+      // The middle answer's figure sits just right of the centre line, clear of it.
+      Plot.text(
+        rows.filter((r) => r.share >= 7 && r.index === c.neutral),
+        { y: 'key', x: 0, dx: 6, textAnchor: 'start', text: (d: (typeof rows)[number]) => fixed(d.share, 0), fill: p.ink, fontSize: 11 },
+      ),
+      Plot.ruleX([0], { stroke: p.ink, strokeWidth: 1.5 }),
+    ],
+  });
+  return { plot, legend: c.categories.map((name, i) => ({ name, colour: fill[i]! })) };
+}
+
+/** A small, fixed spread for the points, so the same chart draws the same every time. */
+const jitter = (i: number) => (((i * 2654435761) >>> 0) % 1000) / 1000;
+
+function rain(c: RainChart, p: ChartTheme, width: number): Built {
+  const g = c.groups;
+  const top = Math.max(1e-12, ...g.flatMap((x) => x.density.map((d) => d[1])));
+  // Each group sits on a band one unit tall: the cloud above its line, the box on it, the points below.
+  const cloud = g.flatMap((x, i) => x.density.map(([v, d]) => ({ v, y1: i, y2: i - 0.55 * (d / top), name: x.name })));
+  const rainDrops = g.flatMap((x, i) => x.points.map((v, k) => ({ v, y: i + 0.14 + 0.26 * jitter(k + 1), name: x.name })));
+  const names = new Map(g.map((x, i) => [i, x.name]));
+  const longest = Math.max(...g.map((x) => x.name.length), 4);
+  const plot = render({
+    width,
+    height: Math.max(160, g.length * 120 + 50),
+    marginLeft: g.length > 1 ? Math.min(220, 16 + longest * 6.5) : 16,
+    marginRight: 28,
+    style: { color: p.muted, background: 'transparent' },
+    x: { label: axisLabel(c.x_label), nice: true },
+    y: { domain: [g.length - 0.5, -0.65], label: g.length > 1 ? axisLabel(c.y_label) : null, ticks: g.length > 1 ? g.map((_, i) => i) : [], tickFormat: (i: number) => names.get(i) ?? '', tickSize: 0 },
+    marks: [
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      ...g.map((x) => Plot.areaY(cloud.filter((d) => d.name === x.name), { x: 'v', y1: 'y1', y2: 'y2', fill: p.mark, fillOpacity: 0.3, stroke: p.mark, strokeWidth: 1.5, curve: 'basis' })),
+      Plot.ruleY(g.map((x, i) => ({ ...x, y: i + 0.06 })), { y: 'y', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 1.25 }),
+      Plot.rect(g.map((x, i) => ({ ...x, y1: i + 0.01, y2: i + 0.11 })), {
+        x1: 'q1',
+        x2: 'q3',
+        y1: 'y1',
+        y2: 'y2',
+        fill: p.surface,
+        stroke: p.ink,
+        strokeWidth: 1.5,
+        channels: { Group: 'name', N: 'n', Median: 'median', Mean: 'mean', Q1: 'q1', Q3: 'q3' },
+        tip: { format: { x1: false, x2: false, y1: false, y2: false } },
+      }),
+      Plot.ruleX(g.map((x, i) => ({ ...x, y1: i + 0.01, y2: i + 0.11 })), { x: 'median', y1: 'y1', y2: 'y2', stroke: p.ink, strokeWidth: 2.5 }),
+      Plot.dot(rainDrops, { x: 'v', y: 'y', r: 1.8, fill: p.mark, fillOpacity: 0.55 }),
+    ],
+  });
+  return { plot, legend: [] };
+}
+
+function dots(c: DotChart, p: ChartTheme, width: number): Built {
+  const rows = c.rows.map((r, i) => ({ ...r, key: String(i) }));
+  const names = new Map(rows.map((r) => [r.key, r.label]));
+  const longest = Math.max(...rows.map((r) => r.label.length), 4);
+  const fmt = (v: number) => fixed(v, c.decimals);
+  const plot = render({
+    width,
+    height: Math.max(120, rows.length * 30 + 56),
+    marginLeft: Math.min(220, 16 + longest * 6.5),
+    style: { color: p.muted, background: 'transparent' },
+    x: { label: axisLabel(c.x_label), nice: true },
+    y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => names.get(k) ?? '', label: null, tickSize: 0, padding: 0.4 },
+    marks: [
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 2 }),
+      Plot.dot(rows, {
+        y: 'key',
+        x: 'est',
+        r: 5,
+        fill: p.mark,
+        stroke: p.surface,
+        strokeWidth: 2,
+        channels: { Variable: 'label', Estimate: 'est', From: 'lo', To: 'hi', N: 'n' },
+        tip: { format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } },
+      }),
+    ],
+  });
+  return { plot, legend: [{ name: '95% confidence interval', colour: p.ink, line: 'solid' }] };
+}
+
+/** Where each tile of a mosaic sits: columns left to right with a gap between, the first answer at the top. */
+export function mosaicTiles(c: MosaicChart, gap = 1) {
+  let left = 0;
+  return c.cols.flatMap((col, j) => {
+    const w = c.widths[j] ?? 0;
+    const x1 = left;
+    left += w + gap;
+    let top = 100;
+    return c.rows.map((row, i) => {
+      const h = c.heights[j]?.[i] ?? 0;
+      const tile = { col, row, i, j, x1, x2: x1 + w, y1: top - h, y2: top, share: h, width: w };
+      top -= h;
+      return tile;
+    });
+  });
+}
+
+function mosaic(c: MosaicChart, p: ChartTheme, width: number): Built {
+  const rows = c.rows.slice(0, MAX_SERIES);
+  const tiles = mosaicTiles({ ...c, rows }).filter((t) => t.share > 0 && t.width > 0);
+  const end = c.widths.reduce((a, b) => a + b, 0) + (c.cols.length - 1);
+  const centres = c.cols.map((_, j) => {
+    const t = tiles.find((x) => x.j === j);
+    return t ? (t.x1 + t.x2) / 2 : NaN;
+  });
+  const names = new Map(centres.map((x, j) => [x, c.cols[j]!]));
+  const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
+  const plot = render({
+    width,
+    height: 320,
+    marginLeft: 52,
+    marginBottom: c.cols.some((x) => x.length > 10) && c.cols.length > 4 ? 64 : 40,
+    style: { color: p.muted, background: 'transparent' },
+    x: { domain: [0, end], label: axisLabel(c.x_label), ticks: centres.filter(Number.isFinite), tickFormat: (x: number) => names.get(x) ?? '', tickSize: 0, tickRotate: c.cols.some((x) => x.length > 10) && c.cols.length > 4 ? -30 : 0 },
+    y: { domain: [0, 100], label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}%` },
+    marks: [
+      Plot.rect(tiles, {
+        x1: 'x1',
+        x2: 'x2',
+        y1: 'y1',
+        y2: 'y2',
+        fill: (d: (typeof tiles)[number]) => p.series[d.i],
+        insetTop: 1,
+        insetBottom: 1,
+        channels: { Group: 'col', Answer: 'row', Share: 'share', 'Share of cases': 'width' },
+        tip: { format: { x1: false, x2: false, y1: false, y2: false, fill: false, Share: fmt, 'Share of cases': fmt } },
+      }),
+    ],
+  });
+  return { plot, legend: rows.map((name, i) => ({ name, colour: p.series[i]! })) };
+}
+
 /** Draws a chart, or returns no plot for a kind this package does not know. */
 export function build(chart: Chart, palette: ChartTheme, width: number): Built {
   switch (chart.kind) {
@@ -326,6 +511,14 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return segments(chart, palette, width);
     case 'forest':
       return forest(chart, palette, width);
+    case 'diverging':
+      return diverging(chart, palette, width);
+    case 'mosaic':
+      return mosaic(chart, palette, width);
+    case 'dots':
+      return dots(chart, palette, width);
+    case 'rain':
+      return rain(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

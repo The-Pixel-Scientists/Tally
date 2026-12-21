@@ -28,7 +28,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Chart**: “Bar chart” (to start with) or “No chart”.
+- **Chart**: “Bar chart” (to start with), “One chart of all the items, centred on the middle answer” or “No chart”.
 - **Order**: “By value” (to start with) or “Most common first”.
 - **95% confidence intervals for the percentages**: off to start with.
 - **Mean, median and spread for numbers**: off to start with.
@@ -49,6 +49,7 @@ Its options:
 
 - **Show**: any of “N”, “Mean”, “Std. error”, “Std. deviation”, “Variance”, “Minimum”, “Maximum”, “Range”, “Sum”, “Median”, “25th percentile”, “75th percentile”, “Skewness” and “Kurtosis”; to start with, “N”, “Mean”, “Std. error”, “Std. deviation”, “Minimum” and “Maximum”.
 - **95% confidence interval for the mean**: off to start with.
+- **Dot plot of the means with their 95% intervals**: off to start with. One axis for all of them, so it suits measures on the same scale, such as the items of a questionnaire.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -66,7 +67,7 @@ What goes in its boxes:
 Its options:
 
 - **Tests of normality**: on to start with.
-- **Plots**: any of “Boxplot”, “Histogram” and “Normal Q-Q plot”; to start with, “Boxplot” and “Histogram”.
+- **Plots**: any of “Boxplot”, “Raincloud plot”, “Histogram” and “Normal Q-Q plot”; to start with, “Boxplot” and “Histogram”.
 - **Five highest and lowest values**: off to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
@@ -96,6 +97,7 @@ Its options:
 - **Compare the groups' percentages, pair by pair**: off to start with. A two-proportion z-test on each answer, for up to six groups. On a weighted file it uses the groups' effective sample sizes, as many survey reports do.
 - **95% confidence intervals for the column percentages**: off to start with. Each column is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method.
 - **Clustered bar chart**: on to start with.
+- **Mosaic plot**: off to start with. Each group is a column as wide as its share of the cases, split by the share giving each answer within it. For up to 8 answers and 12 groups.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

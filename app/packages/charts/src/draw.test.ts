@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, drawChart, logTicks } from './draw.ts';
+import { build, divergingSegments, drawChart, logTicks, mosaicTiles } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -31,6 +31,10 @@ const charts: Chart[] = [
   { kind: 'scatter', title: 'Groups', x_label: '', y_label: '', points: [[1, 2, 0], [2, 3, 1]], groups: ['a', 'b'], flip_y: true },
   { kind: 'segments', title: 'Dendrogram', y_label: 'Distance', segments: [[[5, 0], [5, 1], [15, 1], [15, 0]]], leaves: ['1', '2'], leaf_step: 10, leaf_start: 5, cut: 0.5 },
   { kind: 'forest', title: 'Forest', x_label: 'Odds ratio', rows: [{ label: 'age', est: 1.2, lo: 0.9, hi: 1.6 }, { label: 'Pooled', est: 1.1, lo: 1, hi: 1.3, summary: true }], ref: 1, log: true },
+  { kind: 'rain', title: 'Rain', x_label: 'income', y_label: 'region', groups: [{ name: 'North', n: 3, q1: 1, median: 2, q3: 3, lo: 1, hi: 3, mean: 2, density: [[0, 0.1], [2, 0.3], [4, 0.1]], points: [1, 2, 3] }, { name: 'South', n: 2, q1: 2, median: 3, q3: 4, lo: 2, hi: 4, mean: 3, density: [[1, 0.2], [3, 0.4], [5, 0.2]], points: [2, 4] }] },
+  { kind: 'dots', title: 'Means', x_label: 'Mean', rows: [{ label: 'q1', est: 3.1, lo: 3.0, hi: 3.2, n: 600 }, { label: 'q2', est: 2.9, lo: 2.8, hi: 3.0 }], decimals: 2 },
+  { kind: 'mosaic', title: 'Mosaic', x_label: 'gender', y_label: '% within gender', rows: ['North', 'South'], cols: ['Men', 'Women'], widths: [40, 60], heights: [[25, 75], [50, 50]], decimals: 1 },
+  { kind: 'diverging', title: 'Scale', x_label: '% of cases with an answer', categories: ['Disagree', 'Neither', 'Agree'], items: [{ name: 'q1', values: [20, 30, 50] }, { name: 'q2', values: [40, 40, 20] }], neutral: 1, decimals: 1 },
 ];
 
 describe('charts', () => {
@@ -38,6 +42,36 @@ describe('charts', () => {
     const built = build(chart, palette, 600);
     expect(built.plot).not.toBeNull();
     expect(built.plot?.querySelector('g')).not.toBeNull();
+  });
+
+  it('centres a rating scale on its middle answer, and names every answer in the legend', () => {
+    const scale = charts.find((c) => c.kind === 'diverging')!;
+    if (scale.kind !== 'diverging') throw new Error('no scale');
+    const q1 = divergingSegments(scale).filter((s) => s.row === 0);
+    // Disagree 20 sits left of the middle answer's 30, split 15 and 15 across the centre.
+    expect(q1.map((s) => [s.x1, s.x2])).toEqual([[-35, -15], [-15, 15], [15, 65]]);
+    const even = divergingSegments({ ...scale, categories: ['No', 'Yes'], items: [{ name: 'q', values: [30, 70] }], neutral: null });
+    expect(even.map((s) => [s.x1, s.x2])).toEqual([[-30, 0], [0, 70]]);
+    const legend = build(scale, palette, 600).legend;
+    expect(legend.map((l) => l.name)).toEqual(['Disagree', 'Neither', 'Agree']);
+    expect(legend[0]!.colour).not.toBe(legend[2]!.colour);
+    expect(chartTable(scale)?.rows).toEqual([['q1', '20.0%', '30.0%', '50.0%'], ['q2', '40.0%', '40.0%', '20.0%']]);
+    expect(describeChart({ ...scale, description: undefined })).toMatch(/centred on the middle answer, Neither/);
+  });
+
+  it("sizes a mosaic's columns by their share of the cases and its tiles by the share within", () => {
+    const m = charts.find((c) => c.kind === 'mosaic')!;
+    if (m.kind !== 'mosaic') throw new Error('no mosaic');
+    const tiles = mosaicTiles(m, 1);
+    expect(tiles.map((t) => [t.x1, t.x2, t.y1, t.y2])).toEqual([[0, 40, 75, 100], [0, 40, 0, 75], [41, 101, 50, 100], [41, 101, 0, 50]]);
+    expect(build(m, palette, 600).legend.map((l) => l.name)).toEqual(['North', 'South']);
+    expect(chartTable(m)?.rows).toEqual([['Men', '40.0%', '25.0%', '75.0%'], ['Women', '60.0%', '50.0%', '50.0%']]);
+  });
+
+  it("tabulates a dot plot's estimates and intervals", () => {
+    const d = charts.find((c) => c.kind === 'dots')!;
+    expect(chartTable(d)?.rows).toEqual([['q1', '3.10', '3.00', '3.20', '600'], ['q2', '2.90', '2.80', '3.00', '']]);
+    expect(describeChart({ ...d, description: undefined })).toBe('Dot plot of 2 estimates of the mean, each with a line for its 95% confidence interval: q1, 3.10 and q2, 2.90.');
   });
 
   it('keeps a dashed reference line out of the series colours', () => {

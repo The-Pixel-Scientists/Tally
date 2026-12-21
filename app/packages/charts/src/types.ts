@@ -100,6 +100,78 @@ export interface ForestChart {
 }
 
 /**
+ * The items of a rating scale, each a bar centred on the middle answer:
+ * answers below it to the left, those above to the right, and the middle
+ * answer, when there is one, split across the centre.
+ */
+export interface DivergingChart {
+  kind: 'diverging';
+  title: string;
+  x_label: string;
+  /** The answers, lowest first. */
+  categories: string[];
+  /** Each item's percentage giving each answer, in the order of categories. */
+  items: { name: string; values: number[]; n?: number }[];
+  /** The index of the middle answer, or null for an even scale. */
+  neutral: number | null;
+  decimals: number;
+}
+
+/**
+ * A raincloud for each group: the shape of its spread as a curve, a box
+ * plot, and its cases as points.
+ */
+export interface RainChart {
+  kind: 'rain';
+  title: string;
+  /** The measure, along the axis. */
+  x_label: string;
+  /** The groups, if any. */
+  y_label: string;
+  groups: {
+    name: string;
+    n: number;
+    q1: number;
+    median: number;
+    q3: number;
+    lo: number;
+    hi: number;
+    mean: number;
+    /** [value, density] points of the curve. */
+    density: [number, number][];
+    points: number[];
+  }[];
+  note?: string;
+}
+
+/** Estimates, such as means, as dots with their 95% intervals as lines. */
+export interface DotChart {
+  kind: 'dots';
+  title: string;
+  x_label: string;
+  rows: { label: string; est: number; lo: number; hi: number; n?: number }[];
+  decimals: number;
+}
+
+/**
+ * A crosstab as tiles: each column (a group) as wide as its share of the
+ * cases, split into the share giving each row's answer within it.
+ */
+export interface MosaicChart {
+  kind: 'mosaic';
+  title: string;
+  x_label: string;
+  y_label: string;
+  rows: string[];
+  cols: string[];
+  /** Each column's share of the cases, in %. */
+  widths: number[];
+  /** For each column, the % giving each row's answer within it. */
+  heights: number[][];
+  decimals: number;
+}
+
+/**
  * The words around a chart, from version 2 of the engine's description
  * (#78). All are optional: a chart from an older result has none of them,
  * and the engine writes the headline and description one family of analyses
@@ -117,4 +189,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart) & ChartWords;

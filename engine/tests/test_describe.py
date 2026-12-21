@@ -24,6 +24,17 @@ def test_descriptives(s):
         close(row[key], r[key])
 
 
+def test_descriptives_dot_plot_draws_the_table_intervals(s, sw):
+    for study in (s, sw):
+        out = study.run("descriptives", {"chart": True, "ci": True}, vars=["q1", "q2", "q3"])
+        [c] = out.charts()
+        rows = out.tables()[0]["rows"]
+        assert c["kind"] == "dots" and [r["label"] for r in c["rows"]] == [r["variable"] for r in rows]
+        for dot, row in zip(c["rows"], rows):
+            # The very figures in the table: on a weighted file, its design-based intervals.
+            assert (dot["est"], dot["lo"], dot["hi"]) == (row["mean"], row["ci_lo"], row["ci_hi"])
+
+
 def test_explore(s):
     r = ref("describe", "income")
     out = s.run("explore", vars=["income"])
@@ -35,6 +46,22 @@ def test_explore(s):
     assert [c["kind"] for c in out.charts()] == ["box", "hist"]
 
 
+def test_explore_raincloud(s):
+    import numpy as np
+    from tally_engine.results import bandwidth_nrd0
+
+    # bw.nrd0(1:10): 0.9 * min(sd 3.0277, IQR 4.5 / 1.34) * 10^-0.2
+    assert bandwidth_nrd0(np.arange(1, 11)) == pytest.approx(0.9 * np.std(np.arange(1, 11), ddof=1) * 10 ** -0.2)
+    out = s.run("explore", {"plots": ["rain"], "normality": False}, vars=["income"], by=["region"])
+    [c] = out.charts()
+    assert c["kind"] == "rain" and len(c["groups"]) == 4
+    for g in c["groups"]:
+        x = np.array(g["density"])
+        assert np.trapezoid(x[:, 1], x[:, 0]) == pytest.approx(1, abs=0.01)
+        assert len(g["points"]) <= 400 and g["q1"] <= g["median"] <= g["q3"]
+    assert sum(g["n"] for g in c["groups"]) == out.tables()[0]["rows"][0]["n"] + sum(r["n"] for r in out.tables()[0]["rows"][1:])
+
+
 def test_frequencies(s):
     out = s.run("frequencies", vars=["region"])
     rows = out.tables()[0]["rows"]
@@ -43,12 +70,42 @@ def test_frequencies(s):
     assert out.charts()[0]["studio"]["chartType"] == "grouped"          # a bar chart can go to Chart Studio
 
 
+def test_frequencies_draws_a_rating_scale_as_one_chart(s):
+    out = s.run("frequencies", {"chart": "scale"}, vars=["q1", "q2", "q3"])
+    charts = out.charts()
+    assert [c["kind"] for c in charts] == ["diverging"]
+    c = charts[0]
+    assert len(c["categories"]) == 5 and c["neutral"] == 2
+    tables = out.tables()
+    for item, table in zip(c["items"], tables):
+        # The chart draws the table's valid percentages, answer by answer.
+        assert item["values"] == pytest.approx([r["valid_pct"] for r in table["rows"][:5]])
+        assert sum(item["values"]) == pytest.approx(100)
+    assert c["headline"] and c["description"].startswith("A bar for each of 3 items")
+
+
+def test_frequencies_falls_back_to_a_chart_each_when_the_answers_differ(s):
+    out = s.run("frequencies", {"chart": "scale"}, vars=["q1", "region"])
+    assert [c["kind"] for c in out.charts()] == ["bar", "bar"]
+    assert any("do not share the same answers" in n["text"] for n in out.result["blocks"] if n["type"] == "notice")
+
+
 def test_crosstab_chi_square(s):
     r = ref("crosstab")
     out = s.run("crosstabs", rows=["region"], cols=["satisfied"])
     tests = {x["test"]: x for x in out.table("chi-square")["rows"]}
     close(tests["Pearson chi-square"]["value"], r["chi2"]); close(tests["Pearson chi-square"]["p"], r["p"]); close(tests["Likelihood ratio"]["value"], r["lr"])
     close(out.row("strength", measure="Cramér's V")["value"], r["cramers_v"])
+
+
+def test_crosstabs_mosaic_draws_the_table_it_was_made_from(s):
+    out = s.run("crosstabs", {"chart": False, "mosaic": True}, rows=["region"], cols=["gender"])
+    [c] = out.charts()
+    assert c["kind"] == "mosaic" and c["rows"][:2] == ["North", "South"] and len(c["cols"]) == 2
+    assert sum(c["widths"]) == pytest.approx(100)
+    for col in c["heights"]:
+        assert sum(col) == pytest.approx(100)
+    assert c["description"].startswith("A mosaic of ") and c["headline"]
 
 
 def test_two_by_two(s):

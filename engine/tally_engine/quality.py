@@ -314,6 +314,33 @@ def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> li
 MANY_VALUES = 1000          # past this many different values, _no_answer_codes counts only the values that could be codes
 
 
+def _among(s: pd.Series, values) -> np.ndarray:
+    """Which of a number variable's values are among a few: Series.isin's
+    answer, worked by comparing with each in turn, which for a handful of
+    values on millions of cases takes a tenth of the time of isin's table."""
+    x = s.to_numpy(dtype="float64")
+    hit = np.zeros(len(x), dtype=bool)
+    for v in set(values):
+        hit |= x == float(v)
+    return hit
+
+
+def _distinct(var: dict, s: pd.Series) -> int:
+    """How many different values a number variable has once its missing
+    codes are set aside (s), or, for a measure with very many, a number of
+    them that is surely past MANY_VALUES: every use of the count asks only
+    whether it is past 1, 10, 60 or MANY_VALUES. The file's own count,
+    made when the column was saved (datasets.column_stats), is of the values
+    before the codes are set aside, and each code can take away only one;
+    it is used only when the count of values it was made from still holds."""
+    stats, codes = var.get("stats") or {}, [c for c in var.get("missing") or [] if isinstance(c, (int, float))]
+    if not var.get("missing_range") and isinstance(stats.get("distinct"), int) and isinstance(stats.get("valid"), int):
+        floor = stats["distinct"] - len(codes)
+        if floor > MANY_VALUES and (stats["valid"] >= len(s) if codes else stats["valid"] == len(s)):
+            return floor
+    return int(s.nunique())
+
+
 def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     """_no_answer_codes for a measure with many different values, with the
     same answer: the values it weighs are the labelled ones and the usual
@@ -328,13 +355,13 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
             continue
         if code_key(x) == k:
             candidates.add(x)
-    hits = s[s.isin(list(candidates))].value_counts()
+    hits = s[_among(s, candidates)].value_counts()
     present = {float(x): int(c) for x, c in hits.items()}
     found = [x for x in present if NO_ANSWER_LABEL.search(str(labels.get(code_key(x), "")))] if labels else []
     codes = set(NO_ANSWER_HIGH) | set(NO_ANSWER_LOW)
     named = {x for x in present if str(labels.get(code_key(x), "")).strip()} if labels else set()
     maybe = [x for x in present if x in codes and x not in found and x not in named]
-    rest = s[~s.isin(list(codes | set(found)))]
+    rest = s[~_among(s, codes | set(found))]
     if maybe and len(rest) and rest.min() < rest.max():          # at least two different values besides the codes
         low, high = float(rest.min()), float(rest.max())
         clear = max(3.0, 0.5 * (high - low))
@@ -361,7 +388,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         if have == 0:
             empty.append({"name": name, "note": "no values"})
             continue
-        distinct = int(s.nunique())
+        distinct = _distinct(v, s) if kind == "number" else int(s.nunique())
         if distinct == 1 and n > 1:
             constant.append({"name": name, "note": f"always {_show(json_value(s.iloc[0]))}"})
         if n and have / n < 1 - MOSTLY_MISSING:
@@ -370,7 +397,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         if kind == "number":
             found = _no_answer_codes(v, s, distinct)
             if found:
-                hit = int(s.isin(found).sum())
+                hit = int(_among(s, found).sum())
                 codes.append({"name": name, "note": f"{', '.join(_show(x) for x in found)} ({_n(hit, 'case')})", "_cases": hit})
                 code_fix.append({"name": name, "codes": found})
             labels = v.get("values") or {}
@@ -382,7 +409,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     unlabelled.append({"name": name, "note": f"{', '.join(_show(x) for x in bare[:6])}{' and more' if len(bare) > 6 else ''} ({_n(int(s.isin(bare).sum()), 'case')})"})
             # a survey weight is meant to be uneven, and has its own check (_weight)
             if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not (WEIGHT_NAME.search(name) and not NOT_A_SURVEY_WEIGHT.search(f"{name} {v.get('label') or ''}")):
-                x = s[~s.isin(found)].to_numpy(dtype="float64")
+                x = s[~_among(s, found)].to_numpy(dtype="float64") if found else s.to_numpy(dtype="float64")
                 q1, q3 = np.percentile(x, [25, 75])
                 spread = q3 - q1
                 if spread > 0:

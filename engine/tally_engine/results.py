@@ -298,6 +298,69 @@ def box_chart(title, groups, *, y_label="", x_label=""):
     return {"kind": "box", "title": title, "x_label": x_label, "y_label": y_label, "groups": out} if out else None
 
 
+def bandwidth_nrd0(x) -> float:
+    """R's bw.nrd0: Silverman's rule of thumb, as density() uses by default."""
+    x = np.asarray(x, dtype="float64")
+    n = len(x)
+    if n < 2:
+        return 1.0
+    sd = float(np.std(x, ddof=1))
+    iqr = float(np.subtract(*np.percentile(x, [75, 25])))
+    lo = min(sd, iqr / 1.34)
+    if not lo > 0:
+        lo = sd or abs(float(x[0])) or 1.0
+    return 0.9 * lo * n ** -0.2
+
+
+def density_curve(x, weights=None, *, points=128, cut=3.0):
+    """A Gaussian kernel density, on a grid from the lowest value less
+    cut bandwidths to the highest plus cut bandwidths, as R's density()
+    with its default bandwidth, worked out exactly rather than by FFT.
+    With weights, each case counts in proportion to its weight."""
+    x = np.asarray(x, dtype="float64")
+    w = np.ones_like(x) if weights is None else np.asarray(weights, dtype="float64")
+    ok = ~np.isnan(x) & ~np.isnan(w)
+    x, w = x[ok], w[ok]
+    if len(x) < 2 or np.ptp(x) == 0:
+        return None, None
+    bw = bandwidth_nrd0(x)
+    grid = np.linspace(x.min() - cut * bw, x.max() + cut * bw, points)
+    w = w / w.sum()
+    dens = np.zeros_like(grid)
+    for start in range(0, len(x), 20000):          # in blocks, so a large file stays in memory
+        z = (grid[:, None] - x[None, start:start + 20000]) / bw
+        dens += (np.exp(-0.5 * z * z) * w[None, start:start + 20000]).sum(axis=1)
+    dens /= bw * math.sqrt(2 * math.pi)
+    return [[float(g), float(d)] for g, d in zip(grid, dens)], bw
+
+
+def rain_chart(title, groups, *, x_label="", y_label="", limit=400, seed=1):
+    """A raincloud for each group: its density, a box plot, and its cases
+    as points (a random `limit` of them in a larger group). groups:
+    [(name, values, weights or None)]."""
+    out, sampled = [], False
+    rng = np.random.default_rng(seed)
+    for name, values, weights in groups:
+        v = np.asarray(values, dtype="float64")
+        keep = ~np.isnan(v)
+        s = box_stats(v[keep])
+        if not s:
+            continue
+        curve, bw = density_curve(v[keep], None if weights is None else np.asarray(weights, dtype="float64")[keep])
+        pts = v[keep]
+        if len(pts) > limit:
+            pts = rng.choice(pts, size=limit, replace=False)
+            sampled = True
+        s.pop("outliers", None)
+        out.append({"name": str(name), **s, "density": curve or [], "bandwidth": bw, "points": [float(p) for p in np.sort(pts)]})
+    if not out:
+        return None
+    chart = {"kind": "rain", "title": title, "x_label": x_label, "y_label": y_label, "groups": out}
+    if sampled:
+        chart["note"] = f"In a group of more than {limit:,} cases, a random {limit:,} are drawn as points; the cloud and box use every case."
+    return chart
+
+
 def scatter_chart(title, x, y, *, x_label="", y_label="", groups=None, group_names=None, lines=None, labels=None, limit=3000, seed=1):
     x = np.asarray(x, dtype="float64")
     y = np.asarray(y, dtype="float64")
@@ -339,6 +402,29 @@ def line_chart(title, x, series, *, x_label="", y_label="", numeric_x=False, suf
 
 def heat_chart(title, rows, cols, values, *, lo=-1.0, hi=1.0, decimals=2):
     return {"kind": "heat", "title": title, "rows": [str(r) for r in rows], "cols": [str(c) for c in cols], "values": values, "min": lo, "max": hi, "decimals": decimals}
+
+
+def diverging_chart(title, categories, items, *, neutral=None, x_label="", decimals=1):
+    """A rating scale's items as bars centred on the middle answer.
+    categories: the answers, lowest first; items: [{"name", "values", "n"}],
+    values being each answer's percentage; neutral: the index of the middle
+    answer, split across the centre, or None for an even scale."""
+    return {"kind": "diverging", "title": title, "x_label": x_label, "categories": [str(c) for c in categories],
+            "items": items, "neutral": neutral, "decimals": decimals}
+
+
+def mosaic_chart(title, rows, cols, widths, heights, *, x_label="", y_label="", decimals=1):
+    """A crosstab as tiles: each column as wide as its share of the cases
+    (widths, in %), each tile in it as tall as the share giving that row's
+    answer within the column (heights[column][row], in %)."""
+    return {"kind": "mosaic", "title": title, "x_label": x_label, "y_label": y_label, "rows": [str(r) for r in rows], "cols": [str(c) for c in cols],
+            "widths": widths, "heights": heights, "decimals": decimals}
+
+
+def dot_chart(title, rows, *, x_label="", decimals=2):
+    """Estimates as dots with their 95% intervals as lines, one row each:
+    rows: [{"label", "est", "lo", "hi", "n"?}]."""
+    return {"kind": "dots", "title": title, "x_label": x_label, "rows": rows, "decimals": decimals}
 
 
 def forest_chart(title, rows, *, x_label="", ref=0.0, log=False):
