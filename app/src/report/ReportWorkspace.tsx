@@ -17,11 +17,11 @@ import type { OutputItem, OwnItem } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
-import { MoveButtons, OwnItemView, ReplayMenu, TextEditor } from './ReportItems.tsx';
+import { LeaveOutButton, LeftOutNote, MoveButtons, OwnItemView, ReplayMenu, SectionButtons, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
 
 export function ReportWorkspace() {
-  const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, moveReportItem } = useStore();
+  const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, moveReportItem, moveReportSection } = useStore();
   // A heading or note being written, and the item it will follow (null: at the top).
   const [adding, setAdding] = useState<{ kind: OwnItem['kind']; after: string | null } | null>(null);
   const cards = useRef(new Map<string, HTMLElement>());
@@ -88,8 +88,9 @@ export function ReportWorkspace() {
   }
 
   // Moving keeps the item in view and focused, so Alt+Up can be pressed again.
-  function move(id: string, to: number | 'up' | 'down') {
-    void moveReportItem(id, to);
+  function move(id: string, to: number | 'up' | 'down', section = false) {
+    if (section && to !== 'up' && to !== 'down') return;
+    void (section ? moveReportSection(id, to as 'up' | 'down') : moveReportItem(id, to));
     requestAnimationFrame(() => {
       const el = cards.current.get(id);
       el?.scrollIntoView({ block: 'nearest' });
@@ -101,7 +102,9 @@ export function ReportWorkspace() {
     if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target !== e.currentTarget) return;
     e.preventDefault();
     learnt('move');
-    move(id, e.key === 'ArrowUp' ? 'up' : 'down');
+    // Alt+Shift on a heading moves its whole section.
+    const heading = output.find((r) => r.id === id)?.kind === 'heading';
+    move(id, e.key === 'ArrowUp' ? 'up' : 'down', e.shiftKey && heading);
   }
 
   /** Opens the editor for a new heading or note just after the item being read. */
@@ -156,7 +159,12 @@ export function ReportWorkspace() {
         <WorkspaceHeader
           eyebrow="Report"
           title={file?.name ?? 'Results'}
-          meta={<span>{resultCount} {resultCount === 1 ? 'result' : 'results'}</span>}
+          meta={
+            <span>
+              {resultCount} {resultCount === 1 ? 'result' : 'results'}
+              {output.some((r) => r.left_out) && <>, {output.filter((r) => r.left_out).length} left out of downloads</>}
+            </span>
+          }
           actions={
             <>
               <Button onClick={() => startAdding('heading')}>
@@ -175,13 +183,20 @@ export function ReportWorkspace() {
         <div className="mx-auto flex max-w-5xl flex-col gap-6 px-7 py-6">
           {adding?.after === null && composer}
           {output.map((r, at) => {
-            const tools = <MoveButtons name={label(r)} at={at} count={count} onMove={(to) => move(r.id, to)} />;
+            const tools = (
+              <>
+                <LeaveOutButton id={r.id} name={label(r)} leftOut={!!r.left_out} />
+                {r.kind === 'heading' && <SectionButtons name={r.text} items={output} id={r.id} onMove={(to) => move(r.id, to, true)} />}
+                <MoveButtons name={label(r)} at={at} count={count} onMove={(to) => move(r.id, to)} />
+              </>
+            );
             const keep = (el: HTMLElement | null) => {
               if (el) cards.current.set(r.id, el);
               else cards.current.delete(r.id);
             };
             return (
               <Fragment key={r.id}>
+                {r.left_out && <LeftOutNote />}
                 {isResult(r) ? (
                   <ResultCard result={r} highlight={r.id === focusResult} onDelete={() => remove(r.id)} tools={tools} ref={keep} onKeyDown={(e) => onItemKey(e, r.id)} />
                 ) : (
