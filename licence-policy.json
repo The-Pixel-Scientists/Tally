@@ -89,6 +89,11 @@
       "name": "Tauri CLI",
       "kind": "tool",
       "licence": "MIT OR Apache-2.0"
+    },
+    {
+      "name": "veraPDF",
+      "kind": "tool",
+      "licence": "GPL-3.0-or-later OR MPL-2.0"
     }
   ],
   "clarifications": [
