@@ -188,6 +188,7 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
     described keeps an empty description: a title is not alternative text,
     and the PDF export refuses such a chart in plain words rather than
     claim it can be read out (docs/STUDIO.md)."""
+    figure = figures_of(items)
     blocks: list[dict] = []
 
     def table(caption, columns, rows, align, note) -> None:
@@ -198,7 +199,7 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
             blocks.append({"kind": "heading", "level": 1, "text": result["text"]})
             continue
         if own(result) == "note":
-            blocks += [{"kind": "paragraph", "text": line} for line in result["text"].split("\n\n")]
+            blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result["text"], figure)]
             continue
         blocks.append({"kind": "heading", "level": 1, "text": result.get("title") or "Result"})
         note = describe_context(result)
@@ -229,7 +230,7 @@ def to_blocks(items, meta, charts, pictures=None) -> dict:
                 if said and said["table"]:
                     t = said["table"]
                     table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
-        blocks += [{"kind": "paragraph", "text": line} for line in (result.get("note") or "").split("\n\n") if line]
+        blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
     return {"title": TITLE, "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
 
 

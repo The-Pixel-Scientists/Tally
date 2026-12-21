@@ -1242,6 +1242,8 @@ def test_a_figure_in_a_note_follows_its_result_to_a_new_run(client):
     fmt = next(c["format"] for c in table["columns"] if c["key"] == key)
     first = format_value(table["rows"][0][key], fmt)
     assert f"<p>The first group had <strong>{first}</strong> people.</p>" in page
+    laid = client.post(f"/files/{a['id']}/output/export", json={"format": "blocks", "charts": {}}, headers=ME).json()
+    assert {"kind": "paragraph", "text": f"The first group had {first} people."} in laid["blocks"]
 
     out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()["results"]
     new = next(r for r in out if r.get("procedure") == "frequencies")

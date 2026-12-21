@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Download the report: Word, Excel, a web page, or the Python script that
-// works it out again. Charts go as pictures drawn in the light colours. In a
+// Download the report: Word, a PDF (desktop only), Excel, a web page, or the
+// Python script that works it out again. Charts go as pictures drawn in the light colours. In a
 // browser the file downloads; the desktop app asks where to save it.
 
 import { DropdownMenu } from 'radix-ui';
@@ -11,11 +11,14 @@ import { buttonClassName } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import type { ExportFormat } from '../engine/client.ts';
 import { Icon } from '../ui/icons.tsx';
+import { inDesktop } from '../shell/desktop.ts';
 import { chartImages, chartSvgs, chartTexts } from './exportImages.ts';
+import { exportPdf } from './exportPdf.ts';
 import { download, fileName, pickSavePath } from './saveFile.ts';
 
-export const FORMATS: { format: ExportFormat; label: string; ext: string; kind: string; about: string; charts: boolean }[] = [
+export const FORMATS: { format: ExportFormat | 'pdf'; label: string; ext: string; kind: string; about: string; charts: boolean; desktop?: boolean }[] = [
   { format: 'docx', label: 'Word document', ext: 'docx', kind: 'Word document', about: 'Headings, tables and charts, ready to edit.', charts: true },
+  { format: 'pdf', label: 'PDF', ext: 'pdf', kind: 'PDF document', about: 'Laid out to print or share, tagged for screen readers.', charts: true, desktop: true },
   { format: 'xlsx', label: 'Excel workbook', ext: 'xlsx', kind: 'Excel workbook', about: 'One sheet for each result, its tables as cells.', charts: false },
   { format: 'html', label: 'Web page', ext: 'html', kind: 'Web page', about: 'One file for any browser, in light or dark to suit the reader.', charts: true },
   { format: 'py', label: 'Python script', ext: 'py', kind: 'Python script', about: 'Works every result out again from the data.', charts: false },
@@ -24,7 +27,7 @@ export const FORMATS: { format: ExportFormat; label: string; ext: string; kind: 
 
 export function ExportMenu() {
   const { engine, file, results, say } = useStore();
-  const [busy, setBusy] = useState<ExportFormat | null>(null);
+  const [busy, setBusy] = useState<ExportFormat | 'pdf' | null>(null);
   if (!engine || !file) return null;
 
   async function make(choice: (typeof FORMATS)[number]) {
@@ -34,6 +37,11 @@ export function ExportMenu() {
       const name = `${file.name.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim() || 'output'} output.${choice.ext}`;
       const path = await pickSavePath(name, { name: choice.kind, extensions: [choice.ext] });
       if (path === null) return;
+      if (choice.format === 'pdf') {
+        if (!path) throw new Error('PDFs are made in the desktop app.');
+        say(`Saved ${fileName(await exportPdf(engine, file.id, results, path))}.`, 'success');
+        return;
+      }
       // A web page takes the charts as SVG in both colour schemes (#95); Word takes PNG pictures.
       const pictures = choice.format === 'html' ? chartSvgs(results) : undefined;
       const images = choice.charts && !pictures ? await chartImages(results) : undefined;
@@ -60,7 +68,7 @@ export function ExportMenu() {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} className="z-50 w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
-          {FORMATS.map((f) => (
+          {FORMATS.filter((f) => !f.desktop || inDesktop()).map((f) => (
             <DropdownMenu.Item
               key={f.format}
               onSelect={() => void make(f)}
