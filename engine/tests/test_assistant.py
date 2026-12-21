@@ -1,5 +1,5 @@
 """The assistant connection over MCP (issue #128): off until switched on,
-read only, results and summaries only, and every call on the activity
+read only until changes are allowed too, results and summaries only, and every call on the activity
 list. Spoken to here as an assistant's app speaks to it: JSON-RPC, one
 message a line, over a real process's standard input and output."""
 
@@ -57,8 +57,9 @@ def test_an_assistant_connects_in_either_era_and_is_refused_until_switched_on(ta
     assert "2026-07-28" in d["supportedVersions"] and "2025-11-25" in d["supportedVersions"] and d["resultType"] == "complete"
     assert d["_meta"][assistant.SERVER_KEY]["name"] == "tally" and d["cacheScope"] == "private" and "tools" in d["capabilities"]
     names = [t["name"] for t in listed["result"]["tools"]]
-    assert names == ["list_files", "describe_file", "list_analyses", "describe_analysis", "run_analysis", "read_results"]
-    assert all(t["annotations"]["readOnlyHint"] for t in listed["result"]["tools"]) and listed["result"]["ttlMs"] >= 0
+    assert names == ["list_files", "describe_file", "list_analyses", "describe_analysis", "run_analysis", "read_results", "list_changes", "change_data"]
+    assert [t["name"] for t in listed["result"]["tools"] if not t["annotations"]["readOnlyHint"]] == ["change_data"] and listed["result"]["ttlMs"] >= 0
+    assert not any(t["annotations"]["destructiveHint"] for t in listed["result"]["tools"])
     assert refused["result"]["isError"] and "switched off" in refused["result"]["content"][0]["text"]
     assert old_hello["result"]["protocolVersion"] == "2025-06-18" and "resultType" not in old_hello["result"]
     assert old_list["result"]["tools"] and "resultType" not in old_list["result"]
@@ -119,3 +120,36 @@ def test_a_mistake_is_said_to_the_assistant_and_the_connection_goes_on(tally):
     assert nofile["result"]["isError"] and "no file called “Nothing”" in nofile["result"]["content"][0]["text"]
     assert wrong["result"]["isError"] and after["result"]["structuredContent"]["files"]
     assert client.put("/assistant", json={"enabled": "yes"}).status_code == 400
+
+
+def test_changes_need_a_second_switch_are_marked_as_the_assistants_and_undo(tally):
+    store, client, f = tally
+    assert client.put("/assistant", json={"enabled": True}).json() == {"enabled": True, "changes": False}
+    listed, refused = talk(store, call(1, "list_changes"), call(2, "change_data", {"file": f["id"], "change": "compute", "options": {"target": "twice", "expr": "age * 2"}}))
+    assert listed["result"]["structuredContent"]["allowed"] is False and "compute" in {c["change"] for c in listed["result"]["structuredContent"]["changes"]}
+    assert refused["result"]["isError"] and "switched off for assistants" in refused["result"]["content"][0]["text"]
+    assert "twice" not in [v["name"] for v in client.get(f"/files/{f['id']}").json()["file"]["variables"]]
+
+    assert client.put("/assistant", json={"changes": True}).json() == {"enabled": True, "changes": True}
+    made, banded, deleting, merging = talk(
+        store,
+        call(1, "change_data", {"file": "Wave one", "change": "compute", "options": {"target": "twice", "expr": "age * 2", "label": "Age doubled"}}),
+        call(2, "change_data", {"file": f["id"], "change": "bins", "options": {"var": "income", "into": "income_band", "method": "quantiles", "n": 4}}),
+        call(3, "change_data", {"file": f["id"], "change": "select", "options": {"mode": "delete", "expr": "age > 40"}}),
+        call(4, "change_data", {"file": f["id"], "change": "merge", "options": {}}),
+    )
+    got = made["result"]["structuredContent"]
+    assert "twice" in got["variables"] and got["cases"] == 600 and "Undo" in got["undo"]
+    assert "income_band" in banded["result"]["structuredContent"]["variables"]
+    assert deleting["result"]["isError"] and "never delete" in deleting["result"]["content"][0]["text"]
+    assert merging["result"]["isError"] and merging["result"]["content"][0]["text"].startswith("An assistant can make only")
+    assert "rows" not in json.dumps(got) and "57" not in json.dumps(got["variables"]), "what was done, never the data"
+    meta = client.get(f"/files/{f['id']}").json()["file"]
+    assert [(s["op"], s.get("by")) for s in meta["steps"][-2:]] == [("compute", "assistant"), ("bins", "assistant")]
+    assert meta["rows"] == 600
+    undone = client.post(f"/files/{f['id']}/undo", json={}).json()
+    assert "income_band" not in [v["name"] for v in (undone.get("file") or undone)["variables"]]
+
+    assert client.put("/assistant", json={"enabled": False}).json() == {"enabled": False, "changes": False}, "off is off for changes too"
+    assert client.put("/assistant", json={"enabled": True}).json()["changes"] is False
+    assert client.put("/assistant", json={}).status_code == 400 and client.put("/assistant", json={"changes": "yes"}).status_code == 400

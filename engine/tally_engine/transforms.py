@@ -833,7 +833,7 @@ def _named(value) -> list[str]:
     return []
 
 
-def narrow_change(files, meta: dict, op: str, o: dict) -> dict | None:
+def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) -> dict | None:
     """A change that reads some variables and writes some (Compute, Recode,
     Bins and the like) done on those columns alone, not the whole file:
     read them, run the change exactly as on the whole file, and write just
@@ -873,20 +873,21 @@ def narrow_change(files, meta: dict, op: str, o: dict) -> dict | None:
     if not changed:
         return None
     say = res.get("say", "Done.")
-    work = files.save_columns(work, out[changed], known=res.get("known"), step={"op": op, "say": say})
+    work = files.save_columns(work, out[changed], known=res.get("known"), step={"op": op, "say": say, "by": by})
     return {"say": say, "meta": work}
 
 
-def apply(files, file_id: str, op: str, o: dict) -> dict:
+def apply(files, file_id: str, op: str, o: dict, by: str | None = None) -> dict:
     """Run one change on a file and save it. Returns {"meta", "say"} and,
-    when the change made another file, {"new_file": its summary}."""
+    when the change made another file, {"new_file": its summary}.
+    by: who asked, when it was not the person ("assistant"), kept on the step."""
     if op not in OPS:
         raise Problem("There is no such change.", 404)
     meta = files.read_meta(file_id)
     o = o if isinstance(o, dict) else {}
     needs_data = op not in META_ONLY and not (op == "variable" and not o.get("rename") and "type" not in o) and not (op == "select" and o.get("mode") == "all")
     if op in COLUMN_OPS:
-        narrow = narrow_change(files, meta, op, o)
+        narrow = narrow_change(files, meta, op, o, by)
         if narrow is not None:
             return narrow
     other_meta = files.read_meta(str(o.get("other") or "")) if op == "merge" else None
@@ -909,7 +910,7 @@ def apply(files, file_id: str, op: str, o: dict) -> dict:
         out["new_file"] = {"id": made["id"], "name": made["name"]}
         out["meta"] = meta
         return out
-    step = {"op": op, "say": out["say"]}
+    step = {"op": op, "say": out["say"], "by": by}
     if "pieces" in res:
         try:
             meta = files.save_pieces(meta, *res["pieces"], known=res.get("known"), step=step)

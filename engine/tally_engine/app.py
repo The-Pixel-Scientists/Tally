@@ -10,7 +10,7 @@ reaches a route (guard below). The person's files are their own folder
 
     GET    /health                           {"status": "ok", "addons": {...}, ...}: the shell polls it until the engine is up
     GET    /assistant                        whether an assistant may connect over MCP, and the command to connect it
-    PUT    /assistant                        switch it on or off: {"enabled": true}
+    PUT    /assistant                        switch it on or off, {"enabled": true}, and allow changes to data, {"changes": true}
     GET    /assistant/activity               what a connected assistant has asked for
     GET    /catalogue                        the analyses, their dialogs, the goals
     GET    /files                            the person's files
@@ -249,11 +249,13 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     @app.put("/assistant")
     async def assistant_switch(request: Request):
-        """Switch the assistant connection on or off: {"enabled": true}."""
+        """Switch the assistant connection on or off, {"enabled": true},
+        and whether it may change data, {"changes": true}: either or both."""
         data = await body(request)
-        if not isinstance(data.get("enabled"), bool):
-            raise Problem("Say whether the assistant connection is on: enabled, true or false.")
-        return {**assistant.set_settings(store, data["enabled"])}
+        given = {k: data[k] for k in ("enabled", "changes") if k in data}
+        if not given or not all(isinstance(v, bool) for v in given.values()):
+            raise Problem("Say whether the assistant connection is on (enabled) or may change data (changes): true or false.")
+        return {**assistant.set_settings(store, **given)}
 
     @app.get("/assistant/activity")
     def assistant_activity():

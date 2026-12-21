@@ -18,8 +18,14 @@ What it promises:
   what an analysis finds: its sentences, its tables and the words about its
   charts. Never a row of data, a chart's points, or a table that lists
   single cases. Whatever the assistant reads, its own provider may see.
-- Read only. It runs analyses but keeps nothing: no result is added to a
-  file, no variable saved, no file made or changed.
+- Read only, unless the person also switches on changes. It runs analyses
+  but keeps nothing: no result is added to a file, no variable saved, no
+  file made. With changes on (a second switch, off by default), it may
+  make the Data menu's gentler changes (CHANGES below): new and recoded
+  variables, labels, missing codes, a filter, a weight, a split. Each is a
+  step on the file marked as the assistant's, which Undo takes back. It
+  can never delete cases or variables, type into cells, or merge, reshape
+  or aggregate files.
 - Every call it answers is written to an activity list beside the data
   (GET /assistant/activity), so the person can see what was run.
 
@@ -57,25 +63,59 @@ INSTRUCTIONS = (
     "Tally is a statistics app on this person's computer. Use list_files to see their data files, describe_file for a "
     "file's variables, list_analyses and describe_analysis to choose an analysis and see what it needs, and "
     "run_analysis to run it. You are given results and summaries only, never the data's rows. Running an analysis "
-    "here keeps nothing: the person can run it in Tally to keep it."
+    "here keeps nothing: the person can run it in Tally to keep it. If the person has allowed changes, list_changes and "
+    "change_data make new or recoded variables and the like; each change shows in Tally's steps and can be undone."
 )
 
 OFF = "Tally's assistant connection is switched off. The person can switch it on in Tally, under Preferences."
+NO_CHANGES = ("Changes to data are switched off for assistants. The person can allow them in Tally, under Preferences; "
+              "until then, analyses run but nothing on a file changes.")
+
+# The changes an assistant may make, with the options each takes. None deletes data or adds rows, and each is
+# one step that Undo takes back. The Data menu's other changes (deleting cases or variables, typing into cells,
+# Merge, Aggregate, Restructure) stay with the person.
+CHANGES = {
+    "compute": ("Compute a variable from a formula, for some cases or all", {"target": "twice", "expr": "age * 2", "if": "region = 2", "label": "Age doubled"}),
+    "recode": ("Old values to new ones, into new variables or the same ones", {"vars": ["region"], "into": ["half"], "rules": [{"from": {"lo": 1, "hi": 2}, "to": 1}, {"from": "else", "to": 2}], "value_labels": {"1": "North or South", "2": "East or West"}}),
+    "autorecode": ("Text answers to numbered codes with labels", {"var": "transport", "into": "transport_code"}),
+    "bins": ("Cut a number into bands: method quantiles, equal_width or cutpoints", {"var": "income", "into": "income_band", "method": "quantiles", "n": 4}),
+    "standardise": ("z-scores of numbers, as new variables", {"vars": ["score1"]}),
+    "rank": ("Rank cases on a number, within groups if given", {"var": "score3", "into": "score3_rank", "by": ["region"]}),
+    "count": ("Count, for each case, how many of some variables hold given values", {"vars": ["q1", "q2", "q3"], "into": "fives", "values": ["5"]}),
+    "dummies": ("A 0 or 1 variable for each category", {"var": "gender"}),
+    "as_numbers": ("Text that holds numbers, read as numbers", {"vars": ["word"]}),
+    "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
+    "variable": ("A variable's label, measure (nominal, ordinal, scale), value labels or missing codes", {"name": "age", "label": "Age in years", "measure": "scale", "missing": [99]}),
+    "missing_codes": ("Mark codes as missing in several variables at once", {"items": [{"name": "q1", "codes": [9]}, {"name": "q2", "codes": [9]}]}),
+    "select": ("Filter the cases in use (kept in the file), or a random sample; mode all uses every case again", {"mode": "filter", "expr": "age >= 30"}),
+    "weight": ("Weight cases by a variable; no var turns the weight off", {"var": "wt"}),
+    "split": ("Split output by up to three variables; an empty list turns it off", {"vars": ["region"]}),
+    "base": ("What percentages are out of: valid (those with an answer) or asked (missing codes count as answers)", {"base": "asked"}),
+    "sort": ("Sort the cases", {"by": [{"var": "age", "dir": "desc"}]}),
+}
 
 
 # ---------------------------------------------------------------- settings and activity, kept beside the data
 
 def settings(store) -> dict:
+    """enabled: an assistant may connect. changes: it may also change data
+    (CHANGES), which counts only while enabled."""
     raw = store.read(SETTINGS)
     try:
         got = json.loads(raw) if raw else {}
     except ValueError:
         got = {}
-    return {"enabled": got.get("enabled") is True}
+    enabled = got.get("enabled") is True
+    return {"enabled": enabled, "changes": enabled and got.get("changes") is True}
 
 
-def set_settings(store, enabled: bool) -> dict:
-    store.write(SETTINGS, json.dumps({"enabled": bool(enabled)}).encode(), "application/json")
+def set_settings(store, enabled: bool | None = None, changes: bool | None = None) -> dict:
+    """Switch either or both; the one not given stays as it was. Switching
+    the connection off switches changes off too."""
+    now = settings(store)
+    on = now["enabled"] if enabled is None else bool(enabled)
+    allow = on and (now["changes"] if changes is None else bool(changes))
+    store.write(SETTINGS, json.dumps({"enabled": on, "changes": allow}).encode(), "application/json")
     return settings(store)
 
 
@@ -188,6 +228,31 @@ class Tools:
         result = run(str(args.get("analysis") or ""), {"slots": slots, "options": options}, self.files, meta, keep=False)
         return summary_of(result)
 
+    def list_changes(self, args: dict) -> dict:
+        return {"allowed": settings(self.files.store)["changes"],
+                "changes": [{"change": op, "what": what, "example": example} for op, (what, example) in CHANGES.items()]}
+
+    def change_data(self, args: dict) -> dict:
+        from . import transforms
+
+        if not settings(self.files.store)["changes"]:
+            raise Problem(NO_CHANGES)
+        op = str(args.get("change") or "")
+        if op not in CHANGES:
+            raise Problem("An assistant can make only the changes list_changes gives.")
+        options = args.get("options") or {}
+        if not isinstance(options, dict):
+            raise Problem("options is an object, as list_changes shows.")
+        if op == "select" and options.get("mode") not in (None, "filter", "sample", "all"):
+            raise Problem("An assistant can filter cases or take a sample, never delete them.")
+        meta = self.file(args)
+        done = transforms.apply(self.files, meta["id"], op, options, by="assistant")
+        after = done["meta"]
+        step = (after.get("steps") or [{}])[-1]
+        return {"file": after["id"], "done": done["say"], "step": step.get("id"), "cases": after.get("rows", 0),
+                "variables": [v["name"] for v in after["variables"]], "filter": (after.get("filter") or {}).get("expr"),
+                "weight": after.get("weight"), "split": after.get("split") or [], "undo": "The person can take this back with Undo in Tally."}
+
     def read_results(self, args: dict) -> dict:
         meta = self.file(args)
         kept = []
@@ -222,6 +287,19 @@ TOOLS = [
 ]
 for t in TOOLS:
     t["annotations"] = READ_ONLY
+TOOLS += [
+    {"name": "list_changes", "title": "List the changes to data",
+     "description": "The changes to a file's data an assistant may make, each with an example of its options, and whether the person has allowed changes.",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}, "annotations": READ_ONLY},
+    {"name": "change_data", "title": "Change a file's data",
+     "description": "Make one change to a file: a computed or recoded variable, labels, missing codes, a filter, a weight and the like. "
+                    "Only when the person has allowed changes in Tally's Preferences. It shows in Tally's steps, marked as the assistant's, and Undo takes it back. "
+                    "Gives what was done and the file's variables after it, never its data.",
+     "inputSchema": {"type": "object", "properties": {**FILE_ARG, "change": {"type": "string", "enum": list(CHANGES)},
+                                                       "options": {"type": "object", "description": "The change's options, as list_changes shows."}},
+                     "required": ["file", "change", "options"], "additionalProperties": False},
+     "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}},
+]
 
 
 # ---------------------------------------------------------------- the protocol
