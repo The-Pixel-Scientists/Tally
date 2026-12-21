@@ -88,8 +88,8 @@ export function httpEngine(info: () => EngineInfo): Engine {
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
     assistant: () => call<Assistant>('GET', '/assistant'),
-    setAssistant: async (enabled) => {
-      await call<{ enabled: boolean }>('PUT', '/assistant', { enabled });
+    setAssistant: async (change) => {
+      await call<unknown>('PUT', '/assistant', change);
       return call<Assistant>('GET', '/assistant');
     },
     assistantActivity: async () => {
