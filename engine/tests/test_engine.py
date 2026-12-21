@@ -902,8 +902,8 @@ def test_relationships_and_models_say_their_findings_without_ranking_unlike_unit
     assert pair["headline"] == "age tended to rise as score1 rose" and "r = 0.17, p < .001" in pair["description"] and pair["footer"]["n"] == 592
     grid = charts("correlations", vars=["score1", "score2", "age", "q1"])[0]
     assert grid["headline"] == "score1 and score2 were the most closely related" and "n" not in grid["footer"], "pairwise: no one number of cases"
-    resid, spread = charts("regression_linear", dependent=["score1"], covariates=["age", "income"])
-    assert resid["headline"] == "What the model of score1 missed, case by case" and resid["footer"]["n"] == spread["footer"]["n"] == 572
+    [check] = charts("regression_linear", dependent=["score1"], covariates=["age", "income"])
+    assert check["kind"] == "residuals" and check["headline"].startswith("Checks of the model of score1: ") and check["footer"]["n"] == 572
     forest, roc = charts("regression_logistic", dependent=["satisfied"], covariates=["age", "score1"])
     assert forest["headline"] == "age and score1 raised the odds of “1”" and "2 of the 2 intervals miss 1." in forest["description"]
     assert roc["headline"] == "How well the model told “1” from “0”: AUC 0.705"

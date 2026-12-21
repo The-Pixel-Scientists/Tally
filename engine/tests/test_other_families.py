@@ -546,3 +546,22 @@ def test_correlation_matrix_as_circles_keeps_the_table_values(s):
     assert c["kind"] == "heat" and c["marks"] == "circles" and c["rows"] == c["cols"]
     plain = s.run("correlations", vars=["age", "score1", "score2"]).charts()[0]
     assert "marks" not in plain and plain["values"] == c["values"]
+
+
+def test_linear_regression_four_checks_agree_with_the_unusual_cases_table(s):
+    from tally_engine.results import ppoints
+
+    # R: ppoints(5) and ppoints(20).
+    assert ppoints(5) == pytest.approx([0.1190476, 0.3095238, 0.5, 0.6904762, 0.8809524], abs=1e-7)
+    assert ppoints(20)[0] == pytest.approx(0.025)
+    out = s.run("regression_linear", dependent=["score1"], covariates=["age", "income"], factors=["gender"])
+    [c] = out.charts()
+    unusual = {r["what"]: r["value"] for r in out.table("Unusual cases")["rows"]}
+    assert c["kind"] == "residuals" and c["n"] == len(c["points"])
+    assert c["summary"]["max_cook"] == pytest.approx(unusual["Largest Cook's distance"])
+    assert c["summary"]["max_leverage"] == pytest.approx(unusual["Largest leverage"])
+    assert c["summary"]["beyond3"] == unusual["Cases with a standardised residual beyond ±3"]
+    pts = np.array(c["points"])
+    # On the Q-Q plot the smallest standardised residual sits at the lowest normal quantile.
+    assert pts[np.argmin(pts[:, 2]), 5] == pts[:, 5].min()
+    assert [k["cook"] for k in c["contours"]] == [0.5, 1.0]

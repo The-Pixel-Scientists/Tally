@@ -13,7 +13,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import FAMILIES, GlmFit, auc, build_design, fit_glm, fit_linear, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, histogram, line_chart, scatter_chart, significant, size_word, told
+from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .describe import weights_note
 
@@ -309,7 +309,20 @@ def regression_linear(ctx, slots, o):
         res.table("Unusual cases", [col("what", "", "text"), col("value", "Value", "auto")], [
             {"what": "Cases with a standardised residual beyond ±3", "value": big}, {"what": "Largest Cook's distance", "value": float(cook.max())}, {"what": "Largest leverage", "value": float(h.max())}],
             ["A Cook's distance above 1 marks a case that moves the whole model."])
-    if o["chart"]:
+    if o["chart"] and not ctx.weighted and not fixed:
+        h = np.einsum("ij,jk,ik->i", d.X, f.xtx_inv, d.X)
+        sres = f.resid / np.sqrt(f.sigma2 * np.clip(1 - h, 1e-12, None))
+        chk = residual_check(f.fitted, f.resid, sres, h, d.p)
+        sm_ = chk["summary"]
+        trouble = [w_ for w_, bad in ((f"{sm_['beyond3']} case{'s' if sm_['beyond3'] != 1 else ''} with a standardised residual beyond ±3", sm_["beyond3"] > 0),
+                                      (f"a case with Cook's distance {fmt_num(sm_['max_cook'])}, enough to move the whole model", sm_["max_cook"] > 1)) if bad]
+        res.chart(told(chk, headline=(f"Checks of the model of {ctx.short(y_name)}: " + ("look at " + " and ".join(trouble) if trouble else "no case stands out")),
+                       description=(f"Four panels for the {fmt_n(len(f.resid))} cases. Residuals against predicted {ctx.short(y_name)}, with a smooth line: a fitting model leaves an even band around zero. "
+                                    "A normal Q-Q plot of the standardised residuals: they follow the diagonal when the errors are roughly normal. "
+                                    "Scale-location, the square root of the size of each standardised residual against the predicted value: a flat line means even spread. "
+                                    f"Standardised residuals against leverage, with Cook's distance 0.5 and 1 marked: the largest Cook's distance is {fmt_num(sm_['max_cook'])}."),
+                       n=len(f.resid)))
+    elif o["chart"]:
         res.chart(told(scatter_chart("Residuals against predicted values", f.fitted, f.resid, x_label="Predicted", y_label="Residual", lines=[{"name": "Zero", "points": [[float(f.fitted.min()), 0.0], [float(f.fitted.max()), 0.0]]}]),
                        headline=f"What the model of {ctx.short(y_name)} missed, case by case",
                        description=f"A scatter plot of each case's residual (observed minus predicted {ctx.short(y_name)}) against its predicted value, for {fmt_n(len(f.resid))} cases, "
