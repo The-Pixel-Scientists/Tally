@@ -11,7 +11,7 @@ import { DataWorkspace } from '../data/DataWorkspace.tsx';
 import { ReportWorkspace } from '../report/ReportWorkspace.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import { DropAndPaste } from '../shell/DropAndPaste.tsx';
-import { Shell } from '../shell/Shell.tsx';
+import { MAIN_ID, Shell } from '../shell/Shell.tsx';
 import { Toasts } from '../shell/Toasts.tsx';
 import { closeWindow, inDesktop, listenToShell, pickDataFile, setWindowUnsaved, takePendingOpens } from '../shell/desktop.ts';
 import { shortcutGroups } from '../shell/shortcuts.ts';
@@ -143,7 +143,7 @@ function Window() {
       <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)} />
       <TooBigDialog />
       <DropAndPaste />
-      <FirstOpen />
+      <FirstOpen workspaceId={MAIN_ID} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
       <CloseAsk
         quitting={closing}

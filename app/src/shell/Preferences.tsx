@@ -4,7 +4,7 @@
 // question, Basic or Expert, and keeps the answer; after that the choice
 // lives here, in Preferences, with the appearance.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
@@ -22,9 +22,19 @@ import { FONTS, SIZES, setReading, useReading } from '../app/reading.ts';
 import type { ReadingFont, ReadingSize } from '../app/reading.ts';
 
 /** Asked once, on first open, before anything else. */
-export function FirstOpen() {
+export function FirstOpen({ workspaceId = 'workspace' }: { workspaceId?: string }) {
   const { mode, setMode } = useStore();
   const [picked, setPicked] = useState<Mode | null>(null);
+  // Nothing opened the question, so when it closes there is nowhere for focus
+  // to go back to. Put it on the workspace, where the work starts, rather
+  // than leave it on the page body.
+  const asked = useRef(mode === null);
+  useEffect(() => {
+    if (!asked.current || mode === null) return;
+    asked.current = false;
+    const timer = setTimeout(() => document.getElementById(workspaceId)?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [mode, workspaceId]);
   return (
     <Dialog
       open={mode === null}
