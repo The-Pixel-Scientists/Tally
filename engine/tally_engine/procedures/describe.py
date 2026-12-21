@@ -196,7 +196,8 @@ def frequencies(ctx, slots, o):
         if o["chart"] == "bar" and len(shown) <= 40:
             ranked = [(ctx.vlabel(name, v), 100 * w / w_valid) for v, w in grouped["sum"].sort_values(ascending=False, kind="mergesort").items()]
             res.chart(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": of_valid, "values": [100 * v / w_valid for v in shown["sum"]]}],
-                                     y_label=of_valid, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18),
+                                     y_label=of_valid, suffix="%", horizontal=len(shown) > 8 or max(len(ctx.vlabel(name, v)) for v in shown.index) > 18,
+                                     errors=[[[r["lo"], r["hi"]] for r in rows[:len(shown)]]] if o["ci"] else None),       # design-based with a weight on
                            headline=f"“{ranked[0][0]}” was the most common answer for {ctx.short(name)}",
                            description=f"A bar chart of {ctx.short(name)}, as a {of_valid.lower()} of the {fmt_n(n_valid)} cases {'asked' if counted else 'with an answer'}: {listed(ranked)}.",
                            n=n_valid))

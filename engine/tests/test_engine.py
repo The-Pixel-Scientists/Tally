@@ -9,6 +9,7 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 from fastapi.testclient import TestClient
 
 from conftest import data, figures_only
@@ -980,3 +981,43 @@ def test_the_data_view_sorts_by_a_column_without_changing_the_file(client, monke
     first = client.get(f"{url}/rows?offset=0&limit=1&sort=1", headers=ME).json()
     assert first["rows"][0][1] == -19.0
     assert client.get(f"{url}/rows?sort=99", headers=ME).status_code == 400
+
+
+def test_charts_on_a_weighted_clustered_file_count_cases_and_draw_design_based_intervals(client):
+    """Issue #86: with weights, strata or clusters on, every chart's footer
+    gives the unweighted number of cases, never the weighted total, and
+    every interval a chart draws is the design-based one its table gives."""
+    f = upload(client, data("study"), name="Wave one.csv")
+    r = client.post(f"/files/{f['id']}/transform", json={"op": "weight", "var": "wt", "kind": "survey", "cluster": "clinic"}, headers=ME)
+    assert r.status_code == 200, r.text
+
+    def run(proc, options=None, **slots):
+        got = client.post(f"/files/{f['id']}/run", json={"procedure": proc, "spec": {"slots": slots, "options": options or {}}}, headers=ME).json()["result"]
+        return [b for b in got["blocks"] if b["type"] == "table"], [b["chart"] for b in got["blocks"] if b["type"] == "chart"]
+
+    tables, (bars,) = run("frequencies", {"ci": True}, vars=["region"])
+    shown = [row for row in tables[0]["rows"] if not row.get("_total") and row.get("lo") is not None]
+    assert bars["errors"] == [[[row["lo"], row["hi"]] for row in shown]] and bars["footer"]["n"] == 600
+    assert "logit scale from linearised standard errors" in " ".join(tables[0]["footnotes"])
+    # A mean's interval: the design-based standard error the table gives, times t on the
+    # degrees of freedom of the group's own clusters, less one (survey::degf of the domain,
+    # as tests/test_design.py checks against R), not on the number of cases.
+    study = data("study")
+    for proc, by in (("ttest_independent", "gender"), ("means", "region")):
+        tables, charts = run(proc, vars=["score1"], by=[by])
+        groups = [g for g in tables[0]["rows"] if not g.get("_total")]
+        clusters = study.dropna(subset=["score1", by]).groupby(by)["clinic"].nunique().tolist()
+        assert len(charts[0]["errors"][0]) == len(groups) == len(clusters) >= 2, proc
+        for (lo, hi), g, mean, k in zip(charts[0]["errors"][0], groups, charts[0]["series"][0]["values"], clusters):
+            t = stats.t.ppf(0.975, k - 1)
+            assert mean == pytest.approx(g["mean"], rel=1e-12) and (hi - mean) == pytest.approx(t * g["se"], rel=1e-9) and (mean - lo) == pytest.approx(t * g["se"], rel=1e-9), proc
+    unweighted = 0
+    for proc, slots in (("frequencies", {"vars": ["region"]}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}), ("anova_oneway", {"vars": ["score1"], "by": ["region"]}),
+                        ("correlations", {"vars": ["score1", "age"]}), ("regression_linear", {"dependent": ["score1"], "covariates": ["age"]}),
+                        ("regression_logistic", {"dependent": ["satisfied"], "covariates": ["age"]}), ("multiple_response", {"vars": ["q1", "q2"]})):
+        for chart in run(proc, **slots)[1]:
+            n = chart["footer"]["n"]
+            assert isinstance(n, int) and n <= 600, (proc, n)          # the weights add up to 1,114
+            assert chart["subtitle"] == "weighted by wt (clusters clinic)", proc
+            unweighted += 1
+    assert unweighted >= 9
