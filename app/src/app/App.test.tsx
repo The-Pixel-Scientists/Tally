@@ -318,6 +318,25 @@ describe('Tally', () => {
     await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
   });
 
+  it('says a series with no time order is taken in file order, and stops once one is given', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^A series over time/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The series' }));
+    await user.keyboard('score1{Enter}{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    expect(screen.getByText('Taken in file order')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Time order (optional)' }));
+    await user.keyboard('id{Enter}{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    expect(screen.queryByText('Taken in file order')).toBeNull();
+  });
+
   it('opens a recommendation’s full settings from Basic, and comes back to the guide', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');
