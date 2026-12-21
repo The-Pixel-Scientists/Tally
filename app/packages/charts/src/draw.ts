@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, ForestChart, MosaicChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, ForestChart, MosaicChart, RainChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -369,6 +369,47 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
   return { plot, legend: c.categories.map((name, i) => ({ name, colour: fill[i]! })) };
 }
 
+/** A small, fixed spread for the points, so the same chart draws the same every time. */
+const jitter = (i: number) => (((i * 2654435761) >>> 0) % 1000) / 1000;
+
+function rain(c: RainChart, p: ChartTheme, width: number): Built {
+  const g = c.groups;
+  const top = Math.max(1e-12, ...g.flatMap((x) => x.density.map((d) => d[1])));
+  // Each group sits on a band one unit tall: the cloud above its line, the box on it, the points below.
+  const cloud = g.flatMap((x, i) => x.density.map(([v, d]) => ({ v, y1: i, y2: i - 0.55 * (d / top), name: x.name })));
+  const rainDrops = g.flatMap((x, i) => x.points.map((v, k) => ({ v, y: i + 0.14 + 0.26 * jitter(k + 1), name: x.name })));
+  const names = new Map(g.map((x, i) => [i, x.name]));
+  const longest = Math.max(...g.map((x) => x.name.length), 4);
+  const plot = render({
+    width,
+    height: Math.max(160, g.length * 120 + 50),
+    marginLeft: g.length > 1 ? Math.min(220, 16 + longest * 6.5) : 16,
+    marginRight: 28,
+    style: { color: p.muted, background: 'transparent' },
+    x: { label: axisLabel(c.x_label), nice: true },
+    y: { domain: [g.length - 0.5, -0.65], label: g.length > 1 ? axisLabel(c.y_label) : null, ticks: g.length > 1 ? g.map((_, i) => i) : [], tickFormat: (i: number) => names.get(i) ?? '', tickSize: 0 },
+    marks: [
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      ...g.map((x) => Plot.areaY(cloud.filter((d) => d.name === x.name), { x: 'v', y1: 'y1', y2: 'y2', fill: p.mark, fillOpacity: 0.3, stroke: p.mark, strokeWidth: 1.5, curve: 'basis' })),
+      Plot.ruleY(g.map((x, i) => ({ ...x, y: i + 0.06 })), { y: 'y', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 1.25 }),
+      Plot.rect(g.map((x, i) => ({ ...x, y1: i + 0.01, y2: i + 0.11 })), {
+        x1: 'q1',
+        x2: 'q3',
+        y1: 'y1',
+        y2: 'y2',
+        fill: p.surface,
+        stroke: p.ink,
+        strokeWidth: 1.5,
+        channels: { Group: 'name', N: 'n', Median: 'median', Mean: 'mean', Q1: 'q1', Q3: 'q3' },
+        tip: { format: { x1: false, x2: false, y1: false, y2: false } },
+      }),
+      Plot.ruleX(g.map((x, i) => ({ ...x, y1: i + 0.01, y2: i + 0.11 })), { x: 'median', y1: 'y1', y2: 'y2', stroke: p.ink, strokeWidth: 2.5 }),
+      Plot.dot(rainDrops, { x: 'v', y: 'y', r: 1.8, fill: p.mark, fillOpacity: 0.55 }),
+    ],
+  });
+  return { plot, legend: [] };
+}
+
 function dots(c: DotChart, p: ChartTheme, width: number): Built {
   const rows = c.rows.map((r, i) => ({ ...r, key: String(i) }));
   const names = new Map(rows.map((r) => [r.key, r.label]));
@@ -476,6 +517,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return mosaic(chart, palette, width);
     case 'dots':
       return dots(chart, palette, width);
+    case 'rain':
+      return rain(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

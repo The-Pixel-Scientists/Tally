@@ -117,6 +117,33 @@ export interface DivergingChart {
   decimals: number;
 }
 
+/**
+ * A raincloud for each group: the shape of its spread as a curve, a box
+ * plot, and its cases as points.
+ */
+export interface RainChart {
+  kind: 'rain';
+  title: string;
+  /** The measure, along the axis. */
+  x_label: string;
+  /** The groups, if any. */
+  y_label: string;
+  groups: {
+    name: string;
+    n: number;
+    q1: number;
+    median: number;
+    q3: number;
+    lo: number;
+    hi: number;
+    mean: number;
+    /** [value, density] points of the curve. */
+    density: [number, number][];
+    points: number[];
+  }[];
+  note?: string;
+}
+
 /** Estimates, such as means, as dots with their 95% intervals as lines. */
 export interface DotChart {
   kind: 'dots';
@@ -162,4 +189,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart) & ChartWords;

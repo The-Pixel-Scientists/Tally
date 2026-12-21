@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem, code_key, missing_mask
-from ..results import (Result, bar_chart, box_chart, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, scatter_chart, significant, size_word, told)
+from ..results import (Result, bar_chart, box_chart, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 ANY = ("number", "text", "date")
@@ -312,7 +312,7 @@ def descriptives(ctx, slots, o):
            Slot("by", "Groups (optional)", measures=CAT, types=("number", "text"), min=0)],
     options=[
         Opt("normality", "Tests of normality", "check", True),
-        Opt("plots", "Plots", "checks", ["box", "hist"], (("box", "Boxplot"), ("hist", "Histogram"), ("qq", "Normal Q-Q plot"))),
+        Opt("plots", "Plots", "checks", ["box", "hist"], (("box", "Boxplot"), ("rain", "Raincloud plot"), ("hist", "Histogram"), ("qq", "Normal Q-Q plot"))),
         Opt("extremes", "Five highest and lowest values", "check", False),
     ],
     about="Detailed summaries, normality tests, boxplots and histograms, for all cases or for each group.",
@@ -380,6 +380,15 @@ def explore(ctx, slots, o):
                                description=(f"Box plots of {ctx.short(name)} for each of {len(boxes)} groups of {ctx.short(by)}" if by else f"A box plot of {ctx.short(name)}")
                                            + ": each box spans the middle half of the cases, with a line at the median; points beyond the whiskers are unusual values.",
                                n=sum(len(x) for _, x in boxes)))
+        if "rain" in o["plots"]:
+            c = rain_chart(ctx.label(name), [(label, part[name].to_numpy(), ctx.w(part) if ctx.weighted else None) for label, part in groups[:12]],
+                           x_label=ctx.short(name), y_label=ctx.short(by) if by else "")
+            if c:
+                res.chart(told(c, headline=(f"How {ctx.short(name)} is spread in each group of {ctx.short(by)}" if by else f"How {ctx.short(name)} is spread"),
+                               description=(f"Raincloud plots of {ctx.short(name)} for each of {len(c['groups'])} groups of {ctx.short(by)}" if by else f"A raincloud plot of {ctx.short(name)}")
+                                           + ": a curve for the shape of the spread, a box for the middle half of the cases with a line at the median, and the cases themselves as points"
+                                           + (" (weighted in the curve)" if ctx.weighted else "") + ".",
+                               n=sum(g["n"] for g in c["groups"])))
         if "hist" in o["plots"]:
             for label, part in groups[:12]:
                 h = histogram(f"{ctx.short(name)}" + (f": {label}" if by else ""), part[name].to_numpy(), x_label=ctx.short(name), weights=ctx.w(part) if ctx.weighted else None)

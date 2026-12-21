@@ -67,7 +67,7 @@ What goes in its boxes:
 Its options:
 
 - **Tests of normality**: on to start with.
-- **Plots**: any of “Boxplot”, “Histogram” and “Normal Q-Q plot”; to start with, “Boxplot” and “Histogram”.
+- **Plots**: any of “Boxplot”, “Raincloud plot”, “Histogram” and “Normal Q-Q plot”; to start with, “Boxplot” and “Histogram”.
 - **Five highest and lowest values**: off to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
