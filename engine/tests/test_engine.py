@@ -409,6 +409,24 @@ def test_headings_and_notes_go_among_the_results_and_into_each_download(client):
     assert client.patch(f"{url}/{second['id']}", json={"note": ""}, headers=ME).json()["item"].get("note") is None
 
 
+def test_a_chart_keeps_the_changes_a_person_made_to_it(client):
+    """Issue #87: the page sends a chart's edits; the engine keeps them with
+    the result, checked and cut to length, and gives them back."""
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}/output"
+    ran = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, b in enumerate(ran["blocks"]) if b["type"] == "chart")
+    edits = {"headline": "  The North\tled  ", "order": ["East", 3], "highlight": ["North"], "notes": [{"at": "North", "text": "New clinic"}, {"at": "South", "text": " "}, "x"],
+             "size": "slide", "colour": "red", "x_label": "Region"}
+    item = client.patch(f"{url}/{ran['id']}", json={"chart": at, "edits": edits}, headers=ME).json()["item"]
+    assert item["chart_edits"] == {str(at): {"headline": "The North led", "x_label": "Region", "order": ["East"], "highlight": ["North"], "notes": [{"at": "North", "text": "New clinic"}], "size": "slide"}}
+    kept = next(r for r in client.get(url, headers=ME).json()["results"] if r["id"] == ran["id"])
+    assert kept["chart_edits"] == item["chart_edits"]
+    for bad in ({"chart": 0, "edits": {}}, {"chart": at, "edits": "x"}, {"chart": 99, "edits": {}}):
+        assert client.patch(f"{url}/{ran['id']}", json=bad, headers=ME).status_code == 400, bad
+    assert "chart_edits" not in client.patch(f"{url}/{ran['id']}", json={"chart": at, "edits": None}, headers=ME).json()["item"]
+
+
 def test_only_some_kinds_of_file_are_taken(client):
     r = client.post("/uploads", json={"fileName": "virus.exe", "size": 10}, headers=ME)
     assert r.status_code == 400 and "CSV, Excel" in r.json()["error"]

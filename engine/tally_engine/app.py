@@ -707,6 +707,26 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         lines = [clean_name(line, most) for line in str(text or "").replace("\r\n", "\n").split("\n")]
         return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()[:most]
 
+    def chart_edits(edits) -> dict:
+        """A person's changes to a chart, as the page sends them (#87): words,
+        an order, a highlight, notes and a size, each checked and cut to
+        length. Anything else is left out, so a saved file holds only these."""
+        if not isinstance(edits, dict):
+            raise Problem("A chart's edits are a set of changes.")
+        out: dict = {}
+        for key, most in (("headline", 200), ("title", 200), ("x_label", 100), ("y_label", 100)):
+            if isinstance(edits.get(key), str):
+                out[key] = clean_name(edits[key], most)
+        for key in ("order", "highlight"):
+            if isinstance(edits.get(key), list):
+                out[key] = [clean_name(v, 200) for v in edits[key][:200] if isinstance(v, str)]
+        if isinstance(edits.get("notes"), list):
+            out["notes"] = [{"at": clean_name(n["at"], 200), "text": clean_name(n["text"], 120)} for n in edits["notes"][:20]
+                            if isinstance(n, dict) and isinstance(n.get("at"), str) and isinstance(n.get("text"), str) and n["text"].strip()]
+        if edits.get("size") in ("report", "slide", "social"):
+            out["size"] = edits["size"]
+        return out
+
     def written(text, most: int, what: str) -> str:
         text = clean_text(text, most) if what == "note" else clean_name(text, most)
         if not text:
@@ -755,7 +775,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     @app.patch("/files/{file_id}/output/{item_id}")
     async def edit_output_item(file_id: str, item_id: str, request: Request):
         """{text}: change a heading's or a note's words. {note}: the note
-        under a result ("" takes it away)."""
+        under a result ("" takes it away). {chart, edits}: a person's changes
+        to the result's chart at block number `chart` (#87), kept with the
+        result as the page sent them; edits null takes them away."""
         files = files_for(request)
         data = await body(request)
         files.read_meta(file_id)
@@ -767,6 +789,20 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if item.get("kind") not in OWN_ITEMS:
                 raise Problem("Only a heading or a note can be retyped. A result takes a note under it instead.")
             item["text"] = written(data.get("text"), OWN_ITEMS[item["kind"]], item["kind"])
+        elif "edits" in data:
+            block = data.get("chart")
+            blocks = item.get("blocks") or []
+            if item.get("kind") in OWN_ITEMS or not isinstance(block, int) or not 0 <= block < len(blocks) or blocks[block].get("type") != "chart":
+                raise Problem("There is no such chart to change.")
+            kept = dict(item.get("chart_edits") or {})
+            if data.get("edits") is None:
+                kept.pop(str(block), None)
+            else:
+                kept[str(block)] = chart_edits(data.get("edits"))
+            if kept:
+                item["chart_edits"] = kept
+            else:
+                item.pop("chart_edits", None)
         elif "note" in data:
             if item.get("kind") in OWN_ITEMS:
                 raise Problem("A note goes under a result.")
@@ -776,7 +812,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             else:
                 item.pop("note", None)
         else:
-            raise Problem("Send the text, or the note.")
+            raise Problem("Send the text, the note, or a chart's edits.")
         files.write_output(file_id, items)
         return {"item": item}
 

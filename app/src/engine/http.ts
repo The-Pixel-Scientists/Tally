@@ -6,7 +6,7 @@
 // call reads the latest.
 
 import { EngineError } from './client.ts';
-import type { Engine } from './client.ts';
+import type { Engine, ReportBlocks } from './client.ts';
 import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
 
 import type { EngineState } from './client.ts';
@@ -108,6 +108,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
       if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/output/export`, request)).saved;
       return download(`${f(id)}/output/export`, request);
     },
+    reportBlocks: (id, request) => call<ReportBlocks>('POST', `${f(id)}/output/export`, { format: 'blocks', ...request }),
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },

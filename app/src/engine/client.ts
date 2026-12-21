@@ -4,7 +4,7 @@
 // over HTTP (http.ts), which the Tauri shell starts, and the recorded answers
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
-import type { ChartTable } from '@tally/charts';
+import type { ChartEdits, ChartTable } from '@tally/charts';
 import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Assistant, AssistantCall } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
@@ -16,6 +16,13 @@ export function tooBig(error: unknown): { message: string; neededBytes: number; 
 }
 
 export type ExportFormat = 'docx' | 'xlsx' | 'html' | 'py' | 'pyzip';
+
+/** The output as the blocks of a laid-out report, for the shell's PDF export (#96). A chart block comes with its key and an empty svg for the page to fill. */
+export interface ReportBlocks {
+  title: string;
+  subtitle?: string;
+  blocks: ({ kind: string; key?: string; svg?: string } & Record<string, unknown>)[];
+}
 
 export class EngineError extends Error {
   constructor(
@@ -61,7 +68,7 @@ export interface Engine {
   /** Puts the Report in this order; it names every item once. */
   reorderOutput(id: string, order: string[]): Promise<OutputItem[]>;
   /** Retypes a heading or a note ({text}), or sets the note under a result ({note}; "" takes it away). */
-  editOutputItem(id: string, itemId: string, change: { text: string } | { note: string }): Promise<OutputItem>;
+  editOutputItem(id: string, itemId: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null }): Promise<OutputItem>;
   /** Runs another file's Report on this file: its analyses, headings and notes. What cannot run here comes back in skipped. */
   replayOutput(id: string, from: string, ids?: string[]): Promise<{ results: OutputItem[]; skipped: Skipped[] }>;
   /** Runs an analysis. `file` comes back when the analysis saved new variables to it. */
@@ -77,6 +84,8 @@ export interface Engine {
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
   exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; charts?: Record<string, { description: string; table: ChartTable | null }>; path?: string }): Promise<Blob | string>;
+  /** The kept results as a report's blocks, in the words the Word export uses, for the page to lay out as a PDF. */
+  reportBlocks(id: string, request: { only?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
   /** alreadyOpen: the same file, unchanged on disk, was open already, and this is that copy (#189). */

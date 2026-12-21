@@ -25,6 +25,10 @@ export interface BarChart {
   bounds?: number[];
   /** What the dashed lines are, for the legend. */
   bounds_name?: string;
+  /** A person's highlight: these categories in colour, the rest muted (#87). */
+  highlight?: string[];
+  /** A person's notes on categories (#87). */
+  notes?: { at: string; text: string }[];
 }
 
 export interface BoxChart {
@@ -78,6 +82,8 @@ export interface LineChart {
   y_max?: number;
   /** Points marked on the curves, such as a chosen cut-off: each in its series' colour with a short label. */
   points?: { series: string; x: number; y: number; label: string }[];
+  /** A person's notes at points along the axis, matched to x as text (#87). */
+  notes?: { at: string; text: string }[];
 }
 
 export interface ScatterChart {

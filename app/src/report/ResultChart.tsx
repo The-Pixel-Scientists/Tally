@@ -3,20 +3,30 @@
 // A chart from a result, drawn by @tally/charts (packages/charts) at the
 // width of its card in the current colour scheme, with its legend in words.
 
-import { chartFooter, chartTable, describeChart, drawChart } from '@tally/charts';
-import type { Chart, LegendEntry } from '@tally/charts';
+import { SIZES, applyEdits, chartFooter, chartTable, describeChart, drawChart } from '@tally/charts';
+import type { Chart, ChartEdits, LegendEntry } from '@tally/charts';
 import { DropdownMenu } from 'radix-ui';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { ChartEditor } from './ChartEditor.tsx';
 import { chartPicture, svgToPng } from './exportImages.ts';
 import { saveMade } from './saveFile.ts';
 
 import { usePalette } from './palette.ts';
 
-export function ResultChart({ chart }: { chart: Chart }) {
+/** A chart in the Report can be changed (#87): its edits, and how to save new ones. */
+export interface ChartEditing {
+  edits: ChartEdits | undefined;
+  save: (edits: ChartEdits | null) => Promise<boolean>;
+}
+
+export function ResultChart({ chart: described, editing }: { chart: Chart; editing?: ChartEditing }) {
+  const edits = editing?.edits;
+  const { chart, missed } = useMemo(() => applyEdits(described, edits), [described, edits]);
+  const [editorOpen, setEditorOpen] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
   const palette = usePalette(holder);
   const [width, setWidth] = useState(0);
@@ -88,10 +98,22 @@ export function ResultChart({ chart }: { chart: Chart }) {
       {'note' in chart && chart.note ? <p className="text-xs text-muted">{chart.note}</p> : null}
       {!chart.headline && chart.subtitle && <p className="text-xs text-muted">{chart.subtitle}</p>}
       {footer && <p className="text-xs text-muted">{footer}</p>}
+      {missed.length > 0 && (
+        <p className="text-xs text-muted">
+          <span className="font-semibold">Not kept from your changes: </span>
+          {missed.join('; ')}.
+        </p>
+      )}
       <div className="flex flex-wrap items-start gap-x-2">
         <Behind chart={chart} />
-        <SaveChart chart={chart} />
+        {editing && (
+          <button type="button" onClick={() => setEditorOpen(true)} className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-sm text-muted hover:text-ink">
+            {edits ? 'Edit chart (changed)' : 'Edit chart'}
+          </button>
+        )}
+        <SaveChart chart={chart} size={edits?.size} />
       </div>
+      {editing && editorOpen && <ChartEditor chart={described} edits={edits} onSave={editing.save} onClose={() => setEditorOpen(false)} />}
     </figure>
   );
 }
@@ -210,19 +232,20 @@ function Behind({ chart }: { chart: Chart }) {
 const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim().slice(0, 80) || 'chart';
 
 /** Saves the chart as a picture: SVG to edit or scale, PNG at twice its size to paste (#25). Drawn in the light colours, legend included. */
-function SaveChart({ chart }: { chart: Chart }) {
+function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] }) {
   const { say } = useStore();
   const [busy, setBusy] = useState(false);
 
   async function save(format: 'svg' | 'png') {
     setBusy(true);
     try {
-      const picture = chartPicture(chart);
+      const made = SIZES[size ?? 'report'];
+      const picture = chartPicture(chart, undefined, made.width);
       if (!picture) throw new Error('This chart could not be drawn as a picture.');
       const blob =
         format === 'svg'
           ? new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${picture.svg}`], { type: 'image/svg+xml' })
-          : await (await fetch(await svgToPng(picture.svg, picture.width, picture.height))).blob();
+          : await (await fetch(await svgToPng(picture.svg, picture.width, picture.height, made.frame))).blob();
       const name = `${fileSafe(chart.headline ?? chart.title)}.${format}`;
       const told = await saveMade(blob, name, format === 'svg' ? { name: 'SVG picture', extensions: ['svg'] } : { name: 'PNG picture', extensions: ['png'] });
       if (told) say(told, 'success');
@@ -251,7 +274,7 @@ function SaveChart({ chart }: { chart: Chart }) {
             <span className="text-sm">
               PNG picture <span className="text-muted">.png</span>
             </span>
-            <span className="text-xs text-muted">At twice screen size, for documents and slides.</span>
+            <span className="text-xs text-muted">{size && SIZES[size].frame ? `${SIZES[size].frame!.width} by ${SIZES[size].frame!.height} pixels, for ${size === 'slide' ? 'a slide' : 'a social post'}.` : 'At twice screen size, for documents and slides.'}</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

@@ -12,6 +12,8 @@ import type { Block, Result, ResultContext } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { ResultNote } from './ReportItems.tsx';
 import { ResultChart } from './ResultChart.tsx';
+import type { ChartEditing } from './ResultChart.tsx';
+import { useStore } from '../app/store.tsx';
 import { ResultTable } from './ResultTable.tsx';
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -31,7 +33,7 @@ export function contextWords(c: ResultContext | undefined): string[] {
   return words;
 }
 
-export function BlockView({ block, lead }: { block: Block; lead: boolean }) {
+export function BlockView({ block, lead, editing }: { block: Block; lead: boolean; editing?: ChartEditing }) {
   switch (block.type) {
     case 'sentence':
       return <p className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
@@ -44,7 +46,7 @@ export function BlockView({ block, lead }: { block: Block; lead: boolean }) {
     case 'table':
       return <ResultTable block={block} />;
     case 'chart':
-      return <ResultChart chart={block.chart} />;
+      return <ResultChart chart={block.chart} editing={editing} />;
     default:
       return null;
   }
@@ -52,6 +54,7 @@ export function BlockView({ block, lead }: { block: Block; lead: boolean }) {
 
 export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean; tools?: ReactNode; onKeyDown?: KeyboardEventHandler }>(function ResultCard({ result, onDelete, highlight, tools, onKeyDown }, ref) {
   const [copied, setCopied] = useState(false);
+  const { editReportItem } = useStore();
   const vars = Object.values(result.spec.slots).flat();
   const firstSentence = result.blocks.findIndex((b) => b.type === 'sentence');
   const setting = contextWords(result.context);
@@ -108,7 +111,12 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
       </header>
 
       {result.blocks.map((block, i) => (
-        <BlockView key={i} block={block} lead={i === firstSentence} />
+        <BlockView
+          key={i}
+          block={block}
+          lead={i === firstSentence}
+          editing={block.type === 'chart' ? { edits: result.chart_edits?.[String(i)], save: (edits) => editReportItem(result.id, { chart: i, edits }) } : undefined}
+        />
       ))}
 
       <ResultNote id={result.id} title={result.title} note={result.note} />
