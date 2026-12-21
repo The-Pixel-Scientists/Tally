@@ -7,7 +7,7 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Fragment>
         <DirectoryRef Id="INSTALLDIR">
-            <Component Id="TallyOpenWith" Guid="{5B115DE0-A48B-4253-8787-5EFC60C6DA8D}" Win64="$(var.Win64)">
+            <Component Id="TallyOpenWith" Guid="{5B115DE0-A48B-4253-8787-5EFC60C6DA8D}">
                 <RegistryKey Root="HKMU" Key="Software\Classes\Tally.DataFile">
                     <RegistryValue Type="string" Value="Data file" KeyPath="yes" />
                     <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[!Path]&quot;,0" />
