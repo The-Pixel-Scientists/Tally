@@ -207,11 +207,20 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     connectEngine().then(setEngine, fail);
   }, [engine, fail]);
 
+  // Which file to show is the last one asked for (#256). Opening the files at
+  // start and opening a file the system handed over can both be under way;
+  // each takes a number, and one that comes back after a later one started
+  // leaves the page alone, so the file shown and its Report always match.
+  const choice = useRef(0);
+
   const openFile = useCallback(
-    async (id: string) => {
+    async (id: string, auto?: number) => {
       if (!engine) return;
+      // The file opened on its own at start (auto) gives way to any the person or the system asks for.
+      const mine = auto ?? ++choice.current;
       try {
         const [next, kept] = await Promise.all([engine.file(id), engine.output(id)]);
+        if (mine !== choice.current) return;
         setFile(next);
         setResults(kept);
       } catch (error) {
@@ -318,7 +327,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         loaded.current = true;
         setCatalogue(cat);
         setFiles(list);
-        if (list[0]) await opener.current(list[0].id);
+        // The first file opens unless the person, or the system, has already asked for one.
+        if (list[0] && choice.current === 0) await opener.current(list[0].id, 0);
       } catch (error) {
         if (live) failer.current(error);
       } finally {
@@ -344,9 +354,12 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     async (chosen: File, anyway = false) => {
       if (!engine) return;
       setOpening(chosen.name);
+      const mine = ++choice.current;
       try {
         const next = await engine.upload(chosen, { anyway });
-        setFiles(await engine.files());
+        const list = await engine.files();
+        setFiles(list);
+        if (mine !== choice.current) return;
         setFile(next);
         setResults([]);
         setWorkspace('data');
@@ -366,13 +379,16 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     async (path: string, anyway = false) => {
       if (!engine) return;
       setOpening(path.split(/[\\/]/).at(-1) ?? path);
+      const mine = ++choice.current;
       try {
         const { alreadyOpen, ...next } = await engine.openPath(path, { anyway });
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
-        setFiles(await engine.files());
+        // The copy already open keeps its results (#189); the file and its Report change together.
+        const [list, kept] = await Promise.all([engine.files(), alreadyOpen ? engine.output(next.id) : Promise.resolve([])]);
+        setFiles(list);
+        if (mine !== choice.current) return;
         setFile(next);
-        // The copy already open keeps its results (#189).
-        setResults(alreadyOpen ? await engine.output(next.id) : []);
+        setResults(kept);
         setWorkspace('data');
         if (alreadyOpen) say(`${next.name} is already open, so Tally has switched to it.`, 'success');
         else say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
@@ -456,9 +472,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const pasteTable = useCallback(
     async (text: string) => {
       if (!engine) return;
+      const mine = ++choice.current;
       try {
         const next = await engine.paste(text);
         setFiles(await engine.files());
+        if (mine !== choice.current) return;
         setFile(next);
         setResults([]);
         setWorkspace('data');
