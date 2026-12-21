@@ -24,6 +24,17 @@ def test_descriptives(s):
         close(row[key], r[key])
 
 
+def test_descriptives_dot_plot_draws_the_table_intervals(s, sw):
+    for study in (s, sw):
+        out = study.run("descriptives", {"chart": True, "ci": True}, vars=["q1", "q2", "q3"])
+        [c] = out.charts()
+        rows = out.tables()[0]["rows"]
+        assert c["kind"] == "dots" and [r["label"] for r in c["rows"]] == [r["variable"] for r in rows]
+        for dot, row in zip(c["rows"], rows):
+            # The very figures in the table: on a weighted file, its design-based intervals.
+            assert (dot["est"], dot["lo"], dot["hi"]) == (row["mean"], row["ci_lo"], row["ci_hi"])
+
+
 def test_explore(s):
     r = ref("describe", "income")
     out = s.run("explore", vars=["income"])
@@ -69,6 +80,16 @@ def test_crosstab_chi_square(s):
     tests = {x["test"]: x for x in out.table("chi-square")["rows"]}
     close(tests["Pearson chi-square"]["value"], r["chi2"]); close(tests["Pearson chi-square"]["p"], r["p"]); close(tests["Likelihood ratio"]["value"], r["lr"])
     close(out.row("strength", measure="Cramér's V")["value"], r["cramers_v"])
+
+
+def test_crosstabs_mosaic_draws_the_table_it_was_made_from(s):
+    out = s.run("crosstabs", {"chart": False, "mosaic": True}, rows=["region"], cols=["gender"])
+    [c] = out.charts()
+    assert c["kind"] == "mosaic" and c["rows"][:2] == ["North", "South"] and len(c["cols"]) == 2
+    assert sum(c["widths"]) == pytest.approx(100)
+    for col in c["heights"]:
+        assert sum(col) == pytest.approx(100)
+    assert c["description"].startswith("A mosaic of ") and c["headline"]
 
 
 def test_two_by_two(s):

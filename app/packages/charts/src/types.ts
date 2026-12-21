@@ -117,6 +117,33 @@ export interface DivergingChart {
   decimals: number;
 }
 
+/** Estimates, such as means, as dots with their 95% intervals as lines. */
+export interface DotChart {
+  kind: 'dots';
+  title: string;
+  x_label: string;
+  rows: { label: string; est: number; lo: number; hi: number; n?: number }[];
+  decimals: number;
+}
+
+/**
+ * A crosstab as tiles: each column (a group) as wide as its share of the
+ * cases, split into the share giving each row's answer within it.
+ */
+export interface MosaicChart {
+  kind: 'mosaic';
+  title: string;
+  x_label: string;
+  y_label: string;
+  rows: string[];
+  cols: string[];
+  /** Each column's share of the cases, in %. */
+  widths: number[];
+  /** For each column, the % giving each row's answer within it. */
+  heights: number[][];
+  decimals: number;
+}
+
 /**
  * The words around a chart, from version 2 of the engine's description
  * (#78). All are optional: a chart from an older result has none of them,
@@ -135,4 +162,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart) & ChartWords;

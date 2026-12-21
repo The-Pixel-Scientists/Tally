@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, ForestChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, ForestChart, MosaicChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -369,6 +369,88 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
   return { plot, legend: c.categories.map((name, i) => ({ name, colour: fill[i]! })) };
 }
 
+function dots(c: DotChart, p: ChartTheme, width: number): Built {
+  const rows = c.rows.map((r, i) => ({ ...r, key: String(i) }));
+  const names = new Map(rows.map((r) => [r.key, r.label]));
+  const longest = Math.max(...rows.map((r) => r.label.length), 4);
+  const fmt = (v: number) => fixed(v, c.decimals);
+  const plot = render({
+    width,
+    height: Math.max(120, rows.length * 30 + 56),
+    marginLeft: Math.min(220, 16 + longest * 6.5),
+    style: { color: p.muted, background: 'transparent' },
+    x: { label: axisLabel(c.x_label), nice: true },
+    y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => names.get(k) ?? '', label: null, tickSize: 0, padding: 0.4 },
+    marks: [
+      Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 2 }),
+      Plot.dot(rows, {
+        y: 'key',
+        x: 'est',
+        r: 5,
+        fill: p.mark,
+        stroke: p.surface,
+        strokeWidth: 2,
+        channels: { Variable: 'label', Estimate: 'est', From: 'lo', To: 'hi', N: 'n' },
+        tip: { format: { y: false, x: false, Estimate: fmt, From: fmt, To: fmt } },
+      }),
+    ],
+  });
+  return { plot, legend: [{ name: '95% confidence interval', colour: p.ink, line: 'solid' }] };
+}
+
+/** Where each tile of a mosaic sits: columns left to right with a gap between, the first answer at the top. */
+export function mosaicTiles(c: MosaicChart, gap = 1) {
+  let left = 0;
+  return c.cols.flatMap((col, j) => {
+    const w = c.widths[j] ?? 0;
+    const x1 = left;
+    left += w + gap;
+    let top = 100;
+    return c.rows.map((row, i) => {
+      const h = c.heights[j]?.[i] ?? 0;
+      const tile = { col, row, i, j, x1, x2: x1 + w, y1: top - h, y2: top, share: h, width: w };
+      top -= h;
+      return tile;
+    });
+  });
+}
+
+function mosaic(c: MosaicChart, p: ChartTheme, width: number): Built {
+  const rows = c.rows.slice(0, MAX_SERIES);
+  const tiles = mosaicTiles({ ...c, rows }).filter((t) => t.share > 0 && t.width > 0);
+  const end = c.widths.reduce((a, b) => a + b, 0) + (c.cols.length - 1);
+  const centres = c.cols.map((_, j) => {
+    const t = tiles.find((x) => x.j === j);
+    return t ? (t.x1 + t.x2) / 2 : NaN;
+  });
+  const names = new Map(centres.map((x, j) => [x, c.cols[j]!]));
+  const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
+  const plot = render({
+    width,
+    height: 320,
+    marginLeft: 52,
+    marginBottom: c.cols.some((x) => x.length > 10) && c.cols.length > 4 ? 64 : 40,
+    style: { color: p.muted, background: 'transparent' },
+    x: { domain: [0, end], label: axisLabel(c.x_label), ticks: centres.filter(Number.isFinite), tickFormat: (x: number) => names.get(x) ?? '', tickSize: 0, tickRotate: c.cols.some((x) => x.length > 10) && c.cols.length > 4 ? -30 : 0 },
+    y: { domain: [0, 100], label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}%` },
+    marks: [
+      Plot.rect(tiles, {
+        x1: 'x1',
+        x2: 'x2',
+        y1: 'y1',
+        y2: 'y2',
+        fill: (d: (typeof tiles)[number]) => p.series[d.i],
+        insetTop: 1,
+        insetBottom: 1,
+        channels: { Group: 'col', Answer: 'row', Share: 'share', 'Share of cases': 'width' },
+        tip: { format: { x1: false, x2: false, y1: false, y2: false, fill: false, Share: fmt, 'Share of cases': fmt } },
+      }),
+    ],
+  });
+  return { plot, legend: rows.map((name, i) => ({ name, colour: p.series[i]! })) };
+}
+
 /** Draws a chart, or returns no plot for a kind this package does not know. */
 export function build(chart: Chart, palette: ChartTheme, width: number): Built {
   switch (chart.kind) {
@@ -390,6 +472,10 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return forest(chart, palette, width);
     case 'diverging':
       return diverging(chart, palette, width);
+    case 'mosaic':
+      return mosaic(chart, palette, width);
+    case 'dots':
+      return dots(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }
