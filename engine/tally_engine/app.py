@@ -173,6 +173,42 @@ class Guard:
         return await self.app(scope, receive, send)
 
 
+def carry_chart_edits(before: dict, after: dict) -> None:
+    """A person's changes to a result's charts, moved to the same charts
+    of a new run of it (#88). A chart is the same one when it is of the
+    same kind with the same title, else the same kind in the same place
+    among charts of that kind. Changes with no such chart are not
+    dropped quietly: a notice under the result names them."""
+    edits = before.get("chart_edits")
+    if not isinstance(edits, dict) or not edits:
+        return
+    def charts(result):
+        return [(i, b["chart"]) for i, b in enumerate(result.get("blocks") or []) if b.get("type") == "chart" and isinstance(b.get("chart"), dict)]
+    old, new = charts(before), charts(after)
+    taken: set[int] = set()
+    kept, lost = {}, []
+    for i, chart in old:
+        if str(i) not in edits:
+            continue
+        kind, title = chart.get("kind"), chart.get("title")
+        same = [j for j, c in new if j not in taken and c.get("kind") == kind and c.get("title") == title]
+        if not same:
+            rank = [k for k, c in old if c.get("kind") == kind].index(i)
+            of_kind = [j for j, c in new if c.get("kind") == kind]
+            same = [of_kind[rank]] if rank < len(of_kind) and of_kind[rank] not in taken else []
+        if same:
+            taken.add(same[0])
+            kept[str(same[0])] = edits[str(i)]
+        else:
+            lost.append(title or "a chart")
+    if kept:
+        after["chart_edits"] = kept
+    if lost:
+        names = ", ".join(f"“{t}”" for t in lost)
+        after.setdefault("blocks", []).append({"type": "notice", "level": "info",
+            "text": f"Your changes to {names} were not kept: this run has no such chart."})
+
+
 def create_app(store=None, *, token: str | None = None, port: int | None = None) -> FastAPI:
     """token and port: the launch's, from __main__.py. Without a token (the
     tests, and a run by hand for development) nothing is guarded, so never
@@ -855,6 +891,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     continue
                 if item.get("note"):
                     result["note"] = item["note"]
+                carry_chart_edits(item, result)
                 made.append(result)
             if not any(r.get("kind") not in OWN_ITEMS for r in made) and skipped:
                 made = []                           # nothing ran: leave the output as it was

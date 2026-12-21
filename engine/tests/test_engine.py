@@ -1096,3 +1096,30 @@ def test_only_columns_with_few_values_are_stored_as_dictionaries(tmp_path):
     back = pd.read_parquet(path)
     pd.testing.assert_frame_equal(back, df, check_dtype=False)
     assert back["income"].equals(df["income"])
+
+
+def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
+    """Issue #88: running a Report again on another file brings each chart's
+    changes to the same chart of the new run. Changes that no longer have a
+    chart are named under the result, not dropped quietly."""
+    from tally_engine.app import carry_chart_edits
+
+    study = data("study")
+    a = upload(client, study, name="first wave.csv")
+    b = upload(client, study, name="second wave.csv")
+    ran = client.post(f"/files/{a['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, blk in enumerate(ran["blocks"]) if blk["type"] == "chart")
+    client.patch(f"/files/{a['id']}/output/{ran['id']}", json={"chart": at, "edits": {"headline": "The North led"}}, headers=ME)
+    out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()["results"]
+    assert out[0]["chart_edits"] == {str(at): {"headline": "The North led"}}
+
+    chart = {"type": "chart", "chart": {"kind": "bar", "title": "region"}}
+    before = {"blocks": [{"type": "table"}, chart, {"type": "chart", "chart": {"kind": "box", "title": "age"}}],
+              "chart_edits": {"1": {"title": "Where"}, "2": {"title": "Ages"}}}
+    moved = {"blocks": [chart, {"type": "table"}]}
+    carry_chart_edits(before, moved)
+    assert moved["chart_edits"] == {"0": {"title": "Where"}}
+    assert moved["blocks"][-1] == {"type": "notice", "level": "info", "text": "Your changes to “age” were not kept: this run has no such chart."}
+    renamed = {"blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "region (wave 2)"}}]}
+    carry_chart_edits({"blocks": [chart], "chart_edits": {"0": {"title": "Where"}}}, renamed)
+    assert renamed["chart_edits"] == {"0": {"title": "Where"}} and len(renamed["blocks"]) == 1
