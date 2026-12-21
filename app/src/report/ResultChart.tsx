@@ -6,7 +6,8 @@
 import { chartFooter, chartTable, describeChart, drawChart } from '@tally/charts';
 import type { Chart, LegendEntry } from '@tally/charts';
 import { DropdownMenu } from 'radix-ui';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -63,7 +64,9 @@ export function ResultChart({ chart }: { chart: Chart }) {
           )}
         </div>
       </figcaption>
-      <div ref={holder} className="tally-chart min-h-10 w-full text-muted" />
+      <ChartKeys chart={chart}>
+        <div ref={holder} className="tally-chart min-h-10 w-full text-muted" />
+      </ChartKeys>
       {'note' in chart && chart.note ? <p className="text-xs text-muted">{chart.note}</p> : null}
       {!chart.headline && chart.subtitle && <p className="text-xs text-muted">{chart.subtitle}</p>}
       {footer && <p className="text-xs text-muted">{footer}</p>}
@@ -72,6 +75,65 @@ export function ResultChart({ chart }: { chart: Chart }) {
         <SaveChart chart={chart} />
       </div>
     </figure>
+  );
+}
+
+/**
+ * Moving through a chart by keyboard (#89). The chart takes focus; the arrow
+ * keys step through its values, as the data table behind it holds them, and
+ * each is shown under the chart and read out. Left and Right move along the
+ * categories or points, Up and Down between the series, Home and End to the
+ * ends. Nothing moves or animates, so it reads the same with reduced motion.
+ */
+function ChartKeys({ chart, children }: { chart: Chart; children: ReactNode }) {
+  const table = chartTable(chart);
+  const [at, setAt] = useState<[number, number] | null>(null);
+  const shown = useId();
+  if (!table || table.rows.length === 0 || table.columns.length < 2) return <>{children}</>;
+  const rows = table.rows.length;
+  const cols = table.columns.length - 1;
+  const [r, c] = at ?? [0, 1];
+  const row = table.rows[r]!;
+  const words = `${row[0]}${cols > 1 ? `, ${table.columns[c]}` : ''}: ${row[c] || 'no value'}. ${r + 1} of ${rows}.`;
+
+  function keys(event: KeyboardEvent<HTMLDivElement>) {
+    const moves: Record<string, [number, number]> = {
+      ArrowRight: [Math.min(rows - 1, r + 1), c],
+      ArrowLeft: [Math.max(0, r - 1), c],
+      ArrowDown: cols > 1 ? [r, Math.min(cols, c + 1)] : [Math.min(rows - 1, r + 1), c],
+      ArrowUp: cols > 1 ? [r, Math.max(1, c - 1)] : [Math.max(0, r - 1), c],
+      Home: [0, c],
+      End: [rows - 1, c],
+    };
+    const to = moves[event.key];
+    if (to) {
+      event.preventDefault();
+      setAt(to);
+    } else if (event.key === 'Escape' && at) {
+      event.preventDefault();
+      setAt(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div
+        tabIndex={0}
+        role="group"
+        aria-roledescription="chart"
+        aria-label={`${chart.title}. Use the arrow keys to read its values.`}
+        aria-describedby={at ? shown : undefined}
+        onKeyDown={keys}
+        onFocus={() => setAt((now) => now ?? [0, 1])}
+        onBlur={() => setAt(null)}
+        className="rounded-md focus-visible:outline-(length:--focus-ring-width) focus-visible:outline-offset-(length:--focus-ring-offset) focus-visible:outline-focus focus-visible:outline-solid"
+      >
+        {children}
+      </div>
+      <p id={shown} aria-live="polite" className={at ? 'text-sm font-medium text-ink' : 'sr-only'}>
+        {at ? words : ''}
+      </p>
+    </div>
   );
 }
 
