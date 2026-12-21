@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The layout of a PDF report (#96). The shell compiles this with the report
+// as /report.json; src/report.rs checks its shape first. Text from the report
+// goes in as strings, never as markup, so nothing in it is run as Typst.
+
+#let doc = json("/report.json")
+#let ink = rgb("#1f2328")
+#let muted = rgb("#57606a")
+#let rule = rgb("#d0d7de")
+
+#set document(title: doc.title, author: "Tally")
+#set page(
+  paper: doc.paper,
+  margin: (x: 2cm, top: 2cm, bottom: 2.4cm),
+  numbering: "1 of 1",
+  number-align: right,
+)
+#set text(font: "Atkinson Hyperlegible Next", size: 10.5pt, fill: ink, lang: doc.lang)
+#show raw: set text(font: "Atkinson Hyperlegible Mono")
+#set par(leading: 0.7em, spacing: 1.1em)
+#show heading: set text(weight: 700)
+#show heading: set block(above: 1.6em, below: 0.8em)
+#show heading.where(level: 1): set text(size: 15pt)
+#show heading.where(level: 2): set text(size: 12.5pt)
+#show heading.where(level: 3): set text(size: 11pt)
+#show figure.caption: set text(size: 9.5pt)
+#show figure: set block(breakable: true)
+#show figure.where(kind: table): set figure.caption(position: top)
+#show figure.where(kind: table): set align(start)
+#show table: set text(number-width: "tabular")
+
+#let small(words) = block(above: 0.5em, text(size: 9pt, fill: muted, words))
+
+#let chart(b) = layout(size => {
+  let natural = measure(image(bytes(b.svg), format: "svg"))
+  let width = size.width
+  if natural.width > 0pt and natural.height > 0pt {
+    let high = natural.height * (size.width / natural.width)
+    // A tall chart is made narrower so it fits on a page with its caption.
+    if high > 15cm { width = size.width * (15cm / high) }
+  }
+  align(center, image(bytes(b.svg), format: "svg", width: width, alt: b.description))
+})
+
+#title()
+#if doc.at("subtitle", default: none) != none {
+  block(below: 1.4em, text(fill: muted, doc.subtitle))
+}
+
+#for b in doc.blocks {
+  if b.kind == "heading" {
+    heading(level: b.level, b.text)
+  } else if b.kind == "paragraph" {
+    par(b.text)
+  } else if b.kind == "note" {
+    small(emph(b.text))
+  } else if b.kind == "code" {
+    block(fill: rgb("#f6f8fa"), inset: 8pt, radius: 3pt, width: 100%, raw(b.text, block: true))
+  } else if b.kind == "table" {
+    let n = b.columns.len()
+    let aligns = b.at("align", default: none)
+    let align-of = if aligns == none {
+      (x, y) => if x == 0 { left } else { right }
+    } else {
+      (x, y) => if aligns.at(x) == "end" { right } else { left }
+    }
+    figure(
+      kind: table,
+      caption: b.at("caption", default: none),
+      table(
+        columns: n,
+        align: align-of,
+        stroke: (x, y) => (bottom: if y == 0 { 0.8pt + ink } else { 0.4pt + rule }),
+        inset: (x: 5pt, y: 4pt),
+        table.header(..b.columns.map(c => text(weight: 700, c))),
+        ..b.rows.flatten(),
+      ),
+    )
+    if b.at("note", default: none) != none { small(b.note) }
+  } else if b.kind == "chart" {
+    figure(kind: image, caption: b.at("caption", default: none), chart(b))
+    if b.at("source", default: none) != none { small(b.source) }
+  }
+}

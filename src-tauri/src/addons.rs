@@ -414,7 +414,7 @@ mod tests {
                 h.set_entry_type(tar::EntryType::Regular);
                 // set_path refuses "..", so write the name directly for the
                 // escape test.
-                let name = h.as_old_mut().name.as_mut();
+                let name: &mut [u8] = h.as_old_mut().name.as_mut();
                 name[..path.len()].copy_from_slice(path.as_bytes());
                 h.set_cksum();
                 tar.append(&h, *data).unwrap();

@@ -87,7 +87,7 @@ impl Files {
     }
 
     /// Takes `path` off the list if the dialog returned it recently.
-    fn take_pick(&self, path: &Path) -> bool {
+    pub(crate) fn take_pick(&self, path: &Path) -> bool {
         let mut picked = self.picked.lock().unwrap_or_else(|p| p.into_inner());
         picked.retain(|(_, at)| at.elapsed() < PICK_LIFETIME);
         match picked.iter().position(|(p, _)| p == path) {
