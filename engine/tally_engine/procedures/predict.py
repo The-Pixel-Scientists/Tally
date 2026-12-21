@@ -9,6 +9,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from scipy import stats
+from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
@@ -355,10 +356,40 @@ def hosmer_lemeshow(y, p, groups: int = 10) -> tuple[float, int, float]:
     return float(chi), dfree, float(stats.chi2.sf(chi, dfree))
 
 
+def predicted_chances(ctx, d, f, df, w, c, y_name, yes, n):
+    """The model's chance of the event across one measure, the other columns
+    held at their (weighted) averages, with a 95% band from the fit's own
+    covariance (design-based with a weight, clustered with a cluster),
+    worked on the log-odds scale and turned into chances."""
+    v = df[c].to_numpy(dtype="float64")
+    j = next(k for k in range(d.p) if np.allclose(d.X[:, k], v))
+    base = np.average(d.X, axis=0, weights=w)
+    grid = np.linspace(float(v.min()), float(v.max()), 61)
+    z = stats.t.ppf(0.975, f.df_resid) if f.weighted else stats.norm.ppf(0.975)
+    vals, lo, hi = [], [], []
+    for g in grid:
+        L = base.copy()
+        L[j] = g
+        eta, se = float(L @ f.beta), float(math.sqrt(max(L @ f.cov @ L, 0.0)))
+        vals.append(100 * float(expit(eta)))
+        lo.append(100 * float(expit(eta - z * se)))
+        hi.append(100 * float(expit(eta + z * se)))
+    rise = vals[-1] - vals[0]
+    return told(line_chart(f"Chance of “{yes}” across {ctx.short(c, 40)}", [float(g) for g in grid],
+                           [{"name": f"Chance of “{yes}”", "values": vals, "lo": lo, "hi": hi}],
+                           x_label=ctx.short(c), y_label=f"Chance of “{yes}”", numeric_x=True, studio=False, suffix="%", decimals=1, y_min=0, y_max=100),
+                headline=(f"The chance of “{yes}” went from {vals[0]:.0f}% to {vals[-1]:.0f}% across the range of {ctx.short(c, 40)}" if abs(rise) >= 1
+                          else f"The chance of “{yes}” hardly changed across the range of {ctx.short(c, 40)}"),
+                description=(f"The model's chance that {ctx.short(y_name, 40)} is “{yes}”, from {fmt_num(grid[0])} to {fmt_num(grid[-1])} of {ctx.short(c, 40)}, "
+                             f"with every other predictor held at its average and a shaded 95% confidence band. It runs from {vals[0]:.1f}% to {vals[-1]:.1f}%."),
+                n=n)
+
+
 @procedure(
     "regression_logistic", "predict", "Binary logistic regression", "Which things predict a yes-or-no outcome?",
     slots=[Slot("dependent", "Outcome (two categories)", measures=("nominal", "ordinal", "scale"), types=("number", "text"))] + PREDICTORS + MODEL_EXTRAS,
-    options=[Opt("event", "Category to predict (empty: the higher one)", "text", "", levels_of="dependent"), Opt("chart", "Charts: odds ratios and ROC curve", "check", True)],
+    options=[Opt("event", "Category to predict (empty: the higher one)", "text", "", levels_of="dependent"), Opt("chart", "Charts: odds ratios and ROC curve", "check", True),
+             Opt("predicted", "Predicted chances across each measure, with 95% bands", "check", False, hint="For up to three predictors that are measures: the model's chance of the outcome across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.")],
     about="Odds ratios with confidence intervals, model fit, a classification table, the Hosmer-Lemeshow test and the area under the ROC curve. It also takes a cluster for the standard errors, and fixed effects.",
     one_of=ONE_PREDICTOR,
 )
@@ -427,6 +458,9 @@ def regression_logistic(ctx, slots, o):
                        description=f"An ROC curve: the share of “{yes}” cases caught (sensitivity) against the share of “{no}” cases wrongly caught, at every cut-off, beside the diagonal of chance. "
                                    f"The area under it is {fmt_num(area, 3)}, where 0.5 is chance and 1 is perfect.",
                        n=int(n)))
+    if o["predicted"] and not fixed:
+        for c in covs[:3]:
+            res.chart(predicted_chances(ctx, d, f, df, w, c, y_name, yes, int(n)))
     terms = " + ".join(covs + [f"C({x})" for x in factors])
     res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\ndf['outcome'] = (df[{y_name!r}] == df[{y_name!r}].max()).astype(int)\nmodel = smf.logit('outcome ~ {terms}', data=df.dropna()).fit()\nprint(model.summary())\nprint(np.exp(model.params))  # odds ratios\n"
     return res

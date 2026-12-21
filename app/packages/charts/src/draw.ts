@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -695,6 +695,61 @@ function paths(c: PathsChart, p: ChartTheme, width: number): Built {
   return { plot: out, legend: [{ name: 'Interval clear of zero', colour: p.ink, line: 'solid' }, { name: 'Interval includes zero', colour: p.ink, line: 'dashed' }] };
 }
 
+function splom(c: SplomChart, p: ChartTheme, width: number): Built {
+  const doc = target ?? document;
+  const NS = 'http://www.w3.org/2000/svg';
+  const k = c.variables.length;
+  const cell = Math.max(96, Math.min(150, Math.floor((width - 8) / k)));
+  const size = cell * k;
+  const out = doc.createElementNS(NS, 'svg') as SVGSVGElement;
+  out.setAttribute('width', String(size));
+  out.setAttribute('height', String(size));
+  out.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  const g = doc.createElementNS(NS, 'g');
+  out.append(g);
+  const text = (x: number, y: number, body: string, attrs: Record<string, string> = {}) => {
+    const t = doc.createElementNS(NS, 'text');
+    t.setAttribute('x', String(x));
+    t.setAttribute('y', String(y));
+    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('fill', p.ink);
+    for (const [a, v] of Object.entries(attrs)) t.setAttribute(a, v);
+    t.textContent = body;
+    g.append(t);
+  };
+  const dense = c.rows.length > 300;
+  for (let i = 0; i < k; i++) {
+    for (let j = 0; j < k; j++) {
+      const x0 = j * cell;
+      const y0 = i * cell;
+      const frame = doc.createElementNS(NS, 'rect');
+      for (const [a, v] of Object.entries({ x: x0 + 1, y: y0 + 1, width: cell - 2, height: cell - 2, rx: 4, fill: 'none', stroke: p.grid })) frame.setAttribute(a, String(v));
+      g.append(frame);
+      if (i === j) {
+        text(x0 + cell / 2, y0 + cell / 2 + 4, c.variables[i]!, { 'font-size': '12', 'font-weight': '600' });
+      } else if (j > i) {
+        const r = c.r[i]?.[j];
+        text(x0 + cell / 2, y0 + cell / 2 + 5, r === null || r === undefined ? '' : `${c.symbol} = ${fixed(r, 2)}`, { 'font-size': String(11 + Math.round(Math.abs(r ?? 0) * 6)), fill: p.ink });
+      } else {
+        const pts = c.rows.map((row) => ({ x: row[j]!, y: row[i]! }));
+        const plot = render({
+          width: cell,
+          height: cell,
+          margin: 6,
+          style: { color: p.muted, background: 'transparent' },
+          x: { axis: null, nice: true },
+          y: { axis: null, nice: true },
+          marks: [Plot.dot(pts, { x: 'x', y: 'y', r: dense ? 1.2 : 1.8, fill: p.mark, fillOpacity: dense ? 0.35 : 0.55 })],
+        });
+        plot.setAttribute('x', String(x0));
+        plot.setAttribute('y', String(y0));
+        g.append(plot);
+      }
+    }
+  }
+  return { plot: out, legend: [] };
+}
+
 /** The four panels of a residual check, each with its points, line and labels, in reading order. */
 export function residualPanels(c: ResidualsChart) {
   const pts = c.points.map(([fitted, resid, std, lev, cook, q]) => ({ fitted, resid, std, lev, cook, q, root: Math.sqrt(Math.abs(std)) }));
@@ -851,6 +906,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return residuals(chart, palette, width);
     case 'paths':
       return paths(chart, palette, width);
+    case 'splom':
+      return splom(chart, palette, width);
     default:
       return { plot: null, legend: [] };
   }

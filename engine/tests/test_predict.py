@@ -100,6 +100,25 @@ def test_logistic_regression(s):
     assert [c["kind"] for c in out.charts()] == ["forest", "line"]
 
 
+def test_logistic_predicted_chances_match_statsmodels(s, sw):
+    import numpy as np
+    import statsmodels.api as sm
+    out = s.run("regression_logistic", dependent=["satisfied"], covariates=["age", "score1"], options={"predicted": True})
+    ch = [c for c in out.charts() if c["kind"] == "line" and c["title"].startswith("Chance")]
+    assert [c["x_label"] for c in ch] == ["age", "score1"]
+    df = data("study")[["satisfied", "age", "score1"]].dropna()
+    X = sm.add_constant(df[["age", "score1"]])
+    m = sm.GLM((df["satisfied"] == df["satisfied"].max()).astype(int), X, family=sm.families.Binomial()).fit()
+    for at in (0, -1):
+        row = np.array([[1.0, ch[0]["x"][at], df["score1"].mean()]])
+        pr = m.get_prediction(row).summary_frame(alpha=0.05).iloc[0]
+        line = ch[0]["series"][0]
+        close(line["values"][at], 100 * pr["mean"], 1e-5); close(line["lo"][at], 100 * pr["mean_ci_lower"], 1e-5); close(line["hi"][at], 100 * pr["mean_ci_upper"], 1e-5)
+    assert ch[0]["headline"].startswith("The chance of")
+    weighted = sw.run("regression_logistic", dependent=["satisfied"], covariates=["age"], factors=["gender"], options={"predicted": True})
+    assert weighted.charts()[-1]["series"][0]["lo"][0] < weighted.charts()[-1]["series"][0]["values"][0]
+
+
 def test_logistic_needs_two_categories(s):
     with pytest.raises(Exception, match="exactly two"):
         s.run("regression_logistic", dependent=["worry"], covariates=["age"])
