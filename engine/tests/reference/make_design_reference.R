@@ -226,6 +226,21 @@ ordered_model <- function(formula, design, method) {
   wald <- num(t(b[1:q]) %*% solve(vcov(m)[1:q, 1:q]) %*% b[1:q]) / q
   list(b = b, se = se, stat = b / se, p = 2 * pt(-abs(b / se), df), df = df, n = nrow(m$survey.design$variables), F = wald, df1 = q, pF = pf(wald, q, df, lower.tail = FALSE))
 }
+# Crosstabs' intervals on column percentages: each column (a gender) is a
+# domain of the sample, each cell a proportion in it, on the logit scale
+# with the domain's own degrees of freedom. The Total column is the whole
+# sample. Both with strata and clusters and with a weight alone.
+column_cis <- function(design) {
+  cell <- function(k, sub) {
+    p <- svyciprop(as.formula(paste0("~I(region == ", k, ")")), sub, method = "logit", df = degf(sub))
+    c(num(attr(p, "ci")[1]), num(attr(p, "ci")[2]))
+  }
+  groups <- c(lapply(sort(unique(d$gender)), function(g) subset(design, gender == g)), list(design))
+  lapply(groups, function(sub) do.call(rbind, lapply(sort(unique(d$region)), cell, sub = sub)))
+}
+ref$crosstab_ci_design <- column_cis(des)
+ref$crosstab_ci_weighted <- column_cis(svydesign(ids = ~1, weights = ~wt, data = d))
+
 weight_only <- function(vars) svydesign(ids = ~1, weights = ~wt, data = d[complete.cases(d[, vars]), ])
 ref$ordinal_design <- ordered_model(worryf ~ genderf + age + score2, des, "logistic")
 ref$ordinal_design_probit <- ordered_model(worryf ~ genderf + age + score2, des, "probit")

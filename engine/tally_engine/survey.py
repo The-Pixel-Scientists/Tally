@@ -172,6 +172,28 @@ def mean_se(x, w) -> tuple[float, float]:
     return m, float(math.sqrt(n / (n - 1) * np.sum(z ** 2)))
 
 
+def domain_mean_se(x, w, inside) -> tuple[float, float]:
+    """A weighted mean over a domain of the sample (the cases where inside
+    is true) and its linearised standard error, the way survey::svymean
+    gives it on a subset: every case of the sample counts, those outside
+    adding nought. With strata or clusters this is what mean_se gives on
+    the domain's own cases; with a weight alone it differs from that by
+    counting the whole sample in the n / (n - 1)."""
+    design = design_of(w)
+    x = np.asarray(x, dtype="float64")
+    inside = np.asarray(inside, dtype=bool)
+    w = np.asarray(w, dtype="float64")
+    n = len(x)
+    wd = np.where(inside, w, 0.0)
+    m = float(np.sum(wd * np.where(inside, x, 0.0)) / np.sum(wd))
+    if n < 2 or inside.sum() < 2:
+        return m, float("nan")
+    z = wd * np.where(inside, x - m, 0.0) / np.sum(wd)
+    if design is not None:
+        return m, float(math.sqrt(max(design.total_cov(z)[0, 0], 0.0)))
+    return m, float(math.sqrt(n / (n - 1) * np.sum(z ** 2)))
+
+
 def total_cov(z: np.ndarray, w=None) -> np.ndarray:
     """The covariance matrix of the totals of the columns of z (one row per
     case, already multiplied by the weight). w: the cases' weights, for the
