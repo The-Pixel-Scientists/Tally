@@ -82,6 +82,10 @@ pub enum Block {
         caption: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<String>,
+        /// Which chart this is ("<result id>/<block>"), as the engine's
+        /// "blocks" export names it; not shown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
     },
 }
 
@@ -381,7 +385,7 @@ mod tests {
                 {"kind": "code", "text": "income_band = cut(income, [0, 20000, 40000])"},
                 {"kind": "table", "caption": "Region", "columns": ["Region", "Count", "Per cent"],
                  "rows": [["North", "640", "53.2"], ["South", "564", "46.8"]], "note": "Valid cases only."},
-                {"kind": "chart", "svg": CHART, "description": description, "caption": "Count by region", "source": "Source: survey.csv · N = 1,204"}
+                {"kind": "chart", "key": "r1/2", "svg": CHART, "description": description, "caption": "Count by region", "source": "Source: survey.csv · N = 1,204"}
             ]
         }))
         .unwrap()
