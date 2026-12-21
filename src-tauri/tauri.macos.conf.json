@@ -1,0 +1,141 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "tally"
+        ],
+        "name": "Tally project",
+        "description": "Tally project",
+        "role": "Editor",
+        "rank": "Owner",
+        "contentTypes": [
+          "org.thepixelscientists.tally.project"
+        ],
+        "exportedType": {
+          "identifier": "org.thepixelscientists.tally.project",
+          "conformsTo": [
+            "public.data",
+            "public.zip-archive"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "csv"
+        ],
+        "name": "Comma-separated values",
+        "description": "Comma-separated values",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.comma-separated-values-text"
+        ]
+      },
+      {
+        "ext": [
+          "tsv"
+        ],
+        "name": "Tab-separated values",
+        "description": "Tab-separated values",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.tab-separated-values-text"
+        ]
+      },
+      {
+        "ext": [
+          "xlsx"
+        ],
+        "name": "Excel workbook",
+        "description": "Excel workbook",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": [
+          "org.openxmlformats.spreadsheetml.sheet"
+        ]
+      },
+      {
+        "ext": [
+          "xls"
+        ],
+        "name": "Excel 97-2003 workbook",
+        "description": "Excel 97-2003 workbook",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": [
+          "com.microsoft.excel.xls"
+        ]
+      },
+      {
+        "ext": [
+          "ods"
+        ],
+        "name": "OpenDocument spreadsheet",
+        "description": "OpenDocument spreadsheet",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": [
+          "org.oasis-open.opendocument.spreadsheet"
+        ]
+      },
+      {
+        "ext": [
+          "sav",
+          "zsav"
+        ],
+        "name": "SPSS data",
+        "description": "SPSS data",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "por"
+        ],
+        "name": "SPSS portable data",
+        "description": "SPSS portable data",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "dta"
+        ],
+        "name": "Stata data",
+        "description": "Stata data",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "sas7bdat"
+        ],
+        "name": "SAS data",
+        "description": "SAS data",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "xpt"
+        ],
+        "name": "SAS transport file",
+        "description": "SAS transport file",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "parquet"
+        ],
+        "name": "Parquet data",
+        "description": "Parquet data",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}
