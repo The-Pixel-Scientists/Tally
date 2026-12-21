@@ -83,7 +83,7 @@ export interface Engine {
   deleteResult(id: string, resultId: string): Promise<void>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
-  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; charts?: Record<string, { description: string; table: ChartTable | null }>; path?: string }): Promise<Blob | string>;
+  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; path?: string }): Promise<Blob | string>;
   /** The kept results as a report's blocks, in the words the Word export uses, for the page to lay out as a PDF. */
   reportBlocks(id: string, request: { only?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */

@@ -12,7 +12,7 @@ import { App } from '../app/App.tsx';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import type { Chart } from '../engine/types.ts';
-import { chartSvg, lightTheme } from './exportImages.ts';
+import { chartSvg, lightTheme, schemeTheme } from './exportImages.ts';
 
 vi.mock('./exportImages.ts', async (original) => ({ ...(await original<typeof import('./exportImages.ts')>()), chartImages: vi.fn(async () => ({ 'r1/2': 'data:image/png;base64,AAAA' })) }));
 
@@ -51,6 +51,8 @@ describe('Chart pictures', () => {
     lightTheme();
     expect(document.documentElement.getAttribute('data-scheme')).toBe('dark');
     document.documentElement.removeAttribute('data-scheme');
+    schemeTheme('dark');
+    expect(document.documentElement.hasAttribute('data-scheme')).toBe(false);
   });
 });
 
@@ -78,6 +80,29 @@ describe('Download', () => {
     expect(charts.some((c) => c.table && c.table.rows.length > 0)).toBe(true);
     await waitFor(() => expect(clicked).toHaveBeenCalledWith('Sample survey output.docx'));
     expect(await screen.findByText('Downloaded Sample survey output.docx.')).toBeTruthy();
+  });
+
+  it('sends a web page every chart as SVG in the light and the dark scheme, and no PNGs (#95)', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const made = vi.spyOn(engine, 'exportOutput').mockResolvedValue(new Blob(['<!doctype html>'], { type: 'text/html' }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}3{/Control}');
+    await user.click(await screen.findByRole('button', { name: /^Download/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Web page/ }));
+    await waitFor(() => expect(made).toHaveBeenCalled());
+    const sent = made.mock.calls[0]![1];
+    expect(sent.images).toBeUndefined();
+    const pictures = Object.values(sent.pictures!);
+    expect(pictures).toHaveLength(8);
+    for (const p of pictures) {
+      expect(p.light.startsWith('<svg')).toBe(true);
+      expect(p.dark.startsWith('<svg')).toBe(true);
+    }
   });
 
   it('sends no pictures where the format has no charts, and says why a download failed', async () => {

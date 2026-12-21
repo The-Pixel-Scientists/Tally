@@ -11,13 +11,13 @@ import { buttonClassName } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import type { ExportFormat } from '../engine/client.ts';
 import { Icon } from '../ui/icons.tsx';
-import { chartImages, chartTexts } from './exportImages.ts';
+import { chartImages, chartSvgs, chartTexts } from './exportImages.ts';
 import { download, fileName, pickSavePath } from './saveFile.ts';
 
 export const FORMATS: { format: ExportFormat; label: string; ext: string; kind: string; about: string; charts: boolean }[] = [
   { format: 'docx', label: 'Word document', ext: 'docx', kind: 'Word document', about: 'Headings, tables and charts, ready to edit.', charts: true },
   { format: 'xlsx', label: 'Excel workbook', ext: 'xlsx', kind: 'Excel workbook', about: 'One sheet for each result, its tables as cells.', charts: false },
-  { format: 'html', label: 'Web page', ext: 'html', kind: 'Web page', about: 'One file that opens in any browser.', charts: true },
+  { format: 'html', label: 'Web page', ext: 'html', kind: 'Web page', about: 'One file for any browser, in light or dark to suit the reader.', charts: true },
   { format: 'py', label: 'Python script', ext: 'py', kind: 'Python script', about: 'Works every result out again from the data.', charts: false },
   { format: 'pyzip', label: 'Python script with the engine', ext: 'zip', kind: 'Zip archive', about: 'The script and what it needs, to run anywhere.', charts: false },
 ];
@@ -34,10 +34,12 @@ export function ExportMenu() {
       const name = `${file.name.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim() || 'output'} output.${choice.ext}`;
       const path = await pickSavePath(name, { name: choice.kind, extensions: [choice.ext] });
       if (path === null) return;
-      const images = choice.charts ? await chartImages(results) : undefined;
+      // A web page takes the charts as SVG in both colour schemes (#95); Word takes PNG pictures.
+      const pictures = choice.format === 'html' ? chartSvgs(results) : undefined;
+      const images = choice.charts && !pictures ? await chartImages(results) : undefined;
       // Every document export carries each chart's description and data, picture or not.
       const charts = choice.format === 'py' || choice.format === 'pyzip' ? undefined : chartTexts(results);
-      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(charts ? { charts } : {}), ...(path ? { path } : {}) });
+      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(pictures ? { pictures } : {}), ...(charts ? { charts } : {}), ...(path ? { path } : {}) });
       if (typeof made === 'string') say(`Saved ${fileName(made)}.`, 'success');
       else {
         download(made, name);

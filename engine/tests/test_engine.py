@@ -1123,3 +1123,30 @@ def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     renamed = {"blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "region (wave 2)"}}]}
     carry_chart_edits({"blocks": [chart], "chart_edits": {"0": {"title": "Where"}}}, renamed)
     assert renamed["chart_edits"] == {"0": {"title": "Where"}} and len(renamed["blocks"]) == 1
+
+
+def test_a_web_page_has_each_chart_as_a_picture_in_both_colour_schemes(client):
+    """Issue #95: the page sends each chart as SVG in light and dark; the web
+    page shows the one the reader's system asks for, with the description as
+    its alternative text. Anything that is not an SVG document is left out,
+    and the headline a person gave the chart (#87) names it."""
+    import base64
+    import zipfile
+
+    f = upload(client, data("study"))
+    result = client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME).json()["result"]
+    at = next(i for i, b in enumerate(result["blocks"]) if b["type"] == "chart")
+    client.patch(f"/files/{f['id']}/output/{result['id']}", json={"chart": at, "edits": {"headline": "The North leads"}}, headers=ME)
+    light, dark = '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#fff"/></svg>', '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#000"/></svg>'
+    key = f"{result['id']}/{at}"
+    page = client.post(f"/files/{f['id']}/output/export", json={
+        "format": "html",
+        "pictures": {key: {"light": light, "dark": dark}, "x/1": {"light": "<b>hi</b>", "dark": dark}},
+        "charts": {key: {"description": "Bars of region.", "table": None}},
+    }, headers=ME).text
+    assert page.count("<picture>") == 1 and page.count("<img ") == 1
+    assert base64.b64encode(dark.encode()).decode() in page and base64.b64encode(light.encode()).decode() in page
+    assert 'media="screen and (prefers-color-scheme: dark)"' in page and 'alt="Bars of region."' in page
+    assert "prefers-color-scheme:dark" in page and "<strong>The North leads</strong>" in page
+    word = client.post(f"/files/{f['id']}/output/export", json={"format": "docx"}, headers=ME)
+    assert b"The North leads" in zipfile.ZipFile(io.BytesIO(word.content)).read("word/document.xml")
