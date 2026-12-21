@@ -83,7 +83,7 @@ function OpenFile({ file }: { file: DataFile }) {
           </div>
         }
       >
-        <Primitive.List aria-label="Views of the file" className="-mb-px flex gap-x-5">
+        <Primitive.List aria-label="Views of the file" className="-mb-px flex flex-wrap gap-x-5">
           {tabs.map((t) => (
             <Primitive.Trigger key={t.id} value={t.id} className={tabClass} aria-label={t.id === 'check' && count > 0 ? `Data check ${count} to ${fixes > 0 ? `look at, ${fixes} of them to fix` : 'look at'}` : undefined}>
               <Icon name={t.icon} />
