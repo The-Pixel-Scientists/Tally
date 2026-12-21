@@ -274,3 +274,29 @@ def test_a_remedy_with_nothing_chosen_says_so(client, op):
     f = upload(client, faulty(), "messy.csv")
     r = client.post(f"/files/{f['id']}/transform", json={"op": op}, headers=ME)
     assert r.status_code == 400 and r.json()["error"]
+
+
+def test_a_measure_with_many_values_is_checked_for_codes_the_same_quick_way():
+    """Past MANY_VALUES different values, no-answer codes are found by
+    counting only the values that could be codes. The answer is the same
+    as counting every value."""
+    q = quality
+
+    rng = np.random.default_rng(3)
+    looked = found = 0
+    for trial in range(120):
+        n = int(rng.integers(1500, 4000))
+        x = [rng.normal(50, 20, n).round(1), rng.integers(0, 5000, n).astype(float), rng.normal(0, 3, n).round(2), rng.integers(-20, 3000, n).astype(float)][trial % 4]
+        codes = list(q.NO_ANSWER_HIGH + q.NO_ANSWER_LOW)
+        for c in rng.choice(codes, size=int(rng.integers(0, 4)), replace=False):
+            x[rng.choice(n, int(rng.integers(1, 30)), replace=False)] = c
+        labels = {q.code_key(float(c)): str(rng.choice(["Don't know", "Refused", "Other", ""])) for c in rng.choice(codes, size=3, replace=False)} if trial % 2 else {}
+        s = pd.Series(x)
+        distinct = int(s.nunique())
+        if distinct <= q.MANY_VALUES:
+            continue
+        looked += 1
+        quick = q._no_answer_codes({"values": labels}, s, distinct)
+        assert quick == q._no_answer_codes({"values": labels}, s), trial
+        found += bool(quick)
+    assert looked >= 60 and found >= 20, (looked, found)

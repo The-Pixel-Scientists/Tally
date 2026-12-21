@@ -278,9 +278,14 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
     return out
 
 
-def _no_answer_codes(var: dict, s: pd.Series) -> list:
+def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> list:
     """Values of a number variable that look like "no answer" codes and are
-    not marked as missing. `s` already has the marked ones taken out."""
+    not marked as missing. `s` already has the marked ones taken out.
+    distinct: how many different values s has, when known. A measure with
+    very many (a million incomes) is looked at through the few values that
+    could be codes, not by counting every value (_codes_among_many)."""
+    if distinct is not None and distinct > MANY_VALUES:
+        return _codes_among_many(var, s, distinct)
     counts = s.value_counts()
     if counts.empty:
         return []
@@ -301,6 +306,41 @@ def _no_answer_codes(var: dict, s: pd.Series) -> list:
             if counts[x] < often:
                 continue
             # a code well clear of every real answer: 99 on a scale of 1 to 5, but not 99 among ages up to 95
+            if (x in NO_ANSWER_HIGH and x - high >= clear) or (x in NO_ANSWER_LOW and low >= 0):
+                found.append(x)
+    return sorted(found)
+
+
+MANY_VALUES = 1000          # past this many different values, _no_answer_codes counts only the values that could be codes
+
+
+def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
+    """_no_answer_codes for a measure with many different values, with the
+    same answer: the values it weighs are the labelled ones and the usual
+    codes, so only those are counted. The rest come in only through their
+    lowest and highest value."""
+    labels = var.get("values") or {}
+    candidates = set(NO_ANSWER_HIGH) | set(NO_ANSWER_LOW)
+    for k in labels:
+        try:
+            x = float(k)
+        except ValueError:
+            continue
+        if code_key(x) == k:
+            candidates.add(x)
+    hits = s[s.isin(list(candidates))].value_counts()
+    present = {float(x): int(c) for x, c in hits.items()}
+    found = [x for x in present if NO_ANSWER_LABEL.search(str(labels.get(code_key(x), "")))] if labels else []
+    codes = set(NO_ANSWER_HIGH) | set(NO_ANSWER_LOW)
+    named = {x for x in present if str(labels.get(code_key(x), "")).strip()} if labels else set()
+    maybe = [x for x in present if x in codes and x not in found and x not in named]
+    rest = s[~s.isin(list(codes | set(found)))]
+    if maybe and len(rest) and rest.min() < rest.max():          # at least two different values besides the codes
+        low, high = float(rest.min()), float(rest.max())
+        clear = max(3.0, 0.5 * (high - low))
+        for x in maybe:
+            if present[x] < 2:                                     # many values: a code has to come up more than once
+                continue
             if (x in NO_ANSWER_HIGH and x - high >= clear) or (x in NO_ANSWER_LOW and low >= 0):
                 found.append(x)
     return sorted(found)
@@ -328,7 +368,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
 
         if kind == "number":
-            found = _no_answer_codes(v, s)
+            found = _no_answer_codes(v, s, distinct)
             if found:
                 hit = int(s.isin(found).sum())
                 codes.append({"name": name, "note": f"{', '.join(_show(x) for x in found)} ({_n(hit, 'case')})", "_cases": hit})
