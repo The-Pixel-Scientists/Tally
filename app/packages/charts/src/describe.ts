@@ -163,11 +163,12 @@ export function describeChart(chart: Chart): string {
       return `Histogram of ${chart.x_label || 'values'}: ${plural(n, 'case')} in ${plural(chart.bins.length, 'band')}, most of them (${top.count}) between ${auto(top.x0)} and ${auto(top.x1)}.${chart.curve ? ' A normal curve is drawn over it for comparison.' : ''}`;
     }
     case 'heat':
+      if (chart.marks === 'circles') return `Matrix of ${chart.title} for ${list(chart.rows)}: above the diagonal each pair is a circle, its area the size of the value and its colour the sign, from ${auto(chart.min)} to ${auto(chart.max)}; below the diagonal the values are written out.`;
       return `Grid of ${chart.title} for ${list(chart.rows)}, coloured from ${auto(chart.min)} to ${auto(chart.max)}, with each value written in its cell.`;
     case 'line':
       return `Line chart of ${chart.y_label || 'values'} against ${chart.x_label || 'x'}, ${chart.series.length === 1 ? 'one line' : `${chart.series.length} lines: ${list(chart.series.map((s) => (s.dashed ? `${s.name} (dashed)` : s.name)))}`}.`;
     case 'scatter':
-      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list(chart.lines.map((l) => l.name.toLowerCase()))} drawn over them` : ''}.${chart.note ? ` ${chart.note}` : ''}`;
+      return `Scatter plot of ${chart.y_label || 'y'} against ${chart.x_label || 'x'}, ${plural(chart.points.length, 'point')}${chart.groups?.length ? ` in ${plural(chart.groups.length, 'group')}` : ''}${chart.lines?.length ? `, with ${list([...chart.lines.map((l) => l.name.toLowerCase()), ...(chart.band ? [`a shaded ${chart.band.name.replace(/^\d+% /, (m) => m).toLowerCase()}`] : [])])} drawn over them` : ''}.${chart.note ? ` ${chart.note}` : ''}`;
     case 'segments':
       return `Dendrogram of ${plural(chart.leaves.length, 'branch', 'branches')}, joined from the bottom up; the height of each join is the ${(chart.y_label || 'distance').toLowerCase()} at which the two joined.${chart.cut != null ? ` The dashed line at ${auto(chart.cut)} marks where the clusters are cut.` : ''}`;
     case 'forest': {

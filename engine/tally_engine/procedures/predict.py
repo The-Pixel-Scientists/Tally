@@ -203,7 +203,8 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
     "regression_linear", "predict", "Linear regression", "Which things predict a measure, and by how much?",
     slots=[Slot("dependent", "Outcome (a measure)", measures=NUM)] + PREDICTORS + MODEL_EXTRAS,
     options=[Opt("robust", "Robust standard errors (HC3)", "check", False, hint="For errors more spread out in some cases than others, as in a model of countries with one row each"),
-             Opt("diagnostics", "Checks: collinearity (VIF), Durbin-Watson, unusual cases", "check", True), Opt("chart", "Residual charts", "check", True)],
+             Opt("diagnostics", "Checks: collinearity (VIF), Durbin-Watson, unusual cases", "check", True), Opt("chart", "Residual charts", "check", True),
+             Opt("coefficients", "Coefficient plot with 95% intervals", "check", False, hint="Each predictor's standardised coefficient (Beta) with its interval, against a line at zero, so predictors in different units can be compared. With fixed effects it draws B instead.")],
     about="Ordinary least squares with standardised coefficients, confidence intervals and the usual checks. With a weight on it is the survey-weighted regression with standard errors that allow for the weighting. "
           "It also takes a cluster for the standard errors, fixed effects, and robust (HC3) standard errors.",
     one_of=ONE_PREDICTOR,
@@ -272,7 +273,13 @@ def regression_linear(ctx, slots, o):
         std = f.beta * sx / sy
         vifs = vif(d.X) if o["diagnostics"] and p > 1 else None
     rows = coefficient_rows(type("Listed", (), {"names": listed}), f, std=std, vifs=vifs)
-    ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error")] + ([col("beta", "Beta")] if std is not None else []) + [col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")] + ([col("vif", "VIF")] if vifs is not None else [])
+    # With the coefficient plot, Beta's interval is B's scaled the same way (sx / sy), so predictors in different units can be set side by side.
+    beta_ci = o["coefficients"] and std is not None
+    if beta_ci:
+        for j, r in enumerate(rows):
+            if j > 0:
+                r["beta_lo"], r["beta_hi"] = r["lo"] * sx[j] / sy, r["hi"] * sx[j] / sy
+    ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error")] + ([col("beta", "Beta")] if std is not None else []) + ([col("beta_lo", "Beta 95% CI from"), col("beta_hi", "to")] if beta_ci else []) + [col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")] + ([col("vif", "VIF")] if vifs is not None else [])
     res.table("Coefficients", ccols, rows, [reference_note(d), "B is the change in the outcome for one more unit of the predictor, the others held steady." + (" Beta is the same in standard deviations, so predictors can be compared." if std is not None else ""),
                                             fixed_note(ctx, df, fixed), se_note, "A VIF above about 5 means a predictor overlaps heavily with the others." if vifs is not None else ""])
     if fixed:
@@ -281,6 +288,19 @@ def regression_linear(ctx, slots, o):
     else:
         res.sentence(f"The model {'explained' if significant(pF) else 'did not significantly explain'} {f.r2 * 100:.1f}% of the variation in {ctx.short(y_name)} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}), "
                      f"a {size_word(f.r2, R2_CUTS)} effect. " + effects_sentence(d, rows))
+    if o["coefficients"]:
+        shown = [r for r in rows if r["term"] != "(Intercept)"]
+        if shown:
+            clear = [r for r in shown if r["lo"] > 0 or r["hi"] < 0]
+            k, lo_, hi_ = ("beta", "beta_lo", "beta_hi") if beta_ci else ("b", "lo", "hi")
+            what = (f"Beta, the change in {ctx.short(y_name)} in standard deviations for one standard deviation more of it" if beta_ci
+                    else f"B, the change in {ctx.short(y_name)} for one more unit of it")
+            res.chart(told(forest_chart("Coefficients with 95% confidence intervals", [{"label": r["term"], "est": r[k], "lo": r[lo_], "hi": r[hi_]} for r in shown],
+                                        x_label="Beta (standard deviations)" if beta_ci else f"B (change in {ctx.short(y_name, 30)})", ref=0.0),
+                           headline=(f"{len(clear)} of the {len(shown)} coefficients were clear of zero" if clear else "No coefficient was clearly away from zero"),
+                           description=(f"Each predictor's {what}, with the others held steady, as a dot with its 95% confidence interval, against a line at zero. "
+                                        + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_num(r[k])} ({fmt_num(r[lo_])} to {fmt_num(r[hi_])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),
+                           n=int(f.n)))
     if o["diagnostics"] and not ctx.weighted and not fixed:
         h = np.einsum("ij,jk,ik->i", d.X, f.xtx_inv, d.X)
         sres = f.resid / np.sqrt(f.sigma2 * np.clip(1 - h, 1e-12, None))

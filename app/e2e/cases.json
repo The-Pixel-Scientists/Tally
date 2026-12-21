@@ -135,15 +135,15 @@
   "procedure": "correlations",
   "file": "study.csv",
   "known": true,
-  "weight": null,
+  "weight": "wt",
   "slots": {
    "vars": [
-    "score1",
-    "age"
+    "age",
+    "score1"
    ]
   },
   "options": {},
-  "checked_by": "engine/tests/test_predict.py::test_pearson"
+  "checked_by": "engine/tests/test_compare.py::test_weighted_correlation_scatter_draws_no_least_squares_band"
  },
  {
   "procedure": "correspondence",

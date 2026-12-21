@@ -17,6 +17,8 @@ export interface LegendEntry {
   name: string;
   colour: string;
   line?: 'solid' | 'dashed';
+  /** How solid the swatch is, for a translucent band (1 when left out). */
+  opacity?: number;
 }
 
 export interface DrawOptions {
@@ -40,6 +42,7 @@ const render = (options: Plot.PlotOptions) => Plot.plot(target ? { ...options, d
 type Built = { plot: (Element & { legend?: unknown }) | null; legend: LegendEntry[] };
 
 const MAX_SERIES = 8;
+const BAND_OPACITY = 0.22;
 
 function axisLabel(text: string) {
   return text || null;
@@ -133,7 +136,39 @@ function hist(c: HistChart, p: ChartTheme, width: number): Built {
   return { plot, legend: c.curve ? [{ name: 'Normal curve', colour: p.series[0]! }] : [] };
 }
 
+/** Which half of a circles matrix a cell falls in: a circle above the diagonal, the figure below it, the name on it. */
+export function heatHalf(i: number, j: number): 'circle' | 'figure' | 'diagonal' {
+  return j > i ? 'circle' : j < i ? 'figure' : 'diagonal';
+}
+
+function heatCircles(c: HeatChart, p: ChartTheme, width: number): Built {
+  const cells = c.rows.flatMap((r, i) => c.cols.map((col, j) => ({ r, col, v: c.values[i]?.[j] ?? null, half: heatHalf(i, j) })));
+  const size = Math.min(64, Math.max(36, (width - 120) / c.cols.length));
+  const top = Math.max(Math.abs(c.min), Math.abs(c.max)) || 1;
+  const circles = cells.filter((d) => d.half === 'circle' && d.v !== null);
+  const figures = cells.filter((d) => d.half === 'figure' && d.v !== null);
+  const plot = render({
+    width: Math.min(width, 120 + size * c.cols.length),
+    height: 40 + size * c.rows.length,
+    marginLeft: 110,
+    marginTop: 36,
+    style: { color: p.muted, background: 'transparent' },
+    x: { axis: 'top', label: null, domain: c.cols, tickRotate: c.cols.some((x) => x.length > 6) ? -30 : 0 },
+    y: { label: null, domain: c.rows },
+    color: { type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' },
+    // The area, not the radius, follows the size of the value, so a correlation twice as strong looks twice as big.
+    r: { type: 'sqrt', domain: [0, top], range: [0, size * 0.42] },
+    marks: [
+      Plot.cell(cells, { x: 'col', y: 'r', fill: p.grid, fillOpacity: 0.35, inset: 1, rx: 3 }),
+      Plot.dot(circles, { x: 'col', y: 'r', r: (d: { v: number }) => Math.abs(d.v), fill: 'v', stroke: p.ink, strokeOpacity: 0.25, channels: { Value: 'v' }, tip: { format: { r: false, fill: false, Value: (v: number) => fixed(v, c.decimals) } } }),
+      Plot.text(figures, { x: 'col', y: 'r', text: (d: { v: number }) => fixed(d.v, c.decimals), fill: p.ink, fontSize: 11 }),
+    ],
+  });
+  return { plot, legend: [] };
+}
+
 function heat(c: HeatChart, p: ChartTheme, width: number): Built {
+  if (c.marks === 'circles' && c.rows.length === c.cols.length) return heatCircles(c, p, width);
   const cells = c.rows.flatMap((r, i) => c.cols.map((col, j) => ({ r, col, v: c.values[i]?.[j] ?? null })));
   const size = Math.min(64, Math.max(36, (width - 120) / c.cols.length));
   const mid = (c.min + c.max) / 2;
@@ -229,6 +264,8 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
         channels,
         tip: true,
       }),
+      // A confidence band sits over the cases, light enough to see them through it.
+      ...(c.band ? [Plot.areaY(c.band.points, { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
       // The first line is the estimate and is solid; any others are limits.
       Plot.line(lines.filter((l) => l.name === c.lines?.[0]?.name), { x: 'x', y: 'y', stroke: p.ink, strokeWidth: 1.5 }),
       Plot.line(lines.filter((l) => l.name !== c.lines?.[0]?.name), { x: 'x', y: 'y', z: 'name', stroke: p.ink, strokeWidth: 1.25, strokeDasharray: '4 4' }),
@@ -237,6 +274,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const legend = [
     ...groups.map((g) => ({ name: g, colour: colour(g) })),
     ...(c.lines ?? []).map((l, i) => ({ name: l.name, colour: p.ink, line: i === 0 ? ('solid' as const) : ('dashed' as const) })),
+    ...(c.band ? [{ name: c.band.name, colour: p.series[0]!, opacity: BAND_OPACITY }] : []),
   ];
   return { plot, legend };
 }

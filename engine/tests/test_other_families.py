@@ -509,3 +509,40 @@ def test_friedman_medians_with_intervals_come_from_the_table(s):
     rows = out.table("Ranks")["rows"]
     [c] = out.charts()
     assert [(d["est"], d["lo"], d["hi"]) for d in c["rows"]] == [(r["median"], r["median_lo"], r["median_hi"]) for r in rows]
+
+
+def test_correlation_scatter_band_is_the_least_squares_confidence_band(s):
+    import statsmodels.api as sm
+
+    out = s.run("correlations", vars=["age", "score1"])
+    [c] = out.charts()
+    pts = np.array(c["band"]["points"])
+    xy = np.array(c["points"])
+    fit = sm.OLS(xy[:, 1], sm.add_constant(xy[:, 0])).fit()
+    ci = fit.get_prediction(sm.add_constant(pts[:, 0])).conf_int(alpha=0.05)
+    assert pts[:, 1] == pytest.approx(ci[:, 0]) and pts[:, 2] == pytest.approx(ci[:, 1])
+    # The line runs through the middle of the band at both ends.
+    (_, y0), (_, y1) = c["lines"][0]["points"]
+    assert (y0, y1) == pytest.approx(((pts[0, 1] + pts[0, 2]) / 2, (pts[-1, 1] + pts[-1, 2]) / 2))
+    assert "confidence band" in c["description"]
+
+
+def test_linear_regression_coefficient_plot_reads_the_coefficients_table(s):
+    out = s.run("regression_linear", {"chart": False, "coefficients": True}, dependent=["score1"], covariates=["age", "income"], factors=["gender"])
+    [c] = out.charts()
+    rows = [r for r in out.table("Coefficients")["rows"] if r["term"] != "(Intercept)"]
+    assert c["kind"] == "forest" and c["ref"] == 0
+    assert [(d["label"], d["est"], d["lo"], d["hi"]) for d in c["rows"]] == [(r["term"], r["beta"], r["beta_lo"], r["beta_hi"]) for r in rows]
+    for r in rows:
+        # Beta's interval is B's, scaled as Beta is.
+        assert r["beta_lo"] / r["lo"] == pytest.approx(r["beta"] / r["b"]) and r["beta_hi"] / r["hi"] == pytest.approx(r["beta"] / r["b"])
+    clear = sum(1 for r in rows if r["lo"] > 0 or r["hi"] < 0)
+    assert c["headline"].startswith(f"{clear} of the {len(rows)}") if clear else c["headline"].startswith("No coefficient")
+
+
+def test_correlation_matrix_as_circles_keeps_the_table_values(s):
+    out = s.run("correlations", {"circles": True}, vars=["age", "score1", "score2"])
+    [c] = out.charts()
+    assert c["kind"] == "heat" and c["marks"] == "circles" and c["rows"] == c["cols"]
+    plain = s.run("correlations", vars=["age", "score1", "score2"]).charts()[0]
+    assert "marks" not in plain and plain["values"] == c["values"]

@@ -29,6 +29,7 @@ Its options:
 - **Coefficient**: “Pearson (straight-line, scale measures)” (to start with), “Spearman (ranks; ordinal or skewed)” or “Kendall's tau-b (ranks, many ties)”.
 - **Cases with something missing**: “Use every pair that has both values” (to start with) or “Use only cases with every variable”.
 - **Chart**: on to start with.
+- **Draw three or more as a matrix of circles**: off to start with. Each pair above the diagonal is a circle, its area the size of the coefficient and its colour the sign; the figures sit below the diagonal.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

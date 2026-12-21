@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..results import Result, col, fmt_n, fmt_num, fmt_p, heat_chart, scatter_chart, significant, size_word, told
+from ..results import Result, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, scatter_chart, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 R_CUTS = (0.1, 0.3, 0.5)
@@ -75,7 +75,8 @@ def describe_pair(ctx, a, b, c, method) -> str:
     slots=[Slot("vars", "Measures", measures=("scale", "ordinal"), min=2, max=40)],
     options=[Opt("method", "Coefficient", "select", "pearson", (("pearson", "Pearson (straight-line, scale measures)"), ("spearman", "Spearman (ranks; ordinal or skewed)"), ("kendall", "Kendall's tau-b (ranks, many ties)"))),
              Opt("missing", "Cases with something missing", "select", "pairwise", (("pairwise", "Use every pair that has both values"), ("listwise", "Use only cases with every variable"))),
-             Opt("chart", "Chart", "check", True)],
+             Opt("chart", "Chart", "check", True),
+             Opt("circles", "Draw three or more as a matrix of circles", "check", False, hint="Each pair above the diagonal is a circle, its area the size of the coefficient and its colour the sign; the figures sit below the diagonal.")],
     about="A matrix of correlations with p values and the number of cases behind each. With a weight on, Pearson's r is weighted and its p value allows for the weighting; the rank coefficients are not weighted.",
 )
 def correlations(ctx, slots, o):
@@ -111,16 +112,19 @@ def correlations(ctx, slots, o):
         if o["chart"]:
             part = df[[a, b]].dropna()
             x, y = part[a].to_numpy(dtype="float64"), part[b].to_numpy(dtype="float64")
-            line = None
+            line = band = None
             if method == "pearson" and len(x) > 2 and np.ptp(x) > 0:
-                slope, inter = np.polyfit(x, y, 1)
-                line = [{"name": "Line of best fit", "points": [[float(x.min()), float(inter + slope * x.min())], [float(x.max()), float(inter + slope * x.max())]]}]
+                fb = fit_band(x, y)
+                line = [{"name": "Line of best fit", "points": [[p_[0], p_[1]] for p_ in fb["points"][::len(fb["points"]) - 1]]}]
+                # The band is the ordinary least-squares one; with a weight on, the cases are a design, not a sample of points, so none is drawn.
+                if not weighted:
+                    band = {"name": "95% confidence band for the line", "points": [[p_[0], p_[2], p_[3]] for p_ in fb["points"]]}
             related = c.get("p") is not None and significant(c["p"]) and c.get("r") is not None
-            res.chart(told(scatter_chart(f"{labels[b]} against {labels[a]}", x, y, x_label=ctx.short(a), y_label=ctx.short(b), lines=line),
+            res.chart(told(scatter_chart(f"{labels[b]} against {labels[a]}", x, y, x_label=ctx.short(a), y_label=ctx.short(b), lines=line, band=band),
                            headline=(f"{ctx.short(b)} tended to {'rise' if c['r'] > 0 else 'fall'} as {ctx.short(a)} rose" if related
                                      else f"No clear relationship between {ctx.short(a)} and {ctx.short(b)}"),
                            description=f"A scatter plot of {ctx.short(b)} against {ctx.short(a)} for {fmt_n(len(x))} cases"
-                                       + (f", with a line of best fit" if line else "") + (f": {SYMBOL[method]} = {fmt_num(c['r'])}, {fmt_p(c['p'])}." if c.get("r") is not None else "."),
+                                       + (", with a line of best fit and its 95% confidence band" if band else ", with a line of best fit" if line else "") + (f": {SYMBOL[method]} = {fmt_num(c['r'])}, {fmt_p(c['p'])}." if c.get("r") is not None else "."),
                            n=len(x)))
     else:
         found = sorted(((c["r"], a, b, c) for (a, b), c in cells.items() if names.index(a) < names.index(b) and c["r"] is not None), key=lambda t: -abs(t[0]))
@@ -130,7 +134,8 @@ def correlations(ctx, slots, o):
             res.sentence(f"{len(sig)} of the {len(found)} pairs were significantly related (p < .05). The strongest was between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)} "
                          f"({SYMBOL[method]} = {fmt_num(top[0])}, {fmt_p(top[3]['p'])}), a {strength(top[0])} {'positive' if top[0] > 0 else 'negative'} relationship.")
         if o["chart"]:
-            res.chart(told(heat_chart(NAMES[method], [labels[n] for n in names], [labels[n] for n in names], [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names]),
+            res.chart(told(heat_chart(NAMES[method], [labels[n] for n in names], [labels[n] for n in names], [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names])
+                           | ({"marks": "circles"} if o["circles"] else {}),
                            headline=(f"{ctx.short(sig[0][1], 40)} and {ctx.short(sig[0][2], 40)} were the most closely related" if sig else f"No pair of the {len(names)} variables was clearly related"),
                            description=f"A grid of the {SYMBOL[method]} between each pair of {len(names)} variables, from −1 to 1. "
                                        + (f"{len(sig)} of the {len(found)} pairs were significantly related; the strongest, between {ctx.short(found[0][1], 40)} and {ctx.short(found[0][2], 40)}, was {fmt_num(found[0][0])}." if found else ""),
