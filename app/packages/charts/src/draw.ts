@@ -544,6 +544,7 @@ function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
     ];
   });
   const fmt = (v: number) => fixed(v, c.decimals);
+  const centre = c.centre === 'median' ? 'Median' : 'Mean';
   const means = c.means.slice(0, 2).map((m, i) => ({ x: i === 0 ? -0.12 : 1.12, mean: m.mean, lo: m.lo ?? m.mean, hi: m.hi ?? m.mean, name: c.labels[i] }));
   const plot = render({
     width: Math.min(width, 440),
@@ -566,13 +567,13 @@ function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
         fill: p.mark,
         stroke: p.surface,
         strokeWidth: 2,
-        channels: { Measure: 'name', Mean: 'mean', From: 'lo', To: 'hi' },
-        tip: { format: { x: false, y: false, Mean: fmt, From: fmt, To: fmt } },
+        channels: { Measure: 'name', [centre]: 'mean', From: 'lo', To: 'hi' },
+        tip: { format: { x: false, y: false, [centre]: fmt, From: fmt, To: fmt } },
       }),
     ],
   });
   const legend: LegendEntry[] = (['up', 'down', 'same'] as const).filter((w) => c.counts[w] > 0).map((w) => ({ name: `${names[w]} (${c.counts[w].toLocaleString('en-GB')})`, colour: colour[w], line: 'solid' }));
-  return { plot, legend: [...legend, { name: 'Mean, with its 95% confidence interval', colour: p.ink, line: 'solid' }] };
+  return { plot, legend: [...legend, { name: `${centre}, with its 95% confidence interval`, colour: p.ink, line: 'solid' }] };
 }
 
 /** Where each tile of a mosaic sits: columns left to right with a gap between, the first answer at the top. */

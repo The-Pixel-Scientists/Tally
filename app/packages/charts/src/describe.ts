@@ -179,7 +179,7 @@ export function describeChart(chart: Chart): string {
     case 'slope': {
       const [a, b] = chart.labels;
       const k = chart.counts;
-      return `Slope chart from ${a} to ${b}: each case as a line, ${plural(k.up, 'case')} higher on ${b}, ${plural(k.down, 'case')} lower and ${plural(k.same, 'case')} the same. A dark line joins the means, ${num(chart.means[0]?.mean, chart.decimals)} and ${num(chart.means[1]?.mean, chart.decimals)}.${chart.note ? ` ${chart.note}` : ''}`;
+      return `Slope chart from ${a} to ${b}: each case as a line, ${plural(k.up, 'case')} higher on ${b}, ${plural(k.down, 'case')} lower and ${plural(k.same, 'case')} the same. A dark line joins the ${chart.centre === 'median' ? 'medians' : 'means'}, ${num(chart.means[0]?.mean, chart.decimals)} and ${num(chart.means[1]?.mean, chart.decimals)}.${chart.note ? ` ${chart.note}` : ''}`;
     }
     case 'mosaic':
       return `Mosaic of ${plural(chart.cols.length, 'group')}${chart.x_label ? ` of ${chart.x_label}` : ''}, each a column as wide as its share of the cases, split into the share giving each of ${list(chart.rows)}.`;

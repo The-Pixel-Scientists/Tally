@@ -173,7 +173,10 @@ export interface SlopeChart {
   labels: [string, string];
   /** [first, second] for each case drawn. */
   pairs: [number, number][];
+  /** The centre of each measure, under "mean" whichever it is (see centre). */
   means: { mean: number; lo?: number | null; hi?: number | null }[];
+  /** What the centres are: means (the default) or medians. */
+  centre?: 'mean' | 'median';
   /** Cases higher, lower and the same on the second measure, from every case. */
   counts: { up: number; down: number; same: number };
   decimals: number;

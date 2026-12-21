@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, told
+from ..results import Result, bar_chart, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, slope_chart, told
 from . import Opt, Slot, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -394,7 +394,9 @@ def median_test(ctx, slots, o):
 @procedure(
     "wilcoxon", "nonparametric", "Wilcoxon signed-rank test", "Did the same people score differently on two occasions, for an ordinal or skewed measure?",
     slots=[Slot("first", "First measure", measures=MEASURE), Slot("second", "Second measure", measures=MEASURE)],
-    options=[Opt("sign", "Also run the sign test", "check", True)],
+    options=[Opt("sign", "Also run the sign test", "check", True),
+             Opt("slope", "Slope chart: each case's two values joined by a line", "check", False,
+                 hint="Shows how each case moved from the first measure to the second (a random 200 in a larger file), coloured by whether it went up or down, with the two medians and their distribution-free intervals.")],
     weights="ignored",
 )
 def wilcoxon(ctx, slots, o):
@@ -427,6 +429,17 @@ def wilcoxon(ctx, slots, o):
         k, m = int((nz > 0).sum()), len(nz)
         sp = float(stats.binomtest(k, m, 0.5).pvalue)
         res.table("Sign test", [col("pos", "Higher", "int"), col("neg", "Lower", "int"), col("p", "Exact p (two-sided)", "p")], [{"pos": k, "neg": m - k, "p": sp}], ["Counts only the direction of each change, not its size."])
+    if o["slope"]:
+        sa, sb = ctx.short(a, 40), ctx.short(b, 40)
+        centres = [{"mean": med, "lo": ci[0], "hi": ci[1]} for med, ci in ((ma, median_ci(x)), (mb, median_ci(y)))]
+        c = slope_chart(f"{ctx.short(a)} and {ctx.short(b)}, case by case", [sa, sb], x, y, centres, y_label="Value")
+        c["centre"] = "median"
+        k = c["counts"]
+        res.chart(told(c, headline=(f"{ctx.short(b)} was {'higher' if pos > neg else 'lower'} than {ctx.short(a)} for more cases than not" if significant(p)
+                                    else f"{ctx.short(a)} to {ctx.short(b)}: {fmt_n(k['up'])} cases went up and {fmt_n(k['down'])} went down"),
+                       description=(f"Each case as a line from its {sa} to its {sb}: {fmt_n(k['up'])} went up, {fmt_n(k['down'])} went down and {fmt_n(k['same'])} stayed the same. "
+                                    f"The medians are {fmt_num(ma)} and {fmt_num(mb)}, each with a distribution-free 95% interval ({fmt_p(p)})."),
+                       n=len(d)))
     res.code = ctx.code_intro([a, b]) + f"from scipy import stats\npair = df[[{a!r}, {b!r}]].dropna()\nprint(stats.wilcoxon(pair[{b!r}], pair[{a!r}], correction=False, method='approx'))\n"
     return res
 
@@ -434,7 +447,8 @@ def wilcoxon(ctx, slots, o):
 @procedure(
     "friedman", "nonparametric", "Friedman test", "Did the same people's scores change across three or more occasions, for an ordinal or skewed measure?",
     slots=[Slot("measures", "The repeated measures", measures=MEASURE, min=3, max=None)],
-    options=[Opt("posthoc", "Compare each pair (Wilcoxon, Bonferroni)", "check", True)],
+    options=[Opt("posthoc", "Compare each pair (Wilcoxon, Bonferroni)", "check", True),
+             Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each measure's median to the table, and draws the medians with their intervals in order.")],
     weights="ignored",
 )
 def friedman(ctx, slots, o):
@@ -450,7 +464,11 @@ def friedman(ctx, slots, o):
     ranks = stats.rankdata(Y, axis=1)      # a row at a time, without a Python call for each (#32)
     W = chi / (n * (k - 1))
     labels = [ctx.short(v, 40) for v in names]
-    res.table("Ranks", [col("measure", "", "text"), col("mean_rank", "Mean rank"), col("median", "Median")], [{"measure": labels[j], "mean_rank": float(ranks[:, j].mean()), "median": float(np.median(Y[:, j]))} for j in range(k)], [f"{n:,} cases with every measure."])
+    rank_rows = [{"measure": labels[j], "mean_rank": float(ranks[:, j].mean()), "median": float(np.median(Y[:, j]))} for j in range(k)]
+    if o["medians"]:
+        rank_rows = [with_median_ci(r, Y[:, j]) for j, r in enumerate(rank_rows)]
+    res.table("Ranks", [col("measure", "", "text"), col("mean_rank", "Mean rank"), col("median", "Median"), *(MEDIAN_COLS if o["medians"] else [])], rank_rows,
+              [f"{n:,} cases with every measure."] + (["Each median's interval is distribution-free, from the order statistics, and covers at least 95%."] if o["medians"] else []))
     res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Kendall's W")], [{"chi": chi, "df": k - 1, "p": p, "w": W}], ["Kendall's W runs from 0 (no agreement in the ordering) to 1 (everyone ranks the measures the same way)."])
     res.sentence(f"Scores {'differed' if significant(p) else 'did not differ significantly'} across the {k} measures, χ²({k - 1}) = {fmt_num(chi)}, {fmt_p(p)}, Kendall's W = {fmt_num(W, 3)}.")
     if o["posthoc"] and k <= 8:
@@ -463,6 +481,12 @@ def friedman(ctx, slots, o):
             w = stats.wilcoxon(Y[:, i], Y[:, j], correction=False, method="approx")
             rows.append({"a": labels[i], "b": labels[j], "w": float(w.statistic), "p_raw": float(w.pvalue), "p": min(1.0, float(w.pvalue) * m)})
         res.table("Pairwise comparisons: Wilcoxon signed-rank", [col("a", "Measure", "text", merge=True), col("b", "compared with", "text"), col("w", "W", "num1"), col("p_raw", "p", "p"), col("p", "Adjusted p", "p")], rows, ["Adjusted by Bonferroni's method."])
+    if o["medians"] and rank_rows[0].get("median_lo") is not None:
+        res.chart(told(dot_chart("Median of each measure", [{"label": r["measure"], "est": r["median"], "lo": r["median_lo"], "hi": r["median_hi"], "n": n} for r in rank_rows], x_label="Median"),
+                       headline=("Scores differed across the measures" if significant(p) else "No clear change across the measures"),
+                       description=("The median of each measure, in order, with a distribution-free 95% confidence interval: "
+                                    + ", ".join(f"{r['measure']} {fmt_num(r['median'])} ({fmt_num(r['median_lo'])} to {fmt_num(r['median_hi'])})" for r in rank_rows[:6]) + (" and more" if k > 6 else "") + f" ({fmt_p(p)})."),
+                       n=n))
     res.code = ctx.code_intro(names) + f"from scipy import stats\nd = df[{names!r}].dropna()\nprint(stats.friedmanchisquare(*[d[c] for c in d]))\n"
     return res
 

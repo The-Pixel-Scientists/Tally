@@ -96,6 +96,8 @@ describe('charts', () => {
     expect(sl.pairs.map(slopeWay)).toEqual(['up', 'down', 'same']);
     expect(build(sl, palette, 600).legend.map((l) => l.name)).toEqual(['Higher on after (1)', 'Lower on after (1)', 'The same (1)', 'Mean, with its 95% confidence interval']);
     expect(chartTable(sl)?.rows[1]).toEqual(['2', '3', '2', '-1']);
+    expect(build({ ...sl, centre: 'median' }, palette, 600).legend.at(-1)!.name).toBe('Median, with its 95% confidence interval');
+    expect(describeChart({ ...sl, centre: 'median', description: undefined })).toMatch(/joins the medians/);
     expect(describeChart({ ...sl, description: undefined })).toMatch(/^Slope chart from before to after: each case as a line, 1 case higher on after, 1 case lower and 1 case the same/);
   });
 
