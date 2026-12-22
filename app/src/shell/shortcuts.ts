@@ -3,7 +3,7 @@
 // Every keyboard shortcut, for the Keyboard shortcuts dialog. Keep it in step
 // with App.tsx, the grid (DataGrid.tsx) and the shell's menus.
 
-import type { ShortcutGroup } from '../fairfold/dialog/ShortcutsDialog.tsx';
+import type { ShortcutGroup } from '../ui/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 import { t } from '../i18n/index.ts';
 

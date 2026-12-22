@@ -12,6 +12,12 @@ import { cx } from '../fairfold/cx.ts';
 import type { Slot, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { fits, slotLimit } from './spec.ts';
+import { msg, plural, t, tr } from '../i18n/index.ts';
+
+const TYPE_WORDS = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
+
+/** "nominal, ordinal or scale". Not Intl.ListFormat: Chromium has no Welsh for it. */
+const orList = (words: string[]) => (words.length < 2 ? words.join('') : t('{list} or {last}', { list: words.slice(0, -1).join(', '), last: words.at(-1)! }));
 
 export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; variables: Variable[]; chosen: string[]; onChange: (names: string[]) => void }) {
   const measureWords = useMeasureWords();
@@ -43,10 +49,10 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
   return (
     <fieldset ref={box} className="flex flex-col gap-2">
       <legend id={labelId} className="mb-2 flex w-full items-baseline justify-between gap-3">
-        <span className="font-semibold">{slot.label}</span>
+        <span className="font-semibold">{tr(slot.label)}</span>
         <span className="text-xs text-muted">{slotLimit(slot)}</span>
       </legend>
-      {slot.hint && <p className="-mt-1 text-sm text-muted">{slot.hint}</p>}
+      {slot.hint && <p className="-mt-1 text-sm text-muted">{tr(slot.hint)}</p>}
       <div className={cx('flex min-h-12 flex-wrap items-center gap-1.5 rounded-md border border-dashed p-1.5', chosen.length ? 'border-divider bg-canvas' : 'border-edge/60 bg-canvas/50')}>
         {chosen.map((name) => {
           const v = byName.get(name);
@@ -57,7 +63,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
               {v?.label && <span className="max-w-48 truncate text-muted">{v.label}</span>}
               <button type="button" data-remove onClick={() => onChange(chosen.filter((n) => n !== name))} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
                 <Icon name="close" className="size-3.5" />
-                <span className="sr-only">Remove {name}</span>
+                <span className="sr-only">{t('Remove {name}', { name })}</span>
               </button>
             </span>
           );
@@ -75,11 +81,11 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
               ref={trigger}
               type="button"
               disabled={full}
-              aria-label={`${chosen.length ? 'Add another' : 'Add a variable'} to ${slot.label}`}
+              aria-label={chosen.length ? t('Add another to {slot}', { slot: tr(slot.label) }) : t('Add a variable to {slot}', { slot: tr(slot.label) })}
               className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-accent hover:bg-accent-soft disabled:hidden"
             >
               <Icon name="plus" className="size-3.5" />
-              {chosen.length ? 'Add another' : 'Add a variable'}
+              {chosen.length ? t('Add another') : t('Add a variable')}
             </button>
           </Popover.Trigger>
           <Popover.Portal>
@@ -116,7 +122,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                   aria-expanded="true"
                   aria-controls={listId}
                   aria-activedescendant={offered[active] ? `${listId}-${offered[active].name}` : undefined}
-                  aria-label={`Find a variable for ${slot.label}`}
+                  aria-label={t('Find a variable for {slot}', { slot: tr(slot.label) })}
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value);
@@ -140,11 +146,11 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                       add(offered[active].name);
                     }
                   }}
-                  placeholder="Find a variable"
+                  placeholder={t('Find a variable')}
                   className="min-h-control flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
                 />
               </div>
-              <ul id={listId} role="listbox" aria-label={`Variables for ${slot.label}`} className="max-h-72 overflow-y-auto p-1">
+              <ul id={listId} role="listbox" aria-label={t('Variables for {slot}', { slot: tr(slot.label) })} className="max-h-72 overflow-y-auto p-1">
                 {offered.map((v, i) => (
                   <li
                     key={v.name}
@@ -169,12 +175,14 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                     )}
                   </li>
                 ))}
-                {offered.length === 0 && <li className="px-2.5 py-3 text-sm text-muted">{query.trim() ? `No variable here matches “${query.trim()}”.` : 'No variable left that fits.'}</li>}
+                {offered.length === 0 && <li className="px-2.5 py-3 text-sm text-muted">{query.trim() ? t('No variable here matches “{query}”.', { query: query.trim() }) : t('No variable left that fits.')}</li>}
               </ul>
               {left > 0 && (
                 <p className="border-t border-divider bg-canvas px-3 py-2 text-xs text-muted">
-                  {left} {left === 1 ? 'variable is' : 'variables are'} left out: this takes {slot.measures.map((m) => measureWords[m].toLowerCase()).join(' or ')}{' '}
-                  {slot.types.join(' or ')} variables.
+                  {plural(left, '{n} variable is left out. This takes: {measures}; {types}.', '{n} variables are left out. This takes: {measures}; {types}.', {
+                    measures: orList(slot.measures.map((m) => measureWords[m].toLowerCase())),
+                    types: orList(slot.types.map((x) => tr(TYPE_WORDS[x]).toLowerCase())),
+                  })}
                 </p>
               )}
             </Popover.Content>
