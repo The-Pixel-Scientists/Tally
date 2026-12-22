@@ -253,6 +253,11 @@ fn gives_up_after_repeated_failures_until_asked_again() {
         .expect("restart ignored");
     sup.wait_for(WAIT, |s| s.state == EngineState::Failed)
         .expect("did not fail again");
+    // The status is set, and this test woken, just before the call that reports it.
+    let deadline = Instant::now() + WAIT;
+    while calls.load(Ordering::SeqCst) < 4 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
     assert!(calls.load(Ordering::SeqCst) >= 4);
 }
 
