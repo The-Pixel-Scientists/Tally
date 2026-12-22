@@ -1423,3 +1423,53 @@ def test_a_theme_with_text_too_faint_to_read_or_a_logo_that_runs_is_refused(clie
     no_alt = client.post(url, json={"format": "html", "theme": {**ACME, "logo": {"light": ACME["logo"]["light"], "alt": " "}}}, headers=ME)
     assert no_alt.status_code == 400 and "alternative text" in no_alt.json()["error"]
     assert client.post(url, json={"format": "html", "theme": {**ACME, "light": {**ACME["light"], "ink": "red"}}}, headers=ME).status_code == 400
+
+
+def test_cautions_warn_about_variables_no_test_can_use_together(files):
+    """Basic warns, never refuses (Aaron, 22 Dec 2026): a long labelled list
+    marked ordinal, a variable that is constant among the cases answering
+    all of them (a region asked in one country), and too few such cases."""
+    from conftest import Study
+
+    from tally_engine import chooser
+
+    rng = np.random.default_rng(1)
+    n = 2000
+    country = rng.integers(1, 41, n).astype(float)
+    region = np.where(country == 3, rng.integers(1, 6, n), np.nan)
+    known = {"country": {"measure": "ordinal", "values": {str(i): f"Land {i}" for i in range(1, 41)}},
+             "region": {"measure": "nominal", "values": {str(i): f"R{i}" for i in range(1, 6)}}}
+    st = Study(files, pd.DataFrame({"country": country, "region": region, "age": rng.normal(40, 10, n)}), known=known)
+    got = chooser.cautions(files, st.meta, "relate", {"vars": ["country", "region"]})
+    kinds = {c["kind"]: c for c in got}
+    assert kinds["long_ordered"]["fix"] == {"op": "variable", "name": "country", "measure": "nominal"}
+    assert "always “Land 3”" in kinds["constant"]["text"] and kinds["constant"]["variable"] == "country"
+    assert "few_cases" not in kinds
+    assert chooser.cautions(files, st.meta, "relate", {"vars": ["age", "region"]}) == []
+    few = Study(files, pd.DataFrame({"a": [1.0, 2, 3, np.nan] * 5, "b": [np.nan, 1.0, 2, 3] * 5}))
+    assert [c["kind"] for c in chooser.cautions(files, few.meta, "relate", {"vars": ["a", "b"]})] == ["few_cases"]
+    apart = Study(files, pd.DataFrame({"a": [1.0, np.nan] * 20, "b": [np.nan, 2.0] * 20}))
+    assert [c["kind"] for c in chooser.cautions(files, apart.meta, "relate", {"vars": ["a", "b"]})] == ["no_overlap"]
+
+
+def test_the_cautions_route(client):
+    f = upload(client, data("study"))
+    got = client.post(f"/files/{f['id']}/cautions", json={"goal": "relate", "slots": {"vars": ["score1", "age"]}}, headers=ME)
+    assert got.status_code == 200 and got.json() == {"cautions": []}
+
+
+def test_a_measure_that_never_varies_is_said_plainly_rather_than_tested(files):
+    """A one-way ANOVA or a means table on a variable with one value says it
+    could not be tested, rather than "did not differ" with blank figures."""
+    from conftest import Study
+
+    from tally_engine.procedures import run
+
+    df = pd.DataFrame({"y": [3.0] * 40, "g": [1.0, 2.0, 3.0, 4.0] * 10})
+    st = Study(files, df, known={"g": {"measure": "nominal"}})
+    one = run("anova_oneway", {"slots": {"vars": ["y"], "by": ["g"]}, "options": {}}, files, st.meta)
+    said = [b["text"] for b in one["blocks"] if b["type"] == "sentence"]
+    assert said and "could not be compared" in said[0] and "did not differ" not in said[0]
+    means = run("means", {"slots": {"vars": ["y"], "by": ["g"]}, "options": {"anova": True}}, files, st.meta)
+    assert any(b["type"] == "notice" and b["text"].startswith("No ANOVA") for b in means["blocks"])
+    assert not any(b["type"] == "table" and "ANOVA" in b["title"] for b in means["blocks"])

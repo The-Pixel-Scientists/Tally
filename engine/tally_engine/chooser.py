@@ -298,3 +298,67 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         s["best"] = i == 0
         del s["_unweighted"]
     return out
+
+
+# ---------------------------------------------------------------- cautions
+
+LONG_ORDERED = 12      # labelled answers beyond which an "ordered" variable reads like a list of names
+FEW_CASES = 30
+
+
+def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
+    """What a person should know before testing these variables together,
+    in plain words. Tally never refuses: each caution says why a test may
+    not be able to answer, and the person can carry on (Aaron, 22 Dec 2026).
+
+    Each is {kind, text, variable?, fix?}; fix is a change the page can make
+    in one step, such as treating a long "ordered" list as categories."""
+    from .datasets import code_key
+    from .procedures import Ctx
+
+    variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
+    roles = next((g["roles"] for g in GOALS if g["id"] == goal), None)
+    if roles is None:
+        return []
+    names: list[str] = []
+    for r in roles:
+        given = slots.get(r["id"]) or []
+        given = [given] if isinstance(given, str) else given
+        names += [n for n in given if n in variables and n not in names]
+    if not names:
+        return []
+
+    def label(n):
+        return variables[n].get("label") or n
+
+    out: list[dict] = []
+    for n in names:
+        v = variables[n]
+        distinct = (v.get("stats") or {}).get("distinct", 0)
+        if v.get("measure") == "ordinal" and len(v.get("values") or {}) > LONG_ORDERED and distinct > LONG_ORDERED:
+            out.append({"kind": "long_ordered", "variable": n,
+                        "text": f"{label(n)} is marked as having answers in order, but it has {distinct:,} different answers with names, which reads like a list such as countries. "
+                                "Tally would rank its codes and could even average them. If its answers have no order, treat it as categories.",
+                        "fix": {"op": "variable", "name": n, "measure": "nominal"}, "fix_label": f"Treat {label(n)} as categories"})
+    if len(names) < 2:
+        return out
+    try:
+        df = Ctx(files, meta)._base(names)[names].dropna()
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return out
+    rows = int(meta.get("rows") or 0)
+    together = len(df)
+    if together == 0:
+        out.append({"kind": "no_overlap", "text": f"No case has an answer for all of {', '.join(label(n) for n in names)}, so no test can use them together. "
+                                                 "Each may be asked of different people: check who answers each one on the Data page."})
+        return out
+    for n in names:
+        values = df[n].unique()
+        if len(values) == 1:
+            said = (variables[n].get("values") or {}).get(code_key(values[0]), str(values[0]) if not isinstance(values[0], float) else f"{values[0]:g}")
+            out.append({"kind": "constant", "variable": n,
+                        "text": f"Among the {together:,} cases that answer all of these, {label(n)} is always “{said}”, so no test can show how it goes with the others. "
+                                "A variable asked only of some people, such as one country's regions, often does this."})
+    if together < FEW_CASES:
+        out.append({"kind": "few_cases", "text": f"Only {together:,} of the {rows:,} cases answer all of these, so any test on them will be very uncertain."})
+    return out

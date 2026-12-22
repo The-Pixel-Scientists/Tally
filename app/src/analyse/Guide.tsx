@@ -15,7 +15,7 @@ import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
-import type { Check, Goal, Measure, Slot, Suggestion, Variable } from '../engine/types.ts';
+import type { Caution, Check, Goal, Measure, Slot, Suggestion, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, measureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { defaults, missing, RECORDED } from './spec.ts';
@@ -186,6 +186,7 @@ function Look({ goal }: { goal: Goal }) {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <p className="text-muted">The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.</p>
+      <Cautions goal={goal} />
       {/* A series with no time order is read in the order of the cases (#193): say so before a test is chosen. */}
       {goal.id === 'series' && !(guide.slots['time'] ?? []).length && (
         <Notice tone="info" title="Taken in file order">
@@ -291,6 +292,63 @@ function useSuggestions(goal: Goal): Suggestion[] | null {
   return found;
 }
 
+/** Warnings about the chosen variables taken together, read again whenever the variables or the file change. */
+function useCautions(goal: Goal): Caution[] {
+  const { engine, file, guide } = useStore();
+  const [found, setFound] = useState<Caution[]>([]);
+  const key = JSON.stringify([goal.id, guide.slots, file?.id, file?.changed_at]);
+  useEffect(() => {
+    if (!engine || !file || goal.roles.length === 0) return;
+    let live = true;
+    engine.cautions(file.id, goal.id, guide.slots).then(
+      (c) => live && setFound(c),
+      () => live && setFound([]),
+    );
+    return () => {
+      live = false;
+    };
+    // The key holds everything the answer depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return found;
+}
+
+const CAUTION_TITLES: Record<string, string> = {
+  long_ordered: 'A long list marked as ordered',
+  no_overlap: 'No case answers all of these',
+  constant: 'One of these does not vary here',
+  few_cases: 'Very few cases answer all of these',
+};
+
+/**
+ * Says what may stop a test answering, in plain words, with a one-step fix
+ * where there is one. Basic warns and never refuses: the person can carry on
+ * (Aaron, 22 Dec 2026).
+ */
+function Cautions({ goal }: { goal: Goal }) {
+  const { transform } = useStore();
+  const cautions = useCautions(goal);
+  if (!cautions.length) return null;
+  return (
+    <div className="flex flex-col gap-3" role="status">
+      {cautions.map((c) => (
+        <Notice
+          key={`${c.kind}:${c.variable ?? ''}`}
+          tone="warning"
+          title={CAUTION_TITLES[c.kind] ?? 'Worth checking'}
+          action={
+            c.fix && c.fix_label ? (
+              <Button onClick={() => void transform(c.fix!)}>{c.fix_label}</Button>
+            ) : undefined
+          }
+        >
+          {c.text} You can still go on.
+        </Notice>
+      ))}
+    </div>
+  );
+}
+
 function Choose({ goal }: { goal: Goal }) {
   const { catalogue, run, chooseProcedure, engine } = useStore();
   const found = useSuggestions(goal);
@@ -302,9 +360,12 @@ function Choose({ goal }: { goal: Goal }) {
   if (found === null) return <p className="text-muted">Finding the test that fits…</p>;
   if (!featured) {
     return (
-      <Notice tone="info" title="No test fits these variables yet">
-        Go back and change the variables, or press {modKey} K and choose an analysis by name.
-      </Notice>
+      <div className="flex max-w-3xl flex-col gap-4">
+        <Cautions goal={goal} />
+        <Notice tone="info" title="No test fits these variables yet">
+          Go back and change the variables, or press {modKey} K and choose an analysis by name.
+        </Notice>
+      </div>
     );
   }
 
@@ -319,6 +380,7 @@ function Choose({ goal }: { goal: Goal }) {
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
+      <Cautions goal={goal} />
       <section aria-labelledby="best" className="flex flex-col gap-3 rounded-xl border border-divider bg-surface p-5 shadow-(--shadow-raised)">
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">{featured.best && !picked ? 'Recommended' : 'Your choice'}</p>
         <h2 id="best" className="text-xl font-semibold tracking-tight">

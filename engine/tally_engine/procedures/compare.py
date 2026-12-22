@@ -91,7 +91,11 @@ def means(ctx, slots, o):
         res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
         if o["anova"]:
             a = oneway_anova(df[name].to_numpy(dtype="float64"), df[by[0]].to_numpy(), None)
-            res.table(f"{ctx.short(name)}: ANOVA table", ANOVA_COLS, anova_rows(a), ["Unweighted." if ctx.weighted else "", f"Eta squared = {a['eta2']:.3f}"])
+            if a["ssb"] + a["ssw"] == 0:
+                # Nothing varies, so there is no F to show: say so rather than print an empty table.
+                res.notice(f"No ANOVA: {ctx.short(name)} has the same value for every case here, so there is nothing for a test to work with.")
+            else:
+                res.table(f"{ctx.short(name)}: ANOVA table", ANOVA_COLS, anova_rows(a), ["Unweighted." if ctx.weighted else "", f"Eta squared = {a['eta2']:.3f}"])
         if o["chart"] and len(by) == 1 and len(rows) <= 31:
             shown = [r for r in rows[:-1] if r.get("mean") is not None and r["mean"] == r["mean"]]
             top = max(shown, key=lambda r: r["mean"]) if shown else None
@@ -439,7 +443,10 @@ def anova_oneway(ctx, slots, o):
             if unequal and robust:
                 F, p = robust[0]["F"], robust[0]["p"]
                 stat = f"Welch's F({a['dfb']}, {fmt_num(robust[0]['df2'], 1)}) = {fmt_num(F)}"
-        if significant(p):
+        if p != p and not any(np.std(np.asarray(gv, dtype="float64")) > 0 for gv in groups):
+            # Every case has the same value in its group: no test can be done, and saying "did not differ" would mislead.
+            res.sentence(f"{ctx.short(name)} could not be compared between the groups of {ctx.short(by)}: it does not vary within any group, so there is nothing for a test to work with.")
+        elif significant(p):
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, {stat}, {fmt_p(p)}, {'R²' if ctx.weighted else 'η²'} = {fmt_num(eta)} (a {size_word(eta, ETA_CUTS)} effect). "
                          f"It was highest for “{hi['group']}” (M = {fmt_num(hi['mean'])}) and lowest for “{lo['group']}” (M = {fmt_num(lo['mean'])}). " + (differing_pairs(labels, pairs) if pairs else ""))
         else:

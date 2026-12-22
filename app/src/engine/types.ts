@@ -273,3 +273,13 @@ export interface Step {
   /** "assistant" when a connected assistant made the change. */
   by?: string;
 }
+
+/** A warning about variables chosen together in Basic: a long ordered list, no or few shared cases, a constant. */
+export interface Caution {
+  kind: 'long_ordered' | 'no_overlap' | 'constant' | 'few_cases' | string;
+  text: string;
+  variable?: string;
+  /** A change the page can make in one step, sent as a transform. */
+  fix?: Record<string, unknown>;
+  fix_label?: string;
+}
