@@ -72,7 +72,7 @@ export function PreferencesDialog({
       onOpenChange={onOpenChange}
       title="Preferences"
       actions={
-        <Button variant="primary" data-autofocus onClick={() => onOpenChange(false)}>
+        <Button variant="primary" onClick={() => onOpenChange(false)}>
           Done
         </Button>
       }
