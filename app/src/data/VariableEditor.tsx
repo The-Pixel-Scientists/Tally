@@ -11,7 +11,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Measure, Variable } from '../engine/types.ts';
-import { Icon, measureWords } from '../ui/icons.tsx';
+import { Icon, useMeasureWords } from '../ui/icons.tsx';
 
 const field = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
 
@@ -22,6 +22,7 @@ export function parseCodes(text: string, numeric: boolean): (string | number)[] 
 }
 
 export function VariableEditor({ variable, onClose }: { variable: Variable; onClose: () => void }) {
+  const measureWords = useMeasureWords();
   const { transform } = useStore();
   const id = useId();
   const [name, setName] = useState(variable.name);

@@ -6,7 +6,7 @@
 // Escape closes.
 
 import { Dialog } from 'radix-ui';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { setSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
@@ -50,6 +50,15 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
   const [active, setActive] = useState(0);
   const listId = useId();
   const list = useRef<HTMLUListElement>(null);
+  // Where focus was before the palette opened, to go back to when it closes
+  // without a choice (#278). A layout effect runs before the dialog takes focus.
+  const opener = useRef<Element | null>(null);
+  const chosen = useRef(false);
+  useLayoutEffect(() => {
+    if (!open) return;
+    opener.current = document.activeElement;
+    chosen.current = false;
+  }, [open]);
 
   const commands = useMemo<Command[]>(() => {
     const go: Command[] = [
@@ -102,6 +111,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
     // Closing from here bypasses the dialog's own close, so the search starts empty next time here too.
     setQuery('');
     setActive(0);
+    chosen.current = true;
     onOpenChange(false);
     c.run();
   };
@@ -126,7 +136,15 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 animate-fade bg-[rgb(10_11_13/0.35)]" />
-        <Dialog.Content aria-describedby={undefined} className="fixed top-[14vh] left-1/2 z-50 flex max-h-[68vh] w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)">
+        <Dialog.Content
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            // A command puts focus where it leads; otherwise focus goes back where it was.
+            if (chosen.current || !(opener.current instanceof HTMLElement) || !opener.current.isConnected || opener.current === document.body) return;
+            event.preventDefault();
+            opener.current.focus();
+          }}
+          className="fixed top-[14vh] left-1/2 z-50 flex max-h-[68vh] w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)">
           <Dialog.Title className="sr-only">Find anything</Dialog.Title>
           <div className="flex items-center gap-3 border-b border-divider px-4">
             <Icon name="search" className="size-5 text-muted" />

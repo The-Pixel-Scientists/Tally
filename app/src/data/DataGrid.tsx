@@ -29,7 +29,8 @@ function widthOf(file: DataFile, name: string): number {
   const v = file.variables.find((x) => x.name === name);
   if (!v) return 120;
   const longest = Math.max(v.name.length, ...Object.values(v.values).map((l) => l.length * 0.8), v.type === 'text' ? 14 : 8);
-  return Math.min(220, Math.max(96, Math.round(longest * 8 + 40)));
+  // Room for the measure icon and the sort mark as well as the name (#277).
+  return Math.min(240, Math.max(112, Math.round(longest * 8 + 76)));
 }
 
 export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
@@ -233,7 +234,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                   role="columnheader"
                   aria-colindex={col.index + 2}
                   aria-sort={ariaSort(sort, v.name)}
-                  title={v.label || undefined}
+                  title={v.label && v.label !== v.name ? `${v.label} (${v.name})` : v.name}
                   className={cx('absolute top-0 flex h-full items-center border-r border-divider text-sm font-semibold', active[1] === col.index && 'bg-accent-soft')}
                   style={{ left: col.start, width: col.size }}
                 >

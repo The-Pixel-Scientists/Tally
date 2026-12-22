@@ -9,19 +9,21 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
-import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
 import { SkipLink } from '../fairfold/SkipLink.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Workspace } from '../app/store.tsx';
 import { Icon, Kbd, modKey, shortcut } from '../ui/icons.tsx';
 import { FileItem } from './FileItem.tsx';
 import type { IconName } from '../ui/icons.tsx';
+import { SchemeSwitch } from '../ui/SchemeSwitch.tsx';
 import { TallyMark } from '../ui/TallyMark.tsx';
 import { hintAfterClick } from '../app/hints.ts';
+import { DraftLanguage } from './LanguageSettings.tsx';
 import { ShortcutHint } from './ShortcutHint.tsx';
 import { Working } from './EngineWait.tsx';
 import type { EngineState } from '../engine/client.ts';
 import { useNarrow } from '../app/narrow.ts';
+import { msg, plural, t, tr } from '../i18n/index.ts';
 
 export const MAIN_ID = 'workspace';
 
@@ -31,9 +33,9 @@ const workspaces: {
   icon: IconName;
   key: string;
 }[] = [
-  { id: 'data', label: 'Data', icon: 'data', key: '1' },
-  { id: 'analyse', label: 'Analyse', icon: 'analyse', key: '2' },
-  { id: 'report', label: 'Report', icon: 'report', key: '3' },
+  { id: 'data', label: msg('Data'), icon: 'data', key: '1' },
+  { id: 'analyse', label: msg('Analyse'), icon: 'analyse', key: '2' },
+  { id: 'report', label: msg('Report'), icon: 'report', key: '3' },
 ];
 
 export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferences }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
@@ -58,14 +60,14 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
         className="flex min-h-control items-center gap-2 rounded-md border border-divider bg-surface px-2.5 text-left text-sm text-muted shadow-(--shadow-raised) transition-colors duration-(--motion-fast) hover:border-edge hover:text-ink"
       >
         <Icon name="search" />
-        <span className="flex-1">Find anything</span>
+        <span className="flex-1">{t('Find anything')}</span>
         <span className="flex gap-0.5">
           <Kbd>{modKey}</Kbd>
           <Kbd>K</Kbd>
         </span>
       </button>
 
-      <nav aria-label="Workspaces">
+      <nav aria-label={t('Workspaces')}>
         <ul className="flex flex-col gap-0.5">
           {workspaces.map((w) => {
             const current = workspace === w.id;
@@ -84,11 +86,11 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
                   )}
                 >
                   <Icon name={w.icon} />
-                  <span className="flex-1 text-left">{w.label}</span>
+                  <span className="flex-1 text-left">{tr(w.label)}</span>
                   {w.id === 'report' && results.length > 0 && (
                     <span className="rounded-full bg-surface px-1.5 text-xs font-medium text-muted ring-1 ring-divider">
-                      {results.length}
-                      <span className="sr-only"> results</span>
+                      <span aria-hidden="true">{results.length}</span>
+                      <span className="sr-only">{plural(results.length, '{n} result', '{n} results')}</span>
                     </span>
                   )}
                   <span className="hidden text-xs text-muted lg:inline" aria-hidden="true">
@@ -104,7 +106,7 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
       <section aria-labelledby="files-heading" className="flex min-h-0 flex-1 flex-col gap-1.5">
         <div className="flex items-center justify-between px-2.5">
           <h2 id="files-heading" className="text-xs font-semibold tracking-wide text-muted uppercase">
-            Files
+            {t('Files')}
           </h2>
           <button
             type="button"
@@ -115,7 +117,7 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
             className="inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink"
           >
             <Icon name="plus" />
-            <span className="sr-only">Open a file</span>
+            <span className="sr-only">{t('Open a file')}</span>
           </button>
         </div>
         <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto" aria-busy={opening !== null || undefined}>
@@ -124,8 +126,8 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
           ))}
           {opening !== null && (
             <li className="flex flex-col gap-1.5 rounded-md px-2.5 py-2" role="status">
-              <span className="truncate text-sm font-medium">Opening {opening}…</span>
-              <Working label={`Opening ${opening}`} />
+              <span className="truncate text-sm font-medium">{t('Opening {name}…', { name: opening })}</span>
+              <Working label={t('Opening {name}', { name: opening })} />
             </li>
           )}
         </ul>
@@ -133,18 +135,19 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
 
       <div className="flex flex-col gap-3 px-1">
         <ShortcutHint />
+        <DraftLanguage onPreferences={onPreferences} />
         <EngineStatus kind={engine?.kind} state={engineState} />
         <button type="button" onClick={onShortcuts} className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
           <Kbd>?</Kbd>
-          Keyboard shortcuts
+          {t('Keyboard shortcuts')}
         </button>
         <button type="button" onClick={onPreferences} aria-keyshortcuts="Control+Comma Meta+Comma" className="flex min-h-target items-center gap-2 px-1.5 text-left text-xs text-muted hover:text-ink">
           <Kbd>{modKey}</Kbd>
           <Kbd>,</Kbd>
-          Preferences
+          {t('Preferences')}
         </button>
         {/* Fairfold's switch, fitted to the side column whatever the font and scale: the three choices share its width, and the legend is read out but not shown. */}
-        <ColourSchemeSwitch className="min-w-0 [&_label]:min-w-0 [&_label]:flex-1 [&_label]:justify-center [&_label]:gap-1 [&_label]:px-1.5 [&_label]:text-xs [&_legend]:sr-only [&>div]:flex [&>div]:w-full" />
+        <SchemeSwitch className="min-w-0 [&_label]:min-w-0 [&_label]:flex-1 [&_label]:justify-center [&_label]:gap-1 [&_label]:px-1.5 [&_label]:text-xs [&_legend]:sr-only [&>div]:flex [&>div]:w-full" />
       </div>
     </>
   );
@@ -153,7 +156,7 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
 
   return (
     <div data-density="compact" className={cx('fixed inset-0 grid bg-canvas text-ink', narrow ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[var(--sidebar-width)_minmax(0,1fr)]')}>
-      <SkipLink targetId={MAIN_ID}>Skip to the workspace</SkipLink>
+      <SkipLink targetId={MAIN_ID}>{t('Skip to the workspace')}</SkipLink>
       {/* The browser's file picker, kept outside the side column so it is there when the column is folded away. */}
       <input
         ref={picker}
@@ -177,7 +180,7 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
               className="fixed inset-y-0 left-0 z-50 w-[min(var(--sidebar-width),100vw)] overflow-y-auto border-r border-divider bg-canvas px-3 pt-3 pb-3 text-ink shadow-(--shadow-overlay) outline-none"
               data-density="compact"
             >
-              <Dialog.Title className="sr-only">Workspaces and files</Dialog.Title>
+              <Dialog.Title className="sr-only">{t('Workspaces and files')}</Dialog.Title>
               {/* The drawer scrolls as a whole, so the files list keeps its height rather than shrinking to fit. */}
               <div className="flex min-h-full flex-col gap-5 [&>section]:flex-[1_0_auto]">{side}</div>
             </Dialog.Content>
@@ -192,11 +195,11 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
           <div className="flex items-center gap-2 pb-2">
             <button type="button" aria-haspopup="dialog" aria-expanded={folded} onClick={() => setFolded(true)} className="inline-flex min-h-target items-center gap-2 rounded-md px-2 text-sm font-medium text-ink hover:bg-sunken">
               <Icon name="menu" />
-              <span>Workspaces and files</span>
+              <span>{t('Workspaces and files')}</span>
             </button>
             <span className="ml-auto flex min-w-0 items-center gap-2 px-2 text-sm text-muted">
               <TallyMark />
-              <span className="truncate">{here?.label}</span>
+              <span className="truncate">{here && tr(here.label)}</span>
             </span>
           </div>
         )}
@@ -213,31 +216,31 @@ function EngineStatus({ kind, state }: { kind: 'engine' | 'recorded' | undefined
     kind === 'recorded'
       ? {
           dot: 'bg-warning',
-          title: 'Recorded answers',
-          note: 'Six analyses replay a sample',
+          title: t('Recorded answers'),
+          note: t('Six analyses replay a sample'),
         }
       : kind === undefined || state === 'starting'
         ? {
             dot: 'bg-muted animate-pulse',
-            title: 'Starting the engine',
+            title: t('Starting the engine'),
             note: '',
           }
         : state === 'restarting'
           ? {
               dot: 'bg-warning animate-pulse',
-              title: 'Restarting the engine',
+              title: t('Restarting the engine'),
               note: '',
             }
           : state === 'ready'
             ? {
                 dot: 'bg-success',
-                title: 'Engine ready',
-                note: 'Running on this computer',
+                title: t('Engine ready'),
+                note: t('Running on this computer'),
               }
             : {
                 dot: 'bg-danger',
-                title: 'Engine stopped',
-                note: 'See the workspace to try again',
+                title: t('Engine stopped'),
+                note: t('See the workspace to try again'),
               };
   return (
     <p className="flex items-start gap-2 px-1.5 text-xs" role="status">

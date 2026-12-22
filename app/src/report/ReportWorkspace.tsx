@@ -13,7 +13,7 @@ import { cx } from '../fairfold/cx.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import { isResult } from '../engine/types.ts';
-import type { OutputItem, OwnItem } from '../engine/types.ts';
+import type { OutputItem, OwnItem, Result } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
@@ -24,6 +24,11 @@ import { ResultCard } from './ResultCard.tsx';
 
 export function ReportWorkspace() {
   const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, moveReportItem, moveReportSection } = useStore();
+  const usedIn = (r: Result) =>
+    Object.values(r.spec.slots)
+      .flat()
+      .map((name) => file?.variables.find((v) => v.name === name)?.label || name)
+      .join(', ');
   // A heading or note being written, and the item it will follow (null: at the top).
   const [adding, setAdding] = useState<{ kind: OwnItem['kind']; after: string | null } | null>(null);
   const cards = useRef(new Map<string, HTMLElement>());
@@ -256,7 +261,15 @@ export function ReportWorkspace() {
                   className={cx('flex gap-2 rounded-md px-2 py-1.5 text-sm text-ink no-underline hover:bg-sunken hover:text-ink', r.id === current && 'bg-accent-soft font-semibold')}
                 >
                   <span className="w-4 text-right text-muted">{results.indexOf(r) + 1}</span>
-                  <span className="flex-1">{r.title}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    {r.title}
+                    {/* Two results of one kind tell apart by what they were run on (#282). */}
+                    {usedIn(r) && (
+                      <span className="truncate text-xs font-normal text-muted" title={usedIn(r)}>
+                        {usedIn(r)}
+                      </span>
+                    )}
+                  </span>
                 </a>
               </li>
             );

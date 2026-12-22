@@ -6,6 +6,7 @@
 // page element as data attributes, which reading.css reads.
 
 import { useSyncExternalStore } from 'react';
+import { msg } from '../i18n/index.ts';
 
 export type ReadingSize = 'standard' | 'large' | 'larger' | 'largest';
 export type ReadingFont = 'tally' | 'system' | 'serif' | 'wide';
@@ -21,17 +22,17 @@ export interface Reading {
 export const READING_DEFAULT: Reading = { size: 'standard', font: 'tally', page: 'light' };
 
 export const SIZES: { value: ReadingSize; label: string }[] = [
-  { value: 'standard', label: 'Standard' },
-  { value: 'large', label: 'Large' },
-  { value: 'larger', label: 'Larger' },
-  { value: 'largest', label: 'Largest' },
+  { value: 'standard', label: msg('Standard') },
+  { value: 'large', label: msg('Large') },
+  { value: 'larger', label: msg('Larger') },
+  { value: 'largest', label: msg('Largest') },
 ];
 
 export const FONTS: { value: ReadingFont; label: string; about: string }[] = [
-  { value: 'tally', label: 'Atkinson Hyperlegible', about: "Tally's own, drawn so letters are hard to mistake." },
-  { value: 'system', label: 'Your system font', about: 'The one your computer uses everywhere else.' },
-  { value: 'serif', label: 'Serif', about: 'A book face, for long reading.' },
-  { value: 'wide', label: 'Wide', about: 'Generous letters and spacing, as Verdana.' },
+  { value: 'tally', label: 'Atkinson Hyperlegible', about: msg("Tally's own, drawn so letters are hard to mistake.") },
+  { value: 'system', label: msg('Your system font'), about: msg('The one your computer uses everywhere else.') },
+  { value: 'serif', label: msg('Serif'), about: msg('A book face, for long reading.') },
+  { value: 'wide', label: msg('Wide'), about: msg('Generous letters and spacing, as Verdana.') },
 ];
 
 const KEY = 'tally.reading';

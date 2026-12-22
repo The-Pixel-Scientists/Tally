@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { inDesktop } from './desktop.ts';
+import { t } from '../i18n/index.ts';
 
 /** Whether pasted text looks like a table: a header and at least one row, in columns. */
 export function looksLikeTable(text: string): boolean {
@@ -111,8 +112,8 @@ export function DropAndPaste() {
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-canvas/70 p-6 backdrop-blur-[2px]">
       <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-accent bg-surface px-10 py-8 text-center shadow-(--shadow-overlay)">
         <Icon name="plus" />
-        <p className="text-lg font-semibold">Drop to open</p>
-        <p className="text-sm text-muted">CSV, SPSS, Stata, SAS, Excel, OpenDocument, JSON, Parquet and Fairfold snapshots</p>
+        <p className="text-lg font-semibold">{t('Drop to open')}</p>
+        <p className="text-sm text-muted">{t('CSV, SPSS, Stata, SAS, Excel, OpenDocument, JSON, Parquet and Fairfold snapshots')}</p>
       </div>
     </div>
   );

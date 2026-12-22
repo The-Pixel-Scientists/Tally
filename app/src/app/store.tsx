@@ -161,6 +161,11 @@ function readMode(): Mode | null {
   }
 }
 
+/** The mode, or null outside a StoreProvider (a part drawn on its own, as in a test). */
+export function useMode(): Mode | null {
+  return useContext(StoreContext)?.mode ?? null;
+}
+
 export function useStore(): Store {
   const store = useContext(StoreContext);
   if (!store) throw new Error('useStore needs a StoreProvider.');
