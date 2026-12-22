@@ -111,6 +111,12 @@ function Window() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ? opens the shortcuts, as the side column shows, except where it is typed (#279).
+      if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) {
+        e.preventDefault();
+        setShortcuts(true);
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
@@ -182,4 +188,12 @@ export function App({ engine }: { engine?: Engine }) {
       <Window />
     </StoreProvider>
   );
+}
+
+/** Whether a key pressed here would type into something. */
+function typing(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes(target.type);
 }

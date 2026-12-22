@@ -33,6 +33,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/<id>/undo                  take back the last change, or {"to": a step's id} and all after it
     POST   /files/<id>/suggest               which analysis fits these variables
     POST   /files/<id>/cautions              what to know before testing them together
+    POST   /files/<id>/check-spec            the same for one analysis in Expert ({procedure, slots} -> {warnings})
     POST   /files/<id>/run                   run an analysis; kept in the output
     POST   /run                              an analysis that needs no file
     GET    /files/<id>/output                the results run on the file
@@ -695,6 +696,17 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         data = await body(request)
         meta = files.read_meta(file_id)
         return {"suggestions": chooser.suggest(meta, str(data.get("goal") or ""), data.get("slots") or {})}
+
+    @app.post("/files/{file_id}/check-spec")
+    async def check_spec(file_id: str, request: Request):
+        """What to know before running this analysis on these variables, for
+        Expert's dialog (chooser.check_spec): {procedure, slots} answers
+        {warnings: [{kind, text, slot?, variable?, fix?, fix_label?}]}.
+        Warnings only: the analysis runs whatever they say."""
+        files = files_for(request)
+        data = await body(request)
+        meta = files.read_meta(file_id)
+        return {"warnings": await run_in_threadpool(chooser.check_spec, files, meta, str(data.get("procedure") or ""), data.get("slots") or {})}
 
     @app.post("/files/{file_id}/cautions")
     async def cautions(file_id: str, request: Request):

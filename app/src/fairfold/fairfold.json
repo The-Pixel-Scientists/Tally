@@ -61,10 +61,6 @@
       "sha256": "db0a7c91819a45c2f12d93d098dc8ddf04866297b6a50ed2caa6ae3447c9b1e2"
     },
     {
-      "path": "src/scheme/ColourSchemeSwitch.tsx",
-      "sha256": "f5ffd7610223a9bd70f9663437d7c862b82531b0b63ab91d283997128fba7399"
-    },
-    {
       "path": "src/fonts/atkinson-hyperlegible-next-latin.woff2",
       "sha256": "18b2a1a39a2fa298b0ba5390aca68462669826c90925656f1c1f6796e0e1bbaf"
     },

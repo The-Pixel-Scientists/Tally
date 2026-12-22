@@ -8,18 +8,20 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
-import { ColourSchemeSwitch } from '../fairfold/scheme/ColourSchemeSwitch.tsx';
+import { SchemeSwitch } from '../ui/SchemeSwitch.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Mode } from '../app/store.tsx';
 import { ModeChoice } from '../analyse/ModeChoice.tsx';
 import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { AddonSettings } from './AddonSettings.tsx';
 import { AssistantSettings } from './AssistantSettings.tsx';
+import { LanguageSettings } from './LanguageSettings.tsx';
 import { UpdateSettings } from './UpdateSettings.tsx';
 import { desktopAddons, desktopUpdates, inDesktop } from './desktop.ts';
 import type { AddonApi, UpdateApi } from './desktop.ts';
 import { FONTS, SIZES, setReading, useReading } from '../app/reading.ts';
 import type { ReadingFont, ReadingSize } from '../app/reading.ts';
+import { t, tr } from '../i18n/index.ts';
 
 /** Asked once, on first open, before anything else. */
 export function FirstOpen({ workspaceId = 'workspace' }: { workspaceId?: string }) {
@@ -40,16 +42,16 @@ export function FirstOpen({ workspaceId = 'workspace' }: { workspaceId?: string 
       open={mode === null}
       // The question needs an answer: Escape and a click outside leave it open.
       onOpenChange={() => {}}
-      title="Welcome to Tally"
-      description="How would you like to choose your analyses? You can change this at any time in Preferences."
+      title={t('Welcome to Tally')}
+      description={t('How would you like to choose your analyses? You can change this at any time in Preferences.')}
       actions={
         <Button variant="primary" aria-disabled={picked === null || undefined} onClick={() => picked && setMode(picked)}>
-          {picked === null ? 'Choose one to start' : `Start in ${picked === 'basic' ? 'Basic' : 'Expert'}`}
+          {picked === null ? t('Choose one to start') : picked === 'basic' ? t('Start in Basic') : t('Start in Expert')}
         </Button>
       }
       wide
     >
-      <ModeChoice value={picked} onChange={setPicked} label="How to choose analyses" />
+      <ModeChoice value={picked} onChange={setPicked} label={t('How to choose analyses')} />
     </Dialog>
   );
 }
@@ -70,10 +72,10 @@ export function PreferencesDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Preferences"
+      title={t('Preferences')}
       actions={
         <Button variant="primary" onClick={() => onOpenChange(false)}>
-          Done
+          {t('Done')}
         </Button>
       }
       wide
@@ -81,24 +83,25 @@ export function PreferencesDialog({
       <div className="flex flex-col gap-6">
         <section aria-labelledby="pref-mode" className="flex flex-col gap-3">
           <h3 id="pref-mode" className="font-semibold">
-            Choosing analyses
+            {t('Choosing analyses')}
           </h3>
           <ModeChoice
             value={mode}
             onChange={(next) => {
               if (next === mode) return;
               setMode(next);
-              say(next === 'basic' ? 'Basic mode: the Analyse workspace walks you to the right test.' : 'Expert mode: the Analyse workspace lists every analysis.', 'success');
+              say(next === 'basic' ? t('Basic mode: the Analyse workspace walks you to the right test.') : t('Expert mode: the Analyse workspace lists every analysis.'), 'success');
             }}
-            label="Choosing analyses"
+            label={t('Choosing analyses')}
           />
         </section>
         <section aria-labelledby="pref-look" className="flex flex-col gap-3">
           <h3 id="pref-look" className="font-semibold">
-            Appearance
+            {t('Appearance')}
           </h3>
-          <ColourSchemeSwitch className="[&_legend]:sr-only" />
+          <SchemeSwitch className="[&_legend]:sr-only" />
         </section>
+        <LanguageSettings />
         <ReadingSettings />
         <ShortcutSettings />
         {updates && <UpdateSettings api={updates} />}
@@ -116,28 +119,28 @@ function ReadingSettings() {
   return (
     <section aria-labelledby="pref-reading" className="flex flex-col gap-4">
       <h3 id="pref-reading" className="font-semibold">
-        Reading
+        {t('Reading')}
       </h3>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium">Text size</legend>
+        <legend className="mb-1 text-sm font-medium">{t('Text size')}</legend>
         <div className="flex flex-wrap gap-x-5 gap-y-2">
           {SIZES.map((s) => (
             <label key={s.value} className="inline-flex min-h-target cursor-pointer items-center gap-2 text-sm">
               <input type="radio" name="reading-size" className={radio} checked={reading.size === s.value} onChange={() => setReading({ size: s.value as ReadingSize })} />
-              {s.label}
+              {tr(s.label)}
             </label>
           ))}
         </div>
       </fieldset>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium">Font for results and data</legend>
+        <legend className="mb-1 text-sm font-medium">{t('Font for results and data')}</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {FONTS.map((f) => (
             <label key={f.value} data-reading-font-sample={f.value} className="flex cursor-pointer items-start gap-2 rounded-md border border-divider p-2.5 has-checked:border-edge">
               <input type="radio" name="reading-font" className={`${radio} mt-0.5`} checked={reading.font === f.value} onChange={() => setReading({ font: f.value as ReadingFont })} />
               <span className="flex flex-col">
-                <span className="text-sm font-medium">{f.label}</span>
-                <span className="text-xs text-muted">{f.about}</span>
+                <span className="text-sm font-medium">{tr(f.label)}</span>
+                <span className="text-xs text-muted">{tr(f.about)}</span>
               </span>
             </label>
           ))}
@@ -146,8 +149,8 @@ function ReadingSettings() {
       <label className="flex cursor-pointer items-start gap-2">
         <input type="checkbox" className={`${radio} mt-0.5`} checked={reading.page === 'light'} onChange={(e) => setReading({ page: e.target.checked ? 'light' : 'follow' })} />
         <span className="flex flex-col">
-          <span className="text-sm font-medium">Keep results dark on light in the dark scheme</span>
-          <span className="text-xs text-muted">People check figures more accurately with dark text on a light page. The window around them stays dark.</span>
+          <span className="text-sm font-medium">{t('Keep results dark on light in the dark scheme')}</span>
+          <span className="text-xs text-muted">{t('People check figures more accurately with dark text on a light page. The window around them stays dark.')}</span>
         </span>
       </label>
     </section>
@@ -160,13 +163,13 @@ function ShortcutSettings() {
   return (
     <section aria-labelledby="pref-keys" className="flex flex-col gap-3">
       <h3 id="pref-keys" className="font-semibold">
-        Shortcuts
+        {t('Shortcuts')}
       </h3>
       <label className="flex cursor-pointer items-start gap-2">
         <input type="checkbox" className="mt-0.5 size-4 accent-(--color-accent)" checked={on} onChange={(e) => setHintsOn(e.target.checked)} />
         <span className="flex flex-col">
-          <span className="text-sm font-medium">Show shortcut tips</span>
-          <span className="text-xs text-muted">After you click a button that has a shortcut, a quiet tip names it. Each tip stops once you use its shortcut.</span>
+          <span className="text-sm font-medium">{t('Show shortcut tips')}</span>
+          <span className="text-xs text-muted">{t('After you click a button that has a shortcut, a quiet tip names it. Each tip stops once you use its shortcut.')}</span>
         </span>
       </label>
     </section>

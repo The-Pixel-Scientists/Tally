@@ -94,7 +94,7 @@ def test_the_script_runs_on_its_own(client, tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "TALLY_ENGINE"}
     ran = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, cwd=str(Path(ENGINE) / "tests"), env=env, timeout=300)
     assert ran.returncode == 0, ran.stderr[-2000:]
-    sentence = [b["text"] for b in result["blocks"] if b["type"] == "sentence"][0]
+    sentence = [b["text"] for b in result["blocks"] if b["type"] == "sentence" and not b.get("plain")][0]
     assert " ".join(sentence.split()) in " ".join(ran.stdout.split()), "the finding is printed in the page's own words"
     assert "Design-based t-test" in ran.stdout and "Women" in ran.stdout
     # Away from the repository it says where the engine is to be found; without the data, where to get it.
@@ -139,7 +139,7 @@ def test_the_zip_runs_away_from_the_repository(client, tmp_path):
     env = {k: v for k, v in os.environ.items() if k not in ("TALLY_ENGINE", "PYTHONPATH")}
     ran = subprocess.run([sys.executable, f"{top}.py"], capture_output=True, text=True, cwd=str(away / top), env=env, timeout=300)
     assert ran.returncode == 0, ran.stderr[-2000:]
-    sentence = [b["text"] for b in result["blocks"] if b["type"] == "sentence"][0]
+    sentence = [b["text"] for b in result["blocks"] if b["type"] == "sentence" and not b.get("plain")][0]
     assert " ".join(sentence.split()) in " ".join(ran.stdout.split()), "the finding is printed in the page's own words"
     # Every saved result in one zip, when none is named.
     client.post(f"/files/{fid}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME)

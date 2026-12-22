@@ -202,7 +202,7 @@ import type { Chart, ChartEdits } from '@tally/charts';
 
 
 export type Block =
-  | { type: 'sentence'; text: string }
+  | { type: 'sentence'; text: string; /** Everyday words for Basic (#275); Expert and the exports leave it out. */ plain?: boolean }
   | TableBlock
   | { type: 'chart'; chart: Chart }
   | { type: 'heading'; text: string }

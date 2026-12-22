@@ -220,6 +220,29 @@ class Ctx:
         text = self.label(name)
         return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
+    def short_pair(self, a: str, b: str, limit: int = 60) -> tuple[str, str]:
+        """Two labels cut to fit, each keeping the part that tells them apart
+        (#277): "How confident do you feel BEFORE the workshop?" and
+        "...AFTER..." become "How confident… BEFORE the workshop?" and
+        "How confident… AFTER the workshop?" rather than two that read alike."""
+        la, lb = self.label(a), self.label(b)
+        if len(la) <= limit and len(lb) <= limit:
+            return la, lb
+        same = 0
+        while same < min(len(la), len(lb)) and la[same] == lb[same]:
+            same += 1
+        start = la.rfind(" ", 0, same) + 1          # back to the start of the word where they part
+        if start < 16:
+            return self.short(a, limit), self.short(b, limit)
+        head = la[:14].rstrip()
+        cut = head[: head.rfind(" ")] if " " in head else head
+
+        def fit(text: str) -> str:
+            rest = text[start:]
+            whole = f"{cut}… {rest}"
+            return whole if len(whole) <= limit else whole[: limit - 1].rstrip() + "…"
+        return fit(la), fit(lb)
+
     def vlabel(self, name: str, value) -> str:
         if value is None or (isinstance(value, float) and value != value):
             return "Missing"

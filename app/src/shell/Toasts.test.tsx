@@ -3,7 +3,7 @@
 // Toasts keep clear of an open dialog's buttons (#115), and close themselves
 // on time however busy the window is.
 
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -44,6 +44,17 @@ it('moves the toasts to the top of the window while a dialog is open, and back a
   await waitFor(() => expect(stack().getAttribute('data-placement')).toBe('top'));
   await user.keyboard('{Escape}');
   await waitFor(() => expect(stack().getAttribute('data-placement')).toBe('bottom'));
+});
+
+it("moves the toasts clear of an analysis's Run button at the foot of the window (#280)", async () => {
+  const user = userEvent.setup();
+  render(<App engine={recordedEngine(recording as unknown as Recording)} />);
+  await screen.findByRole('grid');
+  const stack = () => document.querySelector('[data-placement]')!;
+  expect(stack().getAttribute('data-placement')).toBe('bottom');
+  await user.keyboard('{Control>}2{/Control}');
+  await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
+  await waitFor(() => expect(stack().getAttribute('data-placement')).toBe('top'));
 });
 
 /** Says one thing, then keeps the window drawing again every half second. */

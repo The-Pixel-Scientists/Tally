@@ -18,6 +18,8 @@ ranks, which does not.
 
 from __future__ import annotations
 
+import re
+
 from .procedures import design_of_file, load_all
 
 
@@ -96,10 +98,16 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
 
     def add(proc, why, slots_, options=None):
         p = procs[proc]
+        options = {**(options or {})}
+        drawn = [o for o in p.options if o.id in ("chart", "plots") or re.search(r"chart|plot|graph|curve", o.label, re.IGNORECASE)]
+        if drawn and not any(o.default not in (False, None, "none", [], "") for o in drawn):
+            first = next((o for o in drawn if o.type == "check"), None)
+            if first is not None:
+                options.setdefault(first.id, True)        # a suggestion comes with a picture of its answer (#275)
         unweighted = weighted and p.weights == "ignored"
         if unweighted:
             why += f" It cannot use the weight ({design['weight']}), so on this file it describes the people in the sample, not the population."
-        out.append({"procedure": proc, "title": p.title, "why": why, "slots": slots_, "options": options or {}, "best": False, "_unweighted": unweighted})
+        out.append({"procedure": proc, "title": p.title, "why": why, "slots": slots_, "options": options, "best": False, "_unweighted": unweighted})
 
     def few(n):                        # few enough answers to read as shares in a table
         return 2 <= levels(n) <= 7
@@ -110,15 +118,15 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
         if by:
             if cat:
-                add("crosstabs", f"A table of each category by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
+                add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
             if num:
                 add("explore", f"Averages, spread, box plots and histograms for each group of {label(by[0])}.", {"vars": num, "by": by})
                 add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
-                add("frequencies", "These are categories, so counts and percentages describe them best.", {"vars": cat})
+                add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat})
             if num:
-                add("descriptives", "These are measures, so the mean, spread and range describe them best.", {"vars": num})
+                add("descriptives", "These are numbers, so the mean, spread and range describe them best.", {"vars": num})
                 add("explore", "A fuller look: medians, percentiles, box plots, histograms and a test of normality.", {"vars": num})
             if len(cat) >= 2:
                 add("multiple_response", "If these are the tick-boxes of one “tick all that apply” question, this counts them together.", {"vars": cat})
@@ -130,34 +138,34 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         g = gs[0]
         k = levels(g)
         if cat:
-            add("crosstabs", "What you measured is a set of categories, so the groups are compared by a crosstab with a chi-square test.", {"rows": cat, "cols": [g], **({"layer": [gs[1]]} if len(gs) > 1 else {})})
+            add("crosstabs", "Shows the share giving each answer in each group, and checks whether the groups differ by more than chance would give.", {"rows": cat, "cols": [g], **({"layer": [gs[1]]} if len(gs) > 1 else {})})
         measures = num + ordi
         if measures and (len(gs) > 1 or allow):
             what = "two or more grouping factors" if len(gs) > 1 else "something to allow for"
             add("anova_factorial", f"There {'are' if len(gs) > 1 else 'is'} {what}, so a factorial ANOVA{' with covariates (ANCOVA)' if allow else ''} tests each one and how they combine.", {"dependent": measures[:1], "factors": gs, "covariates": allow})
         shares = [n for n in ordi if few(n)]
         if shares and weighted and len(gs) == 1 and not allow:
-            add("crosstabs", f"The answers are a few ordered categories and the file is weighted, so compare the share giving each answer in each group of {label(g)}. The test allows for the weight.", {"rows": shares, "cols": [g]})
+            add("crosstabs", f"The answers are a few groups in order and the file is weighted, so compare the share giving each answer in each group of {label(g)}. The test allows for the weight.", {"rows": shares, "cols": [g]})
         if measures and len(gs) == 1 and not allow:
             if k == 2:
                 if num:
-                    add("ttest_independent", f"A measure compared between the two groups of {label(g)}: the independent-samples t-test.", {"vars": num, "by": [g]})
-                    add("mann_whitney", "The same comparison on ranks. Use it if the measure is skewed, has outliers, or the groups are small.", {"vars": num, "by": [g]})
+                    add("ttest_independent", f"Compares the average of the two groups of {label(g)}, and checks whether the gap is bigger than chance would give.", {"vars": num, "by": [g]})
+                    add("mann_whitney", "The same comparison on ranks. Use it if the numbers are skewed, have outliers, or the groups are small.", {"vars": num, "by": [g]})
                 if ordi:
-                    add("mann_whitney", f"An ordinal measure compared between the two groups of {label(g)}: the Mann-Whitney U test, which uses ranks.", {"vars": ordi, "by": [g]})
-                    add("ttest_independent", "If the scale has five or more points and you are content to treat it as a measure, the t-test compares its means.", {"vars": ordi, "by": [g]})
+                    add("mann_whitney", f"Checks whether one group of {label(g)} tends to give higher answers than the other, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
+                    add("ttest_independent", "If the answers in order have five or more points and you are content to treat them as numbers, the t-test compares their means.", {"vars": ordi, "by": [g]})
             else:
                 if num:
-                    add("anova_oneway", f"A measure compared across the {k or 'several'} groups of {label(g)}: one-way ANOVA, with post hoc tests to show which groups differ.", {"vars": num, "by": [g]})
-                    add("kruskal_wallis", "The same comparison on ranks. Use it if the measure is skewed, has outliers, or the groups are small.", {"vars": num, "by": [g]})
+                    add("anova_oneway", f"Compares the average across the {k or 'several'} groups of {label(g)}, checks whether they differ by more than chance would give, then shows which groups differ.", {"vars": num, "by": [g]})
+                    add("kruskal_wallis", "The same comparison on ranks. Use it if the numbers are skewed, have outliers, or the groups are small.", {"vars": num, "by": [g]})
                 if ordi:
-                    add("kruskal_wallis", f"An ordinal measure compared across the {k or 'several'} groups of {label(g)}: the Kruskal-Wallis test, which uses ranks.", {"vars": ordi, "by": [g]})
-                    add("anova_oneway", "If you are content to treat the scale as a measure, one-way ANOVA compares its means.", {"vars": ordi, "by": [g]})
+                    add("kruskal_wallis", f"Checks whether some of the {k or 'several'} groups of {label(g)} tend to give higher answers than others, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
+                    add("anova_oneway", "If you are content to treat the answers in order as numbers, one-way ANOVA compares their means.", {"vars": ordi, "by": [g]})
             add("means", "Just the table of means by group, with no test.", {"vars": measures, "by": [g]})
             if shares and not weighted:
                 add("crosstabs", f"Or compare the share giving each answer in each group of {label(g)}, with a chi-square test.", {"rows": shares, "cols": [g]})
         if len(measures) >= 2:
-            add("manova", "Several measures taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": gs, "covariates": allow})
+            add("manova", "Several numbers taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": gs, "covariates": allow})
     elif goal == "repeated":
         ms, gs = got["measures"], got["groups"]
         binary = all(levels(n) == 2 for n in ms)
@@ -165,59 +173,59 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         numeric = all(variables[n]["type"] == "number" for n in ms)
         if binary:
             if len(ms) == 2:
-                add("mcnemar", "Two yes-or-no answers from the same people: the McNemar test asks whether the share changed.", {"first": ms[:1], "second": ms[1:2]})
+                add("mcnemar", "Counts how many people changed from no to yes and from yes to no, and checks whether more changed one way than chance would give.", {"first": ms[:1], "second": ms[1:2]})
             else:
-                add("cochran_q", "Three or more yes-or-no answers from the same people: Cochran's Q asks whether the share changed.", {"measures": ms})
+                add("cochran_q", "Compares the share saying yes each time, for the same people, and checks whether it changed by more than chance would give.", {"measures": ms})
         elif numeric and len(ms) == 2 and not gs:
             if scale:
-                add("ttest_paired", "Two measures on the same people: the paired-samples t-test.", {"first": ms[:1], "second": ms[1:2]})
+                add("ttest_paired", "Works out how much each person changed, and checks whether the average change is bigger than chance would give.", {"first": ms[:1], "second": ms[1:2]})
                 add("wilcoxon", "The same comparison on ranks. Use it if the differences are skewed or have outliers.", {"first": ms[:1], "second": ms[1:2]})
             else:
-                add("wilcoxon", "Two ordinal measures on the same people: the Wilcoxon signed-rank test.", {"first": ms[:1], "second": ms[1:2]})
-                add("ttest_paired", "If you are content to treat the scale as a measure, the paired t-test compares the means.", {"first": ms[:1], "second": ms[1:2]})
+                add("wilcoxon", "Counts how many people's answers went up or down, and checks whether that is more than chance would give.", {"first": ms[:1], "second": ms[1:2]})
+                add("ttest_paired", "If you are content to treat the answers in order as numbers, the paired t-test compares the means.", {"first": ms[:1], "second": ms[1:2]})
         elif numeric:
             if scale or gs:
-                add("anova_repeated", ("Measures on the same people, compared between groups as well: a mixed-design ANOVA." if gs else "Three or more measures on the same people: repeated-measures ANOVA."), {"measures": ms, "between": gs})
+                add("anova_repeated", ("Compares the average each time for the same people, checks whether it changed by more than chance would give, and whether the change differs between groups." if gs else "Compares the average each time for the same people, and checks whether it changed by more than chance would give."), {"measures": ms, "between": gs})
             if len(ms) >= 3 and not gs:
-                add("friedman", "The same comparison on ranks: the Friedman test. Use it for ordinal or skewed measures." if scale else "Three or more ordinal measures on the same people: the Friedman test.", {"measures": ms})
+                add("friedman", "The same comparison on ranks: the Friedman test. Use it for answers in order or skewed numbers." if scale else "Checks whether the same people tend to give higher answers some times than others, from the order of their answers.", {"measures": ms})
                 if not scale:
-                    add("anova_repeated", "If you are content to treat the scales as measures, repeated-measures ANOVA compares the means.", {"measures": ms, "between": []})
+                    add("anova_repeated", "If you are content to treat the answers in order as numbers, repeated-measures ANOVA compares the means.", {"measures": ms, "between": []})
     elif goal == "value":
         n = got["vars"][0]
         if variables[n]["type"] == "number" and kind(n) == "scale":
-            add("ttest_one", "A measure compared with a figure you name: the one-sample t-test.", {"vars": [n]})
+            add("ttest_one", "Compares the average with a figure you name, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
             add("normality", "Or check whether it is spread like a bell curve.", {"vars": [n]})
         elif levels(n) == 2:
-            add("binomial_test", "A variable with two categories: the binomial test compares the share in one with a share you name.", {"vars": [n]})
+            add("binomial_test", "Compares the share in one of the two answers with a share you name, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
         else:
-            add("chisquare_gof", "A variable with several categories: the chi-square goodness-of-fit test compares their shares with those you expect.", {"vars": [n]})
+            add("chisquare_gof", "Compares how many gave each answer with how many you expect, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
             if variables[n]["type"] == "number":
-                add("ttest_one", "If you are content to treat it as a measure, the one-sample t-test compares its mean with a figure.", {"vars": [n]})
+                add("ttest_one", "If you are content to treat it as a number, the one-sample t-test compares its mean with a figure.", {"vars": [n]})
     elif goal == "relate":
         vs, allow = got["vars"], got["allow"]
         kinds = [kind(n) for n in vs]
         numeric = all(variables[n]["type"] == "number" for n in vs)
         if all(k == "nominal" for k in kinds):
-            add("crosstabs", "These are categories, so a crosstab with a chi-square test shows whether they occur together.", {"rows": vs[:1], "cols": vs[1:]})
+            add("crosstabs", "Shows how often each pair of answers occurs together, and checks whether they go together more than chance would give.", {"rows": vs[:1], "cols": vs[1:]})
             if len(vs) == 2 and min(levels(vs[0]), levels(vs[1])) >= 3:
-                add("correspondence", "A map of which categories of the two go together.", {"row": vs[:1], "column": vs[1:2]})
+                add("correspondence", "A map of which groups of the two go together.", {"row": vs[:1], "column": vs[1:2]})
         elif numeric and "nominal" not in kinds:
             if allow and all(variables[n]["type"] == "number" for n in allow):
-                add("partial_correlation", "Correlations between the measures with the others' influence taken out.", {"vars": vs, "controls": allow})
+                add("partial_correlation", "Correlations between the numbers with the others' influence taken out.", {"vars": vs, "controls": allow})
             if "ordinal" in kinds:
-                add("correlations", "At least one is ordinal, so Spearman's rank correlation fits.", {"vars": vs}, {"method": "spearman"})
-                add("correlations", "If you are content to treat them as measures, Pearson's correlation.", {"vars": vs}, {"method": "pearson"})
+                add("correlations", "Checks whether higher answers on one go with higher answers on the other, from the order of the answers.", {"vars": vs}, {"method": "spearman"})
+                add("correlations", "If you are content to treat them as numbers, Pearson's correlation.", {"vars": vs}, {"method": "pearson"})
             else:
-                add("correlations", "These are measures, so Pearson's correlation shows how closely they move together.", {"vars": vs}, {"method": "pearson"})
-                add("correlations", "Spearman's rank correlation, for skewed measures or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
+                add("correlations", "Shows how closely the numbers rise and fall together, from -1 to 1, and whether that is more than chance would give.", {"vars": vs}, {"method": "pearson"})
+                add("correlations", "Spearman's rank correlation, for skewed numbers or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
             if len(vs) == 2:
                 add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": vs[:1], "factors": []})
         else:
             cats = [n for n in vs if kind(n) == "nominal"]
             nums = [n for n in vs if kind(n) != "nominal" and variables[n]["type"] == "number"]
             if cats and nums:
-                add("means", f"One is a set of categories and the other a measure, so compare the measure's mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
-                add("crosstabs", "Or treat both as categories in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
+                add("means", f"One is groups and the other numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
+                add("crosstabs", "Or treat both as groups in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
     elif goal == "predict":
         y, preds, cluster = got["outcome"][0], [n for n in got["predictors"] if n != got["outcome"][0]], got["cluster"]
         if not preds:
@@ -230,18 +238,18 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
             add("mixed", f"Cases in the same {label(cluster[0])} are alike, so a mixed model gives honest standard errors and shows how much the clusters differ.", {"dependent": [y], **base, "cluster": cluster, "slope": []})
             add("gee", "Or a population-averaged model with robust standard errors.", {"dependent": [y], **base, "cluster": cluster})
         if ly == 2:
-            add("regression_logistic", "The outcome has two categories, so logistic regression gives each predictor's odds ratio.", {"dependent": [y], **base})
+            add("regression_logistic", "The outcome has two groups, so logistic regression gives each predictor's odds ratio.", {"dependent": [y], **base})
             add("tree", "A decision tree gives simple rules instead of odds ratios.", {"dependent": [y], **base})
         elif ky == "nominal" or not numeric_y:
-            add("regression_multinomial", "The outcome has several unordered categories, so multinomial logistic regression compares each with a reference category.", {"dependent": [y], **base})
+            add("regression_multinomial", "The outcome is several groups with no order, so multinomial logistic regression compares each with a reference group.", {"dependent": [y], **base})
             if covs and not facs:
-                add("discriminant", "Discriminant analysis finds the combinations of measures that tell the categories apart.", {"group": [y], "vars": covs})
+                add("discriminant", "Discriminant analysis finds the combinations of numbers that tell the groups apart.", {"group": [y], "vars": covs})
             add("tree", "A decision tree gives simple rules.", {"dependent": [y], **base})
         elif ky == "ordinal" and ly <= 10:
-            add("regression_ordinal", "The outcome's categories are in order, so ordinal regression gives the odds of being in a higher one.", {"dependent": [y], **base})
-            add("regression_linear", "If the scale has five or more points and you are content to treat it as a measure, linear regression is simpler to read.", {"dependent": [y], **base})
+            add("regression_ordinal", "The outcome is groups in order, so ordinal regression gives the odds of being in a higher one.", {"dependent": [y], **base})
+            add("regression_linear", "If the answers in order have five or more points and you are content to treat them as numbers, linear regression is simpler to read.", {"dependent": [y], **base})
         elif not cluster or ly <= 2:
-            add("regression_linear", "The outcome is a measure, so linear regression gives the change in it for each unit of a predictor.", {"dependent": [y], **base})
+            add("regression_linear", "The outcome is a number, so linear regression gives the change in it for each unit of a predictor.", {"dependent": [y], **base})
             st = variables[y].get("stats") or {}
             if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0:
                 add("glm", "If the outcome is a count (0, 1, 2 ...), a Poisson or negative binomial model fits it better.", {"dependent": [y], **base, "exposure": []}, {"family": "poisson"})
@@ -266,7 +274,7 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
             if rows and rows <= 3000:
                 add("hierarchical", "A tree of how the cases join up, when you do not know how many groups to expect.", {"vars": nums, "label": []})
         if len(cats) == 2:
-            add("correspondence", "A map of which categories of the two go together.", {"row": cats[:1], "column": cats[1:2]})
+            add("correspondence", "A map of which groups of the two go together.", {"row": cats[:1], "column": cats[1:2]})
     elif goal == "survival":
         t, e, by = got["time"], got["event"], got["by"]
         if not by:
@@ -276,7 +284,7 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
             add("cox", "Cox regression gives a hazard ratio for each group.", {"time": t, "event": e, "covariates": [], "factors": by})
         else:
             covs = [n for n in by if kind(n) != "nominal" and variables[n]["type"] == "number"]
-            add("cox", "With several predictors, or a measure, Cox regression gives each one's hazard ratio.", {"time": t, "event": e, "covariates": covs, "factors": [n for n in by if n not in covs]})
+            add("cox", "With several predictors, or a number, Cox regression gives each one's hazard ratio.", {"time": t, "event": e, "covariates": covs, "factors": [n for n in by if n not in covs]})
     elif goal == "series":
         base = {"series": got["series"], "time": got["time"]}
         add("smoothing", "A forecast from the level, trend and season of the series, with little to decide.", base)
@@ -320,9 +328,6 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
 
     Each is {kind, text, variable?, fix?}; fix is a change the page can make
     in one step, such as treating a long "ordered" list as categories."""
-    from .datasets import code_key
-    from .procedures import Ctx
-
     variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
     roles = next((g["roles"] for g in GOALS if g["id"] == goal), None)
     if roles is None:
@@ -332,6 +337,28 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         given = slots.get(r["id"]) or []
         given = [given] if isinstance(given, str) else given
         names += [n for n in given if n in variables and n not in names]
+    bands = []
+    for v in (variables[n] for n in names if goal == "population"):
+        if v["type"] != "text" and (v.get("measure") == "scale" or v["type"] == "date"):
+            bands.append({"kind": "needs_bands", "variable": v["name"],
+                          "text": f"{v.get('label') or v['name']} is a {'date' if v['type'] == 'date' else 'number'} with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
+                                  + ("" if v["type"] == "date" else "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. ") + "As it is, it will be left out."})
+    return bands + about_together(files, meta, names)
+
+
+def about_together(files, meta: dict, names: list[str], plain: bool = True) -> list[dict]:
+    """The cautions on these variables (cautions, check_spec): a long
+    "ordered" list, no case with all of them, one that never varies among
+    those cases, and too few such cases.
+
+    plain names the measurement levels as Basic does ("groups", "groups in
+    order", "numbers"); Expert's check_spec keeps nominal, ordinal and scale
+    (Aaron, 22 Dec 2026)."""
+    from .datasets import code_key
+    from .procedures import Ctx
+
+    variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
+    names = [n for n in names if n in variables]
     if not names:
         return []
 
@@ -343,14 +370,11 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         v = variables[n]
         distinct = (v.get("stats") or {}).get("distinct", 0)
         if v.get("measure") == "ordinal" and len(v.get("values") or {}) > LONG_ORDERED and distinct > LONG_ORDERED:
+            ordered, groups = ("groups in order", "groups") if plain else ("ordinal", "nominal")
             out.append({"kind": "long_ordered", "variable": n,
-                        "text": f"{label(n)} is marked as having answers in order, but it has {distinct:,} different answers with names, which reads like a list such as countries. "
-                                "Tally would rank its codes and could even average them. If its answers have no order, treat it as categories.",
-                        "fix": {"op": "variable", "name": n, "measure": "nominal"}, "fix_label": f"Treat {label(n)} as categories"})
-        if goal == "population" and v["type"] != "text" and (v.get("measure") == "scale" or v["type"] == "date"):
-            out.append({"kind": "needs_bands", "variable": n,
-                        "text": f"{label(n)} is a {'date' if v['type'] == 'date' else 'number'} with {distinct:,} different values, and a population is matched on categories. "
-                                + ("" if v["type"] == "date" else "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. ") + "As it is, it will be left out."})
+                        "text": f"{label(n)} is marked as {ordered}, but it has {distinct:,} different answers with names, which reads like a list such as countries. "
+                                f"Tally would rank its codes and could even average them. If its answers have no order, treat it as {groups}.",
+                        "fix": {"op": "variable", "name": n, "measure": "nominal"}, "fix_label": f"Treat {label(n)} as {groups}"})
     if len(names) < 2:
         return out
     try:
@@ -372,4 +396,81 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                                 "A variable asked only of some people, such as one country's regions, often does this."})
     if together < FEW_CASES:
         out.append({"kind": "few_cases", "text": f"Only {together:,} of the {rows:,} cases answer all of these, so any test on them will be very uncertain."})
+    return out
+
+
+MEASURE_WORDS = {"nominal": "nominal", "ordinal": "ordinal", "scale": "scale"}       # Expert keeps the standard terms
+FEW_IN_GROUP = 5
+
+
+def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
+    """What a person should know before running this analysis on these
+    variables, for Expert's dialog (Basic's guide has cautions). Each is
+    {kind, text, slot?, variable?, fix?, fix_label?}. It warns and never
+    blocks (Aaron, 22 Dec 2026): the analysis runs whatever this says.
+
+    On top of the cautions for the variables together, it says when a
+    variable is measured otherwise than the slot expects, when one is in two
+    slots, when a group has too few cases to say much, and when a weight is
+    on that this analysis does not use."""
+    from .datasets import code_key
+    from .procedures import Ctx
+
+    proc = load_all().get(procedure)
+    variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
+    if proc is None or not isinstance(slots, dict):
+        return []
+
+    def label(n):
+        return variables[n].get("label") or n
+
+    out: list[dict] = []
+    placed: dict[str, str] = {}
+    names: list[str] = []
+    group_slots: list[tuple[str, str]] = []
+    for slot in proc.slots:
+        given = slots.get(slot.id) or []
+        given = [given] if isinstance(given, str) else [g for g in given if isinstance(g, str)]
+        for n in given:
+            if n not in variables:
+                continue
+            v = variables[n]
+            if n in placed and placed[n] != slot.id:
+                out.append({"kind": "twice", "slot": slot.id, "variable": n,
+                            "text": f"{label(n)} is in two places, so the analysis would compare it with itself."})
+            placed.setdefault(n, slot.id)
+            if n not in names:
+                names.append(n)
+            measure = v.get("measure")
+            if slot.measures and measure and measure not in slot.measures:
+                wanted = " or ".join(dict.fromkeys(MEASURE_WORDS[m] for m in slot.measures if m in MEASURE_WORDS))
+                out.append({"kind": "measure", "slot": slot.id, "variable": n,
+                            "text": f"{slot.label} usually takes {wanted} variables, and {label(n)} is marked as {MEASURE_WORDS.get(measure, measure)}. "
+                                    "If that mark is wrong, change it on the Data page; otherwise the result may not mean much."})
+            elif slot.types and v.get("type") not in slot.types:
+                out.append({"kind": "type", "slot": slot.id, "variable": n,
+                            "text": f"{slot.label} takes {' or '.join(slot.types)} variables, and {label(n)} holds {v.get('type')}s, so the analysis will say it cannot use it."})
+            if slot.measures and "scale" not in slot.measures:
+                group_slots.append((slot.id, n))
+
+    out += about_together(files, meta, names, plain=False)
+    if meta.get("weight") and proc.weights == "ignored":
+        out.append({"kind": "weight_ignored",
+                    "text": f"A weight is on, and {proc.title} does not use it: the result describes the cases as they are in the file, not the population the weight stands for."})
+    if group_slots:
+        try:
+            df = Ctx(files, meta)._base(names)[names].dropna()
+        except Exception:       # noqa: BLE001 — a warning must never stop the dialog
+            return out
+        for slot_id, n in group_slots:
+            counts = df[n].value_counts()
+            small = counts[counts < FEW_IN_GROUP]
+            if len(counts) > 1 and len(small):
+                values = variables[n].get("values") or {}
+                named = [values.get(code_key(g), str(g) if not isinstance(g, float) else f"{g:g}") for g in small.index[:3]]
+                more = f" and {len(small) - 3} more" if len(small) > 3 else ""
+                out.append({"kind": "few_in_group", "slot": slot_id, "variable": n,
+                            "text": f"{'One group' if len(small) == 1 else f'{len(small)} groups'} of {label(n)} "
+                                    f"({', '.join(f'“{x}”' for x in named)}{more}) {'has' if len(small) == 1 else 'have'} fewer than {FEW_IN_GROUP} cases with every answer, "
+                                    "so what the result says about them is very uncertain."})
     return out
