@@ -21,7 +21,7 @@
     </p>
     <ul>
       <li>Opens CSV, Excel, OpenDocument, SPSS, Stata, SAS and Parquet files</li>
-      <li>55 analyses, from frequencies and crosstabs to regression, ANOVA and survey weights</li>
+      <li>63 analyses, from frequencies and crosstabs to regression, ANOVA and survey weights</li>
       <li>A guided Basic mode that suggests the right test, and an Expert mode with every option</li>
       <li>Reports you can download as PDF, Word, slides, a web page or a spreadsheet</li>
       <li>Python that repeats each result, so the work can be checked</li>

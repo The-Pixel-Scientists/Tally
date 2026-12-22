@@ -52,6 +52,32 @@ export interface Procedure {
   needs_file: boolean;
   /** Groups of slots that are each optional but where at least one must be filled. */
   one_of?: { slots: string[]; message: string }[];
+  /** The plugin it came from, when it is not one of Tally's own (#38). */
+  plugin?: PluginName;
+}
+
+export interface PluginName {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+}
+
+/** A plugin as its file describes it. Nobody at Tally has checked any of it. */
+export interface Plugin extends PluginName {
+  licence: string;
+  about: string;
+  libraries: string[];
+  sha256: string;
+  analyses: Procedure[];
+}
+
+export interface Plugins {
+  /** False where an organisation's policy turns plugins off. */
+  allowed: boolean;
+  /** Whether the Python that plugins run in has been downloaded. */
+  ready: boolean;
+  plugins: Plugin[];
 }
 
 export interface Goal {
@@ -167,7 +193,7 @@ export interface Check {
   findings: Finding[];
 }
 
-export type ColumnFormat = 'text' | 'num' | 'num1' | 'int' | 'n' | 'pct' | 'p' | 'auto';
+export type ColumnFormat = 'text' | 'num' | 'num1' | 'int' | 'n' | 'pct' | 'p' | 'bf' | 'auto';
 
 export interface TableBlock {
   type: 'table';

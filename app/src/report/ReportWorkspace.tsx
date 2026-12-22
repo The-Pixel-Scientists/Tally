@@ -21,6 +21,7 @@ import { TemplateMenu } from './TemplateMenu.tsx';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import { LeaveOutButton, LeftOutNote, MoveButtons, OwnItemView, ReplayMenu, SectionButtons, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
+import { ENGINE_LANGUAGE, plural, t } from '../i18n/index.ts';
 
 export function ReportWorkspace() {
   const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, moveReportItem, moveReportSection } = useStore();
@@ -119,14 +120,14 @@ export function ReportWorkspace() {
     setAdding({ kind, after: current ?? output.at(-1)?.id ?? null });
   }
 
-  const label = (item: OutputItem) => (isResult(item) ? item.title : item.kind === 'heading' ? `the heading “${item.text}”` : 'the note');
+  const label = (item: OutputItem) => (isResult(item) ? item.title : item.kind === 'heading' ? t('the heading “{text}”', { text: item.text }) : t('the note'));
 
   const composer = adding && (
     <div className="rounded-lg border border-edge bg-surface px-7 py-5">
       <TextEditor
-        label={adding.kind === 'heading' ? 'New heading' : 'New note'}
+        label={adding.kind === 'heading' ? t('New heading') : t('New note')}
         lines={adding.kind === 'heading' ? 'one' : 'many'}
-        saveLabel={adding.kind === 'heading' ? 'Add the heading' : 'Add the note'}
+        saveLabel={adding.kind === 'heading' ? t('Add the heading') : t('Add the note')}
         onSave={async (text) => {
           const made = await addToReport(adding.kind, text, adding.after ?? undefined);
           if (!made) return false;
@@ -145,11 +146,11 @@ export function ReportWorkspace() {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
         <Icon name="report" className="size-8 text-muted" />
-        <h1 className="text-xl font-semibold">No results yet</h1>
-        <p className="max-w-sm text-muted">Each analysis you run is kept here with its tables, charts and the script that repeats it. You can also start from a template of headings, or repeat the analyses of another file on this one.</p>
+        <h1 className="text-xl font-semibold">{t('No results yet')}</h1>
+        <p className="max-w-sm text-muted">{t('Each analysis you run is kept here with its tables, charts and the script that repeats it. You can also start from a template of headings, or repeat the analyses of another file on this one.')}</p>
         <div className="flex gap-2">
           <Button variant="primary" onClick={() => setWorkspace('analyse')}>
-            Choose an analysis
+            {t('Choose an analysis')}
           </Button>
           <TemplateMenu />
           <ReplayMenu />
@@ -160,28 +161,29 @@ export function ReportWorkspace() {
 
   const count = output.length;
   const resultCount = results.length;
+  const leftOut = output.filter((r) => r.left_out).length;
 
   return (
     <div className="flex min-h-0 flex-1">
       <div ref={scroller} data-scroll-root className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-canvas/50">
         <WorkspaceHeader
-          eyebrow="Report"
-          title={file?.name ?? 'Results'}
+          eyebrow={t('Report')}
+          title={file?.name ?? t('Results')}
           meta={
             <span>
-              {resultCount} {resultCount === 1 ? 'result' : 'results'}
-              {output.some((r) => r.left_out) && <>, {output.filter((r) => r.left_out).length} left out of downloads</>}
+              {plural(resultCount, '{n} result', '{n} results')}
+              {leftOut > 0 && <>, {plural(leftOut, '{n} left out of downloads', '{n} left out of downloads')}</>}
             </span>
           }
           actions={
             <>
               <Button onClick={() => startAdding('heading')}>
                 <Icon name="plus" />
-                Heading
+                {t('Heading')}
               </Button>
               <Button onClick={() => startAdding('note')}>
                 <Icon name="plus" />
-                Note
+                {t('Note')}
               </Button>
               <TemplateMenu onAdded={(id) => requestAnimationFrame(() => cards.current.get(id)?.focus())} />
               <ReplayMenu />
@@ -214,7 +216,7 @@ export function ReportWorkspace() {
                     ref={keep}
                     id={`result-${r.id}`}
                     tabIndex={-1}
-                    aria-label={r.kind === 'heading' ? r.text : 'Your note'}
+                    aria-label={r.kind === 'heading' ? r.text : t('Your note')}
                     onKeyDown={(e) => onItemKey(e, r.id)}
                     className="scroll-mt-6 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-accent-soft"
                   >
@@ -227,8 +229,8 @@ export function ReportWorkspace() {
           })}
         </div>
       </div>
-      <nav ref={outline} tabIndex={-1} aria-label="Results" className="hidden outline-none w-60 shrink-0 flex-col gap-1 overflow-y-auto border-l border-divider px-3 py-5 xl:flex">
-        <h2 className="px-2 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">Outline</h2>
+      <nav ref={outline} tabIndex={-1} aria-label={t('Results')} className="hidden outline-none w-60 shrink-0 flex-col gap-1 overflow-y-auto border-l border-divider px-3 py-5 xl:flex">
+        <h2 className="px-2 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">{t('Outline')}</h2>
         <ol className="flex flex-col gap-px">
           {output.map((r) => {
             if (!isResult(r)) {
@@ -262,7 +264,7 @@ export function ReportWorkspace() {
                 >
                   <span className="w-4 text-right text-muted">{results.indexOf(r) + 1}</span>
                   <span className="flex min-w-0 flex-1 flex-col">
-                    {r.title}
+                    <span lang={ENGINE_LANGUAGE}>{r.title}</span>
                     {/* Two results of one kind tell apart by what they were run on (#282). */}
                     {usedIn(r) && (
                       <span className="truncate text-xs font-normal text-muted" title={usedIn(r)}>

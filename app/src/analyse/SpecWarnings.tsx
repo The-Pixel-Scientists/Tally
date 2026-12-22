@@ -12,7 +12,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { useStore } from '../app/store.tsx';
 import type { SpecWarning } from '../engine/types.ts';
-import { msg, t, tr } from '../i18n/index.ts';
+import { ENGINE_LANGUAGE, fromEngine, msg, t, tr } from '../i18n/index.ts';
 
 const TITLES: Record<string, string> = {
   measure: msg('Not the kind of variable this expects'),
@@ -61,9 +61,9 @@ export function SpecWarnings({ procedure, slots }: { procedure: string; slots: R
           key={`${w.kind}:${w.slot ?? ''}:${w.variable ?? ''}`}
           tone="warning"
           title={TITLES[w.kind] ? tr(TITLES[w.kind]!) : t('Worth checking')}
-          action={w.fix && w.fix_label ? <Button onClick={() => void transform(w.fix!)}>{w.fix_label}</Button> : undefined}
+          action={w.fix && w.fix_label ? <Button onClick={() => void transform(w.fix!)}><span {...fromEngine(w.fix_label)} /></Button> : undefined}
         >
-          {w.text} {t('You can still run it.')}
+          <span lang={ENGINE_LANGUAGE}>{w.text}</span> {t('You can still run it.')}
         </Notice>
       ))}
     </div>

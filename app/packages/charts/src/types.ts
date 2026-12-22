@@ -17,6 +17,8 @@ export interface BarChart {
   decimals: number;
   /** For each series, a [low, high] interval per category. */
   errors?: [number, number][][];
+  /** The intervals are credible ones, from a Bayesian test, not confidence intervals. */
+  credible?: boolean;
   /** A compact letter display, one per category: categories sharing a letter were not found to differ. */
   letters?: string[];
   /** Which comparisons the letters come from. */
@@ -321,6 +323,8 @@ export interface SplomChart {
 export interface DotChart {
   kind: 'dots';
   title: string;
+  /** The intervals are credible ones, from a Bayesian test, not confidence intervals. */
+  credible?: boolean;
   x_label: string;
   rows: { label: string; est: number; lo: number; hi: number; n?: number }[];
   decimals: number;

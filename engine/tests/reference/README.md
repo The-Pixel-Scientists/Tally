@@ -11,6 +11,9 @@ The figures every analysis is checked against, and the R script that worked them
   ordinal models), which `../test_design.py` reads. This script reads the made-up data and never
   changes it, so run it on its own (`Rscript make_design_reference.R`) when one of those analyses is
   added. Its packages are named at its top (survey, sandwich, lmtest, VGAM, MASS, ordinal).
+- `make_bayes_reference.R` and `bayes_reference.json`: the same for the Bayesian tests, from the
+  BayesFactor package, which `../test_bayes.py` reads. It too only reads the made-up data
+  (`Rscript make_bayes_reference.R`; `r-cran-bayesfactor` on Ubuntu or Debian).
 
 R is needed only to run the script again. The tests themselves, on GitHub and on your computer, read
 `reference.json` and need no R.

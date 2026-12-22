@@ -42,6 +42,8 @@ export default defineConfig({
         TALLY_ENGINE_PORT: String(ENGINE),
         TALLY_ENGINE_TOKEN: TOKEN,
         TALLY_DATA_DIR: resolve('e2e/.data'),
+        // Python for plugins: the pyodide package, unless the add-on itself is being tested.
+        TALLY_ADDONS_PATH: process.env['TALLY_ADDONS_PATH'] ?? resolve('node_modules'),
       },
     },
     {

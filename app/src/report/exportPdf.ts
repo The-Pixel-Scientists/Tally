@@ -13,6 +13,7 @@ import type { Engine, ReportBlocks } from '../engine/client.ts';
 import type { Result } from '../engine/types.ts';
 import { chartPicture, chartTexts, lightTheme, shownChart } from './exportImages.ts';
 import type { ExportLook } from './theme.ts';
+import { t } from '../i18n/index.ts';
 
 /**
  * Puts each chart's SVG into its block, found by its "<result id>/<block>"
@@ -62,6 +63,6 @@ export async function savePdf(report: ReportBlocks, path: string): Promise<strin
   try {
     return await invoke<string>('export_pdf', { path, report, standard: 'tagged' });
   } catch (error) {
-    throw new Error(String(error).includes('export_pdf') ? 'This version of Tally cannot make PDFs yet. Update it from Preferences.' : String(error instanceof Error ? error.message : error));
+    throw new Error(String(error).includes('export_pdf') ? t('This version of Tally cannot make PDFs yet. Update it from Preferences.') : String(error instanceof Error ? error.message : error));
   }
 }

@@ -63,6 +63,17 @@ for (const path of files) {
   visit(file, false);
 }
 
+// The names, questions, options and hints of the analyses come from the engine.
+// The recording of its catalogue (scripts/refresh-recording.py) lists them.
+const said = new Set(['title', 'label', 'question', 'about', 'hint', 'message']);
+const collect = (value, key) => {
+  if (Array.isArray(value)) value.forEach((v) => collect(v, key));
+  else if (value && typeof value === 'object') Object.entries(value).forEach(([k, v]) => collect(v, k));
+  else if (typeof value === 'string' && said.has(key) && /\p{L}/u.test(value) && !used.has(value)) used.set(value, { at: 'the engine' });
+};
+const { families, procedures, goals } = JSON.parse(readFileSync(join(app, 'fixtures', 'recorded-engine.json'), 'utf8')).catalogue;
+collect([families, procedures, goals]);
+
 if (flag === '--unwrapped') {
   console.log(unwrapped.join('\n') || 'All the text found is wrapped.');
   process.exit(0);

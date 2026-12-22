@@ -1,6 +1,6 @@
 # engine/tally_engine/procedures
 
-The analyses Tally can run, 55 of them, one file for each family. `__init__.py` holds the one
+The analyses Tally can run, 63 of them, one file for each family. `__init__.py` holds the one
 way an analysis is described and run; its opening comment is the reference.
 
 ## What is here
@@ -12,6 +12,7 @@ way an analysis is described and run; its opening comment is the reference.
 | `relate.py` | Relationships | correlations, with and without allowing for other variables |
 | `predict.py` | Predict | linear, logistic, count, ordinal and multinomial regression, mixed models, GEE, mediation, moderation |
 | `nonparametric.py` | Non-parametric tests | the tests on ranks, signs and counts |
+| `bayes.py` | Bayesian tests | t-tests, one-way ANOVA, correlation, crosstab, a share and linear regression by Bayes factors (the sums are in `../bayes.py`) |
 | `scale.py` | Scales and structure | reliability, factor analysis, principal components, correspondence analysis |
 | `classify.py` | Classify | cluster analysis, discriminant analysis, decision trees, ROC curves |
 | `survival.py` | Time to event | Kaplan-Meier, the log-rank test, Cox regression |

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { StoreProvider } from '../app/store.tsx';
 import { DraftLanguage, LanguageSettings } from '../shell/LanguageSettings.tsx';
-import { locale, msg, plural, rich, setLanguage, startLanguage, t, tr, useLanguage } from './index.ts';
+import { fromEngine, locale, msg, plural, rich, setLanguage, startLanguage, t, tr, useLanguage } from './index.ts';
 
 afterEach(async () => {
   await act(() => setLanguage('en-GB'));
@@ -37,7 +37,7 @@ describe('text in a language', () => {
 
   it('is Welsh once chosen, with English where there is no translation', async () => {
     await setLanguage('cy');
-    expect(locale()).toBe('cy');
+    expect(locale()).toEqual(['cy', 'en-GB']);
     expect(document.documentElement.lang).toBe('cy');
     expect(t('Open a file')).toBe('Agor ffeil');
     expect(tr(msg('Report'))).toBe('Adroddiad');
@@ -56,14 +56,20 @@ describe('text in a language', () => {
     expect(screen.getByText('K').parentElement?.textContent).toBe('Y tro nesaf, mae K yn agor ffeil.');
   });
 
+  it('shows the catalogue in the language, and marks the rest of the engine’s text as English', async () => {
+    await setLanguage('cy');
+    expect(fromEngine('Correlations')).toEqual({ children: 'Cydberthyniadau' });
+    expect(fromEngine('Region has 4 categories.')).toEqual({ children: 'Region has 4 categories.', lang: 'en-GB' });
+  });
+
   it('is kept for the next start', async () => {
     await setLanguage('cy');
     expect(localStorage.getItem('tally.language')).toBe('cy');
     await startLanguage();
-    expect(locale()).toBe('cy');
+    expect(locale()).toEqual(['cy', 'en-GB']);
     localStorage.setItem('tally.language', 'xx');
     await startLanguage();
-    expect(locale()).toBe('en-GB');
+    expect(locale()[0]).toBe('en-GB');
   });
 });
 

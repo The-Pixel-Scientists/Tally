@@ -89,6 +89,136 @@
   "checked_by": "engine/tests/test_other_families.py::test_autocorrelation"
  },
  {
+  "procedure": "bayes_anova",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "region"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_bayes.py::test_anova"
+ },
+ {
+  "procedure": "bayes_correlation",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1",
+    "score2",
+    "age",
+    "visits",
+    "income"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_bayes.py::test_correlations_of_several"
+ },
+ {
+  "procedure": "bayes_crosstab",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "rows": [
+    "satisfied"
+   ],
+   "cols": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_bayes.py::test_crosstab_percentages"
+ },
+ {
+  "procedure": "bayes_proportion",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "gender"
+   ]
+  },
+  "options": {
+   "proportion": 0.5,
+   "category": "Women"
+  },
+  "checked_by": "engine/tests/test_bayes.py::test_share_in_words"
+ },
+ {
+  "procedure": "bayes_regression",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "score1"
+   ],
+   "covariates": [
+    "age",
+    "visits",
+    "score3"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_bayes.py::test_regression"
+ },
+ {
+  "procedure": "bayes_ttest_independent",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_bayes.py::test_independent"
+ },
+ {
+  "procedure": "bayes_ttest_one",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ]
+  },
+  "options": {
+   "value": 60
+  },
+  "checked_by": "engine/tests/test_bayes.py::test_one_sample"
+ },
+ {
+  "procedure": "bayes_ttest_paired",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "first": [
+    "score1"
+   ],
+   "second": [
+    "score2"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_bayes.py::test_paired"
+ },
+ {
   "procedure": "binomial_test",
   "file": "study.csv",
   "known": true,
