@@ -60,6 +60,16 @@ describe('population figures', () => {
   });
 });
 
+describe('typing at once', () => {
+  it('keeps a figure typed before the boxes have settled', async () => {
+    const said: OptionValue[] = [];
+    // A parent that is slow to hand the value back: what the field says last must still hold what was typed.
+    render(<TargetsField option={option} value={null} vars={['gender']} crossed={false} start={null} onChange={(v) => said.push(v)} />);
+    fireEvent.change(await box('Women, Gender'), { target: { value: '51' } });
+    expect((said.at(-1) as Targets[])[0]!.cells[0]!.share).toBe(51);
+  });
+});
+
 describe('reading a pasted column', () => {
   it('takes the last number of each line', () => {
     expect(pastedFigures('18 to 24\t11.2\r\n25 to 34\t16.9 %\n')).toEqual([11.2, 16.9]);

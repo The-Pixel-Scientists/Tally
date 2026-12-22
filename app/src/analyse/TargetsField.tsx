@@ -86,21 +86,23 @@ export function TargetsField({
 
   // The option always holds exactly the categories on show, with null where no figure is typed.
   const current = margins !== null && (crossed ? margins.length === 1 && sameVars(margins[0]!.vars, vars) : margins.length === vars.length && margins.every((m, i) => m.vars[0] === vars[i]));
-  const want: Targets[] | null = vars.length === 0 ? null : current ? margins.map((m) => ({ vars: m.vars, cells: m.cells.map((c) => ({ at: c.at, share: typed.current.get(key(m.vars, c.at)) ?? null })) })) : given;
-  const stale = JSON.stringify(want ?? []) !== JSON.stringify(given);
+  const held = (): Targets[] | null =>
+    vars.length === 0 ? null : current ? margins.map((m) => ({ vars: m.vars, cells: m.cells.map((c) => ({ at: c.at, share: typed.current.get(key(m.vars, c.at)) ?? null })) })) : given;
+  const want = held();
   useEffect(() => {
-    if (stale) onChange(want);
+    // Read again here: a figure may have been typed since this was drawn.
+    const now = held();
+    if (JSON.stringify(now ?? []) !== JSON.stringify(given)) onChange(now);
   });
 
-  const set = (m: number, from: number, figures: (number | null)[]) => {
-    const next = structuredClone(want ?? []);
+  const set = (margin: Margin, from: number, figures: (number | null)[]) => {
     figures.forEach((share, i) => {
-      const cell = next[m]?.cells[from + i];
+      const cell = margin.cells[from + i];
       if (!cell) return;
-      cell.share = share;
-      if (share === null) typed.current.delete(key(next[m]!.vars, cell.at));
+      if (share === null) typed.current.delete(key(margin.vars, cell.at));
+      else typed.current.set(key(margin.vars, cell.at), share);
     });
-    onChange(next);
+    onChange(held());
   };
 
   return (
@@ -159,12 +161,12 @@ export function TargetsField({
                         step="any"
                         aria-label={`Population figure for ${cell.label}, ${margin.title}`}
                         value={shares[i] ?? ''}
-                        onChange={(e) => set(m, i, [e.target.value === '' ? null : Number(e.target.value)])}
+                        onChange={(e) => set(margin, i, [e.target.value === '' ? null : Number(e.target.value)])}
                         onPaste={(e) => {
                           const text = e.clipboardData.getData('text');
                           if (!/[\r\n]/.test(text.trim())) return;
                           e.preventDefault();
-                          set(m, i, pastedFigures(text));
+                          set(margin, i, pastedFigures(text));
                         }}
                         className={box}
                       />
