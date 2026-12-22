@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { StoreProvider } from '../app/store.tsx';
 import { DraftLanguage, LanguageSettings } from '../shell/LanguageSettings.tsx';
-import { locale, msg, plural, rich, setLanguage, startLanguage, t, tr, useLanguage } from './index.ts';
+import { fromEngine, locale, msg, plural, rich, setLanguage, startLanguage, t, tr, useLanguage } from './index.ts';
 
 afterEach(async () => {
   await act(() => setLanguage('en-GB'));
@@ -54,6 +54,12 @@ describe('text in a language', () => {
     await setLanguage('cy');
     render(<p>{rich('Next time, {keys} {does}.', { keys: <kbd>K</kbd>, does: 'yn agor ffeil' })}</p>);
     expect(screen.getByText('K').parentElement?.textContent).toBe('Y tro nesaf, mae K yn agor ffeil.');
+  });
+
+  it('shows the catalogue in the language, and marks the rest of the engine’s text as English', async () => {
+    await setLanguage('cy');
+    expect(fromEngine('Correlations')).toEqual({ children: 'Cydberthyniadau' });
+    expect(fromEngine('Region has 4 categories.')).toEqual({ children: 'Region has 4 categories.', lang: 'en-GB' });
   });
 
   it('is kept for the next start', async () => {
