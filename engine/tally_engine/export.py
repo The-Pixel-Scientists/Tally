@@ -26,6 +26,13 @@ def cell_text(row: dict, column: dict) -> str:
     return format_value(row.get(column["key"]), fmt)
 
 
+def at_start(columns: list[dict], j: int) -> bool:
+    """Whether a table's column j lines up at the start (left), as the page
+    shows it: the first column, which names each row, and any text column.
+    The rest are figures, lined up at the end (#271)."""
+    return j == 0 or columns[j].get("format") == "text"
+
+
 def table_cells(block: dict) -> list[list[str]]:
     """The body of a table as text, with a merged column's repeats blanked."""
     cols = block["columns"]
@@ -225,7 +232,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
             elif kind == "table":
                 cols = block["columns"]
                 table(block["title"], [c.get("label") or "" for c in cols], table_cells(block),
-                      ["start" if c.get("format") == "text" else "end" for c in cols], " ".join(block.get("footnotes") or []))
+                      ["start" if at_start(cols, j) else "end" for j in range(len(cols))], " ".join(block.get("footnotes") or []))
             elif kind == "chart":
                 key = f"{result.get('id')}/{i}"
                 chart, said = block["chart"], charts.get(key)
@@ -300,7 +307,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     cell = table.rows[0].cells[j]
                     cell.text = c.get("label") or ""
                     for par in cell.paragraphs:
-                        par.alignment = WD_ALIGN_PARAGRAPH.LEFT if c.get("format") == "text" else WD_ALIGN_PARAGRAPH.RIGHT
+                        par.alignment = WD_ALIGN_PARAGRAPH.LEFT if at_start(cols, j) else WD_ALIGN_PARAGRAPH.RIGHT
                         for r in par.runs:
                             r.bold = True
                             r.font.size = Pt(9)
@@ -310,7 +317,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                         cell = table.rows[r_i + 1].cells[j]
                         cell.text = text
                         for par in cell.paragraphs:
-                            par.alignment = WD_ALIGN_PARAGRAPH.LEFT if cols[j].get("format") == "text" else WD_ALIGN_PARAGRAPH.RIGHT
+                            par.alignment = WD_ALIGN_PARAGRAPH.LEFT if at_start(cols, j) else WD_ALIGN_PARAGRAPH.RIGHT
                             for r in par.runs:
                                 r.font.size = Pt(9)
                                 r.bold = total
@@ -638,7 +645,7 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                 for j, c in enumerate(cols, start=1):
                     cell = ws.cell(r, j, c.get("label") or "")
                     cell.font = Font(bold=True)
-                    cell.alignment = Alignment(horizontal="left" if c.get("format") == "text" else "right", wrap_text=True, vertical="bottom")
+                    cell.alignment = Alignment(horizontal="left" if at_start(cols, j - 1) else "right", wrap_text=True, vertical="bottom")
                     widths[j] = max(widths.get(j, 8), min(len(c.get("label") or ""), 28))
                 r += 1
                 last = {}
@@ -661,6 +668,7 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                             cell.number_format = "#,##0" if fmt == "n" and abs(v) >= COUNT_WHOLE_FROM else EXCEL_FORMATS[fmt]
                         if row.get("_total"):
                             cell.font = Font(bold=True)
+                        cell.alignment = Alignment(horizontal="left" if at_start(cols, j - 1) else "right")
                         if isinstance(v, str):
                             widths[j] = max(widths.get(j, 8), min(len(v), 40))
                     r += 1
@@ -739,10 +747,10 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
                 out.append(f"<p class=\"notice\">{e(block['text'])}</p>")
             elif kind == "table":
                 cols = block["columns"]
-                head = "".join(f"<th scope=\"col\" class=\"{'t' if c.get('format') == 'text' else ''}\">{e(c.get('label') or '')}</th>" for c in cols)
+                head = "".join(f"<th scope=\"col\" class=\"{'t' if at_start(cols, j) else ''}\">{e(c.get('label') or '')}</th>" for j, c in enumerate(cols))
                 rows = []
                 for line, row in zip(table_cells(block), block["rows"]):
-                    cells = "".join(f"<td class=\"{'t' if c.get('format') == 'text' else ''}\">{e(text)}</td>" for c, text in zip(cols, line))
+                    cells = "".join(f"<td class=\"{'t' if at_start(cols, j) else ''}\">{e(text)}</td>" for j, text in enumerate(line))
                     rows.append(f"<tr{' class=\"total\"' if row.get('_total') else ''}>{cells}</tr>")
                 out.append(f"<div class=\"wrap\"><table><caption>{e(block['title'])}</caption><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
                 out.extend(f"<p class=\"fn\">{e(f)}</p>" for f in block.get("footnotes") or [])

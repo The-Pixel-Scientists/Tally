@@ -1240,6 +1240,34 @@ def test_the_word_file_is_built_to_be_read_out(client):
     assert picture._inline.docPr.get("descr") == "A bar chart: North has the most."
 
 
+def test_the_column_that_names_the_rows_lines_up_at_the_start_in_every_export(client):
+    """Issue #271: the first column names each row ("a", "Total valid"), so
+    it lines up at the start as on the page, whatever its format; the
+    figures line up at the end."""
+
+    from docx import Document
+    from openpyxl import load_workbook
+    from pptx import Presentation
+
+    from tally_engine import export
+    item = {"id": "r", "title": "Counts", "blocks": [{"type": "table", "title": "Counts", "columns": [
+        {"key": "value", "label": "Value", "format": "auto"}, {"key": "count", "label": "Count", "format": "int"}, {"key": "note", "label": "Note", "format": "text"}],
+        "rows": [{"value": 1, "count": 5, "note": "x"}, {"value": "Total valid", "count": 5, "note": "", "_total": True}]}]}
+    meta = {"name": "f"}
+    table = next(b for b in export.to_blocks([item], meta, {})["blocks"] if b["kind"] == "table")
+    assert table["align"] == ["start", "end", "start"]
+    doc = Document(io.BytesIO(export.export([item], meta, "docx")[0]))
+    assert [[str(c.paragraphs[0].alignment) for c in row.cells] for row in doc.tables[0].rows] == [["LEFT (0)", "RIGHT (2)", "LEFT (0)"]] * 3
+    ws = load_workbook(io.BytesIO(export.export([item], meta, "xlsx")[0])).active
+    cells = [c for row in ws.iter_rows() for c in row if c.value in ("Value", "Count", 1, 5, "Total valid")]
+    assert {c.value: c.alignment.horizontal for c in cells} == {"Value": "left", "Count": "right", 1: "left", 5: "right", "Total valid": "left"}
+    page = export.export([item], meta, "html")[0].decode()
+    assert '<th scope="col" class="t">Value</th>' in page and '<td class="t">1</td>' in page and '<td class="">5</td>' in page
+    deck = Presentation(io.BytesIO(export.export([item], meta, "pptx")[0]))
+    grid = next(sh.table for sl in deck.slides for sh in sl.shapes if sh.has_table)
+    assert [str(grid.cell(1, j).text_frame.paragraphs[0].alignment) for j in range(3)] == ["LEFT (1)", "RIGHT (3)", "LEFT (1)"]
+
+
 def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     """Issue #88: running a Report again on another file brings each chart's
     changes to the same chart of the new run. Changes that no longer have a
