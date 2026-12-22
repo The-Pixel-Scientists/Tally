@@ -16,7 +16,7 @@ from ..datasets import Problem
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
 from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
-from .sketch import clustered, target, terms
+from .sketch import clustered, literal, target, terms
 from .describe import weights_note
 
 CAT = ("nominal", "ordinal")
@@ -386,7 +386,7 @@ def regression_linear(ctx, slots, o):
                            description=f"A histogram of the {fmt_n(len(f.resid))} residuals (observed minus predicted {ctx.short(y_name)}). A model that fits leaves them centred on zero and roughly bell-shaped.",
                            n=len(f.resid)))
     used = [y_name] + covs + factors + fixed + ([cluster] if cluster else [])
-    errors = clustered(cluster) + ", use_t=True" if cluster else "cov_type='HC1', use_t=True" if ctx.weighted else "cov_type='HC3', use_t=True" if o["robust"] else ""
+    errors = clustered(cluster) + ", use_t=True" if cluster else "cov_type='HC1', use_t=True" if ctx.weighted else "cov_type='HC3', use_t=True" if robust else ""
     res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nmodel = smf.{'wls' if ctx.weighted else 'ols'}('{y_name} ~ {terms(covs, factors + fixed)}', data=d{', weights=w[d.index]' if ctx.weighted else ''}).fit({errors})\n"
                                        "print(model.summary())" + ("  # Tally's standard errors are the survey kind, a little different from these" if ctx.weighted else "") + "\n")
     return res
@@ -708,7 +708,7 @@ def regression_multinomial(ctx, slots, o):
     sig = [f"{x['term']} for “{x['outcome']}” (ratio {fmt_num(x['exp'])}, {fmt_p(x['p'])})" for x in rows if "exp" in x and significant(x["p"])]
     res.sentence(fit_text + f", and put {right:.1f}% of cases in the right category. "
                  + ("Compared with “" + ctx.vlabel(y_name, refl) + "”, significant predictors were: " + "; ".join(sig[:6]) + (f"; and {len(sig) - 6} more." if len(sig) > 6 else ".") if sig else "No single predictor was significant on its own."))
-    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].astype('category').cat.codes\nprint(smf.mnlogit('outcome ~ {terms(covs, factors)}', data=d).fit().summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].map({{{', '.join(f'{literal(l)}: {i}' for i, l in enumerate(order))}}})  # 0 is the category the others are compared with\nprint(smf.mnlogit('outcome ~ {terms(covs, factors)}', data=d).fit().summary())\n"
     return res
 
 
@@ -935,7 +935,7 @@ def gee(ctx, slots, o):
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Robust std. error"), col("stat", "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")]), rows,
               [reference_note(d), "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
     res.sentence(f"Allowing for cases in the same cluster of {ctx.short(cluster, 30)} being alike, " + effects_sentence(d, rows, exp=ratio)[0].lower() + effects_sentence(d, rows, exp=ratio)[1:])
-    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r})\nmodel = smf.gee('{y_name} ~ {terms(covs, factors)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}()).fit()\nprint(model.summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
     return res
 
 

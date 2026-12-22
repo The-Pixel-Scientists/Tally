@@ -150,7 +150,7 @@ def autocorrelation(ctx, slots, o):
                        (f"{title} stood out at lag{'s' if len(beyond) > 1 else ''} " + ", ".join(str(b) for b in beyond[:8]) + (" and more" if len(beyond) > 8 else "")) if beyond else f"No {title.lower()} stood out from zero",
                        f"The {title.lower()[:-1]} of {ctx.short(name, 40)}" + (" (differenced)" if o["difference"] else "") + f" at each lag from 1 to {lags}. Bars beyond the lines at ±{bound:.3f} differ from zero at the 5% level.",
                        n=n, n_label="periods"))
-    res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.stattools import acf, pacf\ny = {in_order(slots)}\nprint(acf(y, nlags={lags}))\nprint(pacf(y, nlags={lags}, method='ywm'))\n"
+    res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.stattools import acf, pacf\ny = {in_order(slots)}{'.diff().dropna()' if o['difference'] else ''}\nprint(acf(y, nlags={lags}))\nprint(pacf(y, nlags={lags}, method='ywm'))\n"
     return res
 
 

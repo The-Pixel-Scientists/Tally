@@ -586,6 +586,13 @@ def test_matching_takes_the_nearest_free_control_as_a_scan_of_every_one_would():
         assert greedy_matches(tps, cps, cal) == scan(tps, cps, cal), trial
 
 
+def test_propensity_matching_says_what_stayed_out_of_balance(s):
+    """What is furthest out can be the score itself or one group of a factor, which are not variables of the file."""
+    out = s.run("propensity", {"caliper": 0, "treated": "0"}, treatment=["satisfied"], covariates=["age", "score1"], factors=["gender"])
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert chart["headline"].startswith("Propensity score was still out of balance after matching")
+
+
 def test_propensity_matching(s):
     r = ref("propensity")
     out = s.run_keeping("propensity", {"save": True}, treatment=["satisfied"], covariates=["age", "score1"], factors=["gender"], outcome=["score3"])

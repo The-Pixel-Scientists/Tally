@@ -574,7 +574,9 @@ class Ctx:
         for n, k in (self.group or {}).items():
             lines.append(f"df = df[df[{n!r}] == {literal(k)}]  # the first group; the file is split by {n}")
         lines += weight_lines(self)
-        return "\n".join(lines) + "\n"
+        opening = "\n".join(lines) + "\n"
+        self.shared.setdefault("openings", []).append(opening)
+        return opening
 
 
 def reading_of(meta: dict, used: set, named: set | None = None) -> dict:

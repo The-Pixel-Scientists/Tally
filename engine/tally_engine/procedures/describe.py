@@ -1057,7 +1057,7 @@ def multiple_response(ctx, slots, o):
         res.chart(told(bar_chart("% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True),
                        headline=f"“{top['option']}” was chosen most often",
                        description=f"A bar chart of the % of the {fmt_n(cases)} cases that answered choosing each option: {listed(ranked)}.", n=int(any_answer.sum())))
-    counted = str(o["counted"]).strip()
+    counted = (o["counted"] or "1").strip()
     try:
         counted = plain_code(float(counted))
     except ValueError:

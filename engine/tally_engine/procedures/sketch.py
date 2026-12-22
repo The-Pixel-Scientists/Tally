@@ -51,7 +51,11 @@ def finish(proc, ctx, slots: dict, without: list[str], code: str) -> str:
     if ctx is None or not code:
         return code
     shared = weight_lines(ctx)
-    own = "\n".join(x for x in code.split("\n") if x not in shared)
+    own = code
+    for opening in ctx.shared.get("openings", []):           # the analysis's own lines are those after code_intro's
+        if code.startswith(opening):
+            own = code[len(opening):]
+            break
     bare = re.sub(r"#.*|'[^'\n]*'", "", own)               # without its comments and names
     missing = list(without)
     uses_w = re.search(r"\bw\b", bare) and not re.search(r"^\s*w = ", own, re.M)

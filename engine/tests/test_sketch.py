@@ -3,6 +3,7 @@ it agrees with the result, and it says what it leaves out."""
 
 import contextlib
 import io
+import re
 import warnings
 
 import numpy as np
@@ -108,6 +109,11 @@ def shown(out, df):
     return said.getvalue(), space
 
 
+def says(said: str, figure: float, close: float = 1e-6) -> bool:
+    """Whether the lines print this figure, whatever the digits they print it to."""
+    return any(abs(float(x) - figure) <= close * max(1, abs(figure)) for x in re.findall(r"-?\d+\.?\d*(?:e[-+]?\d+)?", said))
+
+
 def test_every_analysis_is_here():
     assert set(RUNS) == {p.id for p in load_all().values() if p.needs_file}
 
@@ -179,11 +185,11 @@ def test_other_lines_give_the_figures_of_the_result(files, frame):
         ours = np.sort(np.abs([[r["f0"], r["f1"]] for r in table["rows"]]).ravel())
         assert np.sort(np.abs(number(out, "loadings")).to_numpy().ravel() if hasattr(number(out, "loadings"), "to_numpy") else np.abs(number(out, "loadings")).ravel()) == pytest.approx(ours, abs=2e-4)
     out = s.run("chisquare_gof", {"expected": "20, 50, 10, 20"}, vars=["transport"])
-    assert f"{out.table('Test')['rows'][0]['chi']:.6f}"[:-1] in shown(out, frame)[0]
+    assert says(shown(out, frame)[0], out.table('Test')['rows'][0]['chi'])
     out = s.run("multiple_imputation", {"m": 3, "seed": 4}, vars=["score1", "score2", "income"])
-    assert all(f"{r['mean']:.4f}"[:-1] in shown(out, frame)[0] for r in out.table("Pooled means")["rows"])
+    assert all(says(shown(out, frame)[0], r['mean']) for r in out.table("Pooled means")["rows"])
     out = s.run("smoothing", {"kind": "simple", "horizon": 3}, series=["value"], time=["when"])
-    assert f"{out.table('Forecast')['rows'][0]['mean']:.4f}"[:-1] in shown(out, frame)[0]
+    assert says(shown(out, frame)[0], out.table('Forecast')['rows'][0]['mean'])
 
 
 def test_the_lines_say_what_they_leave_out(files, frame):
@@ -209,9 +215,61 @@ def test_a_frequency_weight_and_a_split_are_in_the_lines(files, frame):
     counted = frame.assign(times=1 + frame["id"].astype(int) % 3)
     out = Study(files, counted, weight="times", design={"kind": "frequency"}).run("ttest_one", {"value": 60}, vars=["score1"])
     assert "Not in these lines" not in out.result["code"]
-    assert f"{out.table('test')['rows'][0]['t']:.6f}"[:-1] in shown(out, counted)[0]
+    assert says(shown(out, counted)[0], out.table('test')['rows'][0]['t'])
     s = Study(files, frame, split=["gender"])
     out = s.run("ttest_one", {"value": 60}, vars=["score1"])
     assert "df = df[df['gender'] == 1]  # the first group" in out.result["code"]
     first = next(b for b in out.result["blocks"] if b["type"] == "table" and any("t" in r for r in b["rows"]))
-    assert f"{next(r['t'] for r in first['rows'] if 't' in r):.6f}"[:-1] in shown(out, frame)[0]
+    assert says(shown(out, frame)[0], next(r['t'] for r in first['rows'] if 't' in r))
+
+
+def test_a_variable_named_only_in_the_opening_lines_is_still_left_out(files, frame):
+    """Its missing code is masked, or the filter names it, and the test itself never touches it."""
+    s = Study(files, frame, filter={"expr": "score3 > 0"})
+    next(v for v in s.meta["variables"] if v["name"] == "score2")["missing"] = [99.0]
+    files.write_meta(s.meta)
+    out = s.run("ttest_one", {"value": 60}, vars=["score1", "score2", "score3"])
+    assert "df['score2'].mask" in out.result["code"]
+    assert "# Not in these lines: score2, score3.\n" in out.result["code"]
+    split = Study(files, frame, split=["gender"], weight="wt").run("ttest_one", vars=["score1", "score2"])
+    assert "# Not in these lines: the weight (wt); score2.\n" in split.result["code"]
+
+
+def test_the_lines_follow_the_options(files, frame):
+    s = Study(files, frame)
+
+    def printed(proc, options, **slots):
+        out = s.run(proc, options, **slots)
+        return out, shown(out, frame)[0]
+
+    # the category the others are compared with
+    out = s.run("regression_multinomial", {"reference": "Bus"}, dependent=["transport"], covariates=["age"])
+    said, space = shown(out, frame)
+    for r in out.table("Coefficients")["rows"]:
+        if r.get("b") is not None:
+            assert says(said, r['b'], 1e-3), r
+    # robust standard errors are not offered with fixed effects, and the result gives ordinary ones
+    out = s.run("regression_linear", {"robust": True}, dependent=["score1"], covariates=["age"], fixed=["region"])
+    same_model([r for r in out.table("Coefficients")["rows"] if r["term"] != "(Intercept)"], shown(out, frame)[1]["model"], 2e-3)
+    for on in (True, False):
+        out, _ = printed("kmeans", {"standardise": on}, vars=["age", "score1"])
+        sizes = np.bincount(shown(out, frame)[1]["km"].labels_)
+        assert sorted(sizes) == sorted(r["n"] for r in out.table("Cluster sizes")["rows"] if "n" in r and not r.get("_total"))
+        out, _ = printed("hierarchical", {"standardise": on}, vars=["age", "score1"])
+        assert ("z = d\n" in out.result["code"]) is not on
+    out, said = printed("autocorrelation", {"difference": True, "lags": 3}, series=["value"], time=["when"])
+    assert all(says(said, r['acf']) for r in out.table("value")["rows"])
+    for event in ("0", "1"):
+        out, said = printed("roc", {"event": event}, tests=["score1"], state=["satisfied"])
+        assert says(said, out.table('Area under')['rows'][0]['auc'])
+    for structure in ("ar1", "exchangeable", "independence"):
+        out = s.run("gee", {"structure": structure}, dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"])
+        code = out.result["code"].replace("model = ", "model = kept = ")
+        out.result["code"] = code
+        same_model(out.table("Coefficients")["rows"], shown(out, frame)[1]["kept"], 2e-3)
+    empty, one = (printed("multiple_response", {"counted": c}, vars=["satisfied", "event"])[1] for c in ("", "1"))
+    assert empty == one and "nan" not in one.lower()
+    out, _ = printed("bayes_ttest_one", {"side": "higher", "value": 55}, vars=["score1"])
+    assert "# Not in these lines: the direction looked for" in out.result["code"]
+    out, said = printed("meta_analysis", {"exp": True}, effect=["effect"], se=["error"])
+    assert says(said, out.table('Pooled')['rows'][0]['est'])

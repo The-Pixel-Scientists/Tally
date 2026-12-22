@@ -297,7 +297,7 @@ def meta_analysis(ctx, slots, o):
     tau = {"fixed": "", "dl": "w = 1 / v\nq = (w * (y - (w * y).sum() / w.sum()) ** 2).sum()\ntau2 = max(0, (q - len(y) + 1) / (w.sum() - (w ** 2).sum() / w.sum()))  # DerSimonian and Laird\n",
            "reml": "for _ in range(500):  # REML\n    w = 1 / (v + tau2)\n    pooled = (w * y).sum() / w.sum()\n    tau2 = max(0, (w ** 2 * ((y - pooled) ** 2 - v)).sum() / (w ** 2).sum() + 1 / w.sum())\n"}[o["model"]]
     res.code = ctx.code_intro([e_name, s_name]) + (f"d = df[[{e_name!r}, {s_name!r}]].dropna()\ny, v = d[{e_name!r}], d[{s_name!r}] ** 2\ntau2 = 0.0  # how much the true effects vary between studies\n{tau}"
-                                                   "w = 1 / (v + tau2)\nprint('pooled effect', (w * y).sum() / w.sum(), 'standard error', w.sum() ** -0.5, 'tau squared', tau2)\n")
+                                                   "w = 1 / (v + tau2)\nprint('pooled effect', (w * y).sum() / w.sum(), 'standard error', w.sum() ** -0.5, 'tau squared', tau2)\n") + ("print('as a ratio', np.exp((w * y).sum() / w.sum()))\n" if o["exp"] else "")
     return res
 
 
@@ -432,7 +432,7 @@ def propensity(ctx, slots, o):
         worst = max(brows, key=lambda r: abs(r["smd_after"]))
         res.chart(told(bar_chart("Standardised differences before and after matching", [r["term"] for r in brows], [{"name": "Before", "values": [abs(r["smd_before"]) for r in brows]}, {"name": "After", "values": [abs(r["smd_after"]) for r in brows]}], y_label="Absolute standardised difference", decimals=2, horizontal=True) | {"bounds": [0.1], "bounds_name": "0.1, usually taken as balanced"},
                        f"Every variable was balanced after matching (largest difference {fmt_num(abs(worst['smd_after']))})" if abs(worst["smd_after"]) < 0.1
-                       else f"{ctx.short(worst['term'], 40)} was still out of balance after matching ({fmt_num(abs(worst['smd_after']))})",
+                       else f"{worst['term']} was still out of balance after matching ({fmt_num(abs(worst['smd_after']))})",
                        f"How far apart the treated and untreated cases were on the propensity score and each of the {len(brows) - 1} variable{'s' if len(brows) > 2 else ''}, in standard deviations, before and after matching."
                        " Below 0.1 is usually taken as balanced.", n=2 * len(pairs)))
     if o["save"]:

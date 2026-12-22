@@ -100,7 +100,7 @@ def kmeans(ctx, slots, o):
                        n=len(X)))
     if o["save"]:
         res.save = [{"name": "Cluster", "label": f"K-means cluster ({k})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(k)}}]
-    res.code = ctx.code_intro(names) + f"from sklearn.cluster import KMeans\nd = df[{names!r}].dropna()\nz = (d - d.mean()) / d.std()\nkm = KMeans(n_clusters={k}, n_init=10, random_state={int(o['seed'])}).fit(z)\nprint(d.groupby(km.labels_).mean())\n"
+    res.code = ctx.code_intro(names) + f"from sklearn.cluster import KMeans\nd = df[{names!r}].dropna()\nz = {'(d - d.mean()) / d.std()' if o['standardise'] else 'd'}\nkm = KMeans(n_clusters={k}, n_init=10, random_state={int(o['seed'])}).fit(z)\nprint(d.groupby(km.labels_).mean())\n"
     return res
 
 
@@ -157,7 +157,7 @@ def hierarchical(ctx, slots, o):
                        n=n))
     if o["save"]:
         res.save = [{"name": "Cluster", "label": f"Hierarchical cluster ({kk})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(kk)}}]
-    res.code = ctx.code_intro(names) + f"from scipy.cluster.hierarchy import fcluster, linkage\nd = df[{names!r}].dropna()\nz = (d - d.mean()) / d.std()\nlink = linkage(z, method={o['method']!r})\nprint(pd.Series(fcluster(link, {k}, 'maxclust')).value_counts())\n"
+    res.code = ctx.code_intro(names) + f"from scipy.cluster.hierarchy import fcluster, linkage\nd = df[{names!r}].dropna()\nz = {'(d - d.mean()) / d.std()' if o['standardise'] else 'd'}\nlink = linkage(z, method={o['method']!r})\nprint(pd.Series(fcluster(link, {k}, 'maxclust')).value_counts())\n"
     return res
 
 
@@ -414,13 +414,14 @@ def delong_variance(y: np.ndarray, score: np.ndarray) -> float:
 def roc(ctx, slots, o):
     tests, state = slots["tests"], slots["state"][0]
     res = Result("ROC curve")
-    rows, curves = [], []
+    rows, curves, areas = [], [], []
     for name in tests:
         df = ctx.frame([name, state], numeric=[name])
         y, yes, no = binary_outcome(ctx, df, state, o["event"])
         s = df[name].to_numpy(dtype="float64")
         a = auc(y, s)
         flipped = a < 0.5
+        areas.append(f"print({name!r}, roc_auc_score(d[{state!r}] == {target(df[state], y == 1)}, {'-' if flipped else ''}d[{name!r}]))" + ("  # lower scores go with it, so the sign is turned" if flipped else ""))
         if flipped:
             s, a = -s, 1 - a
         se = math.sqrt(delong_variance(y, s))
@@ -455,5 +456,5 @@ def roc(ctx, slots, o):
                        + "The marked point" + ("s are" if len(rows) > 1 else " is") + " the best cut-off by Youden's index: " + "; ".join(f"{r['test']} {r['dir']} {r['cut']:g} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%)" for r in rows) + ".",
                        n=top["n1"] + top["n0"] if len(rows) == 1 else None))
     res.code = ctx.code_intro(tests + [state]) + "from sklearn.metrics import roc_auc_score\n" + "".join(
-        f"d = df[[{t!r}, {state!r}]].dropna()\nprint({t!r}, roc_auc_score(d[{state!r}] == {target(df[state], y == 1)}, d[{t!r}]))\n" for t in tests)
+        f"d = df[[{t!r}, {state!r}]].dropna()\n{area}\n" for t, area in zip(tests, areas))
     return res
