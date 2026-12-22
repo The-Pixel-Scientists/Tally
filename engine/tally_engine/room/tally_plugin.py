@@ -103,7 +103,7 @@ class Result:
 
     def table(self, title, columns, rows, notes=()):
         """columns: (key, heading, format) each; rows: a dict for each row, by key.
-        Formats: text, int, n, num, num1, num2, num4, pct, p, auto."""
+        Formats: text, int, n, num, num1, num2, num3, num4, pct, p, auto."""
         return self._add(type="table", title=title, columns=[{"key": k, "label": label, "format": f} for k, label, f in columns], rows=list(rows), footnotes=list(notes))
 
     # -- charts. Tally draws them in its own style; said: what the chart shows, for someone who cannot see it.

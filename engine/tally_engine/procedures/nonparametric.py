@@ -78,7 +78,7 @@ def parse_numbers(text: str) -> list[float]:
 
 @procedure(
     "chisquare_gof", "nonparametric", "Chi-square goodness of fit", "Do the categories of one variable occur as often as expected?",
-    slots=[Slot("vars", "Categories", **ANY_CAT, max=None)],
+    slots=[Slot("vars", "Categories", **ANY_CAT, max=None, most=60)],
     options=[Opt("expected", "Expected shares, in category order (empty: all equal)", "text", "", hint="Such as 50, 30, 20")],
     weights="ignored",
 )
@@ -110,7 +110,7 @@ def chisquare_gof(ctx, slots, o):
         res.table(ctx.label(name), [col("cat", "", "text"), col("obs", "Observed", "int"), col("exp", "Expected", "num1"), col("resid", "Difference", "num1"), col("std", "Standardised residual")], rows,
                   [f"{low} categor{'y has' if low == 1 else 'ies have'} an expected count below 5, so the test may be unreliable." if low else ""])
         w = math.sqrt(chi / obs.sum())
-        res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Cohen's w")], [{"chi": chi, "df": dfree, "p": p, "w": w}])
+        res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Cohen's w", "num3")], [{"chi": chi, "df": dfree, "p": p, "w": w}])
         big = max(rows[:-1], key=lambda r: abs(r["std"]))
         most, least = max(rows[:-1], key=lambda r: r["obs"]), min(rows[:-1], key=lambda r: r["obs"])
         res.plain(f"For {ctx.short(name)}, “{most['cat']}” came up most often ({100 * most['obs'] / obs.sum():.0f}%) and “{least['cat']}” least ({100 * least['obs'] / obs.sum():.0f}%), "
@@ -236,7 +236,7 @@ def normality(ctx, slots, o):
 # ---------------------------------------------------------------- independent groups
 
 @procedure(
-    "mann_whitney", "nonparametric", "Mann-Whitney U test", "Do two groups differ on a measure that is ordinal or skewed?",
+    "mann_whitney", "nonparametric", "Mann-Whitney U test", "Do two groups differ, for answers in order or numbers that bunch at one end?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
     options=[Opt("group1", "First group (leave empty if there are only two)", "text", "", levels_of="by"), Opt("group2", "Second group", "text", "", levels_of="by"), Opt("chart", "Box plot", "check", True),
              Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals.")],
@@ -269,7 +269,7 @@ def mann_whitney(ctx, slots, o):
             group_rows = [with_median_ci(r, x) for r, x in zip(group_rows, (x1, x2))]
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), *(MEDIAN_COLS if o["medians"] else []), col("q1", "25th percentile"), col("q3", "75th percentile"), col("mean_rank", "Mean rank")],
                   group_rows, ["Each median's interval is distribution-free, from the order statistics, and covers at least 95%."] if o["medians"] else [])
-        res.table("Test", [col("u", "Mann-Whitney U"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r"), col("rb", "Rank-biserial correlation")], [{"u": u, "z": z, "p": float(t.pvalue), "r": r, "rb": rb}],
+        res.table("Test", [col("u", "Mann-Whitney U"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r", "num3"), col("rb", "Rank-biserial correlation", "num3")], [{"u": u, "z": z, "p": float(t.pvalue), "r": r, "rb": rb}],
                   ["p is from the normal approximation with a correction for ties and continuity. Effect size r = z / √N: about 0.1 is small, 0.3 medium, 0.5 large."])
         m1, m2 = float(np.median(x1)), float(np.median(x2))
         res.plain(f"Take one case from “{la}” and one from “{lb}” at random: the one from “{la}” has the higher {ctx.short(name)} {fmt_num(100 * u1 / (n1 * n2), 0)}% of the time "
@@ -311,8 +311,8 @@ def dunn(groups: list[np.ndarray]) -> list[dict]:
 
 
 @procedure(
-    "kruskal_wallis", "nonparametric", "Kruskal-Wallis test", "Do three or more groups differ on a measure that is ordinal or skewed?",
-    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
+    "kruskal_wallis", "nonparametric", "Kruskal-Wallis test", "Do three or more groups differ, for answers in order or numbers that bunch at one end?",
+    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT, most=50)],
     options=[Opt("posthoc", "Which groups differ (Dunn's test, Bonferroni)", "check", True), Opt("chart", "Box plot", "check", True),
              Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals, naming the pairs Dunn's test finds different.")],
     weights="ignored",
@@ -340,7 +340,7 @@ def kruskal_wallis(ctx, slots, o):
             group_rows = [with_median_ci(r, g) for r, g in zip(group_rows, groups)]
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), *(MEDIAN_COLS if o["medians"] else []), col("q1", "25th percentile"), col("q3", "75th percentile"), col("mean_rank", "Mean rank")],
                   group_rows, ["Each median's interval is distribution-free, from the order statistics, and covers at least 95%."] if o["medians"] else [])
-        res.table("Test", [col("h", "Kruskal-Wallis H"), col("df", "df", "int"), col("p", "p", "p"), col("eps", "Epsilon squared"), col("eta", "Eta squared (H)")], [{"h": H, "df": k - 1, "p": p, "eps": eps, "eta": eta}], ["H is corrected for ties."])
+        res.table("Test", [col("h", "Kruskal-Wallis H"), col("df", "df", "int"), col("p", "p", "p"), col("eps", "Epsilon squared", "num3"), col("eta", "Eta squared (H)", "num3")], [{"h": H, "df": k - 1, "p": p, "eps": eps, "eta": eta}], ["H is corrected for ties."])
         pairs = []
         if o["posthoc"] and 2 < k <= 15:
             pairs = dunn(groups)
@@ -404,7 +404,7 @@ def median_test(ctx, slots, o):
 # ---------------------------------------------------------------- related samples
 
 @procedure(
-    "wilcoxon", "nonparametric", "Wilcoxon signed-rank test", "Did the same people score differently on two occasions, for an ordinal or skewed measure?",
+    "wilcoxon", "nonparametric", "Wilcoxon signed-rank test", "Did the same people score differently on two occasions, for answers in order or numbers that bunch at one end?",
     slots=[Slot("first", "First measure", measures=MEASURE), Slot("second", "Second measure", measures=MEASURE)],
     options=[Opt("sign", "Also run the sign test", "check", True),
              Opt("slope", "Slope chart: each case's two values joined by a line", "check", False,
@@ -435,7 +435,7 @@ def wilcoxon(ctx, slots, o):
         {"what": f"{sb30} lower than {sa30}", "n": int((nz < 0).sum()), "mean_rank": neg / max(1, (nz < 0).sum()), "sum": neg},
         {"what": f"{sb30} higher than {sa30}", "n": int((nz > 0).sum()), "mean_rank": pos / max(1, (nz > 0).sum()), "sum": pos},
         {"what": "No change", "n": int((d == 0).sum())}, {"what": "Total", "n": len(d), "_total": True}])
-    res.table("Test", [col("w", "W (smaller sum of ranks)", "num1"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r")], [{"w": min(pos, neg), "z": z, "p": p, "r": r}], ["Normal approximation, corrected for ties; cases with no change are left out."])
+    res.table("Test", [col("w", "W (smaller sum of ranks)", "num1"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r", "num3")], [{"w": min(pos, neg), "z": z, "p": p, "r": r}], ["Normal approximation, corrected for ties; cases with no change are left out."])
     ma, mb = float(np.median(x)), float(np.median(y))
     up, down, same = int((d > 0).sum()), int((d < 0).sum()), int((d == 0).sum())
     first, second = ctx.short_pair(a, b)
@@ -461,7 +461,7 @@ def wilcoxon(ctx, slots, o):
 
 
 @procedure(
-    "friedman", "nonparametric", "Friedman test", "Did the same people's scores change across three or more occasions, for an ordinal or skewed measure?",
+    "friedman", "nonparametric", "Friedman test", "Did the same people's scores change across three or more occasions, for answers in order or numbers that bunch at one end?",
     slots=[Slot("measures", "The repeated measures", measures=MEASURE, min=3, max=None)],
     options=[Opt("posthoc", "Compare each pair (Wilcoxon, Bonferroni)", "check", True),
              Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each measure's median to the table, and draws the medians with their intervals in order.")],
@@ -485,7 +485,7 @@ def friedman(ctx, slots, o):
         rank_rows = [with_median_ci(r, Y[:, j]) for j, r in enumerate(rank_rows)]
     res.table("Ranks", [col("measure", "", "text"), col("mean_rank", "Mean rank"), col("median", "Median"), *(MEDIAN_COLS if o["medians"] else [])], rank_rows,
               [f"{n:,} cases with every measure."] + (["Each median's interval is distribution-free, from the order statistics, and covers at least 95%."] if o["medians"] else []))
-    res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Kendall's W")], [{"chi": chi, "df": k - 1, "p": p, "w": W}], ["Kendall's W runs from 0 (no agreement in the ordering) to 1 (everyone ranks the measures the same way)."])
+    res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Kendall's W", "num3")], [{"chi": chi, "df": k - 1, "p": p, "w": W}], ["Kendall's W runs from 0 (no agreement in the ordering) to 1 (everyone ranks the measures the same way)."])
     res.sentence(f"Scores {'differed' if significant(p) else 'did not differ significantly'} across the {k} measures, χ²({k - 1}) = {fmt_num(chi)}, {fmt_p(p)}, Kendall's W = {fmt_num(W, 3)}.")
     hi, lo = max(rank_rows, key=lambda r: r["mean_rank"]), min(rank_rows, key=lambda r: r["mean_rank"])
     res.plain(f"For the same {fmt_n(n)} cases, answers tended to be highest for “{hi['measure']}” and lowest for “{lo['measure']}”. {chance(p)}")

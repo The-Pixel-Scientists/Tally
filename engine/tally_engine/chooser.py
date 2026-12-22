@@ -7,10 +7,13 @@ textbook, written down: the kind of question, how each variable is measured
 The page shows the first suggestion as the recommendation and the rest as
 "or"; choosing one opens that analysis with the variables already in place.
 
-One rule sits on top of the table. On a file with a survey weight on, an
+Two rules sit on top of the table. What it recommends is an analysis that
+runs: one that refuses these variables, because there are more groups than
+it can take, say, is moved below those that run, with its reason (refusal,
+suggest_tried). And on a file with a survey weight on, an
 analysis that cannot use the weight describes the sample and not the
 population, so it is never the recommendation while another suggestion can
-use the weight: it moves below those, and says why. And an outcome with a
+use the weight: it moves below those, and says why. There, an outcome with a
 few ordered answers ("very", "somewhat", "not at all") is first compared as
 shares in a crosstab, whose test allows for the weight, before any test on
 ranks, which does not.
@@ -19,9 +22,14 @@ ranks, which does not.
 from __future__ import annotations
 
 import itertools
+import json
 import re
+import threading
+import time
+from collections import OrderedDict
 
-from .procedures import design_of_file, load_all
+from .datasets import Problem
+from .procedures import design_of_file, load_all, run
 
 
 def role(id, label, min=1, max=None, hint=""):
@@ -65,7 +73,79 @@ def goals() -> list[dict]:
 
 
 def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
-    """Suggestions for a goal, best first: [{procedure, title, why, slots, options, best}]."""
+    """Suggestions for a goal, best first: [{procedure, title, why, slots,
+    options, best, refused?}], from the file's description alone. refused:
+    why the analysis will not run on these variables; such a one comes last
+    and is never the best."""
+    return ranked(fitting(meta, goal, slots))
+
+
+def ranked(found: list[dict]) -> list[dict]:
+    """What runs before what refuses, each keeping its order, and the first that runs marked as best."""
+    found = sorted(found, key=lambda s: "refused" in s)
+    return [{**s, "best": i == 0 and "refused" not in s} for i, s in enumerate(found)]
+
+
+def refusal(procedure: str, slots: dict, variables: dict) -> str:
+    """Why this analysis will not run on these variables, as far as their
+    descriptions tell: the wrong kind of value, or more groups than it takes
+    (Slot.most). Empty when it may well run."""
+    for slot in load_all()[procedure].slots:
+        for n in slots.get(slot.id) or []:
+            v = variables[n]
+            if slot.types and v["type"] not in slot.types:
+                return f"{v.get('label') or n} holds {'text' if v['type'] == 'text' else v['type'] + 's'}, and “{slot.label}” takes {' or '.join(t if t == 'text' else t + 's' for t in slot.types)}."
+            if slot.most and groups_in(v) > slot.most:
+                return f"{v.get('label') or n} has {groups_in(v):,} groups, and this takes up to {slot.most}. Combine some of them first (Data, Change, Recode)."
+    return ""
+
+
+def groups_in(v: dict) -> int:
+    """How many different answers a variable has, at the least: the file's
+    count takes in codes that are marked as missing."""
+    return 0 if v.get("missing_range") else (v.get("stats") or {}).get("distinct", 0) - len(v.get("missing") or [])
+
+
+TRY_CASES = 5000        # the largest file on which each suggestion is tried before it is made (as Expert's preview is)
+TRY_SECONDS = 1.5       # after this long, what is left is offered untried
+_tried: OrderedDict[str, list[dict]] = OrderedDict()
+_trying = threading.Lock()
+
+
+def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
+    """Suggestions, each tried on the file first when it is not a big one,
+    so that Basic never recommends an analysis and then refuses to run it
+    (issue #319). The guide asks at two steps, so the last few answers are kept."""
+    key = json.dumps([meta, goal, slots], sort_keys=True, default=str)
+    with _trying:
+        if key in _tried:
+            return [dict(s) for s in _tried[key]]
+    found = fitting(meta, goal, slots)
+    if (meta.get("rows") or 0) <= TRY_CASES:
+        procs, started = load_all(), time.monotonic()
+        for s in found:
+            p = procs[s["procedure"]]
+            if "refused" in s or any(o.type == "targets" for o in p.options):
+                continue                # known already, or it waits for figures only the person has
+            if time.monotonic() - started > TRY_SECONDS:
+                break
+            try:
+                run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
+            except Problem as e:
+                s["refused"] = str(e)
+            except Exception:       # noqa: BLE001 — trying must never stop the guide; running it will say what went wrong
+                pass
+    out = ranked(found)
+    with _trying:
+        _tried[key] = out
+        while len(_tried) > 20:
+            _tried.popitem(last=False)
+    return [dict(s) for s in out]
+
+
+def fitting(meta: dict, goal: str, slots: dict) -> list[dict]:
+    """The decision table: the analyses that fit a goal and these variables,
+    in the order a textbook gives them."""
     procs = load_all()
     variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
     rows = (meta or {}).get("rows", 0)
@@ -112,6 +192,9 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         if unweighted:
             why += f" It cannot use the weight ({design['weight']}), so on this file it describes the people in the sample, not the population."
         out.append({"procedure": proc, "title": p.title, "why": why, "slots": slots_, "options": options, "best": False, "_unweighted": unweighted})
+        refused = refusal(proc, slots_, variables)
+        if refused:
+            out[-1]["refused"] = refused
 
     def few(n):                        # few enough answers to read as shares in a table
         return 2 <= levels(n) <= 7
@@ -154,14 +237,14 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
             if k == 2:
                 if num:
                     add("ttest_independent", f"Compares the average of the two groups of {label(g)}, and checks whether the gap is bigger than chance would give.", {"vars": num, "by": [g]})
-                    add("mann_whitney", "The same comparison on ranks. Use it if the numbers are skewed, have outliers, or the groups are small.", {"vars": num, "by": [g]})
+                    add("mann_whitney", "The same comparison on ranks. Use it if the numbers bunch at one end, a few are far from the rest, or the groups are small.", {"vars": num, "by": [g]})
                 if ordi:
                     add("mann_whitney", f"Checks whether one group of {label(g)} tends to give higher answers than the other, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
                     add("ttest_independent", "If the answers in order have five or more points and you are content to treat them as numbers, the t-test compares their means.", {"vars": ordi, "by": [g]})
             else:
                 if num:
                     add("anova_oneway", f"Compares the average across the {k or 'several'} groups of {label(g)}, checks whether they differ by more than chance would give, then shows which groups differ.", {"vars": num, "by": [g]})
-                    add("kruskal_wallis", "The same comparison on ranks. Use it if the numbers are skewed, have outliers, or the groups are small.", {"vars": num, "by": [g]})
+                    add("kruskal_wallis", "The same comparison on ranks. Use it if the numbers bunch at one end, a few are far from the rest, or the groups are small.", {"vars": num, "by": [g]})
                 if ordi:
                     add("kruskal_wallis", f"Checks whether some of the {k or 'several'} groups of {label(g)} tend to give higher answers than others, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
                     add("anova_oneway", "If you are content to treat the answers in order as numbers, one-way ANOVA compares their means.", {"vars": ordi, "by": [g]})
@@ -187,7 +270,7 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         elif numeric and len(ms) == 2 and not gs:
             if scale:
                 add("ttest_paired", "Works out how much each person changed, and checks whether the average change is bigger than chance would give.", {"first": ms[:1], "second": ms[1:2]})
-                add("wilcoxon", "The same comparison on ranks. Use it if the differences are skewed or have outliers.", {"first": ms[:1], "second": ms[1:2]})
+                add("wilcoxon", "The same comparison on ranks. Use it if the differences bunch at one end or a few are far from the rest.", {"first": ms[:1], "second": ms[1:2]})
                 add("bayes_ttest_paired", f"{BAYES} no change.", {"first": ms[:1], "second": ms[1:2]})
             else:
                 add("wilcoxon", "Counts how many people's answers went up or down, and checks whether that is more than chance would give.", {"first": ms[:1], "second": ms[1:2]})
@@ -196,7 +279,7 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
             if scale or gs:
                 add("anova_repeated", ("Compares the average each time for the same people, checks whether it changed by more than chance would give, and whether the change differs between groups." if gs else "Compares the average each time for the same people, and checks whether it changed by more than chance would give."), {"measures": ms, "between": gs})
             if len(ms) >= 3 and not gs:
-                add("friedman", "The same comparison on ranks: the Friedman test. Use it for answers in order or skewed numbers." if scale else "Checks whether the same people tend to give higher answers some times than others, from the order of their answers.", {"measures": ms})
+                add("friedman", "The same comparison on ranks: the Friedman test. Use it for answers in order, or numbers that bunch at one end." if scale else "Checks whether the same people tend to give higher answers some times than others, from the order of their answers.", {"measures": ms})
                 if not scale:
                     add("anova_repeated", "If you are content to treat the answers in order as numbers, repeated-measures ANOVA compares the means.", {"measures": ms, "between": []})
     elif goal == "value":
@@ -230,7 +313,7 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
                 add("correlations", "If you are content to treat them as numbers, Pearson's correlation.", {"vars": vs}, {"method": "pearson"})
             else:
                 add("correlations", "Shows how closely the numbers rise and fall together, from -1 to 1, and whether that is more than chance would give.", {"vars": vs}, {"method": "pearson"})
-                add("correlations", "Spearman's rank correlation, for skewed numbers or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
+                add("correlations", "Spearman's rank correlation, for numbers that bunch at one end, or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
             if len(vs) == 2:
                 add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": vs[:1], "factors": []})
             if "ordinal" not in kinds and len(vs) <= 20:
@@ -327,8 +410,7 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
     # With a survey weight on, what can use it comes before what cannot (each keeping its order).
     if any(not s["_unweighted"] for s in out):
         out.sort(key=lambda s: s["_unweighted"])
-    for i, s in enumerate(out):
-        s["best"] = i == 0
+    for s in out:
         del s["_unweighted"]
     return out
 
@@ -351,17 +433,55 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if roles is None:
         return []
     names: list[str] = []
+    numbered: list[dict] = []
     for r in roles:
         given = slots.get(r["id"]) or []
         given = [given] if isinstance(given, str) else given
-        names += [n for n in given if n in variables and n not in names]
+        for n in given:
+            if n not in variables or n in names:
+                continue
+            names.append(n)
+            said = "" if r["id"] == "time" or goal in ("population", "missing") else case_number(variables[n], r["id"])
+            if said:
+                numbered.append({"kind": "case_number", "variable": n, "text": said})
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
         if v["type"] != "text" and (v.get("measure") == "scale" or v["type"] == "date"):
             bands.append({"kind": "needs_bands", "variable": v["name"],
                           "text": f"{v.get('label') or v['name']} is a {'date' if v['type'] == 'date' else 'number'} with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
                                   + ("" if v["type"] == "date" else "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. ") + "As it is, it will be left out."})
-    return bands + about_together(files, meta, names)
+    out = bands + numbered + about_together(files, meta, names)
+    if any(c["kind"] != "few_cases" for c in out):
+        return out                      # what is wrong has been said, and in plainer words than a refusal
+    first = next(iter(fitting(meta, goal, slots)), None)
+    refused = next((s["refused"] for s in suggest_tried(files, meta, goal, slots) if first and s["procedure"] == first["procedure"] and "refused" in s), "")
+    if refused:
+        out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
+    return out
+
+
+GROUP_ROLES = ("groups", "by", "cluster")
+MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says little
+
+
+def case_number(v: dict, role_id: str) -> str:
+    """What to say of a variable that numbers or names the cases instead of
+    saying something about them, chosen by a slip; empty for any other."""
+    stats, name = v.get("stats") or {}, v.get("label") or v["name"]
+    valid, distinct = stats.get("valid", 0), stats.get("distinct", 0)
+    if valid < MOST_LIKE_NUMBERS or distinct < 0.9 * valid:
+        return ""
+    every = f"a different value for {'' if distinct == valid else 'nearly '}every case"
+    low, high = stats.get("min"), stats.get("max")
+    whole = v["type"] == "number" and not v.get("decimals") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and float(low).is_integer()
+    if role_id in GROUP_ROLES or v.get("measure") == "nominal":
+        if v["type"] == "text" or whole and distinct == valid:
+            return f"{name} has {every}, so it looks like {'a name or a case number' if v['type'] == 'text' else 'a case number'}, not groups. Choose the variable that says which group each case is in."
+        return f"{name} has {every}, so {'each group would be one case' if distinct == valid else 'most groups would be one case'}. " + (
+            "Cut it into bands first (Data, Change, Cut into bands), or choose the variable that says which group each case is in." if v["type"] == "number" else "Choose the variable that says which group each case is in.")
+    if whole and distinct == valid and low in (0, 1) and high - low + 1 == distinct:
+        return f"{name} counts up from {low:g} to {high:,.0f} with {every}, so it looks like a case number, not something you measured."
+    return ""
 
 
 # Which variables an analysis reads together, for check_spec. Most read every one given, and leave out a case that
@@ -509,6 +629,9 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
                 out.append({"kind": "measure", "slot": slot.id, "variable": n,
                             "text": f"{slot.label} usually takes {wanted} variables, and {label(n)} is marked as {MEASURE_WORDS.get(measure, measure)}. "
                                     "If that mark is wrong, change it on the Data page; otherwise the result may not mean much."})
+            if slot.most and groups_in(v) > slot.most:
+                out.append({"kind": "many_groups", "slot": slot.id, "variable": n,
+                            "text": f"{label(n)} has {groups_in(v):,} groups and this takes up to {slot.most}, so the analysis will say it cannot use it. Combine some of them first (Data, Change, Recode)."})
             if slot.measures and "scale" not in slot.measures:
                 group_slots.append((slot.id, n))
 

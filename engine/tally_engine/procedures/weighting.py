@@ -273,7 +273,7 @@ def design_effect(w: np.ndarray) -> float:
 
 @procedure(
     "rake", "plan", "Weights to match a population", "How should each case count, so that the sample matches the population?",
-    slots=[Slot("vars", "What you know about the population", measures=("nominal", "ordinal"), types=("number", "text"), max=12, hint="Categories whose shares you can look up, such as gender, age group and region. Cut a number such as age into bands first."),
+    slots=[Slot("vars", "What you know about the population", measures=("nominal", "ordinal"), types=("number", "text"), max=12, most=MOST_CATEGORIES, hint="Categories whose shares you can look up, such as gender, age group and region. Cut a number such as age into bands first."),
            Slot("start", "Weight to start from", measures=("scale", "ordinal", "nominal"), min=0, hint="A design weight, when some people were more likely to be chosen than others. Empty: every case starts equal.")],
     options=[Opt("method", "Match on", "select", "rake", (("rake", "Each variable on its own (raking)"), ("cells", "Every combination of them (post-stratification)")), hint="Raking needs each variable's shares. Post-stratification needs the share of every combination, such as women aged 18 to 24."),
              Opt("targets", "Population figures", "targets", None, hint="Percentages, or numbers of people. Each is read as its part of the total.", of="vars", crossed_when={"method": "cells"}, start_from="start"),

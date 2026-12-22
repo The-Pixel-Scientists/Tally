@@ -10,6 +10,7 @@ import type { DataFile, Variable } from '../engine/types.ts';
 import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
+import { cutApart } from '../ui/cutApart.ts';
 import { VariableEditor } from './VariableEditor.tsx';
 import { locale, msg, t, tr } from '../i18n/index.ts';
 
@@ -35,6 +36,7 @@ export function VariablesView({ file }: { file: DataFile }) {
   const [sort, setSort] = useState<Sort | null>(null);
   const column = COLUMNS.find((c) => c.key === sort?.key);
   const shown = sort && column ? sortPositions(file.variables.length, (i) => column.value?.(file.variables[i]!), sort.dir).map((i) => file.variables[i]!) : file.variables;
+  const names = file.variables.map((v) => v.name);
   return (
     <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
       <table className="w-full border-separate border-spacing-0 text-sm">
@@ -61,7 +63,8 @@ export function VariablesView({ file }: { file: DataFile }) {
                     // A long name (up to 60 characters) is cut short here, so it cannot push the other columns off the page.
                     className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
                   >
-                    {v.name}
+                    <span aria-hidden={v.name.length > 32 || undefined}>{cutApart(v.name, names, 32)}</span>
+                    {v.name.length > 32 && <span className="sr-only">{v.name}</span>}
                     <span className="sr-only">{t(', change its description')}</span>
                   </button>
                 </th>

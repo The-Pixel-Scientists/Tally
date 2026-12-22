@@ -458,6 +458,44 @@ describe('Tally', () => {
     expect(await screen.findByRole('region', { name: /t-test/i })).toBeTruthy();
   });
 
+  it('never calls a test recommended when it will not run, and says why before it is pressed', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const engine = recordedEngine(recording as unknown as Recording);
+    const slots = { vars: ['score1'], by: ['gender'] };
+    const tests = {
+      means: { procedure: 'means', title: 'Compare means', why: 'Just the table of means by group.', slots, options: {}, best: true },
+      anova: { procedure: 'anova_oneway', title: 'One-way ANOVA', why: 'Compares the averages.', slots, options: {}, best: false, refused: 'Gender has 86 groups, and this takes up to 50.' },
+    };
+    const suggest = vi.spyOn(engine, 'suggest').mockResolvedValue([tests.means, tests.anova]);
+    vi.spyOn(engine, 'cautions').mockResolvedValue([{ kind: 'refused', text: 'One-way ANOVA is the usual choice for these.' }]);
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    expect(within(await screen.findByRole('region', { name: 'Compare means' })).getByText('Recommended')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Tests that will not run on these as they are' })).getByText(/86 groups/)).toBeTruthy();
+    expect(screen.getByText('The usual test will not run on these')).toBeTruthy();
+
+    // With nothing that runs, the first is offered with its reason, and nothing is called recommended.
+    suggest.mockResolvedValue([tests.anova]);
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    const nearest = await screen.findByRole('region', { name: 'One-way ANOVA' });
+    expect(within(nearest).getByText('The nearest fit')).toBeTruthy();
+    expect(within(nearest).getByText(/86 groups/)).toBeTruthy();
+    expect(screen.queryByText('Recommended')).toBeNull();
+    expect(screen.queryByText('The usual test will not run on these')).toBeNull();
+    // Basic warns and never blocks: it can still be pressed.
+    expect(within(nearest).getByRole('button', { name: 'Run One-way ANOVA' })).toBeTruthy();
+  });
+
   it("warns in Expert's dialog about variables that don't suit the analysis, and still runs it", async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);

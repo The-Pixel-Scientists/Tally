@@ -19,7 +19,7 @@ from scipy import stats
 
 from .datasets import json_value
 
-FORMATS = ("text", "int", "n", "num", "num1", "num2", "num4", "pct", "p", "bf", "auto")
+FORMATS = ("text", "int", "n", "num", "num1", "num2", "num3", "num4", "pct", "p", "bf", "auto")
 
 
 def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
@@ -88,6 +88,10 @@ def format_value(v, fmt: str = "num") -> str:
         return f"{v:.1f}%"
     if fmt == "p":
         return "<.001" if v < 0.001 else f"{v:.3f}".lstrip("0") if v < 1 else "1.000"
+    if fmt == "num3":
+        # A share of 1, a correlation or an effect size: always three places,
+        # so that -0.001 sits beside 0.003, and one that rounds to nought has no sign.
+        return fmt_num(v, 3)
     if fmt in ("num1", "num2", "num4"):
         return f"{v:,.{int(fmt[3])}f}"
     if fmt == "auto" and whole and abs(v) < 1e15:

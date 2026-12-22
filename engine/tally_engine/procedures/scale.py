@@ -65,7 +65,7 @@ def reliability(ctx, slots, o):
         a, b = X[:, 0::2].sum(axis=1), X[:, 1::2].sum(axis=1)
         r_half = float(np.corrcoef(a, b)[0, 1])
         summary["split"] = 2 * r_half / (1 + r_half)
-    res.table("Reliability", [col("alpha", "Cronbach's alpha", "num"), col("lo", "95% CI from"), col("hi", "to"), col("std", "Standardised alpha"), col("split", "Split-half (Spearman-Brown)"), col("rbar", "Mean correlation between items"), col("k", "Items", "int"), col("n", "N", "int"), col("mean", "Scale mean"), col("sd", "Scale SD")],
+    res.table("Reliability", [col("alpha", "Cronbach's alpha", "num"), col("lo", "95% CI from"), col("hi", "to"), col("std", "Standardised alpha"), col("split", "Split-half (Spearman-Brown)"), col("rbar", "Mean correlation between items", "num3"), col("k", "Items", "int"), col("n", "N", "int"), col("mean", "Scale mean"), col("sd", "Scale SD")],
               [summary], [f"{n:,} cases with every item." + (f" Reversed first: {', '.join(rev)}." if rev else ""), "Split-half compares the odd-numbered items with the even-numbered ones." if k >= 4 else ""])
     rows, worse = [], []
     for j, name in enumerate(names):
@@ -78,7 +78,7 @@ def reliability(ctx, slots, o):
             worse.append((a_del, name))
         if r_it < 0:
             res.notice(f"{name} runs against the rest of the scale (item-rest correlation {r_it:.2f}). If it is worded the other way round, reverse-score it under Options.", "warn")
-    res.table("What each item adds", [col("item", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("r", "Correlation with the rest"), col("alpha", "Alpha if item deleted")], rows, ["An item whose correlation with the rest is below about 0.3 adds little to the scale."])
+    res.table("What each item adds", [col("item", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("r", "Correlation with the rest", "num3"), col("alpha", "Alpha if item deleted")], rows, ["An item whose correlation with the rest is below about 0.3 adds little to the scale."])
     text = f"The {k} items formed a scale of {alpha_word(alpha)} reliability, Cronbach's α = {fmt_num(alpha)}, 95% CI [{fmt_num(lo)}, {fmt_num(hi)}]."
     if worse:
         best = max(worse)
@@ -238,10 +238,10 @@ def factor(ctx, slots, o):
             row[f"f{j}"] = Lr[i, j] if abs(Lr[i, j]) >= hide else None
         rows.append(row)
     rot_name = {"varimax": "varimax", "oblimin": "direct oblimin", "promax": "promax", "quartimax": "quartimax", "none": "no"}[o["rotation"]] if m > 1 else "no"
-    res.table(("Pattern matrix" if phi is not None else "Rotated loadings" if rot_name != "no" else "Loadings"), [col("variable", "", "text")] + [col(f"f{j}", f"{word} {j + 1}") for j in range(m)] + [col("h2", "Communality")], rows,
+    res.table(("Pattern matrix" if phi is not None else "Rotated loadings" if rot_name != "no" else "Loadings"), [col("variable", "", "text")] + [col(f"f{j}", f"{word} {j + 1}", "num3") for j in range(m)] + [col("h2", "Communality", "num3")], rows,
               [f"{'Principal components' if o['method'] == 'pca' else 'Principal axis factoring'}, {rot_name} rotation" + (" with Kaiser normalisation." if rot_name != "no" else "."), f"Loadings below {hide:g} are hidden; variables are sorted by the {word.lower()} they load on most." if hide > 0 else ""])
     if phi is not None:
-        res.table(f"Correlations between {word.lower()}s", [col("f", "", "text")] + [col(f"f{j}", f"{word} {j + 1}") for j in range(m)], [{"f": f"{word} {i + 1}", **{f"f{j}": phi[i, j] for j in range(m)}} for i in range(m)])
+        res.table(f"Correlations between {word.lower()}s", [col("f", "", "text")] + [col(f"f{j}", f"{word} {j + 1}", "num3") for j in range(m)], [{"f": f"{word} {i + 1}", **{f"f{j}": phi[i, j] for j in range(m)}} for i in range(m)])
     groups = []
     for j in range(m):
         mine = [ctx.short(names[i], 30) for i in sort_rows if top[i] == j and abs(Lr[i, j]) >= max(hide, 0.3)]
@@ -296,7 +296,7 @@ def factor(ctx, slots, o):
 
 @procedure(
     "correspondence", "scale", "Correspondence analysis", "Which categories of two variables go together?",
-    slots=[Slot("row", "Rows", measures=("nominal", "ordinal", "scale"), types=("number", "text")), Slot("column", "Columns", measures=("nominal", "ordinal", "scale"), types=("number", "text"))],
+    slots=[Slot("row", "Rows", measures=("nominal", "ordinal", "scale"), types=("number", "text"), most=60), Slot("column", "Columns", measures=("nominal", "ordinal", "scale"), types=("number", "text"), most=60)],
     options=[Opt("chart", "Map of the categories", "check", True)],
     about="Places the categories of two variables on a map so that those which occur together sit near one another.",
 )
@@ -312,7 +312,8 @@ def correspondence(ctx, slots, o):
     if len(rl) < 3 or len(cl) < 3:
         raise Problem("Each variable needs at least three categories; with fewer, a crosstab says it all.")
     if len(rl) > 60 or len(cl) > 60:
-        raise Problem("This takes up to 60 categories a side.")
+        n, levels = (a, rl) if len(rl) > 60 else (b, cl)
+        raise Problem(f"{ctx.short(n)} has {len(levels)} categories, and this takes up to 60 a side.")
     N = df.pivot_table(index=a, columns=b, values=W, aggfunc="sum", fill_value=0.0, observed=True).reindex(index=rl, columns=cl, fill_value=0.0).to_numpy(dtype="float64")
     total = N.sum()
     P = N / total

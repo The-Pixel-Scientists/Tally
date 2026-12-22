@@ -916,7 +916,7 @@ TABLE_STATS = (("count", "Count"), ("colpct", "Column %"), ("rowpct", "Row %"), 
 @procedure(
     "tables", "describe", "Tables", "What do the counts, percentages or means look like for every combination of groups?",
     slots=[Slot("rows", "Rows", measures=CAT, types=("number", "text"), max=3, hint="Stacked down the side, one block each"),
-           Slot("cols", "Columns (optional)", measures=CAT, types=("number", "text"), min=0),
+           Slot("cols", "Columns (optional)", measures=CAT, types=("number", "text"), min=0, most=30),
            Slot("summary", "Summarise (optional)", measures=("scale", "ordinal"), min=0, hint="Leave empty for counts and percentages")],
     options=[Opt("stats", "Show", "checks", ["count", "colpct"], TABLE_STATS),
              Opt("total", "Totals", "check", True)],
@@ -998,7 +998,7 @@ def tables(ctx, slots, o):
 @procedure(
     "multiple_response", "describe", "Multiple response", "For a tick-all-that-apply question, how many chose each option?",
     slots=[Slot("vars", "The question's variables", types=("number", "text"), min=2, max=None, hint="One per option, or first / second / third choice"),
-           Slot("by", "Compare groups (optional)", measures=CAT, types=("number", "text"), min=0)],
+           Slot("by", "Compare groups (optional)", measures=CAT, types=("number", "text"), min=0, most=20)],
     options=[Opt("kind", "The variables are", "select", "dichotomy", (("dichotomy", "One per option, ticked or not"), ("category", "First, second, third choice: each holds an option's code"))),
              Opt("counted", "The value that means ticked", "text", "1", show_if={"option": "kind", "equals": "dichotomy"}),
              Opt("chart", "Bar chart", "check", True)],

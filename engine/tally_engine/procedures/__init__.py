@@ -109,6 +109,7 @@ class Slot:
     max: int | None = 1                 # None: any number
     hint: str = ""
     two: bool = False                   # a nominal number with two different answers fits as well: two are always in order
+    most: int | None = None             # the most groups a variable here may have: the analysis refuses more (chooser.refusal says so first)
 
     def to_dict(self):
         return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint, **({"two": True} if self.two else {})}
@@ -208,6 +209,49 @@ def load_all() -> dict[str, Procedure]:
 
 # ---------------------------------------------------------------- the file, as an analysis reads it
 
+def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
+    """A label cut to `limit` characters. Survey questions often differ only
+    at the end, so where the plain cut would lose or break the word that
+    tells this one from another, the middle goes instead: "How confident do
+    you feel BEFORE the workshop?" and "...AFTER..." become "How confident…
+    BEFORE the workshop?" and "How confident… AFTER the workshop?"."""
+    plain = text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    if plain == text:
+        return text
+
+    def word_end(words: str, start: int) -> int:
+        end = words.find(" ", start)
+        return len(words) if end < 0 else end
+
+    # Where the first word that differs from each of the others begins, and whether the plain cut shows that word whole in both.
+    starts, lost = {}, False
+    for other in others:
+        same = 0
+        while same < min(len(text), len(other)) and text[same] == other[same]:
+            same += 1
+        if other == text or same == len(text):
+            continue
+        at = text.rfind(" ", 0, same + 1) + 1
+        starts[at] = max(starts.get(at, 0), len(other))
+        lost = lost or max(word_end(text, at), word_end(other, at)) > limit - 1
+    if not lost:
+        return plain
+    head = text[: max(limit // 3, 8)]
+    head = (head[: head.rfind(" ")] if " " in head else head).rstrip(" ,;:")
+    apart = sorted(at for at in starts if at > len(head))
+    if not apart:
+        return plain
+    # As much of the beginning as fits, and the same amount for the longest of those that begin alike, so that they differ only where they differ.
+    longest = max(len(text), *(starts[at] for at in apart))
+    room = min(limit - 2 - (longest - apart[0]), apart[0] - 1)
+    if room > len(head) and " " in text[: room + 1]:
+        head = max(head, text[: text.rfind(" ", 0, room + 1)].rstrip(" ,;:"), key=len)
+    whole = f"{head}… {text[apart[0]:]}"
+    if len(whole) > limit and len(apart) > 1:       # only the words that differ, and what follows the last of them
+        whole = "… ".join([head, *(text[at:word_end(text, at)] for at in apart[:-1]), text[apart[-1]:]])
+    return whole if len(whole) <= limit else whole[: limit - 1].rstrip() + "…"
+
+
 class Ctx:
     """One file, read for analysis: the variables' own missing codes set
     aside, the filter applied and the weight alongside."""
@@ -232,6 +276,11 @@ class Ctx:
         self.group = group                            # one group of a split file: the split variables and their values here
         self._cache: dict[tuple, pd.DataFrame] = {}
 
+    @property
+    def beside(self) -> list[str]:
+        """Every variable the person chose for this analysis (run)."""
+        return self.shared.get("beside") or []
+
     # -- variables
     def var(self, name: str) -> dict:
         if name not in self.vars:
@@ -243,31 +292,15 @@ class Ctx:
         return v.get("label") or name
 
     def short(self, name: str, limit: int = 60) -> str:
-        text = self.label(name)
-        return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+        """A label cut to fit. Beside another variable of this analysis whose
+        label reads the same as far as the cut, it keeps the part that tells
+        them apart (issue #320)."""
+        return cut_apart(self.label(name), [self.label(n) for n in self.beside if n != name], limit)
 
     def short_pair(self, a: str, b: str, limit: int = 60) -> tuple[str, str]:
-        """Two labels cut to fit, each keeping the part that tells them apart
-        (#277): "How confident do you feel BEFORE the workshop?" and
-        "...AFTER..." become "How confident… BEFORE the workshop?" and
-        "How confident… AFTER the workshop?" rather than two that read alike."""
+        """Two labels cut to fit, each telling itself from the other (#277)."""
         la, lb = self.label(a), self.label(b)
-        if len(la) <= limit and len(lb) <= limit:
-            return la, lb
-        same = 0
-        while same < min(len(la), len(lb)) and la[same] == lb[same]:
-            same += 1
-        start = la.rfind(" ", 0, same) + 1          # back to the start of the word where they part
-        if start < 16:
-            return self.short(a, limit), self.short(b, limit)
-        head = la[:14].rstrip()
-        cut = head[: head.rfind(" ")] if " " in head else head
-
-        def fit(text: str) -> str:
-            rest = text[start:]
-            whole = f"{cut}… {rest}"
-            return whole if len(whole) <= limit else whole[: limit - 1].rstrip() + "…"
-        return fit(la), fit(lb)
+        return cut_apart(la, [lb], limit), cut_apart(lb, [la], limit)
 
     def vlabel(self, name: str, value) -> str:
         if value is None or (isinstance(value, float) and value != value):
@@ -797,6 +830,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     shared: dict = {}
     ctx = Ctx(files, meta, used=used, shared=shared) if meta is not None else None
     spec = clean_spec(proc, spec, ctx if proc.needs_file else None)
+    shared["beside"] = list(dict.fromkeys(n for box in spec["slots"].values() for n in box))
 
     def one(c):
         # With strata, clusters or known population figures on, an estimate made without them stops the analysis (engine/survey.py).

@@ -410,7 +410,7 @@ def propensity(ctx, slots, o):
         before = smd(x, t, sd_t)
         after = float((x[mt].mean() - x[mc].mean()) / sd_t) if sd_t > 0 else 0.0
         brows.append({"term": label, "t_before": float(x[t].mean()), "c_before": float(x[~t].mean()), "smd_before": before, "t_after": float(x[mt].mean()), "c_after": float(x[mc].mean()), "smd_after": after})
-    res.table("Balance", [col("term", "", "text"), col("t_before", "Treated mean"), col("c_before", "Untreated mean, all"), col("smd_before", "Standardised difference before"), col("c_after", "Untreated mean, matched"), col("smd_after", "Standardised difference after")], brows,
+    res.table("Balance", [col("term", "", "text"), col("t_before", "Treated mean"), col("c_before", "Untreated mean, all"), col("smd_before", "Standardised difference before", "num3"), col("c_after", "Untreated mean, matched"), col("smd_after", "Standardised difference after", "num3")], brows,
               ["Standardised differences are in standard deviations of the treated group. After matching they should be below about 0.1."])
     worst = max(abs(r["smd_after"]) for r in brows[1:]) if len(brows) > 1 else abs(brows[0]["smd_after"])
     text = f"{len(pairs):,} of {n1:,} treated cases were matched to an untreated case. The largest standardised difference fell from {max(abs(r['smd_before']) for r in brows[1:] or brows):.2f} to {worst:.2f}" + (", so the matched groups are well balanced." if worst < 0.1 else ", so some imbalance remains.")

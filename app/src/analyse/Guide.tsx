@@ -323,6 +323,9 @@ const CAUTION_TITLES: Record<string, string> = {
   no_overlap: msg('No case answers all of these'),
   constant: msg('One of these does not vary here'),
   few_cases: msg('Very few cases answer all of these'),
+  case_number: msg('Nearly every case has its own value'),
+  needs_bands: msg('A number where categories are needed'),
+  refused: msg('The usual test will not run on these'),
 };
 
 /**
@@ -330,9 +333,10 @@ const CAUTION_TITLES: Record<string, string> = {
  * where there is one. Basic warns and never refuses: the person can carry on
  * (Aaron, 22 Dec 2026).
  */
-function Cautions({ goal }: { goal: Goal }) {
+function Cautions({ goal, saidBelow = false }: { goal: Goal; saidBelow?: boolean }) {
   const { transform } = useStore();
-  const cautions = useCautions(goal);
+  // At the last step, a test that will not run says so on its own card.
+  const cautions = useCautions(goal).filter((c) => !(saidBelow && c.kind === 'refused'));
   if (!cautions.length) return null;
   return (
     <div className="flex flex-col gap-3" role="status">
@@ -382,17 +386,26 @@ function Choose({ goal }: { goal: Goal }) {
     chooseProcedure(s.procedure, { slots: s.slots, options: s.options });
   };
   const others = found.filter((s) => s !== featured);
+  const lists = [
+    { id: 'others', title: t('Other tests that fit'), tests: others.filter((s) => !s.refused) },
+    { id: 'refused', title: t('Tests that will not run on these as they are'), tests: others.filter((s) => s.refused) },
+  ].filter((l) => l.tests.length > 0);
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <Cautions goal={goal} />
+      <Cautions goal={goal} saidBelow={Boolean(featured.refused)} />
       <section aria-labelledby="best" className="flex flex-col gap-3 rounded-xl border border-divider bg-surface p-5 shadow-(--shadow-raised)">
-        <p className="text-xs font-semibold tracking-wide text-muted uppercase">{featured.best && !picked ? t('Recommended') : t('Your choice')}</p>
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">{picked ? t('Your choice') : featured.best ? t('Recommended') : t('The nearest fit')}</p>
         <h2 id="best" className="text-xl font-semibold tracking-tight">
           {tr(featured.title)}
         </h2>
         <p {...fromEngine(featured.why)} />
         <p className="text-sm text-muted">{tr(procedure.question)}</p>
+        {featured.refused && (
+          <Notice tone="warning" title={t('This will not run on these variables as they are')}>
+            <span {...fromEngine(featured.refused)} />
+          </Notice>
+        )}
         {cannotReplay && (
           <Notice tone="info" title={t('Needs the engine')}>
             {t('The recorded answers cannot run this. In the desktop app it runs on this computer.')}
@@ -422,24 +435,24 @@ function Choose({ goal }: { goal: Goal }) {
           {needs && <span className="text-sm text-muted">{needs}</span>}
         </div>
       </section>
-      {others.length > 0 && (
-        <section aria-labelledby="others" className="flex flex-col gap-2">
-          <h2 id="others" className="text-sm font-semibold">
-            {t('Other tests that fit')}
+      {lists.map(({ id, title, tests }) => (
+        <section key={id} aria-labelledby={id} className="flex flex-col gap-2">
+          <h2 id={id} className="text-sm font-semibold">
+            {title}
           </h2>
           <ul className="flex flex-col divide-y divide-divider rounded-lg border border-divider bg-surface">
-            {others.map((s) => (
+            {tests.map((s) => (
               <li key={s.procedure} className="flex flex-wrap items-start justify-between gap-3 p-4">
                 <div className="flex max-w-xl flex-col gap-1">
                   <span className="font-semibold">{tr(s.title)}</span>
-                  <span className="text-sm text-muted" {...fromEngine(s.why)} />
+                  <span className="text-sm text-muted" {...fromEngine(s.refused ?? s.why)} />
                 </div>
                 <Button onClick={() => setPicked(s.procedure)}>{t('Use this instead')}</Button>
               </li>
             ))}
           </ul>
         </section>
-      )}
+      ))}
     </div>
   );
 }

@@ -110,7 +110,7 @@ def correlations(ctx, slots, o):
     labels = {n: ctx.short(n, 30) for n in names}
     rows = []
     for a in names:
-        for stat, key, fmt in ((NAMES[method], "r", "num"), ("p (two-sided)", "p", "p"), ("N", "n", "int")):
+        for stat, key, fmt in ((NAMES[method], "r", "num3"), ("p (two-sided)", "p", "p"), ("N", "n", "int")):
             row = {"variable": labels[a], "stat": stat, "_format": fmt}
             for b in names:
                 row[b] = (1.0 if key == "r" else None if key == "p" else int(df[a].notna().sum())) if a == b else cells[(a, b)][key]
@@ -122,7 +122,7 @@ def correlations(ctx, slots, o):
         a, b = names
         c = cells[(a, b)]
         if method == "pearson" and not weighted and c.get("lo") is not None:
-            res.table("Confidence interval", [col("r", "r"), col("lo", "95% CI from"), col("hi", "to"), col("r2", "R squared")], [{"r": c["r"], "lo": c["lo"], "hi": c["hi"], "r2": c["r"] ** 2}], ["R squared is the share of the variation in one that goes with the other."])
+            res.table("Confidence interval", [col("r", "r", "num3"), col("lo", "95% CI from", "num3"), col("hi", "to", "num3"), col("r2", "R squared", "num3")], [{"r": c["r"], "lo": c["lo"], "hi": c["hi"], "r2": c["r"] ** 2}], ["R squared is the share of the variation in one that goes with the other."])
         if c["r"] is not None:
             res.plain(plain_pair(ctx, a, b, c))
         res.sentence(describe_pair(ctx, a, b, c, method))
@@ -213,7 +213,7 @@ def partial_correlation(ctx, slots, o):
     def matrix(title, source, note):
         rows = []
         for a in names:
-            for stat, key, fmt in (("Correlation", "r", "num"), ("p (two-sided)", "p", "p"), ("df", "df", "int")):
+            for stat, key, fmt in (("Correlation", "r", "num3"), ("p (two-sided)", "p", "p"), ("df", "df", "int")):
                 rows.append({"variable": labels[a], "stat": stat, "_format": fmt, **{b: (1.0 if key == "r" else None) if a == b else source[(a, b)][key] for b in names}})
         res.table(title, [col("variable", "", "text", merge=True), col("stat", "", "text")] + [col(b, labels[b], "num") for b in names], rows, [note])
 

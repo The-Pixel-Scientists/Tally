@@ -140,7 +140,7 @@ def autocorrelation(ctx, slots, o):
         q, dfree, p = ljung_box(y, k)
         rows.append({"lag": k, "acf": float(a[k]), "pacf": float(pa[k]), "q": q, "p": p})
     bound = 1.959964 / math.sqrt(n)
-    res.table(f"{ctx.label(name)}" + (" (differenced)" if o["difference"] else ""), [col("lag", "Lag", "int"), col("acf", "Autocorrelation"), col("pacf", "Partial autocorrelation"), col("q", "Ljung-Box Q"), col("p", "p", "p")], rows,
+    res.table(f"{ctx.label(name)}" + (" (differenced)" if o["difference"] else ""), [col("lag", "Lag", "int"), col("acf", "Autocorrelation", "num3"), col("pacf", "Partial autocorrelation", "num3"), col("q", "Ljung-Box Q"), col("p", "p", "p")], rows,
               [f"{n:,} periods. A value beyond ±{bound:.3f} differs from zero at the 5% level.", "Ljung-Box asks whether the autocorrelations up to that lag are all zero."])
     big = [r["lag"] for r in rows if abs(r["acf"]) > bound]
     res.sentence(f"The series {'was' if significant(rows[-1]['p']) else 'was not significantly'} autocorrelated over {lags} lags (Ljung-Box Q = {fmt_num(rows[-1]['q'])}, {fmt_p(rows[-1]['p'])})." + (f" Lags beyond the bounds: {', '.join(str(b) for b in big[:12])}." if big else ""))

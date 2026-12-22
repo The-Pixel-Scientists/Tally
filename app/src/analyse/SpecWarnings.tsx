@@ -18,6 +18,7 @@ const TITLES: Record<string, string> = {
   measure: msg('Not the kind of variable this expects'),
   type: msg('Not the type of variable this expects'),
   twice: msg('The same variable twice'),
+  many_groups: msg('More groups than this takes'),
   few_in_group: msg('Very few cases in a group'),
   weight_ignored: msg('The weight is not used here'),
   long_ordered: msg('A long list marked as ordered'),

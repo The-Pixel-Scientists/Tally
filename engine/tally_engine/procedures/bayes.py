@@ -329,7 +329,7 @@ def bayes_ttest_paired(ctx, slots, o):
 
 @procedure(
     "bayes_anova", "bayes", "Bayesian one-way ANOVA", "How strong is the evidence that several groups differ on a measure, or that they do not?",
-    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"))],
+    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"), most=50)],
     options=[Opt("posthoc", "Compare each pair of groups", "check", True), PRIOR, ROBUST, Opt("chart", "Chart of the groups' averages", "check", True)],
     weights="ignored",
     about="The Bayesian form of one-way ANOVA, which takes the groups to be equally spread, with the evidence for each pair of groups.",
@@ -431,7 +431,7 @@ def bayes_correlation(ctx, slots, o):
     if not done:
         raise Problem("No pair has at least three cases with both values, where both vary and one is not an exact copy of the other.")
     says = {"either": "a relationship", "higher": "the two rising together", "lower": "one falling as the other rises"}[side]
-    res.table("Correlations", [col("a", "Measure", "text", merge=True), col("b", "with", "text"), col("n", "N", "int"), col("r", "Pearson's r")]
+    res.table("Correlations", [col("a", "Measure", "text", merge=True), col("b", "with", "text"), col("n", "N", "int"), col("r", "Pearson's r", "num3")]
               + ([col("reading", "Evidence", "text"), col("bf10", "BF10", "bf"), col("bf01", "BF01", "bf")] if len(names) > 2 else []) + [col("mid", "Estimate"), col("lo", "95% interval from"), col("hi", "to")],
               [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows],
               ["Each pair uses every case with both values.", "The estimate allows for the prior, which draws it a little towards nought. " + CREDIBLE] + ([f"The evidence is for or against {says}.", SCALE_NOTE.replace("The chance it is right starts from an even one before the data. ", "").replace("the claim", "it")] if len(names) > 2 else [])
@@ -493,7 +493,7 @@ def bayes_correlation(ctx, slots, o):
 
 @procedure(
     "bayes_crosstab", "bayes", "Bayesian crosstab", "How strong is the evidence that two sets of categories go together, or that they do not?",
-    slots=[Slot("rows", "Answers (rows)", **ANY, max=None), Slot("cols", "Groups to compare (columns)", **ANY)],
+    slots=[Slot("rows", "Answers (rows)", **ANY, max=None, most=50), Slot("cols", "Groups to compare (columns)", **ANY, most=50)],
     options=[Opt("fixed", "What was settled before anyone was counted", "select", "total", (("total", "How many people in all (most surveys)"), ("cols", "How many in each column's group"), ("rows", "How many in each row's group")),
                  hint="A study that set out to ask 200 women and 200 men settled how many are in each group."),
              Opt("prior", "Cases each cell is taken to hold beforehand (the prior)", "number", 1, min=1, max=100, hint="1 treats every pattern of answers as equally likely before the data. A larger number expects the answers to be more evenly spread."),
@@ -651,7 +651,7 @@ def bayes_regression(ctx, slots, o):
     without = {w: [models[w].log_bf - (bayes.Regression(np.delete(X, j, axis=1), Y, SLOPE_WIDTHS[w]).log_bf if k > 1 else 0.0) for j in range(k)] for w in (SLOPE_WIDTHS if o["robust"] else [o["prior"]])}
     ly = ctx.short(y)
     r2 = 1 - m.left / m.ss
-    res.table(f"Predicting {ctx.label(y)}: evidence", HYPOTHESES + [col("r2", "R squared")], [{**hypothesis("The predictors together help", m.log_bf), "r2": r2}],
+    res.table(f"Predicting {ctx.label(y)}: evidence", HYPOTHESES + [col("r2", "R squared", "num3")], [{**hypothesis("The predictors together help", m.log_bf), "r2": r2}],
               ["Set against a model with none of the predictors. " + SCALE_NOTE, f"{n:,} cases with every variable. R squared is the share of the variation in the outcome that goes with the predictors."])
     rows = []
     for j, x in enumerate(xs):
