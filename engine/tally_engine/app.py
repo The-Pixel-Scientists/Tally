@@ -59,6 +59,7 @@ from __future__ import annotations
 import json
 import base64
 import binascii
+import collections
 import hashlib
 import logging
 import os
@@ -85,6 +86,7 @@ from .theme import kept_theme, read_theme
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
+REMOVED_KEPT = 20       # results taken out that can still be put back
 ROOM = "/plugins/room"
 OWN_ITEMS = {"heading": 200, "note": 5000}       # what a person may add among the results, and its most characters
 
@@ -237,6 +239,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     store.clear_parts()
     the_files = Files(store)
     the_plugins = plugins.Plugins(store)
+    removed: collections.OrderedDict[tuple[str, str], tuple[dict, list[str]]] = collections.OrderedDict()     # results taken out, for Undo
     if token:
         app.add_middleware(Guard, token=token, port=port)
     app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "Content-Range"],
@@ -888,6 +891,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     @app.delete("/files/{file_id}/output/{result_id}")
     def delete_result(file_id: str, result_id: str, request: Request):
+        """Take one item out of the output. The newest few are kept in
+        memory, never on disk, so that one can be put back (restore)."""
         files = files_for(request)
         files.read_meta(file_id)
         with files.changing_output(file_id):
@@ -896,7 +901,28 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if len(left) == len(items):
                 raise Problem("That result has already gone.", 404)
             files.write_output(file_id, left)
+            at = next(i for i, r in enumerate(items) if r.get("id") == result_id)
+            removed[(file_id, result_id)] = (items[at], [r.get("id") for r in items[:at]])
+            while len(removed) > REMOVED_KEPT:
+                removed.popitem(last=False)
         return {"ok": True}
+
+    @app.post("/files/{file_id}/output/{result_id}/restore")
+    def restore_result(file_id: str, result_id: str, request: Request):
+        """Put back an item just taken out: after the nearest of those that
+        came before it and are still there."""
+        files = files_for(request)
+        files.read_meta(file_id)
+        with files.changing_output(file_id):
+            item, before = removed.pop((file_id, result_id), (None, []))
+            if item is None:
+                raise Problem("That can no longer be put back.", 404)
+            items = files.read_output(file_id)
+            places = {r.get("id"): i for i, r in enumerate(items)}
+            at = next((places[i] + 1 for i in reversed(before) if i in places), 0)
+            items.insert(at, item)
+            files.write_output(file_id, items[-OUTPUT_LIMIT:])
+        return {"results": items}
 
     def clean_text(text, most: int) -> str:
         """A person's own words: a note keeps its line breaks, nothing else

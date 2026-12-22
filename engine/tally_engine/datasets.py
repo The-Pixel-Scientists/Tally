@@ -1146,6 +1146,26 @@ class Files:
 
     # -- output (the results run on a file)
     def read_output(self, file_id: str) -> list[dict]:
+        """The results kept on a file. Ones that cannot be read (two writes
+        at once could mix them, before each had a file of its own) are set
+        aside and not deleted, with a note saying so, because a damaged
+        Report must not keep the person from their data."""
+        try:
+            return self._output(file_id)
+        except ValueError:
+            pass
+        p = self.paths(file_id)
+        with self.changing_output(file_id):
+            try:
+                return self._output(file_id)
+            except ValueError:
+                self.store.move(p.output, f"{p.base}/output-damaged-{new_id()[:12]}.json")
+                items = [{"id": secrets.token_hex(6), "kind": "note", "at": iso(),
+                          "text": "The Report kept with this file was damaged and could not be read, so it starts afresh here. The data is as it was. The damaged Report is still in Tally's data folder."}]
+                self.write_output(file_id, items)
+                return items
+
+    def _output(self, file_id: str) -> list[dict]:
         raw = self.store.read(self.paths(file_id).output)
         return json.loads(raw) if raw else []
 

@@ -170,6 +170,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },
+    restoreResult: async (id, resultId) => (await call<{ results: OutputItem[] }>('POST', `${f(id)}/output/${resultId}/restore`)).results,
     openPath: async (path, { anyway, table, history } = {}) => {
       const { file: kept, already_open } = await call<{ file: { id: string }; already_open?: boolean }>('POST', '/files/open', { path, ...(anyway && { anyway }), ...(table && { table, ...(history && { history }) }) });
       const file = (await call<{ file: DataFile }>('GET', f(kept.id))).file;

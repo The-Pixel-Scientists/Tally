@@ -61,7 +61,7 @@ it("moves the toasts clear of an analysis's Run button at the foot of the window
 function Busy() {
   const { say } = useStore();
   const [, setTick] = useState(0);
-  useEffect(() => say('Opened study.csv.', 'success'), [say]);
+  useEffect(() => void say('Opened study.csv.', 'success'), [say]);
   useEffect(() => {
     const t = setInterval(() => setTick((n) => n + 1), 500);
     return () => clearInterval(t);

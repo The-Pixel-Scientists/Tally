@@ -180,3 +180,31 @@ def test_what_a_crash_left_is_cleared_and_what_is_being_written_is_not(tmp_path)
     os.utime(old, (1, 1))
     store.clear_parts()
     assert not old.exists() and new.exists()
+
+
+def test_a_result_taken_out_can_be_put_back_where_it_was(client, file_id):
+    ids = [client.post(f"/files/{file_id}/output", json={"kind": "note", "text": f"Note {i}"}).json()["item"]["id"] for i in range(5)]
+    def there():
+        return [r["id"] for r in client.get(f"/files/{file_id}/output").json()["results"]]
+    def out(i):
+        assert client.delete(f"/files/{file_id}/output/{ids[i]}").status_code == 200
+    def back(i):
+        return client.post(f"/files/{file_id}/output/{ids[i]}/restore")
+    out(2)
+    assert there() == [ids[0], ids[1], ids[3], ids[4]]
+    assert [r["id"] for r in back(2).json()["results"]] == ids == there()
+    assert back(2).status_code == 404 and there() == ids             # once only
+    out(1), out(2)                                                   # its neighbour went too: after the nearest still there
+    back(2)
+    assert there() == [ids[0], ids[2], ids[3], ids[4]]
+    out(0)
+    assert [r["id"] for r in back(0).json()["results"]][0] == ids[0]
+
+
+def test_a_damaged_report_does_not_keep_the_person_from_their_data(client, store, file_id):
+    store.write(f"files/{file_id}/output.json", b'[{"id": "a"}]}, {"id"')
+    items = client.get(f"/files/{file_id}/output").json()["results"]
+    assert [i["kind"] for i in items] == ["note"] and "damaged" in items[0]["text"]
+    assert client.get(f"/files/{file_id}/output").json()["results"] == items
+    aside = [k for k in store.list(f"files/{file_id}") if "output-damaged" in k]
+    assert len(aside) == 1 and store.read(aside[0]).startswith(b'[{"id": "a"}]}')
