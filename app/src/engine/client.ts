@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, Assistant, AssistantCall } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Assistant, AssistantCall } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -13,6 +13,31 @@ export function tooBig(error: unknown): { message: string; neededBytes: number; 
   const t = error.detail['too_big'] as { needed_bytes?: number; available_bytes?: number } | undefined;
   if (!t) return null;
   return { message: error.message, neededBytes: t.needed_bytes ?? 0, availableBytes: t.available_bytes ?? 0 };
+}
+
+/** One table of a Fairfold warehouse snapshot, as the engine offers it. */
+export interface SnapshotTable {
+  name: string;
+  group: string;
+  label: string;
+  about: string;
+  /** Rows with every version kept, and rows as things stand now. */
+  rows: number;
+  current: number;
+  /** Whether Fairfold keeps earlier versions of its rows. */
+  history: boolean;
+}
+
+/** Which table of a snapshot to open, and whether with every version of its rows. */
+export interface TablePick {
+  table: string;
+  history?: boolean;
+}
+
+/** The engine's question about a Fairfold snapshot, which holds many tables: which one to open. */
+export function tablesToChoose(error: unknown): { created: string; tables: SnapshotTable[] } | null {
+  if (!(error instanceof EngineError) || error.status !== 409) return null;
+  return (error.detail['choose_table'] as { created: string; tables: SnapshotTable[] } | undefined) ?? null;
 }
 
 export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'py' | 'pyzip';
@@ -88,6 +113,8 @@ export interface Engine {
   cautions(id: string, goal: string, slots: Record<string, string[]>): Promise<Caution[]>;
   /** The categories of these variables, or of their combinations, with the cases and the share each has now. */
   shares(id: string, request: { vars: string[]; crossed: boolean; start: string | null }): Promise<Margin[]>;
+  /** Warnings for one analysis on these variables, for Expert's dialog. */
+  checkSpec(id: string, procedure: string, slots: Record<string, string[]>): Promise<SpecWarning[]>;
   /** Changes a file. Merge, aggregate and restructure make a new file instead, named in `new_file`. */
   /** suggest "duckdb": the step ran in pandas on a very large file, and the DuckDB add-on would take less memory (#137). */
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>;
@@ -102,10 +129,11 @@ export interface Engine {
   reportBlocks(id: string, request: { only?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
+  /** `table` names the table of a Fairfold snapshot to open; without it the engine asks (tablesToChoose). */
   /** alreadyOpen: the same file, unchanged on disk, was open already, and this is that copy (#189). */
-  openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile & { alreadyOpen?: boolean }>;
+  openPath(path: string, options?: { anyway?: boolean } & Partial<TablePick>): Promise<DataFile & { alreadyOpen?: boolean }>;
   /** Reads a file the person chose and keeps it as a data file. */
-  upload(file: File, options?: { anyway?: boolean }): Promise<DataFile>;
+  upload(file: File, options?: { anyway?: boolean } & Partial<TablePick>): Promise<DataFile>;
   /** Makes a file from a table pasted from the clipboard: tab-separated, as a spreadsheet copies it, or commas. */
   paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;

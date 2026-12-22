@@ -54,7 +54,7 @@ UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memo
 ROW_GROUP = 20_000
 MAX_VARIABLES = 5000
 OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), Stata (.dta), SAS (.sas7bdat, .xpt), "
-         "Parquet and JSON files.")
+         "Parquet and JSON files, and Fairfold's warehouse snapshot (.sql).")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 UNDO_RE = re.compile(r"^\d{6}\.json$")
@@ -67,6 +67,7 @@ FILE_TYPES = {
     "sav": "SPSS", "zsav": "SPSS", "por": "SPSS portable", "dta": "Stata",
     "sas7bdat": "SAS", "xpt": "SAS transport", "parquet": "Parquet",
     "ods": "OpenDocument spreadsheet", "json": "JSON", "jsonl": "JSON Lines", "ndjson": "JSON Lines",
+    "sql": "Fairfold snapshot",
 }
 
 
@@ -449,9 +450,11 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
     return Pieces(columns, take, known, details)
 
 
-def read_upload(path: str, file_name: str, sheet: str | None = None) -> tuple[pd.DataFrame, dict[str, dict], dict]:
+def read_upload(path: str, file_name: str, sheet: str | None = None, table: str | None = None, history: bool = False) -> tuple[pd.DataFrame, dict[str, dict], dict]:
     """A data file in any format Tally opens, as (data, what is known
-    of each variable by its original name, details for the file's source)."""
+    of each variable by its original name, details for the file's source).
+    A Fairfold snapshot holds many tables: read without one named, it stops
+    with 409 and the tables to choose from (snapshot.py)."""
     ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
     if ext not in FILE_TYPES:
         raise Problem(OPENS)
@@ -473,6 +476,12 @@ def read_upload(path: str, file_name: str, sheet: str | None = None) -> tuple[pd
             details.update(more)
         elif ext in ("json", "jsonl", "ndjson"):
             df = readers.read_json(path, lines=ext != "json")
+        elif ext == "sql":
+            from . import snapshot              # only here: a downloaded script's engine never opens one, so does not carry it
+
+            if not table:
+                raise Problem("Choose a table to open.", 409, choose_table=snapshot.look(path).offer())
+            df, known, details = snapshot.read_table(path, table, history)
         else:
             reader, kwargs = _stats_reader(ext)
             df, m = reader(path, apply_value_formats=False, **kwargs)

@@ -12,7 +12,7 @@ import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
 import { parseCsv } from './csv.ts';
 import { isResult } from './types.ts';
-import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, Result, RowWindow, Skipped, Suggestion, Caution } from './types.ts';
+import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, Result, RowWindow, Skipped, Suggestion, Caution, SpecWarning } from './types.ts';
 
 export interface Recording {
   catalogue: Catalogue;
@@ -274,6 +274,10 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     shares: async (id) => {
       find(id);
       throw cannot('count the cases in each category');
+    },
+    checkSpec: async (id): Promise<SpecWarning[]> => {
+      find(id);
+      return [];
     },
     transform: async (id, body) => {
       const file = find(id);

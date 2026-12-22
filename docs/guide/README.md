@@ -7,7 +7,8 @@ answers, what goes in each box, its options, and what it does when the file
 has a weight.
 
 New to Tally? Start with [Getting started](../GETTING-STARTED.md). To turn
-results into a report, see [Charts and reports](reports.md).
+results into a report, see [Charts and reports](reports.md). To analyse a
+funder's grants, see [Open a Fairfold warehouse snapshot](fairfold-snapshot.md).
 
 | Family | What it is for |
 |---|---|

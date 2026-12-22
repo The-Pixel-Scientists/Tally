@@ -7,7 +7,7 @@
 
 import { EngineError } from './client.ts';
 import type { Engine, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning } from './types.ts';
 
 import type { EngineState } from './client.ts';
 
@@ -87,6 +87,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
       call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
     cautions: async (id, goal, slots) => (await call<{ cautions: Caution[] }>('POST', `${f(id)}/cautions`, { goal, slots })).cautions,
+    checkSpec: async (id, procedure, slots) => (await call<{ warnings: SpecWarning[] }>('POST', `${f(id)}/check-spec`, { procedure, slots })).warnings,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
     assistant: () => call<Assistant>('GET', '/assistant'),
     setAssistant: async (change) => {
@@ -114,8 +115,8 @@ export function httpEngine(info: () => EngineInfo): Engine {
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },
-    openPath: async (path, { anyway } = {}) => {
-      const { file: kept, already_open } = await call<{ file: { id: string }; already_open?: boolean }>('POST', '/files/open', anyway ? { path, anyway } : { path });
+    openPath: async (path, { anyway, table, history } = {}) => {
+      const { file: kept, already_open } = await call<{ file: { id: string }; already_open?: boolean }>('POST', '/files/open', { path, ...(anyway && { anyway }), ...(table && { table, ...(history && { history }) }) });
       const file = (await call<{ file: DataFile }>('GET', f(kept.id))).file;
       return already_open ? { ...file, alreadyOpen: true } : file;
     },
@@ -124,14 +125,14 @@ export function httpEngine(info: () => EngineInfo): Engine {
       return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
     },
     // In pieces, as the engine takes a file it cannot read from a path.
-    upload: async (file, { anyway } = {}) => {
+    upload: async (file, { anyway, table, history } = {}) => {
       const about = { fileName: file.name, size: file.size };
       const { id } = await call<{ id: string }>('POST', '/uploads', anyway ? { ...about, anyway } : about);
       for (let start = 0; start < file.size; start += CHUNK) {
         const end = Math.min(file.size, start + CHUNK) - 1;
         await call('PUT', `/uploads/${id}/chunk`, file.slice(start, end + 1), { 'Content-Range': `bytes ${start}-${end}/${file.size}` });
       }
-      const { file: kept } = await call<{ file: { id: string } }>('POST', `/uploads/${id}/finish`, about);
+      const { file: kept } = await call<{ file: { id: string } }>('POST', `/uploads/${id}/finish`, { ...about, ...(table && { table, ...(history && { history }) }) });
       return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
     },
   };

@@ -79,9 +79,23 @@ pub fn run() {
             );
             let command = engine_command(app.handle())?;
             let handle = app.handle().clone();
+            // How long the engine takes to answer, in the log, so a slow
+            // computer's start-up can be read from a bug report (#32, #108).
+            let since = std::sync::Mutex::new(std::time::Instant::now());
             let supervisor = Supervisor::start(command, Config::default(), move |status| {
+                let mut since = since.lock().unwrap_or_else(|e| e.into_inner());
+                let took = match status.state {
+                    engine::EngineState::Starting | engine::EngineState::Restarting => {
+                        *since = std::time::Instant::now();
+                        String::new()
+                    }
+                    engine::EngineState::Ready => {
+                        format!(" after {:.1} s", since.elapsed().as_secs_f64())
+                    }
+                    _ => String::new(),
+                };
                 log::shell(format!(
-                    "engine {:?}{}",
+                    "engine {:?}{took}{}",
                     status.state,
                     status
                         .message

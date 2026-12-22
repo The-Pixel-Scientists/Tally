@@ -113,7 +113,7 @@ export function DropAndPaste() {
       <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-accent bg-surface px-10 py-8 text-center shadow-(--shadow-overlay)">
         <Icon name="plus" />
         <p className="text-lg font-semibold">{t('Drop to open')}</p>
-        <p className="text-sm text-muted">{t('CSV, SPSS, Stata, SAS, Excel, OpenDocument, JSON and Parquet')}</p>
+        <p className="text-sm text-muted">{t('CSV, SPSS, Stata, SAS, Excel, OpenDocument, JSON, Parquet and Fairfold snapshots')}</p>
       </div>
     </div>
   );

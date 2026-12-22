@@ -14,7 +14,8 @@ reaches a route (guard below). The person's files are their own folder
     GET    /assistant/activity               what a connected assistant has asked for
     GET    /catalogue                        the analyses, their dialogs, the goals
     GET    /files                            the person's files
-    POST   /files/open                       read a file on this computer, by its path, into a file of Tally's
+    POST   /files/open                       read a file on this computer, by its path, into a file of Tally's; a Fairfold
+                                             snapshot answers 409 with its tables until one is named ({path, table, history})
     POST   /files/paste                      a table pasted from the clipboard into a new file
     POST   /uploads                          start an upload (for a file the interface holds, not a path)
     PUT    /uploads/<id>/chunk               one piece of it
@@ -42,7 +43,7 @@ reaches a route (guard below). The person's files are their own folder
     PATCH  /files/<id>/output/<item>         retype a heading or note, or set the note under a result
     DELETE /files/<id>/output[/<result>]
     POST   /files/<id>/output/replay         run another file's analyses on this one
-    POST   /files/<id>/output/export         as Word, Excel, a web page, or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
+    POST   /files/<id>/output/export         as Word, Excel, slides, a web page, LaTeX source (a zip, #106), or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
 """
 
 from __future__ import annotations
@@ -408,6 +409,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     TYPELESS = ("CSV", "tab-separated text", "text", "Excel", "OpenDocument spreadsheet", "JSON", "JSON Lines")     # dates are found in these
 
+    def table_asked(data: dict) -> tuple[str | None, bool]:
+        """The table of a Fairfold snapshot to open, and whether with every
+        version of its rows: {"table": "fct_commitment", "history": true}."""
+        table = data.get("table")
+        return (table if isinstance(table, str) and table else None), data.get("history") is True
+
     def take_in(files: Files, path: str, name: str, data: dict) -> dict:
         """A data file read into a new file of Tally's: from an upload, or
         straight from the person's disk."""
@@ -421,9 +428,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if pieces is not None:
                 dates = pieces.details["format"] in TYPELESS
                 return files.adopt(title, pieces, pieces.known, {"kind": "upload", "file_name": name, **pieces.details}, dates=dates)
-        df, known, details = read_upload(path, name, data.get("sheet"))
+        df, known, details = read_upload(path, name, data.get("sheet"), *table_asked(data))
         if not len(df):
             raise Problem("That file has column names but no rows of data.")
+        if details.get("table") and not data.get("name"):      # one table of many: Awards (northfield)
+            funder = re.sub(r"[-_ ]*warehouse[-_ ]*snapshot", "", title) or title
+            title = clean_name(f"{details['table_label']}{', every version' if details['history'] else ''} ({funder})")
         return files.adopt(title, df, known, {"kind": "upload", "file_name": name, **details}, dates=details["format"] in TYPELESS)
 
     @app.post("/files/open")
@@ -456,15 +466,19 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         # kept: only a hash of it, beside the file's size and time.
         stat = os.stat(path)
         seen = {"path_hash": hashlib.sha256(os.path.normcase(path).encode("utf-8")).hexdigest(), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
-        if not data.get("name"):
-            same = [f for f in files.list() if (f.get("source") or {}).get("path_hash") == seen["path_hash"]]
+        # The tables of one snapshot are files of their own, so opening a second is not opening the first again.
+        table, history = table_asked(data)
+        choosing = name.lower().endswith(".sql") and not table
+        if not data.get("name") and not choosing:
+            same = [f for f in files.list() if (src := f.get("source") or {}).get("path_hash") == seen["path_hash"]
+                    and (src.get("table"), bool(src.get("history"))) == (table, history)]
             for f in same:
                 src = f["source"]
                 if src.get("size") == seen["size"] and src.get("mtime_ns") == seen["mtime_ns"]:
                     return {"file": f, "already_open": True}
             if same:
                 taken = {f["name"] for f in files.list()}
-                stem = clean_name(re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
+                stem = min((f["name"] for f in same), key=len) if table else clean_name(re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
                 n = 2
                 while f"{stem} ({n})" in taken:
                     n += 1
@@ -975,8 +989,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     @app.post("/files/{file_id}/output/export")
     async def export_output(file_id: str, request: Request):
-        """The output as Word, Excel, a web page or a Python script that works
-        it out again, or as the blocks of a report for the page to lay out
+        """The output as Word, Excel, slides, a web page, LaTeX source ("tex":
+        a zip of report.tex and the charts as PNG figures, latex.py) or a
+        Python script that works it out again, or as the blocks of a report for the page to lay out
         ("blocks": export.to_blocks, answered as JSON). The page sends the charts it has drawn as PNG pictures
         (images: {"<result id>/<block>": data URL}), and the words and table
         it shows under each (charts: {"<result id>/<block>": {description,

@@ -23,7 +23,8 @@ You can change this at any time in Preferences (Ctrl+,).
 
 Choose **Open a file…** (Ctrl+O), drop a file on the window, or paste a table
 copied from a spreadsheet. Tally reads CSV and other text files, Excel,
-OpenDocument, SPSS, Stata, SAS, Parquet and JSON. Variable and value labels come
+OpenDocument, SPSS, Stata, SAS, Parquet and JSON, and Fairfold's
+[warehouse snapshot](guide/fairfold-snapshot.md). Variable and value labels come
 across from SPSS and Stata files, and missing-value codes from SPSS.
 
 To try Tally before using your own data, choose **Try the sample survey**. It is

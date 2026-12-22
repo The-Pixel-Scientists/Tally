@@ -22,6 +22,9 @@ a minute and need no R.
   save; and a damaged, newer, oversized or hostile project is refused plainly or tamed.
 - `test_readers.py`: OpenDocument spreadsheets (hand-made and one LibreOffice saved), JSON in its usual
   shapes, a pasted table, and each refused plainly when it is not what it says.
+- `test_snapshot.py`: Fairfold's warehouse snapshot, against the figures PostgreSQL gives for the same
+  file: awards by programme, round and financial year, outcomes in pounds, and every version against
+  the one in force. A file cut short, added to or not a snapshot at all is refused.
 - `test_design.py`: the ways of handling weighted data, compared with R
   (`reference/design_reference.json`). Strata and clusters across every weighted analysis; cases left
   out by a filter, a split or a missing value; a stratum with one cluster; a frequency weight against

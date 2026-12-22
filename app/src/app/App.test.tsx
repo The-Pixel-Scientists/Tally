@@ -350,6 +350,37 @@ describe('Tally', () => {
     expect(await screen.findByRole('heading', { name: 'huge', level: 1 })).toBeTruthy();
   });
 
+  it('asks which table of a Fairfold snapshot to open', async () => {
+    const user = userEvent.setup();
+    const base = recordedEngine(recording as unknown as Recording);
+    const row = (name: string, label: string, rows: number, current: number, history = true) => ({ name, group: 'Grants', label, about: `One row for each of the ${label.toLowerCase()}.`, rows, current, history });
+    const tables = [row('fct_commitment', 'Awards', 42, 38), row('fct_agreement', 'Agreements', 0, 0), row('dim_date', 'Dates', 183, 183, false)];
+    const upload = vi.fn(async (_file: File, options?: { anyway?: boolean; table?: string }) => {
+      if (!options?.table) throw new EngineError('Choose a table to open.', 409, { choose_table: { created: '2026-12-01T10:30:00.000Z', model_version: 10, tables } });
+      return base.upload(new File(['a,b\n1,2\n'], 'Awards.csv', { type: 'text/csv' }));
+    });
+    const { container } = render(<App engine={{ ...base, upload }} />);
+    await screen.findByRole('grid');
+    const sql = new File(['-- Warehouse snapshot\n'], 'northfield.sql');
+    await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!, sql);
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a table to open' });
+    expect(within(dialog).getByText(/made on 1 December 2026/)).toBeTruthy();
+    expect(within(dialog).getByText('One table is empty and is not listed.')).toBeTruthy();
+    expect(within(dialog).queryByRole('radio', { name: /Agreements/ })).toBeNull();
+    expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: /Awards.*38 rows/ }).checked).toBe(true);
+    // A table with no earlier versions has none to offer.
+    const every = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: 'Open every version' });
+    await user.click(within(dialog).getByRole('radio', { name: /Dates/ }));
+    expect(every.disabled).toBe(true);
+    await user.click(within(dialog).getByRole('radio', { name: /Awards/ }));
+    await user.click(every);
+    expect(within(dialog).getByRole('radio', { name: /Awards.*42 rows/ })).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Open awards' }));
+    await waitFor(() => expect(upload).toHaveBeenLastCalledWith(sql, { anyway: false, table: 'fct_commitment', history: true }));
+    expect(await screen.findByRole('heading', { name: 'Awards', level: 1 })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('walks from a question to the recommended test in Basic mode, and runs it', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');
@@ -405,6 +436,26 @@ describe('Tally', () => {
     await user.click(screen.getByRole('button', { name: 'Find the right test' }));
     expect(await screen.findByText('A long list marked as ordered')).toBeTruthy();
     expect(await screen.findByRole('region', { name: /t-test/i })).toBeTruthy();
+  });
+
+  it("warns in Expert's dialog about variables that don't suit the analysis, and still runs it", async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const check = vi.spyOn(engine, 'checkSpec').mockResolvedValue([
+      { kind: 'measure', slot: 'vars', variable: 'region', text: 'Region is nominal; this analysis expects scale variables.', fix: { op: 'variable', name: 'region', measure: 'scale' }, fix_label: 'Treat Region as scale' },
+    ]);
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
+    expect(check).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
+    await user.keyboard('region{Enter}');
+    expect(await screen.findByText('Not the kind of variable this expects')).toBeTruthy();
+    expect(check).toHaveBeenCalledWith(expect.any(String), 'frequencies', { vars: ['region'] });
+    expect(screen.getByRole('button', { name: 'Treat Region as scale' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Run Frequencies' }));
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
   });
 
   it('says a series with no time order is taken in file order, and stops once one is given', async () => {
