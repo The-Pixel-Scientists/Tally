@@ -19,7 +19,7 @@ from .predict import large_units, ratios, reference_note
 NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
 TIME = Slot("time", "Time (to the event, or to when the case was last seen)", measures=("scale", "ordinal"))
-EVENT = Slot("event", "Whether the event happened", measures=("nominal", "ordinal", "scale"), types=("number", "text"))
+EVENT = Slot("event", "Whether the event happened", measures=("nominal", "ordinal", "scale"), types=("number", "text"), most=2)
 EVENT_OPT = Opt("happened", "Value that means it happened (empty: the higher one)", "text", "", levels_of="event")
 
 

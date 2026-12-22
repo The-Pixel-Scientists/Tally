@@ -25,6 +25,13 @@ DATA = HERE / "data"
 REFERENCE = json.loads((HERE / "reference" / "reference.json").read_text()) if (HERE / "reference" / "reference.json").is_file() else {}
 
 
+@pytest.fixture(autouse=True)
+def _time_enough(monkeypatch):
+    """The guide stops waiting for its trials after a moment (chooser.suggest_tried). What a test finds must not hang on how fast the machine is."""
+    from tally_engine import chooser
+    monkeypatch.setattr(chooser, "TRY_SECONDS", 120.0)
+
+
 @pytest.fixture()
 def store(tmp_path):
     return LocalStore(tmp_path / "store")

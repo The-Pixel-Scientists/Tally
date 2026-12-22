@@ -2,6 +2,9 @@
 is pressed (issue #319); long questions stay apart where a label is cut
 (#320); and the regression summary reads plainly (#322)."""
 
+import threading
+import time
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -76,6 +79,93 @@ def test_a_big_file_is_judged_by_its_description(files, monkeypatch):
     assert "64 groups" in found["anova_oneway"]["refused"] and found["means"]["best"]
     (said,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["y"], "groups": ["town"]})
     assert said["kind"] == "refused" and "Combine some of them first" in said["text"]
+
+
+@pytest.fixture(params=["tried", "by description"])
+def towns(files, request, monkeypatch):
+    """64 towns, 10 of them in the north, and a question asked only there; as a small file and as a big one, on which nothing is tried."""
+    if request.param == "by description":
+        monkeypatch.setattr(chooser, "TRY_CASES", 0)
+    n = 640
+    rng = np.random.default_rng(64)
+    town = np.arange(n) % 64 + 1.0
+    df = pd.DataFrame({"town": town, "north": (town <= 10).astype(float), "score": rng.normal(50, 10, n).round(3), "asked": np.where(town <= 10, rng.normal(50, 10, n).round(3), np.nan),
+                       "answer": rng.integers(1, 61, n).astype(float)})
+    return Study(files, df, known={x: {"measure": "nominal"} for x in ("town", "north", "answer")})
+
+
+def anova(s, outcome):
+    return next(x for x in chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": [outcome], "groups": ["town"]}) if x["procedure"] == "anova_oneway")
+
+
+def test_groups_are_counted_among_the_cases_a_test_uses(towns):
+    """A filter, or a question asked of some, can leave few enough groups for a test."""
+    def warned(outcome):
+        return [w["kind"] for w in chooser.check_spec(towns.files, towns.meta, "anova_oneway", {"vars": [outcome], "by": ["town"]}) if w["kind"] == "many_groups"]
+
+    assert "64 groups" in anova(towns, "score")["refused"] and warned("score")
+    asked = anova(towns, "asked")
+    assert asked["best"] and "refused" not in asked and not warned("asked")
+    towns.meta["filter"] = {"expr": "north = 1"}
+    assert anova(towns, "score")["best"] and not warned("score")
+    towns.meta["filter"] = None
+    towns.meta["split"] = ["north"]
+    assert "refused" in anova(towns, "score") and warned("score"), "54 of them are in the south"
+
+
+def test_a_table_too_large_to_read_is_not_recommended(towns):
+    found = chooser.suggest_tried(towns.files, towns.meta, "relate", {"vars": ["town", "answer"]})
+    table = next(x for x in found if x["procedure"] == "crosstabs")
+    assert "too large to read" in table["refused"] and not table["best"]
+    said = chooser.check_spec(towns.files, towns.meta, "crosstabs", {"rows": ["town"], "cols": ["answer"]})
+    assert any(w["kind"] == "many_groups" and "a table of 64 by 60, too large to read" in w["text"] for w in said)
+    fine = chooser.suggest_tried(towns.files, towns.meta, "relate", {"vars": ["town", "north"]})
+    assert next(x for x in fine if x["procedure"] == "crosstabs")["best"], "64 towns by two is a long table, not one too large"
+
+
+def test_the_guide_does_not_wait_for_a_slow_test(forms, monkeypatch):
+    """An analysis cannot be stopped half way, so the answer comes without it, and what it finds is there the next time."""
+    done, asked = threading.Event(), []
+
+    def slow(procedure, *a, **k):
+        asked.append(procedure)
+        assert done.wait(60)
+        raise Problem("It took its time to say no.")
+    monkeypatch.setattr(chooser, "run", slow)
+    monkeypatch.setattr(chooser, "TRY_SECONDS", 0.2)
+    slots = {"outcome": ["income"], "groups": ["site"]}
+    before = time.monotonic()
+    found = chooser.suggest_tried(forms.files, forms.meta, "groups", slots)
+    assert time.monotonic() - before < 30 and found[0]["best"] and "refused" not in found[0]
+    (trial,) = [t for t in threading.enumerate() if t.name == "tally-trial"]
+    done.set()
+    trial.join(60)
+    assert asked == [found[0]["procedure"]], "nothing is started once the guide has stopped waiting"
+    later = {x["procedure"]: x.get("refused") for x in chooser.suggest_tried(forms.files, forms.meta, "groups", slots)}
+    assert later[found[0]["procedure"]] == "It took its time to say no."
+
+
+def test_what_takes_long_is_not_tried(files, monkeypatch):
+    s = Study(files, pd.DataFrame({"a": np.arange(40) % 7.0, "b": np.arange(40) % 5.0, "times": [400.0] * 40}))
+    ran = []
+    monkeypatch.setattr(chooser, "run", lambda procedure, *a, **k: ran.append(procedure))
+    found = chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
+    assert "multiple_imputation" in [x["procedure"] for x in found] and ran == ["missing_analysis"]
+    # 40 rows that stand for 16,000 cases are a big file
+    s.meta.update(weight="times", design={"kind": "frequency"})
+    assert chooser.cases_worked_on(files, s.meta) == 16000
+    chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
+    assert ran == ["missing_analysis"]
+
+
+def test_a_number_that_predicts_survival_is_not_taken_for_groups(files):
+    rng = np.random.default_rng(4)
+    s = Study(files, pd.DataFrame({"months": rng.exponential(20, 90).round(1) + 0.1, "left": rng.integers(0, 2, 90).astype(float), "income": rng.normal(30000, 6000, 90).round(2),
+                                   "ID": np.arange(1.0, 91), "ref": [f"r{i}" for i in range(90)]}), known={"left": {"measure": "nominal"}})
+    assert kinds(s, "survival", {"time": ["months"], "event": ["left"], "by": ["income"]}) == []
+    assert chooser.suggest_tried(files, s.meta, "survival", {"time": ["months"], "event": ["left"], "by": ["income"]})[0]["procedure"] == "cox"
+    assert kinds(s, "survival", {"time": ["months"], "event": ["left"], "by": ["ID"]}) == ["case_number"]
+    assert kinds(s, "survival", {"time": ["months"], "event": ["left"], "by": ["ref"]}) == ["case_number"]
 
 
 def test_no_recommendation_refuses_to_run(files):

@@ -359,7 +359,7 @@ def descriptives(ctx, slots, o):
 @procedure(
     "explore", "describe", "Explore", "What does the distribution of a measure look like, overall or in each group?",
     slots=[Slot("vars", "What you measured", measures=("scale", "ordinal"), max=None),
-           Slot("by", "Groups (optional)", measures=CAT, types=("number", "text"), min=0)],
+           Slot("by", "Groups (optional)", measures=CAT, types=("number", "text"), min=0, most=30)],
     options=[
         Opt("normality", "Tests of normality", "check", True),
         Opt("plots", "Plots", "checks", ["box", "hist"], (("box", "Boxplot"), ("rain", "Raincloud plot"), ("hist", "Histogram"), ("qq", "Normal Q-Q plot"))),
@@ -574,6 +574,15 @@ def crosstabs(ctx, slots, o):
 
 
 MOST_ROWS, MOST_COLUMNS, MOST_TABLE_CELLS = 250, 40, 2500     # a question by every country of an international survey (142) fits down the side
+
+
+def too_large(rows: int, cols: int) -> bool:
+    """Whether a table is too large to read, turned on its side if that helps."""
+    if cols > MOST_COLUMNS and rows <= MOST_COLUMNS:
+        rows, cols = cols, rows
+    return rows > MOST_ROWS or cols > MOST_COLUMNS or rows * cols > MOST_TABLE_CELLS
+
+
 WHOLE_LABEL = 90                # a question's label is written out in a table's cells, which wrap; only a very long one is cut
 
 
@@ -588,7 +597,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             res.notice(turned)
         o = {**o, "percentages": [{"row": "col", "col": "row"}.get(p, p) for p in o["percentages"]]}
         rname, cname, rlev, clev = cname, rname, clev, rlev
-    if len(rlev) > MOST_ROWS or len(clev) > MOST_COLUMNS or len(rlev) * len(clev) > MOST_TABLE_CELLS:
+    if too_large(len(rlev), len(clev)):
         raise Problem(f"{rname} by {cname} would be a {len(rlev)} by {len(clev)} table, too large to read. Recode one of them into fewer groups first.")
     ri = df[rname].map({v: i for i, v in enumerate(rlev)}).to_numpy()
     ci = df[cname].map({v: i for i, v in enumerate(clev)}).to_numpy()

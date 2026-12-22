@@ -86,18 +86,57 @@ def ranked(found: list[dict]) -> list[dict]:
     return [{**s, "best": i == 0 and "refused" not in s} for i, s in enumerate(found)]
 
 
-def refusal(procedure: str, slots: dict, variables: dict) -> str:
-    """Why this analysis will not run on these variables, as far as their
-    descriptions tell: the wrong kind of value, or more groups than it takes
-    (Slot.most). Empty when it may well run."""
-    for slot in load_all()[procedure].slots:
+def refusal(procedure: str, slots: dict, variables: dict, count=None) -> str:
+    """Why this analysis will not run on these variables, as far as can be
+    told without running it: the wrong kind of value, or more groups than it
+    takes. Empty when it may well run. count: see crowded."""
+    proc = load_all()[procedure]
+    for slot in proc.slots:
         for n in slots.get(slot.id) or []:
             v = variables[n]
             if slot.types and v["type"] not in slot.types:
                 return f"{v.get('label') or n} holds {'text' if v['type'] == 'text' else v['type'] + 's'}, and “{slot.label}” takes {' or '.join(t if t == 'text' else t + 's' for t in slot.types)}."
-            if slot.most and groups_in(v) > slot.most:
-                return f"{v.get('label') or n} has {groups_in(v):,} groups, and this takes up to {slot.most}. Combine some of them first (Data, Change, Recode)."
-    return ""
+    said = next(crowded(proc, slots, variables, count), None)
+    return f"{said[2]}. {COMBINE}" if said else ""
+
+
+COMBINE = "Combine some of them first (Data, Change, Recode)."
+
+
+def crowded(proc, slots: dict, variables: dict, count=None):
+    """Each variable with more groups than this analysis takes (Slot.most),
+    and each table too large to read, as (slot, variable, what is wrong).
+
+    count(names, n) gives the groups of n among the cases that answer all of
+    names: an analysis counts those, not the groups in the whole file, so a
+    filter or a question asked of some can leave few enough. Without it, the
+    file's description has to do. It is only asked where the file as a whole
+    has too many."""
+    def many(n, these):
+        return groups_in(variables[n]) if count is None else count(tuple(these), n)
+
+    def whole(n):
+        return (variables[n].get("stats") or {}).get("distinct", 0)
+
+    def label(n):
+        return variables[n].get("label") or n
+
+    sets = read_together(proc.id, {k: v for k, v in slots.items() if v})
+    for slot in proc.slots:
+        for n in slots.get(slot.id) or []:
+            if slot.most and whole(n) > slot.most:
+                groups = max(many(n, s) for s in [s for s in sets if n in s] or [[n]])
+                if groups > slot.most:
+                    yield slot.id, n, (f"{label(n)} has {groups:,} different values, and it should have two, such as yes and no" if slot.most == 2
+                                       else f"{label(n)} has {groups:,} groups, and this takes up to {slot.most}")
+    if proc.id == "crosstabs":
+        from .procedures.describe import too_large
+        for r, c in itertools.product(slots.get("rows") or [], slots.get("cols") or []):
+            if r != c and too_large(whole(r), whole(c)):
+                together = [r, c, *(slots.get("layer") or [])]
+                rows, cols = many(r, together), many(c, together)
+                if too_large(rows, cols):
+                    yield "rows" if rows > cols else "cols", r if rows > cols else c, f"{label(r)} by {label(c)} would be a table of {rows:,} by {cols:,}, too large to read"
 
 
 def groups_in(v: dict) -> int:
@@ -106,27 +145,81 @@ def groups_in(v: dict) -> int:
     return 0 if v.get("missing_range") else (v.get("stats") or {}).get("distinct", 0) - len(v.get("missing") or [])
 
 
+def counter(files, meta: dict):
+    """The count that crowded asks for, read from the file: the filter, the
+    weight and the missing codes applied, as an analysis reads it. On a
+    split file it is the most in any one part, since each is analysed alone."""
+    from .procedures import Ctx
+
+    ctx, known, split = Ctx(files, meta), {}, list(meta.get("split") or [])
+
+    def count(names: tuple, n: str) -> int:
+        if (names, n) not in known:
+            try:
+                df = ctx._base(list(dict.fromkeys([*names, *split]))).dropna(subset=list(names))
+                known[names, n] = int(df.groupby(split)[n].nunique().max() if split else df[n].nunique())
+            except Exception:       # noqa: BLE001 — not known is not too many
+                known[names, n] = 0
+        return known[names, n]
+    return count
+
+
 TRY_CASES = 5000        # the largest file on which each suggestion is tried before it is made (as Expert's preview is)
-TRY_SECONDS = 1.5       # after this long, what is left is offered untried
+TRY_SECONDS = 2.5       # the guide waits this long for the trials, and offers the rest untried
+NOT_TRIED = ("multiple_imputation", "mediation")        # they fill or draw the sample many times over: seconds of work, and never the first suggestion
 _tried: OrderedDict[str, list[dict]] = OrderedDict()
+_trials: dict[str, tuple[threading.Thread, list[dict]]] = {}
 _trying = threading.Lock()
+
+
+def cases_worked_on(files, meta: dict) -> float:
+    """How many cases an analysis would work on: a frequency weight stands for as many as it counts."""
+    rows, design = meta.get("rows") or 0, design_of_file(meta)
+    if design["kind"] != "frequency" or rows > TRY_CASES:
+        return rows
+    try:
+        return max(rows, float(files.read_frame(meta, [design["weight"]])[design["weight"]].sum()))
+    except Exception:       # noqa: BLE001 — a weight that cannot be added up is for the analysis to complain of
+        return rows
 
 
 def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     """Suggestions, each tried on the file first when it is not a big one,
     so that Basic never recommends an analysis and then refuses to run it
-    (issue #319). The guide asks at two steps, so the last few answers are kept."""
+    (issue #319). The guide asks at two steps, so the last few answers are
+    kept.
+
+    The trials have a thread of their own, because an analysis cannot be
+    stopped half way: the answer waits TRY_SECONDS and no more, and one that
+    is still running then ends by itself, with nothing started after it. Two
+    sets of trials at most are under way at once."""
     key = json.dumps([meta, goal, slots], sort_keys=True, default=str)
     with _trying:
         if key in _tried:
             return [dict(s) for s in _tried[key]]
-    found = fitting(meta, goal, slots)
-    if (meta.get("rows") or 0) <= TRY_CASES:
-        procs, started = load_all(), time.monotonic()
+        trial = _trials.get(key)
+    if trial is None:
+        found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
+        if not found or cases_worked_on(files, meta) > TRY_CASES:
+            return ranked(found)
+        trial = threading.Thread(target=_try_each, args=(key, found, files, meta), name="tally-trial", daemon=True), found
+        with _trying:
+            if len(_trials) >= 2:
+                return ranked(found)
+            _trials[key] = trial
+        trial[0].start()
+    trial[0].join(TRY_SECONDS)
+    with _trying:
+        return [dict(s) for s in _tried.get(key) or ranked([dict(s) for s in trial[1]])]
+
+
+def _try_each(key: str, found: list[dict], files, meta: dict) -> None:
+    procs, started = load_all(), time.monotonic()
+    try:
         for s in found:
             p = procs[s["procedure"]]
-            if "refused" in s or any(o.type == "targets" for o in p.options):
-                continue                # known already, or it waits for figures only the person has
+            if "refused" in s or p.id in NOT_TRIED or any(o.type == "targets" for o in p.options):
+                continue                # known already, slow, or it waits for figures only the person has
             if time.monotonic() - started > TRY_SECONDS:
                 break
             try:
@@ -135,17 +228,17 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 s["refused"] = str(e)
             except Exception:       # noqa: BLE001 — trying must never stop the guide; running it will say what went wrong
                 pass
-    out = ranked(found)
-    with _trying:
-        _tried[key] = out
-        while len(_tried) > 20:
-            _tried.popitem(last=False)
-    return [dict(s) for s in out]
+    finally:
+        with _trying:
+            _trials.pop(key, None)
+            _tried[key] = ranked(found)
+            while len(_tried) > 20:
+                _tried.popitem(last=False)
 
 
-def fitting(meta: dict, goal: str, slots: dict) -> list[dict]:
+def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     """The decision table: the analyses that fit a goal and these variables,
-    in the order a textbook gives them."""
+    in the order a textbook gives them. count: see crowded."""
     procs = load_all()
     variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
     rows = (meta or {}).get("rows", 0)
@@ -192,7 +285,7 @@ def fitting(meta: dict, goal: str, slots: dict) -> list[dict]:
         if unweighted:
             why += f" It cannot use the weight ({design['weight']}), so on this file it describes the people in the sample, not the population."
         out.append({"procedure": proc, "title": p.title, "why": why, "slots": slots_, "options": options, "best": False, "_unweighted": unweighted})
-        refused = refusal(proc, slots_, variables)
+        refused = refusal(proc, slots_, variables, count)
         if refused:
             out[-1]["refused"] = refused
 
@@ -441,7 +534,7 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             if n not in variables or n in names:
                 continue
             names.append(n)
-            said = "" if r["id"] == "time" or goal in ("population", "missing") else case_number(variables[n], r["id"])
+            said = "" if r["id"] == "time" or goal in ("population", "missing") else case_number(variables[n], r["id"], goal)
             if said:
                 numbered.append({"kind": "case_number", "variable": n, "text": said})
     bands = []
@@ -464,7 +557,7 @@ GROUP_ROLES = ("groups", "by", "cluster")
 MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says little
 
 
-def case_number(v: dict, role_id: str) -> str:
+def case_number(v: dict, role_id: str, goal: str = "") -> str:
     """What to say of a variable that numbers or names the cases instead of
     saying something about them, chosen by a slip; empty for any other."""
     stats, name = v.get("stats") or {}, v.get("label") or v["name"]
@@ -474,7 +567,9 @@ def case_number(v: dict, role_id: str) -> str:
     every = f"a different value for {'' if distinct == valid else 'nearly '}every case"
     low, high = stats.get("min"), stats.get("max")
     whole = v["type"] == "number" and not v.get("decimals") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and float(low).is_integer()
-    if role_id in GROUP_ROLES or v.get("measure") == "nominal":
+    # Survival is "compared or predicted by": a number there is a predictor, which Cox regression takes as it is.
+    groups = role_id in GROUP_ROLES and not (goal == "survival" and v["type"] == "number")
+    if groups or v.get("measure") == "nominal":
         if v["type"] == "text" or whole and distinct == valid:
             return f"{name} has {every}, so it looks like {'a name or a case number' if v['type'] == 'text' else 'a case number'}, not groups. Choose the variable that says which group each case is in."
         return f"{name} has {every}, so {'each group would be one case' if distinct == valid else 'most groups would be one case'}. " + (
@@ -629,13 +724,13 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
                 out.append({"kind": "measure", "slot": slot.id, "variable": n,
                             "text": f"{slot.label} usually takes {wanted} variables, and {label(n)} is marked as {MEASURE_WORDS.get(measure, measure)}. "
                                     "If that mark is wrong, change it on the Data page; otherwise the result may not mean much."})
-            if slot.most and groups_in(v) > slot.most:
-                out.append({"kind": "many_groups", "slot": slot.id, "variable": n,
-                            "text": f"{label(n)} has {groups_in(v):,} groups and this takes up to {slot.most}, so the analysis will say it cannot use it. Combine some of them first (Data, Change, Recode)."})
             if slot.measures and "scale" not in slot.measures:
                 group_slots.append((slot.id, n))
 
-    sets = read_together(proc.id, {s: [n for n in names if placed[n] == s] for s in dict.fromkeys(placed.values())})
+    at = {s: [n for n in names if placed[n] == s] for s in dict.fromkeys(placed.values())}
+    sets = read_together(proc.id, at)
+    for slot_id, n, said in crowded(proc, at, variables, counter(files, meta)):
+        out.append({"kind": "many_groups", "slot": slot_id, "variable": n, "text": f"{said}, so the analysis will say it cannot use it. {COMBINE}"})
     out += about_together(files, meta, names, plain=False, sets=sets)
     # A frequency weight repeats the cases, so it counts whatever the analysis is.
     if meta.get("weight") and proc.weights == "ignored" and design_of_file(meta)["kind"] == "survey":
