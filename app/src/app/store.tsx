@@ -7,10 +7,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
-import { tablesToChoose, tooBig } from '../engine/client.ts';
+import { isPlugin, tablesToChoose, tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
 import { movedSection } from '../report/sections.ts';
+import { isPluginFile, usePlugins } from '../plugins/usePlugins.ts';
+import type { PluginStore } from '../plugins/usePlugins.ts';
 import type { Engine } from '../engine/index.ts';
 import type { EngineState, SnapshotTable, TablePick } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
@@ -106,6 +108,8 @@ interface Store {
   tableChoice: TableChoice | null;
   /** The table to open, or null to open none. */
   answerTable: (pick: TablePick | null) => void;
+  /** The plugins installed, and the question asked before one is (#38). */
+  plugins: PluginStore;
   run: (request: RunRequest) => Promise<Result | null>;
   /** Stops the analysis in progress, where the engine can. Null where it cannot. */
   cancelRun: (() => void) | null;
@@ -336,6 +340,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     return engine.life.watch(setLife);
   }, [engine]);
   const ready = life.state === 'ready';
+  const plugins = usePlugins(engine, ready, { setCatalogue, say, fail });
+  const openPlugin = plugins.open;
   const loaded = useRef(false);
   const opener = useRef(openFile);
   opener.current = openFile;
@@ -390,6 +396,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const upload = useCallback(
     async (chosen: File, anyway = false, pick?: TablePick) => {
       if (!engine) return;
+      if (isPluginFile(chosen.name)) return openPlugin(chosen);
       setOpening(chosen.name);
       const mine = ++choice.current;
       try {
@@ -411,12 +418,13 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setOpening(null);
       }
     },
-    [engine, fail, say],
+    [engine, fail, say, openPlugin],
   );
 
   const openPath = useCallback(
     async (path: string, anyway = false, pick?: TablePick) => {
       if (!engine) return;
+      if (isPluginFile(path)) return openPlugin({ path });
       setOpening(path.split(/[\\/]/).at(-1) ?? path);
       const mine = ++choice.current;
       try {
@@ -442,7 +450,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setOpening(null);
       }
     },
-    [engine, fail, say],
+    [engine, fail, say, openPlugin],
   );
 
   // Whether the open file has unsaved work (#157). The engine compares the
@@ -531,19 +539,22 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   );
 
   const cancelled = useRef(false);
+  const [inTheRoom, setInTheRoom] = useState(false);
   const cancelRun = useMemo(() => {
     const cancel = engine?.cancel;
-    if (!cancel) return null;
+    if (!cancel && !inTheRoom) return null;
     return () => {
       cancelled.current = true;
-      cancel().catch(fail);
+      // A plugin runs outside the engine, so stopping one leaves the engine going.
+      if (!engine?.stopPlugin?.()) cancel?.().catch(fail);
     };
-  }, [engine, fail]);
+  }, [engine, inTheRoom, fail]);
 
   const run = useCallback(
     async (request: RunRequest) => {
       if (!engine || !file) return null;
       cancelled.current = false;
+      setInTheRoom(isPlugin(request.procedure));
       try {
         const { result, file: changed } = await engine.run(file.id, request);
         if (changed) {
@@ -559,6 +570,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         if (cancelled.current) say(t('Stopped the analysis. Your files are as they were.'));
         else fail(error);
         return null;
+      } finally {
+        setInTheRoom(false);
       }
     },
     [engine, file, fail, say],
@@ -823,8 +836,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, tableChoice, answerTable, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, tableChoice, answerTable, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, tableChoice, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, tableChoice, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

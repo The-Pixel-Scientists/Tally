@@ -110,9 +110,16 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # The Python plugins run in (#38): one archive for every system.
+  plugin-room:
+    name: Plugins
+    needs: ready
+    if: needs.ready.outputs.ready == 'true'
+    uses: ./.github/workflows/plugin-room.yml
+
   build:
     name: Build (${{ matrix.name }})
-    needs: ready
+    needs: [ready, plugin-room]
     if: needs.ready.outputs.ready == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -259,25 +266,38 @@ jobs:
               for row in rows:
                   summary.write(f"| {row['file']} | {row['bytes'] / 1e6:.0f} MB |\n")
           PY
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-room
+          path: ${{ runner.temp }}/plugin-room
       # The signed add-on goes beside the installers; addons.json in the
       # release points the shell at it.
-      - name: Sign the DuckDB add-on and add it to the files
+      # The plugins' Python is the same file for every system, so one runner
+      # signs and adds it.
+      - name: Sign the add-ons and add them to the files
         working-directory: src-tauri
         env:
+          MATRIX: ${{ matrix.name }}
           RELEASE: ${{ inputs.release && 'true' || 'false' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
-          archive=$(ls "$RUNNER_TEMP"/addon/tally-addon-*.tar.gz)
-          if [ "$RELEASE" = true ]; then
-            cargo tauri signer sign "$archive"
-            cp "$archive.sig" "$RUNNER_TEMP/installers/"
+          archives=("$RUNNER_TEMP"/addon/tally-addon-*.tar.gz)
+          if [ "$MATRIX" = linux ]; then
+            archives+=("$RUNNER_TEMP"/plugin-room/tally-addon-*.tar.gz)
+            cp "$RUNNER_TEMP"/plugin-room/sbom-*.json "$RUNNER_TEMP/installers/"
           fi
-          cp "$archive" "$RUNNER_TEMP/installers/"
-      # Installers that already hold the add-on, for offline and managed
+          for archive in "${archives[@]}"; do
+            if [ "$RELEASE" = true ]; then
+              cargo tauri signer sign "$archive"
+              cp "$archive.sig" "$RUNNER_TEMP/installers/"
+            fi
+            cp "$archive" "$RUNNER_TEMP/installers/"
+          done
+      # Installers that already hold the add-ons, for offline and managed
       # installs. Releases and labelled pull requests only: each is another
       # full bundling pass. In-app updates keep to the plain installers.
-      - name: Build the full installers, with the DuckDB add-on inside
+      - name: Build the full installers, with the add-ons inside
         if: ${{ inputs.release || github.event_name == 'pull_request' }}
         working-directory: src-tauri
         env:
@@ -285,6 +305,9 @@ jobs:
         run: |
           mkdir -p pyembed/addons
           cp -R "$RUNNER_TEMP/addon/duckdb" pyembed/addons/duckdb
+          mkdir pyembed/addons/plugin-room
+          # A relative path: tar on Windows reads "C:" as the name of another computer.
+          (cd "$RUNNER_TEMP/plugin-room" && cat tally-addon-plugin-room_*.tar.gz) | tar -xzf - -C pyembed/addons/plugin-room
           rm -rf target/release/bundle
           cargo tauri build --config tauri.bundle.conf.json --bundles "$BUNDLES"
           rm -rf pyembed/addons

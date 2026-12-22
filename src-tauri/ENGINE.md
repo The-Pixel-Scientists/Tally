@@ -27,7 +27,8 @@ The engine gets these environment variables:
 | `TALLY_ENGINE_PORT` | A free port the shell picked for this launch |
 | `TALLY_ENGINE_TOKEN` | 64 hex characters from the operating system's random source, new at every launch |
 | `TALLY_DATA_DIR` | The app's data folder, which the shell creates |
-| `TALLY_ADDONS_PATH` | Folders that may hold an optional add-on, separated by `os.pathsep`. Add those that exist to the front of `sys.path` before importing an add-on (#137) |
+| `TALLY_ADDONS_PATH` | Folders that may hold an optional add-on, separated by `os.pathsep`. Add those that exist to the front of `sys.path` before importing an add-on (#137). A folder that holds `pyodide/` is the plugins' Python and stays off `sys.path` (#38) |
+| `TALLY_PLUGINS` | `off` when an organisation's policy switches plugins off (UPDATES.md); not set otherwise |
 | `PYTHONUNBUFFERED` | `1`, so log lines arrive as they are written |
 
 Its stdout and stderr go to the shell's log, one line at a time.
@@ -49,6 +50,10 @@ Its stdout and stderr go to the shell's log, one line at a time.
    `https://tauri.localhost` and `http://localhost:5173`, with the
    `Authorization` and `Content-Type` headers. Preflight requests carry no
    token.
+7. Serve the room plugins run in at `GET /plugins/room`, with its own
+   content security policy (docs/PLUGINS.md). It is the one page the app
+   frames, so the app's policy allows frames from `http://127.0.0.1:*`,
+   and the one route that needs no token: it holds no data.
 
 ## What the shell does
 

@@ -1,0 +1,14 @@
+{
+  "tally_plugin": 1,
+  "id": "libraries",
+  "name": "Libraries",
+  "version": "1.0.0",
+  "author": "Tally's own tests",
+  "licence": "AGPL-3.0-or-later",
+  "about": "Fits one line with each library a plugin may ask for.",
+  "libraries": ["numpy", "pandas", "scipy", "scikit-learn", "statsmodels"],
+  "analyses": [
+    { "id": "slopes", "title": "Slopes", "question": "Do the libraries agree?",
+      "slots": [{ "id": "y", "label": "Outcome", "measures": ["scale"] }, { "id": "x", "label": "Predictor", "measures": ["scale"] }] }
+  ]
+}

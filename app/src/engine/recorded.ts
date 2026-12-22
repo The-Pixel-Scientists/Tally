@@ -123,6 +123,16 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       throw cannot('connect an assistant');
     },
     assistantActivity: async () => [],
+    plugins: async () => ({ allowed: true, ready: false, plugins: [] }),
+    lookAtPlugin: async () => {
+      throw cannot('install a plugin');
+    },
+    installPlugin: async () => {
+      throw cannot('install a plugin');
+    },
+    removePlugin: async () => {
+      throw cannot('remove a plugin');
+    },
     saveProject: async () => {
       throw cannot('save a project');
     },

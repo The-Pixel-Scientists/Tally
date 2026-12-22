@@ -266,6 +266,13 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
             </section>
           )}
         </div>
+        {procedure.plugin && (
+          <div className="px-7 pb-6">
+            <Notice tone="info" title={t('From the plugin {name} {version} by {author}', { name: procedure.plugin.name, version: procedure.plugin.version, author: procedure.plugin.author })}>
+              {t('Tally has not checked its figures. It sees only the variables you choose here.')}
+            </Notice>
+          </div>
+        )}
         <PreviewPanel preview={preview} />
         {procedure.weights !== 'none' && file?.weight && (
           <div className="px-7 pb-6">

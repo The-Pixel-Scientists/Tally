@@ -9,6 +9,7 @@ has a weight.
 New to Tally? Start with [Getting started](../GETTING-STARTED.md). To turn
 results into a report, see [Charts and reports](reports.md). To analyse a
 funder's grants, see [Open a Fairfold warehouse snapshot](fairfold-snapshot.md).
+To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
 
 | Family | What it is for |
 |---|---|

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Build Tally's optional DuckDB add-on for this system (#137).
+The other add-on, the Python plugins run in, is build_plugin_room.py's.
 
 DuckDB is pinned in engine/uv.lock as the `duckdb` dependency group, outside
 the base runtime. This installs that group, by hash and as copies, for the
@@ -96,7 +97,11 @@ def build(platform: str, out: Path) -> Path:
     (folder / "addon.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     check_imports(python, folder)
 
-    archive = out / archive_name(tally, platform)
+    return pack(folder, out / archive_name(tally, platform))
+
+
+def pack(folder: Path, archive: Path) -> Path:
+    """An add-on's folder as the archive the shell fetches, with what is in the folder at its top."""
     with tarfile.open(archive, "w:gz") as tar:
         for entry in sorted(folder.iterdir()):
             tar.add(entry, arcname=entry.name, filter=_plain)
