@@ -20,6 +20,15 @@ id = "RUSTSEC-2026-0372"
 ignoreUntil = 2027-03-31
 reason = "Unmaintained notice for zvariant_derive, via tauri-plugin-single-instance's zbus 5; no fix until the plugin moves to zbus 6"
 
+# Pillow 13.0.0 (the newest) is open to this advisory through ImageMath,
+# and no fixed release exists yet. The engine only uses PIL.Image, to write
+# slide pictures, and never evaluates an ImageMath expression. Move to the
+# fixed Pillow as soon as there is one and drop this.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-01-31
+reason = "Pillow ImageMath advisory with no fixed release; the engine never uses ImageMath"
+
 # Typst (PDF reports, #96) brings these. None has a fixed release that
 # typst-library 0.15.1 can use; drop each when Typst moves on (#244).
 #
