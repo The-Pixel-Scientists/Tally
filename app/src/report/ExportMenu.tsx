@@ -24,6 +24,7 @@ export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string
   { format: 'xlsx', label: 'Excel workbook', ext: 'xlsx', kind: 'Excel workbook', about: 'One sheet for each result, its tables as cells.', charts: false },
   { format: 'pptx', label: 'Slides', ext: 'pptx', kind: 'Presentation', about: 'One slide for each chart and table, for PowerPoint, Keynote, Google Slides or LibreOffice.', charts: true },
   { format: 'html', label: 'Web page', ext: 'html', kind: 'Web page', about: 'One file for any browser, in light or dark to suit the reader.', charts: true },
+  { format: 'tex', label: 'LaTeX source', ext: 'zip', kind: 'Zip archive', about: 'report.tex and its figures, to typeset with your own LaTeX.', charts: true },
   { format: 'pictures', label: 'Slide pictures', ext: 'zip', kind: 'Zip archive', about: 'Every chart at 1920 by 1080, with each one\'s description.', charts: true },
   { format: 'py', label: 'Python script', ext: 'py', kind: 'Python script', about: 'Works every result out again from the data.', charts: false },
   { format: 'pyzip', label: 'Python script with the engine', ext: 'zip', kind: 'Zip archive', about: 'The script and what it needs, to run anywhere.', charts: false },

@@ -40,7 +40,7 @@ export function tablesToChoose(error: unknown): { created: string; tables: Snaps
   return (error.detail['choose_table'] as { created: string; tables: SnapshotTable[] } | undefined) ?? null;
 }
 
-export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'py' | 'pyzip';
+export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'tex' | 'py' | 'pyzip';
 
 /** The output as the blocks of a laid-out report, for the shell's PDF export (#96). A chart block comes with its key and an empty svg for the page to fill. */
 /** A report theme as a download carries it (#102): the words' colours, type and logo. */
