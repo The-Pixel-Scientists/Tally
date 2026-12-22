@@ -10,10 +10,11 @@ import { useId, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Slot, Variable } from '../engine/types.ts';
-import { Icon, MeasureIcon, measureWords } from '../ui/icons.tsx';
+import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { fits, slotLimit } from './spec.ts';
 
 export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; variables: Variable[]; chosen: string[]; onChange: (names: string[]) => void }) {
+  const measureWords = useMeasureWords();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);

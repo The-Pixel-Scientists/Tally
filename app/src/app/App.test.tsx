@@ -367,7 +367,9 @@ describe('Tally', () => {
     await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
 
     expect(screen.getByRole('heading', { name: 'Check these variables first', level: 1 })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: /^How it is measured: .*gender/i })).toBeTruthy();
+    const measure = screen.getByRole('combobox', { name: /^How it is measured: .*gender/i });
+    // Basic names the measures in everyday words; Expert keeps nominal, ordinal and scale.
+    expect([...measure.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Groups', 'Groups in order']);
     await user.click(screen.getByRole('button', { name: 'Find the right test' }));
 
     const best = await screen.findByRole('region', { name: /t-test/i });

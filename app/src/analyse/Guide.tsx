@@ -16,7 +16,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
 import type { Caution, Check, Goal, Measure, Slot, Suggestion, Variable } from '../engine/types.ts';
-import { Icon, MeasureIcon, measureWords, modKey } from '../ui/icons.tsx';
+import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { defaults, missing, RECORDED } from './spec.ts';
 import { SlotPicker } from './SlotPicker.tsx';
@@ -165,6 +165,7 @@ function chosenNames(goal: Goal, slots: Record<string, string[]>): string[] {
 }
 
 function Look({ goal }: { goal: Goal }) {
+  const measureWords = useMeasureWords();
   const { engine, file, guide, transform } = useStore();
   const [check, setCheck] = useState<Check | null>(null);
   const names = chosenNames(goal, guide.slots);
