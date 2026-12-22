@@ -48,7 +48,8 @@ A change is ready to merge when:
   a log
 - screens work with a keyboard and a screen reader, with no axe violations,
   in the light and the dark scheme
-- interface text follows the [content style guide](docs/CONTENT-STYLE.md)
+- interface text follows the [content style guide](docs/CONTENT-STYLE.md) and
+  is wrapped so it [can be translated](docs/TRANSLATING.md)
 - the pipeline is green on Windows, macOS and Linux: no new high or critical
   vulnerabilities, secrets or licence conflicts
 - user guides are updated where behaviour changed

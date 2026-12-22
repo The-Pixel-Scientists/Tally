@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import { inDesktop, openLogFolder } from './desktop.ts';
+import { t } from '../i18n/index.ts';
 
 export function Working({ label }: { label: string }) {
   return (
@@ -29,25 +30,25 @@ export function EngineWait() {
   if (engineState === 'failed' || engineState === 'stopped') {
     return (
       <div className="m-auto flex max-w-md flex-col items-center gap-3 text-center" role="alert">
-        <p className="font-semibold">The engine could not start</p>
-        <p className="text-sm text-muted">{engineMessage ?? 'Tally’s statistics engine stopped before it was ready.'}</p>
+        <p className="font-semibold">{t('The engine could not start')}</p>
+        <p className="text-sm text-muted">{engineMessage ?? t('Tally’s statistics engine stopped before it was ready.')}</p>
         {engine?.life && (
           <div className="flex flex-wrap justify-center gap-2">
             <Button variant="primary" onClick={() => void engine.life?.restart()}>
-              Try again
+              {t('Try again')}
             </Button>
-            {inDesktop() && <Button onClick={() => void openLogFolder().catch(() => undefined)}>Show the log</Button>}
+            {inDesktop() && <Button onClick={() => void openLogFolder().catch(() => undefined)}>{t('Show the log')}</Button>}
           </div>
         )}
-        {inDesktop() && <p className="text-xs text-muted">If it keeps failing, the log helps us see why: attach tally.log to a bug report.</p>}
+        {inDesktop() && <p className="text-xs text-muted">{t('If it keeps failing, the log helps us see why: attach tally.log to a bug report.')}</p>}
       </div>
     );
   }
   return (
     <div className="m-auto flex flex-col items-center gap-3 text-center" role="status">
-      <p className="font-medium">{engineState === 'restarting' ? 'Restarting the engine…' : 'Starting Tally…'}</p>
-      <Working label="Starting" />
-      {slow && <p className="max-w-sm text-sm text-muted">The first start after installing takes longest, while the engine gets ready. It is quicker from then on.</p>}
+      <p className="font-medium">{engineState === 'restarting' ? t('Restarting the engine…') : t('Starting Tally…')}</p>
+      <Working label={t('Starting')} />
+      {slow && <p className="max-w-sm text-sm text-muted">{t('The first start after installing takes longest, while the engine gets ready. It is quicker from then on.')}</p>}
     </div>
   );
 }
@@ -58,9 +59,9 @@ export function NotLoaded({ what }: { what: string }) {
   if (engineState !== 'ready') return <EngineWait />;
   return (
     <div className="m-auto flex max-w-md flex-col items-center gap-3 text-center" role="alert">
-      <p className="font-semibold">{what} did not load</p>
-      <p className="text-sm text-muted">The engine did not answer in time.</p>
-      <Button onClick={retryLoad}>Try again</Button>
+      <p className="font-semibold">{t('{what} did not load', { what })}</p>
+      <p className="text-sm text-muted">{t('The engine did not answer in time.')}</p>
+      <Button onClick={retryLoad}>{t('Try again')}</Button>
     </div>
   );
 }

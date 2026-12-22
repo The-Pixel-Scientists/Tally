@@ -11,18 +11,19 @@ import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import type { FileSummary } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
+import { locale, plural, t } from '../i18n/index.ts';
 
 const time = (iso: string) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
 /** What tells this file apart from others with the same name. */
 export function distinguish(f: FileSummary, all: FileSummary[]): string | null {
   const twins = all.filter((x) => x.id !== f.id && x.name === f.name);
   if (twins.length === 0) return null;
-  if (twins.every((t) => t.source.file_name !== f.source.file_name) && f.source.file_name) return `from ${f.source.file_name}`;
-  return `opened ${time(f.created_at)}`;
+  if (twins.every((t) => t.source.file_name !== f.source.file_name) && f.source.file_name) return t('from {file}', { file: f.source.file_name });
+  return t('opened {time}', { time: time(f.created_at) });
 }
 
 const item = 'flex cursor-default items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
@@ -61,7 +62,7 @@ export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
           }}
         >
           <label className="sr-only" htmlFor={`rename-${f.id}`}>
-            New name for {f.name}
+            {t('New name for {name}', { name: f.name })}
           </label>
           <input
             id={`rename-${f.id}`}
@@ -102,7 +103,7 @@ export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
         >
           <span className={cx('truncate text-sm', current ? 'font-semibold' : 'text-ink')}>{f.name}</span>
           <span className="truncate text-xs text-muted">
-            {f.rows.toLocaleString('en-GB')} cases · {f.variables.toLocaleString('en-GB')} variables
+            {plural(f.rows, '{n} case', '{n} cases')} · {plural(f.variables, '{n} variable', '{n} variables')}
             {tell && ` · ${tell}`}
           </span>
         </button>
@@ -115,23 +116,23 @@ export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
             <span aria-hidden="true" className="text-base leading-none">
               ⋯
             </span>
-            <span className="sr-only">More for {f.name}</span>
+            <span className="sr-only">{t('More for {name}', { name: f.name })}</span>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="start" sideOffset={4} className="z-50 min-w-44 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
               <DropdownMenu.Item className={item} onSelect={startRename}>
-                Rename
+                {t('Rename')}
                 <span className="ml-auto text-xs text-muted">F2</span>
               </DropdownMenu.Item>
               <DropdownMenu.Item className={item} onSelect={() => void duplicateFile(f.id)}>
                 <Icon name="copy" />
-                Make a copy
+                {t('Make a copy')}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className="my-1 h-px bg-divider" />
               <DropdownMenu.Item className={cx(item, 'text-danger data-highlighted:bg-danger-soft')} onSelect={() => removeFile(f.id)}>
                 <Icon name="trash" />
-                Remove
-                <span className="ml-auto text-xs">Delete</span>
+                {t('Remove')}
+                <span className="ml-auto text-xs">{t('Delete')}</span>
               </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>

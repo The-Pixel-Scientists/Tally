@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Fairfold's ColourSchemeSwitch, in the person's language. Fairfold's own has
+// its words built in, so it cannot be one of the unedited copies.
 
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 
-import { cx } from '../cx.ts';
-import { setSchemeChoice, useSchemeChoice } from './colourScheme.ts';
-import type { SchemeChoice } from './colourScheme.ts';
+import { cx } from '../fairfold/cx.ts';
+import { setSchemeChoice, useSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
+import type { SchemeChoice } from '../fairfold/scheme/colourScheme.ts';
+import { msg, t, tr } from '../i18n/index.ts';
 
 const iconProps = {
   'aria-hidden': true,
@@ -20,7 +24,7 @@ const iconProps = {
 const options: readonly { value: SchemeChoice; label: string; icon: ReactNode }[] = [
   {
     value: 'device',
-    label: 'Device',
+    label: msg('Device'),
     icon: (
       <svg {...iconProps}>
         <circle cx="8" cy="8" r="5.25" />
@@ -30,7 +34,7 @@ const options: readonly { value: SchemeChoice; label: string; icon: ReactNode }[
   },
   {
     value: 'light',
-    label: 'Light',
+    label: msg('Light'),
     icon: (
       <svg {...iconProps}>
         <circle cx="8" cy="8" r="2.75" />
@@ -40,7 +44,7 @@ const options: readonly { value: SchemeChoice; label: string; icon: ReactNode }[
   },
   {
     value: 'dark',
-    label: 'Dark',
+    label: msg('Dark'),
     icon: (
       <svg {...iconProps}>
         <path d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z" />
@@ -54,13 +58,13 @@ const options: readonly { value: SchemeChoice; label: string; icon: ReactNode }[
  * radio buttons, so Tab reaches the group and the arrow keys choose. The
  * choice applies at once and is kept in this browser.
  */
-export function ColourSchemeSwitch({ className }: { className?: string }) {
+export function SchemeSwitch({ className }: { className?: string }) {
   const choice = useSchemeChoice();
   const name = useId();
 
   return (
     <fieldset className={cx('flex flex-wrap items-center gap-x-3 gap-y-1', className)}>
-      <legend className="float-left text-sm text-muted">Appearance</legend>
+      <legend className="float-left text-sm text-muted">{t('Appearance')}</legend>
       <div className="inline-flex gap-0.5 rounded-full bg-sunken p-0.5">
         {options.map((option) => (
           <label
@@ -85,7 +89,7 @@ export function ColourSchemeSwitch({ className }: { className?: string }) {
               className="sr-only"
             />
             {option.icon}
-            {option.label}
+            {tr(option.label)}
           </label>
         ))}
       </div>

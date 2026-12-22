@@ -26,6 +26,7 @@ Node 22.12 or later and pnpm 10.
 | `src/analyse/` | Basic mode's guide, the analysis list and the dialogs drawn from the engine's catalogue |
 | `src/report/` | Results: sentences, tables, charts and scripts |
 | `packages/charts/` | `@tally/charts`: a chart description in, an SVG out, with no knowledge of the app |
+| `src/i18n/` | The interface in other languages: see [Translating Tally](../docs/TRANSLATING.md) |
 | `src/ui/` | Tally's own small parts: mark, icons, workspace header |
 | `fixtures/` | Recorded engine answers (see `fixtures/README.md`) |
 
@@ -50,7 +51,7 @@ and checked:
   the workspace specifiers.
 - Both projects are AGPL-3.0-or-later from the same contributors, so copying
   is clean. `NOTICE` records it.
-- The copy is exact and small: 17 files listed in `scripts/sync-fairfold.mjs`.
+- The copy is exact and small. `scripts/sync-fairfold.mjs` lists the files.
   `src/fairfold/fairfold.json` names the Fairfold commit and each file's hash,
   and `src/fairfold-copies.test.ts` fails if anyone edits a copy here.
 

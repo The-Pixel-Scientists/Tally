@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
+import { t } from '../i18n/index.ts';
 
 export function SideScroll({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
@@ -40,7 +41,7 @@ export function SideScroll({ label, children, className }: { label: string; chil
         <div
           ref={box}
           className="overflow-x-auto"
-          {...(wide ? { tabIndex: 0, role: 'region', 'aria-label': `${label}, scrolls sideways` } : {})}
+          {...(wide ? { tabIndex: 0, role: 'region', 'aria-label': t('{label}, scrolls sideways', { label }) } : {})}
         >
           {children}
         </div>
@@ -49,7 +50,7 @@ export function SideScroll({ label, children, className }: { label: string; chil
       </div>
       {wide && (
         <p className="text-xs text-muted">
-          {edges.right ? 'More columns to the right. Scroll sideways, or focus the table and use the arrow keys.' : 'Scrolled to the last column.'}
+          {edges.right ? t('More columns to the right. Scroll sideways, or focus the table and use the arrow keys.') : t('Scrolled to the last column.')}
         </p>
       )}
     </div>

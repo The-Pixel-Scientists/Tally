@@ -9,9 +9,13 @@ import { useEffect, useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import type { AddonApi, AddonStatus } from './desktop.ts';
+import { locale, t } from '../i18n/index.ts';
 
 const NAME = 'duckdb';
-const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(bytes < 10_485_760 ? 1 : 0)} MB`;
+const mb = (bytes: number) => {
+  const places = bytes < 10_485_760 ? 1 : 0;
+  return `${(bytes / 1_048_576).toLocaleString(locale(), { minimumFractionDigits: places, maximumFractionDigits: places })} MB`;
+};
 
 export function AddonSettings({ api }: { api: AddonApi }) {
   const { say } = useStore();
@@ -38,9 +42,9 @@ export function AddonSettings({ api }: { api: AddonApi }) {
     try {
       const now = await api.install(NAME, (received, total) => setGot({ received, total }));
       setStatus(now);
-      say(now.version ? `DuckDB ${now.version} is installed. The engine has restarted with it.` : 'DuckDB is installed. The engine has restarted with it.', 'success');
+      say(now.version ? t('DuckDB {version} is installed. The engine has restarted with it.', { version: now.version }) : t('DuckDB is installed. The engine has restarted with it.'), 'success');
     } catch (e) {
-      setFailed(`DuckDB could not be installed: ${e instanceof Error ? e.message : String(e)}`);
+      setFailed(t('DuckDB could not be installed: {why}', { why: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
       setGot(null);
@@ -53,9 +57,9 @@ export function AddonSettings({ api }: { api: AddonApi }) {
     try {
       const now = await api.remove(NAME);
       setStatus(now ?? (await api.status(NAME)));
-      say('DuckDB is removed. The engine has restarted without it.');
+      say(t('DuckDB is removed. The engine has restarted without it.'));
     } catch (e) {
-      setFailed(`DuckDB could not be removed: ${e instanceof Error ? e.message : String(e)}`);
+      setFailed(t('DuckDB could not be removed: {why}', { why: e instanceof Error ? e.message : String(e) }));
     } finally {
       setBusy(null);
     }
@@ -66,49 +70,49 @@ export function AddonSettings({ api }: { api: AddonApi }) {
   return (
     <section aria-labelledby="pref-addons" className="flex flex-col gap-3">
       <h3 id="pref-addons" className="font-semibold">
-        Add-ons
+        {t('Add-ons')}
       </h3>
       <div className="flex flex-col gap-2 rounded-md border border-divider p-3">
         <div className="flex items-start gap-3">
           <p className="flex flex-1 flex-col">
             <span className="text-sm font-medium">
-              DuckDB for very large files
-              {status?.installed && status.version ? <span className="font-normal text-muted"> · version {status.version}</span> : null}
+              {t('DuckDB for very large files')}
+              {status?.installed && status.version ? <span className="font-normal text-muted"> · {t('version {version}', { version: status.version })}</span> : null}
             </span>
-            <span className="text-xs text-muted">Opens and works on files bigger than your computer's memory. A separate download, checked before it is installed.</span>
+            <span className="text-xs text-muted">{t("Opens and works on files bigger than your computer's memory. A separate download, checked before it is installed.")}</span>
           </p>
           {status && !status.installed && status.canDownload && (
             <Button onClick={() => void install()} aria-disabled={busy !== null || undefined}>
-              {busy === 'install' ? 'Installing…' : 'Install'}
+              {busy === 'install' ? t('Installing…') : t('Install')}
             </Button>
           )}
           {status?.installed && !status.bundled && (
             <Button variant="quiet" onClick={() => void remove()} aria-disabled={busy !== null || undefined}>
-              {busy === 'remove' ? 'Removing…' : 'Remove'}
+              {busy === 'remove' ? t('Removing…') : t('Remove')}
             </Button>
           )}
         </div>
         <p role="status" className="text-xs text-muted">
           {!status && !failed
-            ? 'Checking…'
+            ? t('Checking…')
             : status?.installed
               ? status.bundled
-                ? 'Installed with Tally.'
-                : 'Installed.'
+                ? t('Installed with Tally.')
+                : t('Installed.')
               : status && !status.canDownload
-                ? (status.reason ?? 'It cannot be downloaded on this computer.')
+                ? (status.reason ?? t('It cannot be downloaded on this computer.'))
                 : got
                   ? percent !== null
-                    ? `Downloading: ${percent}% of ${mb(got.total!)}`
+                    ? t('Downloading: {percent}% of {size}', { percent, size: mb(got.total!) })
                     : got.received > 0
-                      ? `Downloading: ${mb(got.received)}`
-                      : 'Starting the download…'
+                      ? t('Downloading: {size}', { size: mb(got.received) })
+                      : t('Starting the download…')
                   : status
-                    ? 'Not installed.'
+                    ? t('Not installed.')
                     : ''}
         </p>
         {got && percent !== null && (
-          <progress max={100} value={percent} aria-label="DuckDB download" className="h-1.5 w-full accent-(--color-accent)" />
+          <progress max={100} value={percent} aria-label={t('DuckDB download')} className="h-1.5 w-full accent-(--color-accent)" />
         )}
         {failed && (
           <p role="alert" className="text-xs text-danger">

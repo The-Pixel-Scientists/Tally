@@ -12,10 +12,11 @@ import { useEffect, useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Assistant, AssistantCall } from '../engine/types.ts';
+import { locale, t } from '../i18n/index.ts';
 
 const when = (at: string) => {
   const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? at : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? at : d.toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 
 export function AssistantSettings() {
@@ -58,20 +59,22 @@ export function AssistantSettings() {
   return (
     <section aria-labelledby="pref-assistant" className="flex flex-col gap-3">
       <h3 id="pref-assistant" className="font-semibold">
-        AI assistant
+        {t('AI assistant')}
       </h3>
       <p className="text-sm text-muted">
-        Tally has no AI built in. If you use an assistant that can connect to other apps (over the Model Context Protocol), you can let it read your results and summaries and run analyses for you. It never sees the rows of your data. Unless you also let it change data, nothing it does is kept on your file.
+        {t(
+          'Tally has no AI built in. If you use an assistant that can connect to other apps (over the Model Context Protocol), you can let it read your results and summaries and run analyses for you. It never sees the rows of your data. Unless you also let it change data, nothing it does is kept on your file.',
+        )}
       </p>
       <div className="rounded-md border border-warning/40 bg-warning-soft p-3 text-sm">
-        <p className="font-medium">Before you turn this on</p>
-        <p className="text-muted">Whatever the assistant reads from Tally goes to the company that runs it, under their terms. Leave it off for data that must stay on this computer.</p>
+        <p className="font-medium">{t('Before you turn this on')}</p>
+        <p className="text-muted">{t('Whatever the assistant reads from Tally goes to the company that runs it, under their terms. Leave it off for data that must stay on this computer.')}</p>
       </div>
       <label className="flex cursor-pointer items-start gap-2">
         <input type="checkbox" className="mt-0.5 size-4 accent-(--color-accent)" checked={settings.enabled} disabled={busy} onChange={(e) => void turn({ enabled: e.target.checked })} />
         <span className="flex flex-col">
-          <span className="text-sm font-medium">Let an assistant connect to Tally</span>
-          <span className="text-xs text-muted">Off unless you turn it on. Turning it off stops the connection at once.</span>
+          <span className="text-sm font-medium">{t('Let an assistant connect to Tally')}</span>
+          <span className="text-xs text-muted">{t('Off unless you turn it on. Turning it off stops the connection at once.')}</span>
         </span>
       </label>
       {/* The second switch: only there to use while the first is on, and off again whenever the first goes off. */}
@@ -85,37 +88,37 @@ export function AssistantSettings() {
           onChange={(e) => void turn({ changes: e.target.checked })}
         />
         <span className="flex flex-col">
-          <span className="text-sm font-medium">Let it change data too</span>
+          <span className="text-sm font-medium">{t('Let it change data too')}</span>
           <span id="pref-assistant-changes" className="text-xs text-muted">
             {settings.enabled
-              ? 'It can recode, compute, label and similar changes from the Change menu, each listed in Steps as made by the assistant, and each can be undone. It can never delete cases or variables, type into cells, or merge, summarise or restructure files.'
-              : 'Turn on the connection first.'}
+              ? t('It can recode, compute, label and similar changes from the Change menu, each listed in Steps as made by the assistant, and each can be undone. It can never delete cases or variables, type into cells, or merge, summarise or restructure files.')
+              : t('Turn on the connection first.')}
           </span>
         </span>
       </label>
       {settings.enabled && (
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-medium">Paste this into your assistant's settings</p>
+            <p className="text-sm font-medium">{t("Paste this into your assistant's settings")}</p>
             <Button
               variant="quiet"
               onClick={() =>
                 void navigator.clipboard.writeText(config).then(
-                  () => say('Copied the connection settings.', 'success'),
-                  () => say('The settings could not be copied. Select them and copy instead.', 'danger'),
+                  () => say(t('Copied the connection settings.'), 'success'),
+                  () => say(t('The settings could not be copied. Select them and copy instead.'), 'danger'),
                 )
               }
             >
-              Copy
+              {t('Copy')}
             </Button>
           </div>
-          <pre className="max-h-48 overflow-auto rounded-md bg-sunken p-3 text-xs" tabIndex={0} aria-label="Connection settings">
+          <pre className="max-h-48 overflow-auto rounded-md bg-sunken p-3 text-xs" tabIndex={0} aria-label={t('Connection settings')}>
             {config}
           </pre>
           <details className="text-sm">
-            <summary className="cursor-pointer font-medium">What the assistant has asked for{calls.length ? ` (${calls.length})` : ''}</summary>
+            <summary className="cursor-pointer font-medium">{t('What the assistant has asked for')}{calls.length ? ` (${calls.length})` : ''}</summary>
             {calls.length === 0 ? (
-              <p className="mt-1 text-muted">Nothing yet.</p>
+              <p className="mt-1 text-muted">{t('Nothing yet.')}</p>
             ) : (
               <ul className="mt-1 flex max-h-48 flex-col gap-1 overflow-y-auto">
                 {calls.map((c, i) => (
