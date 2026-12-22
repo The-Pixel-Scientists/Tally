@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Optional add-ons, fetched only when the user asks (issue #137).
 //!
-//! The first is DuckDB, for very large files. An add-on is a signed
+//! There are two: DuckDB, for very large files, and `plugin-room`, the
+//! Python that plugins run in (#38). An add-on is a signed
 //! `.tar.gz` built for one Tally version and one platform, listed in the
 //! `addons.json` of that version's GitHub release. The shell:
 //!
@@ -28,12 +29,13 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::update::{Decided, Updates};
 
 /// The add-ons Tally knows. Nothing else can be installed.
-pub const KNOWN: &[&str] = &["duckdb"];
+pub const KNOWN: &[&str] = &["duckdb", "plugin-room"];
 
 /// Emitted with an [`AddonProgress`] while an add-on downloads.
 pub const PROGRESS_EVENT: &str = "addon://progress";
 
-/// Largest archive accepted, well above DuckDB's 38 MB universal macOS wheel.
+/// Largest archive accepted, well above the 38 MB of DuckDB's universal macOS
+/// wheel and what the plugins' Python and its libraries come to.
 const MAX_ARCHIVE: u64 = 256 * 1024 * 1024;
 
 /// This build's platform, as add-on archives name it.
@@ -189,7 +191,8 @@ pub fn unpack(bytes: &[u8], dest: &Path, expect: &AddonInfo) -> Result<(), Strin
         let info: AddonInfo = serde_json::from_str(&info).map_err(|e| e.to_string())?;
         if info.name != expect.name
             || info.tally != expect.tally
-            || info.platform != expect.platform
+            // "any" is for files that are the same everywhere, such as WebAssembly.
+            || (info.platform != expect.platform && info.platform != "any")
         {
             return Err(format!(
                 "The add-on is for {} {} on {}, not this Tally.",
@@ -484,6 +487,18 @@ mod tests {
     }
 
     #[test]
+    fn takes_an_archive_made_for_any_platform() {
+        let root = temp("any");
+        let dest = root.join("addons/duckdb/0.1.0");
+        let data = archive(&[("addon.json", &info_json("0.1.0", "any"))]);
+        unpack(&data, &dest, &expect()).unwrap();
+        assert!(dest.join("addon.json").is_file());
+        let other = archive(&[("addon.json", &info_json("0.2.0", "any"))]);
+        assert!(unpack(&other, &dest, &expect()).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn refuses_an_archive_for_another_version_or_platform() {
         let root = temp("mismatch");
         let dest = root.join("addons/duckdb/0.1.0");
@@ -529,6 +544,7 @@ mod tests {
     #[test]
     fn only_known_addons_and_the_release_url_shape() {
         assert!(check_name("duckdb").is_ok());
+        assert!(check_name("plugin-room").is_ok());
         assert!(check_name("../duckdb").is_err());
         assert_eq!(
             manifest_url("0.1.0"),
