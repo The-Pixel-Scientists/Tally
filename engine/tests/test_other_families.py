@@ -5,9 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data, ref
+from conftest import Study, data, ref
 from test_compare import KNOWN, close
 
+from tally_engine.datasets import Problem
 from tally_engine.procedures import run as run_procedure
 
 
@@ -584,6 +585,19 @@ def test_matching_takes_the_nearest_free_control_as_a_scan_of_every_one_would():
         tps = -np.sort(-tps)
         cal = (np.inf, 0.05, 0.2, 0.0)[trial % 4]
         assert greedy_matches(tps, cps, cal) == scan(tps, cps, cal), trial
+
+
+def test_effects_too_large_to_be_logs_are_refused_in_words(files):
+    df = pd.DataFrame({"es": [900.0, 1000.0, 1100.0], "se": [1.0, 2.0, 3.0]})
+    with pytest.raises(Problem, match="too large to be the log of a ratio"):
+        Study(files, df).run("meta_analysis", {"exp": True}, effect=["es"], se=["se"])
+
+
+def test_propensity_matching_says_what_stayed_out_of_balance(s):
+    """What is furthest out can be the score itself or one group of a factor, which are not variables of the file."""
+    out = s.run("propensity", {"caliper": 0, "treated": "0"}, treatment=["satisfied"], covariates=["age", "score1"], factors=["gender"])
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert chart["headline"].startswith("Propensity score was still out of balance after matching")
 
 
 def test_propensity_matching(s):

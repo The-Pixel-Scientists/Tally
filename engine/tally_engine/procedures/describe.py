@@ -13,7 +13,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem, code_key, missing_mask
 from ..results import (Result, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
-from . import WEIGHT_COL as W, Opt, Slot, procedure
+from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 
 ANY = ("number", "text", "date")
 CAT = ("nominal", "ordinal")
@@ -1057,5 +1057,11 @@ def multiple_response(ctx, slots, o):
         res.chart(told(bar_chart("% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True),
                        headline=f"“{top['option']}” was chosen most often",
                        description=f"A bar chart of the % of the {fmt_n(cases)} cases that answered choosing each option: {listed(ranked)}.", n=int(any_answer.sum())))
-    res.code = ctx.code_intro(names) + (f"ticked = df[{names!r}].eq({o['counted']!r} if isinstance({o['counted']!r}, str) and not {o['counted']!r}.replace('.', '').isdigit() else float({o['counted']!r}))\nanswered = ticked.any(axis=1)\nprint(100 * ticked[answered].mean())  # % of cases\n")
+    counted = (o["counted"] or "1").strip()
+    try:
+        counted = plain_code(float(counted))
+    except ValueError:
+        pass
+    ticked = f"df[{names!r}].eq({counted!r})" if o["kind"] == "dichotomy" else f"pd.get_dummies(df[{names!r}].stack()).groupby(level=0).any()"
+    res.code = ctx.code_intro(names) + f"ticked = {ticked}\nticked = ticked[ticked.any(axis=1)]  # the cases that answered\nprint(ticked.sum(), 100 * ticked.mean())  # % of cases\n"
     return res

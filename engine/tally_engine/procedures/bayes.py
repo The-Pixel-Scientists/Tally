@@ -39,6 +39,12 @@ ROBUST = Opt("robust", "Show how the answer changes with the prior", "check", Tr
 CHART = Opt("chart", "Chart of what was expected before the data and what is likely after", "check", True)
 
 
+def either_way(res, o) -> None:
+    """The sketches work out the Bayes factor for a difference either way."""
+    if o["side"] != "either":
+        res.unsaid.append("the direction looked for (they weigh a difference either way)")
+
+
 def sides(either: str, higher: str, lower: str) -> Opt:
     return Opt("side", "What to look for", "select", "either", (("either", either), ("higher", higher), ("lower", lower)),
                hint="Choose a direction only if you expected it before seeing the data.")
@@ -224,6 +230,7 @@ def bayes_ttest_one(ctx, slots, o):
             "headline": headline(f"Evidence that the average of {label} is not {mu:g}", f"Evidence that the average of {label} is {mu:g}", f"Too little evidence to say whether the average of {label} is {mu:g}"),
         }, plus=mu)
     n0 = slots["vars"][0]
+    either_way(res, o)
     res.code = ctx.code_intro(slots["vars"]) + CODE + f"x = df[{n0!r}].dropna() - {mu!r}\nprint(bf10(x.mean() / x.sem(), len(x), len(x) - 1, {MEAN_WIDTHS[o['prior']]:.6g}))\n"
     return res
 
@@ -276,6 +283,7 @@ def bayes_ttest_independent(ctx, slots, o):
         if big > 2 * small:
             res.notice(f"The spread of {label} is more than twice as large in one group as in the other, and this test takes them to be alike. Check the answer against Welch's line of the ordinary t-test.", "warn")
     n0 = slots["vars"][0]
+    either_way(res, o)
     res.code = ctx.code_intro(slots["vars"] + [by]) + CODE + (f"from scipy import stats\na, b = [df.loc[df[{by!r}] == g, {n0!r}].dropna() for g in {pair!r}]\n"
                                                               f"print(bf10(stats.ttest_ind(a, b).statistic, len(a) * len(b) / (len(a) + len(b)), len(a) + len(b) - 2, {MEAN_WIDTHS[o['prior']]:.6g}))\n")
     return res
@@ -312,6 +320,7 @@ def bayes_ttest_paired(ctx, slots, o):
         "found": f"For the same {fmt_n(len(diff))} cases the average is {fmt_num(s1['mean'])} for {la} and {fmt_num(s2['mean'])} for {lb}" + (f", so {la} is {way(sd['mean'])}." if sd["mean"] else "."),
         "headline": headline(f"Evidence that {la} and {lb} differ", f"Evidence that {la} and {lb} do not differ", f"Too little evidence to say whether {la} and {lb} differ"),
     })
+    either_way(res, o)
     res.code = ctx.code_intro([a, b]) + CODE + f"pair = df[[{a!r}, {b!r}]].dropna()\nx = pair[{a!r}] - pair[{b!r}]\nprint(bf10(x.mean() / x.sem(), len(x), len(x) - 1, {MEAN_WIDTHS[o['prior']]:.6g}))\n"
     return res
 
@@ -473,6 +482,7 @@ def bayes_correlation(ctx, slots, o):
             res.chart(told(dot_chart("Correlation of each pair", [{"label": f"{r['a']} and {r['b']}", "est": r["mid"], "lo": r["lo"], "hi": r["hi"], "n": r["n"]} for r in done], x_label="Correlation") | {"credible": True},
                            headline=f"{len(yes)} of {len(done)} pairs have evidence for {says}",
                            description="The likely correlation of each pair, with a 95% credible interval: " + ", ".join(f"{r['a']} and {r['b']} {fmt_num(r['mid'])} ({fmt_num(r['lo'])} to {fmt_num(r['hi'])})" for r in done[:6]) + (" and more" if len(done) > 6 else "") + "."))
+    either_way(res, o)
     res.code = ctx.code_intro(names) + (f"from scipy import integrate, special, stats\nd = df[[{names[0]!r}, {names[1]!r}]].dropna()\nr, n, a = stats.pearsonr(d.iloc[:, 0], d.iloc[:, 1]).statistic, len(d), {1 / width:.6g}\n"
                                         "# Ly, Verhagen and Wagenmakers (2016)\nlog_l = lambda p: (n - 1) / 2 * np.log1p(-p * p) - (n - 1.5) * np.log1p(-p * r) + np.log(special.hyp2f1(.5, .5, n - .5, (1 + p * r) / 2))\n"
                                         "prior = lambda p: stats.beta.pdf((p + 1) / 2, a, a) / 2\nprint(integrate.quad(lambda p: np.exp(log_l(p) - log_l(0)) * prior(p), -1, 1, points=[r])[0])\n")
@@ -604,6 +614,7 @@ def bayes_proportion(ctx, slots, o):
                            headline=headline(f"Evidence that the share who are “{cat}” is not {at}", f"Evidence that the share who are “{cat}” is {at}", f"Too little evidence to say whether the share who are “{cat}” is {at}")(post.log_bf),
                            description=f"Two curves over the possible shares, from 0% to 100%. The dashed one is the prior, centred on {at}. After the data the likely shares centre on {mid:.1f}%, with a 95% credible interval from {lo:.1f}% to {hi:.1f}%.", n=n))
     n0 = slots["vars"][0]
+    either_way(res, o)
     res.code = ctx.code_intro(slots["vars"]) + (f"from scipy import integrate, special, stats\nx = df[{n0!r}].dropna()\nk, n, p0 = int((x == {plain_code(counted)!r}).sum()), len(x), {p0!r}\n"
                                                 f"at = special.logit(p0)\nlik = lambda u: np.exp(stats.binom.logpmf(k, n, special.expit(u)) - stats.binom.logpmf(k, n, p0))\n"
                                                 f"print(integrate.quad(lambda u: lik(u) * stats.logistic.pdf(u, at, {SHARE_WIDTHS[o['prior']]:.6g}), at - 20, at + 20, points=[special.logit((k + .5) / (n + 1))])[0])\n")

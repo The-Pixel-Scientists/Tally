@@ -263,7 +263,7 @@ export interface Result {
   title: string;
   procedure: string;
   blocks: Block[];
-  /** A short script that repeats the core of the result. */
+  /** The method in a few lines of Python, with a note of what they leave out. */
   code: string;
   /** A full script that repeats the result exactly. */
   script: string;

@@ -279,7 +279,7 @@ TOOLS = [
     {"name": "describe_analysis", "title": "Describe an analysis", "description": "What an analysis needs: its slots (which variables go where) and its options.",
      "inputSchema": {"type": "object", "properties": {"analysis": {"type": "string"}}, "required": ["analysis"], "additionalProperties": False}},
     {"name": "run_analysis", "title": "Run an analysis",
-     "description": "Run an analysis on a file and give its findings, tables, the words about its charts and the Python script that repeats it. Nothing is kept on the file.",
+     "description": "Run an analysis on a file and give its findings, tables, the words about its charts and a few lines of Python that show the method and say what they leave out. Nothing is kept on the file.",
      "inputSchema": {"type": "object", "properties": {**FILE_ARG, "analysis": {"type": "string"},
                                                        "slots": {"type": "object", "description": "Slot id to a list of variable names, as describe_analysis shows.", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
                                                        "options": {"type": "object", "description": "Option id to value. Left out, each option keeps its default."}},

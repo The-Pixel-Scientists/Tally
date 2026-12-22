@@ -170,7 +170,7 @@ def correlations(ctx, slots, o):
                        description=f"A scatter plot for each pair of {', '.join(labels[n] for n in names)}, for {fmt_n(len(whole))} cases with every value, with each pair's {SYMBOL[method]} written in its panel.",
                        n=len(whole)))
     fn = {"pearson": "pearson", "spearman": "spearman", "kendall": "kendall"}[method]
-    res.code = ctx.code_intro(names) + f"print(df[{names!r}].corr(method={fn!r}))\nfrom scipy import stats\npair = df[[{names[0]!r}, {names[1]!r}]].dropna()\nprint(stats.{'pearsonr' if method == 'pearson' else 'spearmanr' if method == 'spearman' else 'kendalltau'}(pair[{names[0]!r}], pair[{names[1]!r}]))\n"
+    res.code = ctx.code_intro(names) + (f"df = df[{names!r}].dropna()\n" if o["missing"] == "listwise" else "") + f"print(df[{names!r}].corr(method={fn!r}))\nfrom scipy import stats\npair = df[[{names[0]!r}, {names[1]!r}]].dropna()\nprint(stats.{'pearsonr' if method == 'pearson' else 'spearmanr' if method == 'spearman' else 'kendalltau'}(pair[{names[0]!r}], pair[{names[1]!r}]))\n"
     return res
 
 

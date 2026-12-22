@@ -50,12 +50,14 @@ decorator.
 
 ## Watch out for
 
-- "Show the code" on a result gives two things. The first is a script that runs this folder's own
+- A result comes with two kinds of code. The first, "Copy script", is a script that runs this folder's own
   code again (`../replay.py`), which is what repeats a result exactly; an analysis gets it without
   doing anything, as long as it reads the file through `ctx` and gives the same figures on every run
   (seed anything random). The second is `res.code`, a short sketch of the method in pandas and SciPy
-  for someone reading along. It leaves out the filter and the survey weighting, so the page shows it
-  only for an unweighted result. Keep each analysis's `res.code` true to what the function does.
+  for someone reading along, shown under the result. Keep each analysis's `res.code` true to what the
+  function does, options included; for one it cannot show, add a few words to `res.unsaid`. `sketch.py` adds
+  the note of what the lines leave out: those words, and any weight, sampling design or variable they do
+  not use. `../../tests/test_sketch.py` runs every sketch, so a new analysis needs a line there.
 - A chart is one of eight kinds the page can draw (bar, hist, box, scatter, line, heat, forest,
   segments). A ninth kind needs a drawing function in the interface and its test.
 - An analysis that would take minutes or a great deal of memory says so and stops (a `Problem`), as

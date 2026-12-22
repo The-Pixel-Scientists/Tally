@@ -123,7 +123,8 @@ def chisquare_gof(ctx, slots, o):
                        description=f"Pairs of bars for each of {len(rows) - 1} categories of {ctx.short(name)}: the count observed beside the count expected ({fmt_p(p)}).",
                        n=float(obs.sum())))
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\ncounts = df[{n0!r}].value_counts().sort_index()\nprint(stats.chisquare(counts))\n"
+    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\ncounts = df[{n0!r}].value_counts().sort_index()\n" + (
+        f"shares = np.array({parse_numbers(o['expected'])!r})\nprint(stats.chisquare(counts, shares / shares.sum() * counts.sum()))\n" if parse_numbers(o["expected"]) else "print(stats.chisquare(counts))\n")
     return res
 
 

@@ -48,6 +48,12 @@ def ordered(ctx, slots, extra=()):
     return name, y, labels
 
 
+def in_order(slots) -> str:
+    """The series in time order, as the sketch of the method writes it."""
+    name, by = slots["series"][0], slots["time"]
+    return f"df.sort_values({by[0]!r}).dropna(subset={[name] + by!r})[{name!r}]" if by else f"df[{name!r}].dropna()"
+
+
 def file_order(res, ctx, slots) -> None:
     """Say so when no variable gave the time order: the cases were taken
     as periods in the order they stand in the file (#193), which on a
@@ -144,7 +150,7 @@ def autocorrelation(ctx, slots, o):
                        (f"{title} stood out at lag{'s' if len(beyond) > 1 else ''} " + ", ".join(str(b) for b in beyond[:8]) + (" and more" if len(beyond) > 8 else "")) if beyond else f"No {title.lower()} stood out from zero",
                        f"The {title.lower()[:-1]} of {ctx.short(name, 40)}" + (" (differenced)" if o["difference"] else "") + f" at each lag from 1 to {lags}. Bars beyond the lines at ±{bound:.3f} differ from zero at the 5% level.",
                        n=n, n_label="periods"))
-    res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.stattools import acf, pacf\ny = df[{name!r}].dropna()\nprint(acf(y, nlags={lags}))\nprint(pacf(y, nlags={lags}, method='ywm'))\n"
+    res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.stattools import acf, pacf\ny = {in_order(slots)}{'.diff().dropna()' if o['difference'] else ''}\nprint(acf(y, nlags={lags}))\nprint(pacf(y, nlags={lags}, method='ywm'))\n"
     return res
 
 
@@ -196,7 +202,7 @@ def decomposition(ctx, slots, o):
                    f"Four panels sharing one time axis, over {fmt_n(len(y))} periods: {who} with its trend dashed; the trend alone, a moving average over each season of {period}; "
                    f"the seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend (1.1 is 10% above it)'}, repeating every {period}; "
                    "and what is left over, where a pattern would be something the decomposition missed.", n=len(y), n_label="periods"))
-    res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.seasonal import seasonal_decompose\nd = seasonal_decompose(df[{name!r}].dropna().to_numpy(), model={o['model']!r}, period={period})\nprint(d.seasonal[:{period}])\n"
+    res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.seasonal import seasonal_decompose\nd = seasonal_decompose({in_order(slots)}.to_numpy(), model={o['model']!r}, period={period})\nprint(d.seasonal[:{period}])\n"
     return res
 
 
@@ -257,7 +263,7 @@ def smoothing(ctx, slots, o):
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, np.asarray(r.fittedvalues), fl, mean, lo, hi, ctx.short(name, 40),
                              mean - 1.281552 * sigma * grow, mean + 1.281552 * sigma * grow))
     args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
-    res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.holtwinters import ExponentialSmoothing\ny = df[{name!r}].dropna().to_numpy()\nfit = ExponentialSmoothing(y, initialization_method='estimated'{', ' + args if args else ''}).fit()\nprint(fit.params)\nprint(fit.forecast({h}))\n"
+    res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.holtwinters import ExponentialSmoothing\ny = {in_order(slots)}.to_numpy()\nfit = ExponentialSmoothing(y, initialization_method='estimated'{', ' + args if args else ''}).fit()\nprint(fit.params)\nprint(fit.forecast({h}))\n"
     return res
 
 
@@ -318,5 +324,5 @@ def arima(ctx, slots, o):
     res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(ci[-1, 0]))} to {fmt_num(float(ci[-1, 1]))}).")
     ci80 = np.asarray(fc.conf_int(alpha=0.2))
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, ci[:, 0], ci[:, 1], ctx.short(name, 40), ci80[:, 0], ci80[:, 1]))
-    res.code = ctx.code_intro([name]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = df[{name!r}].dropna().to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
+    res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = {in_order(slots)}.to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
     return res

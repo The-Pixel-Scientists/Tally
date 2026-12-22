@@ -808,7 +808,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     # ------------------------------------------------------------ analyses and their output
     def stamp(result: dict, file_name: str | None = None) -> dict:
         """A result's id and time, and the Python script that works it out
-        again (replay.py): what "Show the code" shows and a person can keep."""
+        again (replay.py): what "Copy script" copies and a person can keep."""
         result["id"] = secrets.token_hex(6)
         result["at"] = iso()
         result["script"] = replay.script([result], file_name)
