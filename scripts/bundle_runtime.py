@@ -106,6 +106,36 @@ def prune_pyarrow(python_dir: Path) -> None:
                 path.unlink()
 
 
+# Packages whose .py files stay. The "Python script with the engine" download
+# copies tally_engine's own sources into its zip (replay.bundle), and a
+# traceback in Tally's own code should show its lines.
+KEEP_SOURCES = ("tally_engine",)
+
+
+def drop_sources(python_dir: Path) -> int:
+    """Leave only compiled files for everything but KEEP_SOURCES (#49).
+
+    Each module's cached .pyc moves from __pycache__ to where its .py was,
+    which Python imports as it would the source, and the .py goes: about
+    64 MB on Linux. A module that has no .pyc (it did not compile) keeps its
+    source. The engine's whole test suite passes on the result as it does
+    with the sources. Returns the number of bytes saved."""
+    saved = 0
+    for source in sorted(python_dir.rglob("*.py")):
+        if source.is_symlink() or any(part in KEEP_SOURCES for part in source.relative_to(python_dir).parts):
+            continue
+        cached = sorted((source.parent / "__pycache__").glob(f"{source.stem}.*.pyc"))
+        if len(cached) != 1:
+            continue
+        saved += source.stat().st_size
+        cached[0].replace(source.with_suffix(".pyc"))
+        source.unlink()
+    for cache in sorted(python_dir.rglob("__pycache__"), reverse=True):
+        if cache.is_dir() and not any(cache.iterdir()):
+            cache.rmdir()
+    return saved
+
+
 def missing_libraries(python_dir: Path) -> list[str]:
     """Libraries the runtime's own libraries need but cannot find (Linux).
 
@@ -204,6 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     # fast machine). Hash-based caches stay valid wherever the files land.
     run([str(python), "-I", "-m", "compileall", "-f", "-q", "-j", "0",
          "--invalidation-mode", "unchecked-hash", str(python_dir)])
+    print(f"Left out {drop_sources(python_dir) / 1e6:.0f} MB of library sources, keeping their compiled files")
     missing = missing_libraries(python_dir)
     if missing:
         print("The runtime's libraries need libraries it no longer has:\n  " + "\n  ".join(missing), file=sys.stderr)
