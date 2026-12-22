@@ -109,6 +109,8 @@ for (const name of readdirSync(folder).filter((f) => f.endsWith('.json'))) {
   console.log(`${name}: ${used.size - missing} of ${used.size} translated, ${missing} to do, ${gone} no longer used${flag === '--check' ? '' : ' and dropped'}.`);
 }
 
+console.log(`${used.size} pieces of text can be translated.`);
+
 if (mistakes.length) {
   console.error(mistakes.join('\n'));
   process.exit(1);

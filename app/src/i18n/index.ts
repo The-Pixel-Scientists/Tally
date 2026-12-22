@@ -14,10 +14,9 @@ type Forms = Partial<Record<Intl.LDMLPluralRule, string>>;
 type Messages = Record<string, string | Forms>;
 type Values = Record<string, string | number>;
 
-export type LanguageCode = 'en-GB' | 'cy';
-
 export interface Language {
-  code: LanguageCode;
+  /** Its BCP 47 code, such as 'fr', which also names its file. */
+  code: string;
   /** Its own name for itself, so it can be found from any other language. */
   name: string;
   /** Not yet read through by a fluent speaker. The app says so while it is in use. */
@@ -25,12 +24,11 @@ export interface Language {
   load: () => Promise<Messages>;
 }
 
-export const LANGUAGES: readonly Language[] = [
-  { code: 'en-GB', name: 'English', load: async () => ({}) },
-  { code: 'cy', name: 'Cymraeg', draft: true, load: async () => (await import('./cy.json')).default as Messages },
-];
+const ENGLISH: Language = { code: 'en-GB', name: 'English', load: async () => ({}) };
 
-const ENGLISH = LANGUAGES[0]!;
+/** Only English for now. docs/TRANSLATING.md says how to add another. */
+export const LANGUAGES: Language[] = [ENGLISH];
+
 const KEY = 'tally.language';
 const listeners = new Set<() => void>();
 let current: Language = ENGLISH;
@@ -67,7 +65,7 @@ export async function startLanguage() {
   }
 }
 
-export async function setLanguage(code: LanguageCode) {
+export async function setLanguage(code: string) {
   const language = LANGUAGES.find((l) => l.code === code) ?? ENGLISH;
   await show(language);
   try {
@@ -93,10 +91,11 @@ export const ENGINE_LANGUAGE = 'en-GB';
 
 /**
  * For Intl and toLocaleString: numbers and dates as the language writes them.
- * Chromium, and so the Windows app, has no Welsh dates or numbers, and would
- * use the system's own (American, say): British English stands in.
+ * Chromium, and so the Windows app, lacks the dates and numbers of some
+ * languages, such as Welsh, and would use the system's own (American, say):
+ * British English stands in.
  */
-export const locale = (): LanguageCode[] => [current.code, ENGLISH.code];
+export const locale = (): string[] => [current.code, ENGLISH.code];
 
 const write = (value: string | number) => (typeof value === 'number' ? value.toLocaleString(locale()) : value);
 const fill = (words: string, values?: Values) => (values ? words.replace(/\{(\w+)\}/g, (all, name: string) => (name in values ? write(values[name]!) : all)) : words);
@@ -119,7 +118,7 @@ export const t = (english: string, values?: Values): string => fill(lookUp(engli
 
 /**
  * Text that depends on a count: plural(n, '{n} case', '{n} cases'). Languages
- * have more forms than English's two (Welsh has six), so never build one by
+ * have more forms than English's two (Polish has four), so never build one by
  * adding an s. The second wording is the key.
  */
 export function plural(n: number, one: string, other: string, values?: Values): string {
