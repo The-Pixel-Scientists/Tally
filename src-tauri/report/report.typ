@@ -29,6 +29,8 @@
 #show figure.caption: set text(size: 9.5pt)
 #show figure: set block(breakable: true)
 #show figure.where(kind: table): set figure.caption(position: top)
+// A caption above a table never sits alone at the foot of a page (#272).
+#show figure.caption.where(position: top): it => block(sticky: true, it)
 #show figure.where(kind: table): set align(start)
 #show table: set text(number-width: "tabular")
 
