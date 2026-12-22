@@ -438,7 +438,7 @@ def wilcoxon(ctx, slots, o):
     ma, mb = float(np.median(x)), float(np.median(y))
     up, down, same = int((d > 0).sum()), int((d < 0).sum()), int((d == 0).sum())
     first, second = ctx.short_pair(a, b)
-    res.plain(f"From {first} to {second}, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
+    res.plain(f"From “{first}” to “{second}”, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
     res.sentence(f"{ctx.short(b)} (Mdn = {fmt_num(mb)}) was {'significantly ' + ('higher' if pos > neg else 'lower') + ' than' if significant(p) else 'not significantly different from'} {ctx.short(a)} (Mdn = {fmt_num(ma)}), z = {fmt_num(z)}, {fmt_p(p)}, r = {fmt_num(r)}.")
     if o["sign"]:
         k, m = int((nz > 0).sum()), len(nz)
@@ -487,7 +487,7 @@ def friedman(ctx, slots, o):
     res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Kendall's W")], [{"chi": chi, "df": k - 1, "p": p, "w": W}], ["Kendall's W runs from 0 (no agreement in the ordering) to 1 (everyone ranks the measures the same way)."])
     res.sentence(f"Scores {'differed' if significant(p) else 'did not differ significantly'} across the {k} measures, χ²({k - 1}) = {fmt_num(chi)}, {fmt_p(p)}, Kendall's W = {fmt_num(W, 3)}.")
     hi, lo = max(rank_rows, key=lambda r: r["mean_rank"]), min(rank_rows, key=lambda r: r["mean_rank"])
-    res.plain(f"For the same {fmt_n(n)} cases, answers tended to be highest for {hi['measure']} and lowest for {lo['measure']}. {chance(p)}")
+    res.plain(f"For the same {fmt_n(n)} cases, answers tended to be highest for “{hi['measure']}” and lowest for “{lo['measure']}”. {chance(p)}")
     if o["posthoc"] and k <= 8:
         m = k * (k - 1) // 2
         rows = []

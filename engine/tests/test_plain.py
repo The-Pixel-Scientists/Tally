@@ -36,7 +36,7 @@ def test_the_plain_sentence_comes_first_and_no_download_repeats_it(study):
 def test_wilcoxon_says_how_many_went_up_and_down(study):
     df = pd.DataFrame({"before": [1, 2, 3, 4, 5, 6, 7, 8] * 5, "after": [2, 3, 3, 6, 4, 8, 9, 9] * 5})
     out = study(df).run("wilcoxon", first=["before"], second=["after"])
-    assert out.plain()[0].startswith("From before to after, 30 of the 40 cases went up, 5 went down and 5 stayed the same.")
+    assert out.plain()[0].startswith("From “before” to “after”, 30 of the 40 cases went up, 5 went down and 5 stayed the same.")
 
 
 def test_wilcoxon_labels_keep_the_words_that_differ(study):
