@@ -40,6 +40,10 @@ a minute and need no R.
   list. `reference/make_design_reference.R` writes the figures and needs R's `survey`, `VGAM` and
   `ordinal` packages; a block added to it can be run on its own when those are not to hand, and its
   figures pasted into the JSON file in the file's own layout.
+- `test_bayes.py`: the Bayesian tests, compared with R's BayesFactor package
+  (`reference/bayes_reference.json`): every Bayes factor under three priors, and every credible interval
+  against a simulated posterior. `reference/make_bayes_reference.R` writes the figures and needs R's
+  `BayesFactor`.
 - `test_base.py`: what a percentage is out of when a variable has "don't know" and "refused" marked
   as missing. A file read on the "everyone asked" base must give the table, the intervals and
   the test the same data gives with those codes not marked at all, and must give every average and

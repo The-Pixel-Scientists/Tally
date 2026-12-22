@@ -19,7 +19,7 @@ from scipy import stats
 
 from .datasets import json_value
 
-FORMATS = ("text", "int", "n", "num", "num1", "num2", "num4", "pct", "p", "auto")
+FORMATS = ("text", "int", "n", "num", "num1", "num2", "num4", "pct", "p", "bf", "auto")
 
 
 def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
@@ -92,7 +92,7 @@ def format_value(v, fmt: str = "num") -> str:
         return f"{v:,.{int(fmt[3])}f}"
     if fmt == "auto" and whole and abs(v) < 1e15:
         return f"{v:,.0f}"
-    if v != 0 and abs(v) < 0.001:
+    if v != 0 and abs(v) < 0.001 or fmt == "bf" and v >= 1e6:      # a Bayes factor can run to hundreds of digits
         return f"{v:.2e}"
     return f"{v:,.2f}" if abs(v) >= 100 else f"{v:.3f}"
 

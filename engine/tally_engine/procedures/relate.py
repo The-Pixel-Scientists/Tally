@@ -59,13 +59,18 @@ def strength(r: float) -> str:
     return size_word(r, R_CUTS, ("negligible", "weak", "moderate", "strong"))
 
 
+def together(ctx, a, b, r: float) -> str:
+    """How two measures move together, in everyday words (#275)."""
+    if abs(r) < 0.1:
+        return f"{ctx.short(a)} and {ctx.short(b)} barely move together: knowing one tells you almost nothing about the other."
+    way = "higher" if r > 0 else "lower"
+    return (f"Cases with a higher {ctx.short(a)} tended to have a {way} {ctx.short(b)}: a {strength(r)} link, "
+            f"{fmt_num(r)} on a scale where 0 is none and {'1' if r > 0 else '-1'} is a perfect line.")
+
+
 def plain_pair(ctx, a, b, c) -> str:
     """Basic's first sentence for two measures (#275)."""
-    if abs(c["r"]) < 0.1:
-        return f"{ctx.short(a)} and {ctx.short(b)} barely move together: knowing one tells you almost nothing about the other. {chance(c['p'], 'link')}"
-    way = "higher" if c["r"] > 0 else "lower"
-    return (f"Cases with a higher {ctx.short(a)} tended to have a {way} {ctx.short(b)}: a {strength(c['r'])} link, "
-            f"{fmt_num(c['r'])} on a scale where 0 is none and {'1' if c['r'] > 0 else '-1'} is a perfect line. {chance(c['p'], 'link')}")
+    return f"{together(ctx, a, b, c['r'])} {chance(c['p'], 'link')}"
 
 
 def describe_pair(ctx, a, b, c, method) -> str:

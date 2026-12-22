@@ -17,6 +17,7 @@ is the map of the engine as a whole; this note says which file does what.
 | `procedures/` | The analyses, one file for each family. |
 | `models.py`, `survey.py` | What the analyses share. `survey.py`: estimates from weighted survey data, and the sampling design (strata and clusters) the weights carry. `models.py`: fitting models with readable names, with or without a weight, a cluster or fixed effects. |
 | `chooser.py` | "What do you want to find out?": from a goal and the variables put forward to the analysis that fits, with the reason in plain words. |
+| `bayes.py` | The sums behind the Bayesian tests: Bayes factors and posteriors by numerical integration, with nothing random in them. |
 | `results.py` | What an analysis hands back (tables, charts, sentences, notices) and how a number is rounded for each kind of column. |
 | `project.py` | Project files (`.tally`): saving a file with its description and results to one zip, and opening one, someone else's included, without trusting anything in it. |
 | `readers.py` | The formats read without a library: OpenDocument spreadsheets (odfpy is LGPL, so the standard library reads them), JSON and JSON Lines, and a table pasted from the clipboard. |
