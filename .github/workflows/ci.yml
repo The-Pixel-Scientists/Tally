@@ -340,25 +340,29 @@ jobs:
       # runner, and veraPDF never ships with Tally.
       - name: Check the PDF/UA-1 sample with veraPDF
         env:
-          VERAPDF_VERSION: 1.28.2
           SAMPLES: ${{ runner.temp }}/pdf-samples
         run: |
-          dir="$RUNNER_TEMP/verapdf"
-          mkdir -p "$dir"
-          cat > "$dir/pom.xml" <<POM
-          <project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>
-          <groupId>tally</groupId><artifactId>verapdf</artifactId><version>1</version>
-          <dependencies><dependency><groupId>org.verapdf.apps</groupId><artifactId>greenfield-apps</artifactId><version>${VERAPDF_VERSION}</version></dependency></dependencies>
-          </project>
-          POM
-          mvn --batch-mode --quiet --strict-checksums -Dmaven.wagon.http.retryHandler.count=3 \
-            -f "$dir/pom.xml" org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy-dependencies \
-            -DoutputDirectory="$dir/lib"
-          # Every jar Maven fetched must be one pinned in tool-checksums.sha256.
+          # The jars come straight from Maven Central, one request each,
+          # rather than through Maven: resolving plugins and POMs made dozens
+          # of requests and tripped Central's rate limit (HTTP 429). Google's
+          # mirror of Central comes first; the hashes below make any copy safe.
+          lib="$RUNNER_TEMP/verapdf/lib"
+          mkdir -p "$lib"
+          grep -v '^#' .github/verapdf-jars.txt | while IFS=: read -r group artifact version; do
+            [ -n "$group" ] || continue
+            jar="$artifact-$version.jar"
+            where="${group//.//}/$artifact/$version/$jar"
+            for base in https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do
+              curl --fail --silent --show-error --location --retry 4 --retry-delay 5 --retry-all-errors \
+                --output "$lib/$jar" "$base/$where" && break
+            done
+            [ -s "$lib/$jar" ] || { echo "::error::could not fetch $jar"; exit 1; }
+          done
+          # Every jar must be one pinned in tool-checksums.sha256.
           sums="$GITHUB_WORKSPACE/.github/tool-checksums.sha256"
-          (cd "$dir/lib" && for jar in *.jar; do
+          (cd "$lib" && for jar in *.jar; do
             grep -E "^[0-9a-f]{64}  ${jar//./\\.}\$" "$sums" || { echo "::error::$jar is not pinned in tool-checksums.sha256"; exit 1; }
           done | sha256sum --strict --check --quiet)
-          out=$(java -cp "$dir/lib/*" org.verapdf.apps.GreenfieldCliWrapper --flavour ua1 --format text "$SAMPLES/sample-ua1.pdf")
+          out=$(java -cp "$lib/*" org.verapdf.apps.GreenfieldCliWrapper --flavour ua1 --format text "$SAMPLES/sample-ua1.pdf")
           echo "$out"
           grep -q '^PASS ' <<<"$out"

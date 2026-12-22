@@ -1,7 +1,7 @@
 # SHA-256 of each CI tool release file, checked by .github/scripts/fetch-tool.sh.
 # Update a line in the same pull request that moves the tool version.
 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks_8.30.1_linux_x64.tar.gz
-# veraPDF 1.28.2 and what Maven resolves for it (ci.yml, shell job); every jar in the folder must be listed.
+# veraPDF 1.28.2 and the jars it needs (listed in verapdf-jars.txt, fetched by the shell job in ci.yml); every jar must be listed here.
 847b0d5ac9effa76d310db92dfb8e11a67c94f70271f54971fcbc75a358abf01  core-1.28.2.jar
 b11601c1644fc06ac09190632b7fc172946a707b55e976acbe804a25ab8500be  feature-reporting-1.28.2.jar
 687d4d8bcfec48c9f7e931cf78ed061f1eeccfba55d4cdc000ba9b4d8aa46ce6  greenfield-apps-1.28.2.jar

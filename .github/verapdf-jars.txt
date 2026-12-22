@@ -1,0 +1,22 @@
+# The jars veraPDF 1.28.2 needs, as group:artifact:version, fetched from
+# Maven Central by the shell job in ci.yml and checked against tool-checksums.sha256.
+# Made with mvn dependency:list on org.verapdf.apps:greenfield-apps; update both files together.
+org.verapdf.apps:greenfield-apps:1.28.2
+org.verapdf:validation-model:1.28.2
+org.verapdf:parser:1.28.2
+org.verapdf:pdf-model:1.28.2
+org.verapdf:core:1.28.2
+org.verapdf:verapdf-xmp-core:1.28.2
+org.mozilla:rhino:1.7.13
+com.fasterxml.jackson.core:jackson-databind:2.15.0
+com.fasterxml.jackson.core:jackson-annotations:2.15.0
+com.fasterxml.jackson.core:jackson-core:2.15.0
+net.java.dev.stax-utils:stax-utils:20070216
+org.verapdf:feature-reporting:1.28.2
+org.verapdf:metadata-fixer:1.28.2
+org.verapdf.apps:gui:1.28.2
+com.beust:jcommander:1.81
+javax.xml.bind:jaxb-api:2.3.1
+javax.activation:javax.activation-api:1.2.0
+com.sun.xml.bind:jaxb-core:2.3.0.1
+com.sun.xml.bind:jaxb-impl:2.3.2
