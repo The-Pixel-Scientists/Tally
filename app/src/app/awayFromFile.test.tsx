@@ -7,6 +7,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
+import { EngineError } from '../engine/client.ts';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import type { Engine } from '../engine/index.ts';
@@ -121,4 +122,19 @@ it('does not bring a removed result back with the answer to an earlier move', as
   });
   expect(store.output.map((r) => r.id)).toEqual((await engine.output(sample)).map((r) => r.id));
   expect(store.output.some((r) => r.id === kept[1]!.id)).toBe(false);
+});
+
+it('asks about each of two snapshots opened together, one after the other', async () => {
+  const { engine } = await two();
+  const asked = new EngineError('Choose a table.', 409, { choose_table: { created: '2026-12-01T10:30:00.000Z', model_version: 10, tables: [] } });
+  const upload = vi.spyOn(engine, 'upload').mockRejectedValue(asked);
+  await act(async () => {
+    await Promise.all([store.upload(new File([''], 'north.sql')), store.upload(new File([''], 'south.sql'))]);
+  });
+  expect(store.tableChoice?.name).toBe('north.sql');
+  await act(async () => store.answerTable(null));
+  expect(store.tableChoice?.name).toBe('south.sql');
+  await act(async () => store.answerTable({ table: 'fct_commitment' }));
+  expect(upload.mock.lastCall![0].name).toBe('south.sql');
+  expect(upload.mock.lastCall![1]).toMatchObject({ table: 'fct_commitment' });
 });
