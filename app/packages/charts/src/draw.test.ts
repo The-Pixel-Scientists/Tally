@@ -317,3 +317,15 @@ describe('chart words, version 2 (#78)', () => {
     expect(describeChart(bar)).toMatch(/^Bar chart of %/);
   });
 });
+
+describe('Table figures', () => {
+  it('writes each column with the same places, so a whole number lines up with the rest (#272)', () => {
+    const s: Chart = { kind: 'scatter', title: 'Points', x_label: 'Age', y_label: 'Score', points: [[30, 65.36], [41, 68], [52, 70.5]] };
+    expect(chartTable(s)?.rows).toEqual([['30', '65.360'], ['41', '68.000'], ['52', '70.500']]);
+    const box: Chart = {
+      kind: 'box', title: 'Spread', x_label: 'Group', y_label: 'Score',
+      groups: [{ name: 'a', n: 4, lo: 1, q1: 2, median: 3, q3: 4, hi: 5, mean: 3 }, { name: 'b', n: 4, lo: 1, q1: 2.5, median: 3, q3: 4, hi: 5, mean: 3.25 }],
+    } as Chart;
+    expect(chartTable(box)?.rows).toEqual([['a', '4', '1', '2.000', '3', '4', '5', '3.000'], ['b', '4', '1', '2.500', '3', '4', '5', '3.250']]);
+  });
+});

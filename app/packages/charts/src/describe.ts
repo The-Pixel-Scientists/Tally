@@ -24,6 +24,23 @@ export const TABLE_ROWS = 200;
 
 const num = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? '' : fixed(v, d));
 const auto = (v: number) => (Number.isInteger(v) ? String(v) : num(v, Math.abs(v) >= 100 ? 1 : 3));
+/**
+ * One column's way of writing its numbers: whole numbers alone stay whole, and
+ * otherwise every figure takes the same places, so 68 reads "68.000" beside
+ * "65.360" rather than "68" (#272).
+ */
+function column(values: readonly (number | null | undefined)[]): (v: number) => string {
+  const seen = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  if (seen.every(Number.isInteger)) return (v) => num(v, 0);
+  const d = seen.some((v) => !Number.isInteger(v) && Math.abs(v) < 100) ? 3 : 1;
+  return (v) => num(v, d);
+}
+/** Each of a set of groups' five figures and mean, written column by column. */
+function boxRows(groups: { name: string; n: number; lo: number; q1: number; median: number; q3: number; hi: number; mean: number }[]): string[][] {
+  const keys = ['lo', 'q1', 'median', 'q3', 'hi', 'mean'] as const;
+  const f = keys.map((k) => column(groups.map((g) => g[k])));
+  return groups.map((g) => [g.name, String(g.n), ...keys.map((k, i) => f[i]!(g[k]))]);
+}
 const list = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
 
@@ -56,26 +73,31 @@ export function chartTable(chart: Chart): ChartTable | null {
       return {
         caption: chart.title,
         columns: [chart.x_label || 'Group', 'N', 'Lowest', 'Lower quartile', 'Median', 'Upper quartile', 'Highest', 'Mean'],
-        rows: chart.groups.map((g) => [g.name, String(g.n), auto(g.lo), auto(g.q1), auto(g.median), auto(g.q3), auto(g.hi), auto(g.mean)]),
+        rows: boxRows(chart.groups),
       };
-    case 'hist':
-      return { caption: chart.title, columns: ['From', 'To', chart.y_label || 'Count'], rows: chart.bins.map((b) => [auto(b.x0), auto(b.x1), String(b.count)]) };
+    case 'hist': {
+      const edge = column(chart.bins.flatMap((b) => [b.x0, b.x1]));
+      return { caption: chart.title, columns: ['From', 'To', chart.y_label || 'Count'], rows: chart.bins.map((b) => [edge(b.x0), edge(b.x1), String(b.count)]) };
+    }
     case 'heat':
       return { caption: chart.title, columns: [chart.y_label && chart.x_label ? `${chart.y_label} by ${chart.x_label.toLowerCase()}` : '', ...chart.cols], rows: chart.rows.map((r, i) => [r, ...chart.cols.map((_, j) => num(chart.values[i]?.[j], chart.decimals))]) };
     case 'line': {
       const v = (x: number | null | undefined) => (x === null || x === undefined ? '' : `${fixed(x, Math.max(1, chart.decimals))}${chart.suffix}`);
+      const at = column(chart.x.filter((x): x is number => typeof x === 'number'));
       const all = chart.x.map((x, i) => [
-        typeof x === 'number' ? auto(x) : x,
+        typeof x === 'number' ? at(x) : x,
         ...chart.series.map((s) => (s.lo && s.hi && s.lo[i] != null ? `${v(s.values[i])} (${v(s.lo[i])} to ${v(s.hi[i])}${s.lo2 && s.hi2 && s.lo2[i] != null ? `; ${s.bands?.[1] ?? 'inner'} ${v(s.lo2[i])} to ${v(s.hi2[i])}` : ''})` : v(s.values[i]))),
       ]);
       return { caption: chart.title, columns: [chart.x_label || 'x', ...chart.series.map((s) => s.name)], ...cap(all, 'points') };
     }
     case 'scatter': {
       const grouped = Boolean(chart.groups?.length);
+      const fx = column(chart.points.map((p) => p[0]));
+      const fy = column(chart.points.map((p) => p[1]));
       const all = chart.points.map(([x, y, g], i) => [
         ...(chart.labels ? [chart.labels[i] ?? ''] : []),
-        auto(x!),
-        auto(y!),
+        fx(x!),
+        fy(y!),
         ...(grouped ? [chart.groups![g ?? 0] ?? ''] : []),
       ]);
       return {
@@ -87,7 +109,8 @@ export function chartTable(chart: Chart): ChartTable | null {
     case 'segments': {
       // Each joined pair, by the height at which it joined, lowest first.
       const joins = chart.segments.map((s) => Math.max(...s.map((p) => p[1]))).sort((a, b) => a - b);
-      return { caption: chart.title, columns: ['Join', chart.y_label || 'Height'], ...cap(joins.map((h, i) => [String(i + 1), auto(h)]), 'joins') };
+      const height = column(joins);
+      return { caption: chart.title, columns: ['Join', chart.y_label || 'Height'], ...cap(joins.map((h, i) => [String(i + 1), height(h)]), 'joins') };
     }
     case 'forest':
       return {
@@ -99,7 +122,7 @@ export function chartTable(chart: Chart): ChartTable | null {
       return {
         caption: chart.title,
         columns: [chart.y_label || 'Group', 'N', 'Lowest', 'Lower quartile', 'Median', 'Upper quartile', 'Highest', 'Mean'],
-        rows: chart.groups.map((g) => [g.name, String(g.n), auto(g.lo), auto(g.q1), auto(g.median), auto(g.q3), auto(g.hi), auto(g.mean)]),
+        rows: boxRows(chart.groups),
       };
     case 'dots':
       return {
@@ -119,7 +142,10 @@ export function chartTable(chart: Chart): ChartTable | null {
     }
     case 'slope': {
       const [a, b] = chart.labels;
-      const all = chart.pairs.map(([x, y], i) => [String(i + 1), auto(x), auto(y), auto(y - x)]);
+      const fa = column(chart.pairs.map((p) => p[0]));
+      const fb = column(chart.pairs.map((p) => p[1]));
+      const fd = column(chart.pairs.map(([x, y]) => y - x));
+      const all = chart.pairs.map(([x, y], i) => [String(i + 1), fa(x), fb(y), fd(y - x)]);
       return { caption: chart.title, columns: ['Case', a, b, `${b} less ${a}`], ...cap(all, 'cases') };
     }
     case 'residuals': {
@@ -154,10 +180,11 @@ export function chartTable(chart: Chart): ChartTable | null {
     case 'survival': {
       const pct = (v: number) => `${fixed(v, 1)}%`;
       const at = (g: SurvivalChart['groups'][number], t: number) => [...g.steps].reverse().find((st) => st[0] <= t) ?? g.steps[0]!;
+      const time = column(chart.times);
       const rows = chart.times.flatMap((t, k) =>
         chart.groups.map((g) => {
           const [, s, lo, hi] = at(g, t);
-          return [auto(t), ...(chart.groups.length > 1 ? [g.name] : []), pct(s), `${pct(lo)} to ${pct(hi)}`, (g.at_risk[k] ?? 0).toLocaleString('en-GB')];
+          return [time(t), ...(chart.groups.length > 1 ? [g.name] : []), pct(s), `${pct(lo)} to ${pct(hi)}`, (g.at_risk[k] ?? 0).toLocaleString('en-GB')];
         }),
       );
       return { caption: chart.title, columns: [chart.x_label || 'Time', ...(chart.groups.length > 1 ? ['Group'] : []), chart.y_label || 'Surviving', '95% band', 'At risk'], rows };
