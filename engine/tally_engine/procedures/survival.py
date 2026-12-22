@@ -10,10 +10,10 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..models import build_design
+from ..models import build_design, check_settled
 from ..results import Result, col, fmt_num, fmt_p, forest_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
-from .predict import large_units, reference_note
+from .predict import large_units, ratios, reference_note
 
 NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
@@ -196,8 +196,7 @@ def cox(ctx, slots, o):
     beta, cov, ll1, ll0 = r if r else (np.full(p, np.nan), np.full((p, p), np.nan), 0.0, 0.0)
     with np.errstate(invalid="ignore"):
         se = np.sqrt(np.diag(cov))
-    if not np.all(np.isfinite(se)) or np.max(np.abs(beta)) > 30 or np.max(np.abs(beta) + 1.96 * se) > 700:      # past 700 the interval's ends are beyond what a number can hold
-        raise Problem("The model did not settle on an answer: a predictor picks out the cases with the event perfectly. Take one out, or combine small groups.")
+    check_settled(beta, cov, X, "The model did not settle on an answer: a predictor picks out the cases with the event perfectly. Take one out, or combine small groups.")
     lr = 2 * (ll1 - ll0)
     wald = float(beta @ np.linalg.solve(cov, beta))
     risk = X @ beta
@@ -209,7 +208,7 @@ def cox(ctx, slots, o):
     rows = []
     for j, name in enumerate(d.names[1:]):
         z = beta[j] / se[j]
-        rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), "exp": math.exp(beta[j]), "exp_lo": math.exp(beta[j] - 1.959964 * se[j]), "exp_hi": math.exp(beta[j] + 1.959964 * se[j])})
+        rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), **ratios(name, beta[j], beta[j] - 1.959964 * se[j], beta[j] + 1.959964 * se[j])})
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("exp", "Hazard ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
               ["A hazard ratio above 1 means the event comes sooner as the predictor rises; below 1, later.", reference_note(d)])
     sig = [f"{x['term']} (hazard ratio {fmt_num(x['exp'])}, {fmt_p(x['p'])})" for x in rows if significant(x["p"])]
