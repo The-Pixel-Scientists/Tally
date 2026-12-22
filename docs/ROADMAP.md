@@ -61,7 +61,7 @@ split into a package of its own, and a text description for every chart. It
 settles where the chart code lives so that v1.0's own chart and PDF export
 work is not redone.
 
-A LaTeX source export follows after v1.3 and is not yet dated.
+A LaTeX source export (#106) is built ahead of v1.3: the engine writes a zip of report.tex and its figures.
 
 ## Later
 

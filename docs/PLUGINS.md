@@ -16,7 +16,8 @@ its own inside Tally's window, shut off by the browser that draws the window.
 - It starts fresh for every run and is gone when the run ends, so it cannot keep
   anything.
 - It answers with sentences, tables and charts, which Tally draws. Links are
-  taken out.
+  taken out, and so is an equals sign at the start of a cell, which a spreadsheet
+  would read as a formula.
 
 Every result says which plugin it came from, who wrote it, and that Tally has
 not checked its figures.

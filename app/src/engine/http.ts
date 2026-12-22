@@ -9,7 +9,7 @@ import { EngineError, isPlugin } from './client.ts';
 import { runInRoom } from '../plugins/room.ts';
 import type { RoomWork } from '../plugins/room.ts';
 import type { Engine, PluginFile, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, Plugin, Plugins } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Plugin, Plugins } from './types.ts';
 
 import type { EngineState } from './client.ts';
 
@@ -140,6 +140,8 @@ export function httpEngine(info: () => EngineInfo): Engine {
     },
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
     cautions: async (id, goal, slots) => (await call<{ cautions: Caution[] }>('POST', `${f(id)}/cautions`, { goal, slots })).cautions,
+    // The engine's warnings are about its own analyses; what a plugin needs, only its author knows.
+    checkSpec: async (id, procedure, slots) => isPlugin(procedure) ? [] : (await call<{ warnings: SpecWarning[] }>('POST', `${f(id)}/check-spec`, { procedure, slots })).warnings,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
     assistant: () => call<Assistant>('GET', '/assistant'),
     setAssistant: async (change) => {

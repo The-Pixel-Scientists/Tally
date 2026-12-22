@@ -198,7 +198,10 @@ def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | N
         return to_html(items, meta, images, charts, pictures, figure, theme).encode("utf-8"), "text/html; charset=utf-8", "html"
     if fmt == "pptx":
         return to_pptx(items, meta, images, charts, figure), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"
-    raise Problem("Output downloads as Word (docx), Excel (xlsx), slides (pptx) or a web page (html).")
+    if fmt == "tex":                    # LaTeX source with its figures, for the person's own LaTeX (#106)
+        from .latex import to_latex
+        return to_latex(to_blocks(items, meta, charts, figure=figure), images), "application/zip", "zip"
+    raise Problem("Output downloads as Word (docx), Excel (xlsx), slides (pptx), a web page (html) or LaTeX (tex).")
 
 
 # ---------------------------------------------------------------- report blocks

@@ -475,13 +475,18 @@ def hand_over(proc: Procedure, how: dict, spec: dict, files, meta: dict) -> tupl
 
 LINK = re.compile(r"(?i)\b(?:[a-z][a-z0-9+.-]{1,20}://|www\.|mailto:|data:|javascript:)\S+")
 UNSEEN = re.compile("[\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]")       # characters that hide or reorder what is written
+FORMULA = re.compile(r"^(?:[=@\s]+|\+[+=@\s-]*(?=.*[(|!]))+")
 
 
 def plain_words(text, most: int) -> str:
     """Someone else's words as Tally will show them: one line, no hidden
-    characters and no links, since a link could carry figures away with it."""
+    characters and no links, since a link could carry figures away with it.
+    Nor do they start as a spreadsheet's formula does: a table copied into one
+    would run it, and some formulas fetch an address. A leading minus is kept
+    as the sign spreadsheets read as text."""
     text = clean_name(UNSEEN.sub("", str(text)), most * 2)
-    return LINK.sub("[link removed]", text)[:most].strip()
+    text = FORMULA.sub("", LINK.sub("[link removed]", text)[:most].strip())
+    return "\N{MINUS SIGN}" + text[1:] if text.startswith("-") else text
 
 
 class _Bad(Exception):

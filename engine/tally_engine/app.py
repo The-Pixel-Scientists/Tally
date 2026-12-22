@@ -51,7 +51,7 @@ reaches a route (guard below). The person's files are their own folder
     PATCH  /files/<id>/output/<item>         retype a heading or note, or set the note under a result
     DELETE /files/<id>/output[/<result>]
     POST   /files/<id>/output/replay         run another file's analyses on this one
-    POST   /files/<id>/output/export         as Word, Excel, a web page, or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
+    POST   /files/<id>/output/export         as Word, Excel, slides, a web page, LaTeX source (a zip, #106), or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
 """
 
 from __future__ import annotations
@@ -1050,8 +1050,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     @app.post("/files/{file_id}/output/export")
     async def export_output(file_id: str, request: Request):
-        """The output as Word, Excel, a web page or a Python script that works
-        it out again, or as the blocks of a report for the page to lay out
+        """The output as Word, Excel, slides, a web page, LaTeX source ("tex":
+        a zip of report.tex and the charts as PNG figures, latex.py) or a
+        Python script that works it out again, or as the blocks of a report for the page to lay out
         ("blocks": export.to_blocks, answered as JSON). The page sends the charts it has drawn as PNG pictures
         (images: {"<result id>/<block>": data URL}), and the words and table
         it shows under each (charts: {"<result id>/<block>": {description,

@@ -19,6 +19,7 @@ import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, shown } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
+import { SpecWarnings } from './SpecWarnings.tsx';
 import { PreviewPanel } from './PreviewPanel.tsx';
 import { Presets } from './Presets.tsx';
 import { startingOptions } from './presets.ts';
@@ -240,6 +241,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
               {procedure.slots.map((slot) => (
                 <SlotPicker key={slot.id} slot={slot} variables={variables} chosen={slots[slot.id] ?? []} onChange={(names) => setSlots((s) => ({ ...s, [slot.id]: names }))} />
               ))}
+              <SpecWarnings procedure={procedure.id} slots={slots} />
             </section>
           )}
           {visible.length > 0 && (
