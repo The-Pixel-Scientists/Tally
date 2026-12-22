@@ -641,6 +641,49 @@ def test_aggregate_reads_the_file_as_an_analysis_does(files):
     assert out.N_cases.tolist() == [4.0, 2.0] and out.x_mean.tolist() == pytest.approx([12.5, 5.0]) and out.x_sd[0] == pytest.approx(np.std([10, 10, 10, 20], ddof=1)) and "counted k times" in done["say"]
 
 
+def test_a_change_with_a_variable_twice_or_none_works_or_says_so(files):
+    """What random choices in the Data menu's dialogs found: each used to stop with an error nobody planned for."""
+    from conftest import Study
+
+    st = Study(files, data("study"), weight="wt")
+    fid = st.meta["id"]
+
+    def frame_of(done):
+        return files.read_frame(files.read_meta(done["new_file"]["id"]))
+
+    # a file Aggregate made is aggregated again, by its own count of cases, which is also what is summarised
+    once = transforms.apply(files, fid, "aggregate", {"by": ["region", "gender", "region"], "measures": []})
+    first_made = frame_of(once)
+    assert list(first_made.columns) == ["region", "gender", "N_cases", "N_weighted"]
+    again = frame_of(transforms.apply(files, once["new_file"]["id"], "aggregate", {"by": ["N_cases"], "measures": [{"var": "N_cases", "fn": "mean"}]}))
+    assert list(again.columns) == ["N_cases", "N_cases_2", "N_cases_mean"] and again.N_cases_mean.tolist() == again.N_cases.tolist() == sorted(first_made.N_cases.unique())
+    # weighted, summarising the variable it groups by
+    own = frame_of(transforms.apply(files, fid, "aggregate", {"by": ["gender"], "measures": [{"var": "gender", "fn": "mean"}]}))
+    assert own.gender_mean.tolist() == pytest.approx(own.gender.tolist())
+
+    transforms.apply(files, fid, "sort", {"by": [{"var": "age", "dir": "desc"}, {"var": "age", "dir": "asc"}]})
+    ages = files.read_frame(files.read_meta(fid)).age.dropna()
+    assert ages.is_monotonic_decreasing, "a variable given twice sorts by its first place"
+    transforms.apply(files, fid, "reorder", {"order": ["age", "wt", "age"]})
+    assert [v["name"] for v in files.read_meta(fid)["variables"]][:3] == ["age", "wt", next(c for c in data("study").columns if c not in ("age", "wt"))]
+
+    for op, o, says in [
+        ("restructure", {"to": "long", "id": ["score1"], "vars": ["score1", "score2"]}, "score1 is chosen both as"),
+        ("restructure", {"to": "wide", "id": ["region"], "index": "region", "vars": ["score1"]}, "region is chosen both as"),
+        ("restructure", {"to": "wide", "id": ["region"], "vars": ["score1"]}, "says which measurement a row is"),
+        ("aggregate", {"by": ["region"], "measures": [{"fn": "mean"}]}, "variable to summarise"),
+        ("autorecode", {"into": "x"}, "Choose a variable"),
+        ("dummies", {}, "Choose a variable"),
+        ("sort", {"by": [{"dir": "asc"}]}, "variable to sort by"),
+        ("recode", {"vars": ["age"], "into": ["band"], "rules": [{"from": {"lo": "young", "hi": 30}, "to": 1}]}, "“young” is not one"),
+        ("bins", {"var": "age", "into": "band", "method": "cutpoints", "cuts": ["30", "old"]}, "“old” is not a number"),
+        ("bins", {"var": "age", "into": "band", "n": "a few"}, "between 2 and 20 bands"),
+        ("select", {"mode": "sample", "n": 10, "seed": -1}, "seed is a whole number"),
+    ]:
+        with pytest.raises(datasets.Problem, match=says):
+            transforms.apply(files, fid, op, o)
+
+
 # ---------------------------------------------------------------- the chooser
 
 def test_chooser_follows_the_textbook(files):

@@ -546,10 +546,14 @@ def glm(ctx, slots, o):
         df, y, left_out = varying_groups(ctx, df, y, fixed, "the same outcome" if fam in ("logit", "probit") else "a count of nought")
     if fam in ("poisson", "negbin") and (np.any(y < 0) or np.any(np.mod(y, 1) != 0)):
         raise Problem(f"{ctx.short(y_name)} is not a count (whole numbers, none below zero), which this kind of model needs.")
+    if fam in ("poisson", "negbin") and len(y) and not np.any(y):
+        raise Problem(f"{ctx.short(y_name)} is nought for every case used, so there is nothing to predict.")
     if fam == "gamma" and np.any(y <= 0):
         raise Problem(f"{ctx.short(y_name)} has values of zero or below, and the gamma model needs positive amounts.")
     if fam in ("logit", "probit") and not set(np.unique(y)) <= {0.0, 1.0}:
         raise Problem(f"{ctx.short(y_name)} must be coded 0 and 1 for this kind of model. Binary logistic regression takes any two categories.")
+    if fam in ("logit", "probit") and len(np.unique(y)) == 1:
+        raise Problem(f"{ctx.short(y_name)} is {y[0]:.0f} for every case used, so there is nothing to predict.")
     offset = None
     if exposure:
         if fam not in ("poisson", "negbin"):

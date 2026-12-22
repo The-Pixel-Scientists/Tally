@@ -131,13 +131,14 @@ def aggregate(files, meta: dict, o: dict) -> dict:
     """Aggregate (transforms.aggregate) for an unweighted, unfiltered file:
     one row per group, read by DuckDB from the file's Parquet a column at a
     time. Gives what transforms.aggregate gives."""
-    from .transforms import AGG, _need, _vars, aggregate_measure
+    from .transforms import AGG, _need, _vars, aggregate_measure, count_name
 
     by = _need(meta, o.get("by"))
     if not by:
         raise Problem("Choose at least one variable to group by.")
     info = _vars(meta)
-    taken = set(by) | {"N_cases"}
+    count = count_name(by)
+    taken = set(by) | {count}
     plan = []
     for m in o.get("measures") or []:
         n, fn, name = aggregate_measure(meta, info, m, taken)
@@ -146,7 +147,7 @@ def aggregate(files, meta: dict, o: dict) -> dict:
     need = list(dict.fromkeys(by + [n for n, _, _ in plan]))
     params: list = []
     inner = ", ".join(f"{cleaned(info[v], params)} AS {quote(v)}" for v in need)
-    sums = ", ".join(["CAST(count(*) AS DOUBLE) AS N_cases"] + [f"{AGG_SQL[fn].format(c=quote(n))} AS {quote(name)}" for n, fn, name in plan])
+    sums = ", ".join([f"CAST(count(*) AS DOUBLE) AS {quote(count)}"] + [f"{AGG_SQL[fn].format(c=quote(n))} AS {quote(name)}" for n, fn, name in plan])
     keys = ", ".join(quote(b) for b in by)
     sql = (f"SELECT {keys}, {sums} FROM (SELECT {inner}, file_row_number AS __row FROM read_parquet(?, file_row_number = true)) "
            f"WHERE {' AND '.join(f'{quote(b)} IS NOT NULL' for b in by)} GROUP BY {keys} ORDER BY {keys}")
@@ -158,7 +159,7 @@ def aggregate(files, meta: dict, o: dict) -> dict:
         if info[b]["type"] == "number":
             out[b] = out[b].astype("float64")
     known = {b: info[b] for b in by}
-    known["N_cases"] = {"label": "Number of cases", "measure": "scale", "decimals": 0}
+    known[count] = {"label": "Number of cases", "measure": "scale", "decimals": 0}
     for n, fn, name in plan:
         known[name] = {"label": f"{AGG[fn][0]} of {info[n].get('label') or n}", "measure": "scale"}
         if info[n]["type"] == "number" or fn not in ("first", "last"):

@@ -380,3 +380,10 @@ def test_the_checks_smooth_lines_are_rs(s):
         np.testing.assert_allclose(line[at, 1], theirs, atol=1e-7)
     # the ends of the line are the ends of the cases
     assert len(results.smooth_line(fitted, resid)) == 100 and results.smooth_line(fitted, resid)[-1][0] == fitted.max()
+
+
+@pytest.mark.parametrize("family, says", [("poisson", "nought for every case"), ("negbin", "nought for every case"), ("logit", "0 for every case")])
+def test_an_outcome_that_is_always_nought_is_refused_in_words(files, family, says):
+    st = Study(files, pd.DataFrame({"y": [0.0] * 40, "x": np.arange(40.0)}), known={"y": {"measure": "scale"}, "x": {"measure": "scale"}})
+    with pytest.raises(Problem, match=says):
+        st.run("glm", {"family": family}, dependent=["y"], covariates=["x"])

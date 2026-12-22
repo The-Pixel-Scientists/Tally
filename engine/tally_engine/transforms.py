@@ -39,12 +39,28 @@ def _vars(meta) -> dict:
 
 
 def _need(meta, names) -> list[str]:
+    """The variables chosen, each once, all of them in this file."""
     known = _vars(meta)
     names = [names] if isinstance(names, str) else list(names or [])
     for n in names:
-        if n not in known:
+        if not isinstance(n, str) or n not in known:
             raise Problem(f"There is no variable called {n} in this file.")
-    return names
+    return list(dict.fromkeys(names))
+
+
+def _one(meta, name, ask: str = "Choose a variable.") -> str:
+    """The one variable a change is about."""
+    names = _need(meta, name)
+    if len(names) != 1:
+        raise Problem(ask)
+    return names[0]
+
+
+def _apart(first: list[str], second: list[str], one: str, other: str) -> None:
+    """No variable in two boxes that cannot share one."""
+    for n in first:
+        if n in second:
+            raise Problem(f"{n} is chosen both as {one} and as {other}. Take it out of one of them.")
 
 
 def _value(raw):
@@ -60,6 +76,14 @@ def _value(raw):
         return float(s)
     except ValueError:
         return s
+
+
+def _number(raw, ask: str) -> float:
+    """A number the change needs, or `ask` in words."""
+    v = _value(raw)
+    if not isinstance(v, float) or not np.isfinite(v):
+        raise Problem(ask)
+    return v
 
 
 # ---------------------------------------------------------------- changes that keep the same file
@@ -123,8 +147,10 @@ def recode(meta, df, o):
             elif frm == "missing":
                 hit = is_missing & ~done
             elif isinstance(frm, dict):
-                lo = -np.inf if frm.get("lo") in (None, "") else float(frm["lo"])
-                hi = np.inf if frm.get("hi") in (None, "") else float(frm["hi"])
+                lo, hi = _value(frm.get("lo")), _value(frm.get("hi"))
+                if isinstance(lo, str) or isinstance(hi, str):
+                    raise Problem(f"A range runs between two numbers, and “{lo if isinstance(lo, str) else hi}” is not one.")
+                lo, hi = -np.inf if lo is None else lo, np.inf if hi is None else hi
                 num = pd.to_numeric(src, errors="coerce")
                 hit = (num >= lo) & (num <= hi) & ~is_missing & ~done
             else:
@@ -154,14 +180,14 @@ def recode(meta, df, o):
             name = _name(into[i], taken)
             taken.add(name)
             out[name] = result
-            known[name] = {"label": clean_name((o.get("labels") or [None] * len(names))[i] or f"{info[n].get('label') or n} (recoded)", 400), "values": new_labels}
+            known[name] = {"label": clean_name(dict(enumerate(o.get("labels") or [])).get(i) or f"{info[n].get('label') or n} (recoded)", 400), "values": new_labels}
     return {"df": out, "known": known, "say": f"{len(names)} variable{'s' if len(names) != 1 else ''} recoded."}
 
 
 def autorecode(meta, df, o):
     """Text, or numbers with gaps, into the codes 1, 2, 3... with the old
     values as labels."""
-    (n,) = _need(meta, o.get("var"))
+    n = _one(meta, o.get("var"))
     name = _name(o.get("into"), set(df.columns))
     src = df[n]
     levels = sorted(pd.unique(src.dropna()), key=lambda v: (str(type(v)), v))
@@ -175,7 +201,7 @@ def autorecode(meta, df, o):
 
 def bins(meta, df, o):
     """A scale variable cut into bands (Visual binning)."""
-    (n,) = _need(meta, o.get("var"))
+    n = _one(meta, o.get("var"))
     name = _name(o.get("into"), set(df.columns))
     var = _vars(meta)[n]
     if var["type"] != "number":
@@ -183,12 +209,12 @@ def bins(meta, df, o):
     x = df[n].mask(missing_mask(df[n], var))
     method = o.get("method") or "quantiles"
     if method == "cutpoints":
-        cuts = sorted({float(c) for c in (o.get("cuts") or []) if str(c).strip() != ""})
+        cuts = sorted({_number(c, f"“{c}” is not a number, so it cannot be a cut point.") for c in (o.get("cuts") or []) if str(c).strip() != ""})
         if not cuts:
             raise Problem("Type at least one cut point.")
         edges = [-np.inf] + cuts + [np.inf]
     else:
-        k = int(o.get("n") or 4)
+        k = int(_number(o.get("n") or 4, "Choose between 2 and 20 bands."))
         if not 2 <= k <= 20:
             raise Problem("Choose between 2 and 20 bands.")
         if not x.notna().any():
@@ -230,7 +256,7 @@ def standardise(meta, df, o):
 
 
 def rank(meta, df, o):
-    (n,) = _need(meta, o.get("var"))
+    n = _one(meta, o.get("var"))
     name = _name(o.get("into"), set(df.columns))
     var = _vars(meta)[n]
     x = pd.to_numeric(df[n].mask(missing_mask(df[n], var)), errors="coerce")
@@ -260,7 +286,7 @@ def count_values(meta, df, o):
 
 def dummies(meta, df, o):
     """One 0/1 variable per category of a variable."""
-    (n,) = _need(meta, o.get("var"))
+    n = _one(meta, o.get("var"))
     var = _vars(meta)[n]
     x = df[n].mask(missing_mask(df[n], var))
     levels = sorted(pd.unique(x.dropna()), key=lambda v: (str(type(v)), v))
@@ -279,12 +305,12 @@ def dummies(meta, df, o):
 
 
 def sort_cases(meta, df, o):
-    by = o.get("by") or []
-    names = _need(meta, [b.get("var") for b in by])
-    if not names:
+    up: dict[str, bool] = {}
+    for b in o.get("by") or []:         # a variable given twice sorts by its first place
+        up.setdefault(_one(meta, b.get("var"), "Choose a variable to sort by."), (b.get("dir") or "asc") != "desc")
+    if not up:
         raise Problem("Choose a variable to sort by.")
-    asc = [(b.get("dir") or "asc") != "desc" for b in by]
-    return {"df": df.sort_values(names, ascending=asc, kind="mergesort", na_position="last").reset_index(drop=True), "say": "Cases sorted."}
+    return {"df": df.sort_values(list(up), ascending=list(up.values()), kind="mergesort", na_position="last").reset_index(drop=True), "say": "Cases sorted."}
 
 
 def select_cases(meta, df, o):
@@ -294,12 +320,15 @@ def select_cases(meta, df, o):
         meta["filter"] = None
         return {"say": "All cases are in use."}
     if mode == "sample":
-        n = len(df)
-        k = int(round(n * float(o.get("percent") or 0) / 100)) if o.get("percent") else int(o.get("n") or 0)
+        n, ask = len(df), "Choose a sample size between 1 and the number of cases."
+        k = int(round(n * _number(o["percent"], ask) / 100)) if o.get("percent") else int(_number(o.get("n") or 0, ask))
         if not 1 <= k <= n:
-            raise Problem("Choose a sample size between 1 and the number of cases.")
+            raise Problem(ask)
+        seed = _number(o.get("seed") or 0, "The seed is a whole number, nought or above.")
+        if seed < 0:
+            raise Problem("The seed is a whole number, nought or above.")
         pick = np.zeros(n)
-        pick[np.random.default_rng(int(o.get("seed") or 0) or None).choice(n, size=k, replace=False)] = 1.0
+        pick[np.random.default_rng(int(seed) or None).choice(n, size=k, replace=False)] = 1.0
         out = df.copy()
         name = "sample_"
         while name in out.columns:
@@ -331,7 +360,7 @@ def weight_cases(meta, df, o):
     if not name:
         meta["weight"], meta["design"] = None, None
         return {"say": "Weighting is off."}
-    (name,) = _need(meta, name)
+    name = _one(meta, name)
     info = _vars(meta)
     if info[name]["type"] != "number":
         raise Problem("A weight must be a number.")
@@ -386,7 +415,7 @@ def split_file(meta, df, o):
 def edit_variable(meta, df, o):
     """One variable's description: label, measure, value labels, missing
     codes, decimals; and its name."""
-    (n,) = _need(meta, o.get("name"))
+    n = _one(meta, o.get("name"))
     var = _vars(meta)[n]
     if "label" in o:
         var["label"] = clean_name(o["label"], 400)
@@ -404,7 +433,7 @@ def edit_variable(meta, df, o):
     if "missing" in o or "missing_range" in o:
         count_answers(var)
     if "decimals" in o and var["type"] == "number":
-        var["decimals"] = max(0, min(10, int(o["decimals"])))
+        var["decimals"] = max(0, min(10, int(_number(o["decimals"], "Decimals are a whole number from 0 to 10."))))
     new_name = o.get("rename")
     if new_name and new_name != n:
         new_name = _name(new_name, set(df.columns) - {n})
@@ -456,7 +485,7 @@ def delete_variables(meta, df, o):
 
 
 def reorder_variables(meta, df, o):
-    order = [n for n in (o.get("order") or []) if n in df.columns]
+    order = list(dict.fromkeys(n for n in (o.get("order") or []) if n in df.columns))
     order += [c for c in df.columns if c not in order]
     return {"df": df[order], "say": "Variables reordered."}
 
@@ -590,22 +619,31 @@ AGG_WEIGHTED = {
 }
 
 
+def count_name(by: list[str]) -> str:
+    """What Aggregate calls its count of cases: not the name of a variable
+    the cases are grouped by, as when a file it made is aggregated again."""
+    return free_name("N_cases", by)
+
+
+def free_name(name: str, taken) -> str:
+    have, free, k = {str(t).lower() for t in taken}, name, 2
+    while free.lower() in have:
+        free, k = f"{name}_{k}", k + 1
+    return free
+
+
 def aggregate_measure(meta, info, m, taken) -> tuple[str, str, str]:
     """One summary Aggregate is asked for: the variable, the summary and
     the new variable's name, not one of those already taken. Shared by the
     pandas way and the DuckDB add-on (duck.py), so both name and refuse
     things alike."""
-    (n,) = _need(meta, m.get("var"))
+    n = _one(meta, m.get("var"), "Choose the variable to summarise.")
     fn = m.get("fn")
-    if fn not in AGG:
+    if not isinstance(fn, str) or fn not in AGG:
         raise Problem("Choose a summary: mean, median, sum and so on.")
     if info[n]["type"] != "number" and fn not in ("n", "first", "last"):
         raise Problem(f"{n} is not a number, so it has no {AGG[fn][0].lower()}.")
-    name = f"{n}_{fn}"
-    k = 2
-    while name in taken:
-        name, k = f"{n}_{fn}_{k}", k + 1
-    return n, fn, name
+    return n, fn, free_name(f"{n}_{fn}", taken)
 
 
 def aggregate(meta, df, o):
@@ -653,18 +691,20 @@ def aggregate(meta, df, o):
     sizes = grouped.size()
     if not len(sizes):
         raise Problem("No case has a value for the grouping variables.")
-    out = sizes.rename("N_cases").astype("float64").reset_index()
+    count = count_name(by)
+    out = sizes.rename(count).astype("float64").reset_index()
     known = {b: info[b] for b in by}
-    known["N_cases"] = {"label": "Number of cases", "measure": "scale", "decimals": 0}
+    known[count] = {"label": "Number of cases", "measure": "scale", "decimals": 0}
     if wcol:
-        out["N_weighted"] = grouped[wcol].sum().reindex(sizes.index).to_numpy()
-        known["N_weighted"] = {"label": f"Weighted number of cases (sum of {weight})", "measure": "scale"}
+        total = free_name("N_weighted", out.columns)
+        out[total] = grouped[wcol].sum().reindex(sizes.index).to_numpy()
+        known[total] = {"label": f"Weighted number of cases (sum of {weight})", "measure": "scale"}
     weighted_any = False
     for m in measures:
         n, fn, name = aggregate_measure(meta, info, m, set(out.columns))
         if wcol and fn in AGG_WEIGHTED and n != weight:
             weighted_any = True
-            have = clean[by + [n, wcol]].dropna(subset=by + [n])
+            have = clean[list(dict.fromkeys(by + [n, wcol]))].dropna(subset=by + [n])
             wfn = AGG_WEIGHTED[fn]
             col = pd.Series({key: wfn(part[n].to_numpy(dtype="float64"), part[wcol].to_numpy(dtype="float64")) for key, part in have.groupby(by if len(by) > 1 else by[0], sort=True)}, dtype="float64")
             if len(by) > 1 and len(col):
@@ -676,7 +716,7 @@ def aggregate(meta, df, o):
             known[name] = {"label": f"{AGG[fn][0]} of {info[n].get('label') or n}", "measure": "scale"}
         out[name] = col.to_numpy()
     if wcol:
-        said.append((f"Means, medians, sums, standard deviations and percentages are weighted by {weight}; " if weighted_any else f"The file is weighted by {weight}: N_weighted is the weighted number of cases; ")
+        said.append((f"Means, medians, sums, standard deviations and percentages are weighted by {weight}; " if weighted_any else f"The file is weighted by {weight}: {total} is the weighted number of cases; ")
                     + "minimums, maximums and counts of cases are not weighted.")
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (aggregated)"), "df": out, "known": known},
             "say": " ".join([f"A new file with {len(out):,} rows was made."] + said)}
@@ -690,6 +730,7 @@ def restructure(meta, df, o):
         names = _need(meta, o.get("vars"))
         if len(names) < 2:
             raise Problem("Choose at least two variables to stack.")
+        _apart(names, ids, "a variable to stack", "one to keep on every row")
         kinds = {info[n]["type"] for n in names}
         if len(kinds) > 1:
             raise Problem("The variables to stack must all be numbers or all be text.")
@@ -705,10 +746,13 @@ def restructure(meta, df, o):
         known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": info[names[0]].get("values") or {}}
         return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": f"A new file with {len(long):,} rows was made."}
     ids = _need(meta, o.get("id"))
-    (index,) = _need(meta, o.get("index"))
     names = _need(meta, o.get("vars"))
-    if not ids or not names:
+    if not ids or not names or not o.get("index"):
         raise Problem("Choose the variable that identifies each case, the one that says which measurement a row is, and the values to spread out.")
+    index = _one(meta, o.get("index"))
+    _apart([index], ids, "the variable that says which measurement a row is", "one that identifies each case")
+    _apart(names, ids, "a value to spread out", "a variable that identifies each case")
+    _apart(names, [index], "a value to spread out", "the variable that says which measurement a row is")
     if df.duplicated(ids + [index]).any():
         raise Problem("Some cases have more than one row for the same measurement, so they cannot be spread into columns.")
     levels = sorted(pd.unique(df[index].dropna()), key=lambda v: (str(type(v)), v))
