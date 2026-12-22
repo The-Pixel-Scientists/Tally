@@ -92,6 +92,20 @@ def chart_words(sent) -> dict[str, dict]:
 
 
 DESCRIPTION, CELL, TABLE_ROWS, TABLE_COLS = 2000, 200, 500, 50
+CHART_ROWS_IN_PRINT = 25        # a chart's data past this many rows stays out of a printed report (#272)
+
+
+def printed_data(table: dict | None) -> tuple[dict | None, str]:
+    """The data behind a chart as a printed report (PDF, Word, slides)
+    shows it: the table when it is short, and otherwise a line saying where
+    it is. A scatter plot's points fill pages that nobody reads, while the
+    chart and its description say what they show; the web page keeps them
+    folded away and Excel keeps them all."""
+    if not table:
+        return None, ""
+    if len(table["rows"]) <= CHART_ROWS_IN_PRINT:
+        return table, ""
+    return None, f"The data behind this chart, {len(table['rows']):,} rows, is in the Excel download and the web page."
 
 
 def source_line(chart: dict) -> str:
@@ -242,8 +256,10 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
                     blocks.append({"kind": "note", "text": chart["subtitle"]})
                 blocks.append({"kind": "chart", "key": key, "svg": ((pictures or {}).get(key) or {}).get("light", ""), "description": (said or {}).get("description") or "",
                                "caption": chart.get("headline") or "", "source": source_line(chart)})
-                if said and said["table"]:
-                    t = said["table"]
+                t, instead = printed_data(said and said["table"])
+                if instead:
+                    blocks.append({"kind": "note", "text": instead})
+                if t:
                     table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
         blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
     return {"title": TITLE, "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
@@ -360,8 +376,13 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     run = doc.add_paragraph().add_run(source_line(chart))
                     run.font.size = Pt(8.5)
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
-                if said and said["table"]:
-                    chart_table_docx(doc, said["table"], Pt)
+                shown, instead = printed_data(said and said["table"])
+                if shown:
+                    chart_table_docx(doc, shown, Pt)
+                elif instead:
+                    run = doc.add_paragraph().add_run(instead)
+                    run.italic = True
+                    run.font.size = Pt(8.5)
         if result.get("note"):
             note_docx(doc, result["note"], figure)
     out = io.BytesIO()

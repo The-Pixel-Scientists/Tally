@@ -1268,6 +1268,35 @@ def test_the_column_that_names_the_rows_lines_up_at_the_start_in_every_export(cl
     assert [str(grid.cell(1, j).text_frame.paragraphs[0].alignment) for j in range(3)] == ["LEFT (1)", "RIGHT (3)", "LEFT (1)"]
 
 
+def test_a_long_chart_table_stays_out_of_printed_reports(client):
+    """Issue #272: a scatter plot's 200 points filled pages of the PDF and
+    most of a deck. Past 25 rows a chart's data stays out of the PDF, Word
+    and slides, which say where it is; Excel and the web page keep it."""
+    from docx import Document
+    from openpyxl import load_workbook
+
+    f = upload(client, data("study"))
+    run = client.post(f"/files/{f['id']}/run", json={"procedure": "correlations", "spec": {"slots": {"vars": ["score1", "score2"]}}}, headers=ME).json()["result"]
+    at = next(i for i, b in enumerate(run["blocks"]) if b["type"] == "chart")
+    key = f"{run['id']}/{at}"
+    points = [[f"{i}.5", f"{200 - i}.25"] for i in range(200)]
+    charts = {key: {"description": "Points rising together.", "table": {"caption": "Points", "columns": ["score1", "score2"], "rows": points}}}
+    url = f"/files/{f['id']}/output/export"
+    blocks = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME).json()["blocks"]
+    at_chart = next(i for i, b in enumerate(blocks) if b.get("key") == key)
+    assert blocks[at_chart + 1] == {"kind": "note", "text": "The data behind this chart, 200 rows, is in the Excel download and the web page."}
+    assert not any(b["kind"] == "table" and b["caption"] == "Points" for b in blocks)
+    word = Document(io.BytesIO(client.post(url, json={"format": "docx", "charts": charts}, headers=ME).content))
+    assert "199.5" not in "".join(c.text for t in word.tables for row in t.rows for c in row.cells)
+    assert any("200 rows, is in the Excel download" in p.text for p in word.paragraphs)
+    book = load_workbook(io.BytesIO(client.post(url, json={"format": "xlsx", "charts": charts}, headers=ME).content))
+    assert sum(c.value == "199.5" for ws in book.worksheets for row in ws.iter_rows() for c in row) == 1
+    assert "<td>199.5</td>" in client.post(url, json={"format": "html", "charts": charts}, headers=ME).text
+    short = {key: {**charts[key], "table": {**charts[key]["table"], "rows": points[:25]}}}
+    kept = client.post(url, json={"format": "blocks", "charts": short}, headers=ME).json()["blocks"]
+    assert any(b["kind"] == "table" and b["caption"] == "Points" and len(b["rows"]) == 25 for b in kept)
+
+
 def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     """Issue #88: running a Report again on another file brings each chart's
     changes to the same chart of the new run. Changes that no longer have a
