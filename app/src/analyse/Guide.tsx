@@ -153,7 +153,7 @@ function Roles({ goal }: { goal: Goal }) {
           key={role.id}
           slot={roleSlot(role)}
           variables={file.variables}
-          chosen={(guide.slots[role.id] ?? []).filter((n) => file.variables.some((v) => v.name === n))}
+          chosen={guide.slots[role.id] ?? []}
           onChange={(names) => setGuide({ ...guide, slots: { ...guide.slots, [role.id]: names } })}
         />
       ))}
@@ -445,9 +445,9 @@ function Choose({ goal }: { goal: Goal }) {
 }
 
 function Footer({ goal }: { goal: Goal | null }) {
-  const { guide, setGuide, file } = useStore();
+  const { guide, setGuide } = useStore();
   const go = (step: GuideState['step']) => setGuide({ ...guide, step });
-  const ready = goal !== null && goal.roles.every((r) => (guide.slots[r.id] ?? []).filter((n) => file?.variables.some((v) => v.name === n)).length >= r.min);
+  const ready = goal !== null && goal.roles.every((r) => (guide.slots[r.id] ?? []).length >= r.min);
   const back = { goal: null, variables: 'goal', look: 'variables', choose: goal?.roles.length ? 'look' : 'goal' }[guide.step] as GuideState['step'] | null;
   const next = guide.step === 'variables' ? ({ step: 'look', label: t('Look at these variables'), ok: ready } as const) : guide.step === 'look' ? ({ step: 'choose', label: t('Find the right test'), ok: ready } as const) : null;
   if (!back && !next) return null;

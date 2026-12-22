@@ -84,7 +84,7 @@ from .storage import create_store, give_mode
 from .theme import kept_theme, read_theme
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
-OUTPUT_LIMIT = 300
+OUTPUT_LIMIT = project.MOST_RESULTS     # a Report holds as many as a project does, so opening one never costs a result
 REMOVED_KEPT = 20       # results taken out that can still be put back
 ROOM = "/plugins/room"
 OWN_ITEMS = {"heading": 200, "note": 5000}       # what a person may add among the results, and its most characters
@@ -819,7 +819,15 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         deleted while they were worked out."""
         with files.changing_output(file_id):
             files.read_meta(file_id)
-            files.write_output(file_id, (files.read_output(file_id) + new)[-OUTPUT_LIMIT:])
+            items = files.read_output(file_id)
+            room_for(items, len(new))
+            files.write_output(file_id, items + new)
+
+    def room_for(items: list[dict], more: int = 1) -> None:
+        """Refuse what the Report has no room for. The oldest results are
+        never dropped to make some: a person may not see that they went."""
+        if more and len(items) + more > OUTPUT_LIMIT:
+            raise Problem(f"The Report holds {OUTPUT_LIMIT:,} items at most, and this would make {len(items) + more:,}. Remove some first, or work on a copy of the file.")
 
     @app.post("/files/{file_id}/run")
     async def run_on_file(file_id: str, request: Request):
@@ -828,6 +836,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
         def work():
             meta = files.read_meta(file_id)
+            if data.get("keep", True):              # before the work, and before it saves anything to the file
+                room_for(files.read_output(file_id))
             started = time.monotonic()
             result = stamp(run_procedure(str(data.get("procedure") or ""), data.get("spec") or {}, files, meta, keep=bool(data.get("keep", True))), meta["name"])
             result["seconds"] = round(time.monotonic() - started, 2)
@@ -845,7 +855,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         second in the sealed room and sends its answer to finish."""
         files = files_for(request)
         data = await body(request)
-        return await run_in_threadpool(lambda: the_plugins.prepare(str(data.get("procedure") or ""), data.get("spec") or {}, files, files.read_meta(file_id)))
+
+        def work():
+            meta = files.read_meta(file_id)
+            room_for(files.read_output(file_id))
+            return the_plugins.prepare(str(data.get("procedure") or ""), data.get("spec") or {}, files, meta)
+        return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/plugin/finish")
     async def finish_plugin(file_id: str, request: Request):
@@ -917,8 +932,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             back = next((r for r in removed if r["item"].get("id") == result_id), None)
             if back is None or result_id in places:
                 raise Problem("That can no longer be put back.", 404)
-            if len(items) >= OUTPUT_LIMIT:
-                raise Problem(f"The output holds {OUTPUT_LIMIT} items at most. Remove some first.")
+            room_for(items)
             at = next((places[i] + 1 for i in reversed(back["before"]) if i in places), 0)
             items.insert(at, back["item"])
             files.write_output(file_id, items)
@@ -976,8 +990,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 if data["after"] not in ids:
                     raise Problem("That result has already gone.", 404)
                 at = ids.index(data["after"]) + 1
-            if len(items) >= OUTPUT_LIMIT:
-                raise Problem(f"The output holds {OUTPUT_LIMIT} items at most. Remove some first.")
+            room_for(items)
             items.insert(at, item)
             files.write_output(file_id, items)
         return {"item": item, "results": items}
@@ -1073,6 +1086,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             theirs = files.read_output(source)
             if wanted is not None:
                 theirs = [r for r in theirs if r.get("id") in set(wanted)]
+            room_for(files.read_output(file_id), len(theirs))
             made, skipped, ran = [], [], []
             for item in theirs:
                 if item.get("kind") in OWN_ITEMS:

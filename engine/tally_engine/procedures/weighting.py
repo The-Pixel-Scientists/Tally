@@ -342,7 +342,7 @@ def rake_weights(ctx, slots, o):
     res.table("The sample and the population", ([] if crossed else [col("variable", "", "text")]) + [col("category", margins[0].title if crossed else "Category", "text"), col("n", "Cases", "int"), col("sample", "Sample", "pct"), col("population", "Population", "pct"), col("weighted", "Weighted", "pct"), col("mean", "Average weight")], rows,
               [f"Sample percentages start from {start}." if start else "", *notes,
                *[f"{int((g.codes < 0).sum()):,} {'case has' if int((g.codes < 0).sum()) == 1 else 'cases have'} no answer on {g.title}: they keep their share of the sample, and the percentages here are of the cases with an answer." for g in some],
-               ("Post-stratification." if len(margins) == 1 else f"Raking, settled in {rounds:,} rounds.") if cap is None else f"{'Post-stratification' if len(margins) == 1 else 'Raking'} with no weight above {cap:g} times the average."])
+               ("Post-stratification." if crossed else "With one variable, raking and post-stratification are the same thing." if len(margins) == 1 else f"Raking, settled in {rounds:,} rounds.") if cap is None else f"{'Post-stratification' if crossed else 'Raking'} with no weight above {cap:g} times the average."])
     q = np.percentile(w, [25, 50, 75])
     capped = int(np.sum(w >= cap * (1 - 1e-9))) if cap is not None else 0
     res.table("The weights", [col("n", "Cases", "int"), col("lo", "Smallest"), col("q1", "Lower quartile"), col("mid", "Median"), col("q3", "Upper quartile"), col("hi", "Largest"), col("deff", "Design effect"), col("size", "Effective sample size", "int")],
