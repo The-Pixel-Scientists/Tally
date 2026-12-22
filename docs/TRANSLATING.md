@@ -96,3 +96,5 @@ its file holding `{}`, and run `pnpm messages`.
 Results are written by the engine: their sentences, tables, notes and chart
 descriptions. They stay in English for now, as do the engine's error
 messages, the system menus and the user guides.
+[TRANSLATING-RESULTS.md](TRANSLATING-RESULTS.md) sets out how results could
+follow.

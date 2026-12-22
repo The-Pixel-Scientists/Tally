@@ -10,6 +10,7 @@ import type { Engine, ReportBlocks } from './client.ts';
 import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution } from './types.ts';
 
 import type { EngineState } from './client.ts';
+import { t } from '../i18n/index.ts';
 
 export type { EngineState } from './client.ts';
 
@@ -26,7 +27,7 @@ const CHUNK = 8 * 1024 * 1024;
 export function httpEngine(info: () => EngineInfo): Engine {
   async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     const { state, baseUrl, token } = info();
-    if (state !== 'ready') throw new EngineError('The engine is starting. Try again in a moment.', 503);
+    if (state !== 'ready') throw new EngineError(t('The engine is starting. Try again in a moment.'), 503);
     const init: RequestInit = { method, headers: { Authorization: `Bearer ${token}`, ...headers } };
     if (body instanceof Blob) init.body = body;
     else if (body !== undefined) {
@@ -37,11 +38,11 @@ export function httpEngine(info: () => EngineInfo): Engine {
     try {
       response = await fetch(baseUrl + path, init);
     } catch {
-      throw new EngineError('The engine stopped before it answered. It restarts by itself.', 0);
+      throw new EngineError(t('The engine stopped before it answered. It restarts by itself.'), 0);
     }
     const data = (await response.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
     // 308 is the engine's "send the rest" during an upload.
-    if (!response.ok && response.status !== 308) throw new EngineError(data.error ?? `The engine answered ${response.status}.`, response.status, data);
+    if (!response.ok && response.status !== 308) throw new EngineError(data.error ?? t('The engine answered {status}.', { status: String(response.status) }), response.status, data);
     return data as T;
   }
   const f = (id: string) => `/files/${encodeURIComponent(id)}`;
@@ -49,16 +50,16 @@ export function httpEngine(info: () => EngineInfo): Engine {
   /** A route that answers with a file rather than JSON. */
   async function download(path: string, body: unknown): Promise<Blob> {
     const { state, baseUrl, token } = info();
-    if (state !== 'ready') throw new EngineError('The engine is starting. Try again in a moment.', 503);
+    if (state !== 'ready') throw new EngineError(t('The engine is starting. Try again in a moment.'), 503);
     let response: Response;
     try {
       response = await fetch(baseUrl + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     } catch {
-      throw new EngineError('The engine stopped before it answered. It restarts by itself.', 0);
+      throw new EngineError(t('The engine stopped before it answered. It restarts by itself.'), 0);
     }
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new EngineError(data.error ?? `The engine answered ${response.status}.`, response.status, data);
+      throw new EngineError(data.error ?? t('The engine answered {status}.', { status: String(response.status) }), response.status, data);
     }
     return response.blob();
   }

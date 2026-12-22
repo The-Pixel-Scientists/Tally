@@ -10,7 +10,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { Tag } from '../fairfold/layout/Tag.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Check, DataFile } from '../engine/types.ts';
-import { msg, plural, t, tr } from '../i18n/index.ts';
+import { ENGINE_LANGUAGE, msg, plural, t, tr } from '../i18n/index.ts';
 
 const levels = {
   fix: { tone: 'danger', word: msg('Fix') },
@@ -65,14 +65,14 @@ export function CheckView({ check, error }: { check: Check | null; error: string
             <li key={f.id} className="flex flex-col gap-2 rounded-lg border border-divider bg-surface p-4 shadow-(--shadow-raised)">
               <div className="flex items-center gap-2.5">
                 <Tag tone={levels[f.level].tone}>{tr(levels[f.level].word)}</Tag>
-                <h3 className="font-semibold">{f.title}</h3>
+                <h3 lang={ENGINE_LANGUAGE} className="font-semibold">{f.title}</h3>
               </div>
-              <p className="text-body text-muted">{f.detail}</p>
+              <p lang={ENGINE_LANGUAGE} className="text-body text-muted">{f.detail}</p>
               {f.vars.length > 0 && (
                 <ul className="flex flex-wrap gap-2 text-sm">
                   {f.vars.map((v) => (
                     <li key={v.name} className="rounded-md bg-sunken px-2 py-0.5">
-                      <span className="font-semibold">{v.name}</span> <span className="text-muted">{v.note}</span>
+                      <span className="font-semibold">{v.name}</span> <span lang={ENGINE_LANGUAGE} className="text-muted">{v.note}</span>
                     </li>
                   ))}
                 </ul>
@@ -80,7 +80,7 @@ export function CheckView({ check, error }: { check: Check | null; error: string
               {f.fix && (
                 <div>
                   <Button variant="secondary" onClick={() => void transform({ op: f.fix!.op, ...f.fix!.args })}>
-                    {f.fix.label}
+                    <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>
                   </Button>
                 </div>
               )}
