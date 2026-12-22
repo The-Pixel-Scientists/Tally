@@ -144,7 +144,7 @@ export interface Variable {
   missing: (string | number)[];
   missing_range: [number, number] | null;
   decimals: number;
-  stats: { valid: number; distinct: number; min?: number; max?: number };
+  stats: { valid: number; distinct: number; /** The different values less those that stand for no answer; only where there are few. */ answers?: number; min?: number; max?: number };
 }
 
 export interface DataFile {

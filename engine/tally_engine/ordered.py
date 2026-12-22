@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.special import ndtr, ndtri
+from scipy.special import log_ndtr, ndtr, ndtri
 
 from . import survey
 
@@ -24,6 +24,9 @@ SLICE = 20_000
 PAIRS = 256             # worked out together
 HIGHEST = 0.999         # a correlation past this has no estimate
 NODES, WEIGHTS = np.polynomial.legendre.leggauss(64)
+
+
+LOG_ROOT = np.log(2 * np.pi) / 2
 
 
 def phi(x):
@@ -200,14 +203,18 @@ def _alone(a, one, two, rho, tables, nudge) -> tuple[np.ndarray, np.ndarray]:
     return np.concatenate(out[0]), np.concatenate(out[1])
 
 
-def likeliest(codes_of: list[np.ndarray], cuts: list[np.ndarray], L: np.ndarray, P: np.ndarray) -> np.ndarray:
+def likeliest(codes_of: list[np.ndarray], cuts: list[np.ndarray], L: np.ndarray, P: np.ndarray) -> np.ndarray | None:
     """Each case's likeliest score on each factor (the posterior's peak),
     given the step it chose on each item (-1: none). L: loadings on the items'
-    underlying variables, which have variance 1."""
+    underlying variables, which have variance 1. None when there are no such
+    scores: an item is left no error of its own, or they did not settle."""
     codes = np.column_stack(codes_of)
     kinds, back = np.unique(codes, axis=0, return_inverse=True)
     p, m = L.shape
-    sd = np.sqrt(np.maximum(1 - np.einsum("ij,jk,ik->i", L, P, L), 1e-6))
+    error = 1 - np.einsum("ij,jk,ik->i", L, P, L)
+    if error.min() <= 1e-6:
+        return None
+    sd = np.sqrt(error)
     slope = L / sd[:, None]
     low, high = np.full(kinds.shape, -np.inf), np.full(kinds.shape, np.inf)
     for i in range(p):
@@ -217,17 +224,19 @@ def likeliest(codes_of: list[np.ndarray], cuts: list[np.ndarray], L: np.ndarray,
     prior, eta = np.linalg.inv(P), np.zeros((len(kinds), m))
     for _ in range(100):
         at = eta @ slope.T
-        u, d = np.clip(high - at, -37, 37), np.clip(low - at, -37, 37)
+        u, d = high - at, low - at
         flip = d > 0                        # keep the digits in the upper tail
-        prob = np.maximum(np.where(flip, ndtr(-d) - ndtr(-u), ndtr(u) - ndtr(d)), 1e-300)
-        fu, fd = np.where(np.isfinite(high), phi(u), 0.0), np.where(np.isfinite(low), phi(d), 0.0)
-        g = (fd - fu) / prob                # the slope of each item's log chance for its own mean
-        h = g ** 2 + (np.where(np.isfinite(high), u, 0) * fu - np.where(np.isfinite(low), d, 0) * fd) / prob
+        # in logs, since an item with little error puts a case many SDs from the step it chose
+        most = log_ndtr(np.where(flip, -d, u))
+        chance = most + np.log(-np.expm1(log_ndtr(np.where(flip, -u, d)) - most))
+        fu, fd = (np.exp(-x ** 2 / 2 - LOG_ROOT - chance) for x in (u, d))
+        g = fd - fu                         # the slope of each item's log chance for its own mean
+        h = g ** 2 + np.where(np.isfinite(high), u, 0) * fu - np.where(np.isfinite(low), d, 0) * fd
         grad = g @ slope - eta @ prior
         curve = np.einsum("ci,ij,ik->cjk", h, slope, slope) + prior
         step = np.linalg.solve(curve, grad[:, :, None])[:, :, 0]
         size = np.abs(step).max(axis=1, keepdims=True)
         eta += step / np.maximum(size, 1.0)
         if size.max() < 1e-10:
-            break
-    return eta[back.reshape(-1)]
+            return eta[back.reshape(-1)]
+    return None

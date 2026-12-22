@@ -6,16 +6,17 @@ import math
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from conftest import data
 from test_compare import KNOWN
 from test_design import DESIGN
 
-from tally_engine import gaps, ordered, survey
+from tally_engine import gaps, ordered, survey, transforms
 from tally_engine.datasets import Problem
 from tally_engine.factors import LEVELS, Cases, Model, Shape, analyse, analyse_gaps, analyse_steps, apart, factor_scores, improvements, settle, standardised, stricter
-from tally_engine.procedures import clean_groups
+from tally_engine.procedures import clean_groups, load_all
 
 R = json.loads((Path(__file__).parent / "reference" / "cfa_reference.json").read_text())
 Q = ["q1", "q2", "q3", "q4", "q5", "q6"]
@@ -428,13 +429,61 @@ def test_the_dialog_reads_answers_as_steps(study):
 
 def test_yes_and_no_questions_are_items(study):
     """A question with two answers is read as nominal when a file is opened, and still belongs in a scale."""
-    from tally_engine.procedures import REGISTRY
     s = study(in_steps(data("study")), known=None)
     level = {v["name"]: v for v in s.meta["variables"]}
     assert level["q4"]["measure"] == "nominal"
     for name in ("cfa", "reliability"):
-        slot = REGISTRY[name].slots[0]
+        slot = load_all()[name].slots[0]
         assert slot.takes(level["q4"]) and slot.to_dict()["two"] and not slot.takes({**level["q4"], "stats": {"distinct": 5}})
+
+
+def test_two_answers_are_counted_without_the_missing_codes(study):
+    """Codes no one gave do not make four regions look like two answers, and a range of missing codes does not hide a yes or no."""
+    slot = load_all()["reliability"].slots[0]
+    d = pd.DataFrame({"region": [1, 2, 3, 4] * 10, "yes": [0, 1, 0, 1, 97, 1, 0, 98] * 5, "many": range(40)})
+    s = study(d, known={"region": {"measure": "nominal", "missing": [8, 9]}, "yes": {"measure": "nominal", "missing_range": [97, 99]}, "many": {"measure": "nominal"}})
+    of = lambda n: next(v for v in s.files.read_meta(s.meta["id"])["variables"] if v["name"] == n)
+    assert (of("region")["stats"]["answers"], of("yes")["stats"]["answers"], of("many")["stats"]["answers"]) == (4, 2, 40)
+    assert not slot.takes(of("region")) and slot.takes(of("yes"))
+    # and it is counted again when only the description changes
+    transforms.apply(s.files, s.meta["id"], "variable", {"name": "yes", "missing_range": None})
+    assert of("yes")["stats"]["answers"] == 4 and not slot.takes(of("yes"))
+    transforms.apply(s.files, s.meta["id"], "variable", {"name": "yes", "missing": [97, 98]})
+    assert slot.takes(of("yes"))
+    # a file saved before the answers were counted
+    old = {**of("region"), "stats": {"valid": 40, "distinct": 4}}
+    assert not slot.takes(old) and slot.takes({**old, "missing": [], "stats": {"valid": 40, "distinct": 2}})
+
+
+def test_scores_when_an_item_has_next_to_no_error():
+    """An item that all but gives the factor away puts a case many standard deviations from the step it chose. Checked
+    against a plain search over a fine grid."""
+    from scipy.stats import norm
+    L, cuts = np.array([[np.sqrt(1 - 1e-4)], [0.7], [0.6]]), [np.array([0.5, 1.2]), np.array([-0.3, 0.4]), np.array([0.1])]
+    codes = np.array([[0, 2, 1], [1, 0, 0], [2, 0, 0], [2, 2, 1], [-1, 1, 0], [1, -1, -1]])
+    ours = ordered.likeliest(list(codes.T), cuts, L, np.eye(1))[:, 0]
+    grid = np.linspace(-4, 4, 160_001)
+    for case, score in zip(codes, ours):
+        fit = -grid ** 2 / 2
+        for k, load, cut in zip(case, L[:, 0], cuts):
+            if k >= 0:
+                edge, sd = np.concatenate([[-np.inf], cut, [np.inf]]), np.sqrt(1 - load ** 2)
+                u, low = (edge[k + 1] - load * grid) / sd, (edge[k] - load * grid) / sd
+                u, low = np.where(low > 0, -low, u), np.where(low > 0, -u, low)
+                fit += norm.logcdf(u) + np.log1p(-np.exp(norm.logcdf(low) - norm.logcdf(u)))
+        assert score == pytest.approx(grid[fit.argmax()], abs=1e-4)
+    assert 0.5 < ours[1] < 1.2 < ours[2]
+    # with no error of its own left, or less than none, there are no such scores
+    assert ordered.likeliest(list(codes.T), cuts, np.array([[1.02], [0.7], [0.6]]), np.eye(1)) is None
+
+
+def test_scores_are_not_saved_when_the_model_does_not_settle_them(study, monkeypatch):
+    s = study(in_steps(data("study")), known=KNOWN)
+    had = {v["name"] for v in s.meta["variables"]}
+    monkeypatch.setattr(ordered, "likeliest", lambda *a: None)
+    out = s.run_keeping("cfa", {"method": "steps", "save": True}, items=Q)
+    assert "The factor scores were not saved" in json.dumps(out.result)
+    assert {v["name"] for v in s.files.read_meta(s.meta["id"])["variables"]} == had
 
 
 def test_the_dialog_can_count_cases_with_gaps(study):

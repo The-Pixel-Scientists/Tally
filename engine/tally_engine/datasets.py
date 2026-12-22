@@ -242,12 +242,28 @@ def guess_measure(series: pd.Series, kind: str, labelled: bool, distinct: int | 
     return "scale"
 
 
+FEW = 40        # a number column with no more different values than this has them kept, to count its answers
+
+
+def count_answers(var: dict) -> None:
+    """Note how many different answers a number variable has: its different
+    values less the ones that stand for no answer. The values are kept from
+    when the column was saved, so this holds when only the description
+    changes and the data is not read."""
+    stats = var.get("stats") or {}
+    stats.pop("answers", None)
+    if "few" in stats:
+        stats["answers"] = len(without_codes(pd.Series(stats["few"], dtype="float64"), var))
+
+
 def column_stats(series: pd.Series, kind: str) -> dict:
     valid = series.dropna()
     out = {"valid": int(len(valid)), "distinct": int(valid.nunique())}
     if kind == "number" and len(valid):
         out["min"] = json_value(valid.min())
         out["max"] = json_value(valid.max())
+        if out["distinct"] <= FEW:
+            out["few"] = [json_value(x) for x in sorted(valid.unique())]
     elif kind == "date" and len(valid):
         out["min"] = json_value(valid.min())
         out["max"] = json_value(valid.max())
@@ -290,6 +306,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             "decimals": int(k["decimals"]) if isinstance(k.get("decimals"), int) and kind == "number" else (guess_decimals(s) if kind == "number" else 0),
             "stats": stats,
         }
+        count_answers(v)
         matched = clean_matched(k.get("matched")) if kind == "number" else None
         if matched:
             v["matched"] = matched

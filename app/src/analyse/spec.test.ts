@@ -14,10 +14,13 @@ const variable = (name: string) => file.variables.find((v) => v.name === name)!;
 describe('analysis rules', () => {
   it('lets a question with two answers into a place for scales that takes them', () => {
     const slot = { id: 'items', label: 'Items', measures: ['scale', 'ordinal'], types: ['number'], min: 2, max: null, hint: '' } as Slot;
-    const yes = { ...variable('score1'), measure: 'nominal', missing: [9], stats: { valid: 100, distinct: 3 } } as Variable;
+    const yes = { ...variable('score1'), measure: 'nominal', missing: [9], stats: { valid: 100, distinct: 3, answers: 2 } } as Variable;
     expect(fits(slot, yes)).toBe(false);
     expect(fits({ ...slot, two: true }, yes)).toBe(true);
-    expect(fits({ ...slot, two: true }, { ...yes, stats: { valid: 100, distinct: 5 } })).toBe(false);
+    expect(fits({ ...slot, two: true }, { ...yes, missing: [8, 9], stats: { valid: 100, distinct: 4, answers: 4 } })).toBe(false);
+    // a file saved before the answers were counted
+    expect(fits({ ...slot, two: true }, { ...yes, stats: { valid: 100, distinct: 3 } })).toBe(false);
+    expect(fits({ ...slot, two: true }, { ...yes, missing: [], stats: { valid: 100, distinct: 2 } })).toBe(true);
     expect(fits({ ...slot, two: true }, { ...yes, type: 'text' })).toBe(false);
   });
 

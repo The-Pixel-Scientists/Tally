@@ -291,7 +291,10 @@ def cfa(ctx, slots, o):
         else:
             plain = np.asarray(ctx.w(df)) if ctx.weighted else np.ones(n)
             s = factor_scores(f, X - plain @ X / plain.sum())
-        res.save = [{"name": heads[j], "label": f"{heads[j]} (factor score)", "measure": "scale", "values": pd.Series(s[:, j], index=df.index)} for j in range(m)]
+        if s is None:
+            res.notice("The factor scores were not saved, because this model does not settle them: it leaves an item little or no error of its own.", "warn")
+        else:
+            res.save = [{"name": heads[j], "label": f"{heads[j]} (factor score)", "measure": "scale", "values": pd.Series(s[:, j], index=df.index)} for j in range(m)]
     if stepped:
         res.code = ctx.code_intro(names) + _in_r(names, shape, ', ordered = TRUE' + (', missing = "pairwise"' if with_gaps else "") + _more(shape, ctx.weight if ctx.weighted else None))
         return res
