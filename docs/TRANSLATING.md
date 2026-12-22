@@ -45,6 +45,10 @@ statistical terms need checking most:
 | effect size | maint effaith |
 | hypothesis | rhagdybiaeth |
 | significance | arwyddocâd |
+| confirmatory factor analysis | dadansoddi ffactorau cadarnhaol |
+| robust (standard errors) | cadarn |
+| raking, post-stratification | cribinio, ôl-haenu |
+| prior (Bayesian) | rhagdybiaeth flaenorol |
 
 The draft mark comes off when a fluent speaker who knows statistics has read
 the whole file: remove `draft: true` in `app/src/i18n/index.ts`.
