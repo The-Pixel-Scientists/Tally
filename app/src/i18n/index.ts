@@ -88,15 +88,21 @@ export function useLanguage(): Language {
   );
 }
 
+/** What the engine writes its results in, for the `lang` of anything it wrote, so a screen reader says it in the right voice. */
+export const ENGINE_LANGUAGE = 'en-GB';
+
 /** For Intl and toLocaleString: numbers and dates as the language writes them. */
 export const locale = (): LanguageCode => current.code;
 
 const write = (value: string | number) => (typeof value === 'number' ? value.toLocaleString(locale()) : value);
 const fill = (words: string, values?: Values) => (values ? words.replace(/\{(\w+)\}/g, (all, name: string) => (name in values ? write(values[name]!) : all)) : words);
 
+/** Two different things that English says with one word are told apart by a note after ##, which never shows: 'Weight##verb'. */
+const shown = (english: string) => english.replace(/##.*$/s, '');
+
 function lookUp(english: string): string {
   const found = messages[english];
-  return typeof found === 'string' && found ? found : english;
+  return typeof found === 'string' && found ? found : shown(english);
 }
 
 /**
@@ -123,7 +129,7 @@ export function plural(n: number, one: string, other: string, values?: Values): 
 }
 
 /** Marks text kept in a constant, which is set before the language is known. It gives the English back; say it with tr. */
-export const msg = (english: string): string => english;
+export const msg = <T extends string>(english: T): T => english;
 
 /** Says text marked with msg: tr(item.label). */
 export const tr = (marked: string, values?: Values): string => fill(lookUp(marked), values);

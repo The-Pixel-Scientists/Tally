@@ -10,6 +10,7 @@ import { describeChart, SIZES, type Chart, type ChartTheme } from '@tally/charts
 import type { Result } from '../engine/types.ts';
 import { chartPicture, lightTheme, shownChart, svgToPng } from './exportImages.ts';
 import { makeZip, type ZipEntry } from './zip.ts';
+import { t } from '../i18n/index.ts';
 
 const fileSafe = (s: string) => s.replace(/["'“”‘’]/g, '').replace(/[^\p{L}\p{N} ._()-]+/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 60) || 'chart';
 
@@ -56,7 +57,7 @@ export async function slidePictures(results: Result[], look?: { light: ChartThem
       missed.push(title);
     }
   }
-  if (!entries.length) throw new Error(charts.length ? 'None of the charts could be drawn as pictures.' : 'The Report has no charts to make pictures of.');
+  if (!entries.length) throw new Error(charts.length ? t('None of the charts could be drawn as pictures.') : t('The Report has no charts to make pictures of.'));
   const text = `Slide pictures, ${frame!.width} by ${frame!.height} pixels.\nEach picture's description, to use as its alt text.\n\n${notes.join('\n\n')}\n`;
   entries.push({ name: 'Descriptions.txt', data: new TextEncoder().encode(text.replace(/\n/g, '\r\n')) });
   return { zip: makeZip(entries), count: entries.length - 1, missed };

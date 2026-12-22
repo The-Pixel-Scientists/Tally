@@ -4,7 +4,7 @@
 // width of its card in the current colour scheme, with its legend in words.
 
 import { SIZES, applyEdits, chartFooter, chartTable, describeChart, drawChart } from '@tally/charts';
-import type { Chart, ChartEdits, LegendEntry } from '@tally/charts';
+import type { Chart, ChartEdits, ChartSize, LegendEntry } from '@tally/charts';
 import { DropdownMenu } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
@@ -18,6 +18,7 @@ import { fileName, pickSavePath, saveMade } from './saveFile.ts';
 import { inDesktop } from '../shell/desktop.ts';
 
 import { usePalette } from './palette.ts';
+import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
 
 /** A chart in the Report can be changed (#87): its edits, and how to save new ones. */
 export interface ChartEditing {
@@ -73,13 +74,13 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
   const footer = chartFooter(chart);
   return (
     <figure className="flex flex-col gap-2">
-      <figcaption className="flex flex-col gap-1">
+      <figcaption lang={ENGINE_LANGUAGE} className="flex flex-col gap-1">
         {chart.headline && <span className="text-base font-semibold text-balance">{chart.headline}</span>}
         {chart.headline && chart.subtitle && <span className="text-sm text-muted">{chart.subtitle}</span>}
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <span className={chart.headline ? 'text-sm text-muted' : 'text-sm font-semibold'}>{chart.title}</span>
           {legend.length > 0 && (
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Legend">
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label={t('Legend')}>
               {legend.map((l) => (
                 <li key={l.name} className="inline-flex items-center gap-1.5">
                   {l.line ? (
@@ -102,7 +103,7 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
       {footer && <p className="text-xs text-muted">{footer}</p>}
       {missed.length > 0 && (
         <p className="text-xs text-muted">
-          <span className="font-semibold">Not kept from your changes: </span>
+          <span className="font-semibold">{t('Not kept from your changes: ')}</span>
           {missed.join('; ')}.
         </p>
       )}
@@ -110,7 +111,7 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
         <Behind chart={chart} />
         {editing && (
           <button type="button" onClick={() => setEditorOpen(true)} className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-sm text-muted hover:text-ink">
-            {edits ? 'Edit chart (changed)' : 'Edit chart'}
+            {edits ? t('Edit chart (changed)') : t('Edit chart')}
           </button>
         )}
         <SaveChart chart={chart} size={edits?.size} />
@@ -136,7 +137,7 @@ function ChartKeys({ chart, children }: { chart: Chart; children: ReactNode }) {
   const cols = table.columns.length - 1;
   const [r, c] = at ?? [0, 1];
   const row = table.rows[r]!;
-  const words = `${row[0]}${cols > 1 ? `, ${table.columns[c]}` : ''}: ${row[c] || 'no value'}. ${r + 1} of ${rows}.`;
+  const words = `${row[0]}${cols > 1 ? `, ${table.columns[c]}` : ''}: ${row[c] || t('no value')}. ${t('{n} of {all}.', { n: r + 1, all: rows })}`;
 
   function keys(event: KeyboardEvent<HTMLDivElement>) {
     const moves: Record<string, [number, number]> = {
@@ -162,8 +163,8 @@ function ChartKeys({ chart, children }: { chart: Chart; children: ReactNode }) {
       <div
         tabIndex={0}
         role="group"
-        aria-roledescription="chart"
-        aria-label={`${chart.title}. Use the arrow keys to read its values.`}
+        aria-roledescription={t('chart')}
+        aria-label={t('{title}. Use the arrow keys to read its values.', { title: chart.title })}
         aria-describedby={at ? shown : undefined}
         onKeyDown={keys}
         onFocus={() => setAt((now) => now ?? [0, 1])}
@@ -188,14 +189,14 @@ function Behind({ chart }: { chart: Chart }) {
         <span aria-hidden="true" className="inline-block transition-transform duration-(--motion-fast) group-open:rotate-90">
           ›
         </span>
-        Description and data
+        {t('Description and data')}
       </summary>
       <div className="flex flex-col gap-3 pt-2 pl-4">
-        <p>{describeChart(chart)}</p>
+        <p lang={ENGINE_LANGUAGE}>{describeChart(chart)}</p>
         {table && (
-          <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={`Data for ${chart.title}`}>
-            <table className="border-collapse text-sm tabular-nums">
-              <caption className="sr-only">Figures in the chart: {table.caption}</caption>
+          <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={t('Data for {title}', { title: chart.title })}>
+            <table lang={ENGINE_LANGUAGE} className="border-collapse text-sm tabular-nums">
+              <caption className="sr-only">{t('Figures in the chart: {title}', { title: table.caption })}</caption>
               <thead>
                 <tr>
                   {table.columns.map((c, i) => (
@@ -231,6 +232,9 @@ function Behind({ chart }: { chart: Chart }) {
   );
 }
 
+/** Written plain: 1920, not 1,920. */
+const pixels = (size: ChartSize) => ({ width: String(SIZES[size].frame?.width), height: String(SIZES[size].frame?.height) });
+
 const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim().slice(0, 80) || 'chart';
 
 /** Saves the chart as a picture: SVG to edit or scale, PNG at twice its size to paste (#25). Drawn in the light colours, legend included. */
@@ -243,12 +247,12 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
     try {
       const made = SIZES[size ?? 'report'];
       const picture = chartPicture(chart, undefined, made.width);
-      if (!picture) throw new Error('This chart could not be drawn as a picture.');
+      if (!picture) throw new Error(t('This chart could not be drawn as a picture.'));
       if (format === 'pdf') {
         // Laid out by the desktop app's Typst, tagged, with the description the screen reader reads (#25).
-        const path = await pickSavePath(`${fileSafe(chart.headline ?? chart.title)}.pdf`, { name: 'PDF document', extensions: ['pdf'] });
+        const path = await pickSavePath(`${fileSafe(chart.headline ?? chart.title)}.pdf`, { name: t('PDF document'), extensions: ['pdf'] });
         if (!path) return;
-        say(`Saved ${fileName(await savePdf(chartReport(chart, picture.svg), path))}.`, 'success');
+        say(t('Saved {name}.', { name: fileName(await savePdf(chartReport(chart, picture.svg), path)) }), 'success');
         return;
       }
       const blob =
@@ -256,10 +260,10 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
           ? new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${picture.svg}`], { type: 'image/svg+xml' })
           : await (await fetch(await svgToPng(picture.svg, picture.width, picture.height, made.frame))).blob();
       const name = `${fileSafe(chart.headline ?? chart.title)}.${format}`;
-      const told = await saveMade(blob, name, format === 'svg' ? { name: 'SVG picture', extensions: ['svg'] } : { name: 'PNG picture', extensions: ['png'] });
+      const told = await saveMade(blob, name, format === 'svg' ? { name: t('SVG picture'), extensions: ['svg'] } : { name: t('PNG picture'), extensions: ['png'] });
       if (told) say(told, 'success');
     } catch (error) {
-      say(error instanceof Error ? error.message : 'The picture was not saved.', 'danger');
+      say(error instanceof Error ? error.message : t('The picture was not saved.'), 'danger');
     } finally {
       setBusy(false);
     }
@@ -268,29 +272,29 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-sm text-muted hover:text-ink" aria-busy={busy || undefined}>
-        Save chart
+        {t('Save chart')}
         <Icon name="chevron" className="size-3.5 rotate-90" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="start" sideOffset={4} className="z-50 w-64 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
           <DropdownMenu.Item onSelect={() => void save('svg')} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
             <span className="text-sm">
-              SVG picture <span className="text-muted">.svg</span>
+              {t('SVG picture')} <span className="text-muted">.svg</span>
             </span>
-            <span className="text-xs text-muted">Sharp at any size; edits in Inkscape or Illustrator.</span>
+            <span className="text-xs text-muted">{t('Sharp at any size; edits in Inkscape or Illustrator.')}</span>
           </DropdownMenu.Item>
           <DropdownMenu.Item onSelect={() => void save('png')} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
             <span className="text-sm">
-              PNG picture <span className="text-muted">.png</span>
+              {t('PNG picture')} <span className="text-muted">.png</span>
             </span>
-            <span className="text-xs text-muted">{size && SIZES[size].frame ? `${SIZES[size].frame!.width} by ${SIZES[size].frame!.height} pixels, for ${size === 'slide' ? 'a slide' : 'a social post'}.` : 'At twice screen size, for documents and slides.'}</span>
+            <span className="text-xs text-muted">{size && SIZES[size].frame ? size === 'slide' ? t('{width} by {height} pixels, for a slide.', pixels(size)) : t('{width} by {height} pixels, for a social post.', pixels(size)) : t('At twice screen size, for documents and slides.')}</span>
           </DropdownMenu.Item>
           {inDesktop() && (
             <DropdownMenu.Item onSelect={() => void save('pdf')} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
               <span className="text-sm">
                 PDF <span className="text-muted">.pdf</span>
               </span>
-              <span className="text-xs text-muted">One page, sharp at any size, tagged for screen readers.</span>
+              <span className="text-xs text-muted">{t('One page, sharp at any size, tagged for screen readers.')}</span>
             </DropdownMenu.Item>
           )}
         </DropdownMenu.Content>

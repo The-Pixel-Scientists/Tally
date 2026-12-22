@@ -15,6 +15,7 @@ import { SideScroll } from '../ui/SideScroll.tsx';
 import { tableCells } from './format.ts';
 import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
+import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
 
 export function ResultTable({ block }: { block: TableBlock }) {
   const cells = tableCells(block);
@@ -31,7 +32,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
       {/* The title sits outside the scroller, so it stays in view when the columns scroll. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         {block.title ? (
-          <p id={titleId} className="text-sm font-semibold text-ink">
+          <p id={titleId} lang={ENGINE_LANGUAGE} className="text-sm font-semibold text-ink">
             {block.title}
           </p>
         ) : (
@@ -40,7 +41,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
         <CopyTable block={block} />
       </div>
       <SideScroll label={block.title}>
-        <table aria-labelledby={block.title ? titleId : undefined} className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
+        <table lang={ENGINE_LANGUAGE} aria-labelledby={block.title ? titleId : undefined} className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
           <thead>
             {block.spanner && spannerFrom > 0 && (
               <tr>
@@ -106,7 +107,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
         </table>
       </SideScroll>
       {block.footnotes && block.footnotes.length > 0 && (
-        <figcaption className="flex flex-col gap-0.5 border-t border-divider pt-2 text-xs text-muted">
+        <figcaption lang={ENGINE_LANGUAGE} className="flex flex-col gap-0.5 border-t border-divider pt-2 text-xs text-muted">
           {block.footnotes.map((note) => (
             <p key={note}>{note}</p>
           ))}
@@ -129,11 +130,11 @@ function CopyTable({ block }: { block: TableBlock }) {
         });
       }}
       // The name starts with the words shown, as speech recognition users say them.
-      aria-label={copied ? `Copied table: ${block.title || 'the table'}` : `Copy table: ${block.title || 'the table'}`}
+      aria-label={copied ? t('Copied table: {name}', { name: block.title || t('the table') }) : t('Copy table: {name}', { name: block.title || t('the table') })}
       className="inline-flex min-h-target items-center gap-1.5 rounded-md px-1 text-xs text-muted hover:text-ink"
     >
       <Icon name={copied ? 'check' : 'copy'} className="size-3.5" />
-      <span aria-live="polite">{copied ? 'Copied' : 'Copy table'}</span>
+      <span aria-live="polite">{copied ? t('Copied') : t('Copy table')}</span>
     </button>
   );
 }

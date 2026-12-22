@@ -11,13 +11,14 @@ import { figureAt } from './figures.ts';
 import type { Figure } from './figures.ts';
 import { noteBlocks } from './richText.ts';
 import type { Span } from './richText.ts';
+import { t } from '../i18n/index.ts';
 
 /** A figure quoted from a result, as that result holds it now (#94), or a plain mark where its place has gone. */
 export function FigureText({ figure }: { figure: Figure | null }) {
   if (!figure)
     return (
-      <span className="rounded-sm bg-warning-soft px-1 text-ink" title="The result or table this figure came from is no longer in the Report.">
-        [figure no longer in the Report]
+      <span className="rounded-sm bg-warning-soft px-1 text-ink" title={t('The result or table this figure came from is no longer in the Report.')}>
+        {t('[figure no longer in the Report]')}
       </span>
     );
   return (

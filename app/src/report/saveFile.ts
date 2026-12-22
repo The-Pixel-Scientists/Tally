@@ -5,6 +5,7 @@
 // never passes through the page. In a browser the file downloads.
 
 import { inDesktop } from '../shell/desktop.ts';
+import { t } from '../i18n/index.ts';
 
 export interface FileKind {
   name: string;
@@ -63,10 +64,10 @@ export async function saveMade(blob: Blob, name: string, kind: FileKind): Promis
   if (path === null) return null;
   if (path) {
     const saved = await savePicked(path, blob);
-    if (saved) return `Saved ${fileName(saved)}.`;
+    if (saved) return t('Saved {name}.', { name: fileName(saved) });
   }
   download(blob, name);
-  return `Downloaded ${name}.`;
+  return t('Downloaded {name}.', { name });
 }
 
 export const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
