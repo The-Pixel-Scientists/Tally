@@ -177,8 +177,14 @@ pl <- MASS::polr(factor(worry) ~ age + genderf, data = d, Hess = TRUE); spl <- c
 ref$ordinal <- list(b_age = spl["age", 1], se_age = spl["age", 2], b_gender = spl["genderf2", 1], se_gender = spl["genderf2", 2], cut1 = spl["1|2", 1], cut1_se = spl["1|2", 2], cut2 = spl["2|3", 1], cut2_se = spl["2|3", 2], deviance = pl$deviance)
 mx <- lme4::lmer(score1 ~ genderf + age + (1 | clinic), data = d); smx <- coef(summary(mx)); vc <- as.data.frame(lme4::VarCorr(mx))
 ref$mixed <- list(b = num(smx[, 1]), se = num(smx[, 2]), var_clinic = vc$vcov[1], var_resid = vc$vcov[2], icc = vc$vcov[1] / sum(vc$vcov), n = nobs(mx))
-mxs <- lme4::lmer(score1 ~ genderf + age + (1 + age | clinic), data = d, control = lme4::lmerControl(calc.derivs = FALSE)); 
-ref$mixed_slope <- list(b = num(lme4::fixef(mxs)), ll = num(logLik(mxs)))
+# To the last digits: lmer's own stopping rule leaves the variances moving in the fourth. On age the fit is singular (a
+# correlation of -1); lift has an effect of score2 that does vary between the clinics.
+exact <- lme4::lmerControl(optimizer = "bobyqa", optCtrl = list(rhobeg = 0.02, rhoend = 1e-10, maxfun = 1e5), check.conv.singular = "ignore", calc.derivs = FALSE)
+varying <- function(m) { v <- as.data.frame(lme4::VarCorr(m)); list(b = num(lme4::fixef(m)), se = num(sqrt(diag(as.matrix(vcov(m))))), var = num(v$vcov[c(1, 2, 4)]), corr = num(v$sdcor[3]), ll = num(logLik(m))) }
+dm <- d; dm$lift <- dm$score1 + 3 * cos(dm$clinic) + sin(dm$clinic) * dm$score2 / 5
+ref$mixed_slope <- varying(lme4::lmer(score1 ~ genderf + age + (1 + age | clinic), data = dm, control = exact))
+ref$mixed_slope_ml <- varying(lme4::lmer(score1 ~ genderf + age + (1 + age | clinic), data = dm, REML = FALSE, control = exact))
+ref$mixed_lift <- varying(lme4::lmer(lift ~ score2 + (1 + score2 | clinic), data = dm, control = exact))
 dg <- d[complete.cases(d[, c("score1", "age", "clinic")]), ]; dg <- dg[order(dg$clinic), ]
 g1 <- geepack::geeglm(score1 ~ genderf + age, id = clinic, data = dg, corstr = "independence"); sg1 <- coef(summary(g1))
 g2 <- geepack::geeglm(satisfied ~ genderf + age, id = clinic, data = dg, family = binomial, corstr = "exchangeable"); sg2 <- coef(summary(g2))

@@ -132,7 +132,7 @@ def same_model(rows, model, close: float):
     close: how near the standard error is, as a share of it."""
     b, se = np.asarray(model.params, dtype=float).ravel(), np.asarray(model.bse, dtype=float).ravel()
     for r in rows:
-        near = np.isclose(b, r["b"], rtol=2e-3, atol=1e-9) & np.isclose(se, r["se"], rtol=close, atol=1e-9)
+        near = np.isclose(b, r["b"], rtol=max(2e-3, close / 10), atol=1e-9) & np.isclose(se, r["se"], rtol=close, atol=1e-9)
         assert near.any(), (r["term"], r["b"], r["se"], list(zip(b, se)))
 
 

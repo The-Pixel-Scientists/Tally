@@ -1,9 +1,10 @@
 """Correlations and regression models, checked against R."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from conftest import data, ref
+from conftest import Study, data, ref
 from test_compare import KNOWN, close
 
 from tally_engine.datasets import Problem
@@ -193,10 +194,42 @@ def test_mixed_model(s):
     assert out.table("Clusters")["rows"][0]["value"] == r["n"]
 
 
+def same_as_lmer(out, r):
+    for row, b, se in zip(out.table("Fixed effects")["rows"], r["b"], r["se"], strict=True):
+        close(row["b"], b, 1e-6); close(row["se"], se, 1e-5)
+    v = out.table("Variance components")["rows"]
+    for row, var in zip([v[0], v[1], v[-1]], r["var"], strict=True):
+        close(row["var"], var, 1e-5)
+    close(v[2]["var"], r["corr"], 1e-4)
+    assert f"Log likelihood = {r['ll']:.2f}" in " ".join(out.table("Variance components")["footnotes"])
+
+
 def test_mixed_model_with_a_varying_effect(s):
-    out = s.run("mixed", dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"], slope=["age"])
-    for row, b in zip(out.table("Fixed effects")["rows"], ref("mixed_slope", "b")):
-        close(row["b"], b, 2e-2)
+    """A general optimiser stops short here: it left the variance between clinics 22% too large."""
+    for reml, name in ((True, "mixed_slope"), (False, "mixed_slope_ml")):
+        out = s.run("mixed", {"reml": reml}, dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"], slope=["age"])
+        same_as_lmer(out, ref(name))
+        assert "singular fit" in " ".join(out.notices())
+
+
+def test_mixed_model_whose_effect_does_vary(files):
+    d = data("study")
+    d["lift"] = d["score1"] + 3 * np.cos(d["clinic"]) + np.sin(d["clinic"]) * d["score2"] / 5
+    d["tiny"], d["huge"] = d["score2"] / 1e4, d["score2"] * 1e4
+    s = Study(files, d)
+    out = s.run("mixed", dependent=["lift"], covariates=["score2"], cluster=["clinic"], slope=["score2"])
+    same_as_lmer(out, ref("mixed_lift"))
+    assert "singular" not in " ".join(out.notices())
+    z = out.table("Fixed effects")["rows"][1]["stat"]
+    for name in ("tiny", "huge"):               # the unit it is in changes nothing
+        close(s.run("mixed", dependent=["lift"], covariates=[name], cluster=["clinic"], slope=[name]).table("Fixed effects")["rows"][1]["stat"], z, 1e-8)
+
+
+def test_mixed_model_whose_clusters_do_not_differ(files):
+    d = pd.DataFrame({"y": np.tile([1.0, 2, 3, 4], 30), "x": np.arange(120) % 7, "g": np.arange(120) // 4})
+    out = Study(files, d).run("mixed", dependent=["y"], covariates=["x"], cluster=["g"])
+    assert out.table("Variance components")["rows"][0]["var"] == 0
+    assert "put at nought" in " ".join(out.notices())
 
 
 def test_gee(s):

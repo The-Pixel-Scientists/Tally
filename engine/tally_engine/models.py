@@ -931,3 +931,125 @@ def roc_points(y: np.ndarray, score: np.ndarray, limit: int = 200) -> list[list[
         keep = np.unique(np.r_[np.linspace(0, len(tpr) - 1, limit).round().astype(int), len(tpr) - 1])
         tpr, fpr = tpr[keep], fpr[keep]
     return [[float(a), float(b)] for a, b in zip(fpr, tpr)]
+
+
+# ---------------------------------------------------------------- the linear mixed model
+
+@dataclass
+class MixedFit:
+    beta: np.ndarray
+    cov: np.ndarray         # of beta: (X' V^-1 X)^-1 at the estimated variances, as lme4 and SPSS report
+    between: np.ndarray     # the covariance of the random effects
+    within: float           # the residual variance
+    llf: float
+
+
+def fit_mixed(y: np.ndarray, X: np.ndarray, codes: np.ndarray, slope: np.ndarray | None = None, reml: bool = True) -> MixedFit | None:
+    """A linear mixed model with a random intercept for each cluster and,
+    given slope, a random effect of that predictor too (lme4::lmer).
+    None when no settled answer is found.
+
+    The clusters enter only through their sums of products, so a turn costs
+    the same however many cases there are. The search is over the factor L
+    of the random effects' covariance (as a share of the residual one),
+    D = LL', where a variance of nought is an ordinary point and not an
+    edge. A general optimiser finds the place and Newton's method then goes
+    to the figures' last digits: stopping short leaves an answer that turns
+    on how a processor adds up (#118)."""
+    n, p = X.shape
+    q = 1 if slope is None else 2
+    # For the sums only, the slope is centred and measured in its own standard deviations, the predictors are made
+    # orthogonal, and y is what an ordinary regression leaves of it: figures far from nought would swamp the rest.
+    centre, spread = (0.0, 1.0) if slope is None else (float(slope.mean()), float(slope.std()) or 1.0)
+    Z = np.ones((n, 1)) if slope is None else np.column_stack([np.ones(n), (slope - centre) / spread])
+    Q, R = np.linalg.qr(X)
+    plain = Q.T @ y
+    e = y - Q @ plain
+    more = Q.T @ e                              # once more, for the rounding of the first
+    plain, e = plain + more, e - Q @ more
+    size = float(np.std(e)) or 1.0
+    Y = np.column_stack([Q, e / size])
+    k = int(codes.max()) + 1
+    B = np.stack([[np.bincount(codes, Z[:, i] * Z[:, j], k) for j in range(q)] for i in range(q)]).transpose(2, 0, 1)
+    C = np.stack([[np.bincount(codes, Z[:, i] * Y[:, j], k) for j in range(p + 1)] for i in range(q)]).transpose(2, 0, 1)
+    # Each cluster is split into what its own line can follow (J, c) and what is left over (rest), so that clusters
+    # hundreds of times further apart than their cases cost no figures.
+    sizes, axes = np.linalg.eigh(B)
+    root = np.sqrt(np.where(sizes > 1e-10 * sizes[:, -1:], sizes, 0))
+    J = root[:, :, None] * axes.transpose(0, 2, 1)
+    F = axes * np.divide(1, root, out=np.zeros_like(root), where=root > 0)[:, None, :]
+    c = F.transpose(0, 2, 1) @ C
+    lines = F @ c
+    left = Y - sum(Z[:, [i]] * lines[codes, i] for i in range(q))
+    rest = left.T @ left
+    freedom = n - p if reml else n
+    low = np.tril_indices(q)
+
+    def at(x):
+        """(-2 log likelihood but for its constant, its slope in x, and what the answer is made of)."""
+        L = np.zeros((q, q))
+        L[low] = x
+        N = np.linalg.inv(np.eye(q) + J @ (L @ L.T) @ J.transpose(0, 2, 1))
+        near = N @ c
+        KB, KC = J.transpose(0, 2, 1) @ N @ J, J.transpose(0, 2, 1) @ near          # Z'V^-1 Z and Z'V^-1 [X y], a cluster at a time
+        S = rest + c.reshape(-1, p + 1).T @ near.reshape(-1, p + 1)
+        A = S[:p, :p]
+        inverse = np.linalg.inv(A)
+        b = inverse @ S[:p, p]
+        rss = float(S[p, p] - S[p, :p] @ b)
+        if not rss > 0:
+            return np.inf, np.zeros(len(x)), None
+        value = -np.linalg.slogdet(N)[1].sum() + freedom * np.log(rss)
+        resid = KC[:, :, p] - KC[:, :, :p] @ b
+        G = KB.sum(axis=0) - freedom / rss * resid.T @ resid
+        if reml:
+            value += np.linalg.slogdet(A)[1]
+            each = KC[:, :, :p].transpose(1, 0, 2).reshape(q, -1)
+            G = G - (KC[:, :, :p] @ inverse).transpose(1, 0, 2).reshape(q, -1) @ each.T
+        return float(value), ((G + G.T) @ L)[low], (L, inverse, b, rss)
+
+    from scipy import optimize
+
+    # The spread of the clusters' own lines against that of the cases about them is the first guess.
+    free = max(n - int((root > 0).sum()) - p, 1)
+    apart = np.sqrt(np.mean(lines[:, :, p] ** 2, axis=0) / max(rest[p, p] / free, 1e-300))
+    best = None
+    for scale in (np.clip(apart, 0.05, 1e6), np.full(q, 0.3), np.full(q, 0.03)):
+        x0 = np.diag(scale)[low]
+        each_scale = np.repeat(scale, np.arange(1, q + 1))
+        try:
+            got = optimize.minimize(lambda u: (lambda v: (v[0], v[1] * each_scale))(at(u * each_scale)), x0 / each_scale, jac=True, method="BFGS", options={"gtol": 1e-6})
+        except np.linalg.LinAlgError:
+            continue
+        if np.isfinite(got.fun) and (best is None or got.fun < best.fun - 1e-7):
+            best, found = got, got.x * each_scale
+    if best is None:
+        return None
+    x, slopes = found, at(found)[1]
+    for _ in range(30):
+        h = 1e-5 * np.maximum(np.abs(x), 0.1)
+        H = np.array([(at(x + e)[1] - at(x - e)[1]) / (2 * h[i]) for i, e in enumerate(np.diag(h))])
+        try:
+            step = np.linalg.solve((H + H.T) / 2, slopes)
+        except np.linalg.LinAlgError:
+            break
+        new = at(x - step)
+        if not np.isfinite(new[0]) or np.max(np.abs(new[1])) >= np.max(np.abs(slopes)):
+            break
+        x, slopes = x - step, new[1]
+    L = np.zeros((q, q))
+    L[low] = x
+    L[np.abs(L) < 1e-5] = 0.0                   # a variance of nought, or two effects that move as one
+    value, slopes, answer = at(L[low])
+    if answer is None or np.max(np.abs(slopes) * np.maximum(np.abs(L[low]), 0.1)) > 1e-3:
+        return None
+    L, inverse, b, rss = answer
+    within = rss / freedom * size ** 2
+    back = np.linalg.inv(R)
+    T = np.eye(q)                               # from the centred slope to the slope as it is
+    if q == 2:
+        T = np.array([[1.0, -centre / spread], [0.0, 1.0 / spread]])
+    logs = value + freedom * (1 + np.log(2 * np.pi * size ** 2 / freedom))
+    if reml:
+        logs += 2 * float(np.sum(np.log(np.abs(np.diag(R)))))
+    return MixedFit(back @ (plain + b * size), back @ inverse @ back.T * within, T @ L @ L.T @ T.T * within, within, -logs / 2)

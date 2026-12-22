@@ -13,7 +13,7 @@ from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
-from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
+from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
 from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, literal, target, terms
@@ -779,22 +779,6 @@ def regression_ordinal(ctx, slots, o):
 
 # ---------------------------------------------------------------- mixed models
 
-def fixed_effects_cov(X, Z, codes, D, sigma2) -> np.ndarray:
-    """The covariance of a mixed model's fixed effects, (X' V^-1 X)^-1, at
-    the estimated variances: what lme4 and SPSS report. V^-1 is formed a
-    cluster at a time without building V."""
-    q = Z.shape[1]
-    total = np.zeros((X.shape[1], X.shape[1]))
-    order = np.argsort(codes, kind="stable")
-    bounds = np.r_[0, np.cumsum(np.bincount(codes))]
-    for g in range(len(bounds) - 1):
-        idx = order[bounds[g]:bounds[g + 1]]
-        Xg, Zg = X[idx], Z[idx]
-        inner = np.linalg.solve(sigma2 * np.eye(q) + D @ Zg.T @ Zg, D @ Zg.T @ Xg)
-        total += (Xg.T @ Xg - Xg.T @ Zg @ inner) / sigma2
-    return np.linalg.inv(total)
-
-
 @procedure(
     "mixed", "predict", "Linear mixed model", "Which things predict a measure when cases come in clusters, such as pupils in schools or repeat visits?",
     slots=[Slot("dependent", "Outcome (a measure)", measures=NUM)] + PREDICTORS + [Slot("cluster", "Cluster (what the cases are grouped in)", measures=("nominal", "ordinal", "scale"), types=("number", "text")),
@@ -804,8 +788,6 @@ def fixed_effects_cov(X, Z, codes, D, sigma2) -> np.ndarray:
     about="A multilevel model with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, variance components and the intraclass correlation.",
 )
 def mixed(ctx, slots, o):
-    import statsmodels.api as sm
-
     res = Result("Linear mixed model")
     y_name, covs, factors, cluster = slots["dependent"][0], slots["covariates"], slots["factors"], slots["cluster"][0]
     slope = slots["slope"][0] if slots["slope"] else None
@@ -820,32 +802,12 @@ def mixed(ctx, slots, o):
         raise Problem(f"Every case has its own value of {ctx.short(cluster)}, so there are no clusters to model.")
     y = df[y_name].to_numpy(dtype="float64")
     d = build_design(ctx, df, factors=factors, covariates=covs)
-    Z = np.column_stack([np.ones(len(df)), df[slope].to_numpy(dtype="float64")]) if slope else None
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = sm.MixedLM(y, d.X, groups=groups.astype(str).to_numpy(), exog_re=Z)
-        r = None
-        # One optimiser can stop at a poor answer, so two are tried and the
-        # better likelihood kept. BFGS is run to a tight gradient: at its
-        # default it stops while the variances are still moving in the fourth
-        # figure, short of the answer R gives, and where it stops then turns
-        # on how the processor adds up, so the downloaded script could give
-        # other figures from the page on some computers (issue #118).
-        for method, tight in ((["bfgs"], {"gtol": 1e-8}), (["powell", "lbfgs"], {})):
-            try:
-                got = model.fit(reml=o["reml"], method=method, **tight)
-            except Exception:
-                continue
-            if np.all(np.isfinite(got.bse_fe)) and (r is None or got.llf > r.llf + 1e-8):
-                r, how = got, (method, tight)
-    if r is None:
+    f = fit_mixed(y, d.X, pd.factorize(groups)[0], df[slope].to_numpy(dtype="float64") if slope else None, o["reml"])
+    if f is None:
         raise Problem("The model did not settle on an answer. Try without the varying effect, or with fewer predictors.")
     n = len(df)
-    p = d.p
-    cov_re = np.atleast_2d(np.asarray(r.cov_re, dtype="float64"))
-    resid_var = float(r.scale)
-    beta = np.asarray(r.fe_params)
-    se = np.sqrt(np.diag(fixed_effects_cov(d.X, Z if Z is not None else np.ones((n, 1)), pd.factorize(groups)[0], cov_re, resid_var)))
+    cov_re, resid_var = f.between, f.within
+    beta, se = f.beta, np.sqrt(np.diag(f.cov))
     rows = []
     for j, name in enumerate(d.names):
         z = beta[j] / se[j]
@@ -860,18 +822,24 @@ def mixed(ctx, slots, o):
         den = math.sqrt(cov_re[0, 0] * cov_re[1, 1])
         vrows.append({"part": "Correlation of intercept and effect", "var": float(cov_re[0, 1] / den) if den > 0 else None})
     vrows.append({"part": "Within clusters (residual)", "var": resid_var, "sd": math.sqrt(resid_var)})
+    if cov_re[0, 0] == 0 and not slope:
+        res.notice(f"The cases in one cluster of {ctx.short(cluster, 30)} were no more alike than cases from different ones, so the variation between clusters is put at nought.", "info")
+    elif slope and (np.any(np.diag(cov_re) == 0) or abs(cov_re[0, 1]) >= (1 - 1e-6) * math.sqrt(cov_re[0, 0] * cov_re[1, 1])):
+        res.notice(f"There is too little in these data to tell how the effect of {ctx.short(slope, 30)} varies between clusters apart from how the clusters differ overall (R's lme4 calls this a singular fit). "
+                   "Take the average effects as they are, but leave the varying effect out unless you have a reason to keep it.", "warn")
     icc = float(cov_re[0, 0] / (cov_re[0, 0] + resid_var))
     res.table("Variance components", [col("part", "", "text"), col("var", "Variance"), col("sd", "Std. deviation")], vrows,
-              [f"Intraclass correlation = {icc:.3f}: about {icc * 100:.0f}% of the variation left over lies between clusters." if not slope else "", f"{'REML' if o['reml'] else 'Maximum likelihood'} estimates. Log likelihood = {float(r.llf):.2f}."])
+              [f"Intraclass correlation = {icc:.3f}: about {icc * 100:.0f}% of the variation left over lies between clusters." if not slope else "", f"{'REML' if o['reml'] else 'Maximum likelihood'} estimates. Log likelihood = {f.llf:.2f}."])
     # Is the random intercept needed? Compare with the same model without it.
     ols = fit_ols(y, d.X)
     if not slope and not o["reml"]:
         ll0 = -n / 2 * (math.log(2 * math.pi * ols.sse / n) + 1)
-        lr = max(0.0, 2 * (float(r.llf) - ll0))
+        lr = max(0.0, 2 * (f.llf - ll0))
         res.blocks[-1]["footnotes"].append(f"Against a model with no clusters: likelihood-ratio chi-square(1) = {lr:.2f}, {fmt_p(0.5 * float(stats.chi2.sf(lr, 1)))} (halved, as a variance cannot be negative).")
     res.sentence(f"With {int(n_groups)} clusters of {ctx.short(cluster, 30)} allowed for" + (f" (intraclass correlation = {fmt_num(icc, 3)})" if not slope else "") + ", " + effects_sentence(d, rows)[0].lower() + effects_sentence(d, rows)[1:])
     shape = terms(covs, factors) or "1"
-    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r})\nmodel = smf.mixedlm('{y_name} ~ {shape}', data=d, groups=d[{cluster!r}]{', re_formula=' + repr('~' + slope) if slope else ''}).fit(reml={o['reml']}, method={how[0]!r}{''.join(f', {k}={v!r}' for k, v in how[1].items())})\nprint(model.summary())  # Tally's standard errors are lme4's, a little different from these\n"
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r})\nmodel = smf.mixedlm('{y_name} ~ {shape}', data=d, groups=d[{cluster!r}]{', re_formula=' + repr('~' + slope) if slope else ''}).fit(reml={o['reml']}{", method=['powell', 'lbfgs']" if slope else ", method='bfgs', gtol=1e-8"})\nprint(model.summary())  # Tally's standard errors are lme4's, a little different from these\n" + (
+        f"# With an effect that varies, statsmodels can stop short of the answer. In R, lme4 gives Tally's figures:\n#   lmer({y_name} ~ {shape.replace('C(', 'factor(')} + ({slope} | {cluster}), data = df, REML = {str(o['reml']).upper()})\n" if slope else "")
     return res
 
 
