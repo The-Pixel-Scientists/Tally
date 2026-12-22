@@ -89,17 +89,26 @@ def part(p: Path) -> Path:
     return p.with_name(f"{p.name}.{secrets.token_hex(4)}.part")
 
 
-def _move(tmp: Path, p: Path) -> None:
-    """tmp becomes p. Windows refuses while anything has p open, which a
-    read does for a moment, so there it is tried again for a second."""
+def _patiently(do):
+    """do() to a file that something else may have open, or be moving into
+    place, at this moment. Windows refuses then, so there it is tried again
+    for a second."""
     for left in range(50 if os.name == "nt" else 1, 0, -1):
         try:
-            tmp.replace(p)
-            return
+            return do()
         except PermissionError:
             if left == 1:
                 raise
             time.sleep(0.02)
+
+
+def without_prefix(path: str) -> str:
+    """A Windows path as it is usually written. Python's resolve() asks
+    Windows for a file's path twice, and when the file is replaced between
+    the two it leaves the \\\\?\\ that Windows put in front."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    return path[4:] if path.startswith("\\\\?\\") else path
 
 
 class Busy(Exception):
@@ -202,13 +211,15 @@ class LocalStore:
 
     def _path(self, key: str) -> Path:
         p = (self.dir / check_key(key)).resolve()
+        if os.name == "nt":
+            p = Path(without_prefix(str(p)))
         if p != self.dir and self.dir not in p.parents:
             raise ValueError("key escapes the store")
         return p
 
     def read(self, key: str) -> bytes | None:
         p = self._path(key)
-        return p.read_bytes() if p.is_file() else None
+        return _patiently(lambda: p.read_bytes() if p.is_file() else None)
 
     def write(self, key: str, data: bytes, content_type: str | None = None) -> None:
         p = self._path(key)
@@ -216,7 +227,7 @@ class LocalStore:
         tmp = part(p)
         try:
             tmp.write_bytes(data)
-            _move(tmp, p)
+            _patiently(lambda: tmp.replace(p))
         finally:
             tmp.unlink(missing_ok=True)
 
@@ -247,7 +258,7 @@ class LocalStore:
         try:
             fill(str(tmp))
             size = tmp.stat().st_size
-            _move(tmp, p)
+            _patiently(lambda: tmp.replace(p))
         finally:
             tmp.unlink(missing_ok=True)
         return size

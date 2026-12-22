@@ -19,7 +19,7 @@ from tally_engine import transforms
 from tally_engine.app import create_app
 from tally_engine.datasets import Files, Problem
 from tally_engine.procedures import REGISTRY, load_all
-from tally_engine.storage import Busy, LocalStore
+from tally_engine.storage import Busy, LocalStore, without_prefix
 
 
 @pytest.fixture()
@@ -75,6 +75,28 @@ def test_a_write_never_mixes_with_another(store):
         at_once(*[lambda t=t: store.write("files/one", t) for t in texts])
         assert store.read("files/one") in texts
     assert not list(store.dir.rglob("*.part"))
+
+
+def test_a_read_during_writes_gets_one_of_them_whole(store):
+    texts = [bytes([65 + i]) * 50_000 for i in range(4)]
+    store.write("files/one", texts[0])
+
+    def write(t):
+        for _ in range(25):
+            store.write("files/one", t)
+
+    def read():
+        return [store.read("files/one") in texts for _ in range(100)]
+
+    answers = at_once(*[lambda t=t: write(t) for t in texts], read, read)
+    assert all(answers[-1]) and all(answers[-2])
+
+
+def test_a_path_windows_answers_for_a_file_being_replaced():
+    """Seen on Windows: the folder's own file was taken for one outside it."""
+    assert without_prefix("\\\\?\\C:\\Users\\a\\Tally\\files\\one") == "C:\\Users\\a\\Tally\\files\\one"
+    assert without_prefix("\\\\?\\UNC\\server\\share\\one") == "\\\\server\\share\\one"
+    assert without_prefix("C:\\Users\\a") == "C:\\Users\\a" and without_prefix("/home/a") == "/home/a"
 
 
 def saver(monkeypatch, during):
