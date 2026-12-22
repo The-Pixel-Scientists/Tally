@@ -111,6 +111,25 @@ describe('Download', () => {
     await waitFor(() => expect(clicked).toHaveBeenCalledWith('Sample survey output.pptx'));
   });
 
+  it('asks the engine for LaTeX source with the same chart pictures and words as Word (#106)', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const made = vi.spyOn(engine, 'exportOutput').mockResolvedValue(new Blob(['zip']));
+    const clicked = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked(this.download);
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}3{/Control}');
+    await user.click(await screen.findByRole('button', { name: /^Download/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^LaTeX source/ }));
+    await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'tex', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object) }));
+    await waitFor(() => expect(clicked).toHaveBeenCalledWith('Sample survey output.zip'));
+  });
+
   it('sends a web page every chart as SVG in the light and the dark scheme, and no PNGs (#95)', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);
