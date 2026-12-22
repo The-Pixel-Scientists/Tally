@@ -661,7 +661,7 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
       }),
     ],
   });
-  return { plot, legend: [{ name: '95% confidence interval', colour: p.ink, line: 'solid' }] };
+  return { plot, legend: [{ name: c.credible ? '95% credible interval' : '95% confidence interval', colour: p.ink, line: 'solid' }] };
 }
 
 /**

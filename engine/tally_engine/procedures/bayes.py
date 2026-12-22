@@ -87,10 +87,10 @@ def verdict(log_bf: float, claim: str, against: str, if_so: str, if_not: str) ->
             f"these data are {times(size)} as likely if {if_so if log_bf > 0 else if_not} as if {if_not if log_bf > 0 else if_so}.")
 
 
-HYPOTHESES = [col("what", "Claim", "text"), col("bf10", "Bayes factor for it (BF10)", "bf"), col("bf01", "Bayes factor against it (BF01)", "bf"),
-              col("chance", "Chance it is right, if even beforehand", "pct"), col("reading", "Evidence", "text")]
-SCALE_NOTE = "A Bayes factor of 10 means the data are 10 times as likely if it is right. By the usual reading, 1 to 3 is too weak to tell, 3 to 10 is moderate, 10 to 30 strong, 30 to 100 very strong and over 100 extreme."
-INTERVAL_NOTE = "If there is a difference, there is a 95% chance that it lies in the interval, given the data and the prior."
+HYPOTHESES = [col("what", "Claim", "text"), col("reading", "Evidence", "text"), col("bf10", "For it (BF10)", "bf"), col("bf01", "Against it (BF01)", "bf"), col("chance", "Chance it is right", "pct")]
+SCALE_NOTE = "A Bayes factor (BF10) of 10 means the data are 10 times as likely if the claim is right. The chance it is right starts from an even one before the data. By the usual reading, 1 to 3 is too weak to tell, 3 to 10 is moderate, 10 to 30 strong, 30 to 100 very strong and over 100 extreme."
+INTERVAL_NOTE = "The interval is a credible one: if there is a difference, there is a 95% chance that it lies in it, given the data and the prior."
+CREDIBLE = "The interval is a credible one: there is a 95% chance that the true figure lies in it, given the data and the prior."
 
 
 def hypothesis(what: str, log_bf: float) -> dict:
@@ -146,7 +146,7 @@ def spread(x) -> dict:
 # ---------------------------------------------------------------- t-tests
 
 GROUP_COLS = [col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")]
-ESTIMATE_COLS = [col("what", "", "text"), col("mid", "Estimate"), col("lo", "95% credible interval from"), col("hi", "to")]
+ESTIMATE_COLS = [col("what", "", "text"), col("mid", "Estimate"), col("lo", "95% interval from"), col("hi", "to")]
 ESTIMATE_NOTE = "The estimate is the middle (median) of what is likely after the data. The prior draws it a little towards no difference, so it can be smaller than the difference between the plain averages."
 
 
@@ -331,8 +331,8 @@ def bayes_anova(ctx, slots, o):
         for j, g in enumerate(groups):
             lo, mid, hi = m.group(j).quantiles()
             rows.append({"group": labels[j], **spread(g), "mid": mid, "lo": lo, "hi": hi})
-        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text")] + GROUP_COLS[:3] + [col("mid", "Estimate"), col("lo", "95% credible interval from"), col("hi", "to")], rows,
-                  ["The mean is the plain average of the cases. The estimate allows for the prior, which draws the groups a little towards one another."])
+        res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text")] + GROUP_COLS[:3] + [col("mid", "Estimate"), col("lo", "95% interval from"), col("hi", "to")], rows,
+                  ["The mean is the plain average of the cases. The estimate allows for the prior, which draws the groups a little towards one another.", CREDIBLE])
         small_base_notice(res, ctx, by, labels, [r["n"] for r in rows])
         res.table(f"{label}: evidence", HYPOTHESES, [hypothesis("The groups differ", m.log_bf)], ["Set against no true difference between any of the groups. " + SCALE_NOTE])
         top, low = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
@@ -347,10 +347,10 @@ def bayes_anova(ctx, slots, o):
                 still = np.ptp(groups[i]) == 0 and np.ptp(groups[j]) == 0
                 v = None if still else bayes.two_means(groups[i], groups[j], width * math.sqrt(2)).log_bf
                 pairs.append({"a": labels[i], "b": labels[j], "diff": mid, "lo": lo, "hi": hi, "_v": v, "bf10": None if v is None else factor(v), "post": None if v is None else factor(v + odds), "reading": "" if v is None else reading(v)})
-            res.table(f"{label}: each pair of groups", [col("a", "Group", "text", merge=True), col("b", "compared with", "text"), col("diff", "Difference"), col("lo", "95% credible interval from"), col("hi", "to"),
-                                                       col("bf10", "Bayes factor for a difference (BF10)", "bf"), col("post", "Odds of a difference, allowing for the number of pairs", "bf"), col("reading", "Evidence", "text")],
+            res.table(f"{label}: each pair of groups", [col("a", "Group", "text", merge=True), col("b", "compared with", "text"), col("reading", "Evidence they differ", "text"), col("bf10", "BF10", "bf"), col("post", "Adjusted odds", "bf"),
+                                                       col("diff", "Difference"), col("lo", "95% interval from"), col("hi", "to")],
                       [{kk: v for kk, v in p.items() if kk != "_v"} for p in pairs],
-                      [f"Each Bayes factor compares the two groups alone. With {n_pairs} pairs some would look different by chance, so the odds start lower for each pair (Westfall's correction). The sentence above names a pair only when its odds are 3 or more.",
+                      [f"Each Bayes factor compares the two groups alone. With {n_pairs} pairs some would look different by chance, so the adjusted odds of a difference start lower for each pair (Westfall's correction). The sentence above names a pair only when its odds are 3 or more.",
                        "The differences and intervals come from all the groups together."])
             found = sorted((p for p in pairs if p["_v"] is not None and p["_v"] + odds >= math.log(3)), key=lambda p: -p["_v"])
             if found:
@@ -403,10 +403,10 @@ def bayes_correlation(ctx, slots, o):
     if not done:
         raise Problem("No pair has at least three cases with both values, where both vary and one is not an exact copy of the other.")
     says = {"either": "a relationship", "higher": "the two rising together", "lower": "one falling as the other rises"}[side]
-    res.table("Correlations", [col("a", "Measure", "text", merge=True), col("b", "with", "text"), col("n", "N", "int"), col("r", "Pearson's r"), col("mid", "Estimate"), col("lo", "95% credible interval from"), col("hi", "to")]
-              + ([col("bf10", f"Bayes factor for {says} (BF10)", "bf"), col("bf01", "Bayes factor for none (BF01)", "bf"), col("reading", "Evidence", "text")] if len(names) > 2 else []),
+    res.table("Correlations", [col("a", "Measure", "text", merge=True), col("b", "with", "text"), col("n", "N", "int"), col("r", "Pearson's r")]
+              + ([col("reading", "Evidence", "text"), col("bf10", "BF10", "bf"), col("bf01", "BF01", "bf")] if len(names) > 2 else []) + [col("mid", "Estimate"), col("lo", "95% interval from"), col("hi", "to")],
               [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows],
-              ["Each pair uses every case with both values.", "The estimate allows for the prior, which draws it a little towards nought."] + ([SCALE_NOTE] if len(names) > 2 else [])
+              ["Each pair uses every case with both values.", "The estimate allows for the prior, which draws it a little towards nought. " + CREDIBLE] + ([f"The evidence is for or against {says}.", SCALE_NOTE.replace("The chance it is right starts from an even one before the data. ", "").replace("the claim", "it")] if len(names) > 2 else [])
               + (["The intervals leave the direction open, whichever you looked for."] if side != "either" else [])
               + (["A pair left blank has too few cases, a measure that does not vary, or two measures that are copies of one another."] if len(done) < len(rows) else []))
     if len(names) == 2:
@@ -488,8 +488,8 @@ def bayes_crosstab(ctx, slots, o):
         alpha, whole = t + a, n + a * len(rl)
         lo, hi = 100 * stats.beta.ppf(0.025, alpha, whole - alpha), 100 * stats.beta.ppf(0.975, alpha, whole - alpha)
         rows = [{"answer": ra[i], "group": ca[j], "count": t[i, j], "n": n[j], "pct": pct[i, j], "lo": lo[i, j], "hi": hi[i, j]} for i in range(len(rl)) for j in range(len(cl))]
-        res.table(f"{ctx.label(r)} by {lc}", [col("answer", lr, "text", merge=True), col("group", lc, "text"), col("count", "Count", "int"), col("n", "Out of", "int"), col("pct", "% of group", "pct"), col("lo", "95% credible interval from", "pct"), col("hi", "to", "pct")], rows,
-                  ["There is a 95% chance that the true percentage lies in the interval, given the data and the prior."])
+        res.table(f"{ctx.label(r)} by {lc}", [col("answer", lr, "text", merge=True), col("group", lc, "text"), col("count", "Count", "int"), col("n", "Out of", "int"), col("pct", "% of group", "pct"), col("lo", "95% interval from", "pct"), col("hi", "to", "pct")], rows,
+                  [CREDIBLE])
         small_base_notice(res, ctx, c, ca, [int(v) for v in n])
         v = bayes.crosstab(t, o["fixed"], a)
         res.table(f"{lr} by {lc}: evidence", HYPOTHESES, [hypothesis(f"{lr} and {lc} go together", v)], ["Set against the two having nothing to do with one another. " + SCALE_NOTE])
@@ -504,7 +504,7 @@ def bayes_crosstab(ctx, slots, o):
                 x, y = alpha[q]
                 dl, dm, dh = bayes.Shares(x, whole[0] - x, y, whole[1] - y).quantiles()
                 two.append({"answer": ra[q], "diff": 100 * dm, "lo": 100 * dl, "hi": 100 * dh})
-            res.table(f"“{ca[0]}” minus “{ca[1]}”, in percentage points", [col("answer", lr, "text"), col("diff", "Estimate", "num1"), col("lo", "95% credible interval from", "num1"), col("hi", "to", "num1")], two, [INTERVAL_NOTE])
+            res.table(f"“{ca[0]}” minus “{ca[1]}”, in percentage points", [col("answer", lr, "text"), col("diff", "Estimate", "num1"), col("lo", "95% interval from", "num1"), col("hi", "to", "num1")], two, [INTERVAL_NOTE])
             w = two[i] if big == 0 else {"lo": -two[i]["hi"], "hi": -two[i]["lo"]}
             said += (" There" if v >= math.log(3) else " If the groups differ, there") + f" is a 95% chance that “{ca[big]}” is {between(w['lo'], w['hi'], d=1)} on this, in percentage points."
         res.sentence(said)
@@ -550,8 +550,8 @@ def bayes_proportion(ctx, slots, o):
         k, n, cat, at = int((df[name] == target).sum()), len(df), ctx.vlabel(name, target), f"{100 * p0:g}%"
         post = bayes.share(k, n, p0, SHARE_WIDTHS[o["prior"]])
         lo, mid, hi = (100 * q for q in post.quantiles())
-        res.table(f"{ctx.label(name)}: share who are “{cat}”", [col("k", "Count", "int"), col("n", "N", "int"), col("obs", "Observed %", "pct"), col("mid", "Estimate", "pct"), col("lo", "95% credible interval from", "pct"), col("hi", "to", "pct")],
-                  [{"k": k, "n": n, "obs": 100 * k / n, "mid": mid, "lo": lo, "hi": hi}], ["The estimate allows for the prior, which draws it a little towards the share tested."] + (["The interval leaves the direction open, whichever you looked for."] if side != "either" else []))
+        res.table(f"{ctx.label(name)}: share who are “{cat}”", [col("k", "Count", "int"), col("n", "N", "int"), col("obs", "Observed %", "pct"), col("mid", "Estimate", "pct"), col("lo", "95% interval from", "pct"), col("hi", "to", "pct")],
+                  [{"k": k, "n": n, "obs": 100 * k / n, "mid": mid, "lo": lo, "hi": hi}], ["The estimate allows for the prior, which draws it a little towards the share tested. " + CREDIBLE] + (["The interval leaves the direction open, whichever you looked for."] if side != "either" else []))
         logs = {"either": post.log_bf, "higher": post.one_way(True), "lower": post.one_way(False)}
         res.table(f"{label}: evidence", HYPOTHESES, [hypothesis(f"The share is {w} {at}", logs[q]) for q, w in (("either", "not"), ("higher", "above"), ("lower", "below"))], [f"Each is set against a true share of exactly {at}. " + SCALE_NOTE])
         v = logs[side]
@@ -620,8 +620,8 @@ def bayes_regression(ctx, slots, o):
         lo, mid, hi = m.coefficient(j).quantiles()
         v = without[o["prior"]][j]
         rows.append({"term": ctx.short(x), "mid": mid, "lo": lo, "hi": hi, "bf10": factor(v), "bf01": factor(-v), "reading": reading(v)})
-    res.table("Each predictor", [col("term", "Predictor", "text"), col("mid", "Estimate (B)"), col("lo", "95% credible interval from"), col("hi", "to"), col("bf10", "Bayes factor for keeping it (BF10)", "bf"), col("bf01", "Bayes factor for leaving it out (BF01)", "bf"), col("reading", "Evidence", "text")], rows,
-              [f"B is the change in {ly} for each unit of the predictor, the others held steady. Its Bayes factor compares the model with every predictor and the model without this one."])
+    res.table("Each predictor", [col("term", "Predictor", "text"), col("reading", "Evidence", "text"), col("bf10", "For it (BF10)", "bf"), col("bf01", "Against it (BF01)", "bf"), col("mid", "Estimate (B)"), col("lo", "95% interval from"), col("hi", "to")], rows,
+              [f"B is the change in {ly} for each unit of the predictor, the others held steady. Its Bayes factor compares the model with every predictor and the model without this one.", CREDIBLE])
     cut, here = math.log(3), without[o["prior"]]
 
     def named(pick):
@@ -631,7 +631,7 @@ def bayes_regression(ctx, slots, o):
     said = verdict(m.log_bf, f"that {'the predictors together help' if k > 1 else ctx.short(xs[0]) + ' helps'} to predict {ly}", f"that {'the predictors do' if k > 1 else ctx.short(xs[0]) + ' does'} not help to predict {ly}", f"{'they help' if k > 1 else 'it helps'}", f"{'they do' if k > 1 else 'it does'} not")
     if k > 1:
         yes, no, unsure = named(lambda v: v >= cut), named(lambda v: v <= -cut), named(lambda v: abs(v) < cut)
-        said += "".join([f" With the others in the model, there is evidence for {yes}." if yes else "", f" There is evidence that {no} add{'' if ' and ' in no else 's'} nothing more." if no else "", f" It is too weak to tell for {unsure}." if unsure else ""])
+        said += "".join([f" With the others in the model, there is evidence that {yes} help{'' if ' and ' in yes else 's'}." if yes else "", f" There is evidence that {no} add{'' if ' and ' in no else 's'} nothing more." if no else "", f" It is too weak to tell for {unsure}." if unsure else ""])
     else:
         r = rows[0]
         said += f" For each unit more of {ctx.short(xs[0])}, {ly} is about {way(r['mid'])}" + f", with a 95% credible interval from {fmt_num(r['lo'])} to {fmt_num(r['hi'])}."

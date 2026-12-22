@@ -8,7 +8,7 @@ The rest of this guide is in the [index](README.md).
 
 - **The Bayes factor (BF10)** says how many times as likely the data are if there is a difference as if there is none. At 10, they are ten times as likely if there is one. At 0.1, they are ten times as likely if there is none, which BF01 shows as 10.
 - **The words for it** are the usual ones. Between 1 and 3, either way, is too weak to tell. From 3 to 10 is moderate, 10 to 30 strong, 30 to 100 very strong, and over 100 extreme. They are a guide, and nothing special happens at 3 or at 10.
-- **The chance it is right, if even beforehand** is the same figure as a percentage. It starts from an even chance of a difference and of none, so if you had good reason to expect one of them, the figure is not yours.
+- **The chance it is right** is the same figure as a percentage. It starts from an even chance of a difference and of none, so if you had good reason to expect one of them, the figure is not yours.
 - **The 95% credible interval** is what people often take a confidence interval to be: given the data and the prior, there is a 95% chance that the true figure lies in it. It takes for granted that there is a difference.
 - **The prior** is what the test expected before it saw the data: that a difference, if there is one, is more likely small than large. "Does the prior matter?" works the answer out again under wider ones. When they disagree, the data have not settled the question.
 - **What to look for** can be one direction. Choose it only if you expected that direction before you saw the data.
