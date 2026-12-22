@@ -114,8 +114,8 @@ export function httpEngine(info: () => EngineInfo): Engine {
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },
-    openPath: async (path, { anyway } = {}) => {
-      const { file: kept, already_open } = await call<{ file: { id: string }; already_open?: boolean }>('POST', '/files/open', anyway ? { path, anyway } : { path });
+    openPath: async (path, { anyway, table, history } = {}) => {
+      const { file: kept, already_open } = await call<{ file: { id: string }; already_open?: boolean }>('POST', '/files/open', { path, ...(anyway && { anyway }), ...(table && { table, ...(history && { history }) }) });
       const file = (await call<{ file: DataFile }>('GET', f(kept.id))).file;
       return already_open ? { ...file, alreadyOpen: true } : file;
     },
@@ -124,14 +124,14 @@ export function httpEngine(info: () => EngineInfo): Engine {
       return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
     },
     // In pieces, as the engine takes a file it cannot read from a path.
-    upload: async (file, { anyway } = {}) => {
+    upload: async (file, { anyway, table, history } = {}) => {
       const about = { fileName: file.name, size: file.size };
       const { id } = await call<{ id: string }>('POST', '/uploads', anyway ? { ...about, anyway } : about);
       for (let start = 0; start < file.size; start += CHUNK) {
         const end = Math.min(file.size, start + CHUNK) - 1;
         await call('PUT', `/uploads/${id}/chunk`, file.slice(start, end + 1), { 'Content-Range': `bytes ${start}-${end}/${file.size}` });
       }
-      const { file: kept } = await call<{ file: { id: string } }>('POST', `/uploads/${id}/finish`, about);
+      const { file: kept } = await call<{ file: { id: string } }>('POST', `/uploads/${id}/finish`, { ...about, ...(table && { table, ...(history && { history }) }) });
       return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
     },
   };

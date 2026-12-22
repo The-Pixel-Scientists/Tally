@@ -34,7 +34,7 @@
 #show figure.where(kind: table): set align(start)
 #show table: set text(number-width: "tabular")
 
-#let small(words) = block(above: 0.5em, text(size: 9pt, fill: muted, words))
+#let small(words, sticky: false) = block(above: 0.5em, sticky: sticky, text(size: 9pt, fill: muted, words))
 
 #let chart(b) = layout(size => {
   let natural = measure(image(bytes(b.svg), format: "svg"))
@@ -52,13 +52,18 @@
   block(below: 1.4em, text(fill: muted, doc.subtitle))
 }
 
+// A note straight after a heading (a result's date) holds on to what follows,
+// so a heading and its note are never left alone at the foot of a page.
+#let after-heading = false
 #for b in doc.blocks {
+  let sticky = after-heading
+  after-heading = b.kind == "heading"
   if b.kind == "heading" {
     heading(level: b.level, b.text)
   } else if b.kind == "paragraph" {
     par(b.text)
   } else if b.kind == "note" {
-    small(emph(b.text))
+    small(emph(b.text), sticky: sticky)
   } else if b.kind == "code" {
     block(fill: rgb("#f6f8fa"), inset: 8pt, radius: 3pt, width: 100%, raw(b.text, block: true))
   } else if b.kind == "table" {

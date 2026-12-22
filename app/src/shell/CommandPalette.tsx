@@ -69,7 +69,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
       { id: 'go-report', group: t('Go to'), title: t('Report'), detail: plural(results.length, '{n} kept result', '{n} kept results'), icon: 'report', run: () => setWorkspace('report') },
     ];
     const actions: Command[] = [
-      { id: 'open', group: t('Actions'), title: t('Open a file…'), detail: t('CSV, SPSS, Stata, SAS, Excel or Parquet'), icon: 'open', words: t('import upload load'), run: onOpenFile },
+      { id: 'open', group: t('Actions'), title: t('Open a file…'), detail: t('CSV, SPSS, Stata, SAS, Excel, Parquet or a Fairfold snapshot'), icon: 'open', words: t('import upload load'), run: onOpenFile },
       { id: 'sample', group: t('Actions'), title: t('Open the sample survey'), detail: t('600 made-up respondents, to try things on'), icon: 'open', words: t('example demo try data'), run: () => void openSample() },
       { id: 'preferences', group: t('Actions'), title: t('Preferences…'), detail: t('Basic or Expert, and the appearance'), icon: 'chevron', words: t('settings options basic expert mode guide'), run: onPreferences },
       { id: 'shortcuts', group: t('Actions'), title: t('Show keyboard shortcuts'), icon: 'chevron', words: t('keys help'), run: onShortcuts },

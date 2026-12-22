@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, slope_chart, told
 from . import Opt, Slot, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -265,6 +265,8 @@ def mann_whitney(ctx, slots, o):
         res.table("Test", [col("u", "Mann-Whitney U"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r"), col("rb", "Rank-biserial correlation")], [{"u": u, "z": z, "p": float(t.pvalue), "r": r, "rb": rb}],
                   ["p is from the normal approximation with a correction for ties and continuity. Effect size r = z / √N: about 0.1 is small, 0.3 medium, 0.5 large."])
         m1, m2 = float(np.median(x1)), float(np.median(x2))
+        res.plain(f"Take one case from “{la}” and one from “{lb}” at random: the one from “{la}” has the higher {ctx.short(name)} {fmt_num(100 * u1 / (n1 * n2), 0)}% of the time "
+                  f"(a tie counts as half, and 50% would mean no difference). {chance(float(t.pvalue))}")
         if significant(t.pvalue):
             res.sentence(f"{ctx.short(name)} was significantly {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” (Mdn = {fmt_num(m1)}) than for “{lb}” (Mdn = {fmt_num(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)} (a {size_word(r, R_CUTS)} difference).")
         else:
@@ -337,6 +339,9 @@ def kruskal_wallis(ctx, slots, o):
             pairs = dunn(groups)
             res.table("Pairwise comparisons: Dunn's test", [col("a", "Group", "text", merge=True), col("b", "compared with", "text"), col("diff", "Difference in mean rank", "num1"), col("z", "z"), col("p_raw", "p", "p"), col("p", "Adjusted p", "p")],
                       [{"a": labels[x["i"]], "b": labels[x["j"]], **{k_: x[k_] for k_ in ("diff", "z", "p_raw", "p")}} for x in pairs], ["Adjusted by Bonferroni's method for the number of comparisons."])
+        top, bottom = max(group_rows, key=lambda r: r["mean_rank"]), min(group_rows, key=lambda r: r["mean_rank"])
+        medians = f" (medians {fmt_num(top['median'])} and {fmt_num(bottom['median'])})" if fmt_num(top["median"]) != fmt_num(bottom["median"]) else ""
+        res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {ctx.short(name)} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
         if significant(p):
             sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}, ε² = {fmt_num(eps, 3)}."
@@ -418,12 +423,15 @@ def wilcoxon(ctx, slots, o):
     z = (min(pos, neg) - n * (n + 1) / 4) / sd
     p = float(2 * stats.norm.sf(abs(z)))
     r = abs(z) / math.sqrt(n)
+    sa30, sb30 = ctx.short_pair(a, b, 40)
     res.table("Ranks", [col("what", "", "text"), col("n", "N", "int"), col("mean_rank", "Mean rank"), col("sum", "Sum of ranks", "num1")], [
-        {"what": f"{ctx.short(b, 30)} lower than {ctx.short(a, 30)}", "n": int((nz < 0).sum()), "mean_rank": neg / max(1, (nz < 0).sum()), "sum": neg},
-        {"what": f"{ctx.short(b, 30)} higher than {ctx.short(a, 30)}", "n": int((nz > 0).sum()), "mean_rank": pos / max(1, (nz > 0).sum()), "sum": pos},
+        {"what": f"{sb30} lower than {sa30}", "n": int((nz < 0).sum()), "mean_rank": neg / max(1, (nz < 0).sum()), "sum": neg},
+        {"what": f"{sb30} higher than {sa30}", "n": int((nz > 0).sum()), "mean_rank": pos / max(1, (nz > 0).sum()), "sum": pos},
         {"what": "No change", "n": int((d == 0).sum())}, {"what": "Total", "n": len(d), "_total": True}])
     res.table("Test", [col("w", "W (smaller sum of ranks)", "num1"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r")], [{"w": min(pos, neg), "z": z, "p": p, "r": r}], ["Normal approximation, corrected for ties; cases with no change are left out."])
     ma, mb = float(np.median(x)), float(np.median(y))
+    up, down, same = int((d > 0).sum()), int((d < 0).sum()), int((d == 0).sum())
+    res.plain(f"From {ctx.short(a)} to {ctx.short(b)}, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
     res.sentence(f"{ctx.short(b)} (Mdn = {fmt_num(mb)}) was {'significantly ' + ('higher' if pos > neg else 'lower') + ' than' if significant(p) else 'not significantly different from'} {ctx.short(a)} (Mdn = {fmt_num(ma)}), z = {fmt_num(z)}, {fmt_p(p)}, r = {fmt_num(r)}.")
     if o["sign"]:
         k, m = int((nz > 0).sum()), len(nz)
@@ -554,6 +562,7 @@ def mcnemar(ctx, slots, o):
     res.table("Test", [col("chi", "Chi-square (continuity corrected)"), col("p", "p", "p"), col("exact", "Exact p", "p")], [{"chi": chi, "p": p_chi, "exact": p_exact}], ["Read the exact p when fewer than about 25 cases changed."])
     pa, pb = 100 * Y[:, 0].mean(), 100 * Y[:, 1].mean()
     p = p_exact if disc < 25 else p_chi
+    res.plain(f"Of the {fmt_n(n)} cases, {fmt_n(n01)} changed to “{said[1]}” and {fmt_n(n10)} changed away from it, so the share went from {pa:.0f}% to {pb:.0f}%. {chance(p, 'change')}")
     res.sentence(f"The share went from {pa:.1f}% ({ctx.short(a, 40)}) to {pb:.1f}% ({ctx.short(b, 40)}), a change that was {'significant' if significant(p) else 'not significant'}, McNemar {'exact ' if disc < 25 else f'χ²(1) = {fmt_num(chi)}, '}{fmt_p(p)}.")
     res.code = ctx.code_intro([a, b]) + f"from statsmodels.stats.contingency_tables import mcnemar\nd = df[[{a!r}, {b!r}]].dropna()\nprint(mcnemar(pd.crosstab(d[{a!r}], d[{b!r}]), exact=False, correction=True))\n"
     return res
