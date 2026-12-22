@@ -7,7 +7,7 @@
 
 import { EngineError } from './client.ts';
 import type { Engine, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution } from './types.ts';
 
 import type { EngineState } from './client.ts';
 
@@ -86,6 +86,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
     run: async (id, { procedure, slots, options, keep }: RunRequest) =>
       call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
+    cautions: async (id, goal, slots) => (await call<{ cautions: Caution[] }>('POST', `${f(id)}/cautions`, { goal, slots })).cautions,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
     assistant: () => call<Assistant>('GET', '/assistant'),
     setAssistant: async (change) => {

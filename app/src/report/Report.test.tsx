@@ -26,6 +26,9 @@ beforeAll(() => {
   Element.prototype.scrollIntoView ??= () => {};
   Element.prototype.scrollTo ??= () => {};
 });
+// The note editor loads on first use. Load it here, so that the time it takes
+// to load on a slow machine is not spent inside one test's wait (#237).
+beforeAll(() => import('./RichEditor.tsx'), 30_000);
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('tally.mode', 'expert');

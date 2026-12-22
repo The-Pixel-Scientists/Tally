@@ -12,7 +12,7 @@ import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
 import { parseCsv } from './csv.ts';
 import { isResult } from './types.ts';
-import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, Result, RowWindow, Skipped, Suggestion } from './types.ts';
+import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, Result, RowWindow, Skipped, Suggestion, Caution } from './types.ts';
 
 export interface Recording {
   catalogue: Catalogue;
@@ -265,6 +265,11 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       const goal = recording.catalogue.goals.find((g) => g.id === goalId);
       const ready = goal?.roles.every((r) => (slots[r.id] ?? []).length >= r.min);
       return ready ? copy(recording.suggest[goalId]?.suggestions ?? []) : [];
+    },
+    // The recording has no cautions: its sample variables all suit their tests.
+    cautions: async (id): Promise<Caution[]> => {
+      find(id);
+      return [];
     },
     transform: async (id, body) => {
       const file = find(id);

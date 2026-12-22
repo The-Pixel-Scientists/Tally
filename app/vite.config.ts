@@ -26,5 +26,8 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}', 'packages/*/src/**/*.test.ts'],
     setupFiles: ['src/test/setup.ts'],
+    // Long user journeys run twenty or more steps; five seconds is too tight
+    // for them on a slow machine (#237).
+    testTimeout: 20_000,
   },
 });

@@ -318,6 +318,34 @@ describe('Tally', () => {
     await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
   });
 
+  it('warns about variables no test can use together, offers the fix, and lets the person carry on', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const engine = recordedEngine(recording as unknown as Recording);
+    const cautions = vi.spyOn(engine, 'cautions').mockResolvedValue([
+      { kind: 'long_ordered', variable: 'region', text: 'Region is marked as having answers in order.', fix: { op: 'variable', name: 'region', measure: 'nominal' }, fix_label: 'Treat Region as categories' },
+      { kind: 'constant', variable: 'region', text: 'Among the 12 cases that answer all of these, Region is always “North”.' },
+    ]);
+    const transform = vi.spyOn(engine, 'transform');
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    expect(await screen.findByText('One of these does not vary here')).toBeTruthy();
+    expect(cautions).toHaveBeenCalledWith(expect.any(String), 'groups', expect.objectContaining({ outcome: expect.any(Array) }));
+    await user.click(screen.getByRole('button', { name: 'Treat Region as categories' }));
+    await waitFor(() => expect(transform).toHaveBeenCalledWith(expect.any(String), { op: 'variable', name: 'region', measure: 'nominal' }));
+    // A warning, never a block: the next step is still there.
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    expect(await screen.findByText('A long list marked as ordered')).toBeTruthy();
+    expect(await screen.findByRole('region', { name: /t-test/i })).toBeTruthy();
+  });
+
   it('says a series with no time order is taken in file order, and stops once one is given', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');
