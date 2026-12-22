@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The language of the interface, in Preferences (#37). A translation that no
-// fluent speaker has checked is marked as a draft, here and at the foot of
+// The language of the interface, in Preferences. There is no choice to show
+// until a second language is added (docs/TRANSLATING.md). A translation that
+// no fluent speaker has checked is marked as a draft, here and at the foot of
 // the side column for as long as it is in use.
 
 import { useStore } from '../app/store.tsx';
 import { LANGUAGES, setLanguage, t, useLanguage } from '../i18n/index.ts';
-import type { LanguageCode } from '../i18n/index.ts';
 
 export function LanguageSettings() {
   const { say } = useStore();
   const { code } = useLanguage();
-  const choose = (next: LanguageCode) => {
+  const choose = (next: string) => {
     setLanguage(next).catch(() => say(t('That language could not be loaded.'), 'danger'));
   };
+  if (LANGUAGES.length < 2) return null;
   return (
     <section aria-labelledby="pref-language" className="flex flex-col gap-3">
       <h3 id="pref-language" className="font-semibold">
@@ -32,7 +33,7 @@ export function LanguageSettings() {
         ))}
       </div>
       <p id="pref-language-about" className="text-xs text-muted">
-        {t('The Welsh is a draft. A computer wrote it and no fluent speaker has checked it yet, so do not rely on its statistical terms. Results, and some messages, stay in English for now.')}
+        {t('No fluent speaker has checked a draft yet, so do not rely on its statistical terms. Results, and some messages, stay in English.')}
       </p>
     </section>
   );

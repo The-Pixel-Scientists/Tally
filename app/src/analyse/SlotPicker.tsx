@@ -16,7 +16,7 @@ import { msg, plural, t, tr } from '../i18n/index.ts';
 
 const TYPE_WORDS = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
 
-/** "nominal, ordinal or scale". Not Intl.ListFormat: Chromium has no Welsh for it. */
+/** "nominal, ordinal or scale". Not Intl.ListFormat: Chromium lacks it for some languages. */
 const orList = (words: string[]) => (words.length < 2 ? words.join('') : t('{list} or {last}', { list: words.slice(0, -1).join(', '), last: words.at(-1)! }));
 
 export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; variables: Variable[]; chosen: string[]; onChange: (names: string[]) => void }) {

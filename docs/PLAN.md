@@ -42,7 +42,7 @@ Safety Evidence Centre's staff site. Its engine is reused, not rewritten.
 - Drag a file onto the window, paste from the clipboard, ODS and JSON.
 - Chart export to SVG, PNG and PDF, and report export to PDF.
 - Several windows, native menus and file dialogs.
-- Interface text held in translation files.
+- Interface text that [can be translated](TRANSLATING.md).
 
 ## After v1.0
 
@@ -51,7 +51,7 @@ test, a chart editor, and a report builder that exports to a web page, PDF,
 Word and slides. It ships as v1.1, v1.2 and v1.3.
 
 Then raking and post-stratification, confirmatory factor analysis, Bayesian
-versions of the common tests, translations, a plugin system for analyses
+versions of the common tests, a plugin system for analyses
 written by others, and a link to the Fairfold warehouse snapshot.
 
 ## Out of scope on purpose
