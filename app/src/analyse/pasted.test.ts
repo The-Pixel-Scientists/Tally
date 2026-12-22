@@ -47,6 +47,16 @@ describe('reading a pasted column', () => {
     expect(at('35+\t60\n18-24\t15\n25-34\t25')).toEqual({ problem: expect.stringContaining('“35+” is in what you pasted but is not one') });
   });
 
+  it('does not take the end of a name for thousands', () => {
+    expect(down('16 to 24 650\n25 to 34 720\n65 and over 300')).toContain('not clear where the figure begins in “16 to 24 650”');
+    expect(down('London 8 866 000\nWales 3 107 500')).toContain('“London 8 866 000”');
+    expect(down('Census 2021 650\nCensus 2011 720')).toEqual([650, 720]);
+    expect(down('Wales 3,107,500\nLondon 8,866,000')).toEqual([3107500, 8866000]);
+    // The categories' own names settle it, either way.
+    const at = (text: string) => pastedFigures(text, ['16 to 24', '25 to 34', '65 and over'], 0);
+    expect(at('16 to 24 650\n25 to 34 720\n65 and over 1 300')).toEqual({ at: new Map([[0, 650], [1, 720], [2, 1300]]) });
+  });
+
   it('refuses what does not fit', () => {
     expect(down('1\n2\n3', 2)).toContain('You pasted 3 figures and there are 2 boxes');
     expect(down('Wales\nScotland')).toBe('There are no figures in what you pasted.');

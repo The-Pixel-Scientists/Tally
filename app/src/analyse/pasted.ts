@@ -10,12 +10,16 @@ import { t } from '../i18n/index.ts';
 interface Line {
   label: string;
   figure: number | null;
+  /** The number could begin in more than one place: "16 to 24 650" ends in 650 or in 24 650. The line as it was pasted. */
+  unsure?: string;
 }
 
 // Commas, spaces, points or apostrophes may group thousands, but only before three digits.
 const NUMBER = String.raw`-?(?:\d{1,3}(?:([,.\s'’])\d{3})(?:\1\d{3})*(?:[.,]\d+)?|\d+(?:[.,]\d+)?)`;
 const WHOLE = new RegExp(String.raw`^\s*${NUMBER}\s*%?\s*$`);
 const AT_END = new RegExp(String.raw`(?:^|\s)(${NUMBER})\s*%?\s*$`);
+const GROUPED_BY_SPACE = /\s/;
+const LAST_WORD = /^(.*\S)\s+(\S+(?:\s*%)?)$/;
 const DECIMAL_COMMA = /^-?(?:0,\d+|\d+,(?:\d{1,2}|\d{4,})|\d{4,},\d+|\d{1,3}(?:[.\s'’]\d{3})+,\d+)$/;
 
 /** decimal: whether the column writes its decimals with a comma. */
@@ -26,21 +30,27 @@ function read(text: string, decimal: boolean): number {
   return Number((s.split('.').length > 2 ? s.replaceAll('.', '') : s).replaceAll(',', ''));
 }
 
-function lines(text: string): Line[] {
+/** isCategory: whether these words are the name of one, which settles where the number after them begins. */
+function lines(text: string, isCategory: (label: string) => boolean): Line[] {
   const rows = text.replace(/[\r\n]+$/, '').split(/\r\n|\r|\n/);
-  const found = rows.map((row) => {
+  const found = rows.map((row): { label: string; figure: string | null; unsure?: string } => {
     const cells = row.split('\t').map((c) => c.trim());
     const at = cells.findLastIndex((c) => WHOLE.test(c));
     if (at >= 0) return { label: cells.slice(0, at).filter(Boolean).join(' '), figure: cells[at]! };
     const end = cells.length === 1 ? AT_END.exec(cells[0]!) : null;
-    if (end) return { label: cells[0]!.slice(0, end.index).trim(), figure: end[1]! };
+    if (end) {
+      const label = cells[0]!.slice(0, end.index).trim();
+      if (!label || !GROUPED_BY_SPACE.test(end[1]!) || isCategory(label)) return { label, figure: end[1]! };
+      const last = LAST_WORD.exec(cells[0]!)!;
+      return { label: last[1]!, figure: last[2]!.replace(/\s*%$/, ''), ...(isCategory(last[1]!) ? {} : { unsure: cells[0]! }) };
+    }
     return { label: cells.filter(Boolean).join(' '), figure: null };
   });
   const decimal = found.some((f) => f.figure !== null && DECIMAL_COMMA.test(f.figure.replace(/\s*%$/, '')));
   // A heading: a first line in words, or one that alone has words beside its number ("Census 2021").
   const [first, ...rest] = found;
   if (first && first.label && rest.some((f) => f.figure !== null) && (first.figure === null || rest.every((f) => !f.label))) found.shift();
-  return found.map((f) => ({ label: f.label, figure: f.figure === null ? null : read(f.figure, decimal) }));
+  return found.map((f) => ({ label: f.label, figure: f.figure === null ? null : read(f.figure, decimal), ...(f.unsure ? { unsure: f.unsure } : {}) }));
 }
 
 const plain = (s: string) => s.normalize('NFKC').toLocaleLowerCase().replace(/[\s,–—-]+/g, ' ').trim();
@@ -49,12 +59,15 @@ const TOTAL = /^(all|total|sum|cyfanswm)\b/;
 /** What to put in each box, by its place, or why the paste cannot be used.
  * labels: the categories. from: the box pasted into. */
 export function pastedFigures(text: string, labels: string[], from: number): { at: Map<number, number | null> } | { problem: string } {
-  let read = lines(text);
-  if (!read.some((l) => l.figure !== null)) return { problem: t('There are no figures in what you pasted.') };
   const names = labels.map(plain);
+  let read = lines(text, (label) => names.includes(plain(label)));
+  if (!read.some((l) => l.figure !== null)) return { problem: t('There are no figures in what you pasted.') };
   const place = (l: Line) => (l.label ? names.indexOf(plain(l.label)) : -1);
   // A total under the column is not a category.
   if (read.length > 1 && TOTAL.test(plain(read.at(-1)!.label)) && place(read.at(-1)!) < 0) read = read.slice(0, -1);
+
+  const unsure = read.find((l) => l.unsure);
+  if (unsure) return { problem: t('It is not clear where the figure begins in “{line}”. Copy the figures alone, in the order shown here.', { line: unsure.unsure! }) };
 
   const places = read.map(place);
   if (places.some((p) => p >= 0)) {

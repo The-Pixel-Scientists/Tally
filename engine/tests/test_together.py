@@ -125,6 +125,24 @@ def test_a_result_for_a_file_deleted_meanwhile_leaves_nothing_behind(client, sto
     assert not store.list(f"files/{file_id}")
 
 
+def test_a_file_deleted_as_a_result_is_kept_goes_whole(client, store, file_id, monkeypatch, files):
+    """The deletion comes between the result's look at the file and its writing."""
+    ask = saver(monkeypatch, lambda: None)
+    ask["spec"]["options"]["save"] = False
+    write, others = Files.write_output, []
+
+    def slowly(self, fid, items):
+        others.append(threading.Thread(target=files.delete, args=(fid,)))
+        others[0].start()
+        others[0].join(0.3)
+        write(self, fid, items)
+
+    monkeypatch.setattr(Files, "write_output", slowly)
+    client.post(f"/files/{file_id}/run", json=ask)
+    others[0].join(10)
+    assert not store.list(f"files/{file_id}")
+
+
 ANOTHER = """
 import sys
 from tally_engine.datasets import Files

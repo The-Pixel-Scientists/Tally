@@ -599,9 +599,13 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const items = await engine.output(file.id);
         if (shownFile.current !== file.id) {
           // The person has gone to another file. The result is where it belongs: say so, and leave them where they are.
-          say(t('{analysis} has finished. It is in the Report of {file}.', { analysis: tr(result.title), file: file.name }), 'success', {
-            action: { label: t('Show it'), run: () => void openFile(file.id).then(() => (setFocusResult(result.id), setWorkspace('report'))) },
-          });
+          // A file they have removed since is not one to open: it goes for good when its Undo does.
+          if (removing.current.has(file.id)) return result;
+          const show = () => {
+            if (removing.current.has(file.id)) say(t('{file} has been removed.', { file: file.name }));
+            else void openFile(file.id).then(() => (setFocusResult(result.id), setWorkspace('report')));
+          };
+          say(t('{analysis} has finished. It is in the Report of {file}.', { analysis: tr(result.title), file: file.name }), 'success', { action: { label: t('Show it'), run: show } });
           return result;
         }
         if (changed) say(t('The new variables are at the end of the file.'), 'success');

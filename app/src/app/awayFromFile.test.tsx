@@ -40,9 +40,8 @@ async function two(): Promise<{ engine: Engine; sample: string; other: string; n
   return { engine, sample: sample.id, other: other.id, name: sample.name };
 }
 
-it('keeps a result that finishes late in its own file, and offers to show it', async () => {
-  const { engine, sample, other, name } = await two();
-  const kept = await engine.output(sample);
+/** Starts an analysis on the open file that ends only when the answer is called. */
+function startSlowly(engine: Engine): () => Promise<void> {
   let finish = () => {};
   const slow = new Promise<void>((done) => (finish = done));
   const real = engine.run.bind(engine);
@@ -53,16 +52,46 @@ it('keeps a result that finishes late in its own file, and offers to show it', a
   let run: Promise<unknown>;
   const first = store.results[0]!;
   act(() => void (run = store.run({ procedure: first.procedure, slots: first.spec.slots, options: first.spec.options })));
+  return () =>
+    act(async () => {
+      finish();
+      await run;
+    });
+}
+
+it('keeps a result that finishes late in its own file, and offers to show it', async () => {
+  const { engine, sample, other, name } = await two();
+  const kept = await engine.output(sample);
+  const finish = startSlowly(engine);
   await act(() => store.openFile(other));
   expect(probe()).toBe('other: 0 items, data');
-  await act(async () => {
-    finish();
-    await run;
-  });
+  await finish();
   expect(probe()).toBe('other: 0 items, data');
   expect(screen.getByTestId('toasts').textContent).toContain(`It is in the Report of ${name}.`);
   await act(async () => store.act(store.toasts.at(-1)!.id));
   await waitFor(() => expect(probe()).toBe(`${name}: ${kept.length + 1} items, report`));
+});
+
+it('does not open a file that has been removed to show its result', async () => {
+  const { engine, sample, other } = await two();
+  const finish = startSlowly(engine);
+  await act(() => store.openFile(other));
+  act(() => store.removeFile(sample));
+  await finish();
+  expect(screen.getByTestId('toasts').textContent).not.toContain('has finished');
+  expect(probe()).toBe('other: 0 items, data');
+});
+
+it('does not open one removed after the offer to show it', async () => {
+  const { engine, sample, other, name } = await two();
+  const finish = startSlowly(engine);
+  await act(() => store.openFile(other));
+  await finish();
+  const offer = store.toasts.find((x) => x.text.includes('has finished'))!.id;
+  act(() => store.removeFile(sample));
+  await act(async () => store.act(offer));
+  expect(screen.getByTestId('toasts').textContent).toContain(`${name} has been removed.`);
+  expect(probe()).toBe('other: 0 items, data');
 });
 
 it('puts a removed result back in the file it came from', async () => {

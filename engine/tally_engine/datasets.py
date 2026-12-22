@@ -1123,7 +1123,8 @@ class Files:
         return meta
 
     def delete(self, file_id: str) -> None:
-        with self.changing(file_id):
+        # The results' turn too: one kept as the file goes would leave a folder that nothing lists.
+        with self.changing(file_id), self.changing_output(file_id):
             self.store.delete_prefix(self.paths(file_id).base)
 
     def duplicate(self, file_id: str, name: str | None = None) -> dict:

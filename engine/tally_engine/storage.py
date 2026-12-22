@@ -153,7 +153,8 @@ class LocalStore:
         """Take turns: one holder of this name at a time, among this
         process's threads and among the processes that share the folder
         (the engine, and the assistant's server beside it). The same thread
-        may take it again inside. Never take a second name inside a first.
+        may take it again inside. Never take a second name inside a first,
+        but for a quick one inside one that is not.
         quick: held for moments only, and so never made to wait behind one
         that is not. Raises Busy when the turn has not come within wait
         seconds."""
