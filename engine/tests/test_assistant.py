@@ -90,6 +90,7 @@ def test_switched_on_it_shares_results_and_summaries_never_rows(tally):
     assert {a["analysis"] for a in analyses["result"]["structuredContent"]["analyses"]} >= {"ttest_independent", "anova_oneway"}
     assert [s["id"] for s in needs["result"]["structuredContent"]["slots"]] == ["vars", "by"]
     got = run["result"]["structuredContent"]
+    assert "form" not in needs["result"]["structuredContent"]["options"][0]
     assert got["title"] == "Independent-samples t-test" and "import pandas" in got["script"]
     assert any(b["type"] == "finding" and "score1" in b["text"] for b in got["blocks"])
     assert any(b["type"] == "table" and b["rows"] for b in got["blocks"])
@@ -153,3 +154,13 @@ def test_changes_need_a_second_switch_are_marked_as_the_assistants_and_undo(tall
     assert client.put("/assistant", json={"enabled": False}).json() == {"enabled": False, "changes": False}, "off is off for changes too"
     assert client.put("/assistant", json={"enabled": True}).json()["changes"] is False
     assert client.put("/assistant", json={}).status_code == 400 and client.put("/assistant", json={"changes": "yes"}).status_code == 400
+
+
+def test_an_option_of_several_parts_says_what_it_takes():
+    """An assistant that sends the wrong form gets the wrong model, or a refusal it cannot act on."""
+    from tally_engine.procedures import FORMS, load_all
+
+    takes = {o.type for p in load_all().values() for o in p.options}
+    assert takes - {"check", "select", "number", "text", "checks"} == set(FORMS)
+    said = next(o for o in assistant.Tools.describe_analysis(None, {"analysis": "cfa"})["options"] if o["id"] == "factors")
+    assert said["slot"] == "items" and json.loads(said["form"].split("]: ")[0] + "]")[0] == {"name": "Trust", "items": ["q1", "q2", "q3"]}

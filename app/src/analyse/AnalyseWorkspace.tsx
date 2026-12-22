@@ -18,7 +18,7 @@ import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
 import { GroupsField } from './GroupsField.tsx';
 import { TargetsField } from './TargetsField.tsx';
-import { crossed, defaults, missing, RECORDED, shown } from './spec.ts';
+import { crossed, defaults, missing, RECORDED, shown, toRun } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 import { SpecWarnings } from './SpecWarnings.tsx';
@@ -198,11 +198,11 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   const variables = file?.variables ?? [];
   const needs = procedure.needs_file && !file ? t('Open a file first.') : missing(procedure, slots, options);
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
-  const preview = usePreview({ engine, file, procedure: procedure.id, slots, options, needs, cannotRun: cannotReplay, running });
+  const preview = usePreview({ engine, file, procedure: procedure.id, slots, options: toRun(procedure, slots, options), needs, cannotRun: cannotReplay, running });
 
   async function submit() {
     setRunning(true);
-    await run({ procedure: procedure.id, slots, options });
+    await run({ procedure: procedure.id, slots, options: toRun(procedure, slots, options) });
     setRunning(false);
   }
 

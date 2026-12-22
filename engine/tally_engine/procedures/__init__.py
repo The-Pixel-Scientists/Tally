@@ -573,15 +573,27 @@ def clean_targets(label: str, raw) -> list[dict] | None:
     return out or None
 
 
-def clean_groups(raw, names: list[str]) -> list[dict] | None:
+# What an option that is more than one value takes, for a program that asks (assistant.py).
+FORMS = {
+    "groups": '[{"name": "Trust", "items": ["q1", "q2", "q3"]}, {"name": "Worry", "items": ["q4", "q5"]}]: every variable in the slot, by name, in at least one group',
+    "targets": '[{"vars": ["gender"], "cells": [{"at": ["1"], "share": 51}, {"at": ["2"], "share": 49}]}]: one entry for each variable in the slot (one for them all when it asks for combinations), and in it a figure for each category, by its code as text',
+}
+
+
+def clean_groups(label: str, raw, names: list[str]) -> list[dict] | None:
     """A groups option as it is kept: the slot's variables sorted into named
     groups, [{"name": "Trust", "items": ["q1", "q2"]}, ...]. A variable may
-    be in several; one no longer in the slot is dropped."""
-    out = []
-    for g in (raw if isinstance(raw, list) else [])[:50]:
-        if isinstance(g, dict):
-            out.append({"name": " ".join(str(g.get("name") or "").split())[:60], "items": [n for n in dict.fromkeys(g.get("items") or []) if n in names]})
-    return out if any(g["items"] for g in out) else None
+    be in several. Anything else is refused and never passed over, because
+    the analysis would then fit something that was not asked for."""
+    if not raw:
+        return None
+    if not isinstance(raw, list) or len(raw) > 50 or not all(isinstance(g, dict) and isinstance(g.get("items"), list) and all(isinstance(n, str) for n in g["items"]) for g in raw):
+        raise Problem(f"“{label}” takes a list of up to 50 groups, such as {FORMS['groups'].split(']: ')[0]}].")
+    out = [{"name": " ".join(str(g.get("name") or "").split())[:60], "items": list(dict.fromkeys(g["items"]))} for g in raw]
+    strange = next(((g["name"], n) for g in out for n in g["items"] if n not in names), None)
+    if strange:
+        raise Problem(f"{strange[1]} is under {f'“{strange[0]}”' if strange[0] else 'a group'} in “{label}”, but is not one of the variables chosen.")
+    return out
 
 
 def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
@@ -632,7 +644,7 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
         elif o.type == "targets":
             v = clean_targets(o.label, v)
         elif o.type == "groups":
-            v = clean_groups(v, slots.get(o.of) or [])
+            v = clean_groups(o.label, v, slots.get(o.of) or [])
         else:
             v = "" if v is None else str(v)[:2000]
         options[o.id] = v

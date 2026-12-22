@@ -190,8 +190,9 @@ def fit(C: np.ndarray, shape: Shape) -> Model:
     # Back to the items' units, each factor scaled by its first item.
     L = now.L * sd[:, None]
     lead = np.array([L[items[0], j] for j, items in enumerate(shape.loads)])
-    if np.any(np.abs(lead) < 1e-6 * sd.max()):
-        j = int(np.argmin(np.abs(lead)))
+    first = np.array([abs(now.L[items[0], j]) for j, items in enumerate(shape.loads)])       # standardised, so units do not come into it
+    if np.any(first < 1e-6):
+        j = int(np.argmin(first))
         raise Problem(f"Factor {j + 1}'s first item has almost no relation to it, so the factor cannot be scaled by it. Put another item first.")
     return Model(shape, L / lead, now.P * np.outer(lead, lead), now.E * np.outer(sd, sd), "first")
 

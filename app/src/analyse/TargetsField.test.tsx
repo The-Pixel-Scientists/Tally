@@ -67,6 +67,16 @@ describe('population figures', () => {
     expect(((await box('Men, Gender')) as HTMLInputElement).value).toBe('49');
   });
 
+  it('keeps the figures of a preset opened before any variable is chosen', async () => {
+    function Preset({ vars }: { vars: string[] }) {
+      const [v, setV] = useState<OptionValue>([{ vars: ['gender'], cells: [{ at: ['1'], share: 51 }, { at: ['2'], share: 49 }] }]);
+      return <TargetsField option={option} value={v} vars={vars} crossed={false} start={null} onChange={setV} />;
+    }
+    const { rerender } = render(<Preset vars={[]} />);
+    rerender(<Preset vars={['gender']} />);
+    expect(((await box('Men, Gender')) as HTMLInputElement).value).toBe('49');
+  });
+
   it('says when the figures do not add up to 100', async () => {
     render(<Dialog vars={['gender']} />);
     fireEvent.change(await box('Women, Gender'), { target: { value: '51' } });

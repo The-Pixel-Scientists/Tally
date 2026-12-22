@@ -44,7 +44,6 @@ export function TargetsField({
   const typed = useRef(new Map<string, number>());
   const given = targetsOf(value);
   for (const t of given) for (const c of t.cells) if (c.share !== null) typed.current.set(key(t.vars, c.at), c.share);
-  if (vars.length === 0) typed.current.clear();
 
   const asked = JSON.stringify({ vars, crossed, start, file: file?.id, at: file?.changed_at });
   useEffect(() => {

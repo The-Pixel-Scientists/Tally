@@ -208,7 +208,7 @@ class Tools:
                              for p in load_all().values() if not family or p.family == family]}
 
     def describe_analysis(self, args: dict) -> dict:
-        from .procedures import load_all
+        from .procedures import FORMS, load_all
 
         p = load_all().get(str(args.get("analysis") or ""))
         if p is None:
@@ -216,7 +216,7 @@ class Tools:
         d = p.to_dict()
         return {"analysis": p.id, "title": p.title, "question": p.question, "about": d.get("about"),
                 "slots": [{k: s[k] for k in ("id", "label", "measures", "types", "min", "max", "hint")} for s in d["slots"]],
-                "options": [{k: o_[k] for k in ("id", "label", "type", "default", "choices", "hint", "min", "max")} for o_ in d["options"]]}
+                "options": [{**{k: o_[k] for k in ("id", "label", "type", "default", "choices", "hint", "min", "max")}, **({"form": FORMS[o_["type"]], "slot": o_["of"]} if o_["type"] in FORMS else {})} for o_ in d["options"]]}
 
     def run_analysis(self, args: dict) -> dict:
         from .procedures import run
