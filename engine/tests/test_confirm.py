@@ -1,4 +1,4 @@
-"""Confirmatory factor analysis (procedures/confirm.py), against R's lavaan
+"""Confirmatory factor analysis (factors.py and procedures/confirm.py), against R's lavaan
 (reference/make_cfa_reference.R)."""
 
 import json
@@ -14,8 +14,8 @@ from test_design import DESIGN
 
 from tally_engine import gaps, survey
 from tally_engine.datasets import Problem
+from tally_engine.factors import LEVELS, Cases, Model, Shape, analyse, analyse_gaps, apart, factor_scores, improvements, settle, standardised, stricter
 from tally_engine.procedures import clean_groups
-from tally_engine.procedures.confirm import Model, Shape, analyse, analyse_gaps, factor_scores, improvements, settle, standardised
 
 R = json.loads((Path(__file__).parent / "reference" / "cfa_reference.json").read_text())
 Q = ["q1", "q2", "q3", "q4", "q5", "q6"]
@@ -192,6 +192,124 @@ def test_what_would_improve_the_fit_and_scores_with_gaps():
         assert (x["mi"], x["epc"], x["std"]) == pytest.approx((y["mi"], y["epc"], y["sepc.all"]), rel=1e-3)
     ours = gaps.Answers(X).filled(r.mean, r.model.S) @ r.model.L @ r.model.P
     np.testing.assert_allclose(ours[:10], R["gaps_scores"], rtol=1e-3, atol=1e-4)
+
+
+TWO = Shape(6, [[0, 1, 2], [3, 4, 5]])
+
+
+def in_regions(d, key):
+    """The cases and each one's region, in lavaan's order."""
+    d = d[d["region"].notna()] if "gaps" in key else d.dropna(subset=[*Q, "region"])
+    order = [float(x) for x in R[key]["regions"]]
+    return d[Q].to_numpy(dtype=float), np.array([order.index(x) for x in d["region"]])
+
+
+@pytest.mark.parametrize("key", ["groups", "groups_robust", "groups_gaps", "groups_gaps_robust"])
+def test_the_same_model_in_several_groups(key):
+    """With each group's own figures, the same loadings, and the same
+    starting points as well: the fit, the tests between them, and how far
+    apart the groups' factors are."""
+    ref = R[key]
+    X, of = in_regions(with_gaps() if "gaps" in key else data("study"), key)
+    cases = Cases(X, TWO, "robust" in key, None, of)
+    fits = [cases.fit(level) for level in LEVELS]
+    for level, r in zip(LEVELS, fits):
+        fit = ref["fits"][level]
+        tail = ".robust" if "cfi.robust" in fit else ""
+        assert (r.df, r.joint.q) == (fit["df"], fit["npar"])
+        assert (r.chi, r.loglik) == pytest.approx((fit["chisq"], fit["logl"]), rel=1e-7)
+        assert r.scale == pytest.approx(fit.get("chisq.scaling.factor", 1.0), rel=1e-5)
+        for ours, theirs in (("cfi", "cfi" + tail), ("tli", "tli" + tail), ("rmsea", "rmsea" + tail), ("hi", "rmsea.ci.upper" + tail), ("srmr", "srmr"), ("aic", "aic"), ("bic", "bic")):
+            assert r.measures[ours] == pytest.approx(fit[theirs], rel=1e-4, abs=2e-5), (level, ours)
+    for a, b, step in zip(fits, fits[1:], ref["steps"]):
+        chi, df, p = stricter(a, b)
+        assert (chi, df, p) == (pytest.approx(step["chi"], rel=1e-5), step["df"], pytest.approx(step["p"], rel=1e-5))
+    last = fits[-1]
+    for x in ref["middles"]:
+        g, j = x["group"] - 1, "AB".index(x["lhs"])
+        assert last.joint.middles[g][j] == pytest.approx(x["est"], rel=1e-3)
+        assert math.sqrt(last.cov[last.joint.where[g, "middle", j], last.joint.where[g, "middle", j]]) == pytest.approx(x["se"], rel=3e-3)      # lavaan's normal errors are from the expected information
+
+
+def test_what_one_item_asks_to_have_let_go():
+    """lavaan cannot let go of a factor's first loading, which sets its scale; the rest agree."""
+    X, of = in_regions(data("study"), "groups")
+    cases = Cases(X, TWO, False, None, of)
+    for level, ref in (("loadings", R["let_go"]["loadings"]), ("starts", R["let_go"]["starts"])):
+        ours = {Q[x["i"]]: x["chi"] for x in apart(cases.fit(level))}
+        known = {k: v for k, v in ref.items() if v is not None}
+        assert len(known) == (4 if level == "loadings" else 6)
+        assert {k: ours[k] for k in known} == pytest.approx(known, rel=1e-3)
+
+
+def test_letting_go_of_a_loading_does_not_depend_on_which_sets_the_scale():
+    X, of = in_regions(data("study"), "groups")
+    a = {x["i"]: x["chi"] for x in apart(Cases(X, TWO, False, None, of).fit("loadings"))}
+    b = {x["i"]: x["chi"] for x in apart(Cases(X, Shape(6, [[1, 2, 0], [5, 3, 4]]), False, None, of).fit("loadings"))}
+    assert a == pytest.approx(b, rel=1e-5)
+
+
+def test_weights_and_groups_together():
+    """With nothing shared, a group's figures are those it has on its own."""
+    d = data("study").dropna(subset=[*Q, "region"])
+    of = d["region"].astype(int).to_numpy() - 1
+    X, w = d[Q].to_numpy(dtype=float), d["wt"].to_numpy(dtype=float)
+    r = Cases(X, TWO, True, w, of).fit()
+    alone = analyse(X[of == 2], TWO, True, w[of == 2])
+    f, at = r.joint.models[2], r.joint.at[2]
+    np.testing.assert_allclose(f.S, alone.model.S, rtol=1e-6)
+    np.testing.assert_allclose(np.sqrt(np.diag(r.cov)[at]), np.sqrt(np.diag(alone.cov)), rtol=0.01)
+
+
+def test_the_dialog_compares_groups(study):
+    d = data("study")
+    factors = {"factors": [A, B]}
+
+    def run(d, **more):
+        return study(d, known=KNOWN).run("cfa", {**factors, **more}, items=Q, group=["region"])
+
+    out = run(d)
+    said = json.dumps(out.result["blocks"], ensure_ascii=False)
+    assert "so the groups' scores can be compared" in said and "their average scores can be compared" in said
+    assert [x["ok"] for x in out.table("What each step costs")["rows"]] == ["Yes", "Yes"]
+    assert len(out.table("How far apart the groups are on each factor")["rows"]) == 6
+    assert 'group.equal = c("loadings", "intercepts")' in out.result["code"]
+
+    easier = d.copy()
+    easier.loc[easier["region"] == 3, "q2"] += 1                    # one item answered higher, whatever the factor
+    out = run(easier)
+    said = json.dumps(out.result["blocks"], ensure_ascii=False)
+    assert "but not the starting points" in said and "not their averages" in said
+    assert out.table("Whose starting point differs most between the groups")["rows"][0]["item"] == "q2"
+
+    mixed = d.copy()
+    there = mixed["region"] == 2                                    # one item that measures nothing in one region
+    mixed.loc[there, "q3"] = np.random.default_rng(1).permutation(mixed.loc[there, "q3"])
+    out = run(mixed)
+    assert [x["ok"] for x in out.table("What each step costs")["rows"]] == ["No", "Not reached"]
+    assert out.table("Whose loading differs most between the groups")["rows"][0]["item"] == "q3"
+    assert "Do not compare them" in json.dumps(out.result["blocks"])
+
+
+def test_groups_the_model_does_not_suit(study):
+    """One factor for two sets of items: nothing more is made of the groups than that."""
+    out = study(data("study"), known=KNOWN).run("cfa", {}, items=Q, group=["region"])
+    said = json.dumps(out.result["blocks"])
+    assert "did not suit them even with nothing else shared" in said and "differs most" not in said and "How far apart" not in said
+    each = out.table("Standardised loadings in each group")["rows"]
+    assert all(sum(row[f"g{g}"] for row in each) > 0 for g in range(4))
+
+
+def test_groups_too_small_are_left_out_and_said(study):
+    d = data("study")
+    d.loc[(d["region"] == 4) & (d["id"] % 20 != 0), "region"] = 1
+    out = study(d, known=KNOWN).run("cfa", {"factors": [A, B]}, items=Q, group=["region"])
+    assert "Left out, with too few cases or answers that do not vary: West" in json.dumps(out.table("Does the model hold in the same way for each group of Region?"))
+    d["region"] = np.where(d["id"] < 10, 2, 1)
+    out = study(d, known=KNOWN).run("cfa", {"factors": [A, B]}, items=Q, group=["region"])
+    assert "were not compared" in json.dumps(out.result["blocks"])
+    with pytest.raises(Problem, match="one of the items"):
+        study(data("study"), known=KNOWN).run("cfa", {}, items=Q, group=["q1"])
 
 
 def test_the_dialog_can_count_cases_with_gaps(study):

@@ -82,7 +82,41 @@ g <- fiml(three, information = "expected")
 mi <- modindices(g); mi <- mi[order(-mi$mi), ][1:8, c("lhs", "op", "rhs", "mi", "epc", "sepc.all")]
 ref$gaps_mi <- rows(mi)
 ref$gaps_scores <- unname(lapply(1:10, function(i) num(lavPredict(fiml(three))[i, ])))
+gappy <- d
 d <- whole
+
+# The same model in each region: its own figures, then the same loadings, then
+# the same starting points too.
+two <- "A =~ q1 + q2 + q3\nB =~ q4 + q5 + q6"
+LEVELS <- list(form = character(0), loadings = "loadings", starts = c("loadings", "intercepts"))
+WANT <- c("chisq", "df", "cfi", "tli", "rmsea", "rmsea.ci.lower", "rmsea.ci.upper", "srmr", "logl", "npar", "aic", "bic")
+ACROSS <- c("chisq.scaling.factor", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust")
+across <- function(...) {
+  fits <- lapply(LEVELS, function(e) fit(two, group = "region", group.equal = e, ...))
+  has <- names(fitMeasures(fits[[1]]))
+  steps <- lavTestLRT(fits[[1]], fits[[2]], fits[[3]])
+  middles <- parameterEstimates(fits[[3]]); middles <- middles[middles$op == "~1" & middles$lhs %in% c("A", "B") & middles$group > 1, c("lhs", "group", "est", "se")]
+  list(fits = lapply(fits, function(f) as.list(fitMeasures(f, intersect(c(WANT, ACROSS), has)))),
+       steps = rows(data.frame(chi = steps[["Chisq diff"]][2:3], df = steps[["Df diff"]][2:3], p = steps[["Pr(>Chisq)"]][2:3])),
+       middles = rows(middles), regions = as.character(lavInspect(fits[[1]], "group.label")))
+}
+ref$groups <- across()
+ref$groups_robust <- across(estimator = "MLR")
+d <- gappy
+ref$groups_gaps <- across(missing = "fiml")
+ref$groups_gaps_robust <- across(missing = "fiml", estimator = "MLR")
+d <- whole
+# What one item asks: its loading (or starting point) let go in all four regions at once.
+let_go <- function(equal, op) {
+  f <- fit(two, group = "region", group.equal = equal); t <- parTable(f); same <- t[t$op == "==", ]
+  sapply(paste0("q", 1:6), function(q) {
+    labels <- t$plabel[t$op == op & (if (op == "=~") t$rhs == q else t$lhs == q) & t$group > 0]
+    which <- which(same$lhs %in% labels | same$rhs %in% labels)
+    if (!length(which)) return(NA)
+    lavTestScore(f, release = which)$test$X2
+  })
+}
+ref$let_go <- list(loadings = as.list(let_go("loadings", "=~")), starts = as.list(let_go(c("loadings", "intercepts"), "~1")))
 
 write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null"), "cfa_reference.json")
 cat("Wrote cfa_reference.json:", length(ref), "sets of figures\n")

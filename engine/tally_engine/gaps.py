@@ -47,8 +47,7 @@ class Look:
 
 
 class Answers:
-    """Cases with gaps (nan). w: their weights, already made to add up to the
-    number of cases."""
+    """Cases with gaps (nan). w: their weights, if they are not to count for one each."""
 
     def __init__(self, X: np.ndarray, w: np.ndarray | None = None):
         seen = ~np.isnan(X)
@@ -56,6 +55,7 @@ class Answers:
             raise ValueError("a case with no answers")
         self.n, self.p = X.shape
         self.w = np.ones(self.n) if w is None else np.asarray(w, dtype=float)
+        self.size = float(self.w.sum())
         self.seen, self.of = np.unique(seen, axis=0, return_inverse=True)
         self.of = self.of.reshape(-1)
         self.middle = np.array([np.average(X[s, k], weights=self.w[s]) for k, s in enumerate(seen.T)])       # sums are taken about here, to keep their digits
@@ -164,18 +164,18 @@ class Answers:
                     half = np.linalg.cholesky(info)
                     move = scale * np.linalg.solve(half.T, np.linalg.solve(half, slope * scale))
                     gain = float(move @ slope)
-                    if gain < 1e-18 * self.n:
+                    if gain < 1e-18 * self.size:
                         return mean, S, now
                     D = np.zeros((p, p))
                     D[i, j] = D[j, i] = move[p:]
                     new = self.look(mean + move[:p], S + D)
-                    if new and (new.loss <= now.loss - 1e-4 * gain or (gain < 1e-10 * self.n and new.loss <= now.loss + 1e-10 * abs(now.loss))):
+                    if new and (new.loss <= now.loss - 1e-4 * gain or (gain < 1e-10 * self.size and new.loss <= now.loss + 1e-10 * abs(now.loss))):
                         mean, S, now = mean + move[:p], S + D, new
                         continue
                 except np.linalg.LinAlgError:
                     pass
-            shift = S @ now.toward / self.n
-            S = S - S @ now.G @ S / self.n - np.outer(shift, shift)
+            shift = S @ now.toward / self.size
+            S = S - S @ now.G @ S / self.size - np.outer(shift, shift)
             S = (S + S.T) / 2
             mean = mean + shift
             now = self.look(mean, S)
