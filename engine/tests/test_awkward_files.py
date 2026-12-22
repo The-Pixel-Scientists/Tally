@@ -132,8 +132,8 @@ def test_every_analysis_downloads_in_every_format(files, how):
         items.append({**out, "id": pid, "title": pid})
     assert len(items) >= 30
     for group in [[i] for i in items] + [items]:
-        for fmt in ("docx", "xlsx", "pptx"):
+        for fmt in ("docx", "xlsx", "pptx", "tex"):
             made, _, ext = export.export(group, st.meta, fmt)
-            assert zipfile.ZipFile(io.BytesIO(made)).testzip() is None and ext == fmt, (group[0]["id"], fmt)
+            assert zipfile.ZipFile(io.BytesIO(made)).testzip() is None and ext == {"tex": "zip"}.get(fmt, fmt), (group[0]["id"], fmt)
         assert export.export(group, st.meta, "html")[0].lower().startswith(b"<!doctype html>")
         json.dumps(export.to_blocks(export.edited(group), st.meta, {}))
