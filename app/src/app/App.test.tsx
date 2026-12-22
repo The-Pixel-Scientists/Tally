@@ -84,6 +84,39 @@ describe('Tally', () => {
     expect(within(last).getByRole('region', { name: /^Data for / })).toBeTruthy();
   });
 
+  it('keeps an analysis set up as it was left, and a result opens its set-up again (#276)', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    const open = (name: RegExp) => user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name }));
+    await open(/^Frequencies/);
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
+    await user.keyboard('region{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Run Frequencies' }));
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
+
+    // Off to the data, to another analysis, and back: region is still chosen.
+    await user.click(screen.getByRole('button', { name: /^Data/ }));
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await open(/^Descriptives/);
+    await open(/^Frequencies/);
+    expect(await screen.findByRole('button', { name: 'Remove region' })).toBeTruthy();
+
+    // Reset forgets it, for good.
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    await open(/^Descriptives/);
+    await open(/^Frequencies/);
+    expect(screen.queryByRole('button', { name: 'Remove region' })).toBeNull();
+
+    // The result itself still knows how it was made.
+    await user.click(screen.getByRole('button', { name: /^Report/ }));
+    const last = (await screen.findAllByRole('article')).at(-1)!;
+    await user.click(within(last).getByRole('button', { name: /^Change and run again/ }));
+    expect(await screen.findByRole('button', { name: 'Remove region' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Run Frequencies' })).toBeTruthy();
+  });
+
   it('previews the result as the choices change on a small file, and keeps nothing until it is run', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);

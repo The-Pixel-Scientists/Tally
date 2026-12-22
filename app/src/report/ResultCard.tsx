@@ -54,7 +54,8 @@ export function BlockView({ block, lead, editing }: { block: Block; lead: boolea
 
 export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean; tools?: ReactNode; onKeyDown?: KeyboardEventHandler }>(function ResultCard({ result, onDelete, highlight, tools, onKeyDown }, ref) {
   const [copied, setCopied] = useState(false);
-  const { editReportItem } = useStore();
+  const { editReportItem, chooseProcedure, catalogue } = useStore();
+  const known = catalogue?.procedures.some((p) => p.id === result.procedure) ?? false;
   const vars = Object.values(result.spec.slots).flat();
   const firstSentence = result.blocks.findIndex((b) => b.type === 'sentence');
   const setting = contextWords(result.context);
@@ -90,6 +91,17 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
         </div>
         <div className="flex gap-1">
           {tools}
+          {known && (
+            <button
+              type="button"
+              onClick={() => chooseProcedure(result.procedure, structuredClone({ slots: result.spec.slots, options: result.spec.options }))}
+              aria-label={`Change and run again: ${result.title}`}
+              className="inline-flex min-h-control items-center gap-1.5 rounded-md px-2.5 text-sm text-muted hover:bg-sunken hover:text-ink"
+            >
+              <Icon name="analyse" />
+              Change and run again
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

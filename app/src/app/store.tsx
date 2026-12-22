@@ -66,6 +66,12 @@ interface Store {
   procedureId: string | null;
   chooseProcedure: (id: string | null, draft?: Omit<Draft, 'procedure'>) => void;
   draft: Draft | null;
+  /**
+   * The set-up each analysis was last left with, for the open file (#276): it
+   * comes back when the analysis opens again, until Reset.
+   */
+  keptSetup: (procedure: string) => Omit<Draft, 'procedure'> | undefined;
+  keepSetup: (procedure: string, setup: Omit<Draft, 'procedure'> | null) => void;
   /** Null until the person has chosen, on first open. */
   mode: Mode | null;
   setMode: (mode: Mode) => void;
@@ -760,17 +766,32 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     }
   }, []);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const chooseProcedure = useCallback((id: string | null, filled?: Omit<Draft, 'procedure'>) => {
-    setProcedureId(id);
-    setDraft(id && filled ? { procedure: id, ...filled } : null);
-    if (id) setWorkspace('analyse');
-  }, []);
+  // Not state: a set-up changes with every pick, and nothing has to redraw for it.
+  const setups = useRef(new Map<string, Omit<Draft, 'procedure'>>());
+  const fileId = file?.id ?? '';
+  const keptSetup = useCallback((procedure: string) => setups.current.get(`${fileId}/${procedure}`), [fileId]);
+  const keepSetup = useCallback(
+    (procedure: string, setup: Omit<Draft, 'procedure'> | null) => {
+      if (setup) setups.current.set(`${fileId}/${procedure}`, setup);
+      else setups.current.delete(`${fileId}/${procedure}`);
+    },
+    [fileId],
+  );
+  const chooseProcedure = useCallback(
+    (id: string | null, filled?: Omit<Draft, 'procedure'>) => {
+      setProcedureId(id);
+      setDraft(id && filled ? { procedure: id, ...filled } : null);
+      if (id && filled) keepSetup(id, structuredClone(filled));
+      if (id) setWorkspace('analyse');
+    },
+    [keepSetup],
+  );
 
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
