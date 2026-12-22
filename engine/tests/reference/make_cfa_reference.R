@@ -5,7 +5,7 @@
 #
 # It reads ../data/study.csv and changes no data:
 #     Rscript make_cfa_reference.R
-# Needs R with: lavaan survey jsonlite.
+# Needs R with: lavaan survey jsonlite. Takes about five minutes.
 
 suppressPackageStartupMessages({ library(jsonlite); library(lavaan); library(survey) })
 options(digits = 15, survey.lonely.psu = "adjust")
@@ -117,6 +117,32 @@ let_go <- function(equal, op) {
   })
 }
 ref$let_go <- list(loadings = as.list(let_go("loadings", "=~")), starts = as.list(let_go(c("loadings", "intercepts"), "~1")))
+
+# Answers in a few steps: q1 to q3 in three, q4 and q5 in two, q6 in four.
+in_steps <- function(d) {
+  for (q in c("q1", "q2", "q3")) d[[q]] <- cut(d[[q]], c(-Inf, 2, 3, Inf), labels = FALSE)
+  for (q in c("q4", "q5")) d[[q]] <- 1 * (d[[q]] > 3)
+  d$q6 <- pmin(d$q6, 4)
+  d
+}
+STEPS <- c("chisq", "df", "chisq.scaled", "chisq.scaling.factor", "baseline.chisq", "baseline.chisq.scaled", "srmr", "ntotal", ACROSS[-1], "rmsea.pvalue.robust")
+stepped <- function(model, ...) {
+  f <- cfa(model, d, ordered = TRUE, ...); for (i in 1:4) f <- cfa(model, d, ordered = TRUE, start = f, ...)
+  p <- parameterEstimates(f); s <- standardizedSolution(f); keep <- p$op == "=~" | (p$op == "~~" & p$lhs %in% c("A", "B"))
+  cuts <- p[p$op == "|", ]
+  noise <- diag(lavInspect(f, "gamma"))
+  list(fit = as.list(fitMeasures(f, STEPS)), rows = rows(data.frame(p[keep, c("lhs", "op", "rhs", "est", "se")], std = s$est.std[keep], std_se = s$se[keep])),
+       correlations = num(lavInspect(f, "sampstat")$cov[lower.tri(diag(6))]), noise = num(noise[grepl("~~", names(noise))]),
+       cuts = rows(cuts[, c("lhs", "est")]), scores = unname(lapply(1:10, function(i) num(lavPredict(f)[i, ]))))
+}
+d <- in_steps(whole)
+ref$steps <- stepped(two)
+ref$steps_one <- stepped(one)
+ref$steps_weighted <- stepped(two, sampling.weights = "wt")
+ref$steps_gaps <- { d <- in_steps(gappy); stepped(two, missing = "pairwise") }
+# Two answers each way, and nobody in one of the four cells.
+bare <- data.frame(a = rep(c(0, 0, 1), c(30, 25, 45)), b = rep(c(0, 1, 1), c(30, 25, 45)))
+ref$bare <- num(lavCor(bare, ordered = c("a", "b"))[1, 2])
 
 write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null"), "cfa_reference.json")
 cat("Wrote cfa_reference.json:", length(ref), "sets of figures\n")

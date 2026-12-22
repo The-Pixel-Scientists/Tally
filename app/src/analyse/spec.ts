@@ -7,8 +7,15 @@
 import type { OptionValue, Procedure, ProcedureOption, Slot, Targets, Variable, VariableGroup } from '../engine/types.ts';
 import { plural, t, tr } from '../i18n/index.ts';
 
+/** How many different answers a number variable has, those that stand for no answer set aside. A file saved before the
+ * engine counted them has only the count of all its values, which will not do when some stand for no answer. */
+function answersOf(v: Variable): number {
+  return v.stats.answers ?? (v.missing.length > 0 || v.missing_range ? Infinity : v.stats.distinct);
+}
+
 export function fits(slot: Slot, v: Variable): boolean {
-  return slot.measures.includes(v.measure) && slot.types.includes(v.type);
+  if (!slot.types.includes(v.type)) return false;
+  return slot.measures.includes(v.measure) || (!!slot.two && v.measure === 'nominal' && v.type === 'number' && answersOf(v) <= 2);
 }
 
 export function defaults(p: Procedure): Record<string, OptionValue> {

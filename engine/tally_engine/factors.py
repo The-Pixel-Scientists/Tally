@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import optimize, stats
 
-from . import gaps, survey
+from . import gaps, ordered, survey
 from .datasets import Problem
 
 STEPS = 500
@@ -317,21 +317,134 @@ class Fitted:
     mean: np.ndarray | None = None  # with gaps: the items' means
     info: np.ndarray | None = None  # with gaps: the information of the items' covariances, by pairs, a case
     G: np.ndarray | None = None     # with gaps: the loss's slope for the covariances, a case
+    shift: float = 0.0              # added to the test once divided
+    base_shift: float = 0.0
+    steps: ordered.Steps | None = None      # for answers in a few steps
 
     @property
     def p(self) -> float | None:
-        return float(stats.chi2.sf(self.chi / self.scale, self.df)) if self.df else None
+        return float(stats.chi2.sf(self.test, self.df)) if self.df else None
+
+    @property
+    def test(self) -> float:
+        return self.chi / self.scale + self.shift
 
     def measures(self) -> dict:
         p = self.model.shape.p
         df0 = p * (p - 1) // 2
         sd = np.sqrt(np.diag(self.C))
         off = (self.C - self.model.S) / np.outer(sd, sd)
-        out = compared(*(self.whole or (self.chi, self.scale, self.base, self.base_scale)), self.df, df0, self.n)
+        out = compared(*(self.whole or (self.chi, self.scale, self.base, self.base_scale)), self.df, df0, self.n - (1 if self.steps else 0))
         out["srmr"] = math.sqrt(np.sum(off[np.tril_indices(p)] ** 2) / (p * (p + 1) / 2))
         q = self.model.q + (0 if self.mean is None else p)
-        out |= {"aic": -2 * self.loglik + 2 * q, "bic": -2 * self.loglik + math.log(self.n) * q}
+        if not self.steps:                      # least squares has no likelihood
+            out |= {"aic": -2 * self.loglik + 2 * q, "bic": -2 * self.loglik + math.log(self.n) * q}
         return out
+
+
+def analyse_steps(X: np.ndarray, shape: Shape, w=None) -> Fitted:
+    """Fit the model to answers in a few ordered steps, by the correlations
+    underneath them (ordered.py): least squares, each correlation weighted by
+    how sure it is, with errors and a test from the correlations' whole
+    covariance. lavaan's WLSMV: the test is scaled and shifted to have the
+    mean and spread of chi-square (Asparouhov and Muthen 2010).
+
+    The measures of fit are not taken from that test, which is far kinder
+    than maximum likelihood's: the usual limits were found for the latter.
+    They compare the correlations with the model's by maximum likelihood,
+    less what that would come to by chance (Savalei 2021)."""
+    n, p = X.shape
+    weights = None
+    if w is not None:
+        weights = np.asarray(w) * (n / np.sum(w))
+        if isinstance(w, survey.Weights):
+            weights = survey.Weights(weights, w.design)
+    steps = ordered.read(X, weights)
+    R, noise = steps.R, steps.noise
+    a, b, at = gaps.places(p)
+    off = a != b
+    lowest = float(np.linalg.eigvalsh(R)[0])
+    near = R if lowest > 1e-6 else (R + (1e-3 - lowest) * np.eye(p)) / (1 + 1e-3 - lowest)      # a set of correlations that cannot hold together still gives a start
+    now, sure = whole_variance(fit(near, shape)), 1 / np.diag(noise)
+    r = (R - now.S)[a, b][off]
+    loss, damp, settled = float(sure @ r ** 2), 0.0, False
+    for _ in range(STEPS):
+        free, D = steps_moves(now)
+        J = D[off][:, free]
+        g, H = J.T @ (sure * r), J.T @ (sure[:, None] * J)
+        d = np.sqrt(np.diag(H))
+        step = np.linalg.solve(H / np.outer(d, d) + damp * np.eye(len(d)), g / d) / d
+        gain = float(step @ g)
+        full = np.zeros(now.q)
+        full[free] = step
+        new = whole_variance(now.moved(full))
+        r_new = (R - new.S)[a, b][off]
+        after = float(sure @ r_new ** 2)
+        if gain < 1e-20 or (gain < 1e-13 and after >= loss):
+            settled = True
+            break
+        if after <= loss:
+            now, r, loss, damp = new, r_new, after, damp / 10
+        else:
+            damp = max(10 * damp, 1e-4)
+            if damp > 1e8:
+                break
+    if not settled:
+        raise Problem("The model did not settle on an answer. That usually means it does not suit these items: a factor with too few or barely related items, or two factors that are really one. Try fewer factors, or fewer cross-loadings.")
+    free, D = steps_moves(now)
+    J = D[off][:, free]
+    d = 1 / np.sqrt(np.diag(noise))
+    H = J.T @ (sure[:, None] * J)
+    e = np.sqrt(np.diag(H))
+    if np.linalg.eigvalsh(H / np.outer(e, e))[0] < 1e-9:
+        raise Problem("The answers cannot tell this model's parts from one another. Give each factor at least three items of its own (two will do if it is related to another factor), or take out some cross-loadings or pairs of errors.")
+    inner = np.linalg.inv(H)
+    held = sure[:, None] * J
+    cov = inner @ held.T @ noise @ held @ inner / (n - 1)
+    df, df0 = len(r) - len(free), len(r)
+    # What is left of the correlations' noise once the model has followed what it can: M N.
+    M = np.eye(len(r)) - J @ inner @ held.T
+
+    def adjusted(spread, df):
+        """(what to divide the test by, and what to add): spread is W M N."""
+        one, two = float(np.trace(spread)), float(np.sum(spread * spread.T))
+        return math.sqrt(two / df), df - math.sqrt(df * one ** 2 / two)
+
+    chi, base = (n - 1) * loss, (n - 1) * float(sure @ R[a, b][off] ** 2)          # n - 1, as lavaan and Mplus have it
+    scale, shift = adjusted(sure[:, None] * (M @ noise), df) if df else (1.0, 0.0)
+    whole = None
+    if lowest > 1e-8 and np.linalg.eigvalsh(now.S)[0] > 1e-8:
+        inv, i, j = np.linalg.inv(now.S), a[off], b[off]
+        V = inv[np.ix_(i, i)] * inv[np.ix_(j, j)] + inv[np.ix_(i, j)] * inv[np.ix_(j, i)]
+        logdet = np.linalg.slogdet(R)[1]
+        misfit = n * max(np.linalg.slogdet(now.S)[1] - logdet + float(np.trace(inv @ R)) - p, 0.0)
+        whole = (misfit, float(np.sum((M.T @ V @ M) * noise)) / df if df else 1.0, -n * logdet, float(np.trace(noise)) / df0)
+    base_scale, base_shift = adjusted(sure[:, None] * noise, df0)
+    if whole is None:           # the correlations cannot all hold together, so there is no likelihood to compare: the test's own measures
+        whole = (chi / scale + shift, 1.0, base / base_scale + base_shift, 1.0)
+    # The errors' variances are what the factors leave of 1, so they move with the rest.
+    T = np.zeros((now.q, len(free)))
+    T[free, np.arange(len(free))] = 1.0
+    for k in range(p):
+        T[now.at[("error", k, k)]] = -D[at[k, k], free]
+    G = np.zeros((p, p))
+    G[a[off], b[off]] = G[b[off], a[off]] = -sure * r
+    info = np.zeros((len(a),) * 2)
+    info[off, off] = sure
+    return Fitted(now, n, T @ cov @ T.T, chi, df, scale, base, base_scale, True, float("nan"), R, whole, info=info, G=G, shift=shift, base_shift=base_shift, steps=steps)
+
+
+def whole_variance(f: Model) -> Model:
+    """The model with each item's error left what makes its variance 1."""
+    E = f.E.copy()
+    np.fill_diagonal(E, 1 - np.einsum("ij,jk,ik->i", f.L, f.P, f.L))
+    return Model(f.shape, f.L, f.P, E, f.scale)
+
+
+def steps_moves(f: Model) -> tuple[np.ndarray, np.ndarray]:
+    """(the parameters that are free when variances are 1, and how every
+    parameter moves the correlations, by pairs)."""
+    return np.array([k for k, (what, i, j) in enumerate(f.names) if not (what == "error" and i == j)]), gaps.moves(f.U, f.V)
 
 
 def covered(scores, Y: np.ndarray, w) -> np.ndarray:
@@ -796,7 +909,7 @@ def improvements(r: Fitted) -> list[dict]:
         info, cross = D.T @ r.info @ D, more.T @ r.info @ D
         own = np.einsum("pa,pa->a", more, r.info @ more)
     slope = np.einsum("ia,ij,ja->a", U, G, V)
-    left = own - np.einsum("ab,bc,ac->a", cross, np.linalg.inv(info), cross)
+    left = own - np.einsum("ab,bc,ac->a", cross, np.linalg.pinv(info, hermitian=True) if r.steps else np.linalg.inv(info), cross)
     sd = np.sqrt(np.diag(f.S))
     out = []
     for a, (kind, i, j) in enumerate(what):

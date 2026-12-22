@@ -31,7 +31,7 @@ def alpha_word(a: float) -> str:
 
 @procedure(
     "reliability", "scale", "Reliability analysis", "Do a set of questions hang together as one scale?",
-    slots=[Slot("items", "Items in the scale", measures=NUM, min=2, max=200)],
+    slots=[Slot("items", "Items in the scale", measures=NUM, two=True, min=2, max=200)],
     options=[Opt("reverse", "Items to reverse-score first (names, separated by commas)", "text", "", hint="For items worded the other way round"), Opt("chart", "Chart of the correlations between items", "check", False)],
     weights="ignored",
     about="Cronbach's alpha with a confidence interval, the standardised alpha, split-half reliability, and what each item adds.",

@@ -89,6 +89,16 @@ def design_of_file(meta: dict | None) -> dict:
             "cluster": d.get("cluster") if on and d.get("cluster") in known else None}
 
 
+def _two_answers(var: dict) -> bool:
+    """Whether a number variable has at most two different answers, those
+    that stand for no answer set aside (datasets.count_answers)."""
+    stats = var.get("stats") or {}
+    if "answers" in stats:
+        return stats["answers"] <= 2
+    # a file saved before the answers were counted
+    return not var.get("missing") and not var.get("missing_range") and stats.get("distinct", 3) <= 2
+
+
 @dataclass
 class Slot:
     id: str
@@ -98,9 +108,15 @@ class Slot:
     min: int = 1
     max: int | None = 1                 # None: any number
     hint: str = ""
+    two: bool = False                   # a nominal number with two different answers fits as well: two are always in order
 
     def to_dict(self):
-        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint}
+        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint, **({"two": True} if self.two else {})}
+
+    def takes(self, var: dict) -> bool:
+        """Whether a variable is at a level of measurement this is meant for."""
+        measure = var.get("measure")
+        return not self.measures or not measure or measure in self.measures or self.two and measure == "nominal" and var.get("type") == "number" and _two_answers(var)
 
 
 @dataclass

@@ -217,7 +217,7 @@ class Tools:
             raise Problem("There is no analysis by that name. list_analyses gives them.")
         d = p.to_dict()
         return {"analysis": p.id, "title": p.title, "question": p.question, "about": d.get("about"),
-                "slots": [{k: s[k] for k in ("id", "label", "measures", "types", "min", "max", "hint")} for s in d["slots"]],
+                "slots": [{k: s[k] for k in ("id", "label", "measures", "types", "min", "max", "hint")} | ({"two_answers_fit_too": True} if s.get("two") else {}) for s in d["slots"]],
                 "options": [{**{k: o_[k] for k in ("id", "label", "type", "default", "choices", "hint", "min", "max")}, **({"form": FORMS[o_["type"]], "slot": o_["of"]} if o_["type"] in FORMS else {})} for o_ in d["options"]]}
 
     def run_analysis(self, args: dict) -> dict:

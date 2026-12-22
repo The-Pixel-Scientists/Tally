@@ -6,16 +6,17 @@ import math
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from conftest import data
 from test_compare import KNOWN
 from test_design import DESIGN
 
-from tally_engine import gaps, survey
+from tally_engine import gaps, ordered, survey, transforms
 from tally_engine.datasets import Problem
-from tally_engine.factors import LEVELS, Cases, Model, Shape, analyse, analyse_gaps, apart, factor_scores, improvements, settle, standardised, stricter
-from tally_engine.procedures import clean_groups
+from tally_engine.factors import LEVELS, Cases, Model, Shape, analyse, analyse_gaps, analyse_steps, apart, factor_scores, improvements, settle, standardised, stricter
+from tally_engine.procedures import clean_groups, load_all
 
 R = json.loads((Path(__file__).parent / "reference" / "cfa_reference.json").read_text())
 Q = ["q1", "q2", "q3", "q4", "q5", "q6"]
@@ -337,6 +338,152 @@ def test_groups_too_small_are_left_out_and_said(study):
     assert "were not compared" in json.dumps(out.result["blocks"])
     with pytest.raises(Problem, match="one of the items"):
         study(data("study"), known=KNOWN).run("cfa", {}, items=Q, group=["q1"])
+
+
+def in_steps(d):
+    """q1 to q3 in three steps, q4 and q5 in two, q6 in four, as in the R script."""
+    d = d.copy()
+    have = d[Q].notna()
+    d[Q[:3]] = np.digitize(d[Q[:3]], [2.5, 3.5])
+    d[Q[3:5]] = d[Q[3:5]] > 3
+    d["q6"] = d["q6"].clip(upper=4)
+    d[Q] = d[Q].astype(float).where(have)
+    return d
+
+
+@pytest.mark.parametrize("key", ["steps", "steps_one", "steps_weighted", "steps_gaps"])
+def test_answers_in_a_few_steps(key):
+    """lavaan's WLSMV: the correlations underneath, how sure each is, the
+    model, its errors, its test and the corrected measures of fit."""
+    ref, shape = R[key], ONE if key == "steps_one" else TWO
+    d = in_steps(with_gaps() if key == "steps_gaps" else data("study").dropna(subset=Q))
+    r = analyse_steps(d[Q].to_numpy(), shape, d["wt"].to_numpy(dtype=float) if key == "steps_weighted" else None)
+    np.testing.assert_allclose(r.C[np.triu_indices(6, 1)], ref["correlations"], atol=1e-6)
+    np.testing.assert_allclose(np.diag(r.steps.noise), ref["noise"], rtol=1e-5)
+    np.testing.assert_allclose(np.concatenate(r.steps.cuts), [x["est"] for x in ref["cuts"]], atol=1e-6)
+    f, std, se = r.model, standardised(r.model), np.sqrt(np.diag(r.cov))
+    for row in ref["rows"]:
+        name = ("load", Q.index(row["rhs"]), "AB".index(row["lhs"])) if row["op"] == "=~" else ("factor", "AB".index(row["lhs"]), "AB".index(row["rhs"]))
+        value = f.L[name[1:]] if name[0] == "load" else f.P[name[1:]]
+        assert value == pytest.approx(row["est"], rel=1e-4), row
+        if name in f.at:
+            assert se[f.at[name]] == pytest.approx(row["se"], rel=1e-4), row
+        if name in std:
+            v, slopes = std[name]
+            assert v == pytest.approx(row["std"], rel=1e-4) and math.sqrt(slopes @ r.cov @ slopes) == pytest.approx(row["std_se"], rel=1e-4, abs=1e-7), row
+    fit, m = ref["fit"], r.measures()
+    assert (r.df, r.n) == (fit["df"], fit["ntotal"]) and "aic" not in m
+    assert m["srmr"] == pytest.approx(fit["srmr"], rel=1e-4)
+    assert (r.chi, r.base) == pytest.approx((fit["chisq"], fit["baseline.chisq"]), rel=1e-6)
+    assert (r.scale, r.test) == pytest.approx((fit["chisq.scaling.factor"], fit["chisq.scaled"]), rel=1e-5)
+    for ours, theirs in (("cfi", "cfi"), ("tli", "tli"), ("rmsea", "rmsea"), ("lo", "rmsea.ci.lower"), ("hi", "rmsea.ci.upper"), ("close", "rmsea.pvalue")):
+        assert m[ours] == pytest.approx(fit[theirs + ".robust"], rel=1e-4, abs=1e-6), ours
+    X = d[Q].to_numpy()
+    codes = [np.where(np.isnan(x), -1, np.searchsorted(v, np.nan_to_num(x, nan=v[0]))) for x, v in zip(X.T, r.steps.values)]
+    np.testing.assert_allclose(ordered.likeliest(codes, r.steps.cuts, f.L, f.P)[:10], np.array(ref["scores"]).reshape(10, -1), atol=2e-4)
+
+
+def test_what_would_improve_a_fit_to_steps_has_the_right_sign():
+    """lavaan 0.6.17 gives these the wrong sign. Letting one go settles it."""
+    X = in_steps(data("study").dropna(subset=Q))[Q].to_numpy()
+    top = improvements(analyse_steps(X, TWO))[0]
+    assert top["kind"] == "error"
+    freed = analyse_steps(X, Shape(6, TWO.loads, [(top["i"], top["j"])]))
+    assert freed.model.E[top["i"], top["j"]] == pytest.approx(top["epc"], rel=0.1)
+
+
+def test_two_correlated_normals():
+    from scipy.stats import multivariate_normal
+    h, k = np.array([-1.3, 0.2, 2.0, 0.5, -2.5]), np.array([0.4, 0.2, -1.0, 0.6, -2.0])
+    for rho in (-0.98, -0.5, 0.0, 0.3, 0.95, 0.998):
+        ours = ordered.both_below(h, k, np.full(5, rho))
+        theirs = [multivariate_normal.cdf([a, b], cov=[[1, rho], [rho, 1]], abseps=1e-12, releps=1e-12) for a, b in zip(h, k)]
+        np.testing.assert_allclose(ours, theirs, atol=1e-7)
+
+
+def test_one_empty_cell_of_four_is_not_a_perfect_correlation():
+    X = np.array([[0, 0]] * 30 + [[0, 1]] * 25 + [[1, 1]] * 45, dtype=float)
+    steps = ordered.read(X)
+    assert steps.empty == 1 and steps.R[0, 1] == pytest.approx(R["bare"], abs=1e-4)
+
+
+def test_the_dialog_reads_answers_as_steps(study):
+    d = in_steps(with_gaps())
+    s = study(d, known=KNOWN)
+    said = lambda out: json.dumps(out.result["blocks"], ensure_ascii=False)
+    out = s.run("cfa", {"factors": [A, B]}, items=Q)
+    assert "Choose “As ordered steps”" in said(out)
+    out = s.run("cfa", {"factors": [A, B], "method": "steps", "save": True, "residuals": True}, items=Q)
+    assert "WLSMV" in said(out) and "Choose “As ordered steps”" not in said(out) and "AIC" not in said(out)
+    assert len(out.table("Thresholds")["rows"]) == 6 and "ordered = TRUE" in out.result["code"]
+    out = s.run("cfa", {"factors": [A, B], "method": "steps", "gaps": "use"}, items=Q)
+    assert out.table("Test of the model")["rows"][0]["n"] == 600 and "each pair of items uses the cases that answered both" in said(out)
+    with pytest.raises(Problem, match="Groups can only be compared"):
+        s.run("cfa", {"method": "steps"}, items=Q, group=["region"])
+    with pytest.raises(Problem, match="too many to read as ordered steps"):
+        s.run("cfa", {"method": "steps"}, items=["q1", "q2", "q3", "score1"])
+    d["q2"] = d["q1"].replace({0: 0, 1: 0, 2: 1})
+    with pytest.raises(Problem, match="go together perfectly"):
+        study(d, known=KNOWN).run("cfa", {"method": "steps"}, items=Q)
+
+
+def test_yes_and_no_questions_are_items(study):
+    """A question with two answers is read as nominal when a file is opened, and still belongs in a scale."""
+    s = study(in_steps(data("study")), known=None)
+    level = {v["name"]: v for v in s.meta["variables"]}
+    assert level["q4"]["measure"] == "nominal"
+    for name in ("cfa", "reliability"):
+        slot = load_all()[name].slots[0]
+        assert slot.takes(level["q4"]) and slot.to_dict()["two"] and not slot.takes({**level["q4"], "stats": {"distinct": 5}})
+
+
+def test_two_answers_are_counted_without_the_missing_codes(study):
+    """Codes no one gave do not make four regions look like two answers, and a range of missing codes does not hide a yes or no."""
+    slot = load_all()["reliability"].slots[0]
+    d = pd.DataFrame({"region": [1, 2, 3, 4] * 10, "yes": [0, 1, 0, 1, 97, 1, 0, 98] * 5, "many": range(40)})
+    s = study(d, known={"region": {"measure": "nominal", "missing": [8, 9]}, "yes": {"measure": "nominal", "missing_range": [97, 99]}, "many": {"measure": "nominal"}})
+    of = lambda n: next(v for v in s.files.read_meta(s.meta["id"])["variables"] if v["name"] == n)
+    assert (of("region")["stats"]["answers"], of("yes")["stats"]["answers"], of("many")["stats"]["answers"]) == (4, 2, 40)
+    assert not slot.takes(of("region")) and slot.takes(of("yes"))
+    # and it is counted again when only the description changes
+    transforms.apply(s.files, s.meta["id"], "variable", {"name": "yes", "missing_range": None})
+    assert of("yes")["stats"]["answers"] == 4 and not slot.takes(of("yes"))
+    transforms.apply(s.files, s.meta["id"], "variable", {"name": "yes", "missing": [97, 98]})
+    assert slot.takes(of("yes"))
+    # a file saved before the answers were counted
+    old = {**of("region"), "stats": {"valid": 40, "distinct": 4}}
+    assert not slot.takes(old) and slot.takes({**old, "missing": [], "stats": {"valid": 40, "distinct": 2}})
+
+
+def test_scores_when_an_item_has_next_to_no_error():
+    """An item that all but gives the factor away puts a case many standard deviations from the step it chose. Checked
+    against a plain search over a fine grid."""
+    from scipy.stats import norm
+    L, cuts = np.array([[np.sqrt(1 - 1e-4)], [0.7], [0.6]]), [np.array([0.5, 1.2]), np.array([-0.3, 0.4]), np.array([0.1])]
+    codes = np.array([[0, 2, 1], [1, 0, 0], [2, 0, 0], [2, 2, 1], [-1, 1, 0], [1, -1, -1]])
+    ours = ordered.likeliest(list(codes.T), cuts, L, np.eye(1))[:, 0]
+    grid = np.linspace(-4, 4, 160_001)
+    for case, score in zip(codes, ours):
+        fit = -grid ** 2 / 2
+        for k, load, cut in zip(case, L[:, 0], cuts):
+            if k >= 0:
+                edge, sd = np.concatenate([[-np.inf], cut, [np.inf]]), np.sqrt(1 - load ** 2)
+                u, low = (edge[k + 1] - load * grid) / sd, (edge[k] - load * grid) / sd
+                u, low = np.where(low > 0, -low, u), np.where(low > 0, -u, low)
+                fit += norm.logcdf(u) + np.log1p(-np.exp(norm.logcdf(low) - norm.logcdf(u)))
+        assert score == pytest.approx(grid[fit.argmax()], abs=1e-4)
+    assert 0.5 < ours[1] < 1.2 < ours[2]
+    # with no error of its own left, or less than none, there are no such scores
+    assert ordered.likeliest(list(codes.T), cuts, np.array([[1.02], [0.7], [0.6]]), np.eye(1)) is None
+
+
+def test_scores_are_not_saved_when_the_model_does_not_settle_them(study, monkeypatch):
+    s = study(in_steps(data("study")), known=KNOWN)
+    had = {v["name"] for v in s.meta["variables"]}
+    monkeypatch.setattr(ordered, "likeliest", lambda *a: None)
+    out = s.run_keeping("cfa", {"method": "steps", "save": True}, items=Q)
+    assert "The factor scores were not saved" in json.dumps(out.result)
+    assert {v["name"] for v in s.files.read_meta(s.meta["id"])["variables"]} == had
 
 
 def test_the_dialog_can_count_cases_with_gaps(study):

@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import duck, survey
-from .datasets import BASES, NAME_RE, Problem, apply_missing, clean_name, code_key, missing_mask, plain_letters
+from .datasets import BASES, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
@@ -401,6 +401,8 @@ def edit_variable(meta, df, o):
     if "missing_range" in o:
         r = o["missing_range"]
         var["missing_range"] = None if not r or (r[0] in (None, "") and r[1] in (None, "")) else [None if r[0] in (None, "") else float(r[0]), None if r[1] in (None, "") else float(r[1])]
+    if "missing" in o or "missing_range" in o:
+        count_answers(var)
     if "decimals" in o and var["type"] == "number":
         var["decimals"] = max(0, min(10, int(o["decimals"])))
     new_name = o.get("rename")
