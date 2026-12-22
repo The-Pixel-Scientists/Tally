@@ -1156,8 +1156,9 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     from pptx import Presentation
 
     f = upload(client, data("study"))
-    run = [client.post(f"/files/{f['id']}/run", json={"procedure": p, "spec": {"slots": s}}, headers=ME).json()["result"]
-           for p, s in (("frequencies", {"vars": ["region"]}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}), ("frequencies", {"vars": ["score1"]}))]
+    run = [client.post(f"/files/{f['id']}/run", json={"procedure": p, "spec": {"slots": s, "options": o}}, headers=ME).json()["result"]
+           for p, s, o in (("frequencies", {"vars": ["region"]}, {}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}, {"percentages": ["row", "col", "total"]}),
+                           ("frequencies", {"vars": ["score1"]}, {}))]
     at = next(i for i, b in enumerate(run[0]["blocks"]) if b["type"] == "chart")
     key = f"{run[0]['id']}/{at}"
     charts = {key: {"description": "A bar chart: North has the most.", "table": {"caption": "Region", "columns": ["Region", "Per cent"], "rows": [["North", "31"]]}}}
@@ -1193,12 +1194,16 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     on_slides = " \n".join(w for sl in slides for w in said(sl))
     report = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME).json()
     for b in report["blocks"]:
-        for w in [b.get(k) or "" for k in ("text", "caption", "source", "note")] + b.get("columns", []) + [c for r in b.get("rows", []) for c in r]:
+        rows = b.get("rows", [])[:36]                 # a table stops after three slides, and says so
+        for w in [b.get(k) or "" for k in ("text", "caption", "source", "note")] + b.get("columns", []) + [c for r in rows for c in r]:
             assert w in on_slides, w
     undrawn = [sl for sl in slides if any(w.startswith("[Chart: ") for w in said(sl))]
     assert undrawn, "a chart with no picture is named on its slide"
-    long = next(b for b in report["blocks"] if b["kind"] == "table" and len(b["rows"]) > 12)
+    long = next(b for b in report["blocks"] if b["kind"] == "table" and 12 < len(b["rows"]) <= 36)
     assert any(sl.shapes.title.text == long["caption"] + " (continued)" for sl in slides)
+    longest = next(b for b in report["blocks"] if b["kind"] == "table" and len(b["rows"]) > 36)
+    assert sum(sl.shapes.title.text.startswith(longest["caption"]) for sl in slides) == 3
+    assert f"The first 36 of {len(longest['rows'])} rows: the whole table is in the Word and Excel downloads." in on_slides
 
 
 def test_the_word_file_is_built_to_be_read_out(client):

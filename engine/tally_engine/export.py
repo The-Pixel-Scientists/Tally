@@ -427,6 +427,7 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
 
 SLIDE_W, SLIDE_H = 12_192_000, 6_858_000      # 16:9, in EMU (33.867 cm by 19.05 cm)
 SLIDE_ROWS = 12                                # table rows on one slide before it carries on
+SLIDE_TABLE_SLIDES = 3                         # a table carries on over at most this many slides
 SLIDE_CHARS = 900                              # words on one slide before they carry on
 
 
@@ -436,8 +437,8 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
     as the slide title, the picture the page drew, with the description as
     its alternative text and in the speaker notes, and its source beneath.
     The shapes go in the order they are read: title, picture, source. A
-    table goes on as a plain table, carried on over more slides when it is
-    long, and the words of a result go on a slide before its charts. Only
+    table goes on as a plain table, carried on over up to three slides when
+    it is long (a longer one stops there and says where the rest is), and the words of a result go on a slide before its charts. Only
     the default layouts, plain text boxes, pictures and tables are used, so
     the deck opens the same in PowerPoint, Keynote, Google Slides and
     LibreOffice. A chart with no picture is named on its slide instead."""
@@ -528,12 +529,16 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
             notes(s, b["description"])
         elif kind == "table":
             flush()
-            columns, rows = b["columns"], b["rows"]
+            columns, rows, note = b["columns"], b["rows"], b["note"]
+            most = SLIDE_ROWS * SLIDE_TABLE_SLIDES
+            if len(rows) > most:            # nobody presents seven slides of one table: the rest is in the other downloads
+                note = " ".join(x for x in (f"The first {most} of {len(rows)} rows: the whole table is in the Word and Excel downloads.", note) if x)
+                rows = rows[:most]
             size = 14 if len(columns) <= 5 else 12 if len(columns) <= 8 else 10
             for start in range(0, max(len(rows), 1), SLIDE_ROWS):
                 part = rows[start:start + SLIDE_ROWS]
                 s = slide(b["caption"] + (" (continued)" if start else "") if b["caption"] else heading)
-                low = SLIDE_H - margin - (457_200 if b["note"] else 0)
+                low = SLIDE_H - margin - (457_200 if note else 0)
                 shape = s.shapes.add_table(len(part) + 1, max(len(columns), 1), margin, top, width, Emu(min(low - top, 370_000 * (len(part) + 1))))
                 grid = shape.table
                 align = b.get("align") or ["start"] * len(columns)
@@ -545,8 +550,8 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
                             p.alignment = PP_ALIGN.LEFT if align[c] == "start" else PP_ALIGN.RIGHT
                             for run in p.runs:
                                 run.font.size, run.font.bold = Pt(size), r == 0
-                if b["note"] and start + SLIDE_ROWS >= len(rows):
-                    text_box(s, [(b["note"], 12, True)], Emu(low), Emu(457_200))
+                if note and start + SLIDE_ROWS >= len(rows):
+                    text_box(s, [(note, 12, True)], Emu(low), Emu(457_200))
     flush()
     out = io.BytesIO()
     deck.save(out)
