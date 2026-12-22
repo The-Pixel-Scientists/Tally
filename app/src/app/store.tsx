@@ -7,12 +7,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
-import { tooBig } from '../engine/client.ts';
+import { tablesToChoose, tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
 import { movedSection } from '../report/sections.ts';
 import type { Engine } from '../engine/index.ts';
-import type { EngineState } from '../engine/client.ts';
+import type { EngineState, SnapshotTable, TablePick } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
 import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Result, RunRequest, Step } from '../engine/types.ts';
 import type { ChartEdits } from '@tally/charts';
@@ -52,6 +52,15 @@ export interface TooBig {
   open: () => void;
 }
 
+/** A Fairfold snapshot, waiting for the person to say which of its tables to open. */
+export interface TableChoice {
+  name: string;
+  /** When Fairfold made the snapshot. */
+  created: string;
+  tables: SnapshotTable[];
+  open: (pick: TablePick) => void;
+}
+
 interface Store {
   engine: Engine | null;
   catalogue: Catalogue | null;
@@ -87,6 +96,9 @@ interface Store {
   /** A file the engine warned may not fit in memory, waiting for the person to say. */
   tooBig: TooBig | null;
   answerTooBig: (open: boolean) => void;
+  tableChoice: TableChoice | null;
+  /** The table to open, or null to open none. */
+  answerTable: (pick: TablePick | null) => void;
   run: (request: RunRequest) => Promise<Result | null>;
   /** Stops the analysis in progress, where the engine can. Null where it cannot. */
   cancelRun: (() => void) | null;
@@ -353,23 +365,35 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [waiting],
   );
 
+  const [tableChoice, setTableChoice] = useState<TableChoice | null>(null);
+  const answerTable = useCallback(
+    (pick: TablePick | null) => {
+      const asked = tableChoice;
+      setTableChoice(null);
+      if (pick) asked?.open(pick);
+    },
+    [tableChoice],
+  );
+
   const upload = useCallback(
-    async (chosen: File, anyway = false) => {
+    async (chosen: File, anyway = false, pick?: TablePick) => {
       if (!engine) return;
       setOpening(chosen.name);
       const mine = ++choice.current;
       try {
-        const next = await engine.upload(chosen, { anyway });
+        const next = await engine.upload(chosen, { anyway, ...pick });
         const list = await engine.files();
         setFiles(list);
         if (mine !== choice.current) return;
         setFile(next);
         setResults([]);
         setWorkspace('data');
-        say(`Opened ${chosen.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
+        say(`Opened ${pick ? next.name : chosen.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
       } catch (error) {
         const big = tooBig(error);
-        if (big && !anyway) setWaiting({ name: chosen.name, message: big.message, open: () => void upload(chosen, true) });
+        const choice = tablesToChoose(error);
+        if (big && !anyway) setWaiting({ name: chosen.name, message: big.message, open: () => void upload(chosen, true, pick) });
+        else if (choice) setTableChoice({ name: chosen.name, ...choice, open: (table) => void upload(chosen, anyway, table) });
         else fail(error);
       } finally {
         setOpening(null);
@@ -379,12 +403,12 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   );
 
   const openPath = useCallback(
-    async (path: string, anyway = false) => {
+    async (path: string, anyway = false, pick?: TablePick) => {
       if (!engine) return;
       setOpening(path.split(/[\\/]/).at(-1) ?? path);
       const mine = ++choice.current;
       try {
-        const { alreadyOpen, ...next } = await engine.openPath(path, { anyway });
+        const { alreadyOpen, ...next } = await engine.openPath(path, { anyway, ...pick });
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         // The copy already open keeps its results (#189); the file and its Report change together.
         const [list, kept] = await Promise.all([engine.files(), alreadyOpen ? engine.output(next.id) : Promise.resolve([])]);
@@ -396,8 +420,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         if (alreadyOpen) say(`${next.name} is already open, so Tally has switched to it.`, 'success');
         else say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
       } catch (error) {
+        const name = path.split(/[\\/]/).at(-1) ?? path;
         const big = tooBig(error);
-        if (big && !anyway) setWaiting({ name: path.split(/[\\/]/).at(-1) ?? path, message: big.message, open: () => void openPath(path, true) });
+        const choice = tablesToChoose(error);
+        if (big && !anyway) setWaiting({ name, message: big.message, open: () => void openPath(path, true, pick) });
+        else if (choice) setTableChoice({ name, ...choice, open: (table) => void openPath(path, anyway, table) });
         else fail(error);
       } finally {
         setOpening(null);
@@ -769,8 +796,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, tableChoice, answerTable, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, tableChoice, answerTable, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

@@ -20,6 +20,7 @@ is the map of the engine as a whole; this note says which file does what.
 | `results.py` | What an analysis hands back (tables, charts, sentences, notices) and how a number is rounded for each kind of column. |
 | `project.py` | Project files (`.tally`): saving a file with its description and results to one zip, and opening one, someone else's included, without trusting anything in it. |
 | `readers.py` | The formats read without a library: OpenDocument spreadsheets (odfpy is LGPL, so the standard library reads them), JSON and JSON Lines, and a table pasted from the clipboard. |
+| `snapshot.py` | Fairfold's warehouse snapshot (`.sql`): checked line by line against the layout Fairfold writes and read as text, never run as SQL. Lists its tables, and reads one with the names its ids point to beside it and its amounts in pounds. |
 | `memory.py` | How much memory the computer has, read with the standard library, and the limits that follow: the largest file, the warning before a file that may not fit, the most cases hierarchical clustering takes. |
 | `export.py` | The results as a Word document, an Excel workbook or a web page. |
 | `replay.py` | The Python script written with every result, and what that script calls: it reads a copy of the data as the page was reading it and runs the same analysis again, so a person can repeat a result on their own machine and keep the script with their work. |

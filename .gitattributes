@@ -1,0 +1,2 @@
+# A snapshot is refused if its line ends change, as Git for Windows would change them.
+engine/tests/data/*.sql -text

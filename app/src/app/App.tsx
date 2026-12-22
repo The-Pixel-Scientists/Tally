@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { TableChoiceDialog } from '../shell/TableChoiceDialog.tsx';
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { ShortcutsDialog } from '../fairfold/dialog/ShortcutsDialog.tsx';
@@ -159,6 +160,7 @@ function Window() {
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)} />
       <TooBigDialog />
+      <TableChoiceDialog />
       <DropAndPaste />
       <FirstOpen workspaceId={MAIN_ID} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} />

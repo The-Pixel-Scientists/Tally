@@ -61,7 +61,7 @@ pub const DATA_FILTERS: &[(&str, &[&str])] = &[
         "Data files",
         &[
             "csv", "tsv", "txt", "xlsx", "xls", "ods", "sav", "zsav", "por", "dta", "sas7bdat",
-            "xpt", "parquet", "json",
+            "xpt", "parquet", "json", "sql",
         ],
     ),
     ("Tally projects", &["tally"]),
@@ -343,7 +343,7 @@ mod tests {
             .flat_map(|(_, e)| e.iter().copied())
             .collect();
         for ext in [
-            "csv", "xlsx", "sav", "dta", "sas7bdat", "parquet", "ods", "json", "tally",
+            "csv", "xlsx", "sav", "dta", "sas7bdat", "parquet", "ods", "json", "sql", "tally",
         ] {
             assert!(all.contains(&ext), "{ext} missing from the Open dialog");
         }
