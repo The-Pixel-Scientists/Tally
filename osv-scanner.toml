@@ -68,3 +68,13 @@ reason = "Unmaintained notice for unsafe-libyaml, via Typst's serde_yaml; reache
 id = "RUSTSEC-2024-0320"
 ignoreUntil = 2027-03-31
 reason = "Unmaintained notice for yaml-rust, via Typst's syntect; syntax highlighting of Tally's code blocks only (#244)"
+
+# Pillow 13.0.0 (via python-pptx, slides export #100): ImageMath's integer
+# division and modulo crash the process on INT32_MIN / -1. Fixed in 13.1.0,
+# not yet released. Tally never calls ImageMath: python-pptx opens a picture
+# only to read its size, and the engine only to fit a chart on a slide.
+# Move to Pillow 13.1.0 and drop this when it ships.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-01-31
+reason = "Pillow ImageMath divide crash; Tally never calls ImageMath and no fixed Pillow is released yet (approved by Aaron Gardner, 22 Dec 2026)"

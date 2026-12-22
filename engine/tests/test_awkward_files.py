@@ -109,3 +109,31 @@ def test_every_change_to_the_data_works_or_says_what_is_wrong_on_an_awkward_file
             transforms.apply(files, meta["id"], op, json.loads(json.dumps(o)))
         except Problem as e:
             assert str(e).strip(), op
+
+
+@pytest.mark.parametrize("how", ["plain", "weighted"])
+def test_every_analysis_downloads_in_every_format(files, how):
+    """Every analysis's result goes into Word, Excel, slides, a web page and
+    the PDF's blocks, alone and all together, and each file opens again."""
+    import io
+    import zipfile
+
+    from tally_engine import export
+
+    st = Study(files, data("study"), known={**KNOWN, "worry": {"measure": "ordinal"}}, **HOW[how])
+    items = []
+    for pid, proc in load_all().items():
+        if not proc.needs_file:
+            continue
+        try:
+            out = run(pid, {"slots": slots_for(st.meta, proc), "options": {"samples": 200, "m": 2}}, files, st.meta)
+        except Problem:
+            continue
+        items.append({**out, "id": pid, "title": pid})
+    assert len(items) >= 30
+    for group in [[i] for i in items] + [items]:
+        for fmt in ("docx", "xlsx", "pptx"):
+            made, _, ext = export.export(group, st.meta, fmt)
+            assert zipfile.ZipFile(io.BytesIO(made)).testzip() is None and ext == fmt, (group[0]["id"], fmt)
+        assert export.export(group, st.meta, "html")[0].lower().startswith(b"<!doctype html>")
+        json.dumps(export.to_blocks(export.edited(group), st.meta, {}))

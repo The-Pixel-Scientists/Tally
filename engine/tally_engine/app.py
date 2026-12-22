@@ -21,6 +21,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /uploads/<id>/finish              read the upload into a file
     GET    /files/<id>                       its description
     PATCH  /files/<id>                       rename
+    PUT    /files/<id>/report                the report's theme, kept on the file and in its project ({theme}, null for Fairfold)
     DELETE /files/<id>
     POST   /files/<id>/save                  save it as a project (.tally): to a path, or where it was last saved
     POST   /files/<id>/duplicate
@@ -69,7 +70,7 @@ from .expressions import FUNCTION_HELP
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
 from .storage import create_store, give_mode
-from .theme import read_theme
+from .theme import kept_theme, read_theme
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
@@ -533,6 +534,24 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         files.write_meta(meta)
         return {"file": describe(files, meta)}
 
+    @app.put("/files/{file_id}/report")
+    async def set_report(file_id: str, request: Request):
+        """{theme}: the report's theme, kept on the file and saved in its
+        project (#98), checked as a download's is (theme.read_theme); null
+        goes back to Fairfold. A download that sends no theme uses it."""
+        files = files_for(request)
+        data = await body(request)
+        meta = files.read_meta(file_id)
+        if "theme" not in data:
+            raise Problem("Send the report's theme, or null for Fairfold.")
+        theme = read_theme(data["theme"])
+        if theme:
+            meta["report"] = {"theme": kept_theme(theme)}
+        else:
+            meta.pop("report", None)
+        files.write_meta(meta)
+        return {"file": describe(files, meta)}
+
     @app.delete("/files/{file_id}")
     def delete_file(file_id: str, request: Request):
         files = files_for(request)
@@ -965,7 +984,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             pictures = exporting.svg_pictures(data.get("pictures"))
             if data.get("format") == "blocks":      # for the page to lay out as a PDF (#96): words, no file
                 return exporting.to_blocks(exporting.edited(items), meta, charts, pictures, exporting.figures_of(everything))
-            theme = read_theme(data.get("theme"))
+            theme = read_theme(data["theme"] if "theme" in data else (meta.get("report") or {}).get("theme"))
             out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts, pictures, everything, theme)
             return send(files, out, ctype, f"{name} output.{ext}", path)
         return await run_in_threadpool(work)
