@@ -376,7 +376,7 @@ function Choose({ goal }: { goal: Goal }) {
 
   const procedure = catalogue.procedures.find((p) => p.id === featured.procedure)!;
   const options = { ...defaults(procedure), ...featured.options };
-  const needs = missing(procedure, featured.slots);
+  const needs = missing(procedure, featured.slots, options);
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
   const expert = (s: Suggestion) => {
     chooseProcedure(s.procedure, { slots: s.slots, options: s.options });

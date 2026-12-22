@@ -281,6 +281,10 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       find(id);
       return [];
     },
+    shares: async (id) => {
+      find(id);
+      throw cannot('count the cases in each category');
+    },
     checkSpec: async (id): Promise<SpecWarning[]> => {
       find(id);
       return [];

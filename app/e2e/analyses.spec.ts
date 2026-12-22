@@ -20,7 +20,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
 import { tableCells } from '../src/report/format.ts';
-import type { Catalogue, Procedure, ProcedureOption, Result, TableBlock } from '../src/engine/types.ts';
+import type { Catalogue, Procedure, ProcedureOption, Result, TableBlock, Targets } from '../src/engine/types.ts';
 import { TOKEN } from '../playwright.config.ts';
 
 interface Case {
@@ -131,6 +131,14 @@ async function setOption(page: Page, option: ProcedureOption, value: unknown) {
       const radio = form.getByRole('group', { name: option.label }).getByRole('radio', { name: choice.label, exact: true });
       if (await radio.count()) await radio.check({ force: true });
       else await form.getByLabel(option.label, { exact: true }).selectOption(choice.value);
+      return;
+    }
+    case 'targets': {
+      // One box for each category, variable by variable, in the engine's order.
+      const figures = (value as Targets[]).flatMap((t) => t.cells.map((c) => c.share));
+      const boxes = form.getByRole('group', { name: option.label }).getByRole('spinbutton');
+      await expect(boxes).toHaveCount(figures.length);
+      for (const [i, share] of figures.entries()) await boxes.nth(i).fill(String(share));
       return;
     }
     default:

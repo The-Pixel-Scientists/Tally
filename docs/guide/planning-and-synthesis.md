@@ -1,6 +1,6 @@
 # Planning and synthesis
 
-Planning and synthesis covers work around a study rather than on one data set: how many cases you need, combining the results of many studies, and matching cases to compare like with like.
+Planning and synthesis covers work around a study rather than on one data set: how many cases you need, combining the results of many studies, matching cases to compare like with like, and weighting a sample to match a population.
 
 The rest of this guide is in the [index](README.md).
 
@@ -9,7 +9,9 @@ The rest of this guide is in the [index](README.md).
 - Power and sample size cover t-tests (one, two and paired samples, including unequal groups), one-way ANOVA, correlation, two proportions (by Cohen's h) and chi-square. Each can be solved for the sample size, the power or the smallest effect, checked against R's pwr package. It needs no data file.
 - Meta-analysis gives random effects by REML or DerSimonian-Laird, and the fixed effect. It reports tau squared, I squared, H squared, Cochran's Q, a prediction interval and Egger's test, checked against metafor.
 - Propensity score matching estimates each case's score by logistic regression. It matches one to one by nearest neighbour without reuse, largest score first, within a caliper in standard deviations of the score, as MatchIt does. It shows standardised mean differences before and after matching.
-- With a weight on, these run unweighted and say so.
+- Weights to match a population come from raking (each variable's shares on their own) or post-stratification (the share of every combination), starting from equal weights or from a design weight. A cap is kept to while the weights are worked out, not cut in afterwards, so the population's shares still hold; if no weights can do both, it says what the lowest workable cap is. Checked against rake, postStratify and calibrate in R's survey package.
+- The design effect shown is Kish's, from how much the weights vary. Later analyses take the weights as fixed, which usually makes their standard errors a little too large rather than too small.
+- With a weight on, power, meta-analysis and matching run unweighted; matching says so on its result.
 
 ## The analyses
 
@@ -79,6 +81,33 @@ Its options:
 - **Chart of balance before and after**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Weights to match a population
+
+*How should each case count, so that the sample matches the population?*
+
+Works out a survey weight from figures you know about the population, such as census shares. Shows how far the sample was from them, and what the weighting costs in precision.
+
+What goes in its boxes:
+
+- **What you know about the population** (one to 12): nominal or ordinal measures, numbers or text. Categories whose shares you can look up, such as gender, age group and region. Cut a number such as age into bands first.
+- **Weight to start from** (optional): any measure, numbers only. A design weight, when some people were more likely to be chosen than others. Empty: every case starts equal.
+
+Its options:
+
+- **Match on**: “Each variable on its own (raking)” (to start with) or “Every combination of them (post-stratification)”. Raking needs each variable's shares. Post-stratification needs the share of every combination, such as women aged 18 to 24.
+- **Population figures**: a figure for each category. Percentages, or numbers of people. Each is read as its part of the total.
+- **Cases with no answer on one of these**: “Weight them, keeping their share as it is” (to start with) or “Leave them without a weight”.
+- **Cap the weights**: off to start with. Stops a few cases counting for a great deal. The population figures are still met.
+- **No weight above this many times the average**: a number from 1.01 to 1000; 5 to start with.
+- **Size of the population (optional)**: a number from 1 to 100000000000. Weighted counts then estimate numbers of people. Empty: the weights average 1.
+- **Add the weight to the file**: on to start with.
+- **Name of the weight**: text; “pop_weight” to start with.
+- **Weight the file by it from now on**: on to start with.
+- **Chart of the sample beside the population**: on to start with.
+- **Histogram of the weights**: off to start with.
+
+The weight on the file plays no part in it, unless you name it.
 
 <!-- End of the analyses. -->
 

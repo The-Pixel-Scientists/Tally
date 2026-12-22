@@ -23,12 +23,27 @@ export interface Slot {
   hint: string;
 }
 
-export type OptionValue = string | number | boolean | string[] | null;
+/** Population figures: for a variable, or several crossed, one for each category by its code; null until typed. */
+export interface Targets {
+  vars: string[];
+  cells: { at: string[]; share: number | null }[];
+}
+
+/** The categories a dialog asks figures for, with the cases in each now. */
+export interface Margin {
+  vars: string[];
+  title: string;
+  cells: { at: string[]; label: string; n: number; share: number }[];
+  /** Cases with no answer. */
+  unanswered: number;
+}
+
+export type OptionValue = string | number | boolean | string[] | Targets[] | null;
 
 export interface ProcedureOption {
   id: string;
   label: string;
-  type: 'select' | 'check' | 'checks' | 'number' | 'text';
+  type: 'select' | 'check' | 'checks' | 'number' | 'text' | 'targets';
   default: OptionValue;
   choices: { value: string; label: string }[];
   hint: string;
@@ -38,6 +53,10 @@ export interface ProcedureOption {
   show_if: Record<string, OptionValue[]> | null;
   /** The id of a slot whose chosen variable's values the answer should be one of. */
   levels_of: string;
+  /** For targets: the slot whose variables have the categories, when it is their combinations that are asked for, and the slot with the weight to start from. */
+  of?: string;
+  crossed_when?: Record<string, OptionValue[]>;
+  start_from?: string;
 }
 
 export interface Procedure {

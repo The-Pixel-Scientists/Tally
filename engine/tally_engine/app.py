@@ -777,6 +777,19 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         meta = files.read_meta(file_id)
         return {"cautions": await run_in_threadpool(chooser.cautions, files, meta, str(data.get("goal") or ""), data.get("slots") or {})}
 
+    @app.post("/files/{file_id}/shares")
+    async def category_shares(file_id: str, request: Request):
+        """The categories of these variables, or of their combinations
+        (crossed), with how many cases and what share of them each has: what
+        a dialog that asks for population figures lays out."""
+        files = files_for(request)
+        data = await body(request)
+        names = [n for n in data.get("vars") or [] if isinstance(n, str)]
+        meta = files.read_meta(file_id)
+        from .procedures.weighting import shares
+
+        return {"margins": await run_in_threadpool(shares, files, meta, names, bool(data.get("crossed")), data.get("start") or None)}
+
     # ------------------------------------------------------------ analyses and their output
     def stamp(result: dict, file_name: str | None = None) -> dict:
         """A result's id and time, and the Python script that works it out
@@ -794,7 +807,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         def work():
             meta = files.read_meta(file_id)
             started = time.monotonic()
-            result = stamp(run_procedure(str(data.get("procedure") or ""), data.get("spec") or {}, files, meta, keep=True), meta["name"])
+            result = stamp(run_procedure(str(data.get("procedure") or ""), data.get("spec") or {}, files, meta, keep=bool(data.get("keep", True))), meta["name"])
             result["seconds"] = round(time.monotonic() - started, 2)
             if data.get("keep", True):
                 items = files.read_output(file_id)

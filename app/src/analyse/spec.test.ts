@@ -41,9 +41,9 @@ describe('analysis rules', () => {
   });
 
   it('can draw a dialog for every procedure in the catalogue', () => {
-    expect(catalogue.procedures).toHaveLength(63);
+    expect(catalogue.procedures).toHaveLength(64);
     for (const p of catalogue.procedures) {
-      for (const o of p.options) expect(['select', 'check', 'checks', 'number', 'text']).toContain(o.type);
+      for (const o of p.options) expect(['select', 'check', 'checks', 'number', 'text', 'targets']).toContain(o.type);
       for (const s of p.slots) expect(s.min).toBeGreaterThanOrEqual(0);
     }
   });

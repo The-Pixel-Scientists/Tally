@@ -1,6 +1,6 @@
 # Tally's analyses, family by family
 
-Tally has 63 analyses in twelve families, the same families as its Analyse
+Tally has 64 analyses in twelve families, the same families as its Analyse
 menu. Each page below says what the family is for and how Tally works its
 figures out. It then lists every analysis in the family: the question it
 answers, what goes in each box, its options, and what it does when the file
@@ -24,7 +24,7 @@ To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
 | [Time to event](time-to-event.md) | Kaplan-Meier curves, the log-rank test and Cox regression |
 | [Time series](time-series.md) | Autocorrelation, decomposition, exponential smoothing and ARIMA |
 | [Missing data](missing-data.md) | Patterns of gaps, Little's test and multiple imputation |
-| [Planning and synthesis](planning-and-synthesis.md) | Power and sample size, meta-analysis and propensity score matching |
+| [Planning and synthesis](planning-and-synthesis.md) | Power and sample size, meta-analysis, propensity score matching and weights to match a population |
 
 ## Every analysis has these in common
 

@@ -1,6 +1,6 @@
 # engine/tally_engine/procedures
 
-The analyses Tally can run, 63 of them, one file for each family. `__init__.py` holds the one
+The analyses Tally can run, 64 of them, one file for each family. `__init__.py` holds the one
 way an analysis is described and run; its opening comment is the reference.
 
 ## What is here
@@ -19,6 +19,7 @@ way an analysis is described and run; its opening comment is the reference.
 | `series.py` | Time series | autocorrelation, decomposition, exponential smoothing, ARIMA |
 | `missing.py` | Missing data | patterns, Little's test, multiple imputation |
 | `plan.py` | Planning and synthesis | power and sample size, meta-analysis, propensity score matching |
+| `weighting.py` | Planning and synthesis | raking and post-stratification weights |
 
 ## Adding or changing an analysis
 

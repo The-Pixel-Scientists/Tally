@@ -50,6 +50,8 @@ GOALS = [
      "roles": [role("series", "The series", 1, 1), role("time", "Time order (optional)", 0, 1)]},
     {"id": "missing", "label": "Look at what is missing", "about": "How much is missing, whether it is at random, and filling gaps.",
      "roles": [role("vars", "Variables to look at")]},
+    {"id": "population", "label": "Weight my sample to a population", "about": "Make the sample match shares you know, such as census figures for age, gender and region.",
+     "roles": [role("vars", "What you know about the population", 1, 12, "Categories whose shares you can look up")]},
     {"id": "plan", "label": "Plan or combine studies", "about": "Sample size and power, meta-analysis, and matching treated cases to untreated ones.", "roles": []},
 ]
 
@@ -311,6 +313,11 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         nums = [n for n in vs if variables[n]["type"] == "number"]
         if len(nums) >= 2:
             add("multiple_imputation", "Fills the gaps several times over and pools the results, so the uncertainty stays honest.", {"vars": nums, "dependent": []})
+    elif goal == "population":
+        cats = [n for n in got["vars"] if kind(n) != "scale"]
+        if cats:
+            add("rake", ("You give the shares you know, and raking weights the cases until the sample has all of them." if len(cats) > 1 else f"You give the population's shares for {label(cats[0])}, and each case is weighted so that the sample has them.")
+                + (f" It starts from the weight now on the file ({design['weight']})." if weighted else ""), {"vars": cats, "start": [design["weight"]] if weighted and design["weight"] not in cats else []})
     elif goal == "plan":
         add("power", "How many cases a study needs, or what it could detect. Needs no data.", {})
         add("meta_analysis", "Pools the effects of several studies, one row a study.", {})
@@ -346,7 +353,13 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         given = slots.get(r["id"]) or []
         given = [given] if isinstance(given, str) else given
         names += [n for n in given if n in variables and n not in names]
-    return about_together(files, meta, names)
+    bands = []
+    for v in (variables[n] for n in names if goal == "population"):
+        if v["type"] != "text" and (v.get("measure") == "scale" or v["type"] == "date"):
+            bands.append({"kind": "needs_bands", "variable": v["name"],
+                          "text": f"{v.get('label') or v['name']} is a {'date' if v['type'] == 'date' else 'number'} with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
+                                  + ("" if v["type"] == "date" else "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. ") + "As it is, it will be left out."})
+    return bands + about_together(files, meta, names)
 
 
 def about_together(files, meta: dict, names: list[str], plain: bool = True) -> list[dict]:

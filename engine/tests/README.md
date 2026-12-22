@@ -44,6 +44,10 @@ a minute and need no R.
   (`reference/bayes_reference.json`): every Bayes factor under three priors, and every credible interval
   against a simulated posterior. `reference/make_bayes_reference.R` writes the figures and needs R's
   `BayesFactor`.
+- `test_weighting.py`: weights that match a population, against R's survey package
+  (`reference/weighting_reference.json`, written by `reference/make_weighting_reference.R`): raking from
+  equal and from design weights, post-stratification, a cap, and cases with no answer. Also what it
+  refuses, and the weight going onto the file and off it with Undo.
 - `test_base.py`: what a percentage is out of when a variable has "don't know" and "refused" marked
   as missing. A file read on the "everyone asked" base must give the table, the intervals and
   the test the same data gives with those codes not marked at all, and must give every average and

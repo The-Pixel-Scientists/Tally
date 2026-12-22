@@ -124,8 +124,8 @@ class Result:
         self.blocks: list[dict] = []
         self.code: str = ""
         # What an analysis may leave behind when the person asks for it:
-        # new variables for the file ([{name, label, measure, values, value_labels?}],
-        # values a Series on the file's row numbers) and a whole new file
+        # new variables for the file ([{name, label, measure, values, value_labels?, weight?}],
+        # values a Series on the file's row numbers; weight: the file is weighted by it from then on) and a whole new file
         # ({name, frame, known}).
         self.save: list[dict] = []
         self.new_file: dict | None = None
