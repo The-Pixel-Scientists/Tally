@@ -99,3 +99,24 @@ Copies for older Tally versions are removed once the new one is in. The
 "full" installers carry add-ons in `pyembed/addons/<name>/`, so a locked-down
 network needs no download. An organisation policy that switches off update
 checks also switches off add-on downloads.
+
+There are two add-ons: `duckdb`, and `plugin-room`, the Python that plugins
+run in (#38). The second is WebAssembly and the same for every system, so its
+one archive ends `_any` and every system's entry in `addons.json` points at
+it. scripts/build_plugin_room.py makes it.
+
+## Switching plugins off
+
+Plugins are analyses written by other people. Tally runs each one sealed off
+from the computer (docs/PLUGINS.md), and an organisation can still switch
+them off for everyone. None is then listed, installed or run, and
+Preferences says why.
+
+| System | Policy |
+| --- | --- |
+| Windows | `DisablePlugins`, a DWORD set to 1, under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\The Pixel Scientists\Tally` |
+| macOS | `DisablePlugins` set to true in a configuration profile for the domain `org.thepixelscientists.tally` |
+| Linux | `/etc/tally/policy.json` containing `{"disablePlugins": true}` |
+| Any | The environment variable `TALLY_DISABLE_PLUGINS=1` |
+
+Tally reads it when it starts.

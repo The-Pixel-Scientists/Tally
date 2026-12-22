@@ -19,6 +19,10 @@ describe('formatValue', () => {
     [600, 'auto', '600'],
     [0.00001234, 'num', '1.23e-05'],
     [2, 'text', '2'],
+    [265.8453, 'bf', '265.85'],
+    [1.0665e22, 'bf', '1.07e+22'],
+    [2.3958e247, 'bf', '2.40e+247'],
+    [9.376e-23, 'bf', '9.38e-23'],
   ] as const)('shows %s as %s → %s', (value, format, text) => {
     expect(formatValue(value, format)).toBe(text);
   });

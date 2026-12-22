@@ -138,6 +138,7 @@ def ttest_one(ctx, slots, o):
         tests.append({"variable": ctx.short(name), "t": t, "df": dfree, "p": p, "diff": d["mean"] - mu, "lo": d["mean"] - mu - h, "hi": d["mean"] - mu + h, "d": dz})
         res.sentence(f"The mean of {ctx.short(name)} (M = {fmt_num(d['mean'])}, SD = {fmt_num(d['sd'])}) was " + (f"significantly {direction(d['mean'], mu)}" if significant(p) else "not significantly different from")
                      + f" {mu:g}, t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)}.")
+        res.plain(f"On average, {ctx.short(name)} was {fmt_num(d['mean'])}, against the {mu:g} you named. {chance(p)}")
     res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, 0) if ctx.weighted else ""]).table(
         f"Test against {mu:g}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d")], tests,
         ["With a weight on, the mean and its standard error are the survey estimates." if ctx.weighted else ""]).blocks
@@ -694,6 +695,9 @@ def anova_repeated(ctx, slots, o):
         text += f" The change {'differed' if significant(p_int) else 'did not differ significantly'} between the groups of {ctx.short(bname)}, F({dfs(r['df_int'])}) = {fmt_num(r['F_int'])}, {fmt_p(p_int)}, partial η² = {fmt_num(eta_int)}; "
         text += f"and overall the groups {'differed' if significant(p_b) else 'did not differ significantly'}, F({r['df_between']}, {r['df_between_err']}) = {fmt_num(r['F_between'])}, {fmt_p(p_b)}."
     res.sentence(text)
+    first, last = float(Y[:, 0].mean()), float(Y[:, -1].mean())
+    res.plain(f"For the same {fmt_n(n)} cases, the average went from {fmt_num(first)} ({labels[0]}) to {fmt_num(last)} ({labels[-1]})"
+              + (f" across {k} occasions" if k > 2 else "") + f". {chance(p_time, 'change')}")
     if o["posthoc"] and not bname and 2 < k <= 10:
         m = k * (k - 1) // 2
         pairs = []

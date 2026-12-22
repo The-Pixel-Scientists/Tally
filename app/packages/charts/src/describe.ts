@@ -127,7 +127,7 @@ export function chartTable(chart: Chart): ChartTable | null {
     case 'dots':
       return {
         caption: chart.title,
-        columns: ['', chart.x_label || 'Estimate', '95% CI from', 'to', ...(chart.rows.some((r) => r.n !== undefined) ? ['N'] : [])],
+        columns: ['', chart.x_label || 'Estimate', chart.credible ? '95% credible interval from' : '95% CI from', 'to', ...(chart.rows.some((r) => r.n !== undefined) ? ['N'] : [])],
         rows: chart.rows.map((r) => [r.label, num(r.est, chart.decimals), num(r.lo, chart.decimals), num(r.hi, chart.decimals), ...(chart.rows.some((x) => x.n !== undefined) ? [r.n === undefined ? '' : r.n.toLocaleString('en-GB')] : [])]),
       };
     case 'estimation': {
@@ -217,6 +217,15 @@ export function chartTable(chart: Chart): ChartTable | null {
         ],
       };
     }
+    case 'factors': {
+      const f = (v: number) => num(v, chart.decimals);
+      const name = (i: number) => chart.factors[i]?.name ?? '';
+      return {
+        caption: chart.title,
+        columns: ['From', 'To', 'Standardised'],
+        rows: [...chart.factors.flatMap((x) => x.loads.map((l) => [x.name, chart.items[l.item] ?? '', f(l.std)])), ...chart.links.map((l) => [name(l.a), `${name(l.b)} (correlation)`, f(l.r)])],
+      };
+    }
     case 'mosaic':
       return {
         caption: chart.title,
@@ -243,7 +252,7 @@ export function describeChart(chart: Chart): string {
       const what = chart.y_label || 'Values';
       const by = chart.x_label ? ` by ${chart.x_label}` : '';
       const shape = chart.horizontal ? 'Horizontal bar chart' : 'Bar chart';
-      const lines = chart.errors?.length ? ' A line through each bar shows its confidence interval.' : '';
+      const lines = chart.errors?.length ? ` A line through each bar shows its ${chart.credible ? 'credible' : 'confidence'} interval.` : '';
       if (chart.series.length > 1) return `${shape} of ${what}${by}: ${plural(chart.categories.length, 'category', 'categories')}, each with ${list(chart.series.map((s) => s.name))}.${lines}`;
       const vals = chart.categories.map((c, i) => ({ c, v: chart.series[0]?.values[i] ?? NaN })).filter((x) => Number.isFinite(x.v));
       if (vals.length === 0) return `${shape} of ${what}${by}.${lines}`;
@@ -277,7 +286,7 @@ export function describeChart(chart: Chart): string {
     case 'rain':
       return `Raincloud plot of ${chart.x_label || 'values'}${chart.groups.length > 1 ? ` for ${plural(chart.groups.length, 'group')}` : ''}: for each, a curve for the shape of the spread, a box for the middle half of the cases with a line at the median (${list(chart.groups.map((g) => `${g.name}, ${auto(g.median)}`))}), and the cases as points.${chart.note ? ` ${chart.note}` : ''}`;
     case 'dots':
-      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its 95% confidence interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.`;
+      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its 95% ${chart.credible ? 'credible' : 'confidence'} interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.`;
     case 'estimation': {
       const d = chart.difference;
       const zero = d.lo > 0 || d.hi < 0 ? 'does not include zero' : 'includes zero';
@@ -306,6 +315,11 @@ export function describeChart(chart: Chart): string {
       return `Scatterplot matrix of ${list(chart.variables)}: each pair as a small scatter plot below the diagonal for ${plural(chart.rows.length, 'case')}, with its ${chart.symbol} above.${chart.note ? ` ${chart.note}` : ''}`;
     case 'paths':
       return `Path diagram from ${chart.nodes.x} to ${chart.nodes.y} through ${chart.nodes.m}: ${list(chart.paths.map((p) => `${p.name} = ${num(p.b, chart.decimals)}`))}. The indirect effect a × b is ${num(chart.indirect.b, chart.decimals)}, 95% interval ${num(chart.indirect.lo, chart.decimals)} to ${num(chart.indirect.hi, chart.decimals)}.`;
+    case 'factors': {
+      const drawn = chart.factors.map((x) => `${x.name} (${list(x.loads.map((l) => `${chart.items[l.item] ?? ''} ${num(l.std, chart.decimals)}`))})`);
+      const links = chart.links.map((l) => `${chart.factors[l.a]?.name ?? ''} with ${chart.factors[l.b]?.name ?? ''} ${num(l.r, chart.decimals)}`);
+      return `Diagram of a measurement model, with a line from each factor to each of its items, labelled with the standardised loading: ${list(drawn)}.${links.length ? ` Correlations between factors: ${list(links)}.` : ''}`;
+    }
     case 'mosaic':
       return `Mosaic of ${plural(chart.cols.length, 'group')}${chart.x_label ? ` of ${chart.x_label}` : ''}, each a column as wide as its share of the cases, split into the share giving each of ${list(chart.rows)}.`;
     case 'diverging':

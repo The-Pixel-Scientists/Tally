@@ -23,12 +23,33 @@ export interface Slot {
   hint: string;
 }
 
-export type OptionValue = string | number | boolean | string[] | null;
+/** Population figures: for a variable, or several crossed, one for each category by its code; null until typed. */
+export interface Targets {
+  vars: string[];
+  cells: { at: string[]; share: number | null }[];
+}
+
+/** The categories a dialog asks figures for, with the cases in each now. */
+export interface Margin {
+  vars: string[];
+  title: string;
+  cells: { at: string[]; label: string; n: number; share: number }[];
+  /** Cases with no answer. */
+  unanswered: number;
+}
+
+/** Some of a slot's variables under a name, such as the items that measure one factor. */
+export interface VariableGroup {
+  name: string;
+  items: string[];
+}
+
+export type OptionValue = string | number | boolean | string[] | Targets[] | VariableGroup[] | null;
 
 export interface ProcedureOption {
   id: string;
   label: string;
-  type: 'select' | 'check' | 'checks' | 'number' | 'text';
+  type: 'select' | 'check' | 'checks' | 'number' | 'text' | 'targets' | 'groups';
   default: OptionValue;
   choices: { value: string; label: string }[];
   hint: string;
@@ -38,6 +59,10 @@ export interface ProcedureOption {
   show_if: Record<string, OptionValue[]> | null;
   /** The id of a slot whose chosen variable's values the answer should be one of. */
   levels_of: string;
+  /** For groups: the slot whose variables are sorted into them. For targets: the slot whose variables have the categories, when it is their combinations that are asked for, and the slot with the weight to start from. */
+  of?: string;
+  crossed_when?: Record<string, OptionValue[]>;
+  start_from?: string;
 }
 
 export interface Procedure {
@@ -52,6 +77,32 @@ export interface Procedure {
   needs_file: boolean;
   /** Groups of slots that are each optional but where at least one must be filled. */
   one_of?: { slots: string[]; message: string }[];
+  /** The plugin it came from, when it is not one of Tally's own (#38). */
+  plugin?: PluginName;
+}
+
+export interface PluginName {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+}
+
+/** A plugin as its file describes it. Nobody at Tally has checked any of it. */
+export interface Plugin extends PluginName {
+  licence: string;
+  about: string;
+  libraries: string[];
+  sha256: string;
+  analyses: Procedure[];
+}
+
+export interface Plugins {
+  /** False where an organisation's policy turns plugins off. */
+  allowed: boolean;
+  /** Whether the Python that plugins run in has been downloaded. */
+  ready: boolean;
+  plugins: Plugin[];
 }
 
 export interface Goal {
@@ -167,7 +218,7 @@ export interface Check {
   findings: Finding[];
 }
 
-export type ColumnFormat = 'text' | 'num' | 'num1' | 'int' | 'n' | 'pct' | 'p' | 'auto';
+export type ColumnFormat = 'text' | 'num' | 'num1' | 'int' | 'n' | 'pct' | 'p' | 'bf' | 'auto';
 
 export interface TableBlock {
   type: 'table';
@@ -282,4 +333,11 @@ export interface Caution {
   /** A change the page can make in one step, sent as a transform. */
   fix?: Record<string, unknown>;
   fix_label?: string;
+}
+
+/** What Expert's dialog says before an analysis runs (engine check-spec): it warns and never blocks. */
+export interface SpecWarning extends Caution {
+  kind: 'measure' | 'type' | 'twice' | 'few_in_group' | 'weight_ignored' | Caution['kind'];
+  /** The slot the warning is about, where it is about one. */
+  slot?: string;
 }

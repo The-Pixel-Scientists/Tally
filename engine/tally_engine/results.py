@@ -19,7 +19,7 @@ from scipy import stats
 
 from .datasets import json_value
 
-FORMATS = ("text", "int", "n", "num", "num1", "num2", "num4", "pct", "p", "auto")
+FORMATS = ("text", "int", "n", "num", "num1", "num2", "num4", "pct", "p", "bf", "auto")
 
 
 def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
@@ -92,7 +92,7 @@ def format_value(v, fmt: str = "num") -> str:
         return f"{v:,.{int(fmt[3])}f}"
     if fmt == "auto" and whole and abs(v) < 1e15:
         return f"{v:,.0f}"
-    if v != 0 and abs(v) < 0.001:
+    if v != 0 and abs(v) < 0.001 or fmt == "bf" and v >= 1e6:      # a Bayes factor can run to hundreds of digits
         return f"{v:.2e}"
     return f"{v:,.2f}" if abs(v) >= 100 else f"{v:.3f}"
 
@@ -124,8 +124,8 @@ class Result:
         self.blocks: list[dict] = []
         self.code: str = ""
         # What an analysis may leave behind when the person asks for it:
-        # new variables for the file ([{name, label, measure, values, value_labels?}],
-        # values a Series on the file's row numbers) and a whole new file
+        # new variables for the file ([{name, label, measure, values, value_labels?, weight?}],
+        # values a Series on the file's row numbers; weight: the file is weighted by it from then on) and a whole new file
         # ({name, frame, known}).
         self.save: list[dict] = []
         self.new_file: dict | None = None

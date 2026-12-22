@@ -694,9 +694,9 @@ def test_on_a_weighted_file_the_chooser_prefers_what_can_use_the_weight(files):
     order = lambda meta, **slots: [s["procedure"] for s in chooser.suggest(meta, "groups", slots)]
     assert order(weighted, outcome=["worry"], groups=["gender"]) == ["crosstabs", "ttest_independent", "means", "mann_whitney"]
     assert order(weighted, outcome=["worry"], groups=["region"]) == ["crosstabs", "anova_oneway", "means", "kruskal_wallis"]
-    assert order(weighted, outcome=["score1"], groups=["gender"]) == ["ttest_independent", "means", "mann_whitney"]
+    assert order(weighted, outcome=["score1"], groups=["gender"]) == ["ttest_independent", "means", "mann_whitney", "bayes_ttest_independent"]
     assert order(plain, outcome=["worry"], groups=["gender"]) == ["mann_whitney", "ttest_independent", "means", "crosstabs"], "with no weight the textbook order stands, and the crosstab is offered last"
-    assert order(plain, outcome=["score1"], groups=["gender"]) == ["ttest_independent", "mann_whitney", "means"]
+    assert order(plain, outcome=["score1"], groups=["gender"]) == ["ttest_independent", "mann_whitney", "means", "bayes_ttest_independent"]
     procs = load_all()
     slots = {"vars": ["score1", "worry"], "outcome": ["worry"], "groups": ["gender"], "measures": ["q1", "q2", "q3"], "predictors": ["age", "gender"], "items": ["q1", "q2", "q3"],
              "time": ["time"], "event": ["event"], "by": ["gender"], "series": ["score1"]}
@@ -779,13 +779,17 @@ def test_the_catalogue_is_in_the_form_the_page_reads():
         options = {o["id"]: o for o in d["options"]}
         slots = {s["id"] for s in d["slots"]}
         for o in d["options"]:
-            assert o["type"] in ("check", "checks", "select", "number", "text"), (p.id, o["id"])
+            assert o["type"] in ("check", "checks", "select", "number", "text", "targets", "groups"), (p.id, o["id"])
             if o["type"] in ("select", "checks"):
                 assert o["choices"], (p.id, o["id"])
             for other, values in (o["show_if"] or {}).items():
                 assert other in options and isinstance(values, list) and values, (p.id, o["id"])
                 if options[other]["type"] == "select":
                     assert set(values) <= {c["value"] for c in options[other]["choices"]}, (p.id, o["id"])
+            if o["type"] == "targets":
+                assert o["of"] in slots and (o["start_from"] or o["of"]) in slots and set(o["crossed_when"]) <= set(options), (p.id, o["id"])
+            if o["type"] == "groups":
+                assert o["of"] in slots, (p.id, o["id"])
             assert o["levels_of"] == "" or (o["levels_of"] in slots and o["type"] == "text"), (p.id, o["id"])
 
 

@@ -198,6 +198,34 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
     return "Significant predictors: " + "; ".join(said[:limit]) + (f"; and {more} more" if more > 0 else "") + "."
 
 
+def plain_link(rows, outcome: str, odds_of: str | None = None, d=None) -> str:
+    """Basic's words for a model's clearest single link (#275): the
+    predictor with the largest test statistic among those clearer than
+    chance, said as a change in the outcome (or in the odds of odds_of),
+    others held steady. A group is said against the model's comparison
+    group, which is what its term ("Region: South") means."""
+    sig = [r for r in rows if r["term"] != "(Intercept)" and significant(r["p"]) and np.isfinite(r.get("stat", np.nan))]
+    if not sig:
+        return "No single thing in the model has a link clearer than chance would give."
+    r = max(sig, key=lambda r: abs(r["stat"]))
+    group = r["term"].split(": ", 1)[1] if ": " in r["term"] else None
+    name = r["term"].split(": ", 1)[0]
+    against = "the comparison group"
+    for f in getattr(d, "factors", []) or []:
+        if d.short[f] == name:
+            against = f"“{d.labels[f][d.reference[f]]}”"
+    if odds_of is not None:
+        ratio = r["exp"]
+        change = f"{(ratio - 1) * 100:,.0f}% higher" if ratio >= 1 else f"{(1 - ratio) * 100:,.0f}% lower"
+        said = (f"the odds of “{odds_of}” were {change} for “{group}” than for {against}" if group
+                else f"each one more of it goes with {change} odds of “{odds_of}”")
+    else:
+        b = r["b"]
+        said = (f"{outcome} was {fmt_num(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
+                else f"each one more of it goes with {outcome} {fmt_num(abs(b))} {'higher' if b > 0 else 'lower'}")
+    return f"The clearest link is with {name}: {said}, other things held steady."
+
+
 # ---------------------------------------------------------------- linear
 
 @procedure(
@@ -289,6 +317,7 @@ def regression_linear(ctx, slots, o):
     else:
         res.sentence(f"The model {'explained' if significant(pF) else 'did not significantly explain'} {f.r2 * 100:.1f}% of the variation in {ctx.short(y_name)} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}), "
                      f"a {size_word(f.r2, R2_CUTS)} effect. " + effects_sentence(d, rows))
+        res.plain(f"Together, these account for {f.r2 * 100:.0f}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d))
     if o["coefficients"]:
         shown = [r for r in rows if r["term"] != "(Intercept)"]
         if shown:
@@ -448,6 +477,7 @@ def regression_logistic(ctx, slots, o):
     res.table("Classification (cut at 0.5)", [col("obs", "Observed", "text"), col("p0", f"Predicted {no}", "n"), col("p1", f"Predicted {yes}", "n"), col("right", "% correct", "pct")], [
         {"obs": no, "p0": tn, "p1": fp, "right": 100 * tn / (tn + fp) if tn + fp else None}, {"obs": yes, "p0": fn_, "p1": tp, "right": 100 * tp / (tp + fn_) if tp + fn_ else None},
         {"obs": "Overall", "right": 100 * (tp + tn) / ww.sum(), "_total": True}], [f"Area under the ROC curve = {area:.3f} (0.5 is chance, 1 is perfect)."])
+    res.plain(f"Together, these put {100 * (tp + tn) / ww.sum():.0f}% of cases on the right side of “{yes}” or not. " + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d))
     res.sentence(fit_text + f", and it classified {100 * (tp + tn) / ww.sum():.1f}% of cases correctly (AUC = {fmt_num(area, 3)}). " + effects_sentence(d, rows, exp=True).replace("Significant predictors:", f"Significant predictors of “{yes}” (change in the odds):"))
     if o["chart"]:
         res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio (log scale)", ref=1.0, log=True),

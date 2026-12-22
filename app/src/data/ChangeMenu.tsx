@@ -13,8 +13,9 @@ import { Icon } from '../ui/icons.tsx';
 import { ChangeDialog } from './ChangeDialog.tsx';
 import { CHANGES } from './changes.ts';
 import type { Change } from './changes.ts';
+import { msg, t, tr } from '../i18n/index.ts';
 
-const GROUPS = ['Make variables', 'Cases', 'How the file is read', 'Tidy'] as const;
+const GROUPS = [msg('Make variables'), msg('Cases'), msg('How the file is read'), msg('Tidy')] as const;
 
 export function ChangeMenu({ file }: { file: DataFile }) {
   const [open, setOpen] = useState<Change | null>(null);
@@ -27,7 +28,7 @@ export function ChangeMenu({ file }: { file: DataFile }) {
     <>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger ref={trigger} className={buttonClassName('secondary')}>
-          Change
+          {t('Change')}
           <Icon name="chevron" className="rotate-90" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -35,14 +36,14 @@ export function ChangeMenu({ file }: { file: DataFile }) {
             {GROUPS.map((group, i) => (
               <DropdownMenu.Group key={group}>
                 {i > 0 && <DropdownMenu.Separator className="my-1 h-px bg-divider" />}
-                <DropdownMenu.Label className="px-2.5 pt-1.5 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">{group}</DropdownMenu.Label>
+                <DropdownMenu.Label className="px-2.5 pt-1.5 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">{tr(group)}</DropdownMenu.Label>
                 {CHANGES.filter((c) => c.group === group).map((c) => (
                   <DropdownMenu.Item
                     key={c.title}
                     onSelect={() => setOpen(c)}
                     className="flex cursor-default items-center rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken"
                   >
-                    {c.title}…
+                    {tr(c.title)}…
                   </DropdownMenu.Item>
                 ))}
               </DropdownMenu.Group>

@@ -24,7 +24,7 @@ Usage:
         [--addons-out addons.json]
 
 With --addons-out it also writes addons.json for the optional add-ons
-(tally-addon-<name>_<version>_<platform>.tar.gz, #137): each one's URL, its
+(tally-addon-<name>_<version>_<platform>.tar.gz, #137, #38): each one's URL, its
 signature and its SHA-256, which the shell checks before unpacking it.
 Installers named -full are left out of latest.json.
 
@@ -89,7 +89,9 @@ def manifest(folder: Path, tag: str, repo: str, notes: str, now: dt.datetime) ->
 
 
 ADDON_PLATFORMS = ("windows-x86_64", "darwin-aarch64", "darwin-x86_64", "linux-x86_64")
-ADDONS = ("duckdb",)
+ADDONS = ("duckdb", "plugin-room")
+# WebAssembly, not a system's own code: one archive, named "any", serves every platform.
+EVERYWHERE = ("plugin-room",)
 
 
 def addons(folder: Path, tag: str, repo: str) -> dict:
@@ -100,7 +102,8 @@ def addons(folder: Path, tag: str, repo: str) -> dict:
         platforms: dict[str, dict[str, str]] = {}
         addon_version = None
         for platform in ADDON_PLATFORMS:
-            archive = folder / f"tally-addon-{name}_{version}_{platform}.tar.gz"
+            built_for = "any" if name in EVERYWHERE else platform
+            archive = folder / f"tally-addon-{name}_{version}_{built_for}.tar.gz"
             if not archive.is_file():
                 raise ManifestError(f"no {name} add-on for {platform} ({archive.name})")
             signature_file = folder / f"{archive.name}.sig"
@@ -110,7 +113,7 @@ def addons(folder: Path, tag: str, repo: str) -> dict:
             with tarfile.open(archive) as tar:
                 member = tar.extractfile("addon.json")
                 meta = json.load(member) if member else {}
-            if meta.get("name") != name or meta.get("tally") != version or meta.get("platform") != platform:
+            if meta.get("name") != name or meta.get("tally") != version or meta.get("platform") != built_for:
                 raise ManifestError(f"{archive.name}'s addon.json does not match it: {meta}")
             if addon_version not in (None, meta.get("version")):
                 raise ManifestError(f"{name} add-ons differ in version: {addon_version} and {meta.get('version')}")

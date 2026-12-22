@@ -7,16 +7,19 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
-import { tablesToChoose, tooBig } from '../engine/client.ts';
+import { isPlugin, tablesToChoose, tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
 import { movedSection } from '../report/sections.ts';
+import { isPluginFile, usePlugins } from '../plugins/usePlugins.ts';
+import type { PluginStore } from '../plugins/usePlugins.ts';
 import type { Engine } from '../engine/index.ts';
 import type { EngineState, SnapshotTable, TablePick } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
 import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Result, RunRequest, Step } from '../engine/types.ts';
 import type { ChartEdits } from '@tally/charts';
 import sampleUrl from '../samples/sample-survey.sav?url';
+import { plural, t } from '../i18n/index.ts';
 
 export type Workspace = 'data' | 'analyse' | 'report';
 
@@ -105,6 +108,8 @@ interface Store {
   tableChoice: TableChoice | null;
   /** The table to open, or null to open none. */
   answerTable: (pick: TablePick | null) => void;
+  /** The plugins installed, and the question asked before one is (#38). */
+  plugins: PluginStore;
   run: (request: RunRequest) => Promise<Result | null>;
   /** Stops the analysis in progress, where the engine can. Null where it cannot. */
   cancelRun: (() => void) | null;
@@ -277,7 +282,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const twin = await engine.duplicateFile(id);
         setFiles(await engine.files());
         await openFile(twin.id);
-        say(`Made ${twin.name}.`, 'success');
+        say(t('Made {name}.', { name: twin.name }), 'success');
       } catch (error) {
         fail(error);
       }
@@ -302,9 +307,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           setResults([]);
         }
       }
-      say(`Removed ${gone.name} and its results.`, 'neutral', {
+      say(t('Removed {name} and its results.', { name: gone.name }), 'neutral', {
         action: {
-          label: 'Undo',
+          label: t('Undo'),
           run: () => {
             setFiles((list) => {
               if (list.some((f) => f.id === id)) return list;
@@ -335,6 +340,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     return engine.life.watch(setLife);
   }, [engine]);
   const ready = life.state === 'ready';
+  const plugins = usePlugins(engine, ready, { setCatalogue, say, fail });
+  const openPlugin = plugins.open;
   const loaded = useRef(false);
   const opener = useRef(openFile);
   opener.current = openFile;
@@ -389,6 +396,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const upload = useCallback(
     async (chosen: File, anyway = false, pick?: TablePick) => {
       if (!engine) return;
+      if (isPluginFile(chosen.name)) return openPlugin(chosen);
       setOpening(chosen.name);
       const mine = ++choice.current;
       try {
@@ -399,7 +407,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         setResults([]);
         setWorkspace('data');
-        say(`Opened ${pick ? next.name : chosen.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
+        say(t('Opened {name}: {cases} and {variables}.', { name: pick ? next.name : chosen.name, cases: plural(next.rows, '{n} case', '{n} cases'), variables: plural(next.variables.length, '{n} variable', '{n} variables') }), 'success');
       } catch (error) {
         const big = tooBig(error);
         const choice = tablesToChoose(error);
@@ -410,12 +418,13 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setOpening(null);
       }
     },
-    [engine, fail, say],
+    [engine, fail, say, openPlugin],
   );
 
   const openPath = useCallback(
     async (path: string, anyway = false, pick?: TablePick) => {
       if (!engine) return;
+      if (isPluginFile(path)) return openPlugin({ path });
       setOpening(path.split(/[\\/]/).at(-1) ?? path);
       const mine = ++choice.current;
       try {
@@ -428,8 +437,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         setResults(kept);
         setWorkspace('data');
-        if (alreadyOpen) say(`${next.name} is already open, so Tally has switched to it.`, 'success');
-        else say(`Opened ${next.name}: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
+        if (alreadyOpen) say(t('{name} is already open, so Tally has switched to it.', { name: next.name }), 'success');
+        else say(t('Opened {name}: {cases} and {variables}.', { name: next.name, cases: plural(next.rows, '{n} case', '{n} cases'), variables: plural(next.variables.length, '{n} variable', '{n} variables') }), 'success');
       } catch (error) {
         const name = path.split(/[\\/]/).at(-1) ?? path;
         const big = tooBig(error);
@@ -441,7 +450,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setOpening(null);
       }
     },
-    [engine, fail, say],
+    [engine, fail, say, openPlugin],
   );
 
   // Whether the open file has unsaved work (#157). The engine compares the
@@ -469,17 +478,17 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const saveProject = useCallback(
     async (how: { as?: boolean; path?: string } = {}) => {
       if (!engine || !file) {
-        say('Open a file first, then save it as a project.');
+        say(t('Open a file first, then save it as a project.'));
         return false;
       }
       let path = how.path ?? (how.as ? undefined : file.project?.path);
       if (!path) {
-        const picked = await pickSavePath(`${file.name}.tally`, { name: 'Tally project', extensions: ['tally'] }).catch((e: unknown) => {
+        const picked = await pickSavePath(`${file.name}.tally`, { name: t('Tally project'), extensions: ['tally'] }).catch((e: unknown) => {
           fail(e);
           return null;
         });
         if (picked === undefined) {
-          say('Saving a project needs the desktop app, which can choose where it goes.');
+          say(t('Saving a project needs the desktop app, which can choose where it goes.'));
           return false;
         }
         if (!picked) return false;
@@ -490,7 +499,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         setFiles(await engine.files());
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
-        say(`Saved ${path.split(/[\\/]/).at(-1) ?? path}.`, 'success');
+        say(t('Saved {name}.', { name: path.split(/[\\/]/).at(-1) ?? path }), 'success');
         return true;
       } catch (error) {
         fail(error);
@@ -503,7 +512,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const openSample = useCallback(async () => {
     try {
       const got = await fetch(sampleUrl);
-      if (!got.ok) throw new Error(`The sample survey could not be read (${got.status}).`);
+      if (!got.ok) throw new Error(t('The sample survey could not be read ({status}).', { status: String(got.status) }));
       await upload(new File([await got.blob()], 'Sample survey.sav'));
     } catch (error) {
       say(error instanceof Error ? error.message : String(error), 'danger');
@@ -521,7 +530,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         setResults([]);
         setWorkspace('data');
-        say(`Made ${next.name} from the clipboard: ${next.rows.toLocaleString('en-GB')} cases and ${next.variables.length.toLocaleString('en-GB')} variables.`, 'success');
+        say(t('Made {name} from the clipboard: {cases} and {variables}.', { name: next.name, cases: plural(next.rows, '{n} case', '{n} cases'), variables: plural(next.variables.length, '{n} variable', '{n} variables') }), 'success');
       } catch (error) {
         fail(error);
       }
@@ -530,34 +539,39 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   );
 
   const cancelled = useRef(false);
+  const [inTheRoom, setInTheRoom] = useState(false);
   const cancelRun = useMemo(() => {
     const cancel = engine?.cancel;
-    if (!cancel) return null;
+    if (!cancel && !inTheRoom) return null;
     return () => {
       cancelled.current = true;
-      cancel().catch(fail);
+      // A plugin runs outside the engine, so stopping one leaves the engine going.
+      if (!engine?.stopPlugin?.()) cancel?.().catch(fail);
     };
-  }, [engine, fail]);
+  }, [engine, inTheRoom, fail]);
 
   const run = useCallback(
     async (request: RunRequest) => {
       if (!engine || !file) return null;
       cancelled.current = false;
+      setInTheRoom(isPlugin(request.procedure));
       try {
         const { result, file: changed } = await engine.run(file.id, request);
         if (changed) {
           setFile(changed);
           setFiles(await engine.files());
-          say('The new variables are at the end of the file.', 'success');
+          say(t('The new variables are at the end of the file.'), 'success');
         }
         setResults(await engine.output(file.id));
         setFocusResult(result.id);
         setWorkspace('report');
         return result;
       } catch (error) {
-        if (cancelled.current) say('Stopped the analysis. Your files are as they were.');
+        if (cancelled.current) say(t('Stopped the analysis. Your files are as they were.'));
         else fail(error);
         return null;
+      } finally {
+        setInTheRoom(false);
       }
     },
     [engine, file, fail, say],
@@ -573,10 +587,10 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       if (!removed) return;
       const fileId = file.id;
       setResults((list) => list.filter((r) => r.id !== id));
-      const what = isResult(removed) ? `“${removed.title}”` : removed.kind === 'heading' ? `the heading “${removed.text}”` : 'the note';
-      say(`Removed ${what}.`, 'neutral', {
+      const words = isResult(removed) ? t('Removed “{title}”.', { title: removed.title }) : removed.kind === 'heading' ? t('Removed the heading “{title}”.', { title: removed.text }) : t('Removed the note.');
+      say(words, 'neutral', {
         action: {
-          label: 'Undo',
+          label: t('Undo'),
           run: () =>
             setResults((list) => {
               if (list.some((r) => r.id === id)) return list;
@@ -680,24 +694,24 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const replayReport = useCallback(
     async (from: string) => {
       if (!engine || !file) return;
-      const source = files.find((f) => f.id === from)?.name ?? 'that file';
+      const source = files.find((f) => f.id === from)?.name ?? t('that file');
       try {
         const { results: added, skipped } = await engine.replayOutput(file.id, from);
         setResults(await engine.output(file.id));
         const ran = added.filter(isResult).length;
         if (ran === 0 && skipped.length === 0) {
-          say(`${source} has nothing in its Report to run again.`);
+          say(t('{file} has nothing in its Report to run again.', { file: source }));
           return;
         }
         if (ran === 0) {
-          say(`None of ${source}'s analyses could run on ${file.name}. ${skipped[0]!.title}: ${skipped[0]!.reason}`, 'danger');
+          say(`${t("None of {source}'s analyses could run on {file}.", { source, file: file.name })} ${skipped[0]!.title}: ${skipped[0]!.reason}`, 'danger');
           return;
         }
         if (added[0]) setFocusResult(added[0].id);
         setWorkspace('report');
-        const runs = `Ran ${ran} ${ran === 1 ? 'analysis' : 'analyses'} from ${source} on ${file.name}.`;
+        const runs = plural(ran, 'Ran {n} analysis from {source} on {file}.', 'Ran {n} analyses from {source} on {file}.', { source, file: file.name });
         if (skipped.length === 0) say(runs, 'success');
-        else say(`${runs} Left out ${skipped.map((k) => `${k.title} (${k.reason.replace(/\.$/, '')})`).join('; ')}.`, 'neutral');
+        else say(`${runs} ${t('Left out {list}.', { list: skipped.map((k) => `${k.title} (${k.reason.replace(/\.$/, '')})`).join('; ') })}`, 'neutral');
       } catch (error) {
         fail(error);
       }
@@ -742,8 +756,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     offered.current = true;
     setTimeout(
       () =>
-        say('That step worked on a very large file. The free DuckDB add-on would do steps like it with less memory.', 'neutral', {
-          action: { label: 'Get DuckDB', run: () => window.dispatchEvent(new CustomEvent('tally:preferences')) },
+        say(t('That step worked on a very large file. The free DuckDB add-on would do steps like it with less memory.'), 'neutral', {
+          action: { label: t('Get DuckDB'), run: () => window.dispatchEvent(new CustomEvent('tally:preferences')) },
         }),
       600,
     );
@@ -759,7 +773,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           // Aggregate and restructure leave this file as it was and make another; it opens.
           setFiles(await engine.files());
           await openFile(made.id);
-          say(`${words} It is open as ${made.name}.`, 'success');
+          say(`${words} ${t('It is open as {name}.', { name: made.name })}`, 'success');
           return true;
         }
         const change = ++lastChange.current;
@@ -768,11 +782,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         say(words, 'success', {
           action: {
-            label: 'Undo',
+            label: t('Undo'),
             run: () => {
               // An older toast's Undo would take back a later change too.
               if (change !== lastChange.current) {
-                say('Only the last change can be undone from here. Earlier ones are under Steps.', 'neutral');
+                say(t('Only the last change can be undone from here. Earlier ones are under Steps.'), 'neutral');
                 return;
               }
               void undoChange();
@@ -822,8 +836,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, tableChoice, answerTable, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, tableChoice, answerTable, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting, answerTooBig, tableChoice, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, tableChoice, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

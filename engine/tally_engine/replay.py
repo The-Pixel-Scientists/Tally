@@ -220,6 +220,20 @@ def _day(iso: str | None) -> str:
     return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
 
 
+def plugin_words(results: list[dict]) -> list[str]:
+    """Where a plugin's results stand in a script: named, never run. A
+    plugin's code is kept away from the computer (plugins.py), and a script
+    that ran it here would undo that without saying so."""
+    lines = ["# These results came from plugins. Tally runs a plugin sealed off from the computer, and this",
+             "# script would not, so it does not run them. To repeat one, use the same plugin in Tally."]
+    for r in results:
+        who = r["plugin"]
+        chosen = {**(r["spec"].get("slots") or {}), **(r["spec"].get("options") or {})}
+        lines += ["#", f"# {_words(r.get('title'))}: {_words(who.get('name'))} {_words(who.get('version'))} by {_words(who.get('author'))}"]
+        lines += [f"#   {_words(k)}: {_words(v if not isinstance(v, list) else ', '.join(map(str, v)))}" for k, v in chosen.items()]
+    return lines
+
+
 def script(results: list[dict], file_name: str | None, bundled: bool = False) -> str:
     """One Python script that works these results out again, in order.
     results: as the service keeps them (each with its procedure, spec and,
@@ -227,7 +241,11 @@ def script(results: list[dict], file_name: str | None, bundled: bool = False) ->
     bundled: the script is going into a zip with the engine (bundle), so
     its opening note says to keep the two together."""
     results = [r for r in results if r.get("procedure") and isinstance(r.get("spec"), dict)]
+    from_plugins = [r for r in results if r.get("plugin")]
+    results = [r for r in results if not r.get("plugin")]
     if not results:
+        if from_plugins:
+            return "\n".join(plugin_words(from_plugins)) + "\n"
         raise Problem("There is nothing here to write as a script.")
     needs_data = any(r.get("reading") for r in results)
     data = data_name(file_name)
@@ -284,6 +302,8 @@ def script(results: list[dict], file_name: str | None, bundled: bool = False) ->
                  f"print({var}.text())", ""]
     body += ["# Each table's figures, unrounded, are in .tables() as (title, pandas DataFrame) pairs;",
              "# everything the page was given is in .result."]
+    if from_plugins:
+        body += ["", *plugin_words(from_plugins)]
     return "\n".join(head + body) + "\n"
 
 
@@ -291,7 +311,7 @@ def script(results: list[dict], file_name: str | None, bundled: bool = False) ->
 
 # What a script needs of the engine: the analyses and what they share. The service's own parts (the web
 # service, the exports, the data check) stay behind.
-BUNDLED = ("__init__.py", "datasets.py", "expressions.py", "memory.py", "models.py", "readers.py", "replay.py", "results.py", "storage.py", "survey.py")
+BUNDLED = ("__init__.py", "bayes.py", "datasets.py", "expressions.py", "memory.py", "models.py", "readers.py", "replay.py", "results.py", "storage.py", "survey.py")
 NEEDS = ("pandas", "numpy", "scipy", "statsmodels", "scikit-learn", "pyarrow", "pyreadstat", "openpyxl")
 
 
@@ -332,11 +352,13 @@ def bundle(results: list[dict], file_name: str | None, name: str) -> bytes:
     """A zip that runs anywhere Python does: the script, the engine's code
     it runs on, the list of libraries to install, and a note. No data, as
     ever. name: what to call the script and the folder, without ".py"."""
+    if results and all(r.get("plugin") for r in results if r.get("procedure")) and any(r.get("plugin") for r in results):
+        raise Problem("These results came from plugins, which only Tally can run, so there is no script to run elsewhere.")
     text = script(results, file_name, bundled=True)
     folder = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", name).strip(" .") or "Tally result"
     here = Path(__file__).resolve().parent
     built = version()
-    needs_data = any(r.get("reading") for r in results if isinstance(r, dict))
+    needs_data = any(r.get("reading") for r in results if isinstance(r, dict) and not r.get("plugin"))
     note = [f"Tally: {folder}", "",
             "What is here",
             f"  {folder}.py       the script. It works the result out again and prints it.",

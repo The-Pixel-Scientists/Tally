@@ -16,6 +16,7 @@ import { setHintsOn, useHintsOn } from '../app/hints.ts';
 import { AddonSettings } from './AddonSettings.tsx';
 import { AssistantSettings } from './AssistantSettings.tsx';
 import { LanguageSettings } from './LanguageSettings.tsx';
+import { PluginSettings } from '../plugins/PluginSettings.tsx';
 import { UpdateSettings } from './UpdateSettings.tsx';
 import { desktopAddons, desktopUpdates, inDesktop } from './desktop.ts';
 import type { AddonApi, UpdateApi } from './desktop.ts';
@@ -106,6 +107,7 @@ export function PreferencesDialog({
         <ShortcutSettings />
         {updates && <UpdateSettings api={updates} />}
         {addons && <AddonSettings api={addons} />}
+        <PluginSettings api={addons} />
         <AssistantSettings />
       </div>
     </Dialog>

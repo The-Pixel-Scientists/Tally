@@ -50,8 +50,13 @@ GOALS = [
      "roles": [role("series", "The series", 1, 1), role("time", "Time order (optional)", 0, 1)]},
     {"id": "missing", "label": "Look at what is missing", "about": "How much is missing, whether it is at random, and filling gaps.",
      "roles": [role("vars", "Variables to look at")]},
+    {"id": "population", "label": "Weight my sample to a population", "about": "Make the sample match shares you know, such as census figures for age, gender and region.",
+     "roles": [role("vars", "What you know about the population", 1, 12, "Categories whose shares you can look up")]},
     {"id": "plan", "label": "Plan or combine studies", "about": "Sample size and power, meta-analysis, and matching treated cases to untreated ones.", "roles": []},
 ]
+
+
+BAYES = "The same question, answered by how strong the evidence is. Unlike the usual test, it can also find evidence of"
 
 
 def goals() -> list[dict]:
@@ -160,8 +165,12 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
                     add("kruskal_wallis", f"Checks whether some of the {k or 'several'} groups of {label(g)} tend to give higher answers than others, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
                     add("anova_oneway", "If you are content to treat the answers in order as numbers, one-way ANOVA compares their means.", {"vars": ordi, "by": [g]})
             add("means", "Just the table of means by group, with no test.", {"vars": measures, "by": [g]})
+            if num:
+                add("bayes_ttest_independent" if k == 2 else "bayes_anova", f"{BAYES} no difference.", {"vars": num, "by": [g]})
             if shares and not weighted:
                 add("crosstabs", f"Or compare the share giving each answer in each group of {label(g)}, with a chi-square test.", {"rows": shares, "cols": [g]})
+        if cat and len(gs) == 1 and not allow:
+            add("bayes_crosstab", f"{BAYES} no difference.", {"rows": cat, "cols": [g]})
         if len(measures) >= 2:
             add("manova", "Several numbers taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": gs, "covariates": allow})
     elif goal == "repeated":
@@ -178,6 +187,7 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
             if scale:
                 add("ttest_paired", "Works out how much each person changed, and checks whether the average change is bigger than chance would give.", {"first": ms[:1], "second": ms[1:2]})
                 add("wilcoxon", "The same comparison on ranks. Use it if the differences are skewed or have outliers.", {"first": ms[:1], "second": ms[1:2]})
+                add("bayes_ttest_paired", f"{BAYES} no change.", {"first": ms[:1], "second": ms[1:2]})
             else:
                 add("wilcoxon", "Counts how many people's answers went up or down, and checks whether that is more than chance would give.", {"first": ms[:1], "second": ms[1:2]})
                 add("ttest_paired", "If you are content to treat the answers in order as numbers, the paired t-test compares the means.", {"first": ms[:1], "second": ms[1:2]})
@@ -193,8 +203,10 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         if variables[n]["type"] == "number" and kind(n) == "scale":
             add("ttest_one", "Compares the average with a figure you name, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
             add("normality", "Or check whether it is spread like a bell curve.", {"vars": [n]})
+            add("bayes_ttest_one", f"{BAYES} no difference.", {"vars": [n]})
         elif levels(n) == 2:
             add("binomial_test", "Compares the share in one of the two answers with a share you name, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
+            add("bayes_proportion", f"{BAYES} no difference.", {"vars": [n]})
         else:
             add("chisquare_gof", "Compares how many gave each answer with how many you expect, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
             if variables[n]["type"] == "number":
@@ -207,6 +219,8 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
             add("crosstabs", "Shows how often each pair of answers occurs together, and checks whether they go together more than chance would give.", {"rows": vs[:1], "cols": vs[1:]})
             if len(vs) == 2 and min(levels(vs[0]), levels(vs[1])) >= 3:
                 add("correspondence", "A map of which groups of the two go together.", {"row": vs[:1], "column": vs[1:2]})
+            if len(vs) == 2:
+                add("bayes_crosstab", f"{BAYES} no link.", {"rows": vs[:1], "cols": vs[1:2]})
         elif numeric and "nominal" not in kinds:
             if allow and all(variables[n]["type"] == "number" for n in allow):
                 add("partial_correlation", "Correlations between the numbers with the others' influence taken out.", {"vars": vs, "controls": allow})
@@ -218,6 +232,8 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
                 add("correlations", "Spearman's rank correlation, for skewed numbers or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
             if len(vs) == 2:
                 add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": vs[:1], "factors": []})
+            if "ordinal" not in kinds and len(vs) <= 20:
+                add("bayes_correlation", f"{BAYES} no relationship.", {"vars": vs})
         else:
             cats = [n for n in vs if kind(n) == "nominal"]
             nums = [n for n in vs if kind(n) != "nominal" and variables[n]["type"] == "number"]
@@ -255,12 +271,15 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
                 add("moderation", f"Does the effect of {label(covs[0])} depend on {label(covs[1])}?", {"x": covs[:1], "w": covs[1:2], "y": [y], "covariates": []})
                 add("mediation", f"Does {label(covs[0])} work through {label(covs[1])}?", {"x": covs[:1], "m": covs[1:2], "y": [y], "covariates": []})
             add("tree", "A decision tree gives simple rules instead of coefficients.", {"dependent": [y], **base})
+            if covs and not facs and len(covs) <= 20 and ky == "scale":
+                add("bayes_regression", "The same model by Bayes factors, which say how strong the evidence is that each predictor helps, or that it does not.", {"dependent": [y], "covariates": covs})
     elif goal == "scale":
         items = [n for n in got["items"] if variables[n]["type"] == "number"]
         if len(items) >= 2:
             add("reliability", "Cronbach's alpha says how well the items hang together, and what each one adds.", {"items": items})
         if len(items) >= 3:
             add("factor", "Factor analysis asks whether the items measure one thing or several.", {"vars": items}, {"method": "paf", "rotation": "oblimin"})
+            add("cfa", "If you already know which items should go together, confirmatory factor analysis tests that. It starts with all of them measuring one thing.", {"items": items})
     elif goal == "structure":
         vs = got["vars"]
         nums = [n for n in vs if variables[n]["type"] == "number" and kind(n) != "nominal"]
@@ -295,6 +314,11 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         nums = [n for n in vs if variables[n]["type"] == "number"]
         if len(nums) >= 2:
             add("multiple_imputation", "Fills the gaps several times over and pools the results, so the uncertainty stays honest.", {"vars": nums, "dependent": []})
+    elif goal == "population":
+        cats = [n for n in got["vars"] if kind(n) != "scale"]
+        if cats:
+            add("rake", ("You give the shares you know, and raking weights the cases until the sample has all of them." if len(cats) > 1 else f"You give the population's shares for {label(cats[0])}, and each case is weighted so that the sample has them.")
+                + (f" It starts from the weight now on the file ({design['weight']})." if weighted else ""), {"vars": cats, "start": [design["weight"]] if weighted and design["weight"] not in cats else []})
     elif goal == "plan":
         add("power", "How many cases a study needs, or what it could detect. Needs no data.", {})
         add("meta_analysis", "Pools the effects of several studies, one row a study.", {})
@@ -330,7 +354,13 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         given = slots.get(r["id"]) or []
         given = [given] if isinstance(given, str) else given
         names += [n for n in given if n in variables and n not in names]
-    return about_together(files, meta, names)
+    bands = []
+    for v in (variables[n] for n in names if goal == "population"):
+        if v["type"] != "text" and (v.get("measure") == "scale" or v["type"] == "date"):
+            bands.append({"kind": "needs_bands", "variable": v["name"],
+                          "text": f"{v.get('label') or v['name']} is a {'date' if v['type'] == 'date' else 'number'} with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
+                                  + ("" if v["type"] == "date" else "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. ") + "As it is, it will be left out."})
+    return bands + about_together(files, meta, names)
 
 
 def about_together(files, meta: dict, names: list[str], plain: bool = True) -> list[dict]:

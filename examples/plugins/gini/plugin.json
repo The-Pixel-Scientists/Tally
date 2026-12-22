@@ -1,0 +1,27 @@
+{
+  "tally_plugin": 1,
+  "id": "gini",
+  "name": "Gini and Lorenz",
+  "version": "1.0.0",
+  "author": "The Pixel Scientists",
+  "licence": "AGPL-3.0-or-later",
+  "about": "How evenly an amount, such as income or grant money, is shared out between cases.",
+  "libraries": [],
+  "analyses": [
+    {
+      "id": "gini",
+      "title": "Gini coefficient",
+      "question": "How evenly is this amount shared out?",
+      "about": "The Gini coefficient is 0 when every case has the same amount and close to 1 when one case has it all. The Lorenz curve shows the share held by the lowest cases, from the bottom up.",
+      "weights": "used",
+      "slots": [
+        { "id": "amount", "label": "Amount", "measures": ["scale"], "hint": "Amounts of nought or more, such as income." }
+      ],
+      "options": [
+        { "id": "top", "label": "Also give the share held by the top", "type": "select", "default": "10",
+          "choices": [{ "value": "1", "label": "1%" }, { "value": "10", "label": "10%" }, { "value": "20", "label": "20%" }] },
+        { "id": "curve", "label": "Lorenz curve", "type": "check", "default": true }
+      ]
+    }
+  ]
+}

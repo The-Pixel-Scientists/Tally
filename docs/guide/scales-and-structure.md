@@ -1,6 +1,6 @@
 # Scales and structure
 
-Scales and structure checks whether a set of questions measures one thing well, finds the few factors behind many measures, and maps how the categories of two questions go together.
+Scales and structure checks whether a set of questions measures one thing well, tests whether they measure what they were written to, finds the few factors behind many measures, and maps how the categories of two questions go together.
 
 The rest of this guide is in the [index](README.md).
 
@@ -8,6 +8,7 @@ The rest of this guide is in the [index](README.md).
 
 - Reliability gives Cronbach's alpha, raw and standardised, with each item's corrected item-total correlation and the alpha if it were dropped, checked against `psych::alpha`.
 - Factor analysis gives the KMO measure and Bartlett's test, then extracts by principal components or principal axis factoring. It rotates by varimax, quartimax, direct oblimin or promax. Varimax is run to a tight tolerance, because R's own `varimax()` stops short of the best rotation. The loadings are compared with GPArotation run to the same tolerance, and with psych for oblimin.
+- Confirmatory factor analysis is fitted by maximum likelihood to the covariances, each factor scaled by its first item. The standard errors and the test are robust to answers that do not follow a bell curve unless you ask for normal theory, and with a weight on they follow the file's strata and clusters. It uses the cases with an answer to every item, and treats the answers as numbers: a rating with five or more points is usually fine, one with two or three is not. Checked against `cfa` in R's lavaan, with its MLR and ML estimators. It tries several starting points and keeps the likeliest answer, so on a model that fits badly it can find a better one than lavaan's first.
 - Correspondence analysis is checked against the ca package. With a weight on, it reads the weighted table.
 
 ## The analyses
@@ -69,6 +70,29 @@ What goes in its boxes:
 Its options:
 
 - **Map of the categories**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Confirmatory factor analysis
+
+*Do the questions measure the things they were written to measure?*
+
+Tests a structure you already have in mind: which questions go with which underlying factor. Shows how well it fits, how strongly each question reflects its factor, and how reliable each factor is. To find a structure instead, use factor analysis.
+
+What goes in its boxes:
+
+- **Items** (three to 100): ordinal or scale measures, numbers only. Every question in the model. Say which factor each belongs to under Options.
+
+Its options:
+
+- **Which items measure which factor**: the variables sorted into groups you name; one group with all of them to start with. A factor is what a set of items was written to measure, such as trust. Each is put on the scale of the first item that is its alone.
+- **Standard errors and test**: “Robust to answers that do not follow a bell curve (MLR)” (to start with) or “Normal theory (ML)”. Robust suits rating scales. With a survey weight on, it is always robust.
+- **Factors may be related to one another**: on to start with.
+- **Pairs of items whose errors may be related**: text. Such as q1 with q2, q4 with q5. For items that share something besides the factor, such as their wording.
+- **Diagram of the model**: on to start with.
+- **What would improve the fit most**: on to start with.
+- **Heat map of the correlations the model misses**: off to start with.
+- **Save factor scores as new variables**: off to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

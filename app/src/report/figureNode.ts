@@ -8,6 +8,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 
 import type { Figure } from './figures.ts';
 import { FIGURE, figureToken } from './richText.ts';
+import { t } from '../i18n/index.ts';
 
 export interface FigureOptions {
   /** The figure at a place, as the results hold it now. */
@@ -40,9 +41,9 @@ export const FigureNode = Node.create<FigureOptions>({
       mergeAttributes(HTMLAttributes, {
         'data-figure': node.attrs.ref,
         class: found ? 'tally-figure font-medium tabular-nums' : 'rounded-sm bg-warning-soft px-1',
-        title: found ? found.about : 'The result this figure came from is no longer in the Report.',
+        title: found ? found.about : t('The result this figure came from is no longer in the Report.'),
       }),
-      found ? found.text : '[figure no longer in the Report]',
+      found ? found.text : t('[figure no longer in the Report]'),
     ];
   },
 

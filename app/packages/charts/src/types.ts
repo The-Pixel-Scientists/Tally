@@ -17,6 +17,8 @@ export interface BarChart {
   decimals: number;
   /** For each series, a [low, high] interval per category. */
   errors?: [number, number][][];
+  /** The intervals are credible ones, from a Bayesian test, not confidence intervals. */
+  credible?: boolean;
   /** A compact letter display, one per category: categories sharing a letter were not found to differ. */
   letters?: string[];
   /** Which comparisons the letters come from. */
@@ -241,6 +243,18 @@ export interface PathsChart {
   decimals: number;
 }
 
+/** A measurement model: each factor with a line to each of its items, and how the factors go together. */
+export interface FactorsChart {
+  kind: 'factors';
+  title: string;
+  items: string[];
+  /** std: the standardised loading. item: its place in items. */
+  factors: { name: string; loads: { item: number; std: number; p: number | null }[] }[];
+  /** Correlations between factors, by their places in factors. */
+  links: { a: number; b: number; r: number; p: number | null }[];
+  decimals: number;
+}
+
 /** The commonest patterns of missing values: a row per pattern, a column per variable, a dark cell where a value is missing. */
 export interface MissingnessChart {
   kind: 'missingness';
@@ -321,6 +335,8 @@ export interface SplomChart {
 export interface DotChart {
   kind: 'dots';
   title: string;
+  /** The intervals are credible ones, from a Bayesian test, not confidence intervals. */
+  credible?: boolean;
   x_label: string;
   rows: { label: string; est: number; lo: number; hi: number; n?: number }[];
   decimals: number;
@@ -362,4 +378,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart | FactorsChart) & ChartWords;

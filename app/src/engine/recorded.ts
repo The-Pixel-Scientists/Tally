@@ -12,7 +12,7 @@ import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
 import { parseCsv } from './csv.ts';
 import { isResult } from './types.ts';
-import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, Result, RowWindow, Skipped, Suggestion, Caution } from './types.ts';
+import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, Result, RowWindow, Skipped, Suggestion, Caution, SpecWarning } from './types.ts';
 
 export interface Recording {
   catalogue: Catalogue;
@@ -123,6 +123,16 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       throw cannot('connect an assistant');
     },
     assistantActivity: async () => [],
+    plugins: async () => ({ allowed: true, ready: false, plugins: [] }),
+    lookAtPlugin: async () => {
+      throw cannot('install a plugin');
+    },
+    installPlugin: async () => {
+      throw cannot('install a plugin');
+    },
+    removePlugin: async () => {
+      throw cannot('remove a plugin');
+    },
     saveProject: async () => {
       throw cannot('save a project');
     },
@@ -268,6 +278,14 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     },
     // The recording has no cautions: its sample variables all suit their tests.
     cautions: async (id): Promise<Caution[]> => {
+      find(id);
+      return [];
+    },
+    shares: async (id) => {
+      find(id);
+      throw cannot('count the cases in each category');
+    },
+    checkSpec: async (id): Promise<SpecWarning[]> => {
       find(id);
       return [];
     },

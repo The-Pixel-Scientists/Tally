@@ -13,6 +13,7 @@ import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import type { Toast } from '../app/store.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { t } from '../i18n/index.ts';
 
 function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct: () => void }) {
   const [held, setHeld] = useState(false);
@@ -52,7 +53,7 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
       )}
       <button type="button" onClick={onDone} className="-m-1 inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
         <Icon name="close" className="size-3.5" />
-        <span className="sr-only">Dismiss</span>
+        <span className="sr-only">{t('Dismiss')}</span>
       </button>
     </li>
   );
@@ -75,7 +76,7 @@ export function Toasts() {
   const dialogOpen = useDialogOpen();
   const { toasts, dismiss, act } = useStore();
   // Ctrl+Z (Cmd+Z) uses the newest Undo, unless the person is typing.
-  const undo = toasts.findLast((t) => t.action?.label === 'Undo');
+  const undo = toasts.findLast((toast) => toast.action?.label === t('Undo'));
   useEffect(() => {
     if (!undo) return;
     const onKey = (e: KeyboardEvent) => {

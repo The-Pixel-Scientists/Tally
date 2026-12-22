@@ -112,6 +112,9 @@ def chisquare_gof(ctx, slots, o):
         w = math.sqrt(chi / obs.sum())
         res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Cohen's w")], [{"chi": chi, "df": dfree, "p": p, "w": w}])
         big = max(rows[:-1], key=lambda r: abs(r["std"]))
+        most, least = max(rows[:-1], key=lambda r: r["obs"]), min(rows[:-1], key=lambda r: r["obs"])
+        res.plain(f"“{most['cat']}” came up most often ({100 * most['obs'] / obs.sum():.0f}%) and “{least['cat']}” least ({100 * least['obs'] / obs.sum():.0f}%), "
+                  + (f"against the shares you gave. {chance(p)}" if share else f"where an even split would give each {100 / len(levels):.0f}%. {chance(p)}"))
         res.sentence(f"The categories of {ctx.short(name)} {'did not occur' if significant(p) else 'occurred'} {'as expected' if share else 'equally often'}"
                      + (f"{'' if significant(p) else ' (no significant departure)'}, χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
                      + (f" “{big['cat']}” was the furthest from expected ({int(big['obs']):,} against {big['exp']:,.1f})." if significant(p) else ""))
@@ -149,6 +152,7 @@ def binomial_test(ctx, slots, o):
         ci = t.proportion_ci(0.95, method="exact")
         rows.append({"variable": ctx.short(name), "cat": ctx.vlabel(name, target), "k": k, "n": n, "obs": 100 * k / n, "test": 100 * o["proportion"], "p": float(t.pvalue), "lo": 100 * ci.low, "hi": 100 * ci.high})
         res.sentence(f"{100 * k / n:.1f}% of cases were “{ctx.vlabel(name, target)}” on {ctx.short(name)} ({k:,} of {n:,}), which {'differs significantly from' if significant(t.pvalue) else 'does not differ significantly from'} {100 * o['proportion']:g}%, exact binomial {fmt_p(float(t.pvalue))}.")
+        res.plain(f"{k:,} of {n:,} cases ({100 * k / n:.0f}%) answered “{ctx.vlabel(name, target)}” for {ctx.short(name)}, against the {100 * o['proportion']:g}% you named. {chance(float(t.pvalue))}")
     res.blocks.insert(0, Result("").table("Test", [col("variable", "", "text"), col("cat", "Category", "text"), col("k", "Count", "int"), col("n", "N", "int"), col("obs", "Observed %", "pct"), col("test", "Test %", "pct"), col("p", "Exact p (two-sided)", "p"), col("lo", "95% CI from", "pct"), col("hi", "to", "pct")], rows,
                                           ["The interval is the exact (Clopper-Pearson) one."]).blocks[0])
     n0 = slots["vars"][0]
@@ -479,6 +483,8 @@ def friedman(ctx, slots, o):
               [f"{n:,} cases with every measure."] + (["Each median's interval is distribution-free, from the order statistics, and covers at least 95%."] if o["medians"] else []))
     res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Kendall's W")], [{"chi": chi, "df": k - 1, "p": p, "w": W}], ["Kendall's W runs from 0 (no agreement in the ordering) to 1 (everyone ranks the measures the same way)."])
     res.sentence(f"Scores {'differed' if significant(p) else 'did not differ significantly'} across the {k} measures, χ²({k - 1}) = {fmt_num(chi)}, {fmt_p(p)}, Kendall's W = {fmt_num(W, 3)}.")
+    hi, lo = max(rank_rows, key=lambda r: r["mean_rank"]), min(rank_rows, key=lambda r: r["mean_rank"])
+    res.plain(f"For the same {fmt_n(n)} cases, answers tended to be highest for {hi['measure']} and lowest for {lo['measure']}. {chance(p)}")
     if o["posthoc"] and k <= 8:
         m = k * (k - 1) // 2
         rows = []
@@ -533,6 +539,9 @@ def cochran_q(ctx, slots, o):
     res.table("Shares", [col("measure", "", "text"), col("counted", "Category counted", "text"), col("n", "Count", "int"), col("pct", "%", "pct")], [{"measure": ctx.short(v, 40), "counted": said[j], "n": colsum[j], "pct": 100 * colsum[j] / n} for j, v in enumerate(names)], [f"{n:,} cases with every variable."])
     res.table("Test", [col("q", "Cochran's Q"), col("df", "df", "int"), col("p", "p", "p")], [{"q": Q, "df": k - 1, "p": p}])
     res.sentence(f"The share differed {'significantly ' if significant(p) else 'without significance '}across the {k} variables, Q({k - 1}) = {fmt_num(Q)}, {fmt_p(p)}; it ran from {100 * colsum.min() / n:.1f}% to {100 * colsum.max() / n:.1f}%.")
+    j_hi, j_lo = int(np.argmax(colsum)), int(np.argmin(colsum))
+    res.plain(f"For the same {fmt_n(n)} cases, the share was highest for {ctx.short(names[j_hi], 40)} ({100 * colsum[j_hi] / n:.0f}% “{said[j_hi]}”) "
+              f"and lowest for {ctx.short(names[j_lo], 40)} ({100 * colsum[j_lo] / n:.0f}% “{said[j_lo]}”). {chance(p)}")
     res.code = ctx.code_intro(names) + f"from statsmodels.stats.contingency_tables import cochrans_q\nd = df[{names!r}].dropna()\nprint(cochrans_q((d == d.max()).astype(int)))\n"
     return res
 

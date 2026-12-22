@@ -8,8 +8,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { isPlugin } from '../engine/client.ts';
 import type { Engine } from '../engine/client.ts';
 import type { DataFile, OptionValue, Result } from '../engine/types.ts';
+import { t } from '../i18n/index.ts';
 
 /** Files up to this many cases are previewed. */
 export const PREVIEW_ROWS = 5000;
@@ -47,13 +49,15 @@ export function usePreview(args: {
   const saves = options['save'] === true;
   const why = !file
     ? null
-    : file.rows > PREVIEW_ROWS
-      ? `The preview is for files of up to ${PREVIEW_ROWS.toLocaleString('en-GB')} cases. Run it to see the result.`
-      : saves
-        ? 'No preview while new variables or a new file would be saved. Run it to see the result.'
-        : slow
-          ? 'The preview has stopped because this analysis takes a moment. Run it to see the result.'
-          : null;
+    : isPlugin(procedure)
+      ? t('A plugin runs only when you press Run.')
+      : file.rows > PREVIEW_ROWS
+        ? t('The preview is for files of up to {n} cases. Run it to see the result.', { n: PREVIEW_ROWS })
+        : saves
+          ? t('No preview while new variables or a new file would be saved. Run it to see the result.')
+          : slow
+            ? t('The preview has stopped because this analysis takes a moment. Run it to see the result.')
+            : null;
   const off = !engine || !file || needs !== null || cannotRun || running || why !== null;
 
   useEffect(() => {

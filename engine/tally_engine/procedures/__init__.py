@@ -54,6 +54,7 @@ FAMILIES = [
     ("relate", "Relationships"),
     ("predict", "Predict"),
     ("nonparametric", "Non-parametric tests"),
+    ("bayes", "Bayesian tests"),
     ("scale", "Scales and structure"),
     ("classify", "Classify"),
     ("survival", "Time to event"),
@@ -62,7 +63,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "scale", "classify", "survival", "series", "missing", "plan"]
+MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "bayes", "scale", "classify", "survival", "series", "missing", "plan", "weighting", "confirm"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
@@ -100,7 +101,7 @@ class Slot:
 class Opt:
     id: str
     label: str
-    type: str = "check"                 # check, select, number, text, checks
+    type: str = "check"                 # check, select, number, text, checks, targets, groups
     default: object = None
     choices: tuple = ()                 # (value, label) pairs for select and checks
     hint: str = ""
@@ -108,11 +109,18 @@ class Opt:
     max: float | None = None
     show_if: dict | None = None         # {"option": id, "equals": value}, or {id: value or values}, to show it only then
     levels_of: str = ""                 # a text option that names a category: the slot whose variable has them
+    # a targets option (a figure for every category, clean_targets): the slot whose variables have the categories,
+    # the options under which it is their combinations that are asked for, and the slot with the weight to start from
+    of: str = ""
+    # (and of a groups option, which sorts that slot's variables into named groups, clean_groups)
+    crossed_when: dict | None = None
+    start_from: str = ""
 
     def to_dict(self):
+        more = {"of": self.of, "crossed_when": {k: [v] for k, v in (self.crossed_when or {}).items()}, "start_from": self.start_from} if self.type == "targets" else {"of": self.of} if self.type == "groups" else {}
         return {"id": self.id, "label": self.label, "type": self.type, "default": self.default,
                 "choices": [{"value": v, "label": l} for v, l in self.choices], "hint": self.hint, "min": self.min, "max": self.max,
-                "show_if": self.shown_when(), "levels_of": self.levels_of}
+                "show_if": self.shown_when(), "levels_of": self.levels_of, **more}
 
     def shown_when(self) -> dict | None:
         """show_if in the one form the page reads: {option id: [values]},
@@ -168,6 +176,10 @@ def load_all() -> dict[str, Procedure]:
     if not _loaded:
         for m in MODULES:
             importlib.import_module(f"{__name__}.{m}")
+        # In the order of MODULES, whichever of them something else had already imported.
+        inside = {f"{__name__}.{m}": i for i, m in enumerate(MODULES)}
+        for id_, p in sorted(REGISTRY.items(), key=lambda x: inside.get(x[1].fn.__module__, len(inside))):
+            REGISTRY[id_] = REGISTRY.pop(id_)
         _loaded = True
     return REGISTRY
 
@@ -526,6 +538,47 @@ def reading_of(meta: dict, used: set, named: set | None = None) -> dict:
 
 # ---------------------------------------------------------------- running one
 
+def clean_targets(label: str, raw) -> list[dict] | None:
+    """A targets option as it is kept: for each variable, or set of crossed
+    variables, a figure for each category, by the category's code:
+    [{"vars": ["gender"], "cells": [{"at": ["1"], "share": 51.0}, ...]}].
+    A figure not typed yet is None."""
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        names = [n for n in (item.get("vars") or []) if isinstance(n, str)] if isinstance(item, dict) else []
+        if not names or len(out) >= 50:
+            continue
+        cells = []
+        for c in (item.get("cells") or [])[:5000]:
+            at = [str(a) for a in c.get("at") or []] if isinstance(c, dict) else []
+            if len(at) != len(names):
+                continue
+            share = c.get("share")
+            if share in ("", None):
+                share = None
+            else:
+                try:
+                    share = float(share)
+                except (TypeError, ValueError):
+                    raise Problem(f"“{label}” needs a number for each category.")
+                if not 0 <= share < 1e15:
+                    raise Problem(f"“{label}” needs a number of nought or more for each category.")
+            cells.append({"at": at, "share": share})
+        out.append({"vars": names, "cells": cells})
+    return out or None
+
+
+def clean_groups(raw, names: list[str]) -> list[dict] | None:
+    """A groups option as it is kept: the slot's variables sorted into named
+    groups, [{"name": "Trust", "items": ["q1", "q2"]}, ...]. A variable may
+    be in several; one no longer in the slot is dropped."""
+    out = []
+    for g in (raw if isinstance(raw, list) else [])[:50]:
+        if isinstance(g, dict):
+            out.append({"name": " ".join(str(g.get("name") or "").split())[:60], "items": [n for n in dict.fromkeys(g.get("items") or []) if n in names]})
+    return out if any(g["items"] for g in out) else None
+
+
 def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
     """The person's choices, checked against what the analysis accepts."""
     spec = spec if isinstance(spec, dict) else {}
@@ -571,6 +624,10 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
         elif o.type == "checks":
             allowed = [c[0] for c in o.choices]
             v = [x for x in (v if isinstance(v, list) else o.default or []) if x in allowed]
+        elif o.type == "targets":
+            v = clean_targets(o.label, v)
+        elif o.type == "groups":
+            v = clean_groups(v, slots.get(o.of) or [])
         else:
             v = "" if v is None else str(v)[:2000]
         options[o.id] = v
@@ -596,7 +653,11 @@ def keep_effects(files, meta: dict, result: Result) -> dict:
             df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
             known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
             names.append(name)
-        files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis."})
+            if item.get("weight"):              # a weight, to be used from now on; the sample's strata and clusters still hold
+                design = design_of_file(meta)
+                meta["weight"] = done["weight"] = name
+                meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
+        files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
         done["saved"] = names
     if result.new_file:
         made = files.create(result.new_file["name"], result.new_file["frame"], result.new_file.get("known"), {"kind": "analysis", "from": meta.get("id")})
@@ -673,7 +734,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         else:
             effects = keep_effects(files, meta, result)
             if effects.get("saved"):
-                result.notice("Saved to the file as " + ", ".join(effects["saved"]) + ".")
+                result.notice("Saved to the file as " + ", ".join(effects["saved"]) + "." + (f" The file is now weighted by {effects['weight']}." if effects.get("weight") else ""))
             if effects.get("new_file"):
                 result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
     if ctx is not None and proc.weights == "ignored" and ctx.weighted:

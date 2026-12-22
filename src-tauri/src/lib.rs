@@ -8,6 +8,7 @@ pub mod guard;
 pub mod log;
 pub mod menu;
 pub mod picture;
+mod policy;
 pub mod report;
 pub mod update;
 
@@ -208,6 +209,9 @@ fn engine_command(app: &tauri::AppHandle) -> Result<EngineCommand, Box<dyn std::
     // engine adds those that do to sys.path (#137).
     let addons = std::env::join_paths(addons::search_path(app))?;
     env.push(("TALLY_ADDONS_PATH".into(), addons));
+    if policy::disables_plugins() {
+        env.push(("TALLY_PLUGINS".into(), "off".into()));
+    }
     if let Ok(data) = app.path().app_data_dir() {
         std::fs::create_dir_all(&data)?;
         env.push(("TALLY_DATA_DIR".into(), data.into_os_string()));

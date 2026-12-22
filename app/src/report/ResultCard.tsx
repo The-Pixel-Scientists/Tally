@@ -15,34 +15,39 @@ import { ResultChart } from './ResultChart.tsx';
 import type { ChartEditing } from './ResultChart.tsx';
 import { useStore } from '../app/store.tsx';
 import { ResultTable } from './ResultTable.tsx';
+import { ENGINE_LANGUAGE, locale, t } from '../i18n/index.ts';
 
-const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** How the file was set for this result, in the words the exports use: weight, base, selection and split. */
 export function contextWords(c: ResultContext | undefined): string[] {
   if (!c) return [];
   const words: string[] = [];
-  if (c.weight && c.kind === 'frequency') words.push(`cases counted by ${c.weight}`);
+  if (c.weight && c.kind === 'frequency') words.push(t('cases counted by {weight}', { weight: c.weight }));
   else if (c.weight) {
-    const design = [c.strata && `strata ${c.strata}`, c.cluster && `clusters ${c.cluster}`].filter(Boolean);
-    words.push(`weighted by ${c.weight}${design.length ? ` (${design.join(', ')})` : ''}`);
+    const design = [c.strata && t('strata {name}', { name: c.strata }), c.cluster && t('clusters {name}', { name: c.cluster })].filter(Boolean);
+    words.push(`${t('weighted by {weight}', { weight: c.weight })}${design.length ? ` (${design.join(', ')})` : ''}`);
   }
-  if (c.base === 'asked') words.push('percentages of everyone asked');
-  if (c.filter) words.push(`cases selected: ${c.filter}`);
-  if (c.split?.length) words.push(`split by ${c.split.join(', ')}`);
+  if (c.base === 'asked') words.push(t('percentages of everyone asked'));
+  if (c.filter) words.push(t('cases selected: {condition}', { condition: c.filter }));
+  if (c.split?.length) words.push(t('split by {names}', { names: c.split.join(', ') }));
   return words;
 }
 
 export function BlockView({ block, lead, editing }: { block: Block; lead: boolean; editing?: ChartEditing }) {
   switch (block.type) {
     case 'sentence':
-      return <p className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
+      return <p lang={ENGINE_LANGUAGE} className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
     case 'heading':
-      return <h3 className="text-lg font-semibold tracking-tight">{block.text}</h3>;
+      return <h3 lang={ENGINE_LANGUAGE} className="text-lg font-semibold tracking-tight">{block.text}</h3>;
     case 'text':
-      return <p className="max-w-3xl text-body">{block.text}</p>;
+      return <p lang={ENGINE_LANGUAGE} className="max-w-3xl text-body">{block.text}</p>;
     case 'notice':
-      return <Notice tone={block.level === 'warn' ? 'warning' : 'neutral'} title={block.text} className="max-w-3xl" />;
+      return (
+        <div lang={ENGINE_LANGUAGE}>
+          <Notice tone={block.level === 'warn' ? 'warning' : 'neutral'} title={block.text} className="max-w-3xl" />
+        </div>
+      );
     case 'table':
       return <ResultTable block={block} />;
     case 'chart':
@@ -95,17 +100,17 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
     >
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <h2 id={`result-${result.id}-title`} className="text-xl font-semibold tracking-tight">
+          <h2 id={`result-${result.id}-title`} lang={ENGINE_LANGUAGE} className="text-xl font-semibold tracking-tight">
             {result.title}
           </h2>
           <p className="text-sm text-muted">
             {vars.length > 0 && <>{vars.join(', ')} · </>}
             {when(result.at)}
-            {result.seconds > 0 && <> · {result.seconds < 1 ? 'under a second' : `${result.seconds.toFixed(1)} s`}</>}
+            {result.seconds > 0 && <> · {result.seconds < 1 ? t('under a second') : t('{n} s', { n: result.seconds.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</>}
           </p>
           {setting.length > 0 && (
             <p className="text-sm text-ink">
-              <span className="sr-only">Worked out with </span>
+              <span className="sr-only">{t('Worked out with')} </span>
               {setting.join(' · ')}
             </p>
           )}
@@ -116,11 +121,11 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
             <button
               type="button"
               onClick={() => chooseProcedure(result.procedure, structuredClone({ slots: result.spec.slots, options: result.spec.options }))}
-              aria-label={`Change and run again: ${result.title}`}
+              aria-label={t('Change and run again: {title}', { title: result.title })}
               className="inline-flex min-h-control items-center gap-1.5 rounded-md px-2.5 text-sm text-muted hover:bg-sunken hover:text-ink"
             >
               <Icon name="analyse" />
-              Change and run again
+              {t('Change and run again')}
             </button>
           )}
           <button
@@ -134,11 +139,11 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
             className="inline-flex min-h-control items-center gap-1.5 rounded-md px-2.5 text-sm text-muted hover:bg-sunken hover:text-ink"
           >
             <Icon name={copied ? 'check' : 'copy'} />
-            <span aria-live="polite">{copied ? 'Copied' : 'Copy script'}</span>
+            <span aria-live="polite">{copied ? t('Copied') : t('Copy script')}</span>
           </button>
           <button type="button" onClick={onDelete} className="inline-flex min-h-control min-w-control items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger">
             <Icon name="trash" />
-            <span className="sr-only">Remove {result.title}</span>
+            <span className="sr-only">{t('Remove {title}', { title: result.title })}</span>
           </button>
         </div>
       </header>
@@ -158,7 +163,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
         <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-muted hover:text-ink">
           <Icon name="chevron" className="transition-transform duration-(--motion-fast) group-open:rotate-90" />
           <Icon name="code" />
-          Python that repeats this result
+          {t('Python that repeats this result')}
         </summary>
         <pre className="tally-code max-h-96 overflow-auto border-t border-divider px-4 py-3 text-ink">{result.code}</pre>
       </details>

@@ -83,13 +83,13 @@ class ManifestTests(unittest.TestCase):
             self.build(tag="0.1.0")
 
 
-def addon_archive(folder, platform, meta=None, sign=True):
-    meta = meta or {"name": "duckdb", "version": "2.0.1", "tally": "0.1.0", "python": "3.12",
+def addon_archive(folder, platform, meta=None, sign=True, name="duckdb"):
+    meta = meta or {"name": name, "version": "2.0.1", "tally": "0.1.0", "python": "3.12",
                     "platform": platform}
-    path = folder / f"tally-addon-duckdb_0.1.0_{platform}.tar.gz"
+    path = folder / f"tally-addon-{name}_0.1.0_{platform}.tar.gz"
     with tarfile.open(path, "w:gz") as tar:
-        for name, data in (("addon.json", json.dumps(meta).encode()), ("duckdb/__init__.py", b"")):
-            info = tarfile.TarInfo(name)
+        for file, data in (("addon.json", json.dumps(meta).encode()), ("duckdb/__init__.py", b"")):
+            info = tarfile.TarInfo(file)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
     if sign:
@@ -101,6 +101,7 @@ class AddonTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
         self.archives = {p: addon_archive(self.folder, p) for p in rm.ADDON_PLATFORMS}
+        self.room = addon_archive(self.folder, "any", name="plugin-room")
 
     def build(self):
         return rm.addons(self.folder, "v0.1.0", "The-Pixel-Scientists/Tally")
@@ -117,6 +118,15 @@ class AddonTests(unittest.TestCase):
             "https://github.com/The-Pixel-Scientists/Tally/releases/download/v0.1.0/" + archive.name,
         )
         self.assertEqual(sorted(data["duckdb"]["platforms"]), sorted(rm.ADDON_PLATFORMS))
+
+    def test_one_archive_for_every_platform(self):
+        platforms = self.build()["plugin-room"]["platforms"]
+        self.assertEqual(sorted(platforms), sorted(rm.ADDON_PLATFORMS))
+        self.assertEqual({p["signature"] for p in platforms.values()}, {"sig-any"})
+        self.assertEqual({p["url"].rsplit("/", 1)[1] for p in platforms.values()}, {self.room.name})
+        self.room.unlink()
+        with self.assertRaisesRegex(rm.ManifestError, "no plugin-room add-on"):
+            self.build()
 
     def test_missing_platform(self):
         self.archives["linux-x86_64"].unlink()

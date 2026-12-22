@@ -25,6 +25,9 @@ a minute and need no R.
 - `test_snapshot.py`: Fairfold's warehouse snapshot, against the figures PostgreSQL gives for the same
   file: awards by programme, round and financial year, outcomes in pounds, and every version against
   the one in force. A file cut short, added to or not a snapshot at all is refused.
+- `test_plugins.py`: plugins, with the example in `examples/plugins/` run in a Python of its own as the
+  sealed room would. The rest is distrust: files that are not plugins, answers that hold what they
+  should not, and proof that no step in the engine runs a plugin's code.
 - `test_design.py`: the ways of handling weighted data, compared with R
   (`reference/design_reference.json`). Strata and clusters across every weighted analysis; cases left
   out by a filter, a split or a missing value; a stratum with one cluster; a frequency weight against
@@ -37,6 +40,19 @@ a minute and need no R.
   list. `reference/make_design_reference.R` writes the figures and needs R's `survey`, `VGAM` and
   `ordinal` packages; a block added to it can be run on its own when those are not to hand, and its
   figures pasted into the JSON file in the file's own layout.
+- `test_bayes.py`: the Bayesian tests, compared with R's BayesFactor package
+  (`reference/bayes_reference.json`): every Bayes factor under three priors, and every credible interval
+  against a simulated posterior. `reference/make_bayes_reference.R` writes the figures and needs R's
+  `BayesFactor`.
+- `test_weighting.py`: weights that match a population, against R's survey package
+  (`reference/weighting_reference.json`, written by `reference/make_weighting_reference.R`): raking from
+  equal and from design weights, post-stratification, a cap, and cases with no answer. Also what it
+  refuses, and the weight going onto the file and off it with Undo.
+- `test_confirm.py`: confirmatory factor analysis, against R's lavaan (`reference/cfa_reference.json`,
+  written by `reference/make_cfa_reference.R`): estimates, standard errors, the tests, the measures of
+  fit, modification indices and factor scores, by normal theory, robust and weighted, with cross-loadings
+  and related errors. One case checks that the likelier of two answers is kept: lavaan's own start
+  stops at the other, so its reference is started near the better one.
 - `test_base.py`: what a percentage is out of when a variable has "don't know" and "refused" marked
   as missing. A file read on the "everyone asked" base must give the table, the intervals and
   the test the same data gives with those codes not marked at all, and must give every average and

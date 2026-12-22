@@ -77,6 +77,10 @@ def option_line(o: dict) -> str:
         bounds = [] if o.get("min") is None else [f"from {fmt(o['min'])}"]
         bounds += [] if o.get("max") is None else [f"to {fmt(o['max'])}"]
         line = f"**{label}**: a number" + (f" {' '.join(bounds)}" if bounds else "") + ("" if default is None else f"; {fmt(default)} to start with") + "."
+    elif kind == "groups":
+        line = f"**{label}**: the variables sorted into groups you name; one group with all of them to start with."
+    elif kind == "targets":
+        line = f"**{label}**: a figure for each category."
     else:
         line = f"**{label}**: text" + (f"; “{default}” to start with" if default else "") + "."
     if o.get("hint"):
@@ -112,6 +116,9 @@ def analyses(procs: list[dict]) -> str:
             out.append("")
             out += [f"- {option_line(o)}" for o in p["options"]]
             out.append("")
+        if p.get("needs_file", True) and p.get("weights") == "none":
+            out += ["The weight on the file plays no part in it, unless you name it.", ""]
+            continue
         out += [WEIGHTS.get(p.get("weights") or "none", WEIGHTS["none"]) if p.get("needs_file", True) else WEIGHTS["none"], ""]
     out.append(END)
     return "\n".join(out)

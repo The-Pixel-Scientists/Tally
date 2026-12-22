@@ -16,6 +16,7 @@ import type { OutputItem, OwnItem } from '../engine/types.ts';
 import { movedSection } from './sections.ts';
 import { Icon } from '../ui/icons.tsx';
 import { RichText } from './RichText.tsx';
+import { plural, t } from '../i18n/index.ts';
 
 // The note editor carries ProseMirror, so it loads the first time a note is written rather than with the app.
 const RichEditor = lazy(() => import('./RichEditor.tsx').then((m) => ({ default: m.RichEditor })));
@@ -30,8 +31,8 @@ const quietButton = 'inline-flex min-h-control min-w-control items-center justif
 export function TextEditor(props: Parameters<typeof LineEditor>[0]) {
   if (props.lines === 'many')
     return (
-      <Suspense fallback={<p className="text-sm text-muted">Opening the editor…</p>}>
-        <RichEditor label={props.label} initial={props.initial ?? ''} saveLabel={props.saveLabel ?? 'Save'} near={props.near} onSave={props.onSave} onCancel={props.onCancel} />
+      <Suspense fallback={<p className="text-sm text-muted">{t('Opening the editor…')}</p>}>
+        <RichEditor label={props.label} initial={props.initial ?? ''} saveLabel={props.saveLabel ?? t('Save')} near={props.near} onSave={props.onSave} onCancel={props.onCancel} />
       </Suspense>
     );
   return <LineEditor {...props} />;
@@ -41,7 +42,7 @@ function LineEditor({
   label,
   initial = '',
   lines,
-  saveLabel = 'Save',
+  saveLabel = t('Save'),
   onSave,
   onCancel,
 }: {
@@ -104,9 +105,9 @@ function LineEditor({
           {saveLabel}
         </Button>
         <Button variant="quiet" onClick={onCancel}>
-          Cancel
+          {t('Cancel')}
         </Button>
-        {lines === 'many' && <span className="text-xs text-muted">Ctrl+Enter saves</span>}
+        {lines === 'many' && <span className="text-xs text-muted">{t('Ctrl+Enter saves')}</span>}
       </div>
     </div>
   );
@@ -121,14 +122,14 @@ export function MoveButtons({ name, at, count, onMove }: { name: string; at: num
           hintAfterClick('move', e);
         }} aria-keyshortcuts="Alt+ArrowUp">
         <Icon name="chevron" className="-rotate-90" />
-        <span className="sr-only">Move {name} up</span>
+        <span className="sr-only">{t('Move {name} up', { name })}</span>
       </button>
       <button type="button" className={quietButton} disabled={at === count - 1} onClick={(e) => {
           onMove(at + 1);
           hintAfterClick('move', e);
         }} aria-keyshortcuts="Alt+ArrowDown">
         <Icon name="chevron" className="rotate-90" />
-        <span className="sr-only">Move {name} down</span>
+        <span className="sr-only">{t('Move {name} down', { name })}</span>
       </button>
     </>
   );
@@ -146,18 +147,18 @@ export function LeaveOutButton({ id, name, leftOut }: { id: string; name: string
       className={cx(quietButton, leftOut && 'bg-warning-soft text-ink')}
       aria-pressed={leftOut}
       // The visible words start the name, as WCAG 2.5.3 asks; pressed says it is left out.
-      aria-label={`Leave out of downloads: ${name}`}
-      title={leftOut ? 'Left out of downloads: press to put it back' : 'Leave out of downloads'}
+      aria-label={t('Leave out of downloads: {name}', { name })}
+      title={leftOut ? t('Left out of downloads: press to put it back') : t('Leave out of downloads')}
       onClick={() => void editReportItem(id, { left_out: !leftOut })}
     >
-      Leave out
+      {t('Leave out')}
     </button>
   );
 }
 
 /** Says, over an item left out, that downloads skip it. */
 export function LeftOutNote() {
-  return <p className="rounded-md border border-dashed border-edge px-3 py-1.5 text-sm text-muted">Left out of downloads. It stays here, and Leave out puts it back.</p>;
+  return <p className="rounded-md border border-dashed border-edge px-3 py-1.5 text-sm text-muted">{t('Left out of downloads. It stays here, and Leave out puts it back.')}</p>;
 }
 
 /** Moves a heading's whole section past the one before or after it (#93). Alt+Shift+Up and Down do the same from the heading. */
@@ -172,12 +173,12 @@ export function SectionButtons({ id, name, items, onMove }: { id: string; name: 
           disabled={!movedSection(items, id, to)}
           onClick={() => onMove(to)}
           aria-keyshortcuts={to === 'up' ? 'Alt+Shift+ArrowUp' : 'Alt+Shift+ArrowDown'}
-          title={`Move the section ${to}`}
+          title={to === 'up' ? t('Move the section up') : t('Move the section down')}
         >
           <Icon name="chevron" className={to === 'up' ? '-rotate-90' : 'rotate-90'} />
           <Icon name="chevron" className={cx('-ml-2.5', to === 'up' ? '-rotate-90' : 'rotate-90')} />
           <span className="sr-only">
-            Move the section “{name}” {to}
+            {to === 'up' ? t('Move the section “{name}” up', { name }) : t('Move the section “{name}” down', { name })}
           </span>
         </button>
       ))}
@@ -189,13 +190,13 @@ export function SectionButtons({ id, name, items, onMove }: { id: string; name: 
 export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: ReactNode; onDelete: () => void }) {
   const { editReportItem } = useStore();
   const [editing, setEditing] = useState(false);
-  const name = item.kind === 'heading' ? `the heading “${item.text}”` : 'the note';
+  const name = item.kind === 'heading' ? t('the heading “{text}”', { text: item.text }) : t('the note');
 
   return (
     <div className={cx('group/own flex flex-col gap-2', item.kind === 'heading' ? 'pt-4' : 'tally-reading rounded-lg border border-divider bg-surface px-7 py-5')}>
       {editing ? (
         <TextEditor
-          label={item.kind === 'heading' ? 'Heading' : 'Note'}
+          label={item.kind === 'heading' ? t('Heading') : t('Note')}
           initial={item.text}
           lines={item.kind === 'heading' ? 'one' : 'many'}
           onSave={async (text) => {
@@ -214,12 +215,12 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
           )}
           <div className="flex gap-1">
             {tools}
-            <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={`Edit ${name}`}>
-              Edit
+            <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Edit {name}', { name })}>
+              {t('Edit')}
             </button>
             <button type="button" onClick={onDelete} className={cx(quietButton, 'hover:bg-danger-soft hover:text-danger')}>
               <Icon name="trash" />
-              <span className="sr-only">Remove {name}</span>
+              <span className="sr-only">{t('Remove {name}', { name })}</span>
             </button>
           </div>
         </div>
@@ -236,11 +237,11 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
   if (editing)
     return (
       <TextEditor
-        label={`Note on ${title}`}
+        label={t('Note on {title}', { title })}
         initial={note ?? ''}
         lines="many"
         near={id}
-        saveLabel={note ? 'Save' : 'Add the note'}
+        saveLabel={note ? t('Save') : t('Add the note')}
         onSave={async (text) => {
           const kept = await editReportItem(id, { note: text });
           if (kept) setEditing(false);
@@ -253,23 +254,23 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
   if (!note)
     return (
       <div>
-        <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={`Add a note on ${title}`}>
+        <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Add a note on {title}', { title })}>
           <Icon name="plus" />
-          Add a note
+          {t('Add a note')}
         </button>
       </div>
     );
 
   return (
-    <aside aria-label={`Your note on ${title}`} className="flex flex-wrap items-start justify-between gap-3 border-l-4 border-accent bg-accent-soft/40 py-2 pr-2 pl-4">
+    <aside aria-label={t('Your note on {title}', { title })} className="flex flex-wrap items-start justify-between gap-3 border-l-4 border-accent bg-accent-soft/40 py-2 pr-2 pl-4">
       <RichText text={note} />
       <div className="flex gap-1">
-        <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={`Edit the note on ${title}`}>
-          Edit
+        <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Edit the note on {title}', { title })}>
+          {t('Edit')}
         </button>
         <button type="button" className={cx(quietButton, 'hover:bg-danger-soft hover:text-danger')} onClick={() => void editReportItem(id, { note: '' })}>
           <Icon name="trash" />
-          <span className="sr-only">Remove the note on {title}</span>
+          <span className="sr-only">{t('Remove the note on {title}', { title })}</span>
         </button>
       </div>
     </aside>
@@ -286,12 +287,12 @@ export function ReplayMenu() {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className={buttonClassName('secondary')} aria-busy={busy || undefined}>
-        {busy ? 'Running…' : 'Repeat from'}
+        {busy ? t('Running…') : t('Repeat from')}
         <Icon name="chevron" className="rotate-90" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} className="z-50 w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
-          <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">Run another file's analyses, headings and notes on {file.name}</DropdownMenu.Label>
+          <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">{t("Run another file's analyses, headings and notes on {name}", { name: file.name })}</DropdownMenu.Label>
           {others.map((f) => (
             <DropdownMenu.Item
               key={f.id}
@@ -303,7 +304,7 @@ export function ReplayMenu() {
             >
               <span className="text-sm">{f.name}</span>
               <span className="text-xs text-muted">
-                {f.rows.toLocaleString('en-GB')} cases · {f.variables.toLocaleString('en-GB')} variables
+                {plural(f.rows, '{n} case', '{n} cases')} · {plural(f.variables, '{n} variable', '{n} variables')}
               </span>
             </DropdownMenu.Item>
           ))}

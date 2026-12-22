@@ -16,19 +16,24 @@ import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
-import { defaults, missing, RECORDED, shown } from './spec.ts';
+import { GroupsField } from './GroupsField.tsx';
+import { TargetsField } from './TargetsField.tsx';
+import { crossed, defaults, missing, RECORDED, shown } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
+import { SpecWarnings } from './SpecWarnings.tsx';
 import { PreviewPanel } from './PreviewPanel.tsx';
 import { Presets } from './Presets.tsx';
 import { startingOptions } from './presets.ts';
 import { usePreview } from './usePreview.ts';
 import { NotLoaded } from '../shell/EngineWait.tsx';
+import { rich, t, tr, useLanguage } from '../i18n/index.ts';
 
 export { RECORDED } from './spec.ts';
 
 export function AnalyseWorkspace() {
   const { catalogue, procedureId, chooseProcedure, engine, mode, file } = useStore();
+  const language = useLanguage();
   const [query, setQuery] = useState('');
   const narrow = useNarrow();
   // The analysis to put focus back on when a narrow window returns to the list.
@@ -42,13 +47,13 @@ export function AnalyseWorkspace() {
       .map((f) => ({
         family: f,
         procedures: catalogue.procedures.filter(
-          (p) => p.family === f.id && (!q || p.title.toLowerCase().includes(q) || p.question.toLowerCase().includes(q)),
+          (p) => p.family === f.id && (!q || [p.title, p.question, tr(p.title), tr(p.question)].some((x) => x.toLowerCase().includes(q))),
         ),
       }))
       .filter((g) => g.procedures.length > 0);
-  }, [catalogue, query]);
+  }, [catalogue, query, language]);
 
-  if (!catalogue) return <NotLoaded what="The list of analyses" />;
+  if (!catalogue) return <NotLoaded what={t('The list of analyses')} />;
   if (mode !== 'expert') {
     // Basic mode can still open one analysis in full, from the guide or the
     // command palette, without changing the person's preference.
@@ -56,8 +61,8 @@ export function AnalyseWorkspace() {
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-3 border-b border-divider bg-canvas/40 px-4 py-2">
-          <Button onClick={() => chooseProcedure(null)}>Back to the guide</Button>
-          <span className="text-sm text-muted">All of this analysis's settings. The guide keeps your place.</span>
+          <Button onClick={() => chooseProcedure(null)}>{t('Back to the guide')}</Button>
+          <span className="text-sm text-muted">{t("All of this analysis's settings. The guide keeps your place.")}</span>
         </div>
         <ProcedureDialog key={`${file?.id ?? ''}/${procedure.id}`} procedure={procedure} />
       </div>
@@ -76,7 +81,7 @@ export function AnalyseWorkspace() {
               chooseProcedure(null);
             }}
           >
-            All analyses
+            {t('All analyses')}
           </Button>
         </div>
         <ProcedureDialog key={`${file?.id ?? ''}/${procedure.id}`} procedure={procedure} />
@@ -85,19 +90,19 @@ export function AnalyseWorkspace() {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <nav aria-label="Analyses" className={cx('flex flex-col border-divider bg-canvas/40', narrow ? 'min-w-0 flex-1' : 'w-72 shrink-0 border-r')}>
+      <nav aria-label={t('Analyses')} className={cx('flex flex-col border-divider bg-canvas/40', narrow ? 'min-w-0 flex-1' : 'w-72 shrink-0 border-r')}>
         <div className="border-b border-divider p-3">
           <label className="flex min-h-control items-center gap-2 rounded-md border border-edge bg-surface px-2.5 shadow-(--shadow-raised) focus-within:outline-(length:--focus-ring-width) focus-within:outline-offset-(length:--focus-ring-offset) focus-within:outline-focus focus-within:outline-solid">
             <Icon name="search" className="text-muted" />
-            <span className="sr-only">Find an analysis</span>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Find among ${catalogue.procedures.length} analyses`} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" />
+            <span className="sr-only">{t('Find an analysis')}</span>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Find among {n} analyses', { n: catalogue.procedures.length })} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" />
           </label>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
           {groups.map(({ family, procedures }) => (
             <section key={family.id} aria-labelledby={`family-${family.id}`} className="mb-4">
               <h2 id={`family-${family.id}`} className="px-2.5 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
-                {family.label}
+                {tr(family.label)}
               </h2>
               <ul className="flex flex-col gap-px">
                 {procedures.map((p) => {
@@ -120,10 +125,10 @@ export function AnalyseWorkspace() {
                           current ? 'bg-surface font-semibold text-ink shadow-(--shadow-raised) ring-1 ring-divider' : 'text-ink hover:bg-sunken',
                         )}
                       >
-                        <span className="flex-1">{p.title}</span>
+                        <span className="flex-1">{tr(p.title)}</span>
                         {replay && (
-                          <span className="size-1.5 rounded-full bg-success" title="Has a recorded answer">
-                            <span className="sr-only">Has a recorded answer</span>
+                          <span className="size-1.5 rounded-full bg-success" title={t('Has a recorded answer')}>
+                            <span className="sr-only">{t('Has a recorded answer')}</span>
                           </span>
                         )}
                       </button>
@@ -133,7 +138,7 @@ export function AnalyseWorkspace() {
               </ul>
             </section>
           ))}
-          {groups.length === 0 && <p className="px-2.5 text-sm text-muted">No analysis matches “{query}”.</p>}
+          {groups.length === 0 && <p className="px-2.5 text-sm text-muted">{t('No analysis matches “{query}”.', { query })}</p>}
         </div>
       </nav>
       {!narrow && <div className="flex min-h-0 min-w-0 flex-1 flex-col">{procedure ? <ProcedureDialog key={`${file?.id ?? ''}/${procedure.id}`} procedure={procedure} /> : <Overview />}</div>}
@@ -146,25 +151,25 @@ function Overview() {
   if (!catalogue) return null;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <WorkspaceHeader eyebrow="Analyse" title="What do you want to find out?" meta={<span>Choose an analysis on the left, or press <Kbd>{modKey}</Kbd> <Kbd>K</Kbd> and type its name.</span>} />
+      <WorkspaceHeader eyebrow={t('Analyse')} title={t('What do you want to find out?')} meta={<span>{rich('Choose an analysis on the left, or press {keys} and type its name.', { keys: <><Kbd>{modKey}</Kbd> <Kbd>K</Kbd></> })}</span>} />
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3 px-7 py-6">
         {catalogue.families.map((f) => {
           const list = catalogue.procedures.filter((p) => p.family === f.id);
           return (
             <li key={f.id} className="flex flex-col gap-2 rounded-lg border border-divider bg-surface p-4 shadow-(--shadow-raised)">
               <h2 className="flex items-baseline justify-between font-semibold">
-                {f.label}
+                {tr(f.label)}
                 <span className="text-xs font-normal text-muted">{list.length}</span>
               </h2>
               <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
                 {list.slice(0, 5).map((p) => (
                   <li key={p.id}>
                     <button type="button" onClick={() => chooseProcedure(p.id)} className="min-h-6 text-left text-muted underline decoration-divider underline-offset-[0.22em] hover:text-ink hover:decoration-current">
-                      {p.title}
+                      {tr(p.title)}
                     </button>
                   </li>
                 ))}
-                {list.length > 5 && <li className="text-muted">and {list.length - 5} more</li>}
+                {list.length > 5 && <li className="text-muted">{t('and {n} more', { n: list.length - 5 })}</li>}
               </ul>
             </li>
           );
@@ -191,7 +196,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   }, [keepSetup, procedure.id, slots, options]);
 
   const variables = file?.variables ?? [];
-  const needs = procedure.needs_file && !file ? 'Open a file first.' : missing(procedure, slots);
+  const needs = procedure.needs_file && !file ? t('Open a file first.') : missing(procedure, slots, options);
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
   const preview = usePreview({ engine, file, procedure: procedure.id, slots, options, needs, cannotRun: cannotReplay, running });
 
@@ -224,30 +229,45 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
         <header className="flex flex-col gap-1 px-7 pt-6 pb-5">
-          <p className="text-xs font-semibold tracking-wide text-muted uppercase">{procedure.title}</p>
+          <p className="text-xs font-semibold tracking-wide text-muted uppercase">{tr(procedure.title)}</p>
           <h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight outline-none">
-            {procedure.question}
+            {tr(procedure.question)}
           </h1>
-          <p className="max-w-2xl text-muted">{procedure.about}</p>
+          <p className="max-w-2xl text-muted">{tr(procedure.about)}</p>
         </header>
 
         <div className="grid gap-x-10 gap-y-8 px-7 pb-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           {procedure.slots.length > 0 && (
             <section aria-labelledby="slots-heading" className="flex flex-col gap-5">
               <h2 id="slots-heading" className="border-b border-divider pb-2 text-sm font-semibold tracking-wide text-muted uppercase">
-                Variables
+                {t('Variables')}
               </h2>
               {procedure.slots.map((slot) => (
                 <SlotPicker key={slot.id} slot={slot} variables={variables} chosen={slots[slot.id] ?? []} onChange={(names) => setSlots((s) => ({ ...s, [slot.id]: names }))} />
               ))}
+              <SpecWarnings procedure={procedure.id} slots={slots} />
             </section>
           )}
           {visible.length > 0 && (
             <section aria-labelledby="options-heading" className="flex flex-col gap-4">
               <h2 id="options-heading" className="border-b border-divider pb-2 text-sm font-semibold tracking-wide text-muted uppercase">
-                Options
+                {t('Options')}
               </h2>
               {visible.map((option) => {
+                if (option.type === 'targets')
+                  return (
+                    <TargetsField
+                      key={option.id}
+                      option={option}
+                      value={options[option.id] ?? null}
+                      vars={slots[option.of ?? ''] ?? []}
+                      crossed={crossed(option, slots, options)}
+                      start={slots[option.start_from ?? '']?.[0] ?? null}
+                      onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))}
+                    />
+                  );
+                if (option.type === 'groups')
+                  return <GroupsField key={option.id} option={option} value={options[option.id] ?? null} vars={slots[option.of ?? ''] ?? []} onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))} />;
                 const levelsName = option.levels_of ? slots[option.levels_of]?.[0] : undefined;
                 return (
                   <OptionField
@@ -262,11 +282,18 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
             </section>
           )}
         </div>
+        {procedure.plugin && (
+          <div className="px-7 pb-6">
+            <Notice tone="info" title={t('From the plugin {name} {version} by {author}', { name: procedure.plugin.name, version: procedure.plugin.version, author: procedure.plugin.author })}>
+              {t('Tally has not checked its figures. It sees only the variables you choose here.')}
+            </Notice>
+          </div>
+        )}
         <PreviewPanel preview={preview} />
         {procedure.weights !== 'none' && file?.weight && (
           <div className="px-7 pb-6">
-            <Notice tone="info" title={procedure.weights === 'survey' ? `Weighted by ${file.weight}` : `${file.weight} is not used here`}>
-              {procedure.weights === 'survey' ? 'Counts, percentages and estimates use the weight.' : 'This analysis treats every case the same.'}
+            <Notice tone="info" title={procedure.weights === 'survey' ? t('Weighted by {weight}', { weight: file.weight }) : t('{weight} is not used here', { weight: file.weight })}>
+              {procedure.weights === 'survey' ? t('Counts, percentages and estimates use the weight.') : t('This analysis treats every case the same.')}
             </Notice>
           </div>
         )}
@@ -274,7 +301,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
 
       <footer data-toasts-clear className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-divider bg-canvas/60 px-7 py-3">
         <p className="mr-auto text-sm text-muted" role="status">
-          {needs ?? (cannotReplay ? 'There is no recorded answer for this analysis. It runs once the engine is connected.' : 'Ready to run.')}
+          {needs ?? (cannotReplay ? t('There is no recorded answer for this analysis. It runs once the engine is connected.') : t('Ready to run.'))}
         </p>
         <Button
           variant="quiet"
@@ -283,7 +310,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
             setOptions(defaults(procedure));
           }}
         >
-          Reset
+          {t('Reset')}
         </Button>
         {mode === 'expert' && (
           <Presets
@@ -291,18 +318,18 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
             options={options}
             onUse={(kept, name) => {
               setOptions({ ...defaults(procedure), ...known(procedure, kept) });
-              say(`Using the preset “${name}”.`);
+              say(t('Using the preset “{name}”.', { name }));
             }}
           />
         )}
         {running && cancelRun && (
           <Button type="button" aria-keyshortcuts="Escape" onClick={cancelRun}>
-            Cancel
+            {t('Cancel')}
           </Button>
         )}
         <Button variant="primary" type="submit" onClick={(e) => hintAfterClick('run', e)} aria-disabled={needs !== null || running || undefined} aria-keyshortcuts={`${modKey === '⌘' ? 'Meta' : 'Control'}+Enter`}>
           <Icon name="run" />
-          {running ? 'Running…' : `Run ${procedure.title}`}
+          {running ? t('Running…') : t('Run {analysis}', { analysis: tr(procedure.title) })}
         </Button>
       </footer>
     </form>

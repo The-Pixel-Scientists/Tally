@@ -6,12 +6,13 @@ import { useId } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { OptionValue, ProcedureOption, Variable } from '../engine/types.ts';
+import { tr } from '../i18n/index.ts';
 
 const field = 'min-h-control w-full rounded-md border border-edge bg-surface px-control-x text-body text-ink shadow-(--shadow-raised) hover:border-ink';
 
 export function OptionField({ option, value, onChange, levels }: { option: ProcedureOption; value: OptionValue; onChange: (v: OptionValue) => void; levels?: Variable }) {
   const id = useId();
-  const hint = option.hint ? <p id={`${id}-hint`} className="text-sm text-muted">{option.hint}</p> : null;
+  const hint = option.hint ? <p id={`${id}-hint`} className="text-sm text-muted">{tr(option.hint)}</p> : null;
   const described = option.hint ? `${id}-hint` : undefined;
 
   if (option.type === 'check') {
@@ -19,7 +20,7 @@ export function OptionField({ option, value, onChange, levels }: { option: Proce
       <div className="flex flex-col gap-0.5">
         <label className="flex min-h-target cursor-pointer items-start gap-2.5 py-0.5 text-body">
           <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} aria-describedby={described} className="mt-1 size-4 shrink-0 accent-(--color-accent)" />
-          {option.label}
+          {tr(option.label)}
         </label>
         {hint && <div className="pl-6.5">{hint}</div>}
       </div>
@@ -27,10 +28,10 @@ export function OptionField({ option, value, onChange, levels }: { option: Proce
   }
 
   if (option.type === 'checks') {
-    const list = Array.isArray(value) ? value : [];
+    const list = Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [];
     return (
       <fieldset className="flex flex-col gap-1.5" aria-describedby={described}>
-        <legend className="mb-1.5 font-medium">{option.label}</legend>
+        <legend className="mb-1.5 font-medium">{tr(option.label)}</legend>
         {hint}
         <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-0.5">
           {option.choices.map((c) => (
@@ -41,7 +42,7 @@ export function OptionField({ option, value, onChange, levels }: { option: Proce
                 onChange={(e) => onChange(e.target.checked ? [...list, c.value] : list.filter((x) => x !== c.value))}
                 className="mt-0.5 size-4 shrink-0 accent-(--color-accent)"
               />
-              {c.label}
+              {tr(c.label)}
             </label>
           ))}
         </div>
@@ -51,16 +52,16 @@ export function OptionField({ option, value, onChange, levels }: { option: Proce
 
   const label = (
     <label htmlFor={id} className="font-medium">
-      {option.label}
+      {tr(option.label)}
     </label>
   );
 
   if (option.type === 'select') {
     // A short list reads best as a row of choices; a long one as a menu.
-    if (option.choices.length <= 3 && option.choices.every((c) => c.label.length <= 18)) {
+    if (option.choices.length <= 3 && option.choices.every((c) => tr(c.label).length <= 18)) {
       return (
         <fieldset className="flex flex-col gap-1.5" aria-describedby={described}>
-          <legend className="mb-1.5 font-medium">{option.label}</legend>
+          <legend className="mb-1.5 font-medium">{tr(option.label)}</legend>
           {hint}
           <div className="inline-flex w-fit gap-0.5 rounded-md bg-sunken p-0.5">
             {option.choices.map((c) => (
@@ -73,7 +74,7 @@ export function OptionField({ option, value, onChange, levels }: { option: Proce
                 )}
               >
                 <input type="radio" name={id} value={c.value} checked={value === c.value} onChange={() => onChange(c.value)} className="sr-only" />
-                {c.label}
+                {tr(c.label)}
               </label>
             ))}
           </div>
@@ -87,7 +88,7 @@ export function OptionField({ option, value, onChange, levels }: { option: Proce
         <select id={id} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} aria-describedby={described} className={cx(field, 'max-w-sm')}>
           {option.choices.map((c) => (
             <option key={c.value} value={c.value}>
-              {c.label}
+              {tr(c.label)}
             </option>
           ))}
         </select>

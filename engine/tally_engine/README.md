@@ -17,10 +17,12 @@ is the map of the engine as a whole; this note says which file does what.
 | `procedures/` | The analyses, one file for each family. |
 | `models.py`, `survey.py` | What the analyses share. `survey.py`: estimates from weighted survey data, and the sampling design (strata and clusters) the weights carry. `models.py`: fitting models with readable names, with or without a weight, a cluster or fixed effects. |
 | `chooser.py` | "What do you want to find out?": from a goal and the variables put forward to the analysis that fits, with the reason in plain words. |
+| `bayes.py` | The sums behind the Bayesian tests: Bayes factors and posteriors by numerical integration, with nothing random in them. |
 | `results.py` | What an analysis hands back (tables, charts, sentences, notices) and how a number is rounded for each kind of column. |
 | `project.py` | Project files (`.tally`): saving a file with its description and results to one zip, and opening one, someone else's included, without trusting anything in it. |
 | `readers.py` | The formats read without a library: OpenDocument spreadsheets (odfpy is LGPL, so the standard library reads them), JSON and JSON Lines, and a table pasted from the clipboard. |
 | `snapshot.py` | Fairfold's warehouse snapshot (`.sql`): checked line by line against the layout Fairfold writes and read as text, never run as SQL. Lists its tables, and reads one with the names its ids point to beside it and its amounts in pounds. |
+| `plugins.py`, `room/` | Plugins, the analyses other people write. The engine reads a plugin's file, hands over only the variables chosen for it and rebuilds its answer from parts Tally knows. It never runs a plugin's code: the interface's sealed room does, with `room/tally_plugin.py` beside it. [docs/PLUGINS.md](../../docs/PLUGINS.md) is for people writing one. |
 | `memory.py` | How much memory the computer has, read with the standard library, and the limits that follow: the largest file, the warning before a file that may not fit, the most cases hierarchical clustering takes. |
 | `export.py` | The results as a Word document, an Excel workbook or a web page. |
 | `replay.py` | The Python script written with every result, and what that script calls: it reads a copy of the data as the page was reading it and runs the same analysis again, so a person can repeat a result on their own machine and keep the script with their work. |
