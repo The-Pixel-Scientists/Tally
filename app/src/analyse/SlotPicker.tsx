@@ -155,11 +155,20 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                     className={cx('flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm', i === active && 'bg-accent-soft')}
                   >
                     <MeasureIcon measure={v.measure} />
-                    <span className="font-medium">{v.name}</span>
-                    <span className="flex-1 truncate text-muted">{v.label}</span>
+                    {/* A survey's question leads where there is one, with the short name under it (#277). */}
+                    {v.label && v.label !== v.name ? (
+                      <span className="flex min-w-0 flex-1 flex-col" title={`${v.label} (${v.name})`}>
+                        <span className="line-clamp-2 font-medium">{v.label}</span>
+                        <span className="truncate text-xs text-muted">{v.name}</span>
+                      </span>
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate font-medium" title={v.name}>
+                        {v.name}
+                      </span>
+                    )}
                   </li>
                 ))}
-                {offered.length === 0 && <li className="px-2.5 py-3 text-sm text-muted">No variable left that fits.</li>}
+                {offered.length === 0 && <li className="px-2.5 py-3 text-sm text-muted">{query.trim() ? `No variable here matches “${query.trim()}”.` : 'No variable left that fits.'}</li>}
               </ul>
               {left > 0 && (
                 <p className="border-t border-divider bg-canvas px-3 py-2 text-xs text-muted">
