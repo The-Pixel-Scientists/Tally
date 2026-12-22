@@ -9,7 +9,7 @@ import { cx } from '../fairfold/cx.ts';
 import type { DataFile, Variable } from '../engine/types.ts';
 import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
-import { MeasureIcon, measureWords } from '../ui/icons.tsx';
+import { MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { VariableEditor } from './VariableEditor.tsx';
 
 const typeWords = { number: 'Number', text: 'Text', date: 'Date' } as const;
@@ -28,6 +28,7 @@ const COLUMNS: { key: string; label: string; end?: boolean; value?: (v: Variable
 ];
 
 export function VariablesView({ file }: { file: DataFile }) {
+  const measureWords = useMeasureWords();
   const [editing, setEditing] = useState<string | null>(null);
   const variable = file.variables.find((v) => v.name === editing);
   const [sort, setSort] = useState<Sort | null>(null);

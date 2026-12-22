@@ -8,26 +8,27 @@ import { useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { useStore } from '../app/store.tsx';
+import { t } from '../i18n/index.ts';
 
 export function CloseAsk({ quitting, onAnswer }: { quitting: boolean | null; onAnswer: (close: boolean) => void }) {
   const { file, saveProject } = useStore();
   const [saving, setSaving] = useState(false);
-  const name = file?.project?.path.split(/[\\/]/).at(-1) ?? file?.name ?? 'this file';
+  const name = file?.project?.path.split(/[\\/]/).at(-1) ?? file?.name ?? t('this file');
   return (
     <Dialog
       open={quitting !== null}
       onOpenChange={(open) => {
         if (!open && !saving) onAnswer(false);
       }}
-      title={`Save the changes to ${name}?`}
-      description={quitting ? 'Tally is about to quit. Changes you don’t save are kept in Tally, but not in the project file.' : 'This window is about to close. Changes you don’t save are kept in Tally, but not in the project file.'}
+      title={t('Save the changes to {name}?', { name })}
+      description={quitting ? t('Tally is about to quit. Changes you don’t save are kept in Tally, but not in the project file.') : t('This window is about to close. Changes you don’t save are kept in Tally, but not in the project file.')}
       actions={
         <>
           <Button variant="quiet" onClick={() => onAnswer(false)} aria-disabled={saving || undefined}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button onClick={() => onAnswer(true)} aria-disabled={saving || undefined}>
-            Don’t save
+            {t('Don’t save')}
           </Button>
           <Button
             variant="primary"
@@ -40,7 +41,7 @@ export function CloseAsk({ quitting, onAnswer }: { quitting: boolean | null; onA
               if (saved) onAnswer(true);
             }}
           >
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? t('Saving…') : t('Save')}
           </Button>
         </>
       }

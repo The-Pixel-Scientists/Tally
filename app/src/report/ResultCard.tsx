@@ -52,12 +52,33 @@ export function BlockView({ block, lead, editing }: { block: Block; lead: boolea
   }
 }
 
+/**
+ * Basic reads a result answer first (#275): the sentence that answers the
+ * question, any warning, then the chart, and the statistics after them. The
+ * blocks keep their own numbers, so a chart's edits still find it.
+ */
+export function answerFirst(blocks: readonly Block[]): number[] {
+  const all = blocks.map((_, i) => i);
+  const plain = (i: number) => {
+    const b = blocks[i]!;
+    return b.type === 'sentence' && b.plain === true;
+  };
+  const lead = all.find(plain) ?? all.find((i) => blocks[i]!.type === 'sentence');
+  const first = [...(lead === undefined ? [] : [lead]), ...all.filter((i) => blocks[i]!.type === 'notice' || blocks[i]!.type === 'chart')];
+  return [...first, ...all.filter((i) => !first.includes(i))];
+}
+
+/** Expert reads the blocks as the engine wrote them, without Basic's everyday-words answer. */
+export function expertOrder(blocks: readonly Block[]): number[] {
+  return blocks.flatMap((b, i) => (b.type === 'sentence' && b.plain === true ? [] : [i]));
+}
+
 export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean; tools?: ReactNode; onKeyDown?: KeyboardEventHandler }>(function ResultCard({ result, onDelete, highlight, tools, onKeyDown }, ref) {
   const [copied, setCopied] = useState(false);
-  const { editReportItem, chooseProcedure, catalogue } = useStore();
+  const { editReportItem, chooseProcedure, catalogue, mode } = useStore();
   const known = catalogue?.procedures.some((p) => p.id === result.procedure) ?? false;
   const vars = Object.values(result.spec.slots).flat();
-  const firstSentence = result.blocks.findIndex((b) => b.type === 'sentence');
+  const firstSentence = mode === 'basic' ? (answerFirst(result.blocks).find((i) => result.blocks[i]!.type === 'sentence') ?? -1) : result.blocks.findIndex((b) => b.type === 'sentence' && b.plain !== true);
   const setting = contextWords(result.context);
 
   return (
@@ -122,12 +143,12 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
         </div>
       </header>
 
-      {result.blocks.map((block, i) => (
+      {(mode === 'basic' ? answerFirst(result.blocks) : expertOrder(result.blocks)).map((i) => (
         <BlockView
           key={i}
-          block={block}
+          block={result.blocks[i]!}
           lead={i === firstSentence}
-          editing={block.type === 'chart' ? { edits: result.chart_edits?.[String(i)], save: (edits) => editReportItem(result.id, { chart: i, edits }) } : undefined}
+          editing={result.blocks[i]!.type === 'chart' ? { edits: result.chart_edits?.[String(i)], save: (edits) => editReportItem(result.id, { chart: i, edits }) } : undefined}
         />
       ))}
 

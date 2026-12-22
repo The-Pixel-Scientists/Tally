@@ -16,7 +16,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
 import type { Caution, Check, Goal, Measure, Slot, Suggestion, Variable } from '../engine/types.ts';
-import { Icon, MeasureIcon, measureWords, modKey } from '../ui/icons.tsx';
+import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { defaults, missing, RECORDED } from './spec.ts';
 import { SlotPicker } from './SlotPicker.tsx';
@@ -165,6 +165,7 @@ function chosenNames(goal: Goal, slots: Record<string, string[]>): string[] {
 }
 
 function Look({ goal }: { goal: Goal }) {
+  const measureWords = useMeasureWords();
   const { engine, file, guide, transform } = useStore();
   const [check, setCheck] = useState<Check | null>(null);
   const names = chosenNames(goal, guide.slots);
@@ -206,10 +207,13 @@ function Look({ goal }: { goal: Goal }) {
                   <span className="font-semibold">{v.label || v.name}</span>
                   {v.label && v.label !== v.name && <span className="text-sm text-muted">{v.name}</span>}
                 </div>
-                <label className="flex items-center gap-2 text-sm">
-                  <MeasureIcon measure={v.measure} className="text-ink" />
-                  <span className="sr-only">How {v.label || v.name} is measured</span>
+                <div className="flex items-center gap-2 text-sm">
+                  {/* The select says its own value; its name reads "How it is measured: <the question>" (#281). */}
+                  <span aria-hidden="true" className="inline-flex">
+                    <MeasureIcon measure={v.measure} className="text-ink" />
+                  </span>
                   <select
+                    aria-label={`How it is measured: ${v.label || v.name}`}
                     value={v.measure}
                     onChange={(e) => void transform({ op: 'variable', name: v.name, measure: e.target.value })}
                     className="min-h-control rounded-md border border-edge bg-surface px-2 text-sm"
@@ -222,7 +226,7 @@ function Look({ goal }: { goal: Goal }) {
                         </option>
                       ))}
                   </select>
-                </label>
+                </div>
               </div>
               <p className="text-sm text-muted">{MEASURE_HELP[v.measure]}</p>
               <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
@@ -447,7 +451,7 @@ function Footer({ goal }: { goal: Goal | null }) {
   const next = guide.step === 'variables' ? ({ step: 'look', label: 'Look at these variables', ok: ready } as const) : guide.step === 'look' ? ({ step: 'choose', label: 'Find the right test', ok: ready } as const) : null;
   if (!back && !next) return null;
   return (
-    <footer className="flex items-center justify-between gap-3 border-t border-divider bg-surface px-7 py-3">
+    <footer data-toasts-clear className="flex items-center justify-between gap-3 border-t border-divider bg-surface px-7 py-3">
       {back ? (
         <Button onClick={() => go(back)}>
           Back

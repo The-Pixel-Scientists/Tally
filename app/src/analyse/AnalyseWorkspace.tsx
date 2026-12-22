@@ -272,7 +272,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
         )}
       </div>
 
-      <footer className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-divider bg-canvas/60 px-7 py-3">
+      <footer data-toasts-clear className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-divider bg-canvas/60 px-7 py-3">
         <p className="mr-auto text-sm text-muted" role="status">
           {needs ?? (cannotReplay ? 'There is no recorded answer for this analysis. It runs once the engine is connected.' : 'Ready to run.')}
         </p>

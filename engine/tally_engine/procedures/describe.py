@@ -4,6 +4,7 @@ multiple response."""
 from __future__ import annotations
 
 import math
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -11,7 +12,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem, code_key, missing_mask
-from ..results import (Result, bar_chart, box_chart, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
+from ..results import (Result, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 ANY = ("number", "text", "date")
@@ -714,20 +715,28 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         test_rows.append({"test": "Number of valid cases", "value": n, "df": "", "p": None, "_format": "int"})
         res.table(f"{title}: chi-square tests", [col("test", "", "text"), col("value", "Value"), col("df", "df", "text"), col("p", "p", "p")], test_rows, notes)
         strength = size_word(v, (0.1, 0.3, 0.5), ("negligible", "small", "moderate", "strong"))
-        if significant(p_main):
-            # Name the answer whose share differs most between the groups, and the two groups furthest apart on
-            # it. The groups are the columns, or the rows when the percentages are within rows. A group of
-            # fewer than SMALL_BASE cases is not held up as the example while two larger ones can be.
-            answers, groups = (table.T, counts.sum(axis=1)) if within_rows else (table, counts.sum(axis=0))
-            with np.errstate(divide="ignore", invalid="ignore"):
-                share = answers / answers.sum(axis=0)[None, :]
-            ok = groups >= SMALL_BASE if (groups >= SMALL_BASE).sum() >= 2 else groups > 0
-            seen = np.where(ok[None, :], share, np.nan)
-            i = int(np.nanargmax(np.nanmax(seen, axis=1) - np.nanmin(seen, axis=1)))
+        # Name the answer whose share differs most between the groups, and the two groups furthest apart on
+        # it. The groups are the columns, or the rows when the percentages are within rows. A group of
+        # fewer than SMALL_BASE cases is not held up as the example while two larger ones can be.
+        answers, groups = (table.T, counts.sum(axis=1)) if within_rows else (table, counts.sum(axis=0))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            share = answers / answers.sum(axis=0)[None, :]
+        ok = groups >= SMALL_BASE if (groups >= SMALL_BASE).sum() >= 2 else groups > 0
+        seen = np.where(ok[None, :], share, np.nan)
+        (what, al), (by_, gl) = ((cname, cl), (rname, rl)) if within_rows else ((rname, rl), (cname, cl))
+        with np.errstate(invalid="ignore"), warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            gaps = np.nanmax(seen, axis=1) - np.nanmin(seen, axis=1) if np.isfinite(seen).any() else np.array([np.nan])
+        example = np.isfinite(gaps).any() and ok.sum() >= 2
+        if example:
+            i = int(np.nanargmax(gaps))
             hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
-            (what, al), (by_, gl) = ((cname, cl), (rname, rl)) if within_rows else ((rname, rl), (cname, cl))
+            res.plain(f"The share answering “{al[i]}” differs most: {fmt_num(100 * share[i, hi], 0)}% among “{gl[hi]}” against {fmt_num(100 * share[i, lo], 0)}% among “{gl[lo]}”. {chance(p_main)}")
+        if significant(p_main) and example:
             res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association). "
                          f"For example, “{al[i]}” was {fmt_num(100 * share[i, hi], 1)}% among “{gl[hi]}” and {fmt_num(100 * share[i, lo], 1)}% among “{gl[lo]}”.")
+        elif significant(p_main):
+            res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association).")
         else:
             res.sentence(f"There was no significant association between {ctx.short(rname)} and {ctx.short(cname)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)}.")
     m_rows = []

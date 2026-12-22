@@ -6,6 +6,7 @@
 // way the table is sorted.
 
 import { cx } from '../fairfold/cx.ts';
+import { t } from '../i18n/index.ts';
 
 export type SortDir = 'asc' | 'desc';
 export type Sort = { key: string; dir: SortDir };
@@ -34,11 +35,18 @@ export function sortPositions(n: number, value: (i: number) => unknown, dir: Sor
 
 export function SortButton({ label, sort, sortKey, onSort, alignEnd }: { label: string; sort: Sort | null; sortKey: string; onSort: (next: Sort | null) => void; alignEnd?: boolean }) {
   const dir = sort?.key === sortKey ? sort.dir : null;
+  const name = label || t('First column');
   return (
     <button
       type="button"
       onClick={() => onSort(nextSort(sort, sortKey))}
-      aria-label={`${label || 'First column'}: ${dir === 'asc' ? 'sorted ascending. Sort descending' : dir === 'desc' ? 'sorted descending. Back to the original order' : 'sort ascending'}`}
+      aria-label={
+        dir === 'asc'
+          ? t('{name}: sorted ascending. Sort descending', { name })
+          : dir === 'desc'
+            ? t('{name}: sorted descending. Back to the original order', { name })
+            : t('{name}: sort ascending', { name })
+      }
       className={cx('group/sort -mx-1 inline-flex items-center gap-1 rounded-sm px-1 hover:text-ink', alignEnd && 'flex-row-reverse', dir && 'text-ink')}
     >
       {label}

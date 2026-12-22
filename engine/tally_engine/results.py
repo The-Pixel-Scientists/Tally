@@ -101,6 +101,14 @@ def significant(p, alpha: float = 0.05) -> bool:
     return p is not None and not (isinstance(p, float) and math.isnan(p)) and p < alpha
 
 
+def chance(p, what: str = "difference") -> str:
+    """Whether a finding is likely to be chance, in everyday words, for
+    Basic's first sentence (#275)."""
+    if p is None or (isinstance(p, float) and math.isnan(p)):
+        return ""
+    return f"A {what} this large is unlikely to be chance." if significant(p) else f"A {what} this small could easily be chance."
+
+
 def size_word(value: float, cuts: tuple[float, float, float], words=("negligible", "small", "medium", "large")) -> str:
     v = abs(value)
     for cut, word in zip(cuts, words):
@@ -123,32 +131,42 @@ class Result:
         self.new_file: dict | None = None
 
     # -- blocks
-    def heading(self, text: str) -> "Result":
+    def heading(self, text: str) -> Result:
         self.blocks.append({"type": "heading", "text": text})
         return self
 
-    def table(self, title: str, columns: list[dict], rows: list[dict], footnotes: list[str] | None = None, **extra) -> "Result":
+    def table(self, title: str, columns: list[dict], rows: list[dict], footnotes: list[str] | None = None, **extra) -> Result:
         self.blocks.append({"type": "table", "title": title, "columns": columns, "rows": clean(rows), "footnotes": [f for f in (footnotes or []) if f], **extra})
         return self
 
-    def sentence(self, text: str) -> "Result":
+    def sentence(self, text: str) -> Result:
         """The finding in plain words, written from a template."""
         self.blocks.append({"type": "sentence", "text": text})
         return self
 
-    def text(self, text: str) -> "Result":
+    def plain(self, text: str) -> Result:
+        """The answer in everyday words, with the counts that carry it, for
+        Basic to show first (#275): no statistics, just what happened and
+        whether it is likely to be chance. Expert and the exports keep the
+        finding in the usual form, so they leave it out. It goes before
+        every other block, after any plain sentence already there."""
+        at = next((i for i, b in enumerate(self.blocks) if not b.get("plain")), len(self.blocks))
+        self.blocks.insert(at, {"type": "sentence", "plain": True, "text": text})
+        return self
+
+    def text(self, text: str) -> Result:
         self.blocks.append({"type": "text", "text": text})
         return self
 
-    def notice(self, text: str, level: str = "info") -> "Result":
+    def notice(self, text: str, level: str = "info") -> Result:
         self.blocks.append({"type": "notice", "level": level, "text": text})
         return self
 
-    def chart(self, chart: dict) -> "Result":
+    def chart(self, chart: dict) -> Result:
         self.blocks.append({"type": "chart", "chart": clean(chart)})
         return self
 
-    def extend(self, other: "Result") -> "Result":
+    def extend(self, other: Result) -> Result:
         self.blocks.extend(other.blocks)
         return self
 
@@ -226,10 +244,13 @@ def answer_first(blocks: list[dict]) -> list[dict]:
     goes above the tables it was written from, so a reader has the answer
     before the working. A result with several findings (one for each measure,
     say) keeps each sentence beside its own tables."""
-    at = [i for i, b in enumerate(blocks) if b["type"] == "sentence"]
-    if len(at) != 1 or at[0] == 0:
-        return blocks
-    return [blocks[at[0]], *blocks[: at[0]], *blocks[at[0] + 1:]]
+    plain = [b for b in blocks if b.get("plain")]          # Basic's everyday words (#275) lead, wherever a notice was put
+    rest = [b for b in blocks if not b.get("plain")]
+    at = [i for i, b in enumerate(rest) if b["type"] == "sentence"]
+    if len(at) == 1 and at[0] != 0:
+        rest = [rest[at[0]], *rest[: at[0]], *rest[at[0] + 1:]]
+    out = [*plain, *rest]
+    return blocks if out == blocks else out
 
 
 # ---------------------------------------------------------------- charts
