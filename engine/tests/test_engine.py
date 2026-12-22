@@ -1156,8 +1156,9 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     from pptx import Presentation
 
     f = upload(client, data("study"))
-    run = [client.post(f"/files/{f['id']}/run", json={"procedure": p, "spec": {"slots": s}}, headers=ME).json()["result"]
-           for p, s in (("frequencies", {"vars": ["region"]}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}), ("frequencies", {"vars": ["score1"]}))]
+    run = [client.post(f"/files/{f['id']}/run", json={"procedure": p, "spec": {"slots": s, "options": o}}, headers=ME).json()["result"]
+           for p, s, o in (("frequencies", {"vars": ["region"]}, {}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}, {"percentages": ["row", "col", "total"]}),
+                           ("frequencies", {"vars": ["score1"]}, {}))]
     at = next(i for i, b in enumerate(run[0]["blocks"]) if b["type"] == "chart")
     key = f"{run[0]['id']}/{at}"
     charts = {key: {"description": "A bar chart: North has the most.", "table": {"caption": "Region", "columns": ["Region", "Per cent"], "rows": [["North", "31"]]}}}
@@ -1193,12 +1194,16 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     on_slides = " \n".join(w for sl in slides for w in said(sl))
     report = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME).json()
     for b in report["blocks"]:
-        for w in [b.get(k) or "" for k in ("text", "caption", "source", "note")] + b.get("columns", []) + [c for r in b.get("rows", []) for c in r]:
+        rows = b.get("rows", [])[:36]                 # a table stops after three slides, and says so
+        for w in [b.get(k) or "" for k in ("text", "caption", "source", "note")] + b.get("columns", []) + [c for r in rows for c in r]:
             assert w in on_slides, w
     undrawn = [sl for sl in slides if any(w.startswith("[Chart: ") for w in said(sl))]
     assert undrawn, "a chart with no picture is named on its slide"
-    long = next(b for b in report["blocks"] if b["kind"] == "table" and len(b["rows"]) > 12)
+    long = next(b for b in report["blocks"] if b["kind"] == "table" and 12 < len(b["rows"]) <= 36)
     assert any(sl.shapes.title.text == long["caption"] + " (continued)" for sl in slides)
+    longest = next(b for b in report["blocks"] if b["kind"] == "table" and len(b["rows"]) > 36)
+    assert sum(sl.shapes.title.text.startswith(longest["caption"]) for sl in slides) == 3
+    assert f"The first 36 of {len(longest['rows'])} rows: the whole table is in the Word and Excel downloads." in on_slides
 
 
 def test_the_word_file_is_built_to_be_read_out(client):
@@ -1233,6 +1238,63 @@ def test_the_word_file_is_built_to_be_read_out(client):
     assert run["blocks"][at]["chart"]["headline"] in captions
     [picture] = doc.inline_shapes
     assert picture._inline.docPr.get("descr") == "A bar chart: North has the most."
+
+
+def test_the_column_that_names_the_rows_lines_up_at_the_start_in_every_export(client):
+    """Issue #271: the first column names each row ("a", "Total valid"), so
+    it lines up at the start as on the page, whatever its format; the
+    figures line up at the end."""
+
+    from docx import Document
+    from openpyxl import load_workbook
+    from pptx import Presentation
+
+    from tally_engine import export
+    item = {"id": "r", "title": "Counts", "blocks": [{"type": "table", "title": "Counts", "columns": [
+        {"key": "value", "label": "Value", "format": "auto"}, {"key": "count", "label": "Count", "format": "int"}, {"key": "note", "label": "Note", "format": "text"}],
+        "rows": [{"value": 1, "count": 5, "note": "x"}, {"value": "Total valid", "count": 5, "note": "", "_total": True}]}]}
+    meta = {"name": "f"}
+    table = next(b for b in export.to_blocks([item], meta, {})["blocks"] if b["kind"] == "table")
+    assert table["align"] == ["start", "end", "start"]
+    doc = Document(io.BytesIO(export.export([item], meta, "docx")[0]))
+    assert [[str(c.paragraphs[0].alignment) for c in row.cells] for row in doc.tables[0].rows] == [["LEFT (0)", "RIGHT (2)", "LEFT (0)"]] * 3
+    ws = load_workbook(io.BytesIO(export.export([item], meta, "xlsx")[0])).active
+    cells = [c for row in ws.iter_rows() for c in row if c.value in ("Value", "Count", 1, 5, "Total valid")]
+    assert {c.value: c.alignment.horizontal for c in cells} == {"Value": "left", "Count": "right", 1: "left", 5: "right", "Total valid": "left"}
+    page = export.export([item], meta, "html")[0].decode()
+    assert '<th scope="col" class="t">Value</th>' in page and '<td class="t">1</td>' in page and '<td class="">5</td>' in page
+    deck = Presentation(io.BytesIO(export.export([item], meta, "pptx")[0]))
+    grid = next(sh.table for sl in deck.slides for sh in sl.shapes if sh.has_table)
+    assert [str(grid.cell(1, j).text_frame.paragraphs[0].alignment) for j in range(3)] == ["LEFT (1)", "RIGHT (3)", "LEFT (1)"]
+
+
+def test_a_long_chart_table_stays_out_of_printed_reports(client):
+    """Issue #272: a scatter plot's 200 points filled pages of the PDF and
+    most of a deck. Past 25 rows a chart's data stays out of the PDF, Word
+    and slides, which say where it is; Excel and the web page keep it."""
+    from docx import Document
+    from openpyxl import load_workbook
+
+    f = upload(client, data("study"))
+    run = client.post(f"/files/{f['id']}/run", json={"procedure": "correlations", "spec": {"slots": {"vars": ["score1", "score2"]}}}, headers=ME).json()["result"]
+    at = next(i for i, b in enumerate(run["blocks"]) if b["type"] == "chart")
+    key = f"{run['id']}/{at}"
+    points = [[f"{i}.5", f"{200 - i}.25"] for i in range(200)]
+    charts = {key: {"description": "Points rising together.", "table": {"caption": "Points", "columns": ["score1", "score2"], "rows": points}}}
+    url = f"/files/{f['id']}/output/export"
+    blocks = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME).json()["blocks"]
+    at_chart = next(i for i, b in enumerate(blocks) if b.get("key") == key)
+    assert blocks[at_chart + 1] == {"kind": "note", "text": "The data behind this chart, 200 rows, is in the Excel download and the web page."}
+    assert not any(b["kind"] == "table" and b["caption"] == "Points" for b in blocks)
+    word = Document(io.BytesIO(client.post(url, json={"format": "docx", "charts": charts}, headers=ME).content))
+    assert "199.5" not in "".join(c.text for t in word.tables for row in t.rows for c in row.cells)
+    assert any("200 rows, is in the Excel download" in p.text for p in word.paragraphs)
+    book = load_workbook(io.BytesIO(client.post(url, json={"format": "xlsx", "charts": charts}, headers=ME).content))
+    assert sum(c.value == "199.5" for ws in book.worksheets for row in ws.iter_rows() for c in row) == 1
+    assert "<td>199.5</td>" in client.post(url, json={"format": "html", "charts": charts}, headers=ME).text
+    short = {key: {**charts[key], "table": {**charts[key]["table"], "rows": points[:25]}}}
+    kept = client.post(url, json={"format": "blocks", "charts": short}, headers=ME).json()["blocks"]
+    assert any(b["kind"] == "table" and b["caption"] == "Points" and len(b["rows"]) == 25 for b in kept)
 
 
 def test_a_new_run_keeps_the_changes_made_to_its_charts(client):

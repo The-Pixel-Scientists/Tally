@@ -26,6 +26,13 @@ def cell_text(row: dict, column: dict) -> str:
     return format_value(row.get(column["key"]), fmt)
 
 
+def at_start(columns: list[dict], j: int) -> bool:
+    """Whether a table's column j lines up at the start (left), as the page
+    shows it: the first column, which names each row, and any text column.
+    The rest are figures, lined up at the end (#271)."""
+    return j == 0 or columns[j].get("format") == "text"
+
+
 def table_cells(block: dict) -> list[list[str]]:
     """The body of a table as text, with a merged column's repeats blanked."""
     cols = block["columns"]
@@ -85,6 +92,20 @@ def chart_words(sent) -> dict[str, dict]:
 
 
 DESCRIPTION, CELL, TABLE_ROWS, TABLE_COLS = 2000, 200, 500, 50
+CHART_ROWS_IN_PRINT = 25        # a chart's data past this many rows stays out of a printed report (#272)
+
+
+def printed_data(table: dict | None) -> tuple[dict | None, str]:
+    """The data behind a chart as a printed report (PDF, Word, slides)
+    shows it: the table when it is short, and otherwise a line saying where
+    it is. A scatter plot's points fill pages that nobody reads, while the
+    chart and its description say what they show; the web page keeps them
+    folded away and Excel keeps them all."""
+    if not table:
+        return None, ""
+    if len(table["rows"]) <= CHART_ROWS_IN_PRINT:
+        return table, ""
+    return None, f"The data behind this chart, {len(table['rows']):,} rows, is in the Excel download and the web page."
 
 
 def source_line(chart: dict) -> str:
@@ -225,7 +246,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
             elif kind == "table":
                 cols = block["columns"]
                 table(block["title"], [c.get("label") or "" for c in cols], table_cells(block),
-                      ["start" if c.get("format") == "text" else "end" for c in cols], " ".join(block.get("footnotes") or []))
+                      ["start" if at_start(cols, j) else "end" for j in range(len(cols))], " ".join(block.get("footnotes") or []))
             elif kind == "chart":
                 key = f"{result.get('id')}/{i}"
                 chart, said = block["chart"], charts.get(key)
@@ -235,8 +256,10 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
                     blocks.append({"kind": "note", "text": chart["subtitle"]})
                 blocks.append({"kind": "chart", "key": key, "svg": ((pictures or {}).get(key) or {}).get("light", ""), "description": (said or {}).get("description") or "",
                                "caption": chart.get("headline") or "", "source": source_line(chart)})
-                if said and said["table"]:
-                    t = said["table"]
+                t, instead = printed_data(said and said["table"])
+                if instead:
+                    blocks.append({"kind": "note", "text": instead})
+                if t:
                     table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
         blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
     return {"title": TITLE, "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
@@ -300,7 +323,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     cell = table.rows[0].cells[j]
                     cell.text = c.get("label") or ""
                     for par in cell.paragraphs:
-                        par.alignment = WD_ALIGN_PARAGRAPH.LEFT if c.get("format") == "text" else WD_ALIGN_PARAGRAPH.RIGHT
+                        par.alignment = WD_ALIGN_PARAGRAPH.LEFT if at_start(cols, j) else WD_ALIGN_PARAGRAPH.RIGHT
                         for r in par.runs:
                             r.bold = True
                             r.font.size = Pt(9)
@@ -310,7 +333,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                         cell = table.rows[r_i + 1].cells[j]
                         cell.text = text
                         for par in cell.paragraphs:
-                            par.alignment = WD_ALIGN_PARAGRAPH.LEFT if cols[j].get("format") == "text" else WD_ALIGN_PARAGRAPH.RIGHT
+                            par.alignment = WD_ALIGN_PARAGRAPH.LEFT if at_start(cols, j) else WD_ALIGN_PARAGRAPH.RIGHT
                             for r in par.runs:
                                 r.font.size = Pt(9)
                                 r.bold = total
@@ -353,8 +376,13 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     run = doc.add_paragraph().add_run(source_line(chart))
                     run.font.size = Pt(8.5)
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
-                if said and said["table"]:
-                    chart_table_docx(doc, said["table"], Pt)
+                shown, instead = printed_data(said and said["table"])
+                if shown:
+                    chart_table_docx(doc, shown, Pt)
+                elif instead:
+                    run = doc.add_paragraph().add_run(instead)
+                    run.italic = True
+                    run.font.size = Pt(8.5)
         if result.get("note"):
             note_docx(doc, result["note"], figure)
     out = io.BytesIO()
@@ -427,6 +455,7 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
 
 SLIDE_W, SLIDE_H = 12_192_000, 6_858_000      # 16:9, in EMU (33.867 cm by 19.05 cm)
 SLIDE_ROWS = 12                                # table rows on one slide before it carries on
+SLIDE_TABLE_SLIDES = 3                         # a table carries on over at most this many slides
 SLIDE_CHARS = 900                              # words on one slide before they carry on
 
 
@@ -436,8 +465,8 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
     as the slide title, the picture the page drew, with the description as
     its alternative text and in the speaker notes, and its source beneath.
     The shapes go in the order they are read: title, picture, source. A
-    table goes on as a plain table, carried on over more slides when it is
-    long, and the words of a result go on a slide before its charts. Only
+    table goes on as a plain table, carried on over up to three slides when
+    it is long (a longer one stops there and says where the rest is), and the words of a result go on a slide before its charts. Only
     the default layouts, plain text boxes, pictures and tables are used, so
     the deck opens the same in PowerPoint, Keynote, Google Slides and
     LibreOffice. A chart with no picture is named on its slide instead."""
@@ -528,12 +557,16 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
             notes(s, b["description"])
         elif kind == "table":
             flush()
-            columns, rows = b["columns"], b["rows"]
+            columns, rows, note = b["columns"], b["rows"], b["note"]
+            most = SLIDE_ROWS * SLIDE_TABLE_SLIDES
+            if len(rows) > most:            # nobody presents seven slides of one table: the rest is in the other downloads
+                note = " ".join(x for x in (f"The first {most} of {len(rows)} rows: the whole table is in the Word and Excel downloads.", note) if x)
+                rows = rows[:most]
             size = 14 if len(columns) <= 5 else 12 if len(columns) <= 8 else 10
             for start in range(0, max(len(rows), 1), SLIDE_ROWS):
                 part = rows[start:start + SLIDE_ROWS]
                 s = slide(b["caption"] + (" (continued)" if start else "") if b["caption"] else heading)
-                low = SLIDE_H - margin - (457_200 if b["note"] else 0)
+                low = SLIDE_H - margin - (457_200 if note else 0)
                 shape = s.shapes.add_table(len(part) + 1, max(len(columns), 1), margin, top, width, Emu(min(low - top, 370_000 * (len(part) + 1))))
                 grid = shape.table
                 align = b.get("align") or ["start"] * len(columns)
@@ -545,8 +578,8 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
                             p.alignment = PP_ALIGN.LEFT if align[c] == "start" else PP_ALIGN.RIGHT
                             for run in p.runs:
                                 run.font.size, run.font.bold = Pt(size), r == 0
-                if b["note"] and start + SLIDE_ROWS >= len(rows):
-                    text_box(s, [(b["note"], 12, True)], Emu(low), Emu(457_200))
+                if note and start + SLIDE_ROWS >= len(rows):
+                    text_box(s, [(note, 12, True)], Emu(low), Emu(457_200))
     flush()
     out = io.BytesIO()
     deck.save(out)
@@ -633,7 +666,7 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                 for j, c in enumerate(cols, start=1):
                     cell = ws.cell(r, j, c.get("label") or "")
                     cell.font = Font(bold=True)
-                    cell.alignment = Alignment(horizontal="left" if c.get("format") == "text" else "right", wrap_text=True, vertical="bottom")
+                    cell.alignment = Alignment(horizontal="left" if at_start(cols, j - 1) else "right", wrap_text=True, vertical="bottom")
                     widths[j] = max(widths.get(j, 8), min(len(c.get("label") or ""), 28))
                 r += 1
                 last = {}
@@ -656,6 +689,7 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                             cell.number_format = "#,##0" if fmt == "n" and abs(v) >= COUNT_WHOLE_FROM else EXCEL_FORMATS[fmt]
                         if row.get("_total"):
                             cell.font = Font(bold=True)
+                        cell.alignment = Alignment(horizontal="left" if at_start(cols, j - 1) else "right")
                         if isinstance(v, str):
                             widths[j] = max(widths.get(j, 8), min(len(v), 40))
                     r += 1
@@ -734,10 +768,10 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
                 out.append(f"<p class=\"notice\">{e(block['text'])}</p>")
             elif kind == "table":
                 cols = block["columns"]
-                head = "".join(f"<th scope=\"col\" class=\"{'t' if c.get('format') == 'text' else ''}\">{e(c.get('label') or '')}</th>" for c in cols)
+                head = "".join(f"<th scope=\"col\" class=\"{'t' if at_start(cols, j) else ''}\">{e(c.get('label') or '')}</th>" for j, c in enumerate(cols))
                 rows = []
                 for line, row in zip(table_cells(block), block["rows"]):
-                    cells = "".join(f"<td class=\"{'t' if c.get('format') == 'text' else ''}\">{e(text)}</td>" for c, text in zip(cols, line))
+                    cells = "".join(f"<td class=\"{'t' if at_start(cols, j) else ''}\">{e(text)}</td>" for j, text in enumerate(line))
                     rows.append(f"<tr{' class=\"total\"' if row.get('_total') else ''}>{cells}</tr>")
                 out.append(f"<div class=\"wrap\"><table><caption>{e(block['title'])}</caption><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
                 out.extend(f"<p class=\"fn\">{e(f)}</p>" for f in block.get("footnotes") or [])
