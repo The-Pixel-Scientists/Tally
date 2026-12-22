@@ -95,7 +95,7 @@ def load(data, reading: dict) -> tuple[pd.DataFrame, dict]:
         elif kind == "text":
             df[name] = s.map(lambda x: None if x is None or x != x else code_key(x)).astype("object")
     described = {v["name"]: v for v in variables}
-    described.update({n: {k: v[k] for k in ("label", "measure", "values", "missing", "missing_range", "decimals") if k in v} for n, v in told.items()})
+    described.update({n: {k: v[k] for k in ("label", "measure", "values", "missing", "missing_range", "decimals", "matched") if k in v} for n, v in told.items()})
     names = set(df.columns)
     weight = reading.get("weight")
     design = reading.get("design") if weight else None

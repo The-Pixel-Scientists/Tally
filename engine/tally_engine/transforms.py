@@ -414,6 +414,10 @@ def edit_variable(meta, df, o):
         meta["split"] = [new_name if s == n else s for s in meta.get("split") or []]
         for s in meta.get("sets") or []:
             s["vars"] = [new_name if v == n else v for v in s["vars"]]
+        for matched in [v["matched"] for v in meta["variables"] if v.get("matched")]:       # what a weight was matched to (#296)
+            matched["start"] = new_name if matched["start"] == n else matched["start"]
+            for m in matched["margins"]:
+                m["vars"] = [new_name if v == n else v for v in m["vars"]]
         if meta.get("filter") and n in _safe_names(meta["filter"]["expr"]):
             meta["filter"]["expr"] = re.sub(rf"\b{re.escape(n)}\b", new_name, meta["filter"]["expr"])
         return {"df": df.rename(columns={n: new_name}), "known": {new_name: var}, "say": f"{n} renamed {new_name}."}

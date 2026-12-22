@@ -290,8 +290,36 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             "decimals": int(k["decimals"]) if isinstance(k.get("decimals"), int) and kind == "number" else (guess_decimals(s) if kind == "number" else 0),
             "stats": stats,
         }
+        matched = clean_matched(k.get("matched")) if kind == "number" else None
+        if matched:
+            v["matched"] = matched
         out.append(v)
     return out
+
+
+def clean_matched(raw) -> dict | None:
+    """What a weight says of the population figures it was matched to, when
+    they are known for certain (#296, procedures/weighting.py):
+    {"margins": [{"vars": ["gender"], "cells": [{"at": ["1"], "share": 0.51}]}],
+    "start": the weight it started from, or None}. The shares are of all the
+    cases with a weight, so those with no answer are the rest. It can come
+    from a project someone else made, so anything else is dropped."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("margins"), list) or not 0 < len(raw["margins"]) <= 12 or not isinstance(raw.get("start"), (str, type(None))):
+        return None
+    margins = []
+    for m in raw["margins"]:
+        if not isinstance(m, dict) or not isinstance(m.get("vars"), list) or not isinstance(m.get("cells"), list) or not 0 < len(m["cells"]) <= 400:
+            return None
+        names, cells = m["vars"], []
+        if not 0 < len(names) <= 12 or not all(isinstance(n, str) for n in names):
+            return None
+        for c in m["cells"]:
+            if not (isinstance(c, dict) and isinstance(c.get("at"), list) and len(c["at"]) == len(names) and all(isinstance(a, str) for a in c["at"])
+                    and isinstance(c.get("share"), (int, float)) and 0 < c["share"] <= 1):
+                return None
+            cells.append({"at": list(c["at"]), "share": float(c["share"])})
+        margins.append({"vars": list(names), "cells": cells})
+    return {"margins": margins, "start": raw["start"]}
 
 
 # ---------------------------------------------------------------- reading a file someone uploads
