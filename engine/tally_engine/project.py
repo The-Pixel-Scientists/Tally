@@ -47,7 +47,7 @@ FORMAT = "tally-project"
 VERSION = 1
 EXTENSION = ".tally"
 MEMBERS = ("tally.json", "meta.json", "data.parquet", "output.json")
-MOST_JSON = 64 * 1024 * 1024          # meta.json or output.json, unpacked
+MOST_JSON = 256 * 1024 * 1024         # meta.json or output.json, unpacked: a full Report of big charts and tables
 MOST_RESULTS = 1000
 KEPT = ("name", "variables", "weight", "design", "filter", "split", "sets", "base", "report")
 
@@ -81,6 +81,9 @@ def _save(files: Files, file_id: str, path: str | None) -> dict:
     saved_at = iso()
     output = files.read_output(file_id)
     described = {k: meta.get(k) for k in KEPT if k in meta}
+    results = json.dumps(output, ensure_ascii=False).encode("utf-8")
+    if len(results) > MOST_JSON:        # it would save, and then not open
+        raise Problem(f"This Report is too large to save in a project ({len(results) // 2 ** 20:,} MB of results; the most is {MOST_JSON // 2 ** 20:,} MB). Remove some results with large charts or tables first.")
     head = {"format": FORMAT, "version": VERSION, "engine": __version__, "saved_at": saved_at}
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tally-", suffix=".part")
     os.close(fd)
@@ -90,7 +93,7 @@ def _save(files: Files, file_id: str, path: str | None) -> dict:
             z.writestr("meta.json", json.dumps(described, ensure_ascii=False))
             with z.open(zipfile.ZipInfo("data.parquet", date_time=_now_tuple()), "w", force_zip64=True) as out:   # stored: Parquet is compressed already
                 files.store.copy_into(files.data_key(meta), out)
-            z.writestr("output.json", json.dumps(output, ensure_ascii=False))
+            z.writestr("output.json", results)
         give_mode(tmp, target)
         os.replace(tmp, target)
     except PermissionError:

@@ -67,6 +67,7 @@ MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "bayes",
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
+STILL_MET = 1e-4                # how far a weight's shares may be from the figures it was matched to (raking stops within 5e-5)
 MOST_COUNTED = 3_000_000        # cases a frequency weight may stand for
 
 
@@ -362,7 +363,59 @@ class Ctx:
             self.shared[key] = {"ok": ok, "stratum": pd.Series(stratum, index=part.index), "cluster": pd.Series(codes, index=part.index),
                                 "clusters_in": clusters_in, "strata": int(len(clusters_in)), "clusters": int(len(np.unique(codes))) if cluster else len(codes),
                                 "lonely": int(np.sum(clusters_in == 1)), "by": cluster, "set_aside": set_aside}
+            whole = survey.Design(stratum, codes, clusters_in, own=not cluster)
+            known = self._known(ok, w[ok].to_numpy(dtype="float64"), whole)
+            if known is not None:
+                self.shared[key].update(known=known, place=pd.Series(np.arange(len(part)), index=part.index))
         return self.shared[key]
+
+    @property
+    def matched(self) -> dict | None:
+        """What the weight says it was matched to, when the figures are known for certain (#296)."""
+        return (self.vars.get(self.weight) or {}).get("matched") if self.weighted else None
+
+    def _known(self, ok: pd.Series, w: np.ndarray, whole: "survey.Design") -> "survey.Known | None":
+        """The population figures the weight was matched to, as long as the
+        cases still give them. Once a category is recoded, cases are taken
+        out or a stratum is missing they no longer do, and the weight is
+        then like any other: its standard errors take no credit."""
+        matched = self.matched
+        if not matched:
+            return None
+        start, margins = matched["start"], matched["margins"]
+        names = list(dict.fromkeys([n for m in margins for n in m["vars"]] + ([start] if start else [])))
+        if any(n not in self.vars for n in names):
+            return None
+        df = apply_missing(self.files.read_frame(self.meta, names), self.meta)[ok]
+        base = pd.to_numeric(df[start], errors="coerce").to_numpy(dtype="float64") if start else np.ones(len(df))
+        if not np.all(np.isfinite(base) & (base > 0)):
+            return None
+        codes, blanks, total = [], [], w.sum()
+        for m in margins:
+            keys = [df[n].map(code_key, na_action="ignore") for n in m["vars"]]
+            blank = np.any([k.isna().to_numpy() for k in keys], axis=0)
+            place = {tuple(c["at"]): i for i, c in enumerate(m["cells"])}
+            at = np.array([len(place) if gone else place.get(cell, -1) for gone, cell in zip(blank, zip(*keys))], dtype="int64")
+            if np.any(at < 0) or len(place) != len(m["cells"]):
+                return None
+            shares = np.array([c["share"] for c in m["cells"]])
+            if np.abs(np.bincount(at, weights=w, minlength=len(place) + 1)[: len(place)] / total - shares).max() > STILL_MET:
+                return None
+            codes.append(at)
+            blanks.append(len(place) if blank.any() else None)
+        self.used.update(names)
+        return survey.Known(w, base, codes, whole, blanks)
+
+    def known_note(self) -> str:
+        """What a result says when its standard errors allow for known figures."""
+        if not self.matched:
+            return ""
+        taken = self.shared.get("known_taken") or [bool(self.sample().get("known"))]
+        on = list(dict.fromkeys(self.short(n, 40) for m in self.matched["margins"] for n in m["vars"] if n in self.vars))
+        if not all(taken):
+            return (f"{self.weight} was made to match known population figures, but the cases used here no longer do: some have been changed or taken out since, or have no stratum or cluster. "
+                    "Margins of error take no credit for the figures. If the data have changed, make the weight again to put that right.")
+        return f"Margins of error allow for the population figures being known ({', '.join(on)}), which narrows those of anything related to them."
 
     def w(self, frame: pd.DataFrame, cluster: str | None = None) -> np.ndarray:
         """The weights of a frame's cases (a frame from .frame(), or some of
@@ -373,8 +426,11 @@ class Ctx:
         s = self.sample(cluster)
         if s is None:
             return w
+        if self.matched:            # a model with clusters of its own may not have what the file's design has: say what was used
+            self.shared.setdefault("known_taken", []).append(bool(s.get("known")))
         try:
-            return survey.Weights(w, survey.Design(s["stratum"].loc[frame.index].to_numpy(), s["cluster"].loc[frame.index].to_numpy(), s["clusters_in"], own=not s["by"]))
+            return survey.Weights(w, survey.Design(s["stratum"].loc[frame.index].to_numpy(), s["cluster"].loc[frame.index].to_numpy(), s["clusters_in"], own=not s["by"],
+                                                         known=s.get("known"), rows=s["place"].loc[frame.index].to_numpy() if s.get("known") else None))
         except KeyError:
             raise RuntimeError("an analysis renumbered its cases, or kept one with no cluster, so their strata and clusters cannot be found")
 
@@ -531,6 +587,8 @@ def reading_of(meta: dict, used: set, named: set | None = None) -> dict:
             d["missing_range"] = list(v["missing_range"])
         if v["type"] == "number":
             d["decimals"] = int(v.get("decimals") or 0)
+        if v.get("matched") and v["name"] == design["weight"]:
+            d["matched"] = v["matched"]
         variables[v["name"]] = d
     out = {"weight": design["weight"], "filter": (meta.get("filter") or {}).get("expr") or None,
            "split": list(meta.get("split") or []), "variables": variables}
@@ -687,7 +745,8 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
         name = safe_var_name(item["name"], taken)
         values = item["values"]
         df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
-        known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
+        known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {}),
+                       **({"matched": item["matched"]} if item.get("matched") else {})}
         names.append(name)
         if item.get("weight"):              # a weight, to be used from now on; the sample's strata and clusters still hold
             design = design_of_file(meta)
@@ -715,8 +774,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     spec = clean_spec(proc, spec, ctx if proc.needs_file else None)
 
     def one(c):
-        # With strata or clusters on, an estimate made without them stops the analysis (engine/survey.py).
-        guard = survey.expects_design.set(bool(c is not None and c.complex and proc.weights == "survey"))
+        # With strata, clusters or known population figures on, an estimate made without them stops the analysis (engine/survey.py).
+        guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
             return proc.fn(c, spec["slots"], spec["options"])
         except Problem:
@@ -783,6 +842,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
     elif ctx is not None and ctx.complex and proc.weights == "survey" and not shared.get("said_design"):
         result.notice(ctx.design_note())
+    if ctx is not None and ctx.matched and proc.weights == "survey":
+        result.notice(ctx.known_note())
     out = result.to_dict()
     out["spec"] = spec
     out.update(effects)

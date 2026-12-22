@@ -886,7 +886,12 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [keepSetup],
   );
 
-  const [guide, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
+  const [guided, setGuide] = useState<Guide>({ step: 'goal', goal: null, slots: {} });
+  // A variable may be renamed or deleted, or another file opened, with the guide part way through.
+  const guide = useMemo<Guide>(() => {
+    const there = new Set(file?.variables.map((v) => v.name));
+    return { ...guided, slots: Object.fromEntries(Object.entries(guided.slots).map(([role, names]) => [role, names.filter((n) => there.has(n))])) };
+  }, [guided, file?.variables]);
 
   const value = useMemo<Store>(
     () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),

@@ -279,6 +279,26 @@ def test_nothing_drops_off_a_full_report_to_make_room_for_one_put_back(client, f
     assert [x["id"] for x in client.post(f"/files/{file_id}/output/n0/restore").json()["results"]] == [f"n{i}" for i in range(OUTPUT_LIMIT)]
 
 
+def test_a_full_report_refuses_a_new_result_and_keeps_every_old_one(client, files, file_id):
+    """It used to drop the oldest, saying nothing."""
+    from tally_engine.app import OUTPUT_LIMIT
+    from tally_engine.project import MOST_RESULTS
+
+    assert OUTPUT_LIMIT >= MOST_RESULTS         # or a run in a large project, opened again, would cost it results
+    full = [{"id": f"n{i}", "kind": "note", "text": "x"} for i in range(OUTPUT_LIMIT)]
+    files.write_output(file_id, full)
+    before = files.read_meta(file_id)["variables"]
+    ask = {"procedure": "kmeans", "spec": {"slots": {"vars": ["age", "income"]}, "options": {"save": True}}}
+    r = client.post(f"/files/{file_id}/run", json=ask)
+    assert r.status_code == 400 and "Remove some first" in r.text
+    assert client.post(f"/files/{file_id}/output/replay", json={"from": file_id, "ids": ["n0"]}).status_code == 400
+    assert client.post(f"/files/{file_id}/output", json={"kind": "note", "text": "One more"}).status_code == 400
+    assert files.read_output(file_id) == full and files.read_meta(file_id)["variables"] == before
+    # A preview keeps nothing, so it needs no room.
+    ask["spec"]["options"]["save"] = False
+    assert client.post(f"/files/{file_id}/run", json={**ask, "keep": False}).status_code == 200
+
+
 def test_a_damaged_report_does_not_keep_the_person_from_their_data(client, store, file_id):
     store.write(f"files/{file_id}/output.json", b'[{"id": "a"}]}, {"id"')
     items = client.get(f"/files/{file_id}/output").json()["results"]

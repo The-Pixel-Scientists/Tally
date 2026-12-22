@@ -42,7 +42,6 @@ export function ShortcutsDialog({ open, onOpenChange, groups, description }: Sho
       actions={
         <Button
           variant="primary"
-          data-autofocus
           onClick={() => {
             onOpenChange(false);
           }}
@@ -51,9 +50,12 @@ export function ShortcutsDialog({ open, onOpenChange, groups, description }: Sho
         </Button>
       }
     >
-      {groups.map((group) => (
+      {groups.map((group, at) => (
         <section key={group.title} className="flex flex-col gap-1">
-          <h3 className="text-body font-semibold text-ink">{group.title}</h3>
+          {/* Focus starts here and not on Close, which is below the fold: the list would open at its end (#279). */}
+          <h3 {...(at === 0 ? { tabIndex: -1, 'data-autofocus': true } : {})} className="text-body font-semibold text-ink outline-none">
+            {group.title}
+          </h3>
           <dl className="flex flex-col divide-y divide-divider">
             {group.shortcuts.map((shortcut) => (
               <div

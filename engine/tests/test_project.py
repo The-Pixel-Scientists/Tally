@@ -226,3 +226,13 @@ def test_a_project_reopens_as_the_finished_report(client, tmp_path):
             z.writestr(n, b)
     again = client.post("/files/open", json={"path": str(bad)}).json()["file"]
     assert "report" not in client.get(f"/files/{again['id']}").json()["file"]
+
+
+def test_a_report_too_large_to_open_again_is_not_saved(client, tmp_path, monkeypatch):
+    fid, _ = worked_on(client)
+    path = tmp_path / "Clinic.tally"
+    assert client.post(f"/files/{fid}/save", json={"path": str(path)}).status_code == 200
+    before = path.read_bytes()
+    monkeypatch.setattr("tally_engine.project.MOST_JSON", 1000)
+    r = client.post(f"/files/{fid}/save", json={"path": str(path)})
+    assert r.status_code == 400 and "too large to save" in r.text and path.read_bytes() == before

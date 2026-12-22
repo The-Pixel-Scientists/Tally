@@ -22,7 +22,8 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
         { keys: [mod, 'Shift', 'S'], does: t('Save the project somewhere new') },
         ...(desktop ? [{ keys: [mod, 'Shift', 'N'], does: t('Open a new window') }] : []),
         { keys: [mod, ','], does: t('Open Preferences') },
-        { keys: [mod, '/'], does: t('Show these shortcuts') },
+        { keys: ['?'], does: t('Show these shortcuts') },
+        { keys: [mod, '/'], does: t('Show these shortcuts, even while typing') },
       ],
     },
     {

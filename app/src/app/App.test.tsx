@@ -11,6 +11,7 @@ import { EngineError } from '../engine/client.ts';
 import type { Engine, EngineState } from '../engine/client.ts';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
+import { isResult } from '../engine/types.ts';
 import { App } from './App.tsx';
 import { reloadHints } from './hints.ts';
 import { reloadReading } from './reading.ts';
@@ -115,6 +116,21 @@ describe('Tally', () => {
     await user.click(within(last).getByRole('button', { name: /^Change and run again/ }));
     expect(await screen.findByRole('button', { name: 'Remove region' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Run Frequencies' })).toBeTruthy();
+  });
+
+  it('sets up a result again without a variable that has been renamed or deleted since', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const kept = await engine.output('SampleSurveyFile000001');
+    const result = kept.filter(isResult).find((r) => r.procedure === 'frequencies')!;
+    result.spec.slots = { vars: ['region', 'gone'] };
+    vi.spyOn(engine, 'output').mockResolvedValue([result]);
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Report/ }));
+    await user.click(await screen.findByRole('button', { name: /^Change and run again/ }));
+    expect(await screen.findByRole('button', { name: 'Remove region' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove gone' })).toBeNull();
   });
 
   it('puts focus back where it was when Find anything closes without a choice (#278)', async () => {

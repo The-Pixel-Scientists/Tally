@@ -136,6 +136,13 @@ countries that have few cases.
   for its effective sample size, which is the test many survey reports use. It makes no adjustment
   for the number of comparisons and says so. The Rao-Scott test of the whole table is the one that
   follows the strata and clusters.
+- **A weight can say that its population figures are known** (#296): ticking "These figures are known
+  for certain" when making it keeps what it was matched to with the weight (`matched` on the
+  variable, `datasets.clean_matched`). `Ctx._known` checks that the cases still give those shares,
+  and `survey.Known` then takes the part they explain out of every standard error, as R's
+  `calibrate` does. Recode a category or drop cases and the shares no longer hold: the result says
+  so, and its margins of error are the ordinary ones. So are those of a figure the weight itself
+  settles (the share of a raked category), where R gives nought.
 - **Power and sample size takes a design effect** (`procedures/plan.py`): the cases counted are the
   ones to collect, and the power is that of cases divided by the design effect. Left at 1, the
   figures are the R-checked ones.
@@ -143,7 +150,7 @@ countries that have few cases.
 ## Watch out for
 
 - An analysis that uses a survey weight must take it from `ctx.w(frame)`, never straight from the
-  weight's column. While a file has strata or clusters, an estimate asked for with plain weights
+  weight's column. While a file has strata, clusters or known population figures, an estimate asked for with plain weights
   stops with an error (`survey.expects_design`) instead of quietly giving the standard error of a
   simple random sample. `tests/test_design.py` runs every weighted analysis with a design on, and
   fails when a new one is not on its list.

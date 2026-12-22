@@ -281,6 +281,7 @@ def design_effect(w: np.ndarray) -> float:
              Opt("limit", "Cap the weights", "check", False, hint="Stops a few cases counting for a great deal. The population figures are still met."), Opt("cap", "No weight above this many times the average", "number", 5, min=1.01, max=1000, show_if={"limit": True}),
              Opt("total", "Size of the population (optional)", "number", None, min=1, max=1e11, hint="Weighted counts then estimate numbers of people. Empty: the weights average 1."),
              Opt("keep", "Add the weight to the file", "check", True), Opt("name", "Name of the weight", "text", "pop_weight", show_if={"keep": True}), Opt("use", "Weight the file by it from now on", "check", True, show_if={"keep": True}),
+             Opt("known", "These figures are known for certain", "check", False, show_if={"keep": True}, hint="Margins of error then allow for it, and are narrower for anything related to them. Right for a census or a register; leave it off when the figures are estimates, such as another survey's."),
              Opt("chart", "Chart of the sample beside the population", "check", True), Opt("spread", "Histogram of the weights", "check", False)],
     weights="none", split=False,
     about="Works out a survey weight from figures you know about the population, such as census shares. Shows how far the sample was from them, and what the weighting costs in precision.",
@@ -341,7 +342,7 @@ def rake_weights(ctx, slots, o):
     res.table("The sample and the population", ([] if crossed else [col("variable", "", "text")]) + [col("category", margins[0].title if crossed else "Category", "text"), col("n", "Cases", "int"), col("sample", "Sample", "pct"), col("population", "Population", "pct"), col("weighted", "Weighted", "pct"), col("mean", "Average weight")], rows,
               [f"Sample percentages start from {start}." if start else "", *notes,
                *[f"{int((g.codes < 0).sum()):,} {'case has' if int((g.codes < 0).sum()) == 1 else 'cases have'} no answer on {g.title}: they keep their share of the sample, and the percentages here are of the cases with an answer." for g in some],
-               ("Post-stratification." if len(margins) == 1 else f"Raking, settled in {rounds:,} rounds.") if cap is None else f"{'Post-stratification' if len(margins) == 1 else 'Raking'} with no weight above {cap:g} times the average."])
+               ("Post-stratification." if crossed else "With one variable, raking and post-stratification are the same thing." if len(margins) == 1 else f"Raking, settled in {rounds:,} rounds.") if cap is None else f"{'Post-stratification' if crossed else 'Raking'} with no weight above {cap:g} times the average."])
     q = np.percentile(w, [25, 50, 75])
     capped = int(np.sum(w >= cap * (1 - 1e-9))) if cap is not None else 0
     res.table("The weights", [col("n", "Cases", "int"), col("lo", "Smallest"), col("q1", "Lower quartile"), col("mid", "Median"), col("q3", "Upper quartile"), col("hi", "Largest"), col("deff", "Design effect"), col("size", "Effective sample size", "int")],
@@ -383,7 +384,8 @@ def rake_weights(ctx, slots, o):
         w = w * float(o["total"]) / n
         res.text(f"The weights add up to {float(o['total']):,.0f}, so weighted counts estimate numbers of people.")
     if o["keep"]:
-        res.save = [{"name": o["name"].strip() or "pop_weight", "label": f"Weight to match the population on {', '.join(ctx.short(x, 40) for x in names)}"[:400], "measure": "scale", "values": pd.Series(w, index=df.index), "weight": bool(o["use"])}]
+        res.save = [{"name": o["name"].strip() or "pop_weight", "label": f"Weight to match the population on {', '.join(ctx.short(x, 40) for x in names)}"[:400], "measure": "scale", "values": pd.Series(w, index=df.index), "weight": bool(o["use"]),
+                     **({"matched": {"start": start, "margins": [{"vars": g.names, "cells": [{"at": list(at), "share": float(x)} for at, x in zip(g.at, t)]} for g, t in zip(margins, wanted)]}} if o["known"] else {})}]
     # The same weights in a few lines: a gap is a category of its own, at the share it had, as above.
     want = []
     for g, t in zip(margins, wanted):
