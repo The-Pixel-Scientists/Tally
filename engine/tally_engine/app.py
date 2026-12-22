@@ -1159,7 +1159,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 return send(files, replay.script(items, meta["name"]).encode("utf-8"), "text/x-python; charset=utf-8", f"{name} {title or 'output'}.py", path)
             images = {}
             sent = data.get("images") if isinstance(data.get("images"), dict) else {}
-            for key, url in list(sent.items())[:300]:
+            for key, url in exporting.within_reason(sent).items():
                 if isinstance(url, str) and url.startswith("data:image/png;base64,") and len(url) < 3_000_000:
                     try:
                         png = base64.b64decode(url.split(",", 1)[1], validate=True)

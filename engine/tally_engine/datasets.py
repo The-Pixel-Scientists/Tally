@@ -319,7 +319,7 @@ def clean_matched(raw) -> dict | None:
                 return None
             cells.append({"at": list(c["at"]), "share": float(c["share"])})
         margins.append({"vars": list(names), "cells": cells})
-    return {"margins": margins, "start": raw["start"]}
+    return {"margins": margins, "start": raw.get("start")}
 
 
 # ---------------------------------------------------------------- reading a file someone uploads

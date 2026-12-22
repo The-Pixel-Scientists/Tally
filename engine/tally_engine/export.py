@@ -66,6 +66,14 @@ def counted(items: list[dict]) -> str:
     return f"{n} result{'s' if n != 1 else ''}"
 
 
+def within_reason(sent: dict) -> dict:
+    """What the page sends for each chart. More than a full Report could
+    sensibly hold is refused: the rest left out would go unnoticed."""
+    if len(sent) > MOST_CHARTS:
+        raise Problem(f"This Report has {len(sent):,} charts, and a download takes up to {MOST_CHARTS:,}. Leave some results out of the report first.")
+    return sent
+
+
 def chart_words(sent) -> dict[str, dict]:
     """What the page says about each chart it drew, by "<result id>/<block>":
     {description, table: {caption, columns, rows, note?} | None}, the same
@@ -77,7 +85,7 @@ def chart_words(sent) -> dict[str, dict]:
     out: dict[str, dict] = {}
     if not isinstance(sent, dict):
         return out
-    for key, v in list(sent.items())[:300]:
+    for key, v in within_reason(sent).items():
         if not isinstance(v, dict) or not isinstance(v.get("description"), str):
             continue
         table = v.get("table")
@@ -91,6 +99,7 @@ def chart_words(sent) -> dict[str, dict]:
     return out
 
 
+MOST_CHARTS = 10_000
 DESCRIPTION, CELL, TABLE_ROWS, TABLE_COLS = 2000, 200, 500, 50
 CHART_ROWS_IN_PRINT = 25        # a chart's data past this many rows stays out of a printed report (#272)
 
@@ -171,7 +180,7 @@ def svg_pictures(sent) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
     if not isinstance(sent, dict):
         return out
-    for key, v in list(sent.items())[:300]:
+    for key, v in within_reason(sent).items():
         if not isinstance(v, dict):
             continue
         both = {k: v.get(k) for k in ("light", "dark")}

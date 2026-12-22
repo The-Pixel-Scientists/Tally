@@ -129,20 +129,46 @@ class Known:
     domain) after regressing it on the margins' categories with the starting
     weights: the calibration residuals of Deville and Särndal (1992), as
     survey::calibrate leaves them for svyrecvar. A case outside the domain
-    has a residual too, so the sum runs over the whole sample."""
+    has a residual too, so the sum runs over the whole sample.
+
+    blanks: for each margin, the number of its category for the cases with
+    no answer, or None. Their share k is this sample's and nobody knows the
+    population's, so the raking gives category c the share s_c of the cases
+    that did answer: what is known is that the total of w (I_c - s_c A) is
+    nought, A being 1 for a case with an answer. The part taken out of u is
+    then the sum of b_c (I_c - s_c A) and a constant, in place of the sum of
+    b_c I_c, with the same slopes b. With no blanks the two are the same."""
 
     FIXED = 1e-9        # a variance this small beside its ordinary one is nought but for rounding
 
-    def __init__(self, w: np.ndarray, start: np.ndarray, margins: list[np.ndarray], whole: Design):
+    def __init__(self, w: np.ndarray, start: np.ndarray, margins: list[np.ndarray], whole: Design, blanks: list[int | None] | None = None):
         from scipy import sparse
 
         n = len(w)
         self.w, self.whole = np.asarray(w, dtype="float64"), whole
         sizes = [int(c.max()) + 1 for c in margins]
-        at = np.concatenate([c + b for c, b in zip(margins, np.cumsum([0, *sizes[:-1]]))])
+        begin = np.cumsum([0, *sizes[:-1]])
+        at = np.concatenate([c + b for c, b in zip(margins, begin)])
         self.X = sparse.csr_matrix((np.ones(n * len(margins)), (np.tile(np.arange(n), len(margins)), at)), shape=(n, sum(sizes)))
         self.ratio = np.asarray(start, dtype="float64") / self.w
         self.inverse = np.linalg.pinv(np.asarray((self.X.T @ sparse.diags(np.asarray(start, dtype="float64")) @ self.X).todense()), hermitian=True)
+        if any(b is not None for b in blanks or []):
+            everyone = np.zeros(sum(sizes))         # a column of ones is the sum of the first margin's
+            everyone[: sizes[0]] = 1.0
+            known = np.eye(sum(sizes))              # each column of X as what is known of it, in terms of X's own columns
+            for c, first, size, blank in zip(margins, begin, sizes, blanks):
+                if blank is None:
+                    continue
+                share = np.bincount(c, weights=self.w, minlength=size) / self.w.sum()
+                k = share[blank]
+                for i in range(size):
+                    if i == blank:
+                        known[:, first + i] = k * everyone
+                    else:                           # I - s A + s (1 - k), and A is 1 less the blanks' column
+                        s = share[i] / (1 - k)
+                        known[first + blank, first + i] += s
+                        known[:, first + i] -= s * k * everyone
+            self.inverse = known @ self.inverse
 
     def total_cov(self, z: np.ndarray, rows: np.ndarray) -> np.ndarray:
         everyone = np.zeros((len(self.w), z.shape[1]))

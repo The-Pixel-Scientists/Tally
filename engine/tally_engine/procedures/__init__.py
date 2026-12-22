@@ -390,7 +390,7 @@ class Ctx:
         base = pd.to_numeric(df[start], errors="coerce").to_numpy(dtype="float64") if start else np.ones(len(df))
         if not np.all(np.isfinite(base) & (base > 0)):
             return None
-        codes, total = [], w.sum()
+        codes, blanks, total = [], [], w.sum()
         for m in margins:
             keys = [df[n].map(code_key, na_action="ignore") for n in m["vars"]]
             blank = np.any([k.isna().to_numpy() for k in keys], axis=0)
@@ -402,18 +402,19 @@ class Ctx:
             if np.abs(np.bincount(at, weights=w, minlength=len(place) + 1)[: len(place)] / total - shares).max() > STILL_MET:
                 return None
             codes.append(at)
+            blanks.append(len(place) if blank.any() else None)
         self.used.update(names)
-        return survey.Known(w, base, codes, whole)
+        return survey.Known(w, base, codes, whole, blanks)
 
     def known_note(self) -> str:
         """What a result says when its standard errors allow for known figures."""
         if not self.matched:
             return ""
-        s = self.sample()
+        taken = self.shared.get("known_taken") or [bool(self.sample().get("known"))]
         on = list(dict.fromkeys(self.short(n, 40) for m in self.matched["margins"] for n in m["vars"] if n in self.vars))
-        if not s.get("known"):
-            return (f"{self.weight} was made to match known population figures, but the cases or their categories have changed since and no longer do. "
-                    "Margins of error take no credit for them. Make the weight again to put that right.")
+        if not all(taken):
+            return (f"{self.weight} was made to match known population figures, but the cases used here no longer do: some have been changed or taken out since, or have no stratum or cluster. "
+                    "Margins of error take no credit for the figures. If the data have changed, make the weight again to put that right.")
         return f"Margins of error allow for the population figures being known ({', '.join(on)}), which narrows those of anything related to them."
 
     def w(self, frame: pd.DataFrame, cluster: str | None = None) -> np.ndarray:
@@ -425,6 +426,8 @@ class Ctx:
         s = self.sample(cluster)
         if s is None:
             return w
+        if self.matched:            # a model with clusters of its own may not have what the file's design has: say what was used
+            self.shared.setdefault("known_taken", []).append(bool(s.get("known")))
         try:
             return survey.Weights(w, survey.Design(s["stratum"].loc[frame.index].to_numpy(), s["cluster"].loc[frame.index].to_numpy(), s["clusters_in"], own=not s["by"],
                                                          known=s.get("known"), rows=s["place"].loc[frame.index].to_numpy() if s.get("known") else None))

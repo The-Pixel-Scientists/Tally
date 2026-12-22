@@ -1350,6 +1350,17 @@ def test_the_column_that_names_the_rows_lines_up_at_the_start_in_every_export(cl
     assert [str(grid.cell(1, j).text_frame.paragraphs[0].alignment) for j in range(3)] == ["LEFT (1)", "RIGHT (3)", "LEFT (1)"]
 
 
+def test_a_long_report_keeps_every_chart(monkeypatch):
+    """The pictures and words past the 300th were left out, and nothing said so."""
+    from tally_engine import export
+    said = {f"r{i}/0": {"description": f"Chart {i}", "table": None} for i in range(1200)}
+    drawn = {f"r{i}/0": {"light": "<svg/>", "dark": "<svg/>"} for i in range(1200)}
+    assert len(export.chart_words(said)) == len(export.svg_pictures(drawn)) == 1200
+    monkeypatch.setattr(export, "MOST_CHARTS", 1000)
+    with pytest.raises(datasets.Problem, match="Leave some results out"):
+        export.chart_words(said)
+
+
 def test_a_long_chart_table_stays_out_of_printed_reports(client):
     """Issue #272: a scatter plot's 200 points filled pages of the PDF and
     most of a deck. Past 25 rows a chart's data stays out of the PDF, Word

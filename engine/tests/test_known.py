@@ -3,6 +3,7 @@ known for certain (#296): the residuals about the margins, against R's survey
 package (reference/make_known_reference.R)."""
 
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,7 @@ from test_weighting import CELLS, GENDER, REGION, WORRY
 from tally_engine import project, survey
 from tally_engine.datasets import clean_matched
 from tally_engine.procedures import Ctx, load_all, run
+from tally_engine.procedures.weighting import rake
 from tally_engine.transforms import apply
 
 R = json.loads((Path(__file__).parent / "reference" / "known_reference.json").read_text())
@@ -83,6 +85,71 @@ def test_whole_analyses_follow_it(weighted, how):
     assert any("Margins of error allow for the population figures being known (Gender" in t for t in notices(out))
 
 
+def raked_by_hand(codes, base, shares):
+    """The weights with the last category of the first margin standing for no answer: its share is the sample's own."""
+    k = base[codes[0] == len(shares[0])].sum() / base.sum()
+    return rake(base, codes, [np.r_[shares[0] * (1 - k), k], shares[1]])[0]
+
+
+@pytest.mark.parametrize("uneven", [False, True])
+def test_cases_with_no_answer_have_a_share_that_is_not_known(uneven):
+    """Their share is this sample's, so how many they are still varies from
+    sample to sample. Against the jackknife: the raking and the estimate
+    done again without each case in turn."""
+    rng = np.random.default_rng(5)
+    n = 400
+    region, gender = rng.choice(3, n, p=[0.5, 0.3, 0.2]), rng.choice(2, n, p=[0.6, 0.4])      # drawn from the population it is matched to
+    region[rng.random(n) < 0.25] = 3                                        # no answer
+    base = rng.uniform(0.5, 2, n) if uneven else np.ones(n)
+    y = np.column_stack([rng.random(n) < np.where(region == 3, 0.7, 0.1),    # goes with not answering
+                         (region == 3), 2.0 * (region == 0) + gender + rng.normal(size=n)]).astype(float)
+    shares = [np.array([0.5, 0.3, 0.2]), np.array([0.6, 0.4])]
+    codes = [region.astype("int64"), gender.astype("int64")]
+    w = raked_by_hand(codes, base, shares)
+    without = []
+    for i in range(n):
+        left = np.arange(n) != i
+        v = raked_by_hand([c[left] for c in codes], base[left], shares)
+        without.append(v @ y[left] / v.sum())
+    without = np.array(without)
+    jack = np.sqrt((n - 1) / n * ((without - without.mean(axis=0)) ** 2).sum(axis=0))
+    whole = survey.Design(np.zeros(n, dtype="int64"), np.arange(n), np.array([n]), own=True)
+
+    def errors(blanks):
+        known = survey.Known(w, base, codes, whole, blanks)
+        W = survey.Weights(w, survey.Design(whole.stratum, whole.cluster, whole.clusters_in, True, known, np.arange(n)))
+        cells = survey.cells_cov(y[:, 0].astype("int64"), 2, W)[1]
+        assert cells[1, 1] == pytest.approx(survey.mean_se(y[:, 0], W)[1] ** 2, rel=1e-9)
+        return np.array([survey.mean_se(x, W)[1] for x in y.T])
+
+    np.testing.assert_allclose(errors([3, None]), jack, rtol=0.03)
+    assert errors([None, None])[0] < 0.9 * jack[0]                          # what taking their share as known would claim
+
+
+def test_a_file_with_no_answers_among_what_it_is_matched_on(study):
+    d = data("study")
+    d.loc[d.index[::7], "region"] = np.nan
+    s = study(d, known=KNOWN)
+    s.run_keeping("rake", {"targets": [GENDER, REGION], "known": True}, vars=["gender", "region"])
+    s.meta = s.files.read_meta(s.meta["id"])
+    ctx = Ctx(s.files, s.meta)
+    f = ctx.frame(["region"], drop=False)
+    assert survey.mean_se(f["region"].isna().to_numpy(dtype=float), ctx.w(f))[1] == pytest.approx(math.sqrt(86 / 600 * (1 - 86 / 600) / 599), rel=0.1)
+    assert any("allow for" in t for t in notices(s.run("descriptives", vars=["score1"])))
+
+
+def test_a_model_that_could_not_use_the_figures_says_so(study):
+    """Its own clusters are not there for every case, and the cases left do not give the population's shares."""
+    d = data("study")
+    d.loc[(d["region"] == 1) & (d["id"] % 2 == 0), "clinic"] = np.nan
+    s = study(d, known=KNOWN)
+    s.run_keeping("rake", {"targets": [GENDER, REGION], "known": True}, vars=["gender", "region"])
+    model = {"dependent": ["score1"], "covariates": ["age"]}
+    assert any("allow for" in t for t in notices(s.run("regression_linear", **model)))
+    said = notices(s.run("regression_linear", **model, cluster=["clinic"]))
+    assert any("no longer do" in t for t in said) and not any("allow for" in t for t in said)
+
+
 def notices(out):
     return [b["text"] for b in out.result["blocks"] if b["type"] == "notice"]
 
@@ -125,6 +192,11 @@ def test_it_survives_a_new_name_and_a_project(weighted, tmp_path):
     opened = project.open_project(s.files, str(tmp_path / "p.tally"))
     opened = s.files.read_meta(opened["id"])
     assert Ctx(s.files, opened).sample().get("known") is not None
+
+
+def test_a_weight_that_does_not_say_where_it_started_is_read():
+    kept = clean_matched({"margins": [{"vars": ["a"], "cells": [{"at": ["1"], "share": 1}]}]})
+    assert kept == {"start": None, "margins": [{"vars": ["a"], "cells": [{"at": ["1"], "share": 1.0}]}]}
 
 
 @pytest.mark.parametrize("bad", [None, [], {"margins": []}, {"margins": [{"vars": ["a"], "cells": [{"at": ["1", "2"], "share": 0.5}]}], "start": None},
