@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay, factorLayout, twoLines } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -36,6 +36,7 @@ const charts: Chart[] = [
   { kind: 'estimation', title: 'Estimation', y_label: 'score', groups: [{ name: 'Men', n: 3, mean: 6, lo: 4, hi: 8, points: [5, 6, 7] }, { name: 'Women', n: 3, mean: 4, lo: 3, hi: 5, points: [3, 4, 5] }], difference: { label: 'Men minus Women', est: 2, lo: 0.5, hi: 3.5 }, decimals: 2 },
   { kind: 'slope', title: 'Slope', y_label: 'Value', labels: ['before', 'after'], pairs: [[1, 2], [3, 2], [2, 2]], means: [{ mean: 2, lo: 1, hi: 3 }, { mean: 2, lo: 1.5, hi: 2.5 }], counts: { up: 1, down: 1, same: 1 }, decimals: 2 },
   { kind: 'residuals', title: 'Checks of the model', points: [[1, 0.5, 0.6, 0.1, 0.01, -1], [2, -0.4, -0.5, 0.2, 0.02, 0], [3, 0.1, 0.2, 0.3, 0.05, 1]], smooth: { fitted: [[1, 0], [3, 0]], scale: [[1, 0.6], [3, 0.6]] }, contours: [{ cook: 0.5, points: [[0.1, 3], [0.3, 1.5]] }, { cook: 1, points: [[0.1, 4], [0.3, 2]] }], n: 3, summary: { beyond3: 0, max_cook: 0.05, max_leverage: 0.3 } },
+  { kind: 'factors', title: 'The model', items: ['q1', 'q2', 'q3', 'q4', 'q5', 'q6'], factors: [{ name: 'Trust in others', loads: [{ item: 0, std: 0.78, p: 0.001 }, { item: 1, std: 0.69, p: 0.001 }, { item: 2, std: 0.65, p: 0.001 }] }, { name: 'Worry', loads: [{ item: 3, std: 0.85, p: 0.001 }, { item: 4, std: -0.71, p: 0.001 }, { item: 5, std: 0.61, p: 0.001 }, { item: 2, std: 0.2, p: 0.03 }] }], links: [{ a: 0, b: 1, r: 0.19, p: 0.001 }], decimals: 2 },
   { kind: 'paths', title: 'age → score1 → score2', nodes: { x: 'age', m: 'score1', y: 'score2' }, paths: [{ name: 'a', from: 'x', to: 'm', b: 0.1, lo: 0.05, hi: 0.15, p: 0.0001 }, { name: 'b', from: 'm', to: 'y', b: 0.8, lo: 0.7, hi: 0.9, p: 0.0001 }, { name: 'c′', from: 'x', to: 'y', b: 0.01, lo: -0.02, hi: 0.04, p: 0.4 }], total: { b: 0.09, lo: 0.04, hi: 0.14, p: 0.001 }, indirect: { b: 0.08, lo: 0.04, hi: 0.12 }, decimals: 3 },
   { kind: 'missingness', title: 'Gaps', variables: ['a', 'b'], patterns: [{ n: 8, pct: 80, missing: [false, false] }, { n: 2, pct: 20, missing: [false, true] }], pct: [0, 20], total: 2, n: 10 },
   { kind: 'panels', title: 'Parts', x: ['a', 'b', 'c'], panels: [{ name: 'Observed', y_label: 'y', series: [{ name: 'Observed', values: [1, 2, 3] }, { name: 'Trend', values: [null, 2, null], dashed: true }] }, { name: 'Season', y_label: 'Effect', series: [{ name: 'Season', values: [0.5, -0.5, 0] }], ref: 0 }] },
@@ -163,6 +164,32 @@ describe('charts', () => {
     const lines = [...svg.querySelectorAll('line')];
     expect(lines.map((l) => l.getAttribute('stroke-dasharray'))).toEqual(['', '', '5 4']);
     expect(chartTable(m)?.rows.at(-1)).toEqual(['Indirect effect, a × b (bootstrap)', '0.080', '0.040', '0.120']);
+  });
+
+  it('draws a line from each factor to its items, dashed where the item goes against it', () => {
+    const f = charts.find((c) => c.kind === 'factors')!;
+    if (f.kind !== 'factors') throw new Error('no factor diagram');
+    const L = factorLayout(f, 600);
+    expect(Math.abs(L.factors[1]!.cy - L.factors[0]!.cy)).toBeGreaterThanOrEqual(L.oval.h + 16);
+    const built = build(f, palette, 600);
+    const lines = [...built.plot!.querySelectorAll('line')];
+    expect(lines).toHaveLength(7);
+    expect(lines.filter((l) => l.getAttribute('stroke-dasharray')).length).toBe(1);
+    expect(built.legend.map((l) => l.name)).toEqual(['Goes with', 'Goes against']);
+    expect(built.plot!.querySelectorAll('path')).toHaveLength(1);
+    expect(chartTable(f)?.rows.at(-1)).toEqual(['Trust in others', 'Worry (correlation)', '0.19']);
+    expect(describeChart({ ...f, description: undefined })).toMatch(/Trust in others \(q1 0.78, q2 0.69 and q3 0.65\).*Trust in others with Worry 0.19\.$/);
+  });
+
+  it('keeps a crowd of factors apart and inside the picture', () => {
+    const many = { kind: 'factors', title: 'x', items: Array.from({ length: 12 }, (_, i) => `q${i}`), factors: Array.from({ length: 7 }, (_, i) => ({ name: `F${i}`, loads: [{ item: 0, std: 0.5, p: null }, { item: i + 1, std: 0.5, p: null }] })), links: [{ a: 0, b: 1, r: 0.2, p: null }], decimals: 2 } as const;
+    const L = factorLayout(many as unknown as Parameters<typeof factorLayout>[0], 700);
+    const ys = L.factors.map((x) => x.cy).toSorted((a, b) => a - b);
+    ys.forEach((y, i) => expect(y - (ys[i - 1] ?? -99)).toBeGreaterThanOrEqual(L.oval.h + 15.9));
+    expect(ys[0]).toBeGreaterThanOrEqual(L.oval.h / 2);
+    expect(ys.at(-1)).toBeLessThanOrEqual(L.h - L.oval.h / 2);
+    expect(L.curves).toEqual([]);
+    expect(twoLines('Confidence in the institutions of government', 17)).toEqual(['Confidence in the', 'institutions of…']);
   });
 
   it('draws a scatterplot matrix with scatters below the diagonal and coefficients above', () => {

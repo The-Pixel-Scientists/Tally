@@ -15,7 +15,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 64 analyses, with every setting in view.
+- **Expert** lists all 65 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 

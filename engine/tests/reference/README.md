@@ -16,6 +16,8 @@ The figures every analysis is checked against, and the R script that worked them
   (`Rscript make_bayes_reference.R`; `r-cran-bayesfactor` on Ubuntu or Debian).
 - `make_weighting_reference.R` and `weighting_reference.json`: raking, post-stratification and capped
   weights (survey), which `../test_weighting.py` reads. Run on its own, like the design script.
+- `make_cfa_reference.R` and `cfa_reference.json`: confirmatory factor analysis (lavaan, and survey
+  for strata and clusters), which `../test_confirm.py` reads. Run on its own, like the design script.
 
 R is needed only to run the script again. The tests themselves, on GitHub and on your computer, read
 `reference.json` and need no R.

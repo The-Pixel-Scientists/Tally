@@ -234,6 +234,55 @@
   "checked_by": "engine/tests/test_other_families.py::test_binomial"
  },
  {
+  "procedure": "cfa",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "items": [
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6",
+    "score1",
+    "score2",
+    "score3"
+   ]
+  },
+  "options": {
+   "factors": [
+    {
+     "name": "A",
+     "items": [
+      "q1",
+      "q2",
+      "q3"
+     ]
+    },
+    {
+     "name": "B",
+     "items": [
+      "q4",
+      "q5",
+      "q6"
+     ]
+    },
+    {
+     "name": "C",
+     "items": [
+      "score1",
+      "score2",
+      "score3"
+     ]
+    }
+   ],
+   "residuals": true
+  },
+  "checked_by": "engine/tests/test_confirm.py::test_the_analysis"
+ },
+ {
   "procedure": "chisquare_gof",
   "file": "study.csv",
   "known": true,

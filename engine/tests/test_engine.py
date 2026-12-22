@@ -779,7 +779,7 @@ def test_the_catalogue_is_in_the_form_the_page_reads():
         options = {o["id"]: o for o in d["options"]}
         slots = {s["id"] for s in d["slots"]}
         for o in d["options"]:
-            assert o["type"] in ("check", "checks", "select", "number", "text", "targets"), (p.id, o["id"])
+            assert o["type"] in ("check", "checks", "select", "number", "text", "targets", "groups"), (p.id, o["id"])
             if o["type"] in ("select", "checks"):
                 assert o["choices"], (p.id, o["id"])
             for other, values in (o["show_if"] or {}).items():
@@ -788,6 +788,8 @@ def test_the_catalogue_is_in_the_form_the_page_reads():
                     assert set(values) <= {c["value"] for c in options[other]["choices"]}, (p.id, o["id"])
             if o["type"] == "targets":
                 assert o["of"] in slots and (o["start_from"] or o["of"]) in slots and set(o["crossed_when"]) <= set(options), (p.id, o["id"])
+            if o["type"] == "groups":
+                assert o["of"] in slots, (p.id, o["id"])
             assert o["levels_of"] == "" or (o["levels_of"] in slots and o["type"] == "text"), (p.id, o["id"])
 
 

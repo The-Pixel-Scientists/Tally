@@ -48,6 +48,11 @@ a minute and need no R.
   (`reference/weighting_reference.json`, written by `reference/make_weighting_reference.R`): raking from
   equal and from design weights, post-stratification, a cap, and cases with no answer. Also what it
   refuses, and the weight going onto the file and off it with Undo.
+- `test_confirm.py`: confirmatory factor analysis, against R's lavaan (`reference/cfa_reference.json`,
+  written by `reference/make_cfa_reference.R`): estimates, standard errors, the tests, the measures of
+  fit, modification indices and factor scores, by normal theory, robust and weighted, with cross-loadings
+  and related errors. One case checks that the likelier of two answers is kept: lavaan's own start
+  stops at the other, so its reference is started near the better one.
 - `test_base.py`: what a percentage is out of when a variable has "don't know" and "refused" marked
   as missing. A file read on the "everyone asked" base must give the table, the intervals and
   the test the same data gives with those codes not marked at all, and must give every average and

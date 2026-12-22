@@ -243,6 +243,18 @@ export interface PathsChart {
   decimals: number;
 }
 
+/** A measurement model: each factor with a line to each of its items, and how the factors go together. */
+export interface FactorsChart {
+  kind: 'factors';
+  title: string;
+  items: string[];
+  /** std: the standardised loading. item: its place in items. */
+  factors: { name: string; loads: { item: number; std: number; p: number | null }[] }[];
+  /** Correlations between factors, by their places in factors. */
+  links: { a: number; b: number; r: number; p: number | null }[];
+  decimals: number;
+}
+
 /** The commonest patterns of missing values: a row per pattern, a column per variable, a dark cell where a value is missing. */
 export interface MissingnessChart {
   kind: 'missingness';
@@ -366,4 +378,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart | FactorsChart) & ChartWords;

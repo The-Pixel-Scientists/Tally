@@ -20,7 +20,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
 import { tableCells } from '../src/report/format.ts';
-import type { Catalogue, Procedure, ProcedureOption, Result, TableBlock, Targets } from '../src/engine/types.ts';
+import type { Catalogue, Procedure, ProcedureOption, Result, TableBlock, Targets, VariableGroup } from '../src/engine/types.ts';
 import { TOKEN } from '../playwright.config.ts';
 
 interface Case {
@@ -139,6 +139,23 @@ async function setOption(page: Page, option: ProcedureOption, value: unknown) {
       const boxes = form.getByRole('group', { name: option.label }).getByRole('spinbutton');
       await expect(boxes).toHaveCount(figures.length);
       for (const [i, share] of figures.entries()) await boxes.nth(i).fill(String(share));
+      return;
+    }
+    case 'groups': {
+      const groups = value as VariableGroup[];
+      const field = form.getByRole('group', { name: option.label });
+      for (const [i, g] of groups.entries()) {
+        if (i > 0) await field.getByRole('button', { name: 'Add a factor' }).click();
+        await field.getByRole('textbox', { name: `Name of factor ${i + 1}`, exact: true }).fill(g.name);
+      }
+      if (groups.length === 1) return;
+      // Each item into its first factor, and then into any others.
+      const ticks = groups.flatMap((g) => g.items.map((item) => ({ item, name: g.name })));
+      const first = ticks.filter((t, i) => ticks.findIndex((u) => u.item === t.item) === i);
+      const more = ticks.filter((t) => !first.includes(t));
+      for (const t of first) await field.getByLabel(`${t.item} measures ${t.name}`, { exact: true }).check();
+      if (more.length) await field.getByRole('checkbox', { name: 'An item may measure more than one factor' }).check();
+      for (const t of more) await field.getByLabel(`${t.item} measures ${t.name}`, { exact: true }).check();
       return;
     }
     default:

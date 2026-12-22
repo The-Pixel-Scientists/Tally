@@ -1,0 +1,222 @@
+"""Confirmatory factor analysis (procedures/confirm.py), against R's lavaan
+(reference/make_cfa_reference.R)."""
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from conftest import data
+from test_compare import KNOWN
+from test_design import DESIGN
+
+from tally_engine import survey
+from tally_engine.procedures import clean_groups
+from tally_engine.procedures.confirm import Model, Shape, analyse, factor_scores, improvements, settle, standardised
+
+R = json.loads((Path(__file__).parent / "reference" / "cfa_reference.json").read_text())
+Q = ["q1", "q2", "q3", "q4", "q5", "q6"]
+NINE = Q + ["score1", "score2", "score3"]
+THREE = Shape(9, [[0, 1, 2], [3, 4, 5], [6, 7, 8]])
+ONE = Shape(6, [[0, 1, 2, 3, 4, 5]])
+A = {"name": "A", "items": ["q1", "q2", "q3"]}
+B = {"name": "B", "items": ["q4", "q5", "q6"]}
+C = {"name": "C", "items": ["score1", "score2", "score3"]}
+
+
+@pytest.fixture()
+def s(study):
+    return study(data("study"), known=KNOWN)
+
+
+def cases(names):
+    return data("study")[names].dropna().to_numpy(dtype=float)
+
+
+def same(r, ref, items, factors, rel=2e-5):
+    """Every parameter's value, standard error and standardised value, and the measures of fit."""
+    f, std = r.model, standardised(r.model)
+    se = np.sqrt(np.diag(r.cov))
+    for row in ref["rows"]:
+        if row["op"] == "=~":
+            i, j = items.index(row["rhs"]), factors.index(row["lhs"])
+            name, value = ("load", i, j), f.L[i, j]
+        elif row["lhs"] in factors:
+            j, k = sorted((factors.index(row["lhs"]), factors.index(row["rhs"])))
+            name, value = ("factor", j, k), f.P[j, k]
+        else:
+            i, k = sorted((items.index(row["lhs"]), items.index(row["rhs"])))
+            name, value = ("error", i, k), f.E[i, k]
+        assert value == pytest.approx(row["est"], rel=rel, abs=rel), row
+        if name in f.at:
+            assert se[f.at[name]] == pytest.approx(row["se"], rel=5 * rel), row
+        if name in std:
+            v, d = std[name]
+            assert v == pytest.approx(row["std"], rel=rel, abs=rel), row
+            assert math.sqrt(d @ r.cov @ d) == pytest.approx(row["std_se"], rel=5 * rel), row
+    fit, m = ref["fit"], r.measures()
+    assert (r.df, r.n, f.q) == (fit["df"], fit["ntotal"], fit["npar"])
+    assert r.chi == pytest.approx(fit["chisq"], rel=1e-7) and r.base == pytest.approx(fit["baseline.chisq"], rel=1e-7)
+    assert r.loglik == pytest.approx(fit["logl"], rel=1e-9) and m["srmr"] == pytest.approx(fit["srmr"], rel=rel)
+    tail = ".robust" if r.robust else ""
+    for ours, theirs in (("cfi", "cfi"), ("tli", "tli"), ("rmsea", "rmsea"), ("lo", "rmsea.ci.lower"), ("hi", "rmsea.ci.upper"), ("close", "rmsea.pvalue")):
+        assert m[ours] == pytest.approx(fit[theirs + tail], rel=5 * rel, abs=1e-6), ours
+    if r.robust:
+        assert r.scale == pytest.approx(fit["chisq.scaling.factor"], rel=rel) and r.p == pytest.approx(fit["pvalue.scaled"], rel=1e-3, abs=1e-12)
+    else:
+        assert r.p == pytest.approx(fit["pvalue"], rel=1e-5, abs=1e-12) and m["aic"] == pytest.approx(fit["aic"]) and m["bic"] == pytest.approx(fit["bic"])
+
+
+def test_normal_theory():
+    same(analyse(cases(NINE), THREE, False), R["three"], NINE, ["A", "B", "C"])
+    same(analyse(cases(Q), ONE, False), R["one"], Q, ["A"])
+
+
+def test_a_cross_loading_and_a_pair_of_errors():
+    same(analyse(cases(Q), Shape(6, [[0, 1, 2, 3], [3, 4, 5]], [(1, 2)]), False), R["cross"], Q, ["A", "B"])
+
+
+def test_factors_kept_unrelated():
+    same(analyse(cases(NINE), Shape(9, THREE.loads, free=False), False), R["apart"], NINE, ["A", "B", "C"])
+
+
+def test_robust():
+    same(analyse(cases(NINE), THREE, True), R["three_robust"], NINE, ["A", "B", "C"])
+    same(analyse(cases(Q), ONE, True), R["one_robust"], Q, ["A"])
+
+
+def test_with_a_survey_weight():
+    """lavaan's sampling.weights, but for the n / (n - 1) the survey package
+    gives a total's variance, as every weighted analysis here does."""
+    d = data("study").dropna(subset=Q)
+    r = analyse(d[Q].to_numpy(dtype=float), ONE, True, d["wt"].to_numpy())
+    n = len(d)
+    plain = analyse(d[Q].to_numpy(dtype=float), ONE, True, d["wt"].to_numpy())
+    plain.cov = r.cov * (n - 1) / n
+    plain.scale, plain.base_scale = r.scale * (n - 1) / n, r.base_scale * (n - 1) / n
+    same(plain, R["weighted"], Q, ["A"])
+
+
+def test_what_would_improve_the_fit():
+    for key, shape, factors in (("mi_one", ONE, ["A"]), ("mi_two", Shape(6, [[0, 1, 2, 3], [4, 5]]), ["A", "B"])):
+        ours = improvements(analyse(cases(Q), shape, False))
+        for x, y in zip(ours, R[key]):
+            name = (factors[x["j"]], Q[x["i"]]) if x["kind"] == "load" else (Q[x["i"]], Q[x["j"]])
+            assert name == (y["lhs"], y["rhs"])
+            assert x["mi"] == pytest.approx(y["mi"], rel=1e-4) and x["epc"] == pytest.approx(y["epc"], rel=1e-4) and x["std"] == pytest.approx(y["sepc.all"], rel=1e-4)
+
+
+def test_the_likeliest_answer_is_kept():
+    """One factor on two clusters of items has an answer near each. lavaan's
+    own start stops at the less likely one (chi-square 454.9 against 402.6)."""
+    X = cases(Q)
+    R_ = np.corrcoef(X, rowvar=False)
+    rng = np.random.default_rng(5)
+    begun = [np.sign(rng.normal(size=(6, 1))) * rng.uniform(0.1, 0.9, (6, 1)) for _ in range(25)]
+    found = [m.loss(R_) for m in (settle(R_, Model(ONE, x, np.eye(1), np.diag(1 - x[:, 0] ** 2), "one")) for x in begun) if m]
+    r = analyse(X, ONE, False)
+    sd = np.sqrt(np.diag(r.C))
+    best = r.model.loss(r.C) - float(np.sum(np.log(sd)))
+    assert best == pytest.approx(min(found), abs=1e-9) and max(found) > best + 0.01
+
+
+def test_factor_scores_and_the_correlations_missed():
+    X = cases(NINE)
+    r = analyse(X, THREE, False)
+    np.testing.assert_allclose(factor_scores(r.model, X - X.mean(axis=0))[:10], R["scores"], rtol=1e-4, atol=1e-5)
+    sd = np.sqrt(np.diag(r.C))
+    off = (r.C - r.model.S) / np.outer(sd, sd)
+    assert off[0, 3] == pytest.approx(R["residual"]["first"], abs=1e-6) and off[5, 8] == pytest.approx(R["residual"]["last"], abs=1e-6)
+
+
+def test_strata_and_clusters(study):
+    """The errors with the survey package's covariance of the scores' totals."""
+    out = study(data("study"), known=KNOWN, weight="wt", design=DESIGN).run("cfa", {}, items=Q)
+    ref = R["design"]["se"]                       # five loadings, six error variances, the factor's variance
+    assert [x["se"] for x in out.table("Loadings")["rows"][1:]] == pytest.approx(ref[:5], rel=1e-4)
+    assert out.table("The factors")["rows"][0]["se"] == pytest.approx(ref[-1], rel=1e-4)
+    assert not any("AIC" in x["name"] for x in out.table("Measures of fit")["rows"])
+
+
+def test_the_analysis(s):
+    out = s.run("cfa", {"factors": [{"name": "A", "items": ["q1", "q2", "q3"]}, {"name": "B", "items": ["q4", "q5", "q6"]}, {"name": "C", "items": ["score1", "score2", "score3"]}],
+                        "residuals": True}, items=["q1", "q2", "q3", "q4", "q5", "q6", "score1", "score2", "score3"])
+    test = out.table("Test of the model")["rows"][0]
+    fit = R["three_robust"]["fit"]
+    assert test["chi"] == pytest.approx(fit["chisq.scaled"], rel=1e-6) and test["df"] == 24 and test["scale"] == pytest.approx(fit["chisq.scaling.factor"], rel=1e-6)
+    rows = out.table("Loadings")["rows"]
+    want = [x for x in R["three_robust"]["rows"] if x["op"] == "=~"]
+    for a, b in zip(rows, want, strict=True):
+        assert (a["b"], a["std"], a["lo"], a["hi"]) == pytest.approx((b["est"], b["std"], b["std_lo"], b["std_hi"]), rel=1e-4)
+    assert [x["factor"] for x in rows] == ["A", "", "", "B", "", "", "C", "", ""] and "se" not in rows[0]
+    links = [x for x in R["three_robust"]["rows"] if x["op"] == "~~" and x["lhs"] != x["rhs"]]
+    assert [x["std"] for x in out.table("Correlations between factors")["rows"]] == pytest.approx([x["std"] for x in links], rel=1e-4)
+    chart = next(c for c in out.charts() if c["kind"] == "factors")
+    assert [f["name"] for f in chart["factors"]] == ["A", "B", "C"] and len(chart["links"]) == 3
+    assert any(c["kind"] == "heat" for c in out.charts())
+    assert "3 factors fitted the answers well" in out.sentences()[0]
+    assert out.plain() == ["The answers fit the idea that these 9 items measure 3 things. Every item goes clearly with its factor."]
+
+
+def test_one_factor_when_none_is_named(s):
+    out = s.run("cfa", {}, items=Q)
+    assert len(out.table("Loadings")["rows"]) == 6
+    assert any("fits poorly" in n for n in out.notices())
+    assert out.plain() == ["The answers do not fit the idea that these 6 items measure one thing."]
+    top = out.table("What would improve")["rows"][0]
+    assert top["mi"] > 3.84
+
+
+def test_a_factor_is_scaled_by_an_item_of_its_own(s):
+    out = s.run("cfa", {"factors": [A, {"name": "B", "items": ["q3", "q4", "q5", "q6"]}]}, items=Q)
+    rows = out.table("Loadings")["rows"]
+    assert [x["item"] for x in rows] == ["q1", "q2", "q3", "q4", "q5", "q6", "q3"]
+    assert rows[3]["b"] == 1 and "se" not in rows[3] and "se" in rows[6]
+
+
+def test_a_model_with_nothing_left_to_test(s):
+    out = s.run("cfa", {"method": "ml"}, items=["q1", "q2", "q3"])
+    assert out.table("Test of the model")["rows"][0]["p"] is None
+    with pytest.raises(AssertionError):
+        out.table("Measures of fit")
+
+
+def test_scores_are_saved(s):
+    kept = s.run_keeping("cfa", {"factors": [A, B], "save": True}, items=Q)
+    frame = s.files.read_frame(s.files.read_meta(s.meta["id"]))
+    saved = frame[kept.result["saved"]]
+    r = analyse(cases(Q), Shape(6, [[0, 1, 2], [3, 4, 5]]), True)
+    X = cases(Q)
+    np.testing.assert_allclose(saved.dropna().to_numpy(), factor_scores(r.model, X - X.mean(axis=0)), rtol=1e-6, atol=1e-9)
+
+
+@pytest.mark.parametrize(("options", "words"), [
+    ({"factors": [A, {"name": "B", "items": ["q4", "q5"]}]}, "q6 is in no factor"),
+    ({"factors": [A, {**B, "name": "a"}]}, "same name"),
+    ({"factors": [A, {"name": "B", "items": ["q4"]}, {"name": "D", "items": ["q5", "q6"]}]}, "at least two items"),
+    ({"factors": [{"name": "A", "items": Q}, {"name": "B", "items": Q}]}, "cannot tell this model's parts"),
+    ({"factors": [{"name": x, "items": Q} for x in "ABC"]}, "more to work out"),
+    ({"errors": "q1 q2 q3"}, "not a pair"),
+    ({"errors": "q1 with q9"}, "not one of the items"),
+])
+def test_what_cannot_be_fitted_is_said_plainly(s, options, words):
+    with pytest.raises(Exception, match=words):
+        s.run("cfa", options, items=Q)
+
+
+def test_groups_are_kept_in_step_with_the_items():
+    raw = [{"name": " Trust  in others ", "items": ["q1", "q9", "q1"]}, "x", {"items": ["q2"]}]
+    assert clean_groups(raw, ["q1", "q2"]) == [{"name": "Trust in others", "items": ["q1"]}, {"name": "", "items": ["q2"]}]
+    assert clean_groups(raw, ["q5"]) is None and clean_groups(None, ["q1"]) is None
+
+
+@pytest.mark.parametrize("weight", [None, "wt"])
+def test_the_code_shown_gives_the_same_loadings(study, capsys, weight):
+    out = study(data("study"), known=KNOWN, weight=weight).run("cfa", {"factors": [A, B], "errors": "q2 with q3"}, items=Q)
+    space = {}
+    exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF").replace("import pandas as pd", "import pandas as pd; from conftest import data; DF = data('study')"), space)
+    test = out.table("Test of the model")["rows"][0]
+    assert space["n"] * space["fit"].fun == pytest.approx(test["chi"] * test["scale"], rel=1e-4)
+    assert np.abs(space["fit"].x[:6]) == pytest.approx([abs(x["std"]) for x in out.table("Loadings")["rows"]], abs=1e-3)
