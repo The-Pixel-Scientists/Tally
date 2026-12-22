@@ -70,6 +70,11 @@ WEIGHT_COL = "__w__"
 MOST_COUNTED = 3_000_000        # cases a frequency weight may stand for
 
 
+def plain_code(v):
+    """A category's code as it is typed: 3, not 3.0 or np.float64(3.0)."""
+    return v if isinstance(v, str) else int(v) if float(v).is_integer() else float(v)
+
+
 def design_of_file(meta: dict | None) -> dict:
     """A file's weight and sampling design as analyses read them: the kind
     of weight, and the strata and clusters (only with a survey weight)."""
@@ -743,6 +748,11 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         if result is None:
             raise Problem("No cases are left once the split variables' missing values are set aside.")
     result.procedure = proc.id
+    # Every variable the person's choices name: in a box, or as the value of an option. How the file was read is
+    # noted before the result adds to it, or a script of it would ask for the variables it made.
+    named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}
+    reading = reading_of(meta, used, named) if meta is not None else None
+    counts = ctx is not None and ctx.counted and proc.weights != "none"       # "none": it read the file with its weight set aside
     effects = {}
     if keep and meta is not None and (result.save or result.new_file):
         if split:
@@ -757,7 +767,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
                 result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
     if ctx is not None and proc.weights == "ignored" and ctx.weighted:
         result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"This analysis has no weighted form, so the weight ({ctx.weight}) was not used here" + (", nor the strata and clusters." if ctx.complex else ".")})
-    if ctx is not None and ctx.counted and proc.needs_file:
+    if counts and proc.needs_file:
         result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
     elif ctx is not None and ctx.complex and proc.weights == "survey" and not shared.get("said_design"):
         result.notice(ctx.design_note())
@@ -765,15 +775,13 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     out["spec"] = spec
     out.update(effects)
     if meta is not None:
-        out["context"] = {"weight": ctx.weight if (proc.weights == "survey" or ctx.counted) else None, "filter": (meta.get("filter") or {}).get("expr"), "split": split}
-        if out["context"]["weight"] and ctx.counted:
+        out["context"] = {"weight": ctx.weight if (proc.weights == "survey" or counts) else None, "filter": (meta.get("filter") or {}).get("expr"), "split": split}
+        if out["context"]["weight"] and counts:
             out["context"]["kind"] = "frequency"
         if out["context"]["weight"] and ctx.complex:
             out["context"].update({k: v for k, v in (("strata", ctx.strata), ("cluster", ctx.cluster)) if v})
         if shared.get("codes_counted"):
             out["context"]["base"] = "asked"
-        # every variable the person's choices name: in a box, or as the value of an option
-        named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}
-        out["reading"] = reading_of(meta, used, named)
+        out["reading"] = reading
     stamp_charts(out["blocks"], out.get("context"), meta.get("name") if meta is not None else None)
     return out

@@ -12,7 +12,7 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, slope_chart, told
-from . import Opt, Slot, procedure
+from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
 
@@ -135,7 +135,7 @@ def chisquare_gof(ctx, slots, o):
 )
 def binomial_test(ctx, slots, o):
     res = Result("Binomial test")
-    rows = []
+    rows, counted = [], None
     for name in slots["vars"]:
         df = ctx.frame([name])
         levels = ctx.levels(name, df[name])
@@ -147,6 +147,7 @@ def binomial_test(ctx, slots, o):
             if not match:
                 raise Problem(f"{ctx.short(name)} has no category “{o['category']}”.")
             target = match[0]
+        counted = target if counted is None else counted    # for the code, which shows the first variable
         k, n = int((df[name] == target).sum()), len(df)
         t = stats.binomtest(k, n, o["proportion"])
         ci = t.proportion_ci(0.95, method="exact")
@@ -156,7 +157,7 @@ def binomial_test(ctx, slots, o):
     res.blocks.insert(0, Result("").table("Test", [col("variable", "", "text"), col("cat", "Category", "text"), col("k", "Count", "int"), col("n", "N", "int"), col("obs", "Observed %", "pct"), col("test", "Test %", "pct"), col("p", "Exact p (two-sided)", "p"), col("lo", "95% CI from", "pct"), col("hi", "to", "pct")], rows,
                                           ["The interval is the exact (Clopper-Pearson) one."]).blocks[0])
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nx = df[{n0!r}].dropna()\nprint(stats.binomtest(int((x == x.min()).sum()), len(x), {o['proportion']!r}))\n"
+    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nx = df[{n0!r}].dropna()\nprint(stats.binomtest(int((x == {plain_code(counted)!r}).sum()), len(x), {o['proportion']!r}))\n"
     return res
 
 
@@ -242,10 +243,11 @@ def normality(ctx, slots, o):
 )
 def mann_whitney(ctx, slots, o):
     res = Result("Mann-Whitney U test")
-    by = slots["by"][0]
+    by, pair = slots["by"][0], None
     for name in slots["vars"]:
         df = ctx.frame([name, by], numeric=[name])
         a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
+        pair = pair or (plain_code(a), plain_code(b))       # for the code, which shows the first measure
         x1, x2 = df.loc[df[by] == a, name].to_numpy(dtype="float64"), df.loc[df[by] == b, name].to_numpy(dtype="float64")
         if min(len(x1), len(x2)) < 2:
             raise Problem("Each group needs at least two cases.")
@@ -284,7 +286,7 @@ def mann_whitney(ctx, slots, o):
         if o["medians"] and (c := medians_chart(ctx, name, by, group_rows, p=float(t.pvalue))):
             res.chart(c)
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.mannwhitneyu(groups[0], groups[1], alternative='two-sided'))\n"
+    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [df.loc[df[{by!r}] == g, {n0!r}].dropna() for g in {pair!r}]\nprint(stats.mannwhitneyu(groups[0], groups[1], alternative='two-sided'))\n"
     return res
 
 

@@ -49,6 +49,34 @@ def on_grid(log_density, lo=-60.0, hi=120.0, points=1201) -> tuple[np.ndarray, n
     return u, log_density(u) + math.log(u[1] - u[0])
 
 
+def log_t_below(t, dof: float) -> np.ndarray:
+    """log P(T < t) for Student's t, however far out t is. SciPy's cdf is
+    nought once the chance is under 1e-308, which a mean 2.5 standard
+    deviations from the value tested reaches with 1,000 cases. There the
+    chance is half an incomplete beta function, whose log is taken from
+    its continued fraction (Lentz's method; DLMF 8.17.22)."""
+    t = np.asarray(t, dtype="float64")
+    p = stats.t.cdf(t, dof)
+    out = np.log(np.maximum(p, 1e-300))
+    far = np.flatnonzero((p < 1e-280) & (t < 0))
+    if not len(far):
+        return out
+    a, b = dof / 2, 0.5
+    x2 = t[far] ** 2
+    x, log_x, log_y = dof / (dof + x2), -np.log1p(x2 / dof), -np.log1p(dof / x2)        # y = 1 - x
+    c, d = np.ones_like(x), 1 / (1 - (a + b) * x / (a + 1))
+    f = d.copy()
+    for m in range(1, 10_000):
+        for step in (m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)), -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))):
+            d = 1 / (1 + step * d)
+            c = 1 + step / c
+            f *= c * d
+        if np.max(np.abs(c * d - 1)) < 1e-15:
+            break
+    out[far] = math.log(0.5) + a * log_x + b * log_y - math.log(a) - special.betaln(a, b) + np.log(f)
+    return out
+
+
 def crossing(cdf, p: float, lo: float, hi: float) -> float:
     """Where a rising function of one number reaches p, looking outwards from lo to hi."""
     step = hi - lo
@@ -120,8 +148,7 @@ class Linear:
             shrink = 1 + g * self.L[0]
             rest = self.left + self.explained[0] / shrink
             t = self.U[0, 0] * self.z[0] * np.sqrt(g / shrink * self.dof / rest)
-            with np.errstate(divide="ignore"):
-                return self.log_density(u) + np.log(2 * stats.t.cdf(sign * t, self.dof))
+            return self.log_density(u) + math.log(2) + log_t_below(sign * t, self.dof)
 
         return float(special.logsumexp(on_grid(log_density)[1]))
 

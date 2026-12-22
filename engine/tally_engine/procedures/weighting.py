@@ -34,11 +34,12 @@ import pandas as pd
 
 from ..datasets import Problem, code_key
 from ..results import Result, bar_chart, col, fmt_num, histogram, told
-from . import Ctx, Opt, Slot, procedure
+from . import Ctx, Opt, Slot, plain_code, procedure
 
 MOST_CATEGORIES = 60        # in one variable
 MOST_CELLS = 400            # combinations of the variables
 ROUNDS = 5000
+SLOW = 30                   # rounds after which it is worth asking whether the shares can be met at all
 SETTLED = 1e-10             # largest gap left, as a share of the population
 NEAR = 5e-5                 # a gap too small to show (0.005 of a percentage point)
 FEW = 30                    # cases below which a category's weight rests on little
@@ -48,10 +49,11 @@ CHART_ROWS = 30
 # ---------------------------------------------------------------- the weights
 
 class NotMet(Exception):
-    """The shares cannot all be met. gap: how far the worst one stayed off."""
+    """The shares cannot all be met. gap: how far the worst one stayed off.
+    least: the lowest cap that would let them be, None when none would."""
 
-    def __init__(self, margin: int, category: int, gap: float):
-        self.margin, self.category, self.gap = margin, category, gap
+    def __init__(self, margin: int, category: int, gap: float, least: float | None):
+        self.margin, self.category, self.gap, self.least = margin, category, gap, least
 
 
 def _capped_factor(v, m, k, size, target, factor, limit):
@@ -110,8 +112,12 @@ def rake(base: np.ndarray, codes: list[np.ndarray], shares: list[np.ndarray], ca
                 gap, worst = float(off[i]), (j, i)
         if gap < SETTLED or (limit is not None and v.max() > 1e200):      # settled, or pushing at a cap that cannot give way
             break
+        if rounds == SLOW and gap > NEAR:           # nearly all settle well before this; one that cannot would go on for thousands
+            least = smallest_cap(codes, shares)
+            if least is None or (limit is not None and least > limit * (1 + 1e-6)):
+                raise NotMet(worst[0], worst[1], gap, least)
     if not gap < NEAR:
-        raise NotMet(worst[0], worst[1], gap)
+        raise NotMet(worst[0], worst[1], gap, smallest_cap(codes, shares))
     return w[kind], rounds, gap
 
 
@@ -172,7 +178,7 @@ class Margin:
                 cell, i = divmod(int(cell), len(lv))
                 parts.append(lv[i])
             parts.reverse()
-            self.values.append(tuple(_plain(p) for p in parts))
+            self.values.append(tuple(plain_code(p) for p in parts))
             self.at.append(tuple(code_key(p) for p in parts))
             self.labels.append(", ".join(ctx.vlabel(n, p) for n, p in zip(names, parts)))
         self.n = np.bincount(self.codes[answered], minlength=len(there))
@@ -252,11 +258,6 @@ def _as_code(levels: list, key: str):
     return key
 
 
-def _plain(v):
-    """A category's code as it is typed: 3, not 3.0 or np.float64(3.0)."""
-    return v if isinstance(v, str) else int(v) if float(v).is_integer() else float(v)
-
-
 def sum_note(g: Margin, total: float) -> str:
     """What to say when a margin's figures look like percentages that do
     not add up. Numbers of people, and shares out of 1, pass."""
@@ -315,9 +316,8 @@ def rake_weights(ctx, slots, o):
     try:
         w, rounds, gap = rake(base, codes, wanted, cap)
     except NotMet as e:
-        least = smallest_cap(codes, wanted)
-        if cap is not None and least is not None and least > cap * (1 - 1e-9):
-            up = math.ceil(least * 100) / 100
+        if cap is not None and e.least is not None and e.least > cap * (1 - 1e-9):
+            up = math.ceil(e.least * 100) / 100
             raise Problem(f"The population figures cannot all be met with no weight above {cap:g} times the average. The lowest cap that allows them is about {up:g}. Raise the cap, or combine small categories.")
         g = margins[e.margin]
         where = f"“{g.labels[e.category]}” ({g.title})" if e.category < len(g.labels) else g.title
@@ -384,17 +384,25 @@ def rake_weights(ctx, slots, o):
         res.text(f"The weights add up to {float(o['total']):,.0f}, so weighted counts estimate numbers of people.")
     if o["keep"]:
         res.save = [{"name": o["name"].strip() or "pop_weight", "label": f"Weight to match the population on {', '.join(ctx.short(x, 40) for x in names)}"[:400], "measure": "scale", "values": pd.Series(w, index=df.index), "weight": bool(o["use"])}]
-    want = [({v[0] if len(v) == 1 else v: round(float(100 * x), 6) for v, x in zip(g.values, g.target)}) for g in margins]
-    keys = [g.names[0] if len(g.names) == 1 else g.names for g in margins]
+    # The same weights in a few lines: a gap is a category of its own, at the share it had, as above.
+    want = []
+    for g, t in zip(margins, wanted):
+        target = {v[0] if len(v) == 1 else v: round(float(100 * x), 6) for v, x in zip(g.values, t)}
+        want.append((g.names[0] if len(g.names) == 1 else g.names, {**target, "no answer": round(float(100 * t[-1]), 6)} if len(t) > len(g.at) else target))
+    needed = (names if gaps and o["missing"] == "leave" else []) + ([start] if start else [])
     res.code = plain.code_intro(names + ([start] if start else [])) + (
-        f"d = df.dropna(subset={names + ([start] if start else [])!r}).copy()\nd['w'] = {f'd[{start!r}]' if start else '1.0'}\n"
+        (f"d = df.dropna(subset={needed!r}).copy()\n" if needed else "d = df.copy()\n")
+        + (f"d = d[d[{start!r}] > 0]\n" if start else "")
+        + f"d['w'] = {f'd[{start!r}]' if start else '1.0'}\n"
         "# each category's share of the population, in per cent, by its code\n"
-        f"margins = [{', '.join(f'({k!r}, {t!r})' for k, t in zip(keys, want))}]\n"
-        "for _ in range(100):                       # adjust to one set of shares after another until all hold\n"
+        f"margins = [{', '.join(f'({k!r}, {t!r})' for k, t in want)}]\n"
+        + (f"# This leaves out the cap of {cap:g} times the average, so its weights are not quite the ones here. Copy script gives the ones here.\n" if cap is not None else "")
+        + "for _ in range(200):                       # adjust to one set of shares after another until all hold\n"
         "    for by, target in margins:\n"
-        + ("        code = pd.Series(list(d[by].itertuples(index=False, name=None)), index=d.index)\n" if crossed else "        code = d[by]\n")
-        + "        now = d['w'].groupby(code).transform('sum') / d['w'].sum() * 100\n"
-        "        d['w'] *= code.map(target) / now\n"
+        + ("        code = pd.Series(list(d[by].itertuples(index=False, name=None)), index=d.index).where(d[by].notna().all(axis=1), 'no answer')\n" if crossed
+           else "        code = d[by].astype(object).where(d[by].notna(), 'no answer')\n")
+        + "        now = d['w'].groupby(code, sort=False).transform('sum') / d['w'].sum() * 100\n"
+        "        d['w'] *= code.map(target).astype(float) / now\n"
         "d['w'] /= d['w'].mean()\n"
         "print(d['w'].describe(), len(d) * (d['w'] ** 2).sum() / d['w'].sum() ** 2)   # and the design effect\n")
     return res

@@ -167,6 +167,14 @@ def test_one_sided_correlation_against_40_digit_arithmetic():
     assert math.exp(post.one_way(False)) == pytest.approx(0.003775094309681047, rel=1e-9)
 
 
+def test_one_sided_far_against_the_data_to_30_digits():
+    """Student's t has no chance a number can hold that far out, and the Bayes factor still has one."""
+    x = np.linspace(-1, 1, 1000)
+    for mean, right in ((2.5, 0.000969202058110106), (0.05, 0.0141821118672582)):
+        post = bayes.one_mean((x - x.mean()) / x.std(ddof=1) + mean, 0, math.sqrt(0.5))
+        assert math.exp(post.one_way(False)) == pytest.approx(right, rel=1e-10)
+
+
 def test_correlations_of_several(s):
     out = s.run("bayes_correlation", vars=["score1", "score2", "age", "visits", "income"])
     rows = out.table("Correlations")["rows"]

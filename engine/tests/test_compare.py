@@ -249,3 +249,21 @@ def test_one_way_anova_letters_come_from_its_post_hoc_table(s):
 def test_weighted_correlation_scatter_draws_no_least_squares_band(sw):
     [c] = sw.run("correlations", vars=["age", "score1"]).charts()
     assert "band" not in c and c["lines"]
+
+
+@pytest.mark.parametrize("pid", ["ttest_independent", "mann_whitney", "bayes_ttest_independent"])
+def test_the_code_shown_compares_the_two_groups_chosen(study, pid):
+    """With four regions, the lines must take the two asked for, in the order asked."""
+    d = data("study")
+    out = study(d, known=KNOWN).run(pid, {"group1": "3", "group2": "2"}, vars=["score1"], by=["region"])
+    lines = out.result["code"].replace('pd.read_csv("your-file.csv")', "DF")
+    space = {"DF": d}
+    exec("\n".join(x for x in lines.splitlines() if not x.startswith("print(") and "pingouin" not in x), space)
+    assert [len(g) for g in space.get("groups") or (space["a"], space["b"])] == [d.loc[d["region"] == k, "score1"].notna().sum() for k in (3, 2)]
+
+
+@pytest.mark.parametrize("pid", ["binomial_test", "bayes_proportion"])
+def test_the_code_shown_counts_the_category_chosen(study, pid):
+    d = data("study")
+    out = study(d, known=KNOWN).run(pid, {"category": "Men"}, vars=["gender"])
+    assert "== 2)" in out.result["code"]
