@@ -18,7 +18,7 @@ from scipy import stats
 from .. import bayes
 from ..datasets import Problem
 from ..results import Result, bar_chart, col, dot_chart, fmt_n, fmt_num, line_chart, told
-from . import Opt, Slot, procedure
+from . import Opt, Slot, plain_code, procedure
 from .describe import small_base_notice
 from .relate import together
 
@@ -250,11 +250,12 @@ def bayes_ttest_independent(ctx, slots, o):
     from .compare import two_groups
 
     res = Result("Bayesian independent-samples t-test")
-    by = slots["by"][0]
+    by, pair = slots["by"][0], None
     for name in slots["vars"]:
         df = ctx.frame([name, by], numeric=[name])
         a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
         x1, x2 = (df.loc[df[by] == g, name].to_numpy(dtype="float64") for g in (a, b))
+        pair = pair or (plain_code(a), plain_code(b))       # for the code, which shows the first measure
         label, la, lb = ctx.short(name), ctx.vlabel(by, a), ctx.vlabel(by, b)
         if min(len(x1), len(x2)) < 2 or np.ptp(x1) == 0 and np.ptp(x2) == 0:
             res.notice(f"{label}: each group needs at least two cases, and some that differ.", "warn")
@@ -275,7 +276,7 @@ def bayes_ttest_independent(ctx, slots, o):
         if big > 2 * small:
             res.notice(f"The spread of {label} is more than twice as large in one group as in the other, and this test takes them to be alike. Check the answer against Welch's line of the ordinary t-test.", "warn")
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"] + [by]) + CODE + (f"from scipy import stats\na, b = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})][:2]\n"
+    res.code = ctx.code_intro(slots["vars"] + [by]) + CODE + (f"from scipy import stats\na, b = [df.loc[df[{by!r}] == g, {n0!r}].dropna() for g in {pair!r}]\n"
                                                               f"print(bf10(stats.ttest_ind(a, b).statistic, len(a) * len(b) / (len(a) + len(b)), len(a) + len(b) - 2, {MEAN_WIDTHS[o['prior']]:.6g}))\n")
     return res
 
@@ -519,7 +520,7 @@ def bayes_crosstab(ctx, slots, o):
         i = int(np.flatnonzero(gaps >= gaps.max() - 1e-9)[-1])          # of two answers with the same gap (no and yes), the last
         big, small = int(np.argmax(pct[i])), int(np.argmin(pct[i]))
         claims = f"that {lr} differs between the groups of {lc}", f"that {lr} does not differ between the groups of {lc}"
-        res.plain(f"The share answering “{ra[i]}” differs most: {fmt_num(pct[i, big], 0)}% among “{ca[big]}” against {fmt_num(pct[i, small], 0)}% among “{ca[small]}”. {weighed(v, *claims)}")
+        res.plain(f"For {ctx.short(r)}, the share answering “{ra[i]}” differs most: {fmt_num(pct[i, big], 0)}% among “{ca[big]}” against {fmt_num(pct[i, small], 0)}% among “{ca[small]}”. {weighed(v, *claims)}")
         said = verdict(v, *claims, "the groups differ", "they do not")
         said += f" The largest gap is in “{ra[i]}”: {pct[i, big]:.1f}% of “{ca[big]}” and {pct[i, small]:.1f}% of “{ca[small]}”."
         if len(cl) == 2:
@@ -559,7 +560,7 @@ def bayes_crosstab(ctx, slots, o):
 )
 def bayes_proportion(ctx, slots, o):
     res = Result("Bayesian test of a share")
-    p0, side = o["proportion"], o["side"]
+    p0, side, counted = o["proportion"], o["side"], None
     for name in slots["vars"]:
         df = ctx.frame([name])
         levels, label = ctx.levels(name, df[name]), ctx.short(name)
@@ -571,6 +572,7 @@ def bayes_proportion(ctx, slots, o):
             if not match:
                 raise Problem(f"{label} has no category “{o['category']}”.")
             target = match[0]
+        counted = target if counted is None else counted    # for the code, which shows the first variable
         k, n, cat, at = int((df[name] == target).sum()), len(df), ctx.vlabel(name, target), f"{100 * p0:g}%"
         post = bayes.share(k, n, p0, SHARE_WIDTHS[o["prior"]])
         lo, mid, hi = (100 * q for q in post.quantiles())
@@ -602,7 +604,7 @@ def bayes_proportion(ctx, slots, o):
                            headline=headline(f"Evidence that the share who are “{cat}” is not {at}", f"Evidence that the share who are “{cat}” is {at}", f"Too little evidence to say whether the share who are “{cat}” is {at}")(post.log_bf),
                            description=f"Two curves over the possible shares, from 0% to 100%. The dashed one is the prior, centred on {at}. After the data the likely shares centre on {mid:.1f}%, with a 95% credible interval from {lo:.1f}% to {hi:.1f}%.", n=n))
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"]) + (f"from scipy import integrate, special, stats\nx = df[{n0!r}].dropna()\nk, n, p0 = int((x == x.min()).sum()), len(x), {p0!r}\n"
+    res.code = ctx.code_intro(slots["vars"]) + (f"from scipy import integrate, special, stats\nx = df[{n0!r}].dropna()\nk, n, p0 = int((x == {plain_code(counted)!r}).sum()), len(x), {p0!r}\n"
                                                 f"at = special.logit(p0)\nlik = lambda u: np.exp(stats.binom.logpmf(k, n, special.expit(u)) - stats.binom.logpmf(k, n, p0))\n"
                                                 f"print(integrate.quad(lambda u: lik(u) * stats.logistic.pdf(u, at, {SHARE_WIDTHS[o['prior']]:.6g}), at - 20, at + 20, points=[special.logit((k + .5) / (n + 1))])[0])\n")
     return res

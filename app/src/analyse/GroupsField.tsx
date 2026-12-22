@@ -10,21 +10,22 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { OptionValue, ProcedureOption, VariableGroup } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { plural, t, tr } from '../i18n/index.ts';
-import { factorName, groupsOf } from './spec.ts';
+import { factorName, groupsOf, heldGroups } from './spec.ts';
 
 const MOST = 20;
 
 export function GroupsField({ option, value, vars, onChange }: { option: ProcedureOption; value: OptionValue; vars: string[]; onChange: (value: VariableGroup[] | null) => void }) {
   const id = useId();
   const groups = groupsOf(value, vars);
-  const [many, setMany] = useState(() => vars.some((v) => groups.filter((g) => g.items.includes(v)).length > 1));
+  const [allowed, setAllowed] = useState(false);
+  // An answer from a preset may already have an item in two factors, and that must show.
+  const many = allowed || vars.some((v) => groups.filter((g) => g.items.includes(v)).length > 1);
   const lastName = useRef<HTMLInputElement>(null);
   const added = useRef(false);
 
-  // A kept answer follows the slot: variables taken out of it leave their groups, and one group holds them all.
-  useEffect(() => {
-    if (Array.isArray(value) && JSON.stringify(value) !== JSON.stringify(groups)) onChange(groups);
-  });
+  // Changes are made to what is held, not to what shows: an item taken out of the slot stays where it was sorted,
+  // so putting it back, or opening a preset before choosing the items, loses nothing. toRun leaves it out.
+  const held = heldGroups(value).length > 1 ? heldGroups(value) : groups;
   useEffect(() => {
     if (added.current) lastName.current?.focus();
     added.current = false;
@@ -32,19 +33,19 @@ export function GroupsField({ option, value, vars, onChange }: { option: Procedu
 
   const put = (v: string, at: number, on: boolean) =>
     onChange(
-      groups.map((g, i) => {
+      held.map((g, i) => {
         const has = i === at ? on : many && g.items.includes(v);
-        return { ...g, items: vars.filter((x) => (x === v ? has : g.items.includes(x))) };
+        return { ...g, items: [...g.items.filter((x) => x !== v), ...(has ? [v] : [])] };
       }),
     );
   const remove = (at: number) => {
-    const left = groups.filter((_, i) => i !== at);
+    const left = held.filter((_, i) => i !== at);
     onChange(left.length === 1 ? [{ ...left[0]!, items: vars }] : left);
   };
   const single = (on: boolean) => {
-    setMany(on);
+    setAllowed(on);
     // Back to one group each: a variable in several stays in the first of them.
-    if (!on) onChange(groups.map((g, i) => ({ ...g, items: g.items.filter((v) => !groups.slice(0, i).some((h) => h.items.includes(v))) })));
+    if (!on) onChange(held.map((g, i) => ({ ...g, items: g.items.filter((v) => !held.slice(0, i).some((h) => h.items.includes(v))) })));
   };
 
   return (
@@ -69,7 +70,7 @@ export function GroupsField({ option, value, vars, onChange }: { option: Procedu
                   maxLength={60}
                   placeholder={t('Factor {n}', { n: i + 1 })}
                   aria-label={t('Name of factor {n}', { n: i + 1 })}
-                  onChange={(e) => onChange(groups.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+                  onChange={(e) => onChange(held.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
                   className="min-h-8 w-56 max-w-full rounded-md border border-edge bg-surface px-2 text-sm text-ink shadow-(--shadow-raised) hover:border-ink"
                 />
                 <span className="text-sm text-muted tabular-nums">
@@ -89,7 +90,7 @@ export function GroupsField({ option, value, vars, onChange }: { option: Procedu
               disabled={groups.length >= MOST}
               onClick={() => {
                 added.current = true;
-                onChange([...groups, { name: '', items: [] }]);
+                onChange([...held, { name: '', items: [] }]);
               }}
             >
               {t('Add a factor')}

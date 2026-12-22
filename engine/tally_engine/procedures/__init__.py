@@ -70,6 +70,11 @@ WEIGHT_COL = "__w__"
 MOST_COUNTED = 3_000_000        # cases a frequency weight may stand for
 
 
+def plain_code(v):
+    """A category's code as it is typed: 3, not 3.0 or np.float64(3.0)."""
+    return v if isinstance(v, str) else int(v) if float(v).is_integer() else float(v)
+
+
 def design_of_file(meta: dict | None) -> dict:
     """A file's weight and sampling design as analyses read them: the kind
     of weight, and the strata and clusters (only with a survey weight)."""
@@ -568,15 +573,27 @@ def clean_targets(label: str, raw) -> list[dict] | None:
     return out or None
 
 
-def clean_groups(raw, names: list[str]) -> list[dict] | None:
+# What an option that is more than one value takes, for a program that asks (assistant.py).
+FORMS = {
+    "groups": '[{"name": "Trust", "items": ["q1", "q2", "q3"]}, {"name": "Worry", "items": ["q4", "q5"]}]: every variable in the slot, by name, in at least one group',
+    "targets": '[{"vars": ["gender"], "cells": [{"at": ["1"], "share": 51}, {"at": ["2"], "share": 49}]}]: one entry for each variable in the slot (one for them all when it asks for combinations), and in it a figure for each category, by its code as text',
+}
+
+
+def clean_groups(label: str, raw, names: list[str]) -> list[dict] | None:
     """A groups option as it is kept: the slot's variables sorted into named
     groups, [{"name": "Trust", "items": ["q1", "q2"]}, ...]. A variable may
-    be in several; one no longer in the slot is dropped."""
-    out = []
-    for g in (raw if isinstance(raw, list) else [])[:50]:
-        if isinstance(g, dict):
-            out.append({"name": " ".join(str(g.get("name") or "").split())[:60], "items": [n for n in dict.fromkeys(g.get("items") or []) if n in names]})
-    return out if any(g["items"] for g in out) else None
+    be in several. Anything else is refused and never passed over, because
+    the analysis would then fit something that was not asked for."""
+    if not raw:
+        return None
+    if not isinstance(raw, list) or len(raw) > 50 or not all(isinstance(g, dict) and isinstance(g.get("items"), list) and all(isinstance(n, str) for n in g["items"]) for g in raw):
+        raise Problem(f"“{label}” takes a list of up to 50 groups, such as {FORMS['groups'].split(']: ')[0]}].")
+    out = [{"name": " ".join(str(g.get("name") or "").split())[:60], "items": list(dict.fromkeys(g["items"]))} for g in raw]
+    strange = next(((g["name"], n) for g in out for n in g["items"] if n not in names), None)
+    if strange:
+        raise Problem(f"{strange[1]} is under {f'“{strange[0]}”' if strange[0] else 'a group'} in “{label}”, but is not one of the variables chosen.")
+    return out
 
 
 def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
@@ -627,7 +644,7 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
         elif o.type == "targets":
             v = clean_targets(o.label, v)
         elif o.type == "groups":
-            v = clean_groups(v, slots.get(o.of) or [])
+            v = clean_groups(o.label, v, slots.get(o.of) or [])
         else:
             v = "" if v is None else str(v)[:2000]
         options[o.id] = v
@@ -640,28 +657,44 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
 def keep_effects(files, meta: dict, result: Result) -> dict:
     """Add the variables an analysis asked to save to the file, and make the
     new file it asked for. Returns what was done, for the result."""
-    from ..datasets import safe_var_name
-
     done: dict = {}
     if result.save:
-        df = files.read_frame(meta)
-        taken = {c.lower() for c in df.columns}
-        known, names = {}, []
-        for item in result.save:
-            name = safe_var_name(item["name"], taken)
-            values = item["values"]
-            df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
-            known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
-            names.append(name)
-            if item.get("weight"):              # a weight, to be used from now on; the sample's strata and clusters still hold
-                design = design_of_file(meta)
-                meta["weight"] = done["weight"] = name
-                meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
-        files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
-        done["saved"] = names
+        with files.changing(meta["id"]):
+            # A long analysis leaves time to change the file. What was changed about it is built on; if its
+            # cases were, the values worked out may belong to others by now, so they are not saved.
+            now = files.read_meta(meta["id"])
+            if now.get("tag") == meta.get("tag"):
+                # meta stays as the analysis was given it: what the result says about its filter, weight and base,
+                # and its script, are about that and not about what was changed meanwhile.
+                done.update(save_variables(files, now, result.save))
+            else:
+                done["not_saved"] = [item["name"] for item in result.save]
     if result.new_file:
         made = files.create(result.new_file["name"], result.new_file["frame"], result.new_file.get("known"), {"kind": "analysis", "from": meta.get("id")})
         done["new_file"] = {"id": made["id"], "name": made["name"]}
+    return done
+
+
+def save_variables(files, meta: dict, items: list[dict]) -> dict:
+    """The variables an analysis worked out, at the end of the file."""
+    from ..datasets import safe_var_name
+
+    done: dict = {}
+    df = files.read_frame(meta)
+    taken = {c.lower() for c in df.columns}
+    known, names = {}, []
+    for item in items:
+        name = safe_var_name(item["name"], taken)
+        values = item["values"]
+        df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
+        known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
+        names.append(name)
+        if item.get("weight"):              # a weight, to be used from now on; the sample's strata and clusters still hold
+            design = design_of_file(meta)
+            meta["weight"] = done["weight"] = name
+            meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
+    files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
+    done["saved"] = names
     return done
 
 
@@ -727,6 +760,11 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         if result is None:
             raise Problem("No cases are left once the split variables' missing values are set aside.")
     result.procedure = proc.id
+    # Every variable the person's choices name: in a box, or as the value of an option. How the file was read is
+    # noted before the result adds to it, or a script of it would ask for the variables it made.
+    named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}
+    reading = reading_of(meta, used, named) if meta is not None else None
+    counts = ctx is not None and ctx.counted and proc.weights != "none"       # "none": it read the file with its weight set aside
     effects = {}
     if keep and meta is not None and (result.save or result.new_file):
         if split:
@@ -735,11 +773,13 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             effects = keep_effects(files, meta, result)
             if effects.get("saved"):
                 result.notice("Saved to the file as " + ", ".join(effects["saved"]) + "." + (f" The file is now weighted by {effects['weight']}." if effects.get("weight") else ""))
+            if effects.pop("not_saved", None):
+                result.notice("Nothing was saved to the file, because its data changed while this was running. Run it again to save.", "warn")
             if effects.get("new_file"):
                 result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
     if ctx is not None and proc.weights == "ignored" and ctx.weighted:
         result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"This analysis has no weighted form, so the weight ({ctx.weight}) was not used here" + (", nor the strata and clusters." if ctx.complex else ".")})
-    if ctx is not None and ctx.counted and proc.needs_file:
+    if counts and proc.needs_file:
         result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
     elif ctx is not None and ctx.complex and proc.weights == "survey" and not shared.get("said_design"):
         result.notice(ctx.design_note())
@@ -747,15 +787,13 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     out["spec"] = spec
     out.update(effects)
     if meta is not None:
-        out["context"] = {"weight": ctx.weight if (proc.weights == "survey" or ctx.counted) else None, "filter": (meta.get("filter") or {}).get("expr"), "split": split}
-        if out["context"]["weight"] and ctx.counted:
+        out["context"] = {"weight": ctx.weight if (proc.weights == "survey" or counts) else None, "filter": (meta.get("filter") or {}).get("expr"), "split": split}
+        if out["context"]["weight"] and counts:
             out["context"]["kind"] = "frequency"
         if out["context"]["weight"] and ctx.complex:
             out["context"].update({k: v for k, v in (("strata", ctx.strata), ("cluster", ctx.cluster)) if v})
         if shared.get("codes_counted"):
             out["context"]["base"] = "asked"
-        # every variable the person's choices name: in a box, or as the value of an option
-        named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}
-        out["reading"] = reading_of(meta, used, named)
+        out["reading"] = reading
     stamp_charts(out["blocks"], out.get("context"), meta.get("name") if meta is not None else None)
     return out

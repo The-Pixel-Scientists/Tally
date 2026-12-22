@@ -35,6 +35,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
   let made = 0x100;
   // Typed corrections, kept over the recorded rows, and the state before the last change (the engine keeps one step too).
   const edits = new Map<string, Map<string, Cell>>();
+  const takenOut = new Map<string, { at: number; item: OutputItem }>();
   let sampleCols = [...recording.rows.cols];
   const before = new Map<string, { file: DataFile; edits: Map<string, Cell>; cols: string[] }>();
 
@@ -334,6 +335,17 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       const left = list.filter((r) => r.id !== resultId);
       if (left.length === list.length) throw new EngineError('That result has already gone.', 404);
       results.set(id, left);
+      const at = list.findIndex((r) => r.id === resultId);
+      takenOut.set(`${id}/${resultId}`, { at, item: list[at]! });
+    },
+    restoreResult: async (id, resultId) => {
+      const gone = takenOut.get(`${id}/${resultId}`);
+      if (!gone) throw new EngineError('That result can no longer be put back.', 404);
+      takenOut.delete(`${id}/${resultId}`);
+      const next = [...(results.get(id) ?? [])];
+      next.splice(gone.at, 0, gone.item);
+      results.set(id, next);
+      return copy(next);
     },
     exportOutput: async () => {
       throw cannot('make Word, Excel or web page files of the output');

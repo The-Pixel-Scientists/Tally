@@ -12,7 +12,7 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, slope_chart, told
-from . import Opt, Slot, procedure
+from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
 
@@ -113,7 +113,7 @@ def chisquare_gof(ctx, slots, o):
         res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Cohen's w")], [{"chi": chi, "df": dfree, "p": p, "w": w}])
         big = max(rows[:-1], key=lambda r: abs(r["std"]))
         most, least = max(rows[:-1], key=lambda r: r["obs"]), min(rows[:-1], key=lambda r: r["obs"])
-        res.plain(f"“{most['cat']}” came up most often ({100 * most['obs'] / obs.sum():.0f}%) and “{least['cat']}” least ({100 * least['obs'] / obs.sum():.0f}%), "
+        res.plain(f"For {ctx.short(name)}, “{most['cat']}” came up most often ({100 * most['obs'] / obs.sum():.0f}%) and “{least['cat']}” least ({100 * least['obs'] / obs.sum():.0f}%), "
                   + (f"against the shares you gave. {chance(p)}" if share else f"where an even split would give each {100 / len(levels):.0f}%. {chance(p)}"))
         res.sentence(f"The categories of {ctx.short(name)} {'did not occur' if significant(p) else 'occurred'} {'as expected' if share else 'equally often'}"
                      + (f"{'' if significant(p) else ' (no significant departure)'}, χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
@@ -135,7 +135,7 @@ def chisquare_gof(ctx, slots, o):
 )
 def binomial_test(ctx, slots, o):
     res = Result("Binomial test")
-    rows = []
+    rows, counted = [], None
     for name in slots["vars"]:
         df = ctx.frame([name])
         levels = ctx.levels(name, df[name])
@@ -147,6 +147,7 @@ def binomial_test(ctx, slots, o):
             if not match:
                 raise Problem(f"{ctx.short(name)} has no category “{o['category']}”.")
             target = match[0]
+        counted = target if counted is None else counted    # for the code, which shows the first variable
         k, n = int((df[name] == target).sum()), len(df)
         t = stats.binomtest(k, n, o["proportion"])
         ci = t.proportion_ci(0.95, method="exact")
@@ -156,7 +157,7 @@ def binomial_test(ctx, slots, o):
     res.blocks.insert(0, Result("").table("Test", [col("variable", "", "text"), col("cat", "Category", "text"), col("k", "Count", "int"), col("n", "N", "int"), col("obs", "Observed %", "pct"), col("test", "Test %", "pct"), col("p", "Exact p (two-sided)", "p"), col("lo", "95% CI from", "pct"), col("hi", "to", "pct")], rows,
                                           ["The interval is the exact (Clopper-Pearson) one."]).blocks[0])
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nx = df[{n0!r}].dropna()\nprint(stats.binomtest(int((x == x.min()).sum()), len(x), {o['proportion']!r}))\n"
+    res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nx = df[{n0!r}].dropna()\nprint(stats.binomtest(int((x == {plain_code(counted)!r}).sum()), len(x), {o['proportion']!r}))\n"
     return res
 
 
@@ -242,10 +243,11 @@ def normality(ctx, slots, o):
 )
 def mann_whitney(ctx, slots, o):
     res = Result("Mann-Whitney U test")
-    by = slots["by"][0]
+    by, pair = slots["by"][0], None
     for name in slots["vars"]:
         df = ctx.frame([name, by], numeric=[name])
         a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
+        pair = pair or (plain_code(a), plain_code(b))       # for the code, which shows the first measure
         x1, x2 = df.loc[df[by] == a, name].to_numpy(dtype="float64"), df.loc[df[by] == b, name].to_numpy(dtype="float64")
         if min(len(x1), len(x2)) < 2:
             raise Problem("Each group needs at least two cases.")
@@ -284,7 +286,7 @@ def mann_whitney(ctx, slots, o):
         if o["medians"] and (c := medians_chart(ctx, name, by, group_rows, p=float(t.pvalue))):
             res.chart(c)
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.mannwhitneyu(groups[0], groups[1], alternative='two-sided'))\n"
+    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [df.loc[df[{by!r}] == g, {n0!r}].dropna() for g in {pair!r}]\nprint(stats.mannwhitneyu(groups[0], groups[1], alternative='two-sided'))\n"
     return res
 
 
@@ -435,7 +437,8 @@ def wilcoxon(ctx, slots, o):
     res.table("Test", [col("w", "W (smaller sum of ranks)", "num1"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r")], [{"w": min(pos, neg), "z": z, "p": p, "r": r}], ["Normal approximation, corrected for ties; cases with no change are left out."])
     ma, mb = float(np.median(x)), float(np.median(y))
     up, down, same = int((d > 0).sum()), int((d < 0).sum()), int((d == 0).sum())
-    res.plain(f"From {ctx.short(a)} to {ctx.short(b)}, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
+    first, second = ctx.short_pair(a, b)
+    res.plain(f"From {first} to {second}, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
     res.sentence(f"{ctx.short(b)} (Mdn = {fmt_num(mb)}) was {'significantly ' + ('higher' if pos > neg else 'lower') + ' than' if significant(p) else 'not significantly different from'} {ctx.short(a)} (Mdn = {fmt_num(ma)}), z = {fmt_num(z)}, {fmt_p(p)}, r = {fmt_num(r)}.")
     if o["sign"]:
         k, m = int((nz > 0).sum()), len(nz)

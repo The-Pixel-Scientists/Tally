@@ -60,6 +60,11 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
     """Write the file out as a project, to path or to where it was last
     saved. Written beside the target first and then moved into place, so a
     failed save never leaves half a project where a whole one was."""
+    with files.changing(file_id):
+        return _save(files, file_id, path)
+
+
+def _save(files: Files, file_id: str, path: str | None) -> dict:
     meta = files.read_meta(file_id)
     target = path or (meta.get("project") or {}).get("path")
     if not target:
@@ -74,6 +79,7 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
     if files.store.size(files.data_key(meta)) is None:
         raise Problem("That file's data is not here.", 404)
     saved_at = iso()
+    output = files.read_output(file_id)
     described = {k: meta.get(k) for k in KEPT if k in meta}
     head = {"format": FORMAT, "version": VERSION, "engine": __version__, "saved_at": saved_at}
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tally-", suffix=".part")
@@ -84,7 +90,7 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
             z.writestr("meta.json", json.dumps(described, ensure_ascii=False))
             with z.open(zipfile.ZipInfo("data.parquet", date_time=_now_tuple()), "w", force_zip64=True) as out:   # stored: Parquet is compressed already
                 files.store.copy_into(files.data_key(meta), out)
-            z.writestr("output.json", json.dumps(files.read_output(file_id), ensure_ascii=False))
+            z.writestr("output.json", json.dumps(output, ensure_ascii=False))
         give_mode(tmp, target)
         os.replace(tmp, target)
     except PermissionError:
@@ -92,7 +98,7 @@ def save(files: Files, file_id: str, path: str | None) -> dict:
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-    meta["project"] = {"path": target, "saved_at": saved_at, "print": fingerprint(files, meta)}
+    meta["project"] = {"path": target, "saved_at": saved_at, "print": fingerprint(files, meta, output)}
     files.write_meta(meta)
     return meta
 
@@ -177,13 +183,13 @@ def open_project(files: Files, path: str) -> dict:
     return meta
 
 
-def fingerprint(files: Files, meta: dict) -> str:
+def fingerprint(files: Files, meta: dict, output: list[dict] | None = None) -> str:
     """What a project would hold if saved now, in a few characters: the
     data's tag (new at every change to the data), the description and the
     results kept, in their order, with the person's headings and notes,
     their changes to charts, what is left out of the report, and the
-    report's theme (#98)."""
-    kept = [[r.get("id"), r.get("text"), r.get("note"), r.get("chart_edits"), r.get("left_out")] for r in files.read_output(meta["id"])]
+    report's theme (#98). output: the results, when they are already read."""
+    kept = [[r.get("id"), r.get("text"), r.get("note"), r.get("chart_edits"), r.get("left_out")] for r in (files.read_output(meta["id"]) if output is None else output)]
     seen = json.dumps([meta.get("tag"), {k: meta.get(k) for k in KEPT}, kept], sort_keys=True, default=str)
     return hashlib.sha256(seen.encode("utf-8")).hexdigest()[:16]
 

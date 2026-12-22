@@ -25,6 +25,7 @@ from __future__ import annotations
 import csv
 import hashlib
 from collections import deque
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import io
@@ -44,7 +45,7 @@ import numpy as np
 import pandas as pd
 
 from . import memory, readers
-from .storage import now
+from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
 # Cases to a block in the stored file. The Data view shows a hundred cases at
@@ -565,6 +566,8 @@ class Paths:
     @property
     def output(self): return f"{self.base}/output.json"
     @property
+    def removed(self): return f"{self.base}/removed.json"
+    @property
     def check(self): return f"{self.base}/check.json"
 
     def order(self, tag: str | None, name: str, desc: bool) -> str:
@@ -646,6 +649,27 @@ class Files:
         if not ID_RE.match(file_id or ""):
             raise Problem("That file is not here.", 404)
         return Paths(f"{self.root}/{file_id}")
+
+    # -- taking turns
+    @contextmanager
+    def changing(self, file_id: str, wait: float = 600):
+        """Held while a file's data or description is changed, from reading
+        it to writing it back, so that a change made meanwhile is built on
+        and not lost. The assistant's server is a process of its own and
+        takes its turn too. An analysis is never run inside one."""
+        base = self.paths(file_id).base
+        try:
+            with self.store.hold(base, wait):
+                yield
+        except Busy:
+            raise Problem("Another change to this file is still under way. Try again when it has finished.", 409) from None
+
+    @contextmanager
+    def changing_output(self, file_id: str):
+        """The same for the results kept on it, which are changed quickly
+        and never wait for a change to the data."""
+        with self.store.hold(self.paths(file_id).output, quick=True):
+            yield
 
     # -- meta
     def read_meta(self, file_id: str) -> dict:
@@ -1050,6 +1074,10 @@ class Files:
         """Take back the newest change; with to (a step's id), that step and
         every one after it. A rename, and saving as a project, are not
         changes, and stay."""
+        with self.changing(file_id):
+            return self._undo(file_id, to)
+
+    def _undo(self, file_id: str, to: str | None) -> dict:
         kept = self._snapshots(file_id)
         if not kept:
             raise Problem("There is nothing to undo.")
@@ -1086,14 +1114,24 @@ class Files:
         at most once an hour, so reading a file does not rewrite it every
         time."""
         if (now() - parse_iso(meta["opened_at"])).total_seconds() > 3600:
-            meta["opened_at"] = iso()
-            self.write_meta(meta)
+            try:
+                with self.changing(meta["id"], wait=0):
+                    meta = {**self.read_meta(meta["id"]), "opened_at": iso()}
+                    self.write_meta(meta)
+            except Problem:         # it is being changed, and reading it should not wait for that
+                pass
         return meta
 
     def delete(self, file_id: str) -> None:
-        self.store.delete_prefix(self.paths(file_id).base)
+        # The results' turn too: one kept as the file goes would leave a folder that nothing lists.
+        with self.changing(file_id), self.changing_output(file_id):
+            self.store.delete_prefix(self.paths(file_id).base)
 
     def duplicate(self, file_id: str, name: str | None = None) -> dict:
+        with self.changing(file_id):
+            return self._duplicate(file_id, name)
+
+    def _duplicate(self, file_id: str, name: str | None) -> dict:
         meta = self.read_meta(file_id)
         new = dict(meta)
         new["id"] = new_id()
@@ -1111,11 +1149,45 @@ class Files:
 
     # -- output (the results run on a file)
     def read_output(self, file_id: str) -> list[dict]:
+        """The results kept on a file. Ones that cannot be read (two writes
+        at once could mix them, before each had a file of its own) are set
+        aside and not deleted, with a note saying so, because a damaged
+        Report must not keep the person from their data."""
+        try:
+            return self._output(file_id)
+        except ValueError:
+            pass
+        p = self.paths(file_id)
+        with self.changing_output(file_id):
+            try:
+                return self._output(file_id)
+            except ValueError:
+                self.store.move(p.output, f"{p.base}/output-damaged-{new_id()[:12]}.json")
+                items = [{"id": secrets.token_hex(6), "kind": "note", "at": iso(),
+                          "text": "The Report kept with this file was damaged and could not be read, so it starts afresh here. The data is as it was. The damaged Report is still in Tally's data folder."}]
+                self.write_output(file_id, items)
+                return items
+
+    def _output(self, file_id: str) -> list[dict]:
         raw = self.store.read(self.paths(file_id).output)
         return json.loads(raw) if raw else []
 
     def write_output(self, file_id: str, items: list[dict]) -> None:
         self.store.write(self.paths(file_id).output, json.dumps(items, ensure_ascii=False).encode("utf-8"), "application/json")
+
+    def read_removed(self, file_id: str) -> list[dict]:
+        """What was last taken out of the Report, so that Undo can put it
+        back even after the engine has restarted, as it does when a person
+        stops an analysis: the oldest first, each {"item", "before": the ids
+        that were above it}. Never part of a project or a copy."""
+        raw = self.store.read(self.paths(file_id).removed)
+        try:
+            return json.loads(raw) if raw else []
+        except ValueError:
+            return []
+
+    def write_removed(self, file_id: str, items: list[dict]) -> None:
+        self.store.write(self.paths(file_id).removed, json.dumps(items, ensure_ascii=False).encode("utf-8"), "application/json")
 
     def read_check(self, file_id: str) -> dict | None:
         """The data check's last answer for this file, kept beside the data

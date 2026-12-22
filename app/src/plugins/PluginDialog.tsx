@@ -58,7 +58,7 @@ export function PluginDialog() {
               {t('What it can see')}
             </h3>
             <p className="mt-1 text-sm">
-              {t('Only the variables you put in its boxes, for the cases in use. It runs sealed off from the rest of your computer: no internet, no files, and nothing else in Tally.')}
+              {t('The variables you put in its boxes, for the cases in use, with the weight if one is on and the name of each group if the file is split. It runs sealed off from the rest of your computer: no internet, no files, and nothing else in Tally.')}
             </p>
           </section>
         </div>

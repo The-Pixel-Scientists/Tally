@@ -206,10 +206,22 @@ def test_what_cannot_be_fitted_is_said_plainly(s, options, words):
         s.run("cfa", options, items=Q)
 
 
-def test_groups_are_kept_in_step_with_the_items():
-    raw = [{"name": " Trust  in others ", "items": ["q1", "q9", "q1"]}, "x", {"items": ["q2"]}]
-    assert clean_groups(raw, ["q1", "q2"]) == [{"name": "Trust in others", "items": ["q1"]}, {"name": "", "items": ["q2"]}]
-    assert clean_groups(raw, ["q5"]) is None and clean_groups(None, ["q1"]) is None
+def test_factors_are_read_as_given_or_refused(s):
+    raw = [{"name": " Trust  in others ", "items": ["q1", "q1"]}, {"items": ["q2"]}]
+    assert clean_groups("Factors", raw, ["q1", "q2"]) == [{"name": "Trust in others", "items": ["q1"]}, {"name": "", "items": ["q2"]}]
+    assert clean_groups("Factors", None, ["q1"]) is None and clean_groups("Factors", [], ["q1"]) is None
+    for wrong in ({"Trust": ["q1", "q2"], "Worry": ["q3", "q4"]}, ["q1", "q2"], [["q1", "q2"], ["q3"]], [{"name": "Trust", "variables": ["q1"]}], [{"items": "q1"}], "q1 q2"):
+        with pytest.raises(Exception, match=r'such as \[\{"name": "Trust", "items": \["q1", "q2", "q3"\]\}, .*\}\]\.$'):
+            s.run("cfa", {"factors": wrong}, items=Q)
+    with pytest.raises(Exception, match="q9 is under “Trust” in “Which items measure which factor”, but is not one of the variables chosen"):
+        s.run("cfa", {"factors": [{"name": "Trust", "items": ["q1", "q9"]}, B]}, items=Q)
+
+
+def test_items_in_very_different_units_fit_the_same():
+    X = cases(Q)
+    here, there = analyse(X, ONE, True), analyse(X * np.array([1e-3, 1, 1, 1, 1, 1e6]), ONE, True)
+    assert there.chi == pytest.approx(here.chi, rel=1e-6)
+    assert [v for v, _ in standardised(there.model).values()] == pytest.approx([v for v, _ in standardised(here.model).values()], rel=1e-5)
 
 
 @pytest.mark.parametrize("weight", [None, "wt"])

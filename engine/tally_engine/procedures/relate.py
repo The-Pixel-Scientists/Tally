@@ -62,7 +62,7 @@ def strength(r: float) -> str:
 def together(ctx, a, b, r: float) -> str:
     """How two measures move together, in everyday words (#275)."""
     if abs(r) < 0.1:
-        return f"{ctx.short(a)} and {ctx.short(b)} barely move together: knowing one tells you almost nothing about the other."
+        return f"{ctx.short(a)} and {ctx.short(b)} barely move together: as one goes up, the other shows little or no tendency to rise or fall."
     way = "higher" if r > 0 else "lower"
     return (f"Cases with a higher {ctx.short(a)} tended to have a {way} {ctx.short(b)}: a {strength(r)} link, "
             f"{fmt_num(r)} on a scale where 0 is none and {'1' if r > 0 else '-1'} is a perfect line.")

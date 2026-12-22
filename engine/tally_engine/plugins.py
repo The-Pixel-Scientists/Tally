@@ -205,7 +205,10 @@ def _option(given, where: str) -> Opt:
     choices = []
     for c in r.get("choices", list, []):
         c = _Reader(c, f"a choice of {where}")
-        choices.append((c.words("value", 60, need=True), c.words("label", 120, need=True)))
+        value = c.get("value", str, need=True)          # the plugin compares it, so it stays as written; people see the label
+        if not value.strip() or len(value) > 60:
+            _refuse(f"a choice of {where} in plugin.json needs a “value” of 1 to 60 characters.")
+        choices.append((value, c.words("label", 120, need=True)))
         c.done()
     if (kind in ("select", "checks")) != bool(choices) or len(choices) > 50:
         _refuse(f"{where} in plugin.json needs “choices” if it is a select or checks, and none otherwise.")
@@ -444,12 +447,13 @@ def hand_over(proc: Procedure, how: dict, spec: dict, files, meta: dict) -> tupl
             if len(parts) > 50:
                 raise Problem("The split on this file makes more than 50 groups. Split by fewer variables, or turn the split off.")
     weighted = ctx.weighted and proc.weights == "survey"
-    groups, total = [], 0
+    groups, every, total = [], [], 0
     for note, c in parts:
         df = c.frame(names, drop=how["missing"] == "leave out")
         total += len(df) * (len(names) + (1 if weighted else 0))
         if total > MOST_VALUES:
             raise Problem(f"That is more data than a plugin can be given at once ({MOST_VALUES:,} values). Try fewer variables, or a sample of cases.", 413)
+        every.append((note, len(df) > 0))
         if len(df):
             groups.append({"group": note, "cases": len(df), "weight": df[WEIGHT_COL].astype("float64").tolist() if weighted else None,
                            "boxes": {s.id: {"many": s.max != 1, "variables": [_variable(c, n, df[n]) for n in spec["slots"][s.id]]} for s in proc.slots}})
@@ -466,7 +470,7 @@ def hand_over(proc: Procedure, how: dict, spec: dict, files, meta: dict) -> tupl
     if context["weight"] and ctx.counted:
         context["kind"] = "frequency"
     named = set(names) | {v for v in spec["options"].values() if isinstance(v, str)}
-    kept = {"procedure": proc.id, "title": proc.title, "spec": spec, "groups": [g["group"] for g in groups], "notices": notices, "context": context,
+    kept = {"procedure": proc.id, "title": proc.title, "spec": spec, "groups": every, "notices": notices, "context": context,
             "reading": reading_of(meta, used, named), "source": meta.get("name")}
     return {"function": how["function"], "options": spec["options"], "groups": groups}, kept
 
@@ -668,7 +672,12 @@ def take_back(kept: dict, text) -> dict:
     plugin's name on it."""
     who = kept["plugin"]
     blocks: list[dict] = []
-    for note, g in zip(kept["groups"], read_answer(text, len(kept["groups"]))):
+    answers = iter(read_answer(text, sum(given for _, given in kept["groups"])))
+    for note, given in kept["groups"]:
+        if not given:                   # the plugin was never handed it, and the reader must know it is missing
+            blocks += [{"type": "heading", "text": note}, {"type": "notice", "level": "warn", "text": "Not run for this group: no cases are left once missing values and the cases not selected are set aside."}]
+            continue
+        g = next(answers)
         why = g["stop"] if "stop" in g else f"The plugin met an error and stopped ({g['error']})." if "error" in g else ""
         if why and note is None:
             raise Problem(why, **({"trace": g["trace"]} if "trace" in g else {}))

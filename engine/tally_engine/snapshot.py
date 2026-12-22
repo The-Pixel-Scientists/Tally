@@ -84,7 +84,7 @@ POINTS_TO = {
     "board_id": "dim_board", "holder_board_id": "dim_board",
 }
 BRINGS = {
-    "dim_programme": ("title",), "dim_organisation": ("name", "legal_form"), "dim_round": ("title", "programme_id"),
+    "dim_programme": ("title",), "dim_organisation": ("name", "legal_form"), "dim_round": ("title", "programme_id", "currency"),
     "fct_application": ("outcome", "round_id", "organisation_id"), "dim_form": ("title",), "dim_framework": ("name",),
     "dim_outcome": ("name",), "dim_indicator": ("name", "unit", "unit_label", "outcome_id"), "dim_board": ("name",),
 }
@@ -377,14 +377,13 @@ def _per_unit(currency: pd.Series | None, rows: int):
     return currency.map(lambda c: 1.0 if c in NO_DECIMALS else 1000.0 if c in THREE_DECIMALS else 100.0).to_numpy(dtype="float64")
 
 
-def _one_currency(path: str, tables: dict[str, Table]) -> str | None:
-    """The currency of the whole snapshot, if its rounds are all in one: for
-    the tables of amounts that do not say."""
+def _currencies(path: str, tables: dict[str, Table]) -> list[str]:
+    """The currencies of the snapshot's rounds, for the tables of amounts
+    that do not say: with one, it is theirs."""
     rounds = tables.get("dim_round")
     if rounds is None or "currency" not in rounds.columns:
-        return None
-    found = _raw(path, rounds, ["currency"])["currency"].dropna().unique()
-    return str(found[0]) if len(found) == 1 else None
+        return []
+    return [str(c) for c in _raw(path, rounds, ["currency"])["currency"].dropna().unique()]
 
 
 def read_table(path: str, name: str, history: bool = False) -> tuple[pd.DataFrame, dict[str, dict], dict]:
@@ -415,33 +414,38 @@ def read_table(path: str, name: str, history: bool = False) -> tuple[pd.DataFram
     else:
         own = [c for c in own if c not in HISTORY]
         ids = [c for c in ids if not c.endswith("_sk")]
+    amounts = [c for c in own if c.endswith("_minor") and kinds[c] in ("bigint", "integer", "numeric")]
+    # An amount with no currency beside it is in its round's. With several about, that has to show: they do not add up.
+    of_round = more.pop("round_currency") if "round_currency" in more.columns else None
+    used = _currencies(path, held.tables) if "currency" not in df.columns else []
+    if amounts and len(used) > 1 and of_round is not None:
+        more["currency"], kinds["currency"] = of_round, "text"
     brought = [c for c in more.columns if not is_id(c)]
     df = pd.concat([df, more], axis=1)[brought + own + ids]
 
     known: dict[str, dict] = {}
     renamed: dict[str, str] = {}
     currency = df["currency"] if "currency" in df.columns else None
-    amounts = [c for c in own if c.endswith("_minor") and kinds[c] in ("bigint", "integer", "numeric")]
     if amounts:
-        if currency is not None:
-            seen = currency.dropna().unique()
-            unit = str(seen[0]) if len(seen) == 1 else None
-        else:
-            unit = _one_currency(path, held.tables)
-            currency = pd.Series(unit, index=df.index) if unit else None
+        if currency is None and len(used) == 1:
+            currency = pd.Series(used[0], index=df.index)
+        seen = currency.dropna().unique() if currency is not None else []
+        unit = str(seen[0]) if len(seen) == 1 else None
         per = _per_unit(currency, len(df))
         for c in amounts:
             df[c] = df[c] / per
             plain = c.removesuffix("_minor")
             renamed[c] = plain if plain not in df.columns else f"{plain}_amount"
             known[renamed[c]] = {"label": f"{LABELS.get(plain, words(plain))} ({unit or 'in the currency’s own unit'})"}
-    # An outcome figure in money is in pence too, but only where its indicator says so.
+    # An outcome figure in money is in pence too, but only where its indicator says so. It never says which currency,
+    # so with several about it stays as it is recorded.
     if "indicator_unit" in df.columns:
         money = (df["indicator_unit"] == "money").to_numpy()
+        per = _per_unit(pd.Series(used[:1]) if used else None, 1)[0] if len(used) < 2 else 1.0
         for c in ("value", "target", "baseline"):
             if c in own and kinds[c] == "numeric":
-                df[c] = df[c].where(~money, df[c] / 100)
-                known[c] = {"label": f"{words(c)} (in the indicator’s unit)"}
+                df[c] = df[c].where(~money, df[c] / per)
+                known[c] = {"label": f"{words(c)} (in the indicator’s unit{', money in its smallest unit such as pence' if len(used) > 1 and money.any() else ''})"}
     df = df.rename(columns=renamed)
     was = {new: old for old, new in renamed.items()}
     for c in df.columns:

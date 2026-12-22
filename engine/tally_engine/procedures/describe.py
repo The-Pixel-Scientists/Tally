@@ -731,7 +731,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         if example:
             i = int(np.nanargmax(gaps))
             hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
-            res.plain(f"The share answering “{al[i]}” differs most: {fmt_num(100 * share[i, hi], 0)}% among “{gl[hi]}” against {fmt_num(100 * share[i, lo], 0)}% among “{gl[lo]}”. {chance(p_main)}")
+            res.plain(f"For {ctx.short(what)}{f' ({layer_note})' if layer_note else ''}, the share answering “{al[i]}” differs most: {fmt_num(100 * share[i, hi], 0)}% among “{gl[hi]}” against {fmt_num(100 * share[i, lo], 0)}% among “{gl[lo]}”. {chance(p_main)}")
         if significant(p_main) and example:
             res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association). "
                          f"For example, “{al[i]}” was {fmt_num(100 * share[i, hi], 1)}% among “{gl[hi]}” and {fmt_num(100 * share[i, lo], 1)}% among “{gl[lo]}”.")

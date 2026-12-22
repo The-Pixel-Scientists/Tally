@@ -127,6 +127,8 @@ export interface Engine {
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;
   /** Takes a result, heading or note out of the Report. */
   deleteResult(id: string, resultId: string): Promise<void>;
+  /** Puts back one taken out a moment ago, where it was. Answers with the whole Report. */
+  restoreResult(id: string, resultId: string): Promise<OutputItem[]>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
   exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme; path?: string }): Promise<Blob | string>;
