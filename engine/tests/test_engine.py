@@ -278,7 +278,7 @@ def test_each_chart_is_described_with_its_data_in_every_export(client):
 
     page = client.post(url, json={"format": "html", "images": {key: png}, "charts": charts}, headers=ME).text
     assert f'alt="{said["description"]}"' in page and "<summary>Data behind the chart</summary>" in page
-    assert "<caption>Region</caption>" in page and "<td>North</td>" in page and "Shows the first 2 of 4 bars." in page
+    assert "<caption>Region</caption>" in page and "<th scope=\"row\" class=\"t\">North</th>" in page and "Shows the first 2 of 4 bars." in page
     bare = client.post(url, json={"format": "html", "charts": {key: {"description": "<b>bold</b>", "table": None}}}, headers=ME).text
     assert "<p>&lt;b&gt;bold&lt;/b&gt;</p>" in bare and "[Chart:" not in bare and "<details>" not in bare, "no picture: the words stand in its place"
     own = client.post(url, json={"format": "html"}, headers=ME).text
@@ -1341,7 +1341,10 @@ def test_the_column_that_names_the_rows_lines_up_at_the_start_in_every_export(cl
     cells = [c for row in ws.iter_rows() for c in row if c.value in ("Value", "Count", 1, 5, "Total valid")]
     assert {c.value: c.alignment.horizontal for c in cells} == {"Value": "left", "Count": "right", 1: "left", 5: "right", "Total valid": "left"}
     page = export.export([item], meta, "html")[0].decode()
-    assert '<th scope="col" class="t">Value</th>' in page and '<td class="t">1</td>' in page and '<td class="">5</td>' in page
+    assert '<th scope="col" class="t">Value</th>' in page and '<th scope="row" class="t">1</th>' in page and '<td>5</td>' in page
+    assert '<body><main>' in page and '</main></body>' in page                                  # what a screen reader jumps to (#99)
+    bare = [{**item, "blocks": [{**item["blocks"][0], "columns": [{"key": "value", "label": "", "format": "auto"}, *item["blocks"][0]["columns"][1:]]}]}]
+    assert '<thead><tr><td class="t"></td><th scope="col">Count</th>' in export.export(bare, meta, "html")[0].decode()     # no empty headings
     deck = Presentation(io.BytesIO(export.export([item], meta, "pptx")[0]))
     grid = next(sh.table for sl in deck.slides for sh in sl.shapes if sh.has_table)
     assert [str(grid.cell(1, j).text_frame.paragraphs[0].alignment) for j in range(3)] == ["LEFT (1)", "RIGHT (3)", "LEFT (1)"]
@@ -1370,7 +1373,7 @@ def test_a_long_chart_table_stays_out_of_printed_reports(client):
     assert any("200 rows, is in the Excel download" in p.text for p in word.paragraphs)
     book = load_workbook(io.BytesIO(client.post(url, json={"format": "xlsx", "charts": charts}, headers=ME).content))
     assert sum(c.value == "199.5" for ws in book.worksheets for row in ws.iter_rows() for c in row) == 1
-    assert "<td>199.5</td>" in client.post(url, json={"format": "html", "charts": charts}, headers=ME).text
+    assert "<th scope=\"row\" class=\"t\">199.5</th>" in client.post(url, json={"format": "html", "charts": charts}, headers=ME).text
     short = {key: {**charts[key], "table": {**charts[key]["table"], "rows": points[:25]}}}
     kept = client.post(url, json={"format": "blocks", "charts": short}, headers=ME).json()["blocks"]
     assert any(b["kind"] == "table" and b["caption"] == "Points" and len(b["rows"]) == 25 for b in kept)

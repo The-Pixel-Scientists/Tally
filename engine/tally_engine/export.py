@@ -734,11 +734,25 @@ CSS = """:root{color-scheme:light dark;--ink:#1b1b1b;--muted:#4d4d4d;--rule:#d4d
 body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper);max-width:980px;margin:2rem auto;padding:0 1rem}
 a{color:var(--accent)}h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-top:1px solid var(--rule);padding-top:1rem}h3{font-size:1.05rem}
 table{border-collapse:collapse;margin:.3rem 0 .2rem;font-variant-numeric:tabular-nums}caption{text-align:left;font-weight:700;padding:.5rem 0 .3rem}
-th,td{padding:.28rem .7rem;border-bottom:1px solid var(--rule);text-align:right;vertical-align:top}th{border-bottom:2px solid var(--strong);vertical-align:bottom}
-.t{text-align:left}tr.total td{font-weight:700;border-top:1px solid var(--strong)}.fn{font-size:.875rem;color:var(--muted);margin:.1rem 0}.meta{color:var(--muted);font-style:italic;font-size:.9rem}
+th,td{padding:.28rem .7rem;border-bottom:1px solid var(--rule);text-align:right;vertical-align:top}thead th,thead td{border-bottom:2px solid var(--strong);vertical-align:bottom}
+.t{text-align:left}tbody th{font-weight:400}tr.total :is(th,td){font-weight:700;border-top:1px solid var(--strong)}.fn{font-size:.875rem;color:var(--muted);margin:.1rem 0}.meta{color:var(--muted);font-style:italic;font-size:.9rem}
 .notice{border-left:4px solid var(--accent);padding:.3rem .8rem;background:var(--soft)}.finding{font-size:1.05rem}img{max-width:100%;height:auto}
 figure{margin:1rem 0}figcaption{margin-bottom:.4rem}details{margin:.4rem 0}summary{cursor:pointer;color:var(--muted)}
 .wrap{overflow-x:auto}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}@media print{h2{break-before:auto}table,figure{break-inside:avoid}}"""
+
+
+def table_html(caption: str, columns: list[str], rows: list[list[str]], start: list[bool], totals: list[bool]) -> str:
+    """A table of the web page. The first column names the rows, as on the
+    screen (ResultTable.tsx), so a screen reader says it with each figure. A
+    heading with no words, such as the corner above the names, is a plain
+    cell: an empty heading would be read out as one."""
+    def cell(text: str, scope: str, j: int) -> str:
+        kind = ' class="t"' if start[j] else ""
+        return f"<th scope=\"{scope}\"{kind}>{html.escape(text)}</th>" if scope and text else f"<td{kind}>{html.escape(text)}</td>"
+    head = "".join(cell(c, "col", j) for j, c in enumerate(columns))
+    body = "".join(f"<tr{' class=\"total\"' if total else ''}>{''.join(cell(c, 'row' if j == 0 else '', j) for j, c in enumerate(row))}</tr>" for row, total in zip(rows, totals))
+    named = f"<caption>{html.escape(caption)}</caption>" if caption else ""
+    return f"<div class=\"wrap\" tabindex=\"0\" role=\"group\" aria-label=\"{html.escape(caption or 'Table')}\"><table>{named}<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
 
 
 def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=None) -> str:
@@ -746,7 +760,7 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
     import base64
 
     e = html.escape
-    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body>",
+    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body><main>",
            f"{logo_html(theme) if theme else ''}<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
     for result in items:
         if own(result) == "heading":
@@ -771,12 +785,8 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
                 out.append(f"<p class=\"notice\">{e(block['text'])}</p>")
             elif kind == "table":
                 cols = block["columns"]
-                head = "".join(f"<th scope=\"col\" class=\"{'t' if at_start(cols, j) else ''}\">{e(c.get('label') or '')}</th>" for j, c in enumerate(cols))
-                rows = []
-                for line, row in zip(table_cells(block), block["rows"]):
-                    cells = "".join(f"<td class=\"{'t' if at_start(cols, j) else ''}\">{e(text)}</td>" for j, text in enumerate(line))
-                    rows.append(f"<tr{' class=\"total\"' if row.get('_total') else ''}>{cells}</tr>")
-                out.append(f"<div class=\"wrap\"><table><caption>{e(block['title'])}</caption><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
+                out.append(table_html(block["title"], [c.get("label") or "" for c in cols], table_cells(block),
+                                      [at_start(cols, j) for j in range(len(cols))], [bool(row.get("_total")) for row in block["rows"]]))
                 out.extend(f"<p class=\"fn\">{e(f)}</p>" for f in block.get("footnotes") or [])
             elif kind == "chart":
                 key = f"{result.get('id')}/{i}"
@@ -806,12 +816,10 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
                     out.append(f"<p class=\"fn\">{e(source_line(chart))}</p>")
                 if said and said["table"]:
                     t = said["table"]
-                    head = "".join(f"<th scope=\"col\">{e(c)}</th>" for c in t["columns"])
-                    rows = "".join("<tr>" + "".join(f"<td>{e(c)}</td>" for c in row) + "</tr>" for row in t["rows"])
-                    caption = f"<caption>{e(t['caption'])}</caption>" if t["caption"] else ""
+                    table = table_html(t["caption"], t["columns"], t["rows"], [j == 0 for j in range(len(t["columns"]))], [False] * len(t["rows"]))
                     note = f"<p class=\"fn\">{e(t['note'])}</p>" if t["note"] else ""
-                    out.append(f"<details><summary>Data behind the chart</summary><div class=\"wrap\"><table>{caption}<thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{note}</details>")
+                    out.append(f"<details><summary>Data behind the chart</summary>{table}{note}</details>")
         if result.get("note"):
             out.append(note_html(result["note"], "note", figure))
-    out.append("</body></html>")
+    out.append("</main></body></html>")
     return "".join(out)

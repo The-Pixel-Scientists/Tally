@@ -8,6 +8,8 @@ The end-to-end gate (#21): every analysis, run from the interface against the re
   slot and sets each option as a person would, and runs it. It checks that the page asked the
   engine for exactly the run the engine test checks against R, and that every table the engine sent
   is on the page cell for cell, with every chart drawn.
+- `report.spec.ts`: runs every analysis of the made-up survey into one report, downloads it as a web
+  page and checks that page with axe-core, light and dark, wide and narrow (#99).
 
 Run from `app/`: `pnpm e2e`. It starts the engine (needs `uv`) and Vite itself. Playwright needs its
 Chromium: `pnpm exec playwright install chromium`, or point `PW_CHROMIUM` at one already installed.
