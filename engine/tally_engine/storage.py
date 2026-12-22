@@ -9,6 +9,7 @@ Layout inside the folder:
   files/<id>/meta.json      its name, variables, labels, weight, filter
                             and dates
   files/<id>/output.json    the results run on it
+  files/<id>/removed.json   the last few taken out of them, for Undo; gone a day later
   files/<id>/check.json     the data check's last answer
   files/<id>/undo/...       the description, and the data if it changed,
                             as they were before the last change
@@ -189,8 +190,9 @@ class LocalStore:
             self._turns[i].release()
 
     def clear_parts(self) -> None:
-        """What writes cut short by a crash left behind."""
-        for p in self.dir.rglob("*.part"):
+        """What writes cut short by a crash left behind, and results taken
+        out of a Report too long ago for Undo to be on offer still."""
+        for p in [*self.dir.rglob("*.part"), *self.dir.glob("files/*/removed.json")]:
             try:
                 if time.time() - p.stat().st_mtime > STALE_PART:
                     p.unlink()

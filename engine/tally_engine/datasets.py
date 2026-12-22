@@ -566,6 +566,8 @@ class Paths:
     @property
     def output(self): return f"{self.base}/output.json"
     @property
+    def removed(self): return f"{self.base}/removed.json"
+    @property
     def check(self): return f"{self.base}/check.json"
 
     def order(self, tag: str | None, name: str, desc: bool) -> str:
@@ -1171,6 +1173,20 @@ class Files:
 
     def write_output(self, file_id: str, items: list[dict]) -> None:
         self.store.write(self.paths(file_id).output, json.dumps(items, ensure_ascii=False).encode("utf-8"), "application/json")
+
+    def read_removed(self, file_id: str) -> list[dict]:
+        """What was last taken out of the Report, so that Undo can put it
+        back even after the engine has restarted, as it does when a person
+        stops an analysis: the oldest first, each {"item", "before": the ids
+        that were above it}. Never part of a project or a copy."""
+        raw = self.store.read(self.paths(file_id).removed)
+        try:
+            return json.loads(raw) if raw else []
+        except ValueError:
+            return []
+
+    def write_removed(self, file_id: str, items: list[dict]) -> None:
+        self.store.write(self.paths(file_id).removed, json.dumps(items, ensure_ascii=False).encode("utf-8"), "application/json")
 
     def read_check(self, file_id: str) -> dict | None:
         """The data check's last answer for this file, kept beside the data

@@ -275,11 +275,17 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   // them until it closes, so a list read meanwhile leaves them out.
   const removing = useRef(new Map<string, { toast: number; gone?: Promise<void> }>());
   const listFiles = useCallback(async (from: Engine) => (await from.files()).filter((f) => !removing.current.has(f.id)), []);
-  /** Removes them now, without waiting for the toasts. */
-  const finishRemoving = useCallback(async () => {
-    for (const { toast } of [...removing.current.values()]) dismiss(toast);
-    await Promise.all([...removing.current.values()].map((r) => r.gone));
-  }, [dismiss]);
+  /** Whether this file was on its way out; if so it goes now, without waiting for its toast. */
+  const finishRemoving = useCallback(
+    async (id: string) => {
+      const leaving = removing.current.get(id);
+      if (!leaving) return false;
+      dismiss(leaving.toast);
+      await leaving.gone;
+      return true;
+    },
+    [dismiss],
+  );
 
   const renameFile = useCallback(
     async (id: string, name: string) => {
@@ -455,9 +461,10 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       setOpening(path.split(/[\\/]/).at(-1) ?? path);
       const mine = ++choice.current;
       try {
+        let got = await engine.openPath(path, { anyway, ...pick });
         // A file just removed and opened again is opened afresh, not switched to and then deleted.
-        await finishRemoving();
-        const { alreadyOpen, ...next } = await engine.openPath(path, { anyway, ...pick });
+        if (got.alreadyOpen && (await finishRemoving(got.id))) got = await engine.openPath(path, { anyway, ...pick });
+        const { alreadyOpen, ...next } = got;
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         // The copy already open keeps its results (#189); the file and its Report change together.
         const [list, kept] = await Promise.all([listFiles(engine), alreadyOpen ? engine.output(next.id) : Promise.resolve([])]);
@@ -639,6 +646,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       });
       try {
         await gone;
+        // The answer to something asked before it may have come back since with this still in it.
+        if (shownFile.current === fileId) setResults((list) => list.filter((r) => r.id !== id));
       } catch (error) {
         dismiss(toast);
         fail(error);

@@ -82,10 +82,43 @@ it('does not list a file being removed, and opens it afresh when asked for again
   expect(screen.getByTestId('files').textContent).not.toContain('other');
   expect(remove).not.toHaveBeenCalled();
   vi.spyOn(engine, 'openPath').mockImplementation(async () => {
-    expect(remove).toHaveBeenCalledWith(other);
-    expect((await engine.files()).some((f) => f.id === other)).toBe(false);
+    if ((await engine.files()).some((f) => f.id === other)) return { ...(await engine.file(other)), alreadyOpen: true };
     return engine.upload(new File(['a,b\n1,2\n'], 'other.csv'));
   });
   await act(() => store.openPath('/data/other.csv'));
+  expect(remove).toHaveBeenCalledWith(other);
   expect(probe()).toBe('other: 0 items, data');
+  expect(store.file!.id).not.toBe(other);
+});
+
+it('leaves a removed file its Undo when another one is opened', async () => {
+  const { engine, other } = await two();
+  act(() => store.removeFile(other));
+  const remove = vi.spyOn(engine, 'deleteFile');
+  vi.spyOn(engine, 'openPath').mockImplementation(() => engine.upload(new File(['a,b\n1,2\n'], 'third.csv')));
+  await act(() => store.openPath('/data/third.csv'));
+  expect(remove).not.toHaveBeenCalled();
+  await act(async () => store.act(store.toasts.find((x) => x.text.startsWith('Removed'))!.id));
+  expect(screen.getByTestId('files').textContent).toContain('other');
+});
+
+it('does not bring a removed result back with the answer to an earlier move', async () => {
+  const { engine, sample } = await two();
+  const kept = await engine.output(sample);
+  let answer = () => {};
+  const slow = new Promise<void>((done) => (answer = done));
+  const real = engine.reorderOutput.bind(engine);
+  vi.spyOn(engine, 'reorderOutput').mockImplementation(async (id, order) => {
+    await slow;
+    return real(id, order);
+  });
+  let both: Promise<unknown>;
+  act(() => void (both = store.moveReportItem(kept[0]!.id, 'down')));
+  act(() => void (both = Promise.all([both, store.deleteResult(kept[1]!.id)])));
+  await act(async () => {
+    answer();
+    await both;
+  });
+  expect(store.output.map((r) => r.id)).toEqual((await engine.output(sample)).map((r) => r.id));
+  expect(store.output.some((r) => r.id === kept[1]!.id)).toBe(false);
 });

@@ -647,8 +647,9 @@ def keep_effects(files, meta: dict, result: Result) -> dict:
             # cases were, the values worked out may belong to others by now, so they are not saved.
             now = files.read_meta(meta["id"])
             if now.get("tag") == meta.get("tag"):
+                # meta stays as the analysis was given it: what the result says about its filter, weight and base,
+                # and its script, are about that and not about what was changed meanwhile.
                 done.update(save_variables(files, now, result.save))
-                meta.update(now)
             else:
                 done["not_saved"] = [item["name"] for item in result.save]
     if result.new_file:

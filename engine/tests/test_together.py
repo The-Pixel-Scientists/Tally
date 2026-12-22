@@ -101,6 +101,14 @@ def test_a_label_changed_while_an_analysis_ran_is_kept_with_what_it_saves(client
     assert variables["age"]["label"] == "Age last birthday" and "First" in variables
 
 
+def test_a_filter_set_while_an_analysis_ran_is_not_said_to_be_in_its_result(client, files, file_id, monkeypatch):
+    ask = saver(monkeypatch, lambda: transforms.apply(files, file_id, "select", {"expr": "age >= 30"}))
+    r = client.post(f"/files/{file_id}/run", json=ask).json()
+    assert r["result"]["saved"] == ["First", "Second"]
+    assert not r["result"]["context"].get("filter") and not r["result"]["reading"].get("filter")
+    assert files.read_meta(file_id)["filter"]["expr"] == "age >= 30"
+
+
 def test_scores_are_not_saved_beside_cases_that_changed_meanwhile(client, files, file_id, monkeypatch):
     ask = saver(monkeypatch, lambda: transforms.apply(files, file_id, "sort", {"by": [{"var": "age", "dir": "desc"}]}))
     r = client.post(f"/files/{file_id}/run", json=ask).json()
@@ -199,6 +207,26 @@ def test_a_result_taken_out_can_be_put_back_where_it_was(client, file_id):
     assert there() == [ids[0], ids[2], ids[3], ids[4]]
     out(0)
     assert [r["id"] for r in back(0).json()["results"]][0] == ids[0]
+
+
+def test_a_result_taken_out_can_be_put_back_after_the_engine_restarts(client, store, file_id):
+    """Stopping an analysis restarts it."""
+    kept = client.post(f"/files/{file_id}/output", json={"kind": "note", "text": "Mine"}).json()["item"]["id"]
+    client.delete(f"/files/{file_id}/output/{kept}")
+    again = TestClient(create_app(store))
+    assert [r["id"] for r in again.post(f"/files/{file_id}/output/{kept}/restore").json()["results"]] == [kept]
+
+
+def test_nothing_drops_off_a_full_report_to_make_room_for_one_put_back(client, files, file_id):
+    from tally_engine.app import OUTPUT_LIMIT
+
+    files.write_output(file_id, [{"id": f"n{i}", "kind": "note", "text": "x"} for i in range(OUTPUT_LIMIT)])
+    client.delete(f"/files/{file_id}/output/n0")
+    extra = client.post(f"/files/{file_id}/output", json={"kind": "note", "text": "One more"}).json()["item"]["id"]
+    r = client.post(f"/files/{file_id}/output/n0/restore")
+    assert r.status_code == 400 and "Remove some first" in r.text
+    client.delete(f"/files/{file_id}/output/{extra}")
+    assert [x["id"] for x in client.post(f"/files/{file_id}/output/n0/restore").json()["results"]] == [f"n{i}" for i in range(OUTPUT_LIMIT)]
 
 
 def test_a_damaged_report_does_not_keep_the_person_from_their_data(client, store, file_id):
