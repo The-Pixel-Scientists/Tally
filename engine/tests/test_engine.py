@@ -1520,6 +1520,43 @@ def test_the_cautions_route(client):
     assert got.status_code == 200 and got.json() == {"cautions": []}
 
 
+def test_expert_warns_about_an_analysis_on_unsuitable_variables_and_never_blocks(client):
+    """Expert's dialog (POST check-spec) gets the cautions for the variables
+    together and, for the analysis chosen: a variable measured otherwise
+    than its slot expects, one in two slots, groups too small to say much
+    about, and a weight on that the analysis does not use. The analysis
+    still runs."""
+    rng = np.random.default_rng(2)
+    n = 200
+    group = np.where(np.arange(n) < 3, 9.0, rng.integers(1, 3, n).astype(float))
+    df = pd.DataFrame({"score": rng.normal(50, 10, n), "group": group, "rank": rng.integers(1, 6, n).astype(float), "wt": rng.uniform(0.5, 2, n)})
+    f = upload(client, df, "warn.csv")
+    url = f"/files/{f['id']}"
+    client.post(f"{url}/transform", json={"op": "variable", "name": "group", "measure": "nominal", "values": {"1": "North", "2": "South", "9": "Islands"}}, headers=ME)
+    client.post(f"{url}/transform", json={"op": "variable", "name": "rank", "measure": "ordinal"}, headers=ME)
+
+    def warned(procedure, slots):
+        got = client.post(f"{url}/check-spec", json={"procedure": procedure, "slots": slots}, headers=ME)
+        assert got.status_code == 200
+        return {w["kind"]: w for w in got.json()["warnings"]}
+
+    assert warned("ttest_independent", {"vars": ["score"], "by": ["rank"]}) == {}
+    few = warned("anova_oneway", {"vars": ["score"], "by": ["group"]})
+    assert set(few) == {"few_in_group"} and few["few_in_group"]["slot"] == "by"
+    assert "One group of group (“Islands”) has fewer than 5 cases" in few["few_in_group"]["text"]
+    odd = warned("correlations", {"vars": ["score", "group"]})
+    assert odd["measure"]["variable"] == "group" and "marked as categories" in odd["measure"]["text"]
+    twice = warned("ttest_paired", {"first": ["score"], "second": ["score"]})
+    assert twice["twice"]["variable"] == "score"
+    client.post(f"{url}/transform", json={"op": "weight", "var": "wt"}, headers=ME)
+    ignored = warned("anova_repeated", {"measures": ["score", "rank"]})
+    assert "does not use it" in ignored["weight_ignored"]["text"]
+    assert "weight_ignored" not in warned("ttest_independent", {"vars": ["score"], "by": ["rank"]})
+    assert client.post(f"{url}/check-spec", json={"procedure": "no_such", "slots": {}}, headers=ME).json() == {"warnings": []}
+    ran = client.post(f"{url}/run", json={"procedure": "correlations", "spec": {"slots": {"vars": ["score", "group"]}}}, headers=ME)
+    assert ran.status_code == 200, "a warning never stops the analysis"
+
+
 def test_a_measure_that_never_varies_is_said_plainly_rather_than_tested(files):
     """A one-way ANOVA or a means table on a variable with one value says it
     could not be tested, rather than "did not differ" with blank figures."""

@@ -313,9 +313,6 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
 
     Each is {kind, text, variable?, fix?}; fix is a change the page can make
     in one step, such as treating a long "ordered" list as categories."""
-    from .datasets import code_key
-    from .procedures import Ctx
-
     variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
     roles = next((g["roles"] for g in GOALS if g["id"] == goal), None)
     if roles is None:
@@ -325,6 +322,18 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         given = slots.get(r["id"]) or []
         given = [given] if isinstance(given, str) else given
         names += [n for n in given if n in variables and n not in names]
+    return about_together(files, meta, names)
+
+
+def about_together(files, meta: dict, names: list[str]) -> list[dict]:
+    """The cautions on these variables (cautions, check_spec): a long
+    "ordered" list, no case with all of them, one that never varies among
+    those cases, and too few such cases."""
+    from .datasets import code_key
+    from .procedures import Ctx
+
+    variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
+    names = [n for n in names if n in variables]
     if not names:
         return []
 
@@ -361,4 +370,81 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                                 "A variable asked only of some people, such as one country's regions, often does this."})
     if together < FEW_CASES:
         out.append({"kind": "few_cases", "text": f"Only {together:,} of the {rows:,} cases answer all of these, so any test on them will be very uncertain."})
+    return out
+
+
+MEASURE_WORDS = {"nominal": "categories", "ordinal": "answers in order", "scale": "a measure"}
+FEW_IN_GROUP = 5
+
+
+def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
+    """What a person should know before running this analysis on these
+    variables, for Expert's dialog (Basic's guide has cautions). Each is
+    {kind, text, slot?, variable?, fix?, fix_label?}. It warns and never
+    blocks (Aaron, 22 Dec 2026): the analysis runs whatever this says.
+
+    On top of the cautions for the variables together, it says when a
+    variable is measured otherwise than the slot expects, when one is in two
+    slots, when a group has too few cases to say much, and when a weight is
+    on that this analysis does not use."""
+    from .datasets import code_key
+    from .procedures import Ctx
+
+    proc = load_all().get(procedure)
+    variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
+    if proc is None or not isinstance(slots, dict):
+        return []
+
+    def label(n):
+        return variables[n].get("label") or n
+
+    out: list[dict] = []
+    placed: dict[str, str] = {}
+    names: list[str] = []
+    group_slots: list[tuple[str, str]] = []
+    for slot in proc.slots:
+        given = slots.get(slot.id) or []
+        given = [given] if isinstance(given, str) else [g for g in given if isinstance(g, str)]
+        for n in given:
+            if n not in variables:
+                continue
+            v = variables[n]
+            if n in placed and placed[n] != slot.id:
+                out.append({"kind": "twice", "slot": slot.id, "variable": n,
+                            "text": f"{label(n)} is in two places, so the analysis would compare it with itself."})
+            placed.setdefault(n, slot.id)
+            if n not in names:
+                names.append(n)
+            measure = v.get("measure")
+            if slot.measures and measure and measure not in slot.measures:
+                wanted = " or ".join(dict.fromkeys(MEASURE_WORDS[m] for m in slot.measures if m in MEASURE_WORDS))
+                out.append({"kind": "measure", "slot": slot.id, "variable": n,
+                            "text": f"{slot.label} usually takes {wanted}, and {label(n)} is marked as {MEASURE_WORDS.get(measure, measure)}. "
+                                    "If that mark is wrong, change it on the Data page; otherwise the result may not mean much."})
+            elif slot.types and v.get("type") not in slot.types:
+                out.append({"kind": "type", "slot": slot.id, "variable": n,
+                            "text": f"{slot.label} takes {' or '.join(slot.types)} variables, and {label(n)} holds {v.get('type')}s, so the analysis will say it cannot use it."})
+            if slot.measures and "scale" not in slot.measures:
+                group_slots.append((slot.id, n))
+
+    out += about_together(files, meta, names)
+    if meta.get("weight") and proc.weights == "ignored":
+        out.append({"kind": "weight_ignored",
+                    "text": f"A weight is on, and {proc.title} does not use it: the result describes the cases as they are in the file, not the population the weight stands for."})
+    if group_slots:
+        try:
+            df = Ctx(files, meta)._base(names)[names].dropna()
+        except Exception:       # noqa: BLE001 — a warning must never stop the dialog
+            return out
+        for slot_id, n in group_slots:
+            counts = df[n].value_counts()
+            small = counts[counts < FEW_IN_GROUP]
+            if len(counts) > 1 and len(small):
+                values = variables[n].get("values") or {}
+                named = [values.get(code_key(g), str(g) if not isinstance(g, float) else f"{g:g}") for g in small.index[:3]]
+                more = f" and {len(small) - 3} more" if len(small) > 3 else ""
+                out.append({"kind": "few_in_group", "slot": slot_id, "variable": n,
+                            "text": f"{'One group' if len(small) == 1 else f'{len(small)} groups'} of {label(n)} "
+                                    f"({', '.join(f'“{x}”' for x in named)}{more}) {'has' if len(small) == 1 else 'have'} fewer than {FEW_IN_GROUP} cases with every answer, "
+                                    "so what the result says about them is very uncertain."})
     return out
