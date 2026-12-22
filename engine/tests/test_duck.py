@@ -64,7 +64,7 @@ def as_rows(df):
     return [[None if (isinstance(v, float) and np.isnan(v)) else v for v in row] for row in df.itertuples(index=False, name=None)]
 
 
-@pytest.mark.parametrize("by", [["region"], ["place"], ["region", "place"]])
+@pytest.mark.parametrize("by", [["region"], ["place"], ["region", "place"], ["place", "region", "place"]])
 def test_aggregate_in_duckdb_gives_the_figures_pandas_gives(files, monkeypatch, by):
     pytest.importorskip("duckdb")
     meta = survey(files)
@@ -85,6 +85,16 @@ def test_aggregate_in_duckdb_gives_the_figures_pandas_gives(files, monkeypatch, 
     assert [(v["name"], v["type"], v.get("label")) for v in d_meta["variables"]] == [(v["name"], v["type"], v.get("label")) for v in p_meta["variables"]]
     assert same_figures(as_rows(d_df), as_rows(p_df)) is None, same_figures(as_rows(d_df), as_rows(p_df))
     assert len(p_df) >= 5
+
+
+def test_aggregate_by_a_count_it_made_itself_is_the_same_both_ways(files, monkeypatch):
+    pytest.importorskip("duckdb")
+    once = made(files, survey(files), "never", {"by": ["region", "place"], "measures": []}, monkeypatch)[1]
+    o = {"by": ["N_cases"], "measures": [{"var": "N_cases", "fn": "mean"}, {"var": "region", "fn": "n"}]}
+    _, p_meta, p_df = made(files, once, "never", o, monkeypatch)
+    _, d_meta, d_df = made(files, once, "always", o, monkeypatch)
+    assert list(d_df.columns) == list(p_df.columns) == ["N_cases", "N_cases_2", "N_cases_mean", "region_n"]
+    assert same_figures(as_rows(d_df), as_rows(p_df)) is None
 
 
 def test_steps_duckdb_cannot_match_stay_in_pandas(files, monkeypatch):
