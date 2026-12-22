@@ -65,6 +65,7 @@ A LaTeX source export follows after v1.3 and is not yet dated.
 
 ## Later
 
-Raking and post-stratification, confirmatory factor analysis, Bayesian
-versions of the common tests, translations, a plugin system and a link to
-the Fairfold warehouse snapshot. These are parked until v1.0 ships.
+Confirmatory factor analysis, Bayesian versions of the common tests,
+translations, a plugin system and a link to the Fairfold warehouse snapshot.
+These were parked until v1.0; on 22 December 2026 they were brought forward.
+Raking and post-stratification came first and are in.

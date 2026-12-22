@@ -28,7 +28,7 @@ stands. [The guide to the analyses](docs/guide/README.md) covers each of the
   analysis, and fixes many of them in one click.
 - **Help you choose.** Say what you want to find out and Tally suggests the
   analysis.
-- **Run it.** 55 analyses in 11 families, from frequencies and crosstabs to
+- **Run it.** 56 analyses in 11 families, from frequencies and crosstabs to
   regression, mixed models, survival and factor analysis. Survey weights,
   strata and clusters are followed throughout.
 - **Trust it.** Every analysis is checked against R before each release.

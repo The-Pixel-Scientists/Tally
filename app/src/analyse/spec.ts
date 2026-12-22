@@ -4,7 +4,7 @@
 // the procedure: which variables fit a slot, which options show, and whether
 // the analysis is ready to run.
 
-import type { OptionValue, Procedure, ProcedureOption, Slot, Variable } from '../engine/types.ts';
+import type { OptionValue, Procedure, ProcedureOption, Slot, Targets, Variable } from '../engine/types.ts';
 
 export function fits(slot: Slot, v: Variable): boolean {
   return slot.measures.includes(v.measure) && slot.types.includes(v.type);
@@ -19,8 +19,28 @@ export function shown(option: ProcedureOption, values: Record<string, OptionValu
   return Object.entries(option.show_if).every(([id, allowed]) => allowed.some((a) => a === values[id]));
 }
 
+/** Whether a targets option asks for the combinations of its variables, not each one's own categories. */
+export function crossed(option: ProcedureOption, slots: Record<string, string[]>, values: Record<string, OptionValue>): boolean {
+  const when = Object.entries(option.crossed_when ?? {});
+  return (slots[option.of ?? '']?.length ?? 0) > 1 && when.length > 0 && when.every(([id, allowed]) => allowed.some((a) => a === values[id]));
+}
+
+export const targetsOf = (value: OptionValue | undefined): Targets[] => (Array.isArray(value) ? (value.filter((v) => typeof v === 'object') as Targets[]) : []);
+export const sameVars = (a: string[], b: string[]) => a.length === b.length && a.every((v) => b.includes(v));
+
+/** The variables whose figures are not all typed yet, in words, or nothing. */
+function untyped(option: ProcedureOption, slots: Record<string, string[]>, values: Record<string, OptionValue>): string | null {
+  const names = slots[option.of ?? ''] ?? [];
+  const given = targetsOf(values[option.id]);
+  for (const vars of crossed(option, slots, values) ? [names] : names.map((n) => [n])) {
+    const mine = given.find((t) => sameVars(t.vars, vars));
+    if (!mine || mine.cells.some((c) => c.share === null)) return `Give the population figure for every category of ${vars.join(' by ')}.`;
+  }
+  return null;
+}
+
 /** What still stops the analysis running, in words, or nothing when it can run. */
-export function missing(p: Procedure, slots: Record<string, string[]>): string | null {
+export function missing(p: Procedure, slots: Record<string, string[]>, options: Record<string, OptionValue> = {}): string | null {
   for (const slot of p.slots) {
     const n = slots[slot.id]?.length ?? 0;
     if (n < slot.min) {
@@ -30,6 +50,10 @@ export function missing(p: Procedure, slots: Record<string, string[]>): string |
   }
   for (const rule of p.one_of ?? []) {
     if (rule.slots.every((id) => (slots[id]?.length ?? 0) === 0)) return rule.message;
+  }
+  for (const option of p.options) {
+    const more = option.type === 'targets' ? untyped(option, slots, options) : null;
+    if (more) return more;
   }
   return null;
 }

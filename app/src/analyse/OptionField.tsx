@@ -27,7 +27,7 @@ export function OptionField({ option, value, onChange, levels }: { option: Proce
   }
 
   if (option.type === 'checks') {
-    const list = Array.isArray(value) ? value : [];
+    const list = Array.isArray(value) ? value.filter((v) => typeof v === 'string') : [];
     return (
       <fieldset className="flex flex-col gap-1.5" aria-describedby={described}>
         <legend className="mb-1.5 font-medium">{option.label}</legend>

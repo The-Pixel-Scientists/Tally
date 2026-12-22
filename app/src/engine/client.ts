@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, Assistant, AssistantCall } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, Assistant, AssistantCall } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -86,6 +86,8 @@ export interface Engine {
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
   /** What to know before testing these variables together: warnings only, nothing is refused. */
   cautions(id: string, goal: string, slots: Record<string, string[]>): Promise<Caution[]>;
+  /** The categories of these variables, or of their combinations, with the cases and the share each has now. */
+  shares(id: string, request: { vars: string[]; crossed: boolean; start: string | null }): Promise<Margin[]>;
   /** Changes a file. Merge, aggregate and restructure make a new file instead, named in `new_file`. */
   /** suggest "duckdb": the step ran in pandas on a very large file, and the DuckDB add-on would take less memory (#137). */
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>;

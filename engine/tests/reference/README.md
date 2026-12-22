@@ -11,6 +11,8 @@ The figures every analysis is checked against, and the R script that worked them
   ordinal models), which `../test_design.py` reads. This script reads the made-up data and never
   changes it, so run it on its own (`Rscript make_design_reference.R`) when one of those analyses is
   added. Its packages are named at its top (survey, sandwich, lmtest, VGAM, MASS, ordinal).
+- `make_weighting_reference.R` and `weighting_reference.json`: raking, post-stratification and capped
+  weights (survey), which `../test_weighting.py` reads. Run on its own, like the design script.
 
 R is needed only to run the script again. The tests themselves, on GitHub and on your computer, read
 `reference.json` and need no R.

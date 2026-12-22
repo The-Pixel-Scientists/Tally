@@ -16,7 +16,8 @@ import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
-import { defaults, missing, RECORDED, shown } from './spec.ts';
+import { TargetsField } from './TargetsField.tsx';
+import { crossed, defaults, missing, RECORDED, shown } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 import { PreviewPanel } from './PreviewPanel.tsx';
@@ -187,7 +188,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   }, []);
 
   const variables = file?.variables ?? [];
-  const needs = procedure.needs_file && !file ? 'Open a file first.' : missing(procedure, slots);
+  const needs = procedure.needs_file && !file ? 'Open a file first.' : missing(procedure, slots, options);
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
   const preview = usePreview({ engine, file, procedure: procedure.id, slots, options, needs, cannotRun: cannotReplay, running });
 
@@ -244,6 +245,18 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
                 Options
               </h2>
               {visible.map((option) => {
+                if (option.type === 'targets')
+                  return (
+                    <TargetsField
+                      key={option.id}
+                      option={option}
+                      value={options[option.id] ?? null}
+                      vars={slots[option.of ?? ''] ?? []}
+                      crossed={crossed(option, slots, options)}
+                      start={slots[option.start_from ?? '']?.[0] ?? null}
+                      onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))}
+                    />
+                  );
                 const levelsName = option.levels_of ? slots[option.levels_of]?.[0] : undefined;
                 return (
                   <OptionField

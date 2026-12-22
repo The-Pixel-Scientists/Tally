@@ -379,7 +379,7 @@ export const CHANGES: Change[] = [
     op: 'weight',
     title: 'Weight cases',
     group: 'How the file is read',
-    about: 'Weights every analysis by a variable, and says how the sample was drawn.',
+    about: 'Weights every analysis by a variable, and says how the sample was drawn. To make a weight from population figures, run Weights to match a population under Analyse.',
     start: { kind: 'survey' },
     fields: [
       { kind: 'vars', id: 'var', label: 'Weight', min: 1, max: 1, ...NUMBERS },

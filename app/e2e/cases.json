@@ -711,6 +711,74 @@
   "checked_by": "engine/tests/test_other_families.py::test_propensity_matching"
  },
  {
+  "procedure": "rake",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "gender",
+    "region"
+   ]
+  },
+  "options": {
+   "targets": [
+    {
+     "vars": [
+      "gender"
+     ],
+     "cells": [
+      {
+       "at": [
+        "1"
+       ],
+       "share": 60
+      },
+      {
+       "at": [
+        "2"
+       ],
+       "share": 40
+      }
+     ]
+    },
+    {
+     "vars": [
+      "region"
+     ],
+     "cells": [
+      {
+       "at": [
+        "1"
+       ],
+       "share": 40
+      },
+      {
+       "at": [
+        "2"
+       ],
+       "share": 30
+      },
+      {
+       "at": [
+        "3"
+       ],
+       "share": 10
+      },
+      {
+       "at": [
+        "4"
+       ],
+       "share": 20
+      }
+     ]
+    }
+   ],
+   "keep": false
+  },
+  "checked_by": "engine/tests/test_weighting.py::test_raking_two_variables"
+ },
+ {
   "procedure": "regression_linear",
   "file": "study.csv",
   "known": true,

@@ -271,6 +271,10 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       find(id);
       return [];
     },
+    shares: async (id) => {
+      find(id);
+      throw cannot('count the cases in each category');
+    },
     transform: async (id, body) => {
       const file = find(id);
       const op = body['op'];

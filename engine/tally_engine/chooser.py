@@ -48,6 +48,8 @@ GOALS = [
      "roles": [role("series", "The series", 1, 1), role("time", "Time order (optional)", 0, 1)]},
     {"id": "missing", "label": "Look at what is missing", "about": "How much is missing, whether it is at random, and filling gaps.",
      "roles": [role("vars", "Variables to look at")]},
+    {"id": "population", "label": "Weight my sample to a population", "about": "Make the sample match shares you know, such as census figures for age, gender and region.",
+     "roles": [role("vars", "What you know about the population", 1, 12, "Categories whose shares you can look up")]},
     {"id": "plan", "label": "Plan or combine studies", "about": "Sample size and power, meta-analysis, and matching treated cases to untreated ones.", "roles": []},
 ]
 
@@ -287,6 +289,11 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
         nums = [n for n in vs if variables[n]["type"] == "number"]
         if len(nums) >= 2:
             add("multiple_imputation", "Fills the gaps several times over and pools the results, so the uncertainty stays honest.", {"vars": nums, "dependent": []})
+    elif goal == "population":
+        cats = [n for n in got["vars"] if kind(n) != "scale"]
+        if cats:
+            add("rake", ("You give the shares you know, and raking weights the cases until the sample has all of them." if len(cats) > 1 else f"You give the population's shares for {label(cats[0])}, and each case is weighted so that the sample has them.")
+                + (f" It starts from the weight now on the file ({design['weight']})." if weighted else ""), {"vars": cats, "start": [design["weight"]] if weighted and design["weight"] not in cats else []})
     elif goal == "plan":
         add("power", "How many cases a study needs, or what it could detect. Needs no data.", {})
         add("meta_analysis", "Pools the effects of several studies, one row a study.", {})
@@ -340,6 +347,10 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                         "text": f"{label(n)} is marked as having answers in order, but it has {distinct:,} different answers with names, which reads like a list such as countries. "
                                 "Tally would rank its codes and could even average them. If its answers have no order, treat it as categories.",
                         "fix": {"op": "variable", "name": n, "measure": "nominal"}, "fix_label": f"Treat {label(n)} as categories"})
+        if goal == "population" and v["type"] != "text" and (v.get("measure") == "scale" or v["type"] == "date"):
+            out.append({"kind": "needs_bands", "variable": n,
+                        "text": f"{label(n)} is a {'date' if v['type'] == 'date' else 'number'} with {distinct:,} different values, and a population is matched on categories. "
+                                + ("" if v["type"] == "date" else "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. ") + "As it is, it will be left out."})
     if len(names) < 2:
         return out
     try:
