@@ -127,7 +127,7 @@ cannot see it: please give it) and `headline`. All but the histogram and the
 forest plot take `y_label` too.
 
 Column formats: `text`, `int`, `n` (a count, weighted or not), `num`, `num1`,
-`num2`, `num4`, `pct` (give 12.5 for 12.5%), `p` and `auto`. Give figures
+`num2`, `num3`, `num4`, `pct` (give 12.5 for 12.5%), `p` and `auto`. Give figures
 unrounded and let the format round them.
 
 ## Try it

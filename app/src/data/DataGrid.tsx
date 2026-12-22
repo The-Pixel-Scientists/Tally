@@ -14,6 +14,7 @@ import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import type { Cell, DataFile } from '../engine/types.ts';
 import { MeasureIcon } from '../ui/icons.tsx';
+import { cutApart } from '../ui/cutApart.ts';
 import { cellText } from './labels.ts';
 import { useLongList } from './longList.ts';
 import { ariaSort, nextSort, SortMark } from '../ui/SortHeading.tsx';
@@ -33,7 +34,7 @@ function widthOf(file: DataFile, name: string): number {
   if (!v) return 120;
   const longest = Math.max(v.name.length, ...Object.values(v.values).map((l) => l.length * 0.8), v.type === 'text' ? 14 : 8);
   // Room for the measure icon and the sort mark as well as the name (#277).
-  return Math.min(240, Math.max(112, Math.round(longest * 8 + 76)));
+  return Math.min(264, Math.max(112, Math.round(longest * 8 + 76)));
 }
 
 export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
@@ -251,7 +252,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                     className="group/sort flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-sunken"
                   >
                     <MeasureIcon measure={v.measure} />
-                    <span className="truncate">{v.name}</span>
+                    <span className="truncate">{cutApart(v.name, cols, Math.floor((col.size - 76) / 8))}</span>
                     <SortMark dir={sort?.key === v.name ? sort.dir : null} />
                   </button>
                 </div>

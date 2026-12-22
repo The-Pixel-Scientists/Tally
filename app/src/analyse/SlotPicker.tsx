@@ -11,6 +11,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../fairfold/cx.ts';
 import type { Slot, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
+import { cutApart } from '../ui/cutApart.ts';
 import { fits, slotLimit } from './spec.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 
@@ -45,6 +46,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
     if (slot.max !== null && next.length >= slot.max) setOpen(false);
   };
   const byName = new Map(variables.map((v) => [v.name, v]));
+  const labels = variables.map((v) => v.label);
 
   return (
     <fieldset ref={box} className="flex flex-col gap-2">
@@ -60,7 +62,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
             <span key={name} className="inline-flex items-center gap-1.5 rounded-md border border-divider bg-surface py-1 pr-1 pl-2 text-sm shadow-(--shadow-raised)">
               {v && <MeasureIcon measure={v.measure} />}
               <span className="font-medium">{name}</span>
-              {v?.label && <span className="max-w-48 truncate text-muted">{v.label}</span>}
+              {v?.label && <span className="max-w-64 truncate text-muted" title={v.label}>{cutApart(v.label, labels, 34)}</span>}
               <button type="button" data-remove onClick={() => onChange(chosen.filter((n) => n !== name))} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
                 <Icon name="close" className="size-3.5" />
                 <span className="sr-only">{t('Remove {name}', { name })}</span>

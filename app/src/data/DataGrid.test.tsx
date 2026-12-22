@@ -56,6 +56,25 @@ function cellOf(row: number, name: string) {
 }
 const loaded = () => waitFor(() => cellOf(1, 'id'));
 
+describe('The headings', () => {
+  it('keep the part of a long name that tells it from the next', async () => {
+    const engine = recordedEngine(recording as unknown as Recording);
+    const full = ['before', 'after'].map((w) => `How_confident_do_you_feel_about_managing_your_money_${w}_the_workshop`);
+    const file = engine.file.bind(engine);
+    vi.spyOn(engine, 'file').mockImplementation(async (id) => {
+      const f = await file(id);
+      return { ...f, variables: f.variables.map((v, i) => ({ ...v, name: full[i] ?? v.name })) };
+    });
+    render(<App engine={engine} />);
+    const heads = within(await screen.findByRole('grid')).getAllByRole('columnheader');
+    expect(heads[1]!.textContent).toContain('…before_the');
+    expect(heads[2]!.textContent).toContain('…after_the');
+    // The whole name is there for a pointer and a screen reader.
+    expect(heads.slice(1, 3).map((h) => h.getAttribute('title'))).toEqual(full.map((name) => expect.stringContaining(name)));
+    expect(within(heads[1]!).getByRole('button', { name: `${full[0]}: sort ascending` })).toBeTruthy();
+  });
+});
+
 describe('Changing values', () => {
   it('changes a value from the keyboard and moves down, as in a spreadsheet', async () => {
     const user = userEvent.setup();

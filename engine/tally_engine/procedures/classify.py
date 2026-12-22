@@ -38,7 +38,7 @@ def cluster_tables(ctx, res, names, X, labels, k):
     for j, name in enumerate(names):
         a = oneway_anova(X[:, j], labels)
         rows.append({"variable": ctx.short(name, 40), **{f"c{c}": float(X[labels == c, j].mean()) for c in range(k)}, "F": a["F"], "p": a["p"], "eta": a["eta2"]})
-    res.table("Cluster means", [col("variable", "", "text")] + [col(f"c{c}", f"Cluster {c + 1}") for c in range(k)] + [col("F", "F"), col("p", "p", "p"), col("eta", "Eta squared")], rows,
+    res.table("Cluster means", [col("variable", "", "text")] + [col(f"c{c}", f"Cluster {c + 1}") for c in range(k)] + [col("F", "F"), col("p", "p", "p"), col("eta", "Eta squared", "num3")], rows,
               ["Means are in each variable's own units. The F tests only describe which variables separate the clusters most: the clusters were built to differ, so the p values prove nothing."])
     return rows
 
@@ -87,7 +87,7 @@ def kmeans(ctx, slots, o):
     # figure (inertia_) is added up across threads, so its last digit can change from
     # one run to the next, and a result has to come out the same when it is run again.
     within = float(sum(((Z[labels == c] - Z[labels == c].mean(axis=0)) ** 2).sum() for c in range(k)))
-    res.table("Fit", [col("within", "Within-cluster sum of squares"), col("share", "Variation between clusters", "pct"), col("sil", "Average silhouette"), col("iter", "Iterations", "int")],
+    res.table("Fit", [col("within", "Within-cluster sum of squares"), col("share", "Variation between clusters", "pct"), col("sil", "Average silhouette", "num3"), col("iter", "Iterations", "int")],
               [{"within": within, "share": 100 * (1 - within / total_ss) if total_ss > 0 else None, "sil": sil, "iter": int(km.n_iter_)}],
               ["The silhouette runs from −1 to 1: above about 0.5 the clusters are clear, below 0.25 they are barely there.", f"Seed {int(o['seed'])}; the best of 10 starts." + (" Variables standardised." if o["standardise"] else "")])
     top = sorted(rows, key=lambda r: -(r["eta"] or 0))[:3]
@@ -173,7 +173,7 @@ def lda_classify(X: np.ndarray, means: np.ndarray, pooled: np.ndarray, priors: n
 
 @procedure(
     "discriminant", "classify", "Discriminant analysis", "Which measures best tell known groups apart, and how well?",
-    slots=[Slot("group", "Groups", **CAT), Slot("vars", "Measures that might tell them apart", measures=NUM, min=1, max=100)],
+    slots=[Slot("group", "Groups", **CAT, most=20), Slot("vars", "Measures that might tell them apart", measures=NUM, min=1, max=100)],
     options=[Opt("chart", "Chart of the cases on the first two functions", "check", True),
              Opt("confusion", "Chart of who was classified where", "check", False, hint="Each actual group's cases as percentages across the groups they were put in, shaded so the correct ones on the diagonal stand out.")],
     weights="ignored",
@@ -215,7 +215,7 @@ def discriminant(ctx, slots, o):
         dfree = (p - j) * (k - j - 1)
         frows.append({"f": f"{j + 1}" if j == m - 1 else f"{j + 1} to {m}", "eig": eig[j], "pct": 100 * eig[j] / eig.sum() if eig.sum() > 0 else None, "canon": math.sqrt(eig[j] / (1 + eig[j])), "wilks": lam, "chi": chi, "df": dfree, "p": float(stats.chi2.sf(chi, dfree))})
     res.table("Group means", [col("group", ctx.short(g_name, 30), "text"), col("n", "N", "int")] + [col(f"v{j}", ctx.short(v, 24)) for j, v in enumerate(names)], [{"group": labels[i], "n": int(sizes[i]), **{f"v{j}": means[i, j] for j in range(p)}} for i in range(k)])
-    res.table("Discriminant functions", [col("f", "Functions tested", "text"), col("eig", "Eigenvalue", "num4"), col("pct", "% of separation", "pct"), col("canon", "Canonical correlation"), col("wilks", "Wilks' lambda", "num4"), col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")], frows,
+    res.table("Discriminant functions", [col("f", "Functions tested", "text"), col("eig", "Eigenvalue", "num4"), col("pct", "% of separation", "pct"), col("canon", "Canonical correlation", "num3"), col("wilks", "Wilks' lambda", "num4"), col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")], frows,
               ["Eigenvalue, share and canonical correlation are for the first function named in each row; Wilks' lambda tests that function and all after it."])
     sd_within = np.sqrt(np.diag(Wm) / (n - k))
     std = V * sd_within[:, None]
@@ -272,7 +272,7 @@ def discriminant(ctx, slots, o):
 @procedure(
     "tree", "classify", "Decision tree", "What simple rules best predict an outcome?",
     slots=[Slot("dependent", "Outcome", measures=("nominal", "ordinal", "scale"), types=("number", "text")), Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None),
-           Slot("factors", "Predictors that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None)],
+           Slot("factors", "Predictors that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None, most=30)],
     options=[Opt("kind", "The outcome is", "select", "auto", (("auto", "Decide from its measure"), ("class", "Categories (classification)"), ("number", "A measure (regression)"))),
              Opt("depth", "Deepest the tree may go", "number", 3, min=1, max=8), Opt("leaf", "Fewest cases in an end group", "number", 20, min=1, max=100000), Opt("seed", "Random seed", "number", 1, min=0, max=999999),
              Opt("diagram", "Tree diagram", "check", True, hint="The tree drawn as boxes and splits, when it ends in 32 groups or fewer."),
@@ -372,7 +372,7 @@ def tree(ctx, slots, o):
     else:
         sst = float(((y - y.mean()) ** 2).sum())
         r2, r2_cv = 1 - float(((y - pred) ** 2).sum()) / sst, 1 - float(((y - pred_cv) ** 2).sum()) / sst
-        res.table("Accuracy", [col("what", "", "text"), col("value", "R squared")], [{"what": "On the cases the tree was built from", "value": r2}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": r2_cv}])
+        res.table("Accuracy", [col("what", "", "text"), col("value", "R squared", "num3")], [{"what": "On the cases the tree was built from", "value": r2}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": r2_cv}])
         res.sentence(f"A tree with {int(t.n_leaves)} end groups explained {100 * max(r2_cv, 0):.1f}% of the variation in {ctx.short(y_name, 40)} among held-back cases. The first split was on {names[t.feature[0]] if t.feature[0] >= 0 else 'nothing'}.")
     if o["diagram"] and 2 <= t.n_leaves <= 32:
         first = names[t.feature[0]]

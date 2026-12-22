@@ -308,6 +308,8 @@ export interface Suggestion {
   slots: Record<string, string[]>;
   options: Record<string, OptionValue>;
   best: boolean;
+  /** Why it will not run on these variables as they are; it comes last and is never the best. */
+  refused?: string;
 }
 
 export interface RunRequest {
@@ -329,7 +331,7 @@ export interface Step {
 
 /** A warning about variables chosen together in Basic: a long ordered list, no or few shared cases, a constant. */
 export interface Caution {
-  kind: 'long_ordered' | 'no_overlap' | 'constant' | 'few_cases' | string;
+  kind: 'long_ordered' | 'no_overlap' | 'constant' | 'few_cases' | 'case_number' | 'needs_bands' | 'refused' | string;
   text: string;
   variable?: string;
   /** A change the page can make in one step, sent as a transform. */
@@ -339,7 +341,7 @@ export interface Caution {
 
 /** What Expert's dialog says before an analysis runs (engine check-spec): it warns and never blocks. */
 export interface SpecWarning extends Caution {
-  kind: 'measure' | 'type' | 'twice' | 'few_in_group' | 'weight_ignored' | Caution['kind'];
+  kind: 'measure' | 'type' | 'twice' | 'few_in_group' | 'many_groups' | 'weight_ignored' | Caution['kind'];
   /** The slot the warning is about, where it is about one. */
   slot?: string;
 }

@@ -181,7 +181,7 @@ def cfa(ctx, slots, o):
             if name in f.at:
                 row["se"] = se[f.at[name]]
             rows.append(row)
-    res.table("Loadings", [col("factor", "Factor", "text"), col("item", "Item", "text"), col("b", "B"), col("se", "Std. error"), col("std", "Standardised"), col("lo", "95% CI from"), col("hi", "to"), col("p", "p", "p"), col("r2", "R²")], rows,
+    res.table("Loadings", [col("factor", "Factor", "text"), col("item", "Item", "text"), col("b", "B"), col("se", "Std. error"), col("std", "Standardised", "num3"), col("lo", "95% CI from"), col("hi", "to"), col("p", "p", "p"), col("r2", "R²", "num3")], rows,
               ["Each factor is measured in the units of its first item, whose B is set to 1. p tests the standardised loading.", "R² is the share of an item's variance its factor explains. A standardised loading of 0.7 explains about half; below about 0.4 the item says little of its factor."])
 
     # -- each factor, and how they go together

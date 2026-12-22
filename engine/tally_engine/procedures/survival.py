@@ -19,7 +19,7 @@ from .predict import large_units, ratios, reference_note
 NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
 TIME = Slot("time", "Time (to the event, or to when the case was last seen)", measures=("scale", "ordinal"))
-EVENT = Slot("event", "Whether the event happened", measures=("nominal", "ordinal", "scale"), types=("number", "text"))
+EVENT = Slot("event", "Whether the event happened", measures=("nominal", "ordinal", "scale"), types=("number", "text"), most=2)
 EVENT_OPT = Opt("happened", "Value that means it happened (empty: the higher one)", "text", "", levels_of="event")
 
 
@@ -96,7 +96,7 @@ def nice_ticks(top: float, count: int = 7) -> list[float]:
 
 @procedure(
     "kaplan_meier", "survival", "Kaplan-Meier survival", "How long until an event happens, and does that differ between groups?",
-    slots=[TIME, EVENT, Slot("by", "Groups to compare (optional)", **CAT, min=0)],
+    slots=[TIME, EVENT, Slot("by", "Groups to compare (optional)", **CAT, min=0, most=12)],
     options=[EVENT_OPT, Opt("chart", "Survival curves", "check", True)],
     weights="ignored",
     about="Survival curves that allow for cases still going when last seen (censored), with median survival times and the log-rank test between groups.",
@@ -175,7 +175,7 @@ def kaplan_meier_proc(ctx, slots, o):
 
 @procedure(
     "cox", "survival", "Cox regression", "Which things make an event happen sooner or later?",
-    slots=[TIME, EVENT, Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None), Slot("factors", "Predictors that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None)],
+    slots=[TIME, EVENT, Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None), Slot("factors", "Predictors that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None, most=50)],
     options=[EVENT_OPT, Opt("chart", "Chart of the hazard ratios", "check", True)],
     weights="ignored",
     about="The proportional hazards model: a hazard ratio for each predictor, allowing for cases still going when last seen. Ties are handled by Efron's method.",

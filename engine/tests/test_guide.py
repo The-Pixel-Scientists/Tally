@@ -1,0 +1,278 @@
+"""What Basic's guide recommends runs, and what will not run is said before it
+is pressed (issue #319); long questions stay apart where a label is cut
+(#320); and the regression summary reads plainly (#322)."""
+
+import threading
+import time
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from conftest import Study, data
+from test_compare import KNOWN
+
+from tally_engine import chooser
+from tally_engine.datasets import Problem
+from tally_engine.procedures import cut_apart, load_all, run
+from tally_engine.results import format_value
+
+
+@pytest.fixture
+def forms(files):
+    """86 made-up feedback forms with a case number, a name for each, and a town with too many values to compare."""
+    n = 86
+    rng = np.random.default_rng(319)
+    df = pd.DataFrame({"ID": np.arange(1.0, n + 1), "ref": [f"F{i:03d}" for i in range(n)], "rating": rng.integers(1, 6, n).astype(float), "after": rng.integers(1, 6, n).astype(float),
+                       "income": np.round(rng.lognormal(10, 0.4, n), 2), "site": rng.integers(1, 4, n).astype(float), "year": np.arange(1940.0, 1940 + n)})
+    return Study(files, df, known={"rating": {"measure": "ordinal"}, "after": {"measure": "ordinal"}, "site": {"measure": "nominal"}})
+
+
+def kinds(s, goal, slots):
+    return [c["kind"] for c in chooser.cautions(s.files, s.meta, goal, slots)]
+
+
+def test_a_case_number_chosen_as_groups_is_cautioned_and_not_recommended_a_test(forms):
+    slots = {"outcome": ["rating"], "groups": ["ID"]}
+    (said,) = chooser.cautions(forms.files, forms.meta, "groups", slots)
+    assert said["kind"] == "case_number" and said["variable"] == "ID" and "looks like a case number, not groups" in said["text"]
+    found = chooser.suggest_tried(forms.files, forms.meta, "groups", slots)
+    refused = {s["procedure"]: s["refused"] for s in found if "refused" in s}
+    assert "86 groups, and this takes up to 50" in refused["kruskal_wallis"] and not found[-1]["best"]
+    assert found[0]["best"] and "refused" not in found[0]
+    run(found[0]["procedure"], {"slots": found[0]["slots"], "options": found[0]["options"]}, forms.files, forms.meta)
+    assert kinds(forms, "groups", {"outcome": ["rating"], "groups": ["ref"]}) == ["case_number"]
+    assert kinds(forms, "repeated", {"measures": ["rating", "ID", "after"]}) == ["case_number"]
+    # a measure with its own value for every case is only wrong where groups are wanted
+    assert kinds(forms, "groups", {"outcome": ["income"], "groups": ["site"]}) == []
+    (bands,) = chooser.cautions(forms.files, forms.meta, "groups", {"outcome": ["rating"], "groups": ["income"]})
+    assert "Cut it into bands" in bands["text"] and "case number" not in bands["text"]
+    assert kinds(forms, "relate", {"vars": ["year", "income"]}) == [], "years are not a case number"
+    assert kinds(forms, "series", {"series": ["income"], "time": ["ID"]}) == [], "a time order is meant to count up"
+
+
+def test_when_nothing_runs_nothing_is_recommended(forms):
+    slots = {"time": ["income"], "event": ["rating"]}
+    found = chooser.suggest_tried(forms.files, forms.meta, "survival", slots)
+    assert found and not any(s["best"] for s in found) and "should have two" in found[0]["refused"]
+    (said,) = chooser.cautions(forms.files, forms.meta, "survival", slots)
+    assert said["kind"] == "refused" and "will not run on them as they are" in said["text"] and "should have two" in said["text"]
+
+
+def test_the_guide_keeps_up_with_the_file(forms):
+    """The answers are kept between the guide's steps, but not past a change to the file."""
+    slots = {"outcome": ["income"], "groups": ["site"]}
+    assert chooser.suggest_tried(forms.files, forms.meta, "groups", slots)[0]["procedure"] == "anova_oneway"
+    first = chooser.suggest_tried(forms.files, forms.meta, "groups", slots)
+    first[0]["title"] = "changed by whoever asked"
+    assert chooser.suggest_tried(forms.files, forms.meta, "groups", slots)[0]["title"] == "One-way ANOVA"
+    changed = {**forms.meta, "filter": {"expr": "site = 1"}}
+    assert "only one group" in {s["procedure"]: s.get("refused", "") for s in chooser.suggest_tried(forms.files, changed, "groups", slots)}["anova_oneway"]
+
+
+def test_a_big_file_is_judged_by_its_description(files, monkeypatch):
+    """Nothing is run on a big file before it is asked for: the limits are read from the catalogue."""
+    n = chooser.TRY_CASES + 1
+    s = Study(files, pd.DataFrame({"y": np.arange(n) % 97.0, "town": np.arange(n) % 64.0, "word": [f"w{i % 3}" for i in range(n)]}), known={"town": {"measure": "nominal"}, "y": {"measure": "scale"}})
+    monkeypatch.setattr(chooser, "run", lambda *a, **k: pytest.fail("an analysis was run"))
+    found = {x["procedure"]: x for x in chooser.suggest_tried(files, s.meta, "groups", {"outcome": ["y"], "groups": ["town"]})}
+    assert "64 groups" in found["anova_oneway"]["refused"] and found["means"]["best"]
+    (said,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["y"], "groups": ["town"]})
+    assert said["kind"] == "refused" and "Combine some of them first" in said["text"]
+
+
+@pytest.fixture(params=["tried", "by description"])
+def towns(files, request, monkeypatch):
+    """64 towns, 10 of them in the north, and a question asked only there; as a small file and as a big one, on which nothing is tried."""
+    if request.param == "by description":
+        monkeypatch.setattr(chooser, "TRY_CASES", 0)
+    n = 640
+    rng = np.random.default_rng(64)
+    town = np.arange(n) % 64 + 1.0
+    df = pd.DataFrame({"town": town, "north": (town <= 10).astype(float), "score": rng.normal(50, 10, n).round(3), "asked": np.where(town <= 10, rng.normal(50, 10, n).round(3), np.nan),
+                       "answer": rng.integers(1, 61, n).astype(float)})
+    return Study(files, df, known={x: {"measure": "nominal"} for x in ("town", "north", "answer")})
+
+
+def anova(s, outcome):
+    return next(x for x in chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": [outcome], "groups": ["town"]}) if x["procedure"] == "anova_oneway")
+
+
+def test_groups_are_counted_among_the_cases_a_test_uses(towns):
+    """A filter, or a question asked of some, can leave few enough groups for a test."""
+    def warned(outcome):
+        return [w["kind"] for w in chooser.check_spec(towns.files, towns.meta, "anova_oneway", {"vars": [outcome], "by": ["town"]}) if w["kind"] == "many_groups"]
+
+    assert "64 groups" in anova(towns, "score")["refused"] and warned("score")
+    asked = anova(towns, "asked")
+    assert asked["best"] and "refused" not in asked and not warned("asked")
+    towns.meta["filter"] = {"expr": "north = 1"}
+    assert anova(towns, "score")["best"] and not warned("score")
+    towns.meta["filter"] = None
+    towns.meta["split"] = ["north"]
+    assert "refused" in anova(towns, "score") and warned("score"), "54 of them are in the south"
+
+
+def test_a_table_too_large_to_read_is_not_recommended(towns):
+    found = chooser.suggest_tried(towns.files, towns.meta, "relate", {"vars": ["town", "answer"]})
+    table = next(x for x in found if x["procedure"] == "crosstabs")
+    assert "too large to read" in table["refused"] and not table["best"]
+    said = chooser.check_spec(towns.files, towns.meta, "crosstabs", {"rows": ["town"], "cols": ["answer"]})
+    assert any(w["kind"] == "many_groups" and "a table of 64 by 60, too large to read" in w["text"] for w in said)
+    fine = chooser.suggest_tried(towns.files, towns.meta, "relate", {"vars": ["town", "north"]})
+    assert next(x for x in fine if x["procedure"] == "crosstabs")["best"], "64 towns by two is a long table, not one too large"
+
+
+def test_the_guide_does_not_wait_for_a_slow_test(forms, monkeypatch):
+    """An analysis cannot be stopped half way, so the answer comes without it, and what it finds is there the next time."""
+    done, asked = threading.Event(), []
+
+    def slow(procedure, *a, **k):
+        asked.append(procedure)
+        assert done.wait(60)
+        raise Problem("It took its time to say no.")
+    monkeypatch.setattr(chooser, "run", slow)
+    monkeypatch.setattr(chooser, "TRY_SECONDS", 0.2)
+    slots = {"outcome": ["income"], "groups": ["site"]}
+    before = time.monotonic()
+    found = chooser.suggest_tried(forms.files, forms.meta, "groups", slots)
+    assert time.monotonic() - before < 30 and found[0]["best"] and "refused" not in found[0]
+    (trial,) = [t for t in threading.enumerate() if t.name == "tally-trial"]
+    done.set()
+    trial.join(60)
+    assert asked == [found[0]["procedure"]], "nothing is started once the guide has stopped waiting"
+    later = {x["procedure"]: x.get("refused") for x in chooser.suggest_tried(forms.files, forms.meta, "groups", slots)}
+    assert later[found[0]["procedure"]] == "It took its time to say no."
+
+
+def test_what_takes_long_is_not_tried(files, monkeypatch):
+    s = Study(files, pd.DataFrame({"a": np.arange(40) % 7.0, "b": np.arange(40) % 5.0, "times": [400.0] * 40}))
+    ran = []
+    monkeypatch.setattr(chooser, "run", lambda procedure, *a, **k: ran.append(procedure))
+    found = chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
+    assert "multiple_imputation" in [x["procedure"] for x in found] and ran == ["missing_analysis"]
+    # 40 rows that stand for 16,000 cases are a big file
+    s.meta.update(weight="times", design={"kind": "frequency"})
+    assert chooser.cases_worked_on(files, s.meta) == 16000
+    chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
+    assert ran == ["missing_analysis"]
+
+
+def test_a_number_that_predicts_survival_is_not_taken_for_groups(files):
+    rng = np.random.default_rng(4)
+    s = Study(files, pd.DataFrame({"months": rng.exponential(20, 90).round(1) + 0.1, "left": rng.integers(0, 2, 90).astype(float), "income": rng.normal(30000, 6000, 90).round(2),
+                                   "ID": np.arange(1.0, 91), "ref": [f"r{i}" for i in range(90)]}), known={"left": {"measure": "nominal"}})
+    assert kinds(s, "survival", {"time": ["months"], "event": ["left"], "by": ["income"]}) == []
+    assert chooser.suggest_tried(files, s.meta, "survival", {"time": ["months"], "event": ["left"], "by": ["income"]})[0]["procedure"] == "cox"
+    assert kinds(s, "survival", {"time": ["months"], "event": ["left"], "by": ["ID"]}) == ["case_number"]
+    assert kinds(s, "survival", {"time": ["months"], "event": ["left"], "by": ["ref"]}) == ["case_number"]
+
+
+def test_no_recommendation_refuses_to_run(files):
+    """Every goal, on many choices of variables, good and bad: what is recommended runs."""
+    df = data("study").iloc[:300].copy()
+    df["case"] = np.arange(1.0, len(df) + 1)
+    df["town"] = np.random.default_rng(1).integers(1, 65, len(df)).astype(float)
+    df["ref"] = [f"r{i}" for i in range(len(df))]
+    df["same"] = 1.0
+    s = Study(files, df.reset_index(drop=True), known={**KNOWN, "town": {"measure": "nominal"}})
+    rng, ran = np.random.default_rng(7), 0
+    names = [v["name"] for v in s.meta["variables"]]
+    for goal in [g for g in chooser.GOALS if g["roles"] and g["id"] != "population"]:      # raking waits for figures only the person has
+        for _ in range(12):
+            slots = {r["id"]: [str(x) for x in rng.choice(names, size=int(rng.integers(max(1, r["min"]), max(1, min(r["max"] or 3, r["min"] + 1)) + 1)), replace=False)]
+                     for r in goal["roles"] if r["min"] or rng.random() < 0.5}
+            for best in [x for x in chooser.suggest_tried(files, s.meta, goal["id"], slots) if x["best"]]:
+                try:
+                    run(best["procedure"], {"slots": best["slots"], "options": best["options"]}, files, s.meta)
+                except Problem as e:
+                    pytest.fail(f"{goal['id']} {slots}: recommended {best['procedure']}, which refused: {e}")
+                ran += 1
+    assert ran > 60
+
+
+MANY = [(p.id, slot.id, slot.most) for p in load_all().values() for slot in p.slots if slot.most]
+
+
+@pytest.mark.parametrize("procedure, slot, most", MANY)
+def test_the_most_groups_a_slot_says_it_takes_is_what_it_takes(files, procedure, slot, most):
+    """Slot.most is what the guide and Expert's dialog go by, so it must be the limit the analysis keeps."""
+    p = load_all()[procedure]
+
+    def refused(k):
+        n = k * 12
+        rng = np.random.default_rng(3)
+        df = pd.DataFrame({"many": np.arange(n) % k + 1.0, "few": rng.integers(1, 4, n).astype(float), "two": rng.integers(0, 2, n).astype(float),
+                           **{f"m{i}": rng.normal(50, 10, n).round(3) for i in range(3)}})
+        s = Study(files, df, known={"many": {"measure": "nominal"}, "few": {"measure": "nominal"}, "two": {"measure": "nominal"}})
+        slots, spare = {}, ["m0", "m1", "m2"]
+        for x in p.slots:
+            if x.id == slot:
+                slots[x.id] = ["many"]
+            elif x.min:
+                grouping = x.measures and "scale" not in x.measures or x.id in ("row", "column", "rows", "cols")
+                slots[x.id] = ["two"] if x.id == "event" else ["few"] if grouping else [spare.pop(0) for _ in range(x.min)]
+        if slot == "factors" and procedure in ("regression_logistic", "glm", "regression_ordinal", "regression_multinomial"):
+            slots["dependent"] = [{"regression_logistic": "two"}.get(procedure, "few")]
+        if p.one_of and not slots.get("covariates") and slot != "factors":
+            slots["covariates"] = [spare.pop(0)]
+        if procedure == "multiple_response":
+            slots["vars"] = ["few", "two"]
+        try:
+            run(procedure, {"slots": slots, "options": {}}, files, s.meta)
+        except Problem as e:
+            return str(e)
+        return ""
+
+    assert str(most + 1) in refused(most + 1), refused(most + 1)
+    assert str(most) not in refused(most), refused(most)
+
+
+def test_experts_dialog_says_when_there_are_too_many_groups(forms):
+    said = chooser.check_spec(forms.files, forms.meta, "kruskal_wallis", {"vars": ["income"], "by": ["ID"]})
+    assert any(w["kind"] == "many_groups" and w["slot"] == "by" and "takes up to 50" in w["text"] for w in said)
+    assert not any(w["kind"] == "many_groups" for w in chooser.check_spec(forms.files, forms.meta, "kruskal_wallis", {"vars": ["income"], "by": ["site"]}))
+
+
+# ---------------------------------------------------------------- long questions
+
+BEFORE = "How confident do you feel about managing your money? (before the workshop)"
+AFTER = BEFORE.replace("before", "after")
+
+
+def test_labels_are_cut_where_they_do_not_differ():
+    assert cut_apart("Age", [BEFORE]) == "Age"
+    assert cut_apart(BEFORE, ["Age"], 40) == BEFORE[:39].rstrip() + "…"
+    assert cut_apart(BEFORE, [AFTER], 40) == "How confident do… (before the workshop)" and cut_apart(AFTER, [BEFORE], 40) == "How confident do… (after the workshop)"
+    assert cut_apart(AFTER, [BEFORE], 60).endswith("(after the workshop)"), "both are cut alike, though “after” alone would just fit"
+    asked = [f"Thinking of the {w} workshop you came to, how satisfied were you with the {x} overall?" for w in ("first", "second") for x in ("room", "speaker")]
+    cut = [cut_apart(t, [o for o in asked if o != t], 60) for t in asked]
+    assert cut[0] == "Thinking of the… first… room overall?" and len(set(cut)) == 4 and all(len(c) <= 60 for c in cut)
+
+
+def test_before_and_after_stay_apart_throughout_a_result(files):
+    rng = np.random.default_rng(320)
+    x = rng.integers(1, 5, 80).astype(float)
+    s = Study(files, pd.DataFrame({"q_before": x, "q_after": np.minimum(5, x + rng.integers(0, 2, 80))}),
+              known={"q_before": {"label": BEFORE, "measure": "ordinal"}, "q_after": {"label": AFTER, "measure": "ordinal"}})
+    out = s.run("wilcoxon", {"slope": True}, first=["q_before"], second=["q_after"]).result
+    chart = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
+    assert "(before the workshop)" in chart["labels"][0] and "(after the workshop)" in chart["labels"][1]
+    for text in (chart["headline"], chart["description"], *(b["text"] for b in out["blocks"] if b["type"] == "sentence")):
+        assert "before the workshop" in text and "after the workshop" in text, text
+
+
+# ---------------------------------------------------------------- the regression summary
+
+def test_a_model_that_explains_nothing_says_so_plainly(files):
+    rng = np.random.default_rng(322)
+    s = Study(files, pd.DataFrame({"y": rng.normal(size=400), "x": rng.normal(size=400)}))
+    out = s.run("regression_linear", dependent=["y"], covariates=["x"])
+    said = [b["text"] for b in out.result["blocks"] if b["type"] == "sentence" and not b.get("plain")][0]
+    assert "The model explained 0." in said and "no more than could be expected by chance (R² = 0.00" in said and "significantly explain" not in said and "effect" not in said.split("No single")[0]
+    adjusted = next(c for c in out.table("Model summary")["columns"] if c["key"] == "adj")
+    assert adjusted["format"] == "num3"
+
+
+def test_shares_and_effect_sizes_keep_three_places():
+    assert [format_value(v, "num3") for v in (-7.54e-4, 0.0034, -7.54e-5, 1.0, None)] == ["-0.001", "0.003", "0.000", "1.000", ""]

@@ -22,7 +22,7 @@ from .describe import weights_note
 CAT = ("nominal", "ordinal")
 NUM = ("scale", "ordinal")
 PREDICTORS = [Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None, hint="Numbers, such as age or a score"),
-              Slot("factors", "Predictors that are groups", measures=CAT, types=("number", "text"), min=0, max=None, hint="Categories, such as region; each is compared with its first group")]
+              Slot("factors", "Predictors that are groups", measures=CAT, types=("number", "text"), min=0, max=None, most=50, hint="Categories, such as region; each is compared with its first group")]
 R2_CUTS = (0.02, 0.13, 0.26)
 
 
@@ -164,7 +164,7 @@ def binary_outcome(ctx, df, name, event):
     """The 0/1 outcome and the labels of its two categories."""
     levels = ctx.levels(name, df[name])
     if len(levels) != 2:
-        raise Problem(f"{ctx.short(name)} has {len(levels)} different values among the cases used, and this needs an outcome with exactly two (yes or no). Recode it into two groups first, under Transform.")
+        raise Problem(f"{ctx.short(name)} has {len(levels)} different values among the cases used, and this needs an outcome with exactly two (yes or no). Recode it into two groups first, under Data, Change.")
     target = levels[1]
     if str(event).strip():
         match = [l for l in levels if str(event).strip().lower() in (str(l).lower(), ctx.vlabel(name, l).lower())]
@@ -294,14 +294,14 @@ def regression_linear(ctx, slots, o):
         F = (ssr / p) / f.sigma2
         pF = float(stats.f.sf(F, p, f.df_resid))
     summary = {"r": math.sqrt(max(f.r2, 0)), "r2": f.r2, "adj": 1 - (1 - f.r2) * (n - 1) / (n - f.k if fixed else n - d.p), "see": math.sqrt(f.sigma2), "F": F, "df1": p, "df2": f.df_resid, "p": pF, "n": n}
-    cols = [col("r", "R"), col("r2", "R squared"), col("adj", "Adjusted R squared"), col("see", "Std. error of the estimate"), col("F", "F"), col("df1", "df1", "int"), col("df2", "df2", "int"), col("p", "p", "p"), col("n", "N", "int")]
+    cols = [col("r", "R", "num3"), col("r2", "R squared", "num3"), col("adj", "Adjusted R squared", "num3"), col("see", "Std. error of the estimate"), col("F", "F"), col("df1", "df1", "int"), col("df2", "df2", "int"), col("p", "p", "p"), col("n", "N", "int")]
     notes = [weights_note(ctx, n)]
     within = None
     if fixed:
         within = 1 - f.sse / f.within if f.within > 0 else float("nan")
         summary["within"] = within
         cols = [c for c in cols if c["key"] != "r"]
-        cols.insert(1, col("within", "R squared within groups"))
+        cols.insert(1, col("within", "R squared within groups", "num3"))
         notes.append("R squared counts what the fixed effects explain as well; R squared within groups is what the predictors explain of the variation left inside the groups.")
     if o["diagnostics"] and plain:
         dw = float(np.sum(np.diff(f.resid) ** 2) / f.sse)
@@ -330,16 +330,16 @@ def regression_linear(ctx, slots, o):
         for j, r in enumerate(rows):
             if j > 0:
                 r["beta_lo"], r["beta_hi"] = r["lo"] * sx[j] / sy, r["hi"] * sx[j] / sy
-    ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error")] + ([col("beta", "Beta")] if std is not None else []) + ([col("beta_lo", "Beta 95% CI from"), col("beta_hi", "to")] if beta_ci else []) + [col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")] + ([col("vif", "VIF")] if vifs is not None else [])
+    ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error")] + ([col("beta", "Beta", "num3")] if std is not None else []) + ([col("beta_lo", "Beta 95% CI from", "num3"), col("beta_hi", "to", "num3")] if beta_ci else []) + [col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")] + ([col("vif", "VIF")] if vifs is not None else [])
     res.table("Coefficients", ccols, rows, [reference_note(d), "B is the change in the outcome for one more unit of the predictor, the others held steady." + (" Beta is the same in standard deviations, so predictors can be compared." if std is not None else ""),
                                             fixed_note(ctx, df, fixed), se_note, "A VIF above about 5 means a predictor overlaps heavily with the others." if vifs is not None else ""])
     if fixed:
-        res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors {'explained' if significant(pF) else 'did not significantly explain'} {within * 100:.1f}% of the variation in {ctx.short(y_name)} within groups "
+        res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors explained {within * 100:.1f}% of the variation in {ctx.short(y_name)} within groups{'' if significant(pF) else ', no more than could be expected by chance'} "
                      f"(within R² = {fmt_num(within, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}). " + effects_sentence(d, rows))
     else:
-        res.sentence(f"The model {'explained' if significant(pF) else 'did not significantly explain'} {f.r2 * 100:.1f}% of the variation in {ctx.short(y_name)} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}), "
-                     f"a {size_word(f.r2, R2_CUTS)} effect. " + effects_sentence(d, rows))
-        res.plain(f"Together, these account for {f.r2 * 100:.0f}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d))
+        res.sentence(f"The model explained {f.r2 * 100:.1f}% of the variation in {ctx.short(y_name)}{'' if significant(pF) else ', no more than could be expected by chance'} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)})"
+                     + (f", a {size_word(f.r2, R2_CUTS)} effect. " if significant(pF) else ". ") + effects_sentence(d, rows))
+        res.plain(f"Together, these account for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d))
     if o["coefficients"]:
         shown = [r for r in rows if r["term"] != "(Intercept)"]
         if shown:
@@ -474,7 +474,7 @@ def regression_logistic(ctx, slots, o):
         nag = cs / (1 - math.exp(-f.null_deviance / n))
         mcf = 1 - f.deviance / f.null_deviance
         hl = hosmer_lemeshow(y, f.mu)
-        res.table("Model fit", [col("chi", "Model chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("cs", "Cox & Snell R squared"), col("nag", "Nagelkerke R squared"), col("mcf", "McFadden R squared"), col("aic", "AIC")],
+        res.table("Model fit", [col("chi", "Model chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("cs", "Cox & Snell R squared", "num3"), col("nag", "Nagelkerke R squared", "num3"), col("mcf", "McFadden R squared", "num3"), col("aic", "AIC")],
                   [{"chi": chi, "df": p, "p": pchi, "ll": f.deviance, "cs": cs, "nag": nag, "mcf": mcf, "aic": f.aic}],
                   [f"Hosmer-Lemeshow test: chi-square({hl[1]}) = {hl[0]:.3f}, {fmt_p(hl[2])}. " + ("The model's predicted chances fit the data poorly (p < .05)." if hl[2] < 0.05 else "No sign of poor fit.")])
         fit_text = f"The model was {'significant' if significant(pchi) else 'not significant'}, χ²({p}) = {fmt_num(chi)}, {fmt_p(pchi)}, Nagelkerke R² = {fmt_num(nag, 3)}"
@@ -644,7 +644,7 @@ FEW_CLUSTERS = "The sample has too few clusters to test a model with this many c
 
 @procedure(
     "regression_multinomial", "predict", "Multinomial logistic regression", "Which things predict an outcome with three or more unordered categories?",
-    slots=[Slot("dependent", "Outcome (categories)", measures=CAT, types=("number", "text"))] + PREDICTORS,
+    slots=[Slot("dependent", "Outcome (categories)", measures=CAT, types=("number", "text"), most=12)] + PREDICTORS,
     options=[Opt("reference", "Reference category (empty: the first)", "text", "", levels_of="dependent")],
     about="Each outcome category is compared with a reference category; the ratios are relative risk ratios. With a survey weight the standard errors allow for the weighting and the file's strata and clusters.",
     one_of=ONE_PREDICTOR,
@@ -684,7 +684,7 @@ def regression_multinomial(ctx, slots, o):
         pm = float(stats.chi2.sf(chi, dfm))
         cs = 1 - math.exp(-chi / n)
         nag = cs / (1 - math.exp(2 * llnull / n))
-        res.table("Model fit", [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("nag", "Nagelkerke R squared"), col("mcf", "McFadden R squared"), col("aic", "AIC")],
+        res.table("Model fit", [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("nag", "Nagelkerke R squared", "num3"), col("mcf", "McFadden R squared", "num3"), col("aic", "AIC")],
                   [{"chi": chi, "df": dfm, "p": pm, "ll": -2 * f.llf, "nag": nag, "mcf": 1 - f.llf / llnull, "aic": 2 * (d.p * m - f.llf)}])
         fit_text = f"The model was {'significant' if significant(pm) else 'not significant'}, χ²({dfm}) = {fmt_num(chi)}, {fmt_p(pm)}, Nagelkerke R² = {fmt_num(nag, 3)}"
     else:
@@ -750,7 +750,7 @@ def regression_ordinal(ctx, slots, o):
         pm = float(stats.chi2.sf(chi, p))
         cs = 1 - math.exp(-chi / n)
         nag = cs / (1 - math.exp(2 * null_ll / n))
-        res.table("Model fit", [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("nag", "Nagelkerke R squared"), col("mcf", "McFadden R squared"), col("aic", "AIC")],
+        res.table("Model fit", [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("nag", "Nagelkerke R squared", "num3"), col("mcf", "McFadden R squared", "num3"), col("aic", "AIC")],
                   [{"chi": chi, "df": p, "p": pm, "ll": -2 * f.llf, "nag": nag, "mcf": 1 - f.llf / null_ll, "aic": 2 * (p + K - 1 - f.llf)}])
         fit_text = f"The model was {'significant' if significant(pm) else 'not significant'}, χ²({p}) = {fmt_num(chi)}, {fmt_p(pm)}, Nagelkerke R² = {fmt_num(nag, 3)}. "
     else:

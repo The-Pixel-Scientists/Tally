@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// A long name cut to fit. A survey export often has whole questions as column
+// headings, and they differ only at the end: "…(before the workshop)" and
+// "…(after the workshop)". Where a plain cut would lose or break the word that
+// tells a name from another, the middle goes instead (issue #320). The engine
+// cuts the labels in results the same way (cut_apart in procedures/__init__.py).
+
+const gap = /[ _]/;
+
+function wordStart(text: string, at: number): number {
+  let i = Math.min(at, text.length - 1);
+  while (i >= 0 && !gap.test(text[i]!)) i -= 1;
+  return i + 1;
+}
+
+function wordEnd(text: string, start: number): number {
+  let i = start;
+  while (i < text.length && !gap.test(text[i]!)) i += 1;
+  return i;
+}
+
+export function cutApart(text: string, others: readonly string[], limit: number): string {
+  if (text.length <= limit) return text;
+  const plain = `${text.slice(0, limit - 1).trimEnd()}…`;
+  const starts = new Map<number, number>();
+  let lost = false;
+  for (const other of others) {
+    let same = 0;
+    while (same < text.length && text[same] === other[same]) same += 1;
+    if (same === text.length) continue;
+    const at = wordStart(text, same);
+    starts.set(at, Math.max(starts.get(at) ?? 0, other.length));
+    lost ||= Math.max(wordEnd(text, at), wordEnd(other, at)) > limit - 1;
+  }
+  if (!lost) return plain;
+  const room = Math.max(Math.floor(limit / 3), 8);
+  const end = wordStart(text, room - 1) - 1;
+  let head = text.slice(0, end > 0 ? end : room);
+  const apart = [...starts.keys()].filter((at) => at > head.length).sort((a, b) => a - b);
+  if (!apart.length) return plain;
+  const cut = text.includes(' ') ? '… ' : '…';
+  const last = apart.at(-1)!;
+  // As much of the beginning as fits, and the same amount for the longest of
+  // those that begin alike, so that they differ only where they differ.
+  const longest = Math.max(text.length, ...apart.map((at) => starts.get(at)!));
+  const most = Math.min(limit - cut.length - (longest - apart[0]!), apart[0]! - 1);
+  const further = most > head.length ? wordStart(text, most) - 1 : 0;
+  if (further > head.length) head = text.slice(0, further);
+  let whole = head + cut + text.slice(apart[0]);
+  if (whole.length > limit && apart.length > 1) whole = [head, ...apart.slice(0, -1).map((at) => text.slice(at, wordEnd(text, at))), text.slice(last)].join(cut);
+  return whole.length <= limit ? whole : `${whole.slice(0, limit - 1).trimEnd()}…`;
+}

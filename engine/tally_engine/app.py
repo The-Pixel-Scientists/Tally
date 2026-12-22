@@ -769,7 +769,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         files = files_for(request)
         data = await body(request)
         meta = files.read_meta(file_id)
-        return {"suggestions": chooser.suggest(meta, str(data.get("goal") or ""), data.get("slots") or {})}
+        return {"suggestions": await run_in_threadpool(chooser.suggest_tried, files, meta, str(data.get("goal") or ""), data.get("slots") or {})}
 
     @app.post("/files/{file_id}/check-spec")
     async def check_spec(file_id: str, request: Request):

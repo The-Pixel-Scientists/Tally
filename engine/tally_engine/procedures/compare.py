@@ -141,7 +141,7 @@ def ttest_one(ctx, slots, o):
                      + f" {mu:g}, t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)}.")
         res.plain(f"On average, {ctx.short(name)} was {fmt_num(d['mean'])}, against the {mu:g} you named. {chance(p)}")
     res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, 0) if ctx.weighted else ""]).table(
-        f"Test against {mu:g}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d")], tests,
+        f"Test against {mu:g}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d", "num3")], tests,
         ["With a weight on, the mean and its standard error are the survey estimates." if ctx.weighted else ""]).blocks
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nprint(stats.ttest_1samp(df[{n0!r}].dropna(), {mu!r}))\n"
@@ -199,7 +199,7 @@ def ttest_independent(ctx, slots, o):
                  + ("The spreads differ, so read Welch's line." if lev.pvalue < 0.05 else "The spreads are similar; the two lines agree closely, and Welch's is safe either way.")])
             dfree, main_t, main_p, kind = float(we.df), float(we.statistic), float(we.pvalue), "Welch's t"
             main_ci = (float(ci_w.low), float(ci_w.high))
-        res.table("Effect size", [col("measure", "", "text"), col("value", "Value")], [{"measure": "Cohen's d", "value": d}, {"measure": "Hedges' g", "value": g}], ["About 0.2 is small, 0.5 medium, 0.8 large." + (" Unweighted group sizes are used." if ctx.weighted else "")])
+        res.table("Effect size", [col("measure", "", "text"), col("value", "Value", "num3")], [{"measure": "Cohen's d", "value": d}, {"measure": "Hedges' g", "value": g}], ["About 0.2 is small, 0.5 medium, 0.8 large." + (" Unweighted group sizes are used." if ctx.weighted else "")])
         size = size_word(d, D_CUTS)
         res.plain(f"On average, {ctx.short(name)} was {fmt_num(m1)} for “{la}” and {fmt_num(m2)} for “{lb}”. {chance(main_p)}")
         if significant(main_p):
@@ -258,7 +258,7 @@ def ttest_paired(ctx, slots, o):
     dfree = dd["dof"]
     p = float(2 * stats.t.sf(abs(t), dfree))
     dz = dd["mean"] / dd["sd"]
-    res.table("Paired differences", [col("pair", "", "text"), col("mean", "Mean difference"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("d", "Cohen's d")],
+    res.table("Paired differences", [col("pair", "", "text"), col("mean", "Mean difference"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("d", "Cohen's d", "num3")],
               [{"pair": f"{ctx.short(a, 30)} − {ctx.short(b, 30)}", **dd, "t": t, "df": dfree, "p": p, "d": dz}],
               [f"The two measures correlate r = {r:.3f} ({fmt_p(float(rp))})" + (", unweighted." if ctx.weighted else "."), "Cohen's d here is the mean difference divided by the standard deviation of the differences."])
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
@@ -292,7 +292,7 @@ def ttest_paired(ctx, slots, o):
 
 # ---------------------------------------------------------------- one-way ANOVA
 
-ANOVA_COLS = [col("source", "", "text"), col("ss", "Sum of squares"), col("df", "df", "auto"), col("ms", "Mean square"), col("F", "F"), col("p", "p", "p"), col("eta", "Partial eta squared")]
+ANOVA_COLS = [col("source", "", "text"), col("ss", "Sum of squares"), col("df", "df", "auto"), col("ms", "Mean square"), col("F", "F"), col("p", "p", "p"), col("eta", "Partial eta squared", "num3")]
 
 
 def oneway_anova(y, g, w=None) -> dict:
@@ -384,7 +384,7 @@ def letters_for(rows, pairs, test_name) -> dict:
 
 @procedure(
     "anova_oneway", "compare", "One-way ANOVA", "Do three or more groups differ on a measure?",
-    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"))],
+    slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", measures=CAT, types=("number", "text"), most=50)],
     options=[Opt("posthoc", "Which groups differ (post hoc)", "select", "auto", (("auto", "Choose for me"), ("tukey", "Tukey HSD"), ("games_howell", "Games-Howell (unequal spreads)"), ("bonferroni", "Bonferroni"), ("none", "None"))),
              Opt("chart", "Chart of means", "check", True)],
     about="Compares the means of several groups, with Levene's test, Welch's robust version, effect sizes and post hoc comparisons.",
@@ -413,7 +413,7 @@ def anova_oneway(ctx, slots, o):
             d = build_design(ctx, df, factors=[by], coding="sum")
             f = fit_ols(df[name].to_numpy(dtype="float64"), d.X, ctx.w(df))
             F, q, dfe, p = f.wald(d.terms[0].cols)
-            res.table("Test", [col("test", "", "text"), col("F", "F"), col("df1", "df1", "int"), col("df2", "df2", "int"), col("p", "p", "p"), col("r2", "R squared")],
+            res.table("Test", [col("test", "", "text"), col("F", "F"), col("df1", "df1", "int"), col("df2", "df2", "int"), col("p", "p", "p"), col("r2", "R squared", "num3")],
                       [{"test": "Design-based Wald F", "F": F, "df1": q, "df2": dfe, "p": p, "r2": f.r2}],
                       ["With a weight on, the groups are compared by a weighted regression with standard errors that allow for the weighting (R: survey::regTermTest on svyglm)."])
             means_ = emm(d, f, df, [by], ctx.w(df))
@@ -435,7 +435,7 @@ def anova_oneway(ctx, slots, o):
                           {"test": "Brown-Forsythe", "F": float(bf.statistic), "df1": float(bf.df_num), "df2": float(bf.df_denom), "p": float(bf.pvalue)}]
                 res.table("Robust tests of equality of means", [col("test", "", "text"), col("F", "F"), col("df1", "df1", "auto"), col("df2", "df2", "num1"), col("p", "p", "p")], robust,
                           [f"Levene's test for equal variances: F({len(levels) - 1}, {a['dfw']}) = {lev.statistic:.3f}, {fmt_p(float(lev.pvalue))}. " + ("The spreads differ, so read Welch's F and the Games-Howell comparisons." if lev.pvalue < 0.05 else "The spreads are similar.")])
-            res.table("Effect size", [col("measure", "", "text"), col("value", "Value")], [{"measure": "Eta squared", "value": a["eta2"]}, {"measure": "Omega squared", "value": a["omega2"]}], ["Eta squared: about 0.01 is small, 0.06 medium, 0.14 large."])
+            res.table("Effect size", [col("measure", "", "text"), col("value", "Value", "num3")], [{"measure": "Eta squared", "value": a["eta2"]}, {"measure": "Omega squared", "value": a["omega2"]}], ["Eta squared: about 0.01 is small, 0.06 medium, 0.14 large."])
             unequal = lev.pvalue < 0.05
             choice = o["posthoc"] if o["posthoc"] != "auto" else ("games_howell" if unequal else "tukey")
             compared = compared or choice
@@ -483,7 +483,7 @@ def anova_oneway(ctx, slots, o):
 
 @procedure(
     "anova_factorial", "compare", "Factorial ANOVA and ANCOVA", "How do two or more grouping factors, and their combination, affect a measure?",
-    slots=[Slot("dependent", "What you measured", measures=MEASURE), Slot("factors", "Factors (groups)", measures=CAT, types=("number", "text"), max=4),
+    slots=[Slot("dependent", "What you measured", measures=MEASURE), Slot("factors", "Factors (groups)", measures=CAT, types=("number", "text"), max=4, most=50),
            Slot("covariates", "Covariates to allow for (optional)", measures=("scale", "ordinal"), min=0, max=None, hint="Adding one makes it an ANCOVA")],
     options=[Opt("interactions", "Interactions between factors", "check", True), Opt("emm", "Estimated means for each factor", "check", True),
              Opt("posthoc", "Compare each factor's groups (Bonferroni)", "check", True), Opt("chart", "Chart of means", "check", True)],
@@ -686,7 +686,7 @@ def anova_repeated(ctx, slots, o):
         eta_int = lines(f"{fac} × {ctx.short(bname, 30)}", r["ss_int"], r["df_int"], r["F_int"], r["ss_err"], r["df_err"])
     for label, eps in (("Sphericity assumed", 1.0), ("Greenhouse-Geisser", r["gg"]), ("Huynh-Feldt", r["hf"])) if k > 2 else (("", 1.0),):
         rows.append({"source": f"Error ({fac})", "correction": label, "ss": r["ss_err"], "df": r["df_err"] * eps, "ms": r["ss_err"] / (r["df_err"] * eps)})
-    res.table("Tests of within-subjects effects", [col("source", "", "text", merge=True), col("correction", "", "text"), col("ss", "Sum of squares"), col("df", "df", "num2"), col("ms", "Mean square"), col("F", "F"), col("p", "p", "p"), col("eta", "Partial eta squared")], rows)
+    res.table("Tests of within-subjects effects", [col("source", "", "text", merge=True), col("correction", "", "text"), col("ss", "Sum of squares"), col("df", "df", "num2"), col("ms", "Mean square"), col("F", "F"), col("p", "p", "p"), col("eta", "Partial eta squared", "num3")], rows)
     eps = r["gg"] if violated else 1.0
     pick = lambda F, df1: float(stats.f.sf(F, df1 * eps, r["df_err"] * eps))
     p_time = pick(r["F_time"], r["df_time"])
@@ -732,7 +732,7 @@ def anova_repeated(ctx, slots, o):
 
 @procedure(
     "manova", "compare", "MANOVA", "Do groups differ on several measures taken together?",
-    slots=[Slot("dependents", "What you measured", measures=MEASURE, min=2, max=None), Slot("factors", "Factors (groups)", measures=CAT, types=("number", "text"), max=3),
+    slots=[Slot("dependents", "What you measured", measures=MEASURE, min=2, max=None), Slot("factors", "Factors (groups)", measures=CAT, types=("number", "text"), max=3, most=50),
            Slot("covariates", "Covariates (optional)", measures=("scale", "ordinal"), min=0, max=None)],
     options=[Opt("interactions", "Interactions between factors", "check", True), Opt("univariate", "Follow-up ANOVA for each measure", "check", True)],
     weights="ignored",
@@ -799,7 +799,7 @@ def manova(ctx, slots, o):
                 F, q, dfe_, p = f.wald(t.cols)
                 ss = F * q * f.sigma2
                 urows.append({"dep": ctx.short(dep), "source": t.label, "ss": ss, "df": q, "F": F, "p": p, "eta": ss / (ss + f.sse)})
-        res.table("Follow-up: tests of between-subjects effects for each measure", [col("dep", "Measure", "text", merge=True), col("source", "Effect", "text"), col("ss", "Sum of squares"), col("df", "df", "int"), col("F", "F"), col("p", "p", "p"), col("eta", "Partial eta squared")], urows, ["Type III tests, not adjusted for the number of measures."])
+        res.table("Follow-up: tests of between-subjects effects for each measure", [col("dep", "Measure", "text", merge=True), col("source", "Effect", "text"), col("ss", "Sum of squares"), col("df", "df", "int"), col("F", "F"), col("p", "p", "p"), col("eta", "Partial eta squared", "num3")], urows, ["Type III tests, not adjusted for the number of measures."])
     formula = " * ".join(f"C({x}, Sum)" for x in factors) if o["interactions"] else " + ".join(f"C({x}, Sum)" for x in factors)
     res.code = ctx.code_intro(deps + factors + covs) + f"from statsmodels.multivariate.manova import MANOVA\nprint(MANOVA.from_formula('{' + '.join(deps)} ~ {formula}{''.join(' + ' + c for c in covs)}', data=df).mv_test())\n"
     return res

@@ -78,7 +78,7 @@ It has no accepted weighted form, so with a weight on it runs unweighted and say
 
 ### Mann-Whitney U test
 
-*Do two groups differ on a measure that is ordinal or skewed?*
+*Do two groups differ, for answers in order or numbers that bunch at one end?*
 
 What goes in its boxes:
 
@@ -96,7 +96,7 @@ It has no accepted weighted form, so with a weight on it runs unweighted and say
 
 ### Kruskal-Wallis test
 
-*Do three or more groups differ on a measure that is ordinal or skewed?*
+*Do three or more groups differ, for answers in order or numbers that bunch at one end?*
 
 What goes in its boxes:
 
@@ -124,7 +124,7 @@ It has no accepted weighted form, so with a weight on it runs unweighted and say
 
 ### Wilcoxon signed-rank test
 
-*Did the same people score differently on two occasions, for an ordinal or skewed measure?*
+*Did the same people score differently on two occasions, for answers in order or numbers that bunch at one end?*
 
 What goes in its boxes:
 
@@ -140,7 +140,7 @@ It has no accepted weighted form, so with a weight on it runs unweighted and say
 
 ### Friedman test
 
-*Did the same people's scores change across three or more occasions, for an ordinal or skewed measure?*
+*Did the same people's scores change across three or more occasions, for answers in order or numbers that bunch at one end?*
 
 What goes in its boxes:
 
