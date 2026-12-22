@@ -284,7 +284,7 @@ def test_basic_gets_the_answer_in_plain_words_first(s):
             ("bayes_anova", {}, {"vars": ["score1"], "by": ["region"]}, "score1 was highest for "),
             ("bayes_correlation", {}, {"vars": ["score1", "score2"]}, "on a scale where 0 is none"),
             ("bayes_correlation", {}, {"vars": ["score1", "score2", "age"]}, "The closest link of the 3 pairs"),
-            ("bayes_crosstab", {}, {"rows": ["satisfied"], "cols": ["gender"]}, "The share answering “"),
+            ("bayes_crosstab", {}, {"rows": ["satisfied"], "cols": ["gender"]}, "For Satisfied, the share answering “"),
             ("bayes_proportion", {}, {"vars": ["gender"]}, "287 of the 600 cases (48%) are “Women” on Gender, against the 50% you named."),
             ("bayes_regression", {}, {"dependent": ["score2"], "covariates": ["score1", "age"]}, "Together, the 2 predictors go with ")]
     for proc, options, slots, words in runs:
