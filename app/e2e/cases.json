@@ -245,42 +245,14 @@
     "q3",
     "q4",
     "q5",
-    "q6",
-    "score1",
-    "score2",
-    "score3"
+    "q6"
+   ],
+   "group": [
+    "region"
    ]
   },
-  "options": {
-   "factors": [
-    {
-     "name": "A",
-     "items": [
-      "q1",
-      "q2",
-      "q3"
-     ]
-    },
-    {
-     "name": "B",
-     "items": [
-      "q4",
-      "q5",
-      "q6"
-     ]
-    },
-    {
-     "name": "C",
-     "items": [
-      "score1",
-      "score2",
-      "score3"
-     ]
-    }
-   ],
-   "residuals": true
-  },
-  "checked_by": "engine/tests/test_confirm.py::test_the_analysis"
+  "options": {},
+  "checked_by": "engine/tests/test_confirm.py::test_groups_the_model_does_not_suit"
  },
  {
   "procedure": "chisquare_gof",
