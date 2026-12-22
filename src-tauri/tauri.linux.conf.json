@@ -115,12 +115,14 @@
     "linux": {
       "deb": {
         "files": {
-          "/usr/share/mime/packages/org.thepixelscientists.tally.xml": "linux/tally-mime.xml"
+          "/usr/share/mime/packages/org.thepixelscientists.tally.xml": "linux/tally-mime.xml",
+          "/usr/share/metainfo/org.thepixelscientists.tally.metainfo.xml": "linux/org.thepixelscientists.tally.metainfo.xml"
         }
       },
       "rpm": {
         "files": {
-          "/usr/share/mime/packages/org.thepixelscientists.tally.xml": "linux/tally-mime.xml"
+          "/usr/share/mime/packages/org.thepixelscientists.tally.xml": "linux/tally-mime.xml",
+          "/usr/share/metainfo/org.thepixelscientists.tally.metainfo.xml": "linux/org.thepixelscientists.tally.metainfo.xml"
         }
       }
     }
