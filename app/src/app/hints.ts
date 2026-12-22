@@ -11,6 +11,7 @@ import { useSyncExternalStore } from 'react';
 import type { MouseEvent } from 'react';
 
 import { isMac } from '../ui/icons.tsx';
+import { msg } from '../i18n/index.ts';
 
 export type HintCommand = 'data' | 'analyse' | 'report' | 'open' | 'run' | 'move' | 'find';
 
@@ -18,13 +19,13 @@ const mod = isMac ? '⌘' : 'Ctrl';
 const alt = isMac ? '⌥' : 'Alt';
 
 export const HINTS: Record<HintCommand, { keys: string[]; does: string }> = {
-  data: { keys: [mod, '1'], does: 'goes to Data' },
-  analyse: { keys: [mod, '2'], does: 'goes to Analyse' },
-  report: { keys: [mod, '3'], does: 'goes to Report' },
-  open: { keys: [mod, 'O'], does: 'opens a file' },
-  run: { keys: [mod, 'Enter'], does: 'runs the analysis from anywhere in the dialog' },
-  move: { keys: [alt, '↑'], does: 'moves the item you are on up, and ↓ down' },
-  find: { keys: [mod, 'K'], does: 'finds anything' },
+  data: { keys: [mod, '1'], does: msg('goes to Data') },
+  analyse: { keys: [mod, '2'], does: msg('goes to Analyse') },
+  report: { keys: [mod, '3'], does: msg('goes to Report') },
+  open: { keys: [mod, 'O'], does: msg('opens a file') },
+  run: { keys: [mod, 'Enter'], does: msg('runs the analysis from anywhere in the dialog') },
+  move: { keys: [alt, '↑'], does: msg('moves the item you are on up, and ↓ down') },
+  find: { keys: [mod, 'K'], does: msg('finds anything') },
 };
 
 /** How often each command may hint: then the person has seen it enough. */
