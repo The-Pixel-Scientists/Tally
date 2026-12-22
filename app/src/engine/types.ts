@@ -283,3 +283,10 @@ export interface Caution {
   fix?: Record<string, unknown>;
   fix_label?: string;
 }
+
+/** What Expert's dialog says before an analysis runs (engine check-spec): it warns and never blocks. */
+export interface SpecWarning extends Caution {
+  kind: 'measure' | 'type' | 'twice' | 'few_in_group' | 'weight_ignored' | Caution['kind'];
+  /** The slot the warning is about, where it is about one. */
+  slot?: string;
+}

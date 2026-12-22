@@ -407,6 +407,26 @@ describe('Tally', () => {
     expect(await screen.findByRole('region', { name: /t-test/i })).toBeTruthy();
   });
 
+  it("warns in Expert's dialog about variables that don't suit the analysis, and still runs it", async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const check = vi.spyOn(engine, 'checkSpec').mockResolvedValue([
+      { kind: 'measure', slot: 'vars', variable: 'region', text: 'Region is nominal; this analysis expects scale variables.', fix: { op: 'variable', name: 'region', measure: 'scale' }, fix_label: 'Treat Region as scale' },
+    ]);
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Analyses' })).getByRole('button', { name: /^Frequencies/ }));
+    expect(check).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Variables' }));
+    await user.keyboard('region{Enter}');
+    expect(await screen.findByText('Not the kind of variable this expects')).toBeTruthy();
+    expect(check).toHaveBeenCalledWith(expect.any(String), 'frequencies', { vars: ['region'] });
+    expect(screen.getByRole('button', { name: 'Treat Region as scale' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Run Frequencies' }));
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(7));
+  });
+
   it('says a series with no time order is taken in file order, and stops once one is given', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');
