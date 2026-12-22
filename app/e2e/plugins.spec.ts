@@ -11,13 +11,9 @@ import type { AddressInfo } from 'node:net';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
-import { TOKEN } from '../playwright.config.ts';
-import { choose, install, shot, start } from './plugins/help.ts';
+import { choose, clear, install, shot, start } from './plugins/help.ts';
 
-// The data folder outlasts a run on a developer's machine: start with neither plugin installed.
-test.beforeEach(async ({ request }) => {
-  for (const id of ['gini', 'hostile']) await request.delete(`/engine/plugins/${id}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
-});
+test.beforeEach(({ request }) => clear(request));
 
 test('installs a plugin, runs it in the sealed room and takes it away again', async ({ page }) => {
   await start(page);

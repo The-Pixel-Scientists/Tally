@@ -8,9 +8,11 @@
 
 import { expect, test } from '@playwright/test';
 
-import { choose, install, start } from './plugins/help.ts';
+import { choose, clear, install, start } from './plugins/help.ts';
 
 test.skip(!process.env['TALLY_ADDONS_PATH'], 'needs the add-on scripts/build_plugin_room.py makes');
+
+test.beforeEach(({ request }) => clear(request));
 
 test('every library a plugin may ask for works in the sealed room', async ({ page }) => {
   await start(page);

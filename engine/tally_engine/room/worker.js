@@ -15,9 +15,12 @@ onmessage = async ({ data: { parts, libraries, files, request } }) => {
     };
     const { loadPyodide } = await module('pyodide.mjs');
     const { default: createPyodideModule } = await module('pyodide.asm.mjs');
-    const python = await loadPyodide({ indexURL: 'https://room.invalid/', lockFileContents: await part('pyodide-lock.json').text(), createPyodideModule, stdout() {}, stderr() {} });
+    const python = await loadPyodide({ indexURL: 'https://room.invalid/', packageBaseUrl: 'https://room.invalid/', lockFileContents: await part('pyodide-lock.json').text(), createPyodideModule, stdout() {}, stderr() {} });
     // The parts came with Tally's own signed download, which was checked when it was installed.
-    if (libraries.length) await python.loadPackage(libraries, { checkIntegrity: false, messageCallback() {}, errorCallback() {} });
+    // Pyodide goes on without a library it could not load, so what it says is kept and stops the run here.
+    const missing = [];
+    if (libraries.length) await python.loadPackage(libraries, { checkIntegrity: false, messageCallback() {}, errorCallback: (why) => missing.push(why) });
+    if (missing.length) throw new Error(missing.join(' '));
     self.fetch = network;
     for (const [name, text] of Object.entries(files)) {
       const path = `/home/pyodide/${name}`;

@@ -9,7 +9,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+
+import { TOKEN } from '../../playwright.config.ts';
+
+/** The data folder outlasts a run on a developer's machine: start with none of these plugins installed. */
+export async function clear(request: APIRequestContext) {
+  for (const id of ['gini', 'hostile', 'libraries']) await request.delete(`/engine/plugins/${id}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+}
 
 /** A plugin's folder as the file a person would be sent. */
 function packed(folder: string): string {
