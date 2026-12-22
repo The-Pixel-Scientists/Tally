@@ -2,7 +2,7 @@
 
 The end-to-end gate (#21): every analysis, run from the interface against the real engine.
 
-- `cases.json`: one run of each of the 55 analyses, taken from the engine's own tests by
+- `cases.json`: one run of each of the 63 analyses, taken from the engine's own tests by
   `scripts/e2e-cases.py`. Each names the engine test that holds that run's figures to R.
 - `analyses.spec.ts`: opens each case's made-up data, picks the analysis, adds each variable to its
   slot and sets each option as a person would, and runs it. It checks that the page asked the

@@ -1,6 +1,6 @@
 # Tally's analyses, family by family
 
-Tally has 55 analyses in eleven families, the same families as its Analyse
+Tally has 63 analyses in twelve families, the same families as its Analyse
 menu. Each page below says what the family is for and how Tally works its
 figures out. It then lists every analysis in the family: the question it
 answers, what goes in each box, its options, and what it does when the file
@@ -16,6 +16,7 @@ results into a report, see [Charts and reports](reports.md).
 | [Relationships](relationships.md) | Correlations, with and without allowing for other variables |
 | [Predict](predict.md) | Regression of every common kind, mixed models, GEE, mediation and moderation |
 | [Non-parametric tests](non-parametric-tests.md) | Tests on ranks, signs and counts |
+| [Bayesian tests](bayesian-tests.md) | How strong the evidence is, for a difference and for none, by Bayes factors |
 | [Scales and structure](scales-and-structure.md) | Reliability, factor analysis and correspondence analysis |
 | [Classify](classify.md) | Cluster analysis, discriminant analysis, decision trees and ROC curves |
 | [Time to event](time-to-event.md) | Kaplan-Meier curves, the log-rank test and Cox regression |

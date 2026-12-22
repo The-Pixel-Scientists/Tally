@@ -33,7 +33,8 @@ export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat 
   if (f === 'p') return v < 0.001 ? '<.001' : v < 1 ? fixed(v, 3).replace(/^0+/, '') : '1.000';
   if (f === 'num1' || f === 'num2' || f === 'num4') return commas(fixed(v, Number(f.charAt(3))));
   if (f === 'auto' && whole && Math.abs(v) < 1e15) return commas(fixed(v, 0));
-  if (v !== 0 && Math.abs(v) < 0.001) {
+  // A Bayes factor can run to hundreds of digits.
+  if ((v !== 0 && Math.abs(v) < 0.001) || (f === 'bf' && v >= 1e6)) {
     const [mantissa, e = '0'] = v.toExponential(2).split('e');
     const exp = Number(e);
     return `${mantissa}e${exp < 0 ? '-' : '+'}${Math.abs(exp) < 10 ? '0' : ''}${Math.abs(exp)}`;

@@ -167,7 +167,7 @@ export interface Check {
   findings: Finding[];
 }
 
-export type ColumnFormat = 'text' | 'num' | 'num1' | 'int' | 'n' | 'pct' | 'p' | 'auto';
+export type ColumnFormat = 'text' | 'num' | 'num1' | 'int' | 'n' | 'pct' | 'p' | 'bf' | 'auto';
 
 export interface TableBlock {
   type: 'table';
