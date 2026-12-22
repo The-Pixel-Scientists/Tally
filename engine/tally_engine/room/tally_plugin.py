@@ -21,6 +21,7 @@ docs/PLUGINS.md is the guide, with every box, option, column format and chart.
 import importlib
 import json
 import math
+import os
 import traceback
 
 
@@ -163,7 +164,7 @@ def _plain(v):
 def _where(e):
     """The last line of the plugin's own files the error went through, for whoever is writing it."""
     here = [f for f in traceback.extract_tb(e.__traceback__) if f.filename != __file__ and "/lib/python" not in f.filename and not f.filename.startswith("<")]
-    return f", at line {here[-1].lineno} of {here[-1].filename.rsplit('/', 1)[-1]}" if here else ""
+    return f", at line {here[-1].lineno} of {os.path.basename(here[-1].filename)}" if here else ""
 
 
 def answer(request):
