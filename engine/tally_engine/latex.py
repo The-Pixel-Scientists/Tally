@@ -26,13 +26,22 @@ ESCAPE = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"
           "•": r"\textbullet{}", "✓": "yes", "✗": "no",          # \checkmark needs amssymb; a word reads as well
           "′": r"\ensuremath{'}", "″": r"\ensuremath{''}",
           "\u2003": r"\quad{}", "\u2002": r"\enskip{}", "\u2007": r"\enskip{}", "\u200b": ""}
+CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]+")       # LaTeX stops at these
 GREEK = "αβγδεζηθικλμνξπρστυφχψω"
 for _letter, _name in zip(GREEK, ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu", "nu", "xi", "pi", "rho", "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega"]):
     ESCAPE[_letter] = rf"\ensuremath{{\{_name}}}"
 for _letter, _name in zip("ΓΔΘΛΞΠΣΦΨΩ", ["Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Phi", "Psi", "Omega"]):
     ESCAPE[_letter] = rf"\ensuremath{{\{_name}}}"
 TYPOGRAPHIC = "“”‘’–—€£"           # pdfLaTeX's utf8 input knows these
-LONG_CELL = 32          # a first column with longer words than this wraps, rather than running off the page
+NOT_IN_T1 = set("ĦħĸŀĿŉŦŧſ")       # letters among the first 384 that its fonts lack
+
+# A table's type size by how many columns it has: (most columns, LaTeX's name, points, the gap at each side of a column).
+SIZES = ((5, r"\small", 10, 6), (8, r"\footnotesize", 9, 4), (11, r"\scriptsize", 8, 3), (10**9, r"\tiny", 6, 2.5))
+SPLIT_SIZE = 2          # and of one that has to be cut into parts, which can be read
+PAGE = 465              # points across the page between its margins, with a little to spare
+CHARACTER, BOLD = 0.5, 0.58        # how wide a character is, in the type's own size: a figure is exactly half
+WRAPS_FROM = 14         # characters; a column of words longer than this may wrap
+LEAST = 12              # characters a wrapped column is always given
 
 PREAMBLE = r"""%% Made by Tally. Compile it with your own LaTeX: pdflatex, xelatex or
 %% lualatex report.tex (run it twice so the table headings settle). The
@@ -69,13 +78,19 @@ PREAMBLE = r"""%% Made by Tally. Compile it with your own LaTeX: pdflatex, xelat
 """
 
 
+def _known(ch: str) -> bool:
+    """Whether pdfLaTeX has this one as it stands."""
+    return ord(ch) < 0x180 and ch not in NOT_IN_T1 or ch in TYPOGRAPHIC
+
+
 def tex(text) -> str:
     """Words as LaTeX typesets them: its special characters escaped, and
     the signs statistics use (χ², ≤, −) written so every engine has them.
     A letter pdfLaTeX has no font for (a label in Greek or Chinese, say) is
     shown by xelatex and lualatex and stands as [?] in pdflatex, which would
     otherwise stop."""
-    return "".join(ESCAPE[ch] if ch in ESCAPE else ch if ord(ch) < 0x180 or ch in TYPOGRAPHIC else rf"\TallyOther{{{ch}}}" for ch in str(text or ""))
+    words = CONTROL.sub(" ", str(text or ""))
+    return "".join(ESCAPE[ch] if ch in ESCAPE else ch if _known(ch) else rf"\TallyOther{{{ch}}}" for ch in words)
 
 
 def alt(text) -> str:
@@ -87,51 +102,91 @@ def alt(text) -> str:
 
 
 def table(block: dict, out: list[str]) -> None:
-    columns, rows = block["columns"], block["rows"]
+    """A table, and never one that runs off the page, where its last columns
+    would be lost: columns of words wrap, and one still too wide is cut into
+    parts that each repeat the columns naming the rows."""
+    columns, rows = [str(c) for c in block["columns"]], [[str(c) if c is not None else "" for c in r] for r in block["rows"]]
     if not columns:
         return
     align = block.get("align") or ["start"] + ["end"] * (len(columns) - 1)
-    spec = []
-    for j, side in enumerate(align):
-        longest = max((len(str(r[j])) for r in rows if j < len(r)), default=0)
-        if j == 0 and longest > LONG_CELL:
-            spec.append(r">{\raggedright\arraybackslash}p{0.32\linewidth}")
-        else:
-            spec.append("l" if side == "start" else "r")
-    size = r"\small" if len(columns) <= 5 else r"\footnotesize\setlength{\tabcolsep}{4pt}" if len(columns) <= 8 \
-        else r"\scriptsize\setlength{\tabcolsep}{3pt}" if len(columns) <= 11 else r"\tiny\setlength{\tabcolsep}{2.5pt}"
+    rows = [r + [""] * (len(columns) - len(r)) for r in rows]
+    longest = [max((len(r[j]) for r in rows), default=0) for j in range(len(columns))]
+    heads = [_stacked(c, max(6, n)) for c, n in zip(columns, longest)]
+    # Each column's width in characters: as it stands, and the least it can do with.
+    natural = [max(n, max(len(x) for x in h) * BOLD / CHARACTER) for n, h in zip(longest, heads)]
+    least = [min(n, LEAST) if side == "start" and n > WRAPS_FROM else n for n, side in zip(natural, align)]
 
-    def heading(j: int, words: str) -> str:
-        """A column heading, wrapped to about the width of the column's
-        figures, so long headings stack rather than push the table off the page."""
-        width = max([len(w) for w in words.split()] + [len(str(r[j])) for r in rows if j < len(r)] + [6])
-        lines, line = [], ""
-        for w in words.split():
-            if line and len(line) + 1 + len(w) > width:
-                lines.append(line)
-                line = w
-            else:
-                line = f"{line} {w}".strip()
-        lines.append(line)
-        if len(lines) == 1:
-            return rf"\textbf{{{tex(words)}}}"
-        side = "l" if spec[j] != "r" else "r"
-        return rf"\begin{{tabular}}[b]{{@{{}}{side}@{{}}}}" + r" \\ ".join(rf"\textbf{{{tex(x)}}}" for x in lines) + r"\end{tabular}"
+    def room(size, count: int) -> float:
+        """Characters a table of this many columns has, less the gaps."""
+        _, _, points, gap = SIZES[size]
+        return (PAGE - 2 * gap * (count - 1)) / (points * CHARACTER)
 
-    head = " & ".join(heading(j, str(c)) for j, c in enumerate(columns)) + r" \\"
-    out.append(r"{" + size)
-    out.append(r"\begin{longtable}{@{}" + "".join(spec) + r"@{}}")
-    if block.get("caption"):
-        out.append(rf"\caption*{{\textbf{{{tex(block['caption'])}}}}} \\")
-    out += [r"\toprule", head, r"\midrule", r"\endfirsthead", r"\toprule", head, r"\midrule", r"\endhead"]
-    for r in rows:
-        cells = [tex(r[j]) if j < len(r) else "" for j in range(len(columns))]
-        out.append(" & ".join(cells) + r" \\")
-    out += [r"\bottomrule", r"\end{longtable}"]
+    size = next(i for i, (most, *_) in enumerate(SIZES) if len(columns) <= most)
+    parts = [list(range(len(columns)))]
+    if sum(least) > room(size, len(columns)):
+        size = min(size, SPLIT_SIZE)
+        names = next((j for j, side in enumerate(align) if side != "start"), 1) or 1          # the columns that name the rows
+        parts, part = [], []
+        for j in range(names, len(columns)):
+            tried = [*range(names), *part, j]
+            if part and sum(least[i] for i in tried) > room(size, len(tried)):
+                parts.append([*range(names), *part])
+                part = []
+            part.append(j)
+        parts.append([*range(names), *part])
+    for k, part in enumerate(parts):
+        caption = str(block.get("caption") or "")
+        if len(parts) > 1:
+            caption = f"{caption} (part {k + 1} of {len(parts)})".strip()
+        _part(caption, [heads[j] for j in part], [[r[j] for j in part] for r in rows],
+              _widths([natural[j] for j in part], [least[j] for j in part], room(size, len(part))), [align[j] for j in part], SIZES[size], out)
     if block.get("note"):
-        out.append(rf"\par\emph{{{tex(block['note'])}}}")
-    out.append(r"}")
-    out.append("")
+        out += [rf"{{\small\par\emph{{{tex(block['note'])}}}\par}}", ""]
+
+
+def _stacked(words: str, width: float) -> list[str]:
+    """A column heading over several lines, to about the width of the
+    column's figures, so that it does not push the table off the page."""
+    width = max([len(w) for w in words.split()] + [width if width < WRAPS_FROM else WRAPS_FROM])
+    lines, line = [], ""
+    for w in words.split():
+        if line and len(line) + 1 + len(w) > width:
+            lines.append(line)
+            line = w
+        else:
+            line = f"{line} {w}".strip()
+    return [*lines, line]
+
+
+def _widths(natural: list[float], least: list[float], room: float) -> list[float | None]:
+    """For each column, None to be as wide as its longest cell, or the
+    characters it wraps to: what is left over goes to those that wrap, each
+    in proportion to how much more it would take."""
+    if sum(natural) <= room:
+        return [None] * len(natural)
+    spare = max(room - sum(least), 0) / max(sum(n - m for n, m in zip(natural, least)), 1e-9)
+    return [None if n == m else m + (n - m) * min(spare, 1) for n, m in zip(natural, least)]
+
+
+def _part(caption: str, heads: list[list[str]], rows: list[list[str]], widths: list[float | None], align: list[str], size: tuple, out: list[str]) -> None:
+    _, name, points, gap = size
+    spec = [rf">{{\raggedright\arraybackslash}}p{{{w * points * CHARACTER:.1f}pt}}" if w is not None else "l" if side == "start" else "r" for w, side in zip(widths, align)]
+
+    def heading(j: int) -> str:
+        lines = [rf"\textbf{{{tex(x)}}}" for x in heads[j]]
+        if len(lines) == 1:
+            return lines[0]
+        return rf"\begin{{tabular}}[b]{{@{{}}{'r' if spec[j] == 'r' else 'l'}@{{}}}}" + r" \\ ".join(lines) + r"\end{tabular}"
+
+    head = " & ".join(heading(j) for j in range(len(heads))) + r" \\"
+    out.append("{" + name + (rf"\setlength{{\tabcolsep}}{{{gap}pt}}" if gap != 6 else ""))
+    out.append(r"\begin{longtable}{@{}" + "".join(spec) + r"@{}}")
+    if caption:
+        out.append(rf"\caption*{{\textbf{{{tex(caption)}}}}} \\")
+    out += [r"\toprule", head, r"\midrule", r"\endfirsthead", r"\toprule", head, r"\midrule", r"\endhead"]
+    # A row that starts with [ or * needs {} before it, or LaTeX takes it for an instruction about the line break above.
+    out += [("{}" if r[0].lstrip()[:1] in ("[", "*") else "") + " & ".join(tex(c) for c in r) + r" \\" for r in rows]
+    out += [r"\bottomrule", r"\end{longtable}", "}", ""]
 
 
 def to_latex(report: dict, images: dict[str, bytes]) -> bytes:

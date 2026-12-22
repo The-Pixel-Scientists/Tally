@@ -1258,6 +1258,31 @@ def test_the_output_as_latex_source_compiles_with_any_engine_and_keeps_its_figur
                                                      r"\ensuremath{\leq} \ensuremath{-}2 \ensuremath{\eta}\textsuperscript{2}")
     assert tex("Zürich “λ” 東京") == r"Zürich “\ensuremath{\lambda}” \TallyOther{東}\TallyOther{京}", "xelatex and lualatex show what pdflatex has no font for"
     assert alt("χ² {x} 5% & y") == "chi2 x 5 y"
+    assert tex("Ħamrun\x07 ŷ") == r"\TallyOther{Ħ}amrun  ŷ", "a letter its fonts lack, and a control character, do not stop pdflatex"
+
+
+def test_a_latex_table_never_runs_off_the_page():
+    """What does not fit wraps, and what still does not is cut into parts
+    that each name the rows. LaTeX would only have warned in its log."""
+    import re
+
+    from tally_engine import latex
+
+    def source(columns, rows, align):
+        out: list[str] = []
+        latex.table({"caption": "Wide", "columns": columns, "rows": rows, "align": align, "note": "Said once."}, out)
+        return "\n".join(out)
+
+    question = "How confident do you feel about speaking up on safety at work, thinking about your own team?"
+    one = source(["Answer", "", "Women", "Men"], [["Yes", f"% within {question}", "1.0%", "2.0%"]], ["start", "start", "end", "end"])
+    widths = [float(w) for w in re.findall(r"p\{([\d.]+)pt\}", one)]
+    assert len(widths) == 1 and widths[0] < latex.PAGE and "part 1" not in one
+    many = source(["Answer", *(f"Country {i}" for i in range(40))], [["Yes", *(str(1000 + i) for i in range(40))]], ["start", *["end"] * 40])
+    parts = many.split(r"\begin{longtable}")[1:]
+    assert len(parts) > 1 and all("Yes & " in p for p in parts) and r"\tiny" not in many and many.count("Said once.") == 1
+    assert [int(n) for n in re.findall(r"& (\d{4})", many)] == [1000 + i for i in range(40)], "every figure is there, in order"
+    odd = source(["Answer", "N"], [["Yes", "1"], ["[Refused]", "2"], ["* Provisional", "3"]], ["start", "end"])
+    assert "{}[Refused] & 2" in odd and "{}* Provisional & 3" in odd, "or LaTeX reads them as part of the line break before"
 
 
 def test_the_word_file_is_built_to_be_read_out(client):

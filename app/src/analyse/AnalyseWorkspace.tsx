@@ -285,7 +285,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
         {procedure.plugin && (
           <div className="px-7 pb-6">
             <Notice tone="info" title={t('From the plugin {name} {version} by {author}', { name: procedure.plugin.name, version: procedure.plugin.version, author: procedure.plugin.author })}>
-              {t('Tally has not checked its figures. It sees only the variables you choose here.')}
+              {t('Tally has not checked its figures. It sees the variables you choose here, with the weight if it uses one and the name of each group if the file is split.')}
             </Notice>
           </div>
         )}

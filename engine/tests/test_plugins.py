@@ -126,6 +126,21 @@ def test_a_weight_a_filter_and_a_split_reach_the_plugin_as_they_should(client, t
     assert result["context"] == {"weight": "wt", "filter": "age > 30", "split": ["region"]}
 
 
+def test_a_group_with_no_cases_is_said_to_be_missing(client, tmp_path):
+    install(client, example())
+    study = data("study")
+    study.loc[study["region"] == 2, "income"] = np.nan
+    url = f"/files/{upload(client, study)['id']}"
+    client.post(f"{url}/transform", json={"op": "split", "vars": ["region"]})
+    ready = client.post(f"{url}/plugin/prepare", json=GINI).json()
+    assert len(json.loads(ready["room"]["request"])["groups"]) == 3
+    blocks = client.post(f"{url}/plugin/finish", json={"run": ready["run"], "answer": in_the_room(ready["room"], tmp_path)}).json()["result"]["blocks"]
+    at = [i for i, b in enumerate(blocks) if b["type"] == "heading"]
+    assert [blocks[i]["text"] for i in at] == ["region = 1", "region = 2", "region = 3", "region = 4"]
+    assert blocks[at[1] + 1]["text"].startswith("Not run for this group: no cases are left") and at[2] == at[1] + 2
+    assert all(any(b["type"] == "table" for b in blocks[a:z]) for a, z in ((at[0], at[1]), (at[2], at[3]), (at[3], len(blocks))))
+
+
 def test_an_analysis_that_ignores_the_weight_says_so_and_is_not_given_it(client):
     analysis = {**MANIFEST["analyses"][0], "weights": "ignored"}
     install(client, example(analyses=[analysis]))
@@ -319,6 +334,16 @@ def _analysis(**changes):
 def test_a_plugin_json_with_a_fault_says_where(changes, why):
     with pytest.raises(Problem, match=why):
         plugins.Plugin(example(**changes))
+
+
+def test_a_choice_is_handed_over_as_it_was_written():
+    choices = [{"value": "-1", "label": "Below"}, {"value": "=", "label": "Same"}]
+    p = plugins.Plugin(example(**_analysis(options=[{"id": "way", "label": "Way", "type": "select", "default": "-1", "choices": choices}])))
+    ((proc, _),) = p.analyses.values()
+    (option,) = proc.options
+    assert option.choices == (("-1", "Below"), ("=", "Same")) and option.default == "-1"
+    with pytest.raises(Problem, match="1 to 60 characters"):
+        plugins.Plugin(example(**_analysis(options=[{"id": "way", "label": "Way", "type": "select", "choices": [{"value": " ", "label": "Blank"}]}])))
 
 
 # ---------------------------------------------------------------- answers that are not what they should be

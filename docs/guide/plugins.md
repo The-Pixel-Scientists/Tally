@@ -21,8 +21,10 @@ your reports.
 
 ## What a plugin can see
 
-It is given the variables you put in its boxes, for the cases in use, and nothing
-else in your file. It runs shut off from the rest of the computer: it has no
+It is given the variables you put in its boxes, for the cases in use. If a weight
+is on and the analysis uses one, it is given each case's weight. If the file is
+split, it is given the name of each group, such as "Region = North". It is given
+nothing else in your file. It runs shut off from the rest of the computer: it has no
 internet, cannot open files, and keeps nothing between runs.
 
 ## What Tally does not check
