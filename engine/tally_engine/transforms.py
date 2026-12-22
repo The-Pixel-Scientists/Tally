@@ -883,6 +883,11 @@ def apply(files, file_id: str, op: str, o: dict, by: str | None = None) -> dict:
     by: who asked, when it was not the person ("assistant"), kept on the step."""
     if op not in OPS:
         raise Problem("There is no such change.", 404)
+    with files.changing(file_id):       # one change at a time, each on what the last one left
+        return _apply(files, file_id, op, o, by)
+
+
+def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     meta = files.read_meta(file_id)
     o = o if isinstance(o, dict) else {}
     needs_data = op not in META_ONLY and not (op == "variable" and not o.get("rename") and "type" not in o) and not (op == "select" and o.get("mode") == "all")

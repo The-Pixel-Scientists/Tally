@@ -640,28 +640,43 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
 def keep_effects(files, meta: dict, result: Result) -> dict:
     """Add the variables an analysis asked to save to the file, and make the
     new file it asked for. Returns what was done, for the result."""
-    from ..datasets import safe_var_name
-
     done: dict = {}
     if result.save:
-        df = files.read_frame(meta)
-        taken = {c.lower() for c in df.columns}
-        known, names = {}, []
-        for item in result.save:
-            name = safe_var_name(item["name"], taken)
-            values = item["values"]
-            df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
-            known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
-            names.append(name)
-            if item.get("weight"):              # a weight, to be used from now on; the sample's strata and clusters still hold
-                design = design_of_file(meta)
-                meta["weight"] = done["weight"] = name
-                meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
-        files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
-        done["saved"] = names
+        with files.changing(meta["id"]):
+            # A long analysis leaves time to change the file. What was changed about it is built on; if its
+            # cases were, the values worked out may belong to others by now, so they are not saved.
+            now = files.read_meta(meta["id"])
+            if now.get("tag") == meta.get("tag"):
+                done.update(save_variables(files, now, result.save))
+                meta.update(now)
+            else:
+                done["not_saved"] = [item["name"] for item in result.save]
     if result.new_file:
         made = files.create(result.new_file["name"], result.new_file["frame"], result.new_file.get("known"), {"kind": "analysis", "from": meta.get("id")})
         done["new_file"] = {"id": made["id"], "name": made["name"]}
+    return done
+
+
+def save_variables(files, meta: dict, items: list[dict]) -> dict:
+    """The variables an analysis worked out, at the end of the file."""
+    from ..datasets import safe_var_name
+
+    done: dict = {}
+    df = files.read_frame(meta)
+    taken = {c.lower() for c in df.columns}
+    known, names = {}, []
+    for item in items:
+        name = safe_var_name(item["name"], taken)
+        values = item["values"]
+        df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
+        known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
+        names.append(name)
+        if item.get("weight"):              # a weight, to be used from now on; the sample's strata and clusters still hold
+            design = design_of_file(meta)
+            meta["weight"] = done["weight"] = name
+            meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
+    files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
+    done["saved"] = names
     return done
 
 
@@ -735,6 +750,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             effects = keep_effects(files, meta, result)
             if effects.get("saved"):
                 result.notice("Saved to the file as " + ", ".join(effects["saved"]) + "." + (f" The file is now weighted by {effects['weight']}." if effects.get("weight") else ""))
+            if effects.pop("not_saved", None):
+                result.notice("Nothing was saved to the file, because its data changed while this was running. Run it again to save.", "warn")
             if effects.get("new_file"):
                 result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
     if ctx is not None and proc.weights == "ignored" and ctx.weighted:

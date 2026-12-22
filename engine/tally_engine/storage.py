@@ -13,6 +13,8 @@ Layout inside the folder:
   files/<id>/undo/...       the description, and the data if it changed,
                             as they were before the last change
   staging/<upload id>/...   a file on its way in; cleared at each start
+  locks/...                 empty files, held while something is changed, so
+                            that two changes at once take turns (hold)
 
 The folder is TALLY_DATA_DIR when the shell sets it, and otherwise the
 system's usual place for an application's data (platformdirs):
@@ -22,17 +24,23 @@ system's usual place for an application's data (platformdirs):
   Linux     ~/.local/share/Tally/engine  ($XDG_DATA_HOME if set)
 
 Nothing is deleted behind the person's back: a file stays until they
-delete it. Every write goes to a ".part" file first and is then moved into
-place, so a crash mid-write leaves the old copy whole.
+delete it. Every write goes to a ".part" file of its own first and is then
+moved into place, so a crash mid-write leaves the old copy whole, and two
+writes at once leave one or the other and never a mixture.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import os
 import re
+import secrets
 import shutil
 import stat
+import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 KEY_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._/-]*$")
@@ -74,12 +82,120 @@ def now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
 
+def part(p: Path) -> Path:
+    """Where a write is made ready before it is moved to p: a name no other
+    write has."""
+    return p.with_name(f"{p.name}.{secrets.token_hex(4)}.part")
+
+
+def _move(tmp: Path, p: Path) -> None:
+    """tmp becomes p. Windows refuses while anything has p open, which a
+    read does for a moment, so there it is tried again for a second."""
+    for left in range(50 if os.name == "nt" else 1, 0, -1):
+        try:
+            tmp.replace(p)
+            return
+        except PermissionError:
+            if left == 1:
+                raise
+            time.sleep(0.02)
+
+
+class Busy(Exception):
+    """Something else is still changing what was asked for."""
+
+
+LOCKS = 64              # lock files of each kind; two files of a person's may share one, and then only wait for each other
+STALE_PART = 24 * 3600  # seconds after which a ".part" file is what a crash left behind
+
+
+def _try_lock(f) -> bool:
+    """Whether this process now holds the open file f against every other."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, PermissionError):
+        return False
+    return True
+
+
+def _unlock(f) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(f, fcntl.LOCK_UN)
+
+
 class LocalStore:
     kind = "local"
 
     def __init__(self, folder: str | os.PathLike):
         self.dir = Path(folder).resolve()
         self.dir.mkdir(parents=True, exist_ok=True)
+        self._turns = [threading.RLock() for _ in range(2 * LOCKS)]
+        self._held = [0] * 2 * LOCKS        # how many times over the thread that has the turn has taken it
+
+    @contextmanager
+    def hold(self, name: str, wait: float = 600, quick: bool = False):
+        """Take turns: one holder of this name at a time, among this
+        process's threads and among the processes that share the folder
+        (the engine, and the assistant's server beside it). The same thread
+        may take it again inside. Never take a second name inside a first.
+        quick: held for moments only, and so never made to wait behind one
+        that is not. Raises Busy when the turn has not come within wait
+        seconds."""
+        i = int(hashlib.sha256(name.encode("utf-8")).hexdigest(), 16) % LOCKS + (LOCKS if quick else 0)
+        until = time.monotonic() + wait
+        if not self._turns[i].acquire(timeout=wait):
+            raise Busy(name)
+        f = None
+        try:
+            if not self._held[i]:
+                p = self._path(f"locks/{i:03d}")
+                p.parent.mkdir(parents=True, exist_ok=True)
+                f = open(p, "a+b")
+                try:
+                    while not _try_lock(f):
+                        if time.monotonic() >= until:
+                            f.close()
+                            raise Busy(name)
+                        time.sleep(0.02)
+                except OSError:         # a disk with no locks (some network folders): turns are kept within this process only
+                    f.close()
+                    f = None
+            self._held[i] += 1
+            try:
+                yield
+            finally:
+                self._held[i] -= 1
+        finally:
+            if f is not None and not f.closed:
+                try:
+                    _unlock(f)
+                finally:
+                    f.close()
+            self._turns[i].release()
+
+    def clear_parts(self) -> None:
+        """What writes cut short by a crash left behind."""
+        for p in self.dir.rglob("*.part"):
+            try:
+                if time.time() - p.stat().st_mtime > STALE_PART:
+                    p.unlink()
+            except OSError:
+                pass
 
     def _path(self, key: str) -> Path:
         p = (self.dir / check_key(key)).resolve()
@@ -94,9 +210,12 @@ class LocalStore:
     def write(self, key: str, data: bytes, content_type: str | None = None) -> None:
         p = self._path(key)
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".part")
-        tmp.write_bytes(data)
-        tmp.replace(p)
+        tmp = part(p)
+        try:
+            tmp.write_bytes(data)
+            _move(tmp, p)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     def size(self, key: str) -> int | None:
         p = self._path(key)
@@ -121,11 +240,11 @@ class LocalStore:
         Moved into place once whole; gives its size."""
         p = self._path(key)
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_name(p.name + ".part")
+        tmp = part(p)
         try:
             fill(str(tmp))
             size = tmp.stat().st_size
-            tmp.replace(p)
+            _move(tmp, p)
         finally:
             tmp.unlink(missing_ok=True)
         return size
@@ -143,9 +262,9 @@ class LocalStore:
         try:
             os.link(a, b)
         except OSError:
-            tmp = b.with_name(b.name + ".part")
+            tmp = part(b)
             shutil.copyfile(a, tmp)
-            tmp.replace(b)
+            _move(tmp, b)
         return True
 
     def local_path(self, key: str) -> Path:
