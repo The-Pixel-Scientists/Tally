@@ -192,3 +192,40 @@ def test_a_table_from_a_newer_fairfold_is_offered_under_its_own_name(tmp_path):
     assert (last["label"], last["group"], last["rows"]) == ("Site visit", "Other tables", 1)
     df, known, _ = snapshot.read_table(str(path), "fct_site_visit")
     assert math.isclose(df["score"].iloc[0], 4) and known["score"]["label"] == "Score"
+
+
+def in_two_currencies(tmp_path):
+    """The snapshot with the round behind the first closed award in yen."""
+    lines = SNAPSHOT.read_text(encoding="utf-8").split("\n")
+    def row_of(table, column, value):
+        start = next(i for i, x in enumerate(lines) if x.startswith(f'COPY "{table}" '))
+        columns = re.findall(r'"([a-z_]+)"', lines[start])[1:]
+        end = lines.index("\\.", start)
+        i = next(i for i in range(start + 1, end) if value is None or lines[i].split("\t")[columns.index(column)] == value)
+        return i, dict(zip(columns, lines[i].split("\t")))
+    _, closed = row_of("fct_closeout", None, None)
+    _, application = row_of("fct_application", "application_id", closed["application_id"])
+    i, _ = row_of("dim_round", "round_id", application["round_id"])
+    lines[i] = lines[i].replace("\tGBP\t", "\tJPY\t")
+    path = tmp_path / "two.sql"
+    path.write_text("\n".join(lines), encoding="utf-8", newline="")
+    return str(path)
+
+
+def test_amounts_say_their_currency_when_rounds_differ(tmp_path):
+    path = in_two_currencies(tmp_path)
+    df, known, _ = snapshot.read_table(path, "fct_closeout")
+    assert dict(zip(df["currency"], df["underspend"])) == {"JPY": 12345, "GBP": 123.45}
+    assert known["underspend"]["label"] == "Underspend (in the currency’s own unit)" and known["currency"]["label"] == "Currency"
+    assert "currency" not in table("fct_closeout")[0].columns           # with one, the label says it
+    # An outcome's money never says its currency, so it stays as recorded.
+    df, known, _ = snapshot.read_table(path, "fct_result")
+    assert total(df, "indicator_name", "value")["Money raised"] == (8, 2000092.0)
+    assert known["value"]["label"] == "Value (in the indicator’s unit, money in its smallest unit such as pence)"
+
+
+def test_an_outcome_in_yen_has_no_pence(tmp_path):
+    yen = tmp_path / "yen.sql"
+    yen.write_text(SNAPSHOT.read_text(encoding="utf-8").replace("\tGBP\t", "\tJPY\t"), encoding="utf-8", newline="")
+    df, _, _ = snapshot.read_table(str(yen), "fct_result")
+    assert total(df, "indicator_name", "value")["Money raised"] == (8, 2000092.0)

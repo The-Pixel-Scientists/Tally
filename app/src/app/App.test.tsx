@@ -11,6 +11,7 @@ import { EngineError } from '../engine/client.ts';
 import type { Engine, EngineState } from '../engine/client.ts';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
+import { isResult } from '../engine/types.ts';
 import { App } from './App.tsx';
 import { reloadHints } from './hints.ts';
 import { reloadReading } from './reading.ts';
@@ -117,6 +118,21 @@ describe('Tally', () => {
     expect(screen.getByRole('button', { name: 'Run Frequencies' })).toBeTruthy();
   });
 
+  it('sets up a result again without a variable that has been renamed or deleted since', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const kept = await engine.output('SampleSurveyFile000001');
+    const result = kept.filter(isResult).find((r) => r.procedure === 'frequencies')!;
+    result.spec.slots = { vars: ['region', 'gone'] };
+    vi.spyOn(engine, 'output').mockResolvedValue([result]);
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Report/ }));
+    await user.click(await screen.findByRole('button', { name: /^Change and run again/ }));
+    expect(await screen.findByRole('button', { name: 'Remove region' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove gone' })).toBeNull();
+  });
+
   it('puts focus back where it was when Find anything closes without a choice (#278)', async () => {
     const user = userEvent.setup();
     start();
@@ -205,10 +221,11 @@ describe('Tally', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
-  it('removes a result with Undo, and only tells the engine once the toast closes', async () => {
+  it('removes a result at once, in the engine too, and Undo puts it back where it was', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);
     const remove = vi.spyOn(engine, 'deleteResult');
+    const before = await engine.output((await engine.files())[0]!.id);
     render(<App engine={engine} />);
     await screen.findByRole('grid');
     await user.keyboard('{Control>}3{/Control}');
@@ -217,18 +234,21 @@ describe('Tally', () => {
 
     await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
     expect(screen.getAllByRole('article').length).toBe(5);
-    expect(remove).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(screen.getAllByRole('article').length).toBe(6);
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(6));
+    expect(await engine.output((await engine.files())[0]!.id)).toEqual(before);
     expect(within(screen.getAllByRole('article')[0]!).getByRole('heading').textContent).toBe(title);
 
     await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
     await user.keyboard('{Control>}z{/Control}');
-    expect(screen.getAllByRole('article').length).toBe(6);
+    await waitFor(() => expect(screen.getAllByRole('article').length).toBe(6));
 
+    // With the toast still there, a move and a heading are made to the Report without it.
     await user.click(screen.getByRole('button', { name: `Remove ${title}` }));
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(remove).toHaveBeenCalledOnce();
+    await user.click(screen.getAllByRole('button', { name: /^Move .* down$/ })[0]!);
+    await waitFor(async () => expect((await engine.output((await engine.files())[0]!.id)).map((r) => r.id)).toEqual([before[2]!, before[1]!, ...before.slice(3)].map((r) => r.id)));
+    expect(screen.queryByText(/Name every item/)).toBeNull();
     expect(screen.getAllByRole('article').length).toBe(5);
   });
 

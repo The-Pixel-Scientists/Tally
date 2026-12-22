@@ -63,13 +63,19 @@ export function BlockView({ block, lead, editing }: { block: Block; lead: boolea
  * blocks keep their own numbers, so a chart's edits still find it.
  */
 export function answerFirst(blocks: readonly Block[]): number[] {
-  const all = blocks.map((_, i) => i);
+  // Each group of a split file has a heading, and its answer stays under it.
+  const starts = blocks.flatMap((b, i) => (b.type === 'heading' ? [i] : []));
+  return [0, ...starts].flatMap((from, k) => answerFirstIn(blocks, from, starts[k] ?? blocks.length));
+}
+
+function answerFirstIn(blocks: readonly Block[], from: number, to: number): number[] {
+  const all = blocks.map((_, i) => i).slice(from, to);
   const plain = (i: number) => {
     const b = blocks[i]!;
     return b.type === 'sentence' && b.plain === true;
   };
   const lead = all.find(plain) ?? all.find((i) => blocks[i]!.type === 'sentence');
-  const first = [...(lead === undefined ? [] : [lead]), ...all.filter((i) => blocks[i]!.type === 'notice' || blocks[i]!.type === 'chart')];
+  const first = [...all.filter((i) => blocks[i]!.type === 'heading'), ...(lead === undefined ? [] : [lead]), ...all.filter((i) => blocks[i]!.type === 'notice' || blocks[i]!.type === 'chart')];
   return [...first, ...all.filter((i) => !first.includes(i))];
 }
 
@@ -163,7 +169,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
         <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-muted hover:text-ink">
           <Icon name="chevron" className="transition-transform duration-(--motion-fast) group-open:rotate-90" />
           <Icon name="code" />
-          {t('Python that repeats this result')}
+          {t('The method in Python')}
         </summary>
         <pre className="tally-code max-h-96 overflow-auto border-t border-divider px-4 py-3 text-ink">{result.code}</pre>
       </details>

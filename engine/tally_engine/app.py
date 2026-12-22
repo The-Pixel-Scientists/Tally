@@ -84,7 +84,8 @@ from .storage import create_store, give_mode
 from .theme import kept_theme, read_theme
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
-OUTPUT_LIMIT = 300
+OUTPUT_LIMIT = project.MOST_RESULTS     # a Report holds as many as a project does, so opening one never costs a result
+REMOVED_KEPT = 20       # results taken out that can still be put back
 ROOM = "/plugins/room"
 OWN_ITEMS = {"heading": 200, "note": 5000}       # what a person may add among the results, and its most characters
 
@@ -234,6 +235,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     app = FastAPI(title="Tally engine", docs_url=None, redoc_url=None, openapi_url=None)
     store = store or create_store()
     store.delete_prefix("staging")      # uploads a closed or crashed run left half done
+    store.clear_parts()
     the_files = Files(store)
     the_plugins = plugins.Plugins(store)
     if token:
@@ -587,13 +589,17 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     async def rename_file(file_id: str, request: Request):
         files = files_for(request)
         data = await body(request)
-        meta = files.read_meta(file_id)
         name = clean_name(data.get("name"))
-        if not name:
-            raise Problem("Type a name for the file.")
-        meta["name"] = name
-        files.write_meta(meta)
-        return {"file": describe(files, meta)}
+
+        def work():
+            with files.changing(file_id):
+                meta = files.read_meta(file_id)
+                if not name:
+                    raise Problem("Type a name for the file.")
+                meta["name"] = name
+                files.write_meta(meta)
+            return {"file": describe(files, meta)}
+        return await run_in_threadpool(work)
 
     @app.put("/files/{file_id}/report")
     async def set_report(file_id: str, request: Request):
@@ -602,16 +608,21 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         goes back to Fairfold. A download that sends no theme uses it."""
         files = files_for(request)
         data = await body(request)
-        meta = files.read_meta(file_id)
+        files.read_meta(file_id)
         if "theme" not in data:
             raise Problem("Send the report's theme, or null for Fairfold.")
         theme = read_theme(data["theme"])
-        if theme:
-            meta["report"] = {"theme": kept_theme(theme)}
-        else:
-            meta.pop("report", None)
-        files.write_meta(meta)
-        return {"file": describe(files, meta)}
+
+        def work():
+            with files.changing(file_id):
+                meta = files.read_meta(file_id)
+                if theme:
+                    meta["report"] = {"theme": kept_theme(theme)}
+                else:
+                    meta.pop("report", None)
+                files.write_meta(meta)
+            return {"file": describe(files, meta)}
+        return await run_in_threadpool(work)
 
     @app.delete("/files/{file_id}")
     def delete_file(file_id: str, request: Request):
@@ -743,11 +754,15 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         to = data.get("to") if isinstance(data, dict) else None
         if to is not None and not isinstance(to, str):
             raise Problem("Say which step to go back to.")
-        before = len(files.read_meta(file_id).get("steps") or [])
-        meta = await run_in_threadpool(files.undo, file_id, to)
-        gone = before - len(meta.get("steps") or [])
-        say = "The last change was undone." if gone <= 1 else f"The last {gone} changes were undone."
-        return {"file": describe(files, meta), "say": say}
+
+        def work():
+            with files.changing(file_id):
+                before = len(files.read_meta(file_id).get("steps") or [])
+                meta = files.undo(file_id, to)
+            gone = before - len(meta.get("steps") or [])
+            say = "The last change was undone." if gone <= 1 else f"The last {gone} changes were undone."
+            return {"file": describe(files, meta), "say": say}
+        return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/suggest")
     async def suggest(file_id: str, request: Request):
@@ -793,11 +808,26 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     # ------------------------------------------------------------ analyses and their output
     def stamp(result: dict, file_name: str | None = None) -> dict:
         """A result's id and time, and the Python script that works it out
-        again (replay.py): what "Show the code" shows and a person can keep."""
+        again (replay.py): what "Copy script" copies and a person can keep."""
         result["id"] = secrets.token_hex(6)
         result["at"] = iso()
         result["script"] = replay.script([result], file_name)
         return result
+
+    def add_results(files: Files, file_id: str, new: list[dict]) -> None:
+        """New results at the end of the file's output, unless the file was
+        deleted while they were worked out."""
+        with files.changing_output(file_id):
+            files.read_meta(file_id)
+            items = files.read_output(file_id)
+            room_for(items, len(new))
+            files.write_output(file_id, items + new)
+
+    def room_for(items: list[dict], more: int = 1) -> None:
+        """Refuse what the Report has no room for. The oldest results are
+        never dropped to make some: a person may not see that they went."""
+        if more and len(items) + more > OUTPUT_LIMIT:
+            raise Problem(f"The Report holds {OUTPUT_LIMIT:,} items at most, and this would make {len(items) + more:,}. Remove some first, or work on a copy of the file.")
 
     @app.post("/files/{file_id}/run")
     async def run_on_file(file_id: str, request: Request):
@@ -806,13 +836,13 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
         def work():
             meta = files.read_meta(file_id)
+            if data.get("keep", True):              # before the work, and before it saves anything to the file
+                room_for(files.read_output(file_id))
             started = time.monotonic()
             result = stamp(run_procedure(str(data.get("procedure") or ""), data.get("spec") or {}, files, meta, keep=bool(data.get("keep", True))), meta["name"])
             result["seconds"] = round(time.monotonic() - started, 2)
             if data.get("keep", True):
-                items = files.read_output(file_id)
-                items.append(result)
-                files.write_output(file_id, items[-OUTPUT_LIMIT:])
+                add_results(files, file_id, [result])
             out = {"result": result}
             if result.get("saved"):                 # the analysis added variables: the page needs the file again
                 out["file"] = describe(files, files.read_meta(file_id))
@@ -825,7 +855,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         second in the sealed room and sends its answer to finish."""
         files = files_for(request)
         data = await body(request)
-        return await run_in_threadpool(lambda: the_plugins.prepare(str(data.get("procedure") or ""), data.get("spec") or {}, files, files.read_meta(file_id)))
+
+        def work():
+            meta = files.read_meta(file_id)
+            room_for(files.read_output(file_id))
+            return the_plugins.prepare(str(data.get("procedure") or ""), data.get("spec") or {}, files, meta)
+        return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/plugin/finish")
     async def finish_plugin(file_id: str, request: Request):
@@ -839,9 +874,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             seconds = data.get("seconds")
             result["seconds"] = round(float(seconds), 2) if isinstance(seconds, (int, float)) and 0 <= seconds < 1e6 else None
             if data.get("keep", True):
-                items = files.read_output(file_id)
-                items.append(result)
-                files.write_output(file_id, items[-OUTPUT_LIMIT:])
+                add_results(files, file_id, [result])
             return {"result": result}
         return await run_in_threadpool(work)
 
@@ -865,19 +898,46 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     def clear_output(file_id: str, request: Request):
         files = files_for(request)
         files.read_meta(file_id)
-        files.write_output(file_id, [])
+        with files.changing_output(file_id):
+            files.write_output(file_id, [])
+            files.write_removed(file_id, [])
         return {"ok": True}
 
     @app.delete("/files/{file_id}/output/{result_id}")
     def delete_result(file_id: str, result_id: str, request: Request):
+        """Take one item out of the output. The newest few are kept beside
+        it for a day, so that one can be put back (restore)."""
         files = files_for(request)
         files.read_meta(file_id)
-        items = files.read_output(file_id)
-        left = [r for r in items if r.get("id") != result_id]
-        if len(left) == len(items):
-            raise Problem("That result has already gone.", 404)
-        files.write_output(file_id, left)
+        with files.changing_output(file_id):
+            items = files.read_output(file_id)
+            left = [r for r in items if r.get("id") != result_id]
+            if len(left) == len(items):
+                raise Problem("That result has already gone.", 404)
+            at = next(i for i, r in enumerate(items) if r.get("id") == result_id)
+            files.write_removed(file_id, [*files.read_removed(file_id), {"item": items[at], "before": [r.get("id") for r in items[:at]]}][-REMOVED_KEPT:])
+            files.write_output(file_id, left)
         return {"ok": True}
+
+    @app.post("/files/{file_id}/output/{result_id}/restore")
+    def restore_result(file_id: str, result_id: str, request: Request):
+        """Put back an item just taken out: after the nearest of those that
+        came before it and are still there."""
+        files = files_for(request)
+        files.read_meta(file_id)
+        with files.changing_output(file_id):
+            removed = files.read_removed(file_id)
+            items = files.read_output(file_id)
+            places = {r.get("id"): i for i, r in enumerate(items)}
+            back = next((r for r in removed if r["item"].get("id") == result_id), None)
+            if back is None or result_id in places:
+                raise Problem("That can no longer be put back.", 404)
+            room_for(items)
+            at = next((places[i] + 1 for i in reversed(back["before"]) if i in places), 0)
+            items.insert(at, back["item"])
+            files.write_output(file_id, items)
+            files.write_removed(file_id, [r for r in removed if r is not back])
+        return {"results": items}
 
     def clean_text(text, most: int) -> str:
         """A person's own words: a note keeps its line breaks, nothing else
@@ -922,17 +982,17 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if kind not in OWN_ITEMS:
             raise Problem("Add a heading or a note.")
         item = {"id": secrets.token_hex(6), "kind": kind, "text": written(data.get("text"), OWN_ITEMS[kind], kind), "at": iso()}
-        items = files.read_output(file_id)
-        at = len(items)
-        if data.get("after") is not None:
-            ids = [r.get("id") for r in items]
-            if data["after"] not in ids:
-                raise Problem("That result has already gone.", 404)
-            at = ids.index(data["after"]) + 1
-        if len(items) >= OUTPUT_LIMIT:
-            raise Problem(f"The output holds {OUTPUT_LIMIT} items at most. Remove some first.")
-        items.insert(at, item)
-        files.write_output(file_id, items)
+        with files.changing_output(file_id):
+            items = files.read_output(file_id)
+            at = len(items)
+            if data.get("after") is not None:
+                ids = [r.get("id") for r in items]
+                if data["after"] not in ids:
+                    raise Problem("That result has already gone.", 404)
+                at = ids.index(data["after"]) + 1
+            room_for(items)
+            items.insert(at, item)
+            files.write_output(file_id, items)
         return {"item": item, "results": items}
 
     @app.patch("/files/{file_id}/output")
@@ -942,12 +1002,13 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         data = await body(request)
         files.read_meta(file_id)
         order = data.get("order")
-        items = files.read_output(file_id)
-        by_id = {r.get("id"): r for r in items}
-        if not isinstance(order, list) or len(order) != len(items) or set(order) != set(by_id) or len(set(order)) != len(order):
-            raise Problem("Name every item in the output once, in the order wanted. The output may have changed: fetch it again.")
-        items = [by_id[i] for i in order]
-        files.write_output(file_id, items)
+        with files.changing_output(file_id):
+            items = files.read_output(file_id)
+            by_id = {r.get("id"): r for r in items}
+            if not isinstance(order, list) or len(order) != len(items) or set(order) != set(by_id) or len(set(order)) != len(order):
+                raise Problem("Name every item in the output once, in the order wanted. The output may have changed: fetch it again.")
+            items = [by_id[i] for i in order]
+            files.write_output(file_id, items)
         return {"results": items}
 
     @app.patch("/files/{file_id}/output/{item_id}")
@@ -961,46 +1022,47 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         files = files_for(request)
         data = await body(request)
         files.read_meta(file_id)
-        items = files.read_output(file_id)
-        item = next((r for r in items if r.get("id") == item_id), None)
-        if item is None:
-            raise Problem("That result has already gone.", 404)
-        if "text" in data:
-            if item.get("kind") not in OWN_ITEMS:
-                raise Problem("Only a heading or a note can be retyped. A result takes a note under it instead.")
-            item["text"] = written(data.get("text"), OWN_ITEMS[item["kind"]], item["kind"])
-        elif "edits" in data:
-            block = data.get("chart")
-            blocks = item.get("blocks") or []
-            if item.get("kind") in OWN_ITEMS or not isinstance(block, int) or not 0 <= block < len(blocks) or blocks[block].get("type") != "chart":
-                raise Problem("There is no such chart to change.")
-            kept = dict(item.get("chart_edits") or {})
-            if data.get("edits") is None:
-                kept.pop(str(block), None)
+        with files.changing_output(file_id):
+            items = files.read_output(file_id)
+            item = next((r for r in items if r.get("id") == item_id), None)
+            if item is None:
+                raise Problem("That result has already gone.", 404)
+            if "text" in data:
+                if item.get("kind") not in OWN_ITEMS:
+                    raise Problem("Only a heading or a note can be retyped. A result takes a note under it instead.")
+                item["text"] = written(data.get("text"), OWN_ITEMS[item["kind"]], item["kind"])
+            elif "edits" in data:
+                block = data.get("chart")
+                blocks = item.get("blocks") or []
+                if item.get("kind") in OWN_ITEMS or not isinstance(block, int) or not 0 <= block < len(blocks) or blocks[block].get("type") != "chart":
+                    raise Problem("There is no such chart to change.")
+                kept = dict(item.get("chart_edits") or {})
+                if data.get("edits") is None:
+                    kept.pop(str(block), None)
+                else:
+                    kept[str(block)] = chart_edits(data.get("edits"))
+                if kept:
+                    item["chart_edits"] = kept
+                else:
+                    item.pop("chart_edits", None)
+            elif "left_out" in data:
+                if not isinstance(data["left_out"], bool):
+                    raise Problem("Say whether to leave it out: true or false.")
+                if data["left_out"]:
+                    item["left_out"] = True
+                else:
+                    item.pop("left_out", None)
+            elif "note" in data:
+                if item.get("kind") in OWN_ITEMS:
+                    raise Problem("A note goes under a result.")
+                note = clean_text(data.get("note"), OWN_ITEMS["note"])
+                if note:
+                    item["note"] = note
+                else:
+                    item.pop("note", None)
             else:
-                kept[str(block)] = chart_edits(data.get("edits"))
-            if kept:
-                item["chart_edits"] = kept
-            else:
-                item.pop("chart_edits", None)
-        elif "left_out" in data:
-            if not isinstance(data["left_out"], bool):
-                raise Problem("Say whether to leave it out: true or false.")
-            if data["left_out"]:
-                item["left_out"] = True
-            else:
-                item.pop("left_out", None)
-        elif "note" in data:
-            if item.get("kind") in OWN_ITEMS:
-                raise Problem("A note goes under a result.")
-            note = clean_text(data.get("note"), OWN_ITEMS["note"])
-            if note:
-                item["note"] = note
-            else:
-                item.pop("note", None)
-        else:
-            raise Problem("Send the text, the note, a chart's edits, or whether to leave it out.")
-        files.write_output(file_id, items)
+                raise Problem("Send the text, the note, a chart's edits, or whether to leave it out.")
+            files.write_output(file_id, items)
         return {"item": item}
 
     @app.post("/files/{file_id}/output/replay")
@@ -1024,6 +1086,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             theirs = files.read_output(source)
             if wanted is not None:
                 theirs = [r for r in theirs if r.get("id") in set(wanted)]
+            room_for(files.read_output(file_id), len(theirs))
             made, skipped, ran = [], [], []
             for item in theirs:
                 if item.get("kind") in OWN_ITEMS:
@@ -1051,13 +1114,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if not any(r.get("kind") not in OWN_ITEMS for r in made) and skipped:
                 made = []                           # nothing ran: leave the output as it was
             # Figures quoted in the notes follow their results to the new run (#94).
-            ids = {old.get("id"): new["id"] for old, new in ran}
+            runs = {old.get("id"): (new["id"], notes.same_tables(old, new)) for old, new in ran}
             for item in made:
                 for key in ("text", "note") if item.get("kind") == "note" else ("note",):
                     if item.get(key):
-                        item[key] = notes.moved_figures(item[key], ids)
-            items = files.read_output(file_id) + made
-            files.write_output(file_id, items[-OUTPUT_LIMIT:])
+                        item[key] = notes.moved_figures(item[key], runs)
+            add_results(files, file_id, made)
             return {"results": made, "skipped": skipped}
         return await run_in_threadpool(work)
 
@@ -1097,7 +1159,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 return send(files, replay.script(items, meta["name"]).encode("utf-8"), "text/x-python; charset=utf-8", f"{name} {title or 'output'}.py", path)
             images = {}
             sent = data.get("images") if isinstance(data.get("images"), dict) else {}
-            for key, url in list(sent.items())[:300]:
+            for key, url in exporting.within_reason(sent).items():
                 if isinstance(url, str) and url.startswith("data:image/png;base64,") and len(url) < 3_000_000:
                     try:
                         png = base64.b64decode(url.split(",", 1)[1], validate=True)

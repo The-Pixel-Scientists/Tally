@@ -21,6 +21,8 @@ export interface Slot {
   min: number;
   max: number | null;
   hint: string;
+  /** Takes a nominal number with two different answers as well: two are always in order. */
+  two?: boolean;
 }
 
 /** Population figures: for a variable, or several crossed, one for each category by its code; null until typed. */
@@ -142,7 +144,7 @@ export interface Variable {
   missing: (string | number)[];
   missing_range: [number, number] | null;
   decimals: number;
-  stats: { valid: number; distinct: number; min?: number; max?: number };
+  stats: { valid: number; distinct: number; /** The different values less those that stand for no answer; only where there are few. */ answers?: number; min?: number; max?: number };
 }
 
 export interface DataFile {
@@ -261,7 +263,7 @@ export interface Result {
   title: string;
   procedure: string;
   blocks: Block[];
-  /** A short script that repeats the core of the result. */
+  /** The method in a few lines of Python, with a note of what they leave out. */
   code: string;
   /** A full script that repeats the result exactly. */
   script: string;

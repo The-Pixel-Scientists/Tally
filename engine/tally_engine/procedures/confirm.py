@@ -1,416 +1,29 @@
-"""Confirmatory factor analysis: does the structure a person has in mind (these
-items measure trust, those measure worry) fit the answers?
-
-The model is the usual one: items = loadings x factors + errors, so their
-covariances should be S = L P L' + E. It is fitted by maximum likelihood to
-the covariance matrix, as lavaan's cfa() fits it, with each factor scaled by
-its first item.
-
-Every parameter changes S by u v' + v u' for some pair of vectors (a
-loading: the item, and what the factor covaries with; an error variance: the
-item and half of itself). So a model is kept as two matrices of those
-vectors, U and V, one column for each parameter, and the slopes, the
-information, the curvature and each case's score all come from small
-products of them, never from a matrix with a row for every pair of items.
-
-Standard errors and the test come in two kinds. Normal theory ("ml") takes
-the answers to follow a bell curve. Robust ("robust") does not: the standard
-errors are the sandwich, and the test is divided by how much more the
-answers vary than normal ones would (lavaan's estimator = "MLR": Huber and
-White's errors, Yuan and Bentler's test as Mplus gives it). Under a survey
-weight only the second makes sense. The weighted likelihood is a pseudo one,
-and the sandwich's middle is the covariance of the weighted scores' totals
-under the sampling design (engine/survey.py), so strata and clusters count.
-"""
+"""The confirmatory factor analysis dialog and its words. The sums are in
+factors.py."""
 
 from __future__ import annotations
 
+import json
 import math
 import re
-from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from scipy import optimize, stats
+from scipy import stats
 
-from .. import survey
+from .. import gaps, ordered
 from ..datasets import Problem
+from ..factors import LEVELS, Cases, Shape, analyse, analyse_gaps, analyse_steps, apart, factor_scores, improvements, standardised, stricter
 from ..results import Result, col, fmt_num, fmt_p, heat_chart, told
 from . import Opt, Slot, procedure
 
 MOST_ITEMS = 100
-STEPS = 500
-SLICE = 50_000
+MOST_WITH_GAPS = 50                 # past this the curvature of all the covariances is too large to hold
+FEWEST_TOGETHER = 10                # cases that answered both of any two items
+MOST_GROUPS = 20
+MOST_STEPS, FEW_STEPS = 10, 4       # different answers to an item: the most that are read as ordered steps, and so few that numbers mislead
+CFI_FALL, RMSEA_RISE = 0.010, 0.015 # more than this, and what was held the same is not (Cheung and Rensvold 2002; Chen 2007)
 
-
-# ---------------------------------------------------------------- the model
-
-@dataclass
-class Shape:
-    """Which parameters a model has. loads: for each factor, the numbers of
-    its items; pairs: items whose errors may covary; free: whether the
-    factors may covary."""
-    p: int
-    loads: list[list[int]]
-    pairs: list[tuple[int, int]] = field(default_factory=list)
-    free: bool = True
-
-    @property
-    def m(self) -> int:
-        return len(self.loads)
-
-    def links(self) -> list[tuple[int, int]]:
-        return [(j, k) for j in range(self.m) for k in range(j + 1, self.m)] if self.free else []
-
-
-class Model:
-    """A model's matrices at some values of its parameters, and what follows
-    from them. scale "first": each factor's first loading is 1 and its
-    variance is free. scale "one": the factors' variances are 1."""
-
-    def __init__(self, shape: Shape, L, P, E, scale: str):
-        self.shape, self.L, self.P, self.E, self.scale = shape, L, P, E, scale
-        self.S = L @ P @ L.T + E
-        LP = L @ P
-        u, v, names = [], [], []
-        one = np.eye(shape.p)
-        for j, items in enumerate(shape.loads):
-            for i in items[1:] if scale == "first" else items:
-                u.append(one[i]); v.append(LP[:, j]); names.append(("load", i, j))
-        for i in range(shape.p):
-            u.append(one[i]); v.append(one[i] / 2); names.append(("error", i, i))
-        for i, k in shape.pairs:
-            u.append(one[i]); v.append(one[k]); names.append(("error", i, k))
-        if scale == "first":
-            for j in range(shape.m):
-                u.append(L[:, j]); v.append(L[:, j] / 2); names.append(("factor", j, j))
-        for j, k in shape.links():
-            u.append(L[:, j]); v.append(L[:, k]); names.append(("factor", j, k))
-        self.U, self.V, self.names = np.array(u).T, np.array(v).T, names
-        self.at = {n: i for i, n in enumerate(names)}
-
-    @property
-    def q(self) -> int:
-        return len(self.names)
-
-    def moved(self, step: np.ndarray) -> "Model":
-        L, P, E = self.L.copy(), self.P.copy(), self.E.copy()
-        for (what, i, j), d in zip(self.names, step):
-            if what == "load":
-                L[i, j] += d
-            else:
-                M = E if what == "error" else P
-                M[i, j] += d
-                if i != j:
-                    M[j, i] += d
-        return Model(self.shape, L, P, E, self.scale)
-
-    def loss(self, C) -> float:
-        """Half of ln|S| + tr(C S^-1): the likelihood's part that varies."""
-        try:
-            half = np.linalg.cholesky(self.S)
-        except np.linalg.LinAlgError:
-            return math.inf
-        return float(np.sum(np.log(np.diag(half))) + 0.5 * np.trace(np.linalg.solve(self.S, C)))
-
-    def slopes(self, C) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """(the loss's slope for each parameter, S^-1, S^-1 C S^-1)."""
-        inv = np.linalg.inv(self.S)
-        W = inv @ C @ inv
-        return np.einsum("ia,ij,ja->a", self.U, inv - W, self.V), inv, W
-
-    def information(self, inv, U=None, V=None) -> np.ndarray:
-        """The expected information of one case; with other vectors, that
-        between them and the model's own parameters."""
-        X, Y = self.U if U is None else U, self.V if V is None else V
-        return (Y.T @ inv @ self.U) * (X.T @ inv @ self.V) + (Y.T @ inv @ self.V) * (X.T @ inv @ self.U)
-
-    def curvature(self, inv, W) -> np.ndarray:
-        """The observed information of one case: the loss's second slopes."""
-        U, V = self.U, self.V
-        UW, VW, UI, VI = U.T @ W, V.T @ W, U.T @ inv, V.T @ inv
-        H = -self.information(inv) + (VW @ U) * (UI @ V) + (UW @ U) * (VI @ V) + (VW @ V) * (UI @ U) + (UW @ V) * (VI @ U)
-        G = inv - W
-        GL = G @ self.L
-        for a, (what, i, j) in enumerate(self.names):
-            if what != "load":
-                continue
-            for b in range(a, self.q):
-                kind, k, l = self.names[b]
-                more = 0.0
-                if kind == "load":
-                    more = self.P[j, l] * G[i, k]
-                elif kind == "factor":
-                    more = GL[i, l] * (k == j) if k == l else GL[i, l] * (k == j) + GL[i, k] * (l == j)
-                if more:
-                    H[a, b] += more
-                    if a != b:
-                        H[b, a] += more
-        return H
-
-    def scores(self, Y, inv) -> np.ndarray:
-        """Each case's slope of its own log-likelihood. Y: the answers less their means."""
-        Z = Y @ inv
-        return (Z @ self.U) * (Z @ self.V) - np.einsum("ia,ij,ja->a", self.U, inv, self.V)
-
-
-def start_values(C: np.ndarray, shape: Shape, lean: int = 0) -> Model:
-    """A sensible beginning on a correlation matrix: each factor's loadings
-    are its items' first principal component, shrunk; with a lean, that
-    component turned towards (1) or away from (-1) the second, which begins
-    on one or other cluster of the items where there are two."""
-    L = np.zeros((shape.p, shape.m))
-    for j, items in enumerate(shape.loads):
-        vals, vecs = np.linalg.eigh(C[np.ix_(items, items)])
-        first = vecs[:, -1] + lean * vecs[:, -2]
-        first = first / np.linalg.norm(first) * (1 if first.sum() >= 0 else -1)
-        L[items, j] = 0.8 * first * math.sqrt(max(vals[-1], 1e-6))
-    share = np.minimum((L ** 2).sum(axis=1), 0.8)
-    big = (L ** 2).sum(axis=1)
-    L *= np.sqrt(share / np.where(big > 0, big, 1.0))[:, None]
-    return Model(shape, L, np.eye(shape.m), np.diag(1 - share), "one")
-
-
-def fit(C: np.ndarray, shape: Shape) -> Model:
-    """The maximum likelihood answer for this covariance matrix, worked out
-    on the correlations and then put back in the items' own units. A factor
-    whose items fall in two clusters has an answer near each, so it is worked
-    out from three beginnings and the likeliest answer kept."""
-    sd = np.sqrt(np.diag(C))
-    R = C / np.outer(sd, sd)
-    found = [x for x in (settle(R, start_values(R, shape, lean)) for lean in (0, 1, -1)) if x]
-    if not found:
-        raise Problem("The model did not settle on an answer. That usually means it does not suit these items: a factor with too few or barely related items, or two factors that are really one. Try fewer factors, or fewer cross-loadings.")
-    now = min(found, key=lambda x: round(x.loss(R), 9))
-    g, inv, _ = now.slopes(R)
-    info = now.information(inv)
-    d = np.sqrt(np.diag(info))
-    if np.linalg.eigvalsh(info / np.outer(d, d))[0] < 1e-9:
-        raise Problem("The answers cannot tell this model's parts from one another. Give each factor at least three items of its own (two will do if it is related to another factor), or take out some cross-loadings or pairs of errors.")
-    # Back to the items' units, each factor scaled by its first item.
-    L = now.L * sd[:, None]
-    lead = np.array([L[items[0], j] for j, items in enumerate(shape.loads)])
-    if np.any(np.abs(lead) < 1e-6 * sd.max()):
-        j = int(np.argmin(np.abs(lead)))
-        raise Problem(f"Factor {j + 1}'s first item has almost no relation to it, so the factor cannot be scaled by it. Put another item first.")
-    return Model(shape, L / lead, now.P * np.outer(lead, lead), now.E * np.outer(sd, sd), "first")
-
-
-def settle(R: np.ndarray, now: Model) -> Model | None:
-    """Fisher scoring from a beginning to where no step helps; None if it
-    gets nowhere."""
-    loss = now.loss(R)
-    settled = False
-    for _ in range(STEPS):
-        g, inv, _ = now.slopes(R)
-        info = now.information(inv)
-        vals = np.linalg.eigvalsh(info)
-        if vals[0] < 1e-10 * vals[-1]:
-            info = info + np.eye(len(g)) * (1e-6 * vals[-1])
-        step = -np.linalg.solve(info, g)
-        gain = -float(g @ step)
-        if gain < 1e-22:
-            settled = True
-            break
-        size = 1.0
-        while size > 1e-8:
-            new = now.moved(size * step)
-            after = new.loss(R)
-            if after <= loss - 1e-4 * size * gain or (after <= loss + 1e-14 * abs(loss) and gain < 1e-10):
-                break
-            size /= 2
-        else:
-            settled = gain < 1e-12
-            break
-        now, loss = new, after
-    return now if settled else None
-
-
-# ---------------------------------------------------------------- what follows from the fit
-
-def standardised(f: Model) -> dict:
-    """Every parameter with the items and the factors each given variance 1,
-    and how each moves with the model's own parameters (for its standard
-    error): {name: (value, slopes)}."""
-    var = np.diag(f.S)
-    dvar = 2 * f.U * f.V                         # how each item's variance moves
-    out = {}
-
-    def factor_var(j):
-        d = np.zeros(f.q)
-        d[f.at[("factor", j, j)]] = 1.0
-        return f.P[j, j], d
-
-    def one(name):
-        d = np.zeros(f.q)
-        if name in f.at:
-            d[f.at[name]] = 1.0
-        return d
-
-    for j, items in enumerate(f.shape.loads):
-        psi, dpsi = factor_var(j)
-        for i in items:
-            root = math.sqrt(psi / var[i])
-            value = f.L[i, j] * root
-            out[("load", i, j)] = (value, one(("load", i, j)) * root + value * (dpsi / (2 * psi) - dvar[i] / (2 * var[i])))
-    for i in range(f.shape.p):
-        out[("error", i, i)] = (f.E[i, i] / var[i], one(("error", i, i)) / var[i] - f.E[i, i] * dvar[i] / var[i] ** 2)
-    for M, what, pairs in ((f.E, "error", f.shape.pairs), (f.P, "factor", f.shape.links())):
-        for i, k in pairs:
-            a, b = abs(M[i, i]), abs(M[k, k])
-            value = M[i, k] / math.sqrt(a * b)
-            out[(what, i, k)] = (value, one((what, i, k)) / math.sqrt(a * b) - value * (one((what, i, i)) / (2 * M[i, i]) + one((what, k, k)) / (2 * M[k, k])))
-    return out
-
-
-def rmsea(chi: float, df: int, n: int, scale: float) -> dict:
-    """RMSEA with its 90% interval and the chance of a value this high if it
-    were really 0.05. scale: the robust test's divisor (1 for the plain
-    one); chi is the test already divided by it."""
-    def ncp(share):
-        if stats.chi2.cdf(chi, df) < share:
-            return 0.0
-        return optimize.brentq(lambda x: stats.ncx2.cdf(chi, df, x) - share if x > 0 else stats.chi2.cdf(chi, df) - share, 0.0, max(4 * chi, 100.0), xtol=1e-10)
-
-    of = lambda x: math.sqrt(max(x, 0.0) * scale / (n * df))
-    close = n * df * 0.05 ** 2 / scale
-    return {"rmsea": of(chi - df), "lo": of(ncp(0.95)), "hi": of(ncp(0.05)), "close": float(stats.ncx2.sf(chi, df, close))}
-
-
-@dataclass
-class Fitted:
-    model: Model
-    n: int
-    cov: np.ndarray                 # of the parameters
-    chi: float                      # the plain test
-    df: int
-    scale: float                    # what the robust test is divided by (1: the plain test)
-    base: float                     # the plain test of no relations at all
-    base_scale: float
-    robust: bool
-    loglik: float
-    C: np.ndarray
-
-    @property
-    def p(self) -> float | None:
-        return float(stats.chi2.sf(self.chi / self.scale, self.df)) if self.df else None
-
-    def measures(self) -> dict:
-        p = self.model.shape.p
-        df0 = p * (p - 1) // 2
-        far, far0 = max(self.chi - self.scale * self.df, 0.0), self.base - self.base_scale * df0
-        sd = np.sqrt(np.diag(self.C))
-        off = (self.C - self.model.S) / np.outer(sd, sd)
-        out = {"cfi": 1 - far / max(far, far0, 1e-300), "srmr": math.sqrt(np.sum(off[np.tril_indices(p)] ** 2) / (p * (p + 1) / 2))}
-        if self.df:
-            out["tli"] = 1 - ((self.chi - self.scale * self.df) / self.df) / (far0 / df0)
-            out |= rmsea(self.chi / self.scale, self.df, self.n, self.scale)
-        q = self.model.q
-        out |= {"aic": -2 * self.loglik + 2 * q, "bic": -2 * self.loglik + math.log(self.n) * q}
-        return out
-
-
-def covered(scores, Y: np.ndarray, w) -> np.ndarray:
-    """The covariance of the cases' summed scores (scores(Y) gives them):
-    under the survey design, or the plain sum of squares when no weight is
-    on, which is added up a slice of the cases at a time."""
-    if w is not None:
-        return survey.total_cov(np.asarray(w)[:, None] * scores(Y), w)
-    return sum(z.T @ z for z in (scores(Y[at:at + SLICE]) for at in range(0, len(Y), SLICE)))
-
-
-def spread(Y: np.ndarray, C: np.ndarray, w) -> float:
-    """How much the answers' squares and products vary, against normal
-    answers' (which give the number of them): the sandwich's trace for the
-    model that leaves every covariance free."""
-    Z = Y @ np.linalg.inv(np.linalg.cholesky(C)).T        # variances 1, no covariances
-    total = 0.0
-    for j in range(Z.shape[1]):
-        z = Z[:, j:] * Z[:, [j]]
-        z[:, 0] = (z[:, 0] - 1) / math.sqrt(2)
-        total += float(np.sum(z ** 2)) if w is None else float(np.trace(survey.total_cov(np.asarray(w)[:, None] * z, w)))
-    return total / len(Z)
-
-
-def analyse(X: np.ndarray, shape: Shape, robust: bool, w=None) -> Fitted:
-    """Fit the model to the cases X. w: their survey weights (with their
-    design), which makes it robust whatever is asked."""
-    n, p = X.shape
-    if w is None:
-        weights, Y = None, X - X.mean(axis=0)
-        C = Y.T @ Y / n
-    else:
-        weights = np.asarray(w) * (n / np.sum(w))
-        if isinstance(w, survey.Weights):
-            weights = survey.Weights(weights, w.design)
-        plain = np.asarray(weights)
-        Y = X - plain @ X / n
-        C = (Y * plain[:, None]).T @ Y / n
-    f = fit(C, shape)
-    _, inv, W = f.slopes(C)
-    logdet = np.linalg.slogdet(C)[1]
-    chi = max(n * (2 * f.loss(C) - logdet - p), 0.0)
-    base = n * (float(np.sum(np.log(np.diag(C)))) - logdet)
-    df = p * (p + 1) // 2 - f.q
-    loglik = -n * (p * math.log(2 * math.pi) / 2 + f.loss(C))
-    if not robust and w is None:
-        return Fitted(f, n, np.linalg.inv(f.information(inv)) / n, chi, df, 1.0, base, 1.0, False, loglik, C)
-    bread = np.linalg.inv(f.curvature(inv, W))
-    meat = covered(lambda y: f.scores(y, inv), Y, weights) / n
-    free = spread(Y, C, weights)
-    scale = (free - float(np.sum(bread * meat))) / df if df else 1.0
-    # The model of no relations: each item's variance is its own, so its scores are its squares.
-    flat = covered(lambda y: y ** 2 / np.diag(C) - 1, Y, weights)
-    base_scale = (free - float(np.trace(flat)) / (2 * n)) / (p * (p - 1) / 2)
-    return Fitted(f, n, bread @ meat @ bread / n, chi, df, scale, base, base_scale, True, loglik, C)
-
-
-def improvements(r: Fitted) -> list[dict]:
-    """What each thing the model leaves at nought would do if it were let go
-    (modification indices): how far the test would fall, and what the
-    parameter would then be, in its own units and standardised."""
-    f, shape = r.model, r.model.shape
-    g, inv, W = f.slopes(r.C)
-    u, v, what = [], [], []
-    one = np.eye(shape.p)
-    LP = f.L @ f.P
-    for j, items in enumerate(shape.loads):
-        for i in range(shape.p):
-            if i not in items:
-                u.append(one[i]); v.append(LP[:, j]); what.append(("load", i, j))
-    have = {frozenset(x) for x in shape.pairs}
-    for i in range(shape.p):
-        for k in range(i + 1, shape.p):
-            if frozenset((i, k)) not in have:
-                u.append(one[i]); v.append(one[k]); what.append(("error", i, k))
-    if not shape.free:
-        for j in range(shape.m):
-            for k in range(j + 1, shape.m):
-                u.append(f.L[:, j]); v.append(f.L[:, k]); what.append(("factor", j, k))
-    if not what:
-        return []
-    U, V = np.array(u).T, np.array(v).T
-    slope = np.einsum("ia,ij,ja->a", U, inv - W, V)
-    cross = f.information(inv, U, V)
-    own = np.einsum("ia,ij,ja->a", V, inv, U) ** 2 + np.einsum("ia,ij,ja->a", V, inv, V) * np.einsum("ia,ij,ja->a", U, inv, U)
-    left = own - np.einsum("ab,bc,ac->a", cross, np.linalg.inv(f.information(inv)), cross)
-    sd = np.sqrt(np.diag(f.S))
-    out = []
-    for a, (kind, i, j) in enumerate(what):
-        if left[a] < 1e-8 * own[a]:             # the model could not tell it apart
-            continue
-        change = -slope[a] / left[a]
-        size = {"load": lambda: math.sqrt(abs(f.P[j, j])) / sd[i], "error": lambda: 1 / math.sqrt(abs(f.E[i, i] * f.E[j, j])), "factor": lambda: 1 / math.sqrt(abs(f.P[i, i] * f.P[j, j]))}[kind]()
-        out.append({"kind": kind, "i": i, "j": j, "mi": r.n * slope[a] ** 2 / left[a] / r.scale, "epc": change, "std": change * size})
-    return sorted(out, key=lambda x: -x["mi"])
-
-
-def factor_scores(f: Model, Y: np.ndarray) -> np.ndarray:
-    """Each case's score on each factor, by the regression method."""
-    return Y @ np.linalg.solve(f.S, f.L @ f.P)
-
-
-# ---------------------------------------------------------------- the analysis
 
 def pairs_named(text: str, names: list[str]) -> list[tuple[int, int]]:
     """Pairs of items typed as "q1 with q2, q4 with q5"."""
@@ -443,9 +56,12 @@ def fit_word(m: dict) -> str:
 
 @procedure(
     "cfa", "scale", "Confirmatory factor analysis", "Do the questions measure the things they were written to measure?",
-    slots=[Slot("items", "Items", measures=("scale", "ordinal"), min=3, max=MOST_ITEMS, hint="Every question in the model. Say which factor each belongs to under Options.")],
+    slots=[Slot("items", "Items", measures=("scale", "ordinal"), two=True, min=3, max=MOST_ITEMS, hint="Every question in the model. Say which factor each belongs to under Options."),
+           Slot("group", "Groups to compare (optional)", measures=("nominal", "ordinal"), types=("number", "text"), min=0, hint="Tests whether the questions work in the same way for each group (measurement invariance), as they must before the groups' scores are compared.")],
     options=[Opt("factors", "Which items measure which factor", "groups", None, hint="A factor is what a set of items was written to measure, such as trust. Each is put on the scale of the first item that is its alone.", of="items"),
-             Opt("method", "Standard errors and test", "select", "robust", (("robust", "Robust to answers that do not follow a bell curve (MLR)"), ("ml", "Normal theory (ML)")), hint="Robust suits rating scales. With a survey weight on, it is always robust."),
+             Opt("method", "How to read the answers", "select", "robust", (("robust", "As numbers, robust to answers that do not follow a bell curve (MLR)"), ("ml", "As numbers that follow a bell curve (ML)"), ("steps", "As ordered steps, for ratings with two to four points (WLSMV)")),
+                 hint="Robust numbers suit ratings with five or more points. With a survey weight on, numbers are always robust."),
+             Opt("gaps", "Cases that skipped some of the items", "select", "out", (("out", "Leave them out"), ("use", "Count them for what they did answer")), hint="Counting them uses every answer (full information maximum likelihood). It assumes nobody skipped an item because of what they would have answered, beyond what their other answers show. Leaving cases out assumes more."),
              Opt("related", "Factors may be related to one another", "check", True),
              Opt("errors", "Pairs of items whose errors may be related", "text", "", hint="Such as q1 with q2, q4 with q5. For items that share something besides the factor, such as their wording."),
              Opt("chart", "Diagram of the model", "check", True), Opt("changes", "What would improve the fit most", "check", True),
@@ -454,6 +70,9 @@ def fit_word(m: dict) -> str:
 )
 def cfa(ctx, slots, o):
     names = slots["items"]
+    by = (slots.get("group") or [None])[0]
+    if by in names:
+        raise Problem(f"{by} is one of the items, so it cannot be the groups as well.")
     given = o["factors"] or [{"name": "Factor 1", "items": names}]
     heads = [g["name"] or f"Factor {j + 1}" for j, g in enumerate(given)]
     if len({h.lower() for h in heads}) < len(heads):
@@ -474,16 +93,48 @@ def cfa(ctx, slots, o):
     if df_ < 0:
         raise Problem(f"This model has more to work out ({count}) than the items' variances and covariances can tell it ({p * (p + 1) // 2}). Give each factor at least three items, or take out cross-loadings or pairs of errors.")
     res = Result("Confirmatory factor analysis")
-    df = ctx.frame(names, numeric=names)
+    stepped = o["method"] == "steps"
+    if stepped and by:
+        raise Problem("Groups can only be compared when the answers are read as numbers. Take out the groups, or change “How to read the answers”.")
+    if stepped and p > MOST_WITH_GAPS:
+        raise Problem(f"Answers can be read as ordered steps for up to {MOST_WITH_GAPS} items, and this model has {p}. Read them as numbers, or take out some items.")
+    if by and p > MOST_WITH_GAPS:
+        raise Problem(f"Groups can be compared on up to {MOST_WITH_GAPS} items, and this model has {p}. Take out the groups, or some items.")
+    df = ctx.frame(names + ([by] if by else []), drop=False, numeric=names)
+    asked = len(df)
+    holes = df[names].isna()
+    partly = int((holes.any(axis=1) & ~holes.all(axis=1)).sum())
+    with_gaps = o["gaps"] == "use" and partly > 0
+    df = df[~holes.all(axis=1)] if with_gaps else df.dropna(subset=names)
     X = df[names].to_numpy(dtype="float64")
     n = len(X)
     if n <= p:
-        raise Problem(f"There are {n:,} cases with an answer to every item, too few for {p} items.")
-    if np.any(np.ptp(X, axis=0) == 0):
-        raise Problem(f"{names[int(np.argmin(np.ptp(X, axis=0)))]} is the same for every case, so it cannot measure anything.")
-    if np.linalg.matrix_rank(np.corrcoef(X, rowvar=False)) < p:
+        raise Problem(f"There are {n:,} cases with an answer to every item, too few for {p} items." if not with_gaps else f"There are {n:,} cases with an answer, too few for {p} items.")
+    if with_gaps:
+        if p > MOST_WITH_GAPS:
+            raise Problem(f"Cases that skipped some items can be counted with up to {MOST_WITH_GAPS} items, and this model has {p}. Leave those cases out, or take out some items.")
+        have = (~np.isnan(X)).astype(float)
+        both = have.T @ have
+        if both.min() < FEWEST_TOGETHER:
+            i, k = np.unravel_index(int(np.argmin(both)), both.shape)
+            raise Problem(f"Only {int(both[i, k]):,} cases answered {names[i]}." if i == k else f"Only {int(both[i, k]):,} cases answered both {names[i]} and {names[k]}, too few to say how the two go together. Take one of them out.")
+    same = np.nanmax(X, axis=0) == np.nanmin(X, axis=0)
+    if same.any():
+        raise Problem(f"{names[int(np.argmax(same))]} is the same for every case, so it cannot measure anything.")
+    alike = pd.DataFrame(X).corr().to_numpy() if with_gaps else np.corrcoef(X, rowvar=False)
+    if np.any(np.abs(alike[np.tril_indices(p, -1)]) > 1 - 1e-12) or (not with_gaps and np.linalg.matrix_rank(alike) < p):
         raise Problem("Some items repeat one another exactly, so a model cannot tell them apart. Take one out.")
-    r = analyse(X, shape, o["method"] == "robust", ctx.w(df) if ctx.weighted else None)
+    points = [len(np.unique(x[~np.isnan(x)])) for x in X.T]
+    if stepped and max(points) > MOST_STEPS:
+        raise Problem(f"{names[int(np.argmax(points))]} has {max(points):,} different answers, too many to read as ordered steps: the most is {MOST_STEPS}. Read the answers as numbers, or take it out.")
+    w = ctx.w(df) if ctx.weighted else None
+    if stepped:
+        r = analyse_steps(X, shape, w)
+        i, k = np.unravel_index(int(np.argmax(np.abs(np.tril(r.C, -1)))), r.C.shape)
+        if abs(r.C[i, k]) > ordered.HIGHEST - 1e-6:
+            raise Problem(f"Once read as ordered steps, {names[k]} and {names[i]} go together perfectly, so a model cannot tell them apart. Take one out.")
+    else:
+        r = (analyse_gaps if with_gaps else analyse)(X, shape, o["method"] == "robust", w)
     f, fits = r.model, r.measures()
     se = np.sqrt(np.clip(np.diag(r.cov), 0, None))
     std = standardised(f)
@@ -496,22 +147,28 @@ def cfa(ctx, slots, o):
         return {"std": value, "std_se": s, "lo": value - 1.959963984540054 * s, "hi": value + 1.959963984540054 * s, "p": float(2 * stats.norm.sf(abs(z)))}
 
     # -- the fit
-    chi = r.chi / r.scale
-    missing = ctx.frame(names, drop=False)[names].isna().any(axis=1).sum()
-    how = "Robust maximum likelihood (MLR)" if r.robust else "Maximum likelihood"
-    res.table("Test of the model", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")] + ([col("scale", "Scaling correction")] if r.robust else []) + [col("n", "N", "int")],
+    chi = r.test if r.df else 0.0
+    missing = asked - n
+    left_out = ""
+    if missing:
+        left_out = f"{missing:,} {'case was' if missing == 1 else 'cases were'} left out for lack of " + ("any answer." if with_gaps else "an answer to every item.")
+        if not with_gaps and partly:
+            left_out += f" To count the {'one' if partly == 1 else f'{partly:,}'} that answered some, change “Cases that skipped some of the items”."
+    how = "Weighted least squares on the correlations underneath the answers (WLSMV)" if stepped else "Robust maximum likelihood (MLR)" if r.robust else "Maximum likelihood"
+    res.table("Test of the model", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")] + ([col("scale", "Scaling correction")] if r.robust and not stepped else []) + [col("n", "N", "int")],
               [{"chi": chi, "df": r.df, "p": r.p, "scale": r.scale, "n": n}],
               [how + (f", weighted by {ctx.weight}." if ctx.weighted else "."), "The test asks whether the model fits exactly. With many cases it is significant for small faults too, so read it with the measures of fit." if r.df else "The model uses up everything the items can tell it (df = 0), so its fit cannot be tested.",
-               f"{missing:,} {'case was' if missing == 1 else 'cases were'} left out for lack of an answer to every item." if missing else ""])
+               f"{partly:,} {'case' if partly == 1 else 'cases'} skipped some of the items and {'counts' if partly == 1 else 'count'} for what {'it' if partly == 1 else 'they'} did answer ({'each pair of items uses the cases that answered both, which is fair only if skipping had nothing to do with the answers' if stepped else 'full information maximum likelihood'})." if with_gaps else "",
+               "Each item is read as cuts of something smooth underneath that follows a bell curve. The correlations are between those (polychoric), and the test is scaled and shifted to behave as chi-square does." if stepped else "", left_out])
     word = fit_word(fits)
     if r.df:
         measures = [{"name": "Comparative fit index (CFI)", "value": fits["cfi"], "good": "0.95 or more"}, {"name": "Tucker-Lewis index (TLI)", "value": fits["tli"], "good": "0.95 or more"},
                     {"name": "Error of approximation (RMSEA)", "value": fits["rmsea"], "lo": fits["lo"], "hi": fits["hi"], "good": "0.06 or less"},
                     {"name": "Standardised residual (SRMR)", "value": fits["srmr"], "good": "0.08 or less"}]
-        if not ctx.weighted:
+        if "aic" in fits and not ctx.weighted:
             measures += [{"name": "AIC", "value": fits["aic"], "good": "Lower than another model's"}, {"name": "BIC", "value": fits["bic"], "good": "Lower than another model's"}]
         res.table("Measures of fit", [col("name", "", "text"), col("value", "Value"), col("lo", "90% CI from"), col("hi", "to"), col("good", "Usually wanted", "text")], measures,
-                  [f"Chance of an RMSEA this high if it were really 0.05 or less: {fmt_p(fits['close'])}.", "CFI, TLI and RMSEA are the robust versions." if r.robust else "", "The usual limits are rules of thumb, not tests. A CFI or TLI of 0.90, an RMSEA of 0.08 and an SRMR of 0.10 are often accepted."])
+                  [f"Chance of an RMSEA this high if it were really 0.05 or less: {fmt_p(fits['close'])}.", "CFI, TLI and RMSEA compare the correlations underneath with the model's as maximum likelihood would (Savalei 2021), so that the usual limits apply. The figures other programs take from the test itself tend to look better." if stepped else "CFI, TLI and RMSEA are worked out as if nobody had skipped an item, with Zhang and Savalei's correction, since gaps in the answers make a poor fit look better." if with_gaps else "CFI, TLI and RMSEA are the robust versions." if r.robust else "", "The usual limits are rules of thumb, not tests. A CFI or TLI of 0.90, an RMSEA of 0.08 and an SRMR of 0.10 are often accepted."])
 
     # -- the loadings
     rows, weak = [], []
@@ -542,13 +199,27 @@ def cfa(ctx, slots, o):
         row = {"factor": heads[j], "k": len(items), "var": f.P[j, j], "se": se[f.at[("factor", j, j)]], "omega": omega, "ave": ave, "near": near}
         frows.append(row)
     res.table("The factors", [col("factor", "", "text"), col("k", "Items", "int"), col("var", "Variance"), col("se", "Std. error"), col("omega", "Reliability (omega)"), col("ave", "Average variance extracted")] + ([col("near", "Largest squared correlation with another")] if m > 1 and shape.free else []), frows,
-              ["Omega is the reliability of the items added up; 0.7 or more is usually wanted.", "Average variance extracted is the mean of the squared standardised loadings; 0.5 or more is usually wanted" + (", and more than the squared correlation with any other factor." if m > 1 and shape.free else ".")])
+              ["Omega is the reliability of the items added up; 0.7 or more is usually wanted." + (" Here it is for what lies underneath the answers. The answers themselves, added up, are less reliable." if stepped else ""), "Average variance extracted is the mean of the squared standardised loadings; 0.5 or more is usually wanted" + (", and more than the squared correlation with any other factor." if m > 1 and shape.free else ".")])
     if shape.links():
         res.table("Correlations between factors", [col("a", "", "text"), col("b", "", "text"), col("std", "Correlation"), col("lo", "95% CI from"), col("hi", "to"), col("p", "p", "p")],
                   [{"a": heads[j], "b": heads[k], **spreads(("factor", j, k))} for j, k in shape.links()])
     if shape.pairs:
         res.table("Correlations between errors", [col("a", "", "text"), col("b", "", "text"), col("std", "Correlation"), col("lo", "95% CI from"), col("hi", "to"), col("p", "p", "p")],
                   [{"a": label[i], "b": label[k], **spreads(("error", i, k))} for i, k in shape.pairs])
+
+    if stepped:
+        most = max(len(x) for x in r.steps.cuts)
+        res.table("Thresholds", [col("item", "Item", "text")] + [col(f"t{k}", str(k + 1)) for k in range(most)], [{"item": label[i], **{f"t{k}": x for k, x in enumerate(cuts)}} for i, cuts in enumerate(r.steps.cuts)],
+                  ["Where what lies underneath is cut into one answer and the next, in standard deviations from its mean."])
+        if r.steps.empty:
+            pairs = p * (p - 1) // 2
+            res.notice(f"{r.steps.empty:,} of the {pairs:,} pairs of items have a combination of answers that nobody gave, so their correlations are rougher than their errors suggest. Merging rare answers helps.")
+        if np.linalg.eigvalsh(r.C)[0] < 1e-8:
+            res.notice("The correlations underneath cannot all hold at once, as can happen with few cases or many gaps. CFI, TLI and RMSEA are then taken from the test itself, and look better than the usual limits expect.", "warn")
+    elif min(points) <= FEW_STEPS:
+        few = [label[i] for i in range(p) if points[i] <= FEW_STEPS]
+        res.notice(f"{', '.join(few[:4])}{' and others' if len(few) > 4 else ''} {'has' if len(few) == 1 else 'have'} only {'two' if max(points[i] for i in range(p) if points[i] <= FEW_STEPS) == 2 else 'a few'} different answers. Read as numbers, such items look more weakly related than they are. Choose “As ordered steps” under “How to read the answers”.")
+    alike_in = _across(ctx, res, df, names, by, shape, heads, o["method"] == "robust") if by else None
 
     better = improvements(r) if o["changes"] and r.df else []
 
@@ -567,7 +238,8 @@ def cfa(ctx, slots, o):
     what = f"{m} factors" if m > 1 else "one factor"
     end = f"χ²({r.df}) = {fmt_num(chi)}, {fmt_p(r.p)}; CFI = {fmt_num(fits['cfi'], 3)}, RMSEA = {fmt_num(fits['rmsea'], 3)}, SRMR = {fmt_num(fits['srmr'], 3)}" if r.df else ""
     res.sentence((f"The model with {what} fitted the answers {word} ({end}). " if r.df else f"The model with {what} has as many parts as the items can tell it, so its fit cannot be tested. ")
-                 + f"The standardised loadings ran from {fmt_num(min(x['std'] for x in rows))} to {fmt_num(max(x['std'] for x in rows))}" + (f", and {strong['item']} reflected its factor most strongly." if abs(strong["std"]) < 1 else "."))
+                 + f"The standardised loadings ran from {fmt_num(min(x['std'] for x in rows))} to {fmt_num(max(x['std'] for x in rows))}" + (f", and {strong['item']} reflected its factor most strongly." if abs(strong["std"]) < 1 else ".")
+                 + (" " + alike_in[0] if alike_in else ""))
     idea = f"that these {p} items measure {m} things" if m > 1 else f"that these {p} items measure one thing"
     good = sum(abs(x["std"]) >= 0.4 for x in rows)
     if r.df:
@@ -575,6 +247,8 @@ def cfa(ctx, slots, o):
                   + ("" if word == "poorly" else f" {'Every item goes' if good == len(rows) else f'{good} of the {len(rows)} links between an item and its factor are'} {'clearly with its factor' if good == len(rows) else 'clear'}."))
     else:
         res.plain(f"There are too few items to test the idea {idea}. The figures below show how strongly each item goes with {'its factor' if m > 1 else 'the rest'}.")
+    if alike_in:
+        res.plain(alike_in[1])
     if word == "poorly":
         res.notice("The model fits poorly, so do not rest much on its loadings or reliabilities. " + (f"The largest single fault: {said(better[0])[0].lower() + said(better[0])[1:] if better[0]['kind'] == 'error' else said(better[0])}." if better else "Look again at which items belong together."), "warn")
     wrong = [label[i] for i in range(p) if f.E[i, i] < 0]
@@ -609,24 +283,150 @@ def cfa(ctx, slots, o):
                        f"The model missed {ctx.short(names[a], 30)} and {ctx.short(names[b], 30)} by most ({fmt_num(off[a, b])})",
                        f"A grid of each pair of the {p} items: the correlation in the answers less the one the model gives. Beyond about 0.1 either way, the model misses something about the pair.", n=n))
     if o["save"]:
-        plain = np.asarray(ctx.w(df)) if ctx.weighted else np.ones(n)
-        s = factor_scores(f, X - plain @ X / plain.sum())
-        res.save = [{"name": heads[j], "label": f"{heads[j]} (factor score)", "measure": "scale", "values": pd.Series(s[:, j], index=df.index)} for j in range(m)]
-    res.code = ctx.code_intro(names) + _sketch(names, shape, ctx.weight if ctx.weighted else None)
+        if stepped:
+            codes = [np.where(np.isnan(x), -1, np.searchsorted(kinds, np.nan_to_num(x, nan=kinds[0]))).astype(int) for x, kinds in zip(X.T, r.steps.values)]
+            s = ordered.likeliest(codes, r.steps.cuts, f.L, f.P)
+        elif with_gaps:                         # the likeliest scores, given what each case did answer
+            s = gaps.Answers(X).filled(r.mean, f.S) @ f.L @ f.P
+        else:
+            plain = np.asarray(ctx.w(df)) if ctx.weighted else np.ones(n)
+            s = factor_scores(f, X - plain @ X / plain.sum())
+        if s is None:
+            res.notice("The factor scores were not saved, because this model does not settle them: it leaves an item little or no error of its own.", "warn")
+        else:
+            res.save = [{"name": heads[j], "label": f"{heads[j]} (factor score)", "measure": "scale", "values": pd.Series(s[:, j], index=df.index)} for j in range(m)]
+    if stepped:
+        res.code = ctx.code_intro(names) + _in_r(names, shape, ', ordered = TRUE' + (', missing = "pairwise"' if with_gaps else "") + _more(shape, ctx.weight if ctx.weighted else None))
+        return res
+    res.code = ctx.code_intro(names) + (_sketch_gaps if with_gaps else _sketch)(names, shape, ctx.weight if ctx.weighted else None)
+    if alike_in:
+        res.code += _sketch_across(names, shape, by, r.robust, with_gaps, ctx.weight if ctx.weighted else None)
     return res
 
 
-def _sketch(names: list[str], shape: Shape, weight: str | None) -> str:
-    """The method in a page of SciPy: the same estimates, by a general
-    optimiser."""
-    return f'''from scipy.optimize import minimize
+def _across(ctx, res: Result, df: pd.DataFrame, names: list[str], by: str, shape: Shape, heads: list[str], robust: bool) -> tuple[str, str] | None:
+    """Whether the model holds in the same way for each group: its shape,
+    then the loadings, then the items' starting points as well. Adds the
+    tables, and returns the finding in the usual form and in plain words."""
+    p, m, what = shape.p, shape.m, ctx.short(by, 40)
+    here = df[df[by].notna()]
+    levels = ctx.levels(by, here[by])
+    if len(levels) > MOST_GROUPS:
+        raise Problem(f"{by} has {len(levels)} groups, and up to {MOST_GROUPS} can be compared. Merge some of them first.")
+    kept, left = [], []
+    for v, text in zip(levels, ctx.level_labels(by, levels)):
+        X = here.loc[here[by] == v, names].to_numpy(dtype="float64")
+        have = (~np.isnan(X)).astype(float)
+        spread = [np.ptp(x[~np.isnan(x)]) if (~np.isnan(x)).any() else 0.0 for x in X.T]
+        able = len(X) > 2 * p and (have.T @ have).min() >= max(FEWEST_TOGETHER, p + 1) and min(spread) > 0
+        if able:                                # no two items the same as each other here, whatever they are elsewhere
+            able = float(np.nanmax(np.abs(np.tril(pd.DataFrame(X).corr().to_numpy(), -1)))) < 1 - 1e-12 and (np.isnan(X).any() or np.linalg.matrix_rank(np.corrcoef(X, rowvar=False)) == p)
+        (kept if able else left).append((v, text, len(X)))
+    if len(kept) < 2:
+        res.notice(f"The groups of {what} were not compared: fewer than two have enough cases for {p} items, with answers that vary and no two items alike.", "warn")
+        return None
+    here = here[here[by].isin([v for v, _, _ in kept])]
+    of = here[by].map({v: g for g, (v, _, _) in enumerate(kept)}).to_numpy(dtype=int)
+    groups, G = [text for _, text, _ in kept], len(kept)
+    try:
+        cases = Cases(here[names].to_numpy(dtype="float64"), shape, robust, ctx.w(here) if ctx.weighted else None, of)
+        fits = [cases.fit(level) for level in LEVELS]
+    except (Problem, np.linalg.LinAlgError):    # the model for everyone together still stands
+        res.notice(f"The groups of {what} could not be compared: the model did not settle on an answer in every one of them. The figures here are for everyone together. Fewer or larger groups, or a simpler model, may work.", "warn")
+        return None
+    steps = [(a, b, *stricter(a, b)) for a, b in zip(fits, fits[1:])]
+    said = ["The same items on the same factors", "And the same loadings", "And the same starting points (intercepts)"]
+    res.table(f"Does the model hold in the same way for each group of {what}?",
+              [col("held", "What every group shares", "text"), col("chi", "Chi-square"), col("df", "df", "int"), col("cfi", "CFI"), col("rmsea", "RMSEA"), col("srmr", "SRMR")],
+              [{"held": x, "chi": f.chi / f.scale, "df": f.df, **{k: f.measures.get(k) for k in ("cfi", "rmsea", "srmr")}} for x, f in zip(said, fits)],
+              ["Groups: " + ", ".join(f"{text} ({n:,})" for _, text, n in kept) + ".",
+               f"Left out, with too few cases, answers that do not vary, or items that repeat one another: {', '.join(f'{text} ({n:,})' for _, text, n in left)}." if left else "",
+               "SRMR here counts the items' means as well, so it is not quite the one above."])
+    rows, held, why = [], [], []
+    for x, (a, b, chi, d, pv) in zip(said[1:], steps):
+        fall, rise = a.measures["cfi"] - b.measures["cfi"], b.measures["rmsea"] - a.measures["rmsea"] if a.df else 0.0
+        over = ([f"CFI fell by {fmt_num(fall, 3)}"] if fall > CFI_FALL else []) + ([f"RMSEA rose by {fmt_num(rise, 3)}"] if rise > RMSEA_RISE else [])
+        held.append(not over)
+        why.append(" and ".join(over))
+        rows.append({"held": (x[4].upper() + x[5:]).removesuffix(" (intercepts)"), "chi": chi, "df": d, "p": pv, "cfi": round(-fall, 6) + 0.0, "rmsea": round(rise, 6) + 0.0 if a.df else None,
+                     "ok": "No" if not held[-1] else "Yes" if all(held) else "Not reached"})
+    res.table("What each step costs", [col("held", "Now shared as well", "text"), col("chi", "Chi-square rose by"), col("df", "df", "int"), col("p", "p", "p"), col("cfi", "CFI changed by"), col("rmsea", "RMSEA changed by"), col("ok", "Holds", "text")], rows,
+              [f"A step holds if CFI falls by no more than {CFI_FALL:.2f} and RMSEA rises by no more than {RMSEA_RISE:.3f} (Cheung and Rensvold 2002; Chen 2007). With many cases the chi-square finds differences too small to matter.",
+               "The rise in chi-square is Satorra and Bentler's scaled difference. It is not one of the figures above less another, as each of those has a correction of its own." if cases.robust else "",
+               "The scaled difference cannot be worked out for a step with no figure: its correction came out below nought." if any(x["p"] is None for x in rows) else ""])
+    std = []
+    for f in fits[0].joint.models:              # a factor whose first item hardly goes with it can come out upside down
+        x = standardised(f)
+        way = [1 if sum(x[("load", i, j)][0] for i in items) >= 0 else -1 for j, items in enumerate(shape.loads)]
+        std.append({k: v[0] * way[k[2]] for k, v in x.items() if k[0] == "load"})
+    if G <= 8:
+        res.table("Standardised loadings in each group", [col("factor", "Factor", "text"), col("item", "Item", "text")] + [col(f"g{g}", text) for g, text in enumerate(groups)],
+                  [{"factor": heads[j] if k == 0 else "", "item": ctx.short(names[i], 50), **{f"g{g}": x[("load", i, j)] for g, x in enumerate(std)}} for j, items in enumerate(shape.loads) for k, i in enumerate(items)],
+                  ["From the model with nothing shared but which items go with which factor."])
+    word = fit_word(fits[0].measures)
+    fails = next((k for k, x in enumerate(held) if not x), None)
+    culprit = ""
+    if fails is not None and word != "poorly":
+        asks = apart(fits[fails + 1])
+        name = lambda x: ctx.short(names[x["i"]], 50) + (f" (on {heads[x['j']]})" if x["j"] is not None and sum(x["i"] in items for items in shape.loads) > 1 else "")
+        thing = "loading" if fails == 0 else "starting point"
+        res.table(f"Whose {thing} differs most between the groups", [col("item", "Item", "text"), col("chi", "Chi-square would fall by about", "num1"), col("df", "df", "int"), col("p", "p", "p")], [{"item": name(x), **{k: x[k] for k in ("chi", "df", "p")}} for x in asks[:10]],
+                  [f"If that item's {thing} alone could differ between the groups. One item at a time, largest first."])
+        culprit = f" {name(asks[0])} differed most."
+    if fails is None and word != "poorly":
+        last = fits[2]
+        joint, se = last.joint, np.sqrt(np.clip(np.diag(last.cov), 0, None))
+        sizes = np.array([a.size for a in cases.answers]) / cases.n
+        rows = []
+        for j in range(m):
+            sd = math.sqrt(max(sum(s * f.P[j, j] for s, f in zip(sizes, joint.models)), 1e-300))
+            for g in range(1, G):
+                d, e = joint.middles[g][j], se[joint.where[(g, "middle", j)]]
+                rows.append({"factor": heads[j] if g == 1 else "", "group": f"{groups[g]} less {groups[0]}", "d": d, "se": e, "lo": d - 1.959963984540054 * e, "hi": d + 1.959963984540054 * e, "p": float(2 * stats.norm.sf(abs(d / e))), "sds": d / sd})
+        res.table("How far apart the groups are on each factor", [col("factor", "Factor", "text"), col("group", "", "text"), col("d", "Difference"), col("se", "Std. error"), col("lo", "95% CI from"), col("hi", "to"), col("p", "p", "p"), col("sds", "In standard deviations")], rows,
+                  ["From the model with the same loadings and starting points, in the units of each factor's first item. The last column divides by the factor's standard deviation within the groups."])
+    if min(n for _, _, n in kept) < 100:
+        res.notice(f"The smallest group of {what} has {min(n for _, _, n in kept):,} cases. With fewer than about 100 in each, a comparison can miss real differences between groups.")
+    all_ = "both groups" if G == 2 else f"all {G} groups"
+    if word == "poorly":
+        return (f"Fitted to {all_} of {what} at once, the model did not suit them even with nothing else shared (CFI = {fmt_num(fits[0].measures['cfi'], 3)}, RMSEA = {fmt_num(fits[0].measures['rmsea'], 3)}), so whether it holds in the same way for each says little.",
+                f"The idea does not fit the groups of {what} taken one by one, so their scores should not be compared.")
+    if fails == 0:
+        return (f"The loadings could not be held the same in {all_} of {what} ({why[0]}).{culprit}",
+                f"The questions do not work in the same way for each group of {what}, so their scores do not mean the same thing. Do not compare them.")
+    if fails == 1:
+        return (f"The loadings could be held the same in {all_} of {what}, but not the starting points ({why[1]}).{culprit}",
+                f"The questions go together in the same way for each group of {what}, but some groups give higher answers to some questions whatever their {'factor' if m == 1 else 'factors'}. Compare how scores relate to other things, not their averages.")
+    return (f"The loadings and the starting points could be held the same in {all_} of {what}, so the groups' scores can be compared.",
+            f"The questions work in the same way for each group of {what}, so their average scores can be compared.")
 
-d = df[{names!r}].dropna()
-n, p = d.shape
-S = np.cov(d.to_numpy().T, bias=True{", aweights=w[d.index]" if weight else ""})
-sd = np.sqrt(np.diag(S))
-R = S / np.outer(sd, sd)
-factors = {shape.loads!r}             # each factor's items, by position
+
+def _more(shape: Shape, weight: str | None) -> str:
+    return (f", sampling.weights = {json.dumps(weight)}" if weight else "") + ("" if shape.free else ", orthogonal = TRUE")
+
+
+def _model_in_r(names: list[str], shape: Shape) -> list[str]:
+    lines = [f"F{j + 1} =~ {' + '.join(names[i] for i in items)}" for j, items in enumerate(shape.loads)]
+    return ["# model <- '", *[f"#   {x}" for x in [*lines, *(f"{names[i]} ~~ {names[k]}" for i, k in shape.pairs)]], "# '"]
+
+
+def _in_r(names: list[str], shape: Shape, more: str) -> str:
+    """How to repeat an analysis that is more than a page of SciPy."""
+    return "\n".join(["", "# The analysis, in R with lavaan (d: the same cases):", *_model_in_r(names, shape), f"# fit <- cfa(model, d{more})", "# summary(fit, fit.measures = TRUE, standardized = TRUE)"]) + "\n"
+
+
+def _sketch_across(names: list[str], shape: Shape, by: str, robust: bool, with_gaps: bool, weight: str | None) -> str:
+    """The comparison of groups, in the same way."""
+    more = (', estimator = "MLR"' if robust else "") + (', missing = "fiml"' if with_gaps else "") + _more(shape, weight)
+    text = ["", "# The comparison of the groups, in R with lavaan (d: the same cases):", *_model_in_r(names, shape)]
+    for name, equal in (("form", ""), ("loadings", ', group.equal = "loadings"'), ("starts", ', group.equal = c("loadings", "intercepts")')):
+        text.append(f"# {name} <- cfa(model, d, group = {json.dumps(by)}{equal}{more})")
+    return "\n".join([*text, "# lavTestLRT(form, loadings, starts)"]) + "\n"
+
+
+def _implied(shape: Shape) -> str:
+    """The part of the code that builds a model's covariances."""
+    return f'''factors = {shape.loads!r}             # each factor's items, by position
 errors = {shape.pairs!r}              # items whose errors may covary
 links = {shape.links()!r}             # factors that may correlate
 loads = [(i, j) for j, items in enumerate(factors) for i in items]
@@ -640,8 +440,20 @@ def implied(x):
     for M, pairs, values in ((E, errors, rest), (P, links, rest[len(errors):])):
         for (i, j), v in zip(pairs, values):
             M[i, j] = M[j, i] = v
-    return L @ P @ L.T + E
+    return L @ P @ L.T + E'''
 
+
+def _sketch(names: list[str], shape: Shape, weight: str | None) -> str:
+    """The method in a page of SciPy: the same estimates, by a general
+    optimiser."""
+    return f'''from scipy.optimize import minimize
+
+d = df[{names!r}].dropna()
+n, p = d.shape
+S = np.cov(d.to_numpy().T, bias=True{", aweights=w[d.index]" if weight else ""})
+sd = np.sqrt(np.diag(S))
+R = S / np.outer(sd, sd)
+{_implied(shape)}
 
 def misfit(x):
     M = implied(x)
@@ -656,4 +468,47 @@ fit = min((minimize(misfit, x, method="BFGS") for x in starts), key=lambda f: f.
 print("chi-square", n * fit.fun, "df", p * (p + 1) // 2 - len(fit.x))       # before the robust correction
 for (i, j), v in zip(loads, fit.x):
     print("factor", j + 1, d.columns[i], round(v, 3))      # standardised loadings
+'''
+
+
+def _sketch_gaps(names: list[str], shape: Shape, weight: str | None) -> str:
+    """As _sketch, with each case counting for the items it answered."""
+    return f'''from scipy.optimize import minimize
+
+d = df[{names!r}].dropna(how="all")
+n, p = d.shape
+X = ((d - d.mean()) / d.std()).to_numpy()
+weight = {"(w[d.index] * n / w[d.index].sum()).to_numpy()" if weight else "np.ones(n)"}
+{_implied(shape)}
+
+
+# The cases a pattern of answers at a time: how many, their means and their covariances.
+seen = ~np.isnan(X)
+patterns = []
+for have in np.unique(seen, axis=0):
+    rows = (seen == have).all(axis=1)
+    x, v = X[rows][:, have], weight[rows]
+    mean = v @ x / v.sum()
+    patterns.append((have, v.sum(), mean, ((x - mean) * v[:, None]).T @ (x - mean) / v.sum()))
+
+
+def misfit(x):
+    """-2 times the log-likelihood of the answers there are, but for a constant."""
+    means, M, total = x[:p], implied(x[p:]), 0.0
+    if np.linalg.eigvalsh(M)[0] <= 0:
+        return 1e9
+    for have, count, mean, cov in patterns:
+        part, off = M[np.ix_(have, have)], mean - means[have]
+        total += count * (np.linalg.slogdet(part)[1] + np.trace(np.linalg.solve(part, cov + np.outer(off, off))))
+    return total
+
+
+# From several beginnings, as there can be more than one place where no small step helps.
+begin = np.random.default_rng(1)
+starts = [np.r_[np.zeros(p), begin.uniform(0.1, 0.9, len(loads)), np.full(p, 0.6), np.zeros(len(errors) + len(links))] for _ in range(4)]
+fit = min((minimize(misfit, x, method="BFGS") for x in starts), key=lambda f: f.fun)
+x = fit.x[p:]
+sd = np.sqrt(np.diag(implied(x)))
+for (i, j), v in zip(loads, x):
+    print("factor", j + 1, d.columns[i], round(v / sd[i], 3))      # standardised loadings
 '''

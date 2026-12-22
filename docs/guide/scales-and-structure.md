@@ -8,7 +8,9 @@ The rest of this guide is in the [index](README.md).
 
 - Reliability gives Cronbach's alpha, raw and standardised, with each item's corrected item-total correlation and the alpha if it were dropped, checked against `psych::alpha`.
 - Factor analysis gives the KMO measure and Bartlett's test, then extracts by principal components or principal axis factoring. It rotates by varimax, quartimax, direct oblimin or promax. Varimax is run to a tight tolerance, because R's own `varimax()` stops short of the best rotation. The loadings are compared with GPArotation run to the same tolerance, and with psych for oblimin.
-- Confirmatory factor analysis is fitted by maximum likelihood to the covariances, each factor scaled by its first item. The standard errors and the test are robust to answers that do not follow a bell curve unless you ask for normal theory, and with a weight on they follow the file's strata and clusters. It uses the cases with an answer to every item, and treats the answers as numbers: a rating with five or more points is usually fine, one with two or three is not. Checked against `cfa` in R's lavaan, with its MLR and ML estimators. It tries several starting points and keeps the likeliest answer, so on a model that fits badly it can find a better one than lavaan's first.
+- Confirmatory factor analysis is fitted by maximum likelihood to the covariances, each factor scaled by its first item. The standard errors and the test are robust to answers that do not follow a bell curve unless you ask for normal theory, and with a weight on they follow the file's strata and clusters. It uses the cases with an answer to every item unless you ask for the others to be counted for what they did answer (full information maximum likelihood). The test is then on the answers there are, and CFI, TLI and RMSEA carry Zhang and Savalei's (2023) correction, because gaps make a poor fit look better. The standardised residual leaves out the items' means, so that it can be compared with the figure when cases are left out. It treats the answers as numbers unless you ask for ordered steps: a rating with five or more points is usually fine, one with two to four is better read as steps. Checked against `cfa` in R's lavaan, with its MLR and ML estimators and with `missing = "fiml"`. It tries several places to start from and keeps the likeliest answer, so on a model that fits badly it can find a better one than lavaan's first.
+- Read as ordered steps, each item is taken as cuts of a normal variable underneath. The model is fitted to the correlations between those (polychoric) by weighted least squares, with errors and a scaled and shifted test, as lavaan and Mplus do under the name WLSMV. CFI, TLI and RMSEA are Savalei's (2021) versions, which compare the correlations as maximum likelihood would, because the usual limits were found for maximum likelihood. lavaan prints them as "robust"; its "scaled" ones look better. With gaps, each pair of items uses the cases that answered both. Checked against lavaan with `ordered = TRUE`, a weight and `missing = "pairwise"`. The changes suggested to improve the fit have the opposite sign to lavaan 0.6.17's; refitting with the change made shows Tally's is right. Factor scores are each case's likeliest. Groups cannot be compared this way yet.
+- With groups to compare, confirmatory factor analysis fits the same model to all of them at once three times: with nothing shared but which items go with which factor (configural invariance), then with the same loadings (metric), then with the same intercepts as well, which Tally calls starting points (scalar). A step holds if CFI falls by no more than 0.01 and RMSEA rises by no more than 0.015. Those limits come from simulations by Cheung and Rensvold (2002) and Chen (2007), and are conventions, not tests. If a step fails, a score test for each item says which differs most. If both hold, the groups' factor means are compared. All of it is checked against lavaan's `group.equal`, `lavTestLRT` and `lavTestScore`, with and without gaps in the answers. Equal error variances (strict invariance) are not tested, as comparing averages does not need them.
 - Correspondence analysis is checked against the ca package. With a weight on, it reads the weighted table.
 
 ## The analyses
@@ -23,7 +25,7 @@ Cronbach's alpha with a confidence interval, the standardised alpha, split-half 
 
 What goes in its boxes:
 
-- **Items in the scale** (two to 200): ordinal or scale measures, numbers only.
+- **Items in the scale** (two to 200): ordinal or scale measures, numbers only, or a question with two answers.
 
 Its options:
 
@@ -81,12 +83,14 @@ Tests a structure you already have in mind: which questions go with which underl
 
 What goes in its boxes:
 
-- **Items** (three to 100): ordinal or scale measures, numbers only. Every question in the model. Say which factor each belongs to under Options.
+- **Items** (three to 100): ordinal or scale measures, numbers only, or a question with two answers. Every question in the model. Say which factor each belongs to under Options.
+- **Groups to compare** (optional): nominal or ordinal measures, numbers or text. Tests whether the questions work in the same way for each group (measurement invariance), as they must before the groups' scores are compared.
 
 Its options:
 
 - **Which items measure which factor**: the variables sorted into groups you name; one group with all of them to start with. A factor is what a set of items was written to measure, such as trust. Each is put on the scale of the first item that is its alone.
-- **Standard errors and test**: “Robust to answers that do not follow a bell curve (MLR)” (to start with) or “Normal theory (ML)”. Robust suits rating scales. With a survey weight on, it is always robust.
+- **How to read the answers**: “As numbers, robust to answers that do not follow a bell curve (MLR)” (to start with), “As numbers that follow a bell curve (ML)” or “As ordered steps, for ratings with two to four points (WLSMV)”. Robust numbers suit ratings with five or more points. With a survey weight on, numbers are always robust.
+- **Cases that skipped some of the items**: “Leave them out” (to start with) or “Count them for what they did answer”. Counting them uses every answer (full information maximum likelihood). It assumes nobody skipped an item because of what they would have answered, beyond what their other answers show. Leaving cases out assumes more.
 - **Factors may be related to one another**: on to start with.
 - **Pairs of items whose errors may be related**: text. Such as q1 with q2, q4 with q5. For items that share something besides the factor, such as their wording.
 - **Diagram of the model**: on to start with.

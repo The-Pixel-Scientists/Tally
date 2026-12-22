@@ -67,7 +67,13 @@ MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "bayes",
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
+STILL_MET = 1e-4                # how far a weight's shares may be from the figures it was matched to (raking stops within 5e-5)
 MOST_COUNTED = 3_000_000        # cases a frequency weight may stand for
+
+
+def plain_code(v):
+    """A category's code as it is typed: 3, not 3.0 or np.float64(3.0)."""
+    return v if isinstance(v, str) else int(v) if float(v).is_integer() else float(v)
 
 
 def design_of_file(meta: dict | None) -> dict:
@@ -83,6 +89,16 @@ def design_of_file(meta: dict | None) -> dict:
             "cluster": d.get("cluster") if on and d.get("cluster") in known else None}
 
 
+def _two_answers(var: dict) -> bool:
+    """Whether a number variable has at most two different answers, those
+    that stand for no answer set aside (datasets.count_answers)."""
+    stats = var.get("stats") or {}
+    if "answers" in stats:
+        return stats["answers"] <= 2
+    # a file saved before the answers were counted
+    return not var.get("missing") and not var.get("missing_range") and stats.get("distinct", 3) <= 2
+
+
 @dataclass
 class Slot:
     id: str
@@ -92,9 +108,15 @@ class Slot:
     min: int = 1
     max: int | None = 1                 # None: any number
     hint: str = ""
+    two: bool = False                   # a nominal number with two different answers fits as well: two are always in order
 
     def to_dict(self):
-        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint}
+        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint, **({"two": True} if self.two else {})}
+
+    def takes(self, var: dict) -> bool:
+        """Whether a variable is at a level of measurement this is meant for."""
+        measure = var.get("measure")
+        return not self.measures or not measure or measure in self.measures or self.two and measure == "nominal" and var.get("type") == "number" and _two_answers(var)
 
 
 @dataclass
@@ -190,7 +212,8 @@ class Ctx:
     """One file, read for analysis: the variables' own missing codes set
     aside, the filter applied and the weight alongside."""
 
-    def __init__(self, files, meta: dict, extra_mask: pd.Series | None = None, group_note: str = "", used: set | None = None, shared: dict | None = None):
+    def __init__(self, files, meta: dict, extra_mask: pd.Series | None = None, group_note: str = "", used: set | None = None, shared: dict | None = None,
+                 group: dict | None = None):
         self.files = files
         self.meta = meta
         # what the contexts of one run share (the groups of a split file): the sample's strata and clusters, read once
@@ -206,6 +229,7 @@ class Ctx:
         self.base = base_of_file(meta)               # valid (cases with an answer) or asked (marked codes count)
         self._extra = extra_mask
         self.group_note = group_note
+        self.group = group                            # one group of a split file: the split variables and their values here
         self._cache: dict[tuple, pd.DataFrame] = {}
 
     # -- variables
@@ -357,7 +381,59 @@ class Ctx:
             self.shared[key] = {"ok": ok, "stratum": pd.Series(stratum, index=part.index), "cluster": pd.Series(codes, index=part.index),
                                 "clusters_in": clusters_in, "strata": int(len(clusters_in)), "clusters": int(len(np.unique(codes))) if cluster else len(codes),
                                 "lonely": int(np.sum(clusters_in == 1)), "by": cluster, "set_aside": set_aside}
+            whole = survey.Design(stratum, codes, clusters_in, own=not cluster)
+            known = self._known(ok, w[ok].to_numpy(dtype="float64"), whole)
+            if known is not None:
+                self.shared[key].update(known=known, place=pd.Series(np.arange(len(part)), index=part.index))
         return self.shared[key]
+
+    @property
+    def matched(self) -> dict | None:
+        """What the weight says it was matched to, when the figures are known for certain (#296)."""
+        return (self.vars.get(self.weight) or {}).get("matched") if self.weighted else None
+
+    def _known(self, ok: pd.Series, w: np.ndarray, whole: "survey.Design") -> "survey.Known | None":
+        """The population figures the weight was matched to, as long as the
+        cases still give them. Once a category is recoded, cases are taken
+        out or a stratum is missing they no longer do, and the weight is
+        then like any other: its standard errors take no credit."""
+        matched = self.matched
+        if not matched:
+            return None
+        start, margins = matched["start"], matched["margins"]
+        names = list(dict.fromkeys([n for m in margins for n in m["vars"]] + ([start] if start else [])))
+        if any(n not in self.vars for n in names):
+            return None
+        df = apply_missing(self.files.read_frame(self.meta, names), self.meta)[ok]
+        base = pd.to_numeric(df[start], errors="coerce").to_numpy(dtype="float64") if start else np.ones(len(df))
+        if not np.all(np.isfinite(base) & (base > 0)):
+            return None
+        codes, blanks, total = [], [], w.sum()
+        for m in margins:
+            keys = [df[n].map(code_key, na_action="ignore") for n in m["vars"]]
+            blank = np.any([k.isna().to_numpy() for k in keys], axis=0)
+            place = {tuple(c["at"]): i for i, c in enumerate(m["cells"])}
+            at = np.array([len(place) if gone else place.get(cell, -1) for gone, cell in zip(blank, zip(*keys))], dtype="int64")
+            if np.any(at < 0) or len(place) != len(m["cells"]):
+                return None
+            shares = np.array([c["share"] for c in m["cells"]])
+            if np.abs(np.bincount(at, weights=w, minlength=len(place) + 1)[: len(place)] / total - shares).max() > STILL_MET:
+                return None
+            codes.append(at)
+            blanks.append(len(place) if blank.any() else None)
+        self.used.update(names)
+        return survey.Known(w, base, codes, whole, blanks)
+
+    def known_note(self) -> str:
+        """What a result says when its standard errors allow for known figures."""
+        if not self.matched:
+            return ""
+        taken = self.shared.get("known_taken") or [bool(self.sample().get("known"))]
+        on = list(dict.fromkeys(self.short(n, 40) for m in self.matched["margins"] for n in m["vars"] if n in self.vars))
+        if not all(taken):
+            return (f"{self.weight} was made to match known population figures, but the cases used here no longer do: some have been changed or taken out since, or have no stratum or cluster. "
+                    "Margins of error take no credit for the figures. If the data have changed, make the weight again to put that right.")
+        return f"Margins of error allow for the population figures being known ({', '.join(on)}), which narrows those of anything related to them."
 
     def w(self, frame: pd.DataFrame, cluster: str | None = None) -> np.ndarray:
         """The weights of a frame's cases (a frame from .frame(), or some of
@@ -368,8 +444,11 @@ class Ctx:
         s = self.sample(cluster)
         if s is None:
             return w
+        if self.matched:            # a model with clusters of its own may not have what the file's design has: say what was used
+            self.shared.setdefault("known_taken", []).append(bool(s.get("known")))
         try:
-            return survey.Weights(w, survey.Design(s["stratum"].loc[frame.index].to_numpy(), s["cluster"].loc[frame.index].to_numpy(), s["clusters_in"], own=not s["by"]))
+            return survey.Weights(w, survey.Design(s["stratum"].loc[frame.index].to_numpy(), s["cluster"].loc[frame.index].to_numpy(), s["clusters_in"], own=not s["by"],
+                                                         known=s.get("known"), rows=s["place"].loc[frame.index].to_numpy() if s.get("known") else None))
         except KeyError:
             raise RuntimeError("an analysis renumbered its cases, or kept one with no cluster, so their strata and clusters cannot be found")
 
@@ -471,10 +550,12 @@ class Ctx:
         return int(self.meta.get("rows", 0))
 
     def code_intro(self, names: list[str], codes: list[str] | None = None) -> str:
-        """The opening lines of "Show the code": reading the file and
+        """The opening lines of the sketch (sketch.py): reading the file and
         applying its missing codes, filter and weight.
         codes: the variables whose marked codes the analysis counted as
         answers (counted_codes), which the sketch must then leave in."""
+        from .sketch import literal, weight_lines
+
         lines = ["import numpy as np", "import pandas as pd", "", "# Download this file from Tally as CSV (codes, not labels), then:",
                  'df = pd.read_csv("your-file.csv")']
         kept = set(codes or [])
@@ -489,10 +570,13 @@ class Ctx:
                 lo, hi = v["missing_range"]
                 lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({lo!r}, {hi!r}))  # its missing range")
         if self.filter:
-            lines.append(f"# Select cases: {self.filter}")
-        if self.weight:
-            lines.append(f"w = df[{self.weight!r}]  # the weight")
-        return "\n".join(lines) + "\n"
+            lines.append(f"# Select cases first, which these lines do not do: {' '.join(str(self.filter).split())}")
+        for n, k in (self.group or {}).items():
+            lines.append(f"df = df[df[{n!r}] == {literal(k)}]  # the first group; the file is split by {n}")
+        lines += weight_lines(self)
+        opening = "\n".join(lines) + "\n"
+        self.shared.setdefault("openings", []).append(opening)
+        return opening
 
 
 def reading_of(meta: dict, used: set, named: set | None = None) -> dict:
@@ -526,6 +610,8 @@ def reading_of(meta: dict, used: set, named: set | None = None) -> dict:
             d["missing_range"] = list(v["missing_range"])
         if v["type"] == "number":
             d["decimals"] = int(v.get("decimals") or 0)
+        if v.get("matched") and v["name"] == design["weight"]:
+            d["matched"] = v["matched"]
         variables[v["name"]] = d
     out = {"weight": design["weight"], "filter": (meta.get("filter") or {}).get("expr") or None,
            "split": list(meta.get("split") or []), "variables": variables}
@@ -568,15 +654,27 @@ def clean_targets(label: str, raw) -> list[dict] | None:
     return out or None
 
 
-def clean_groups(raw, names: list[str]) -> list[dict] | None:
+# What an option that is more than one value takes, for a program that asks (assistant.py).
+FORMS = {
+    "groups": '[{"name": "Trust", "items": ["q1", "q2", "q3"]}, {"name": "Worry", "items": ["q4", "q5"]}]: every variable in the slot, by name, in at least one group',
+    "targets": '[{"vars": ["gender"], "cells": [{"at": ["1"], "share": 51}, {"at": ["2"], "share": 49}]}]: one entry for each variable in the slot (one for them all when it asks for combinations), and in it a figure for each category, by its code as text',
+}
+
+
+def clean_groups(label: str, raw, names: list[str]) -> list[dict] | None:
     """A groups option as it is kept: the slot's variables sorted into named
     groups, [{"name": "Trust", "items": ["q1", "q2"]}, ...]. A variable may
-    be in several; one no longer in the slot is dropped."""
-    out = []
-    for g in (raw if isinstance(raw, list) else [])[:50]:
-        if isinstance(g, dict):
-            out.append({"name": " ".join(str(g.get("name") or "").split())[:60], "items": [n for n in dict.fromkeys(g.get("items") or []) if n in names]})
-    return out if any(g["items"] for g in out) else None
+    be in several. Anything else is refused and never passed over, because
+    the analysis would then fit something that was not asked for."""
+    if not raw:
+        return None
+    if not isinstance(raw, list) or len(raw) > 50 or not all(isinstance(g, dict) and isinstance(g.get("items"), list) and all(isinstance(n, str) for n in g["items"]) for g in raw):
+        raise Problem(f"“{label}” takes a list of up to 50 groups, such as {FORMS['groups'].split(']: ')[0]}].")
+    out = [{"name": " ".join(str(g.get("name") or "").split())[:60], "items": list(dict.fromkeys(g["items"]))} for g in raw]
+    strange = next(((g["name"], n) for g in out for n in g["items"] if n not in names), None)
+    if strange:
+        raise Problem(f"{strange[1]} is under {f'“{strange[0]}”' if strange[0] else 'a group'} in “{label}”, but is not one of the variables chosen.")
+    return out
 
 
 def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
@@ -627,7 +725,7 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
         elif o.type == "targets":
             v = clean_targets(o.label, v)
         elif o.type == "groups":
-            v = clean_groups(v, slots.get(o.of) or [])
+            v = clean_groups(o.label, v, slots.get(o.of) or [])
         else:
             v = "" if v is None else str(v)[:2000]
         options[o.id] = v
@@ -640,28 +738,45 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
 def keep_effects(files, meta: dict, result: Result) -> dict:
     """Add the variables an analysis asked to save to the file, and make the
     new file it asked for. Returns what was done, for the result."""
-    from ..datasets import safe_var_name
-
     done: dict = {}
     if result.save:
-        df = files.read_frame(meta)
-        taken = {c.lower() for c in df.columns}
-        known, names = {}, []
-        for item in result.save:
-            name = safe_var_name(item["name"], taken)
-            values = item["values"]
-            df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
-            known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {})}
-            names.append(name)
-            if item.get("weight"):              # a weight, to be used from now on; the sample's strata and clusters still hold
-                design = design_of_file(meta)
-                meta["weight"] = done["weight"] = name
-                meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
-        files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
-        done["saved"] = names
+        with files.changing(meta["id"]):
+            # A long analysis leaves time to change the file. What was changed about it is built on; if its
+            # cases were, the values worked out may belong to others by now, so they are not saved.
+            now = files.read_meta(meta["id"])
+            if now.get("tag") == meta.get("tag"):
+                # meta stays as the analysis was given it: what the result says about its filter, weight and base,
+                # and its script, are about that and not about what was changed meanwhile.
+                done.update(save_variables(files, now, result.save))
+            else:
+                done["not_saved"] = [item["name"] for item in result.save]
     if result.new_file:
         made = files.create(result.new_file["name"], result.new_file["frame"], result.new_file.get("known"), {"kind": "analysis", "from": meta.get("id")})
         done["new_file"] = {"id": made["id"], "name": made["name"]}
+    return done
+
+
+def save_variables(files, meta: dict, items: list[dict]) -> dict:
+    """The variables an analysis worked out, at the end of the file."""
+    from ..datasets import safe_var_name
+
+    done: dict = {}
+    df = files.read_frame(meta)
+    taken = {c.lower() for c in df.columns}
+    known, names = {}, []
+    for item in items:
+        name = safe_var_name(item["name"], taken)
+        values = item["values"]
+        df[name] = values[~values.index.duplicated()].reindex(df.index)       # a frequency weight repeats a case's label
+        known[name] = {"label": item.get("label") or "", "measure": item.get("measure") or "scale", **({"values": item["value_labels"]} if item.get("value_labels") else {}),
+                       **({"matched": item["matched"]} if item.get("matched") else {})}
+        names.append(name)
+        if item.get("weight"):              # a weight, to be used from now on; the sample's strata and clusters still hold
+            design = design_of_file(meta)
+            meta["weight"] = done["weight"] = name
+            meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
+    files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
+    done["saved"] = names
     return done
 
 
@@ -670,6 +785,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     split on the file, it runs once per group and the results follow one
     another under a heading each. keep: also save the new variables or the
     new file the analysis offers (never with a split on)."""
+    from .sketch import finish
+
     procs = load_all()
     if proc_id not in procs:
         raise Problem("There is no analysis by that name.", 404)
@@ -682,8 +799,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     spec = clean_spec(proc, spec, ctx if proc.needs_file else None)
 
     def one(c):
-        # With strata or clusters on, an estimate made without them stops the analysis (engine/survey.py).
-        guard = survey.expects_design.set(bool(c is not None and c.complex and proc.weights == "survey"))
+        # With strata, clusters or known population figures on, an estimate made without them stops the analysis (engine/survey.py).
+        guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
             return proc.fn(c, spec["slots"], spec["options"])
         except Problem:
@@ -711,14 +828,15 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             if seen > 50:
                 raise Problem("The split on this file makes more than 50 groups. Split by fewer variables, or turn the split off.")
             note = ", ".join(f"{base.short(n, 40)} = {base.vlabel(n, k)}" for n, k in zip(split, key))
-            sub = Ctx(files, meta, extra_mask=pd.Series(True, index=part.index[~part.index.duplicated()]), group_note=note, used=used, shared=shared)
+            sub = Ctx(files, meta, extra_mask=pd.Series(True, index=part.index[~part.index.duplicated()]), group_note=note, used=used, shared=shared, group=dict(zip(split, key)))
             try:
                 r = one(sub)
             except Problem as e:
                 r = Result(proc.title, proc.id).notice(f"Not run for this group: {e}", "warn")
             if result is None:
                 result = Result(r.title, proc.id)
-                result.code = r.code
+            if not result.code:             # the first group there is a result for
+                result.code, result.unsaid = r.code, r.unsaid
             for block in r.blocks:
                 if block.get("type") == "chart":
                     block["chart"]["group"] = note           # for its subtitle (results.stamp_charts)
@@ -727,6 +845,12 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         if result is None:
             raise Problem("No cases are left once the split variables' missing values are set aside.")
     result.procedure = proc.id
+    result.code = finish(proc, ctx, spec["slots"], result.unsaid, result.code) if proc.needs_file else result.code
+    # Every variable the person's choices name: in a box, or as the value of an option. How the file was read is
+    # noted before the result adds to it, or a script of it would ask for the variables it made.
+    named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}
+    reading = reading_of(meta, used, named) if meta is not None else None
+    counts = ctx is not None and ctx.counted and proc.weights != "none"       # "none": it read the file with its weight set aside
     effects = {}
     if keep and meta is not None and (result.save or result.new_file):
         if split:
@@ -735,27 +859,29 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             effects = keep_effects(files, meta, result)
             if effects.get("saved"):
                 result.notice("Saved to the file as " + ", ".join(effects["saved"]) + "." + (f" The file is now weighted by {effects['weight']}." if effects.get("weight") else ""))
+            if effects.pop("not_saved", None):
+                result.notice("Nothing was saved to the file, because its data changed while this was running. Run it again to save.", "warn")
             if effects.get("new_file"):
                 result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
     if ctx is not None and proc.weights == "ignored" and ctx.weighted:
         result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"This analysis has no weighted form, so the weight ({ctx.weight}) was not used here" + (", nor the strata and clusters." if ctx.complex else ".")})
-    if ctx is not None and ctx.counted and proc.needs_file:
+    if counts and proc.needs_file:
         result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
     elif ctx is not None and ctx.complex and proc.weights == "survey" and not shared.get("said_design"):
         result.notice(ctx.design_note())
+    if ctx is not None and ctx.matched and proc.weights == "survey":
+        result.notice(ctx.known_note())
     out = result.to_dict()
     out["spec"] = spec
     out.update(effects)
     if meta is not None:
-        out["context"] = {"weight": ctx.weight if (proc.weights == "survey" or ctx.counted) else None, "filter": (meta.get("filter") or {}).get("expr"), "split": split}
-        if out["context"]["weight"] and ctx.counted:
+        out["context"] = {"weight": ctx.weight if (proc.weights == "survey" or counts) else None, "filter": (meta.get("filter") or {}).get("expr"), "split": split}
+        if out["context"]["weight"] and counts:
             out["context"]["kind"] = "frequency"
         if out["context"]["weight"] and ctx.complex:
             out["context"].update({k: v for k, v in (("strata", ctx.strata), ("cluster", ctx.cluster)) if v})
         if shared.get("codes_counted"):
             out["context"]["base"] = "asked"
-        # every variable the person's choices name: in a box, or as the value of an option
-        named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}
-        out["reading"] = reading_of(meta, used, named)
+        out["reading"] = reading
     stamp_charts(out["blocks"], out.get("context"), meta.get("name") if meta is not None else None)
     return out

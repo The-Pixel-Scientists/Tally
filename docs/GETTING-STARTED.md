@@ -119,6 +119,7 @@ files** button.
 | Ctrl+O | Open a file |
 | Ctrl+S, Ctrl+Shift+S | Save the project, or save it somewhere new |
 | Ctrl+, | Open Preferences |
+| ? | Show every shortcut, unless you are typing |
 | Ctrl+/ | Show every shortcut |
 | Ctrl+Enter | Run the analysis |
 | Alt+Up, Alt+Down | Sort the cases by a column, or move a report item |

@@ -15,6 +15,7 @@ import { useStore } from '../app/store.tsx';
 import type { Cell, DataFile } from '../engine/types.ts';
 import { MeasureIcon } from '../ui/icons.tsx';
 import { cellText } from './labels.ts';
+import { useLongList } from './longList.ts';
 import { ariaSort, nextSort, SortMark } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { t } from '../i18n/index.ts';
@@ -24,7 +25,8 @@ const PAGE = 200;
 /** Variables in one window: the most the engine gives at once. A wider file is fetched a block of columns at a time. */
 const BLOCK = 200;
 const tile = (page: number, block: number) => `${page}:${block}`;
-const NUMBER_COL = 64;
+/** The case numbers' column: room for the longest, at 12 pixels a figure is about 7.5 wide. */
+const numberCol = (rows: number) => Math.max(64, Math.ceil(String(rows).length * 7.5) + 28);
 
 function widthOf(file: DataFile, name: string): number {
   const v = file.variables.find((x) => x.name === name);
@@ -49,13 +51,17 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const [saving, setSaving] = useState(false);
   const cols = file.variables.map((v) => v.name);
   const widths = cols.map((c) => widthOf(file, c));
-  const total = NUMBER_COL + widths.reduce((a, b) => a + b, 0);
+  const numbers = numberCol(file.rows);
+  const total = numbers + widths.reduce((a, b) => a + b, 0);
+  const { rows, height, show, toTop } = useLongList(scroller, file.rows, ROW, ROW + 1);
 
   // A new file starts at the top; a change to this one (a new copy of it) keeps the place and fetches the rows again.
   useEffect(() => {
     setActive([0, 0]);
     setEditing(null);
-    scroller.current?.scrollTo({ top: 0, left: 0 });
+    toTop();
+    scroller.current?.scrollTo({ left: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only for another file
   }, [file.id]);
   const sortBy = sort ? cols.indexOf(sort.key) : -1;
   // A sort by a variable the file no longer has is dropped.
@@ -68,7 +74,6 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     asked.current = new Set();
   }, [file, sort]);
 
-  const rows = useVirtualizer({ count: file.rows, getScrollElement: () => scroller.current, estimateSize: () => ROW, overscan: 12 });
   const columns = useVirtualizer({ horizontal: true, count: cols.length, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4 });
 
   const need = useCallback(
@@ -98,9 +103,8 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     [engine, file, cols.length, say, sort, sortBy],
   );
 
-  const virtualRows = rows.getVirtualItems();
-  const firstPage = Math.floor((virtualRows[0]?.index ?? 0) / PAGE);
-  const lastPage = Math.floor((virtualRows.at(-1)?.index ?? 0) / PAGE);
+  const firstPage = Math.floor((rows[0]?.index ?? 0) / PAGE);
+  const lastPage = Math.floor((rows.at(-1)?.index ?? 0) / PAGE);
   const virtualCols = columns.getVirtualItems();
   const firstBlock = Math.floor((virtualCols[0]?.index ?? 0) / BLOCK);
   const lastBlock = Math.floor((virtualCols.at(-1)?.index ?? 0) / BLOCK);
@@ -116,7 +120,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const goTo = (target: [number, number]) => {
     const to: [number, number] = [Math.min(file.rows - 1, Math.max(0, target[0])), Math.min(cols.length - 1, Math.max(0, target[1]))];
     setActive(to);
-    rows.scrollToIndex(to[0], { align: 'auto' });
+    show(to[0]);
     columns.scrollToIndex(to[1], { align: 'auto' });
   };
 
@@ -220,10 +224,10 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       <p id="grid-how" className="sr-only">
         {t('Press Enter or start typing to change a value, Delete to clear it. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
       </p>
-      <div style={{ height: rows.getTotalSize() + ROW + 1, width: total }} className="relative">
+      <div style={{ height: height + ROW + 1, width: total }} className="relative">
         {/* Column headings stay in view at the top. */}
         <div role="row" aria-rowindex={1} className="sticky top-0 z-20 flex border-b border-divider bg-surface/95 backdrop-blur-sm" style={{ height: ROW + 1, width: total }}>
-          <div role="columnheader" aria-colindex={1} className="sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted" style={{ width: NUMBER_COL }}>
+          <div role="columnheader" aria-colindex={1} className="sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted" style={{ width: numbers }}>
             <span className="sr-only">{t('Case')}</span>#
           </div>
           <div className="relative" style={{ width: columns.getTotalSize() }}>
@@ -256,21 +260,21 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
           </div>
         </div>
 
-        {virtualRows.map((row) => {
+        {rows.map((row) => {
           const loaded = cases.has(Math.floor(row.index / PAGE)) || loadedAt(row.index, virtualCols[0]?.index ?? 0);
           return (
             <div
-              key={row.key}
+              key={row.index}
               role="row"
               aria-rowindex={row.index + 2}
               className={cx('absolute left-0 flex border-b border-divider/70', row.index % 2 === 1 && 'bg-canvas/50')}
-              style={{ top: row.start + ROW + 1, height: ROW, width: total }}
+              style={{ top: row.top + ROW + 1, height: ROW, width: total }}
             >
               <div
                 role="rowheader"
                 aria-colindex={1}
                 className={cx('sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted', active[0] === row.index && 'bg-accent-soft font-semibold text-ink')}
-                style={{ width: NUMBER_COL }}
+                style={{ width: numbers }}
               >
                 {loaded ? caseOf(row.index) : sort ? '' : row.index + 1}
               </div>

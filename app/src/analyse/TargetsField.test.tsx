@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Margin, OptionValue, Procedure, ProcedureOption, Targets } from '../engine/types.ts';
 import { missing } from './spec.ts';
-import { pastedFigures, TargetsField } from './TargetsField.tsx';
+import { TargetsField } from './TargetsField.tsx';
 
 const GENDER: Margin = { vars: ['gender'], title: 'Gender', unanswered: 0, cells: [{ at: ['1'], label: 'Women', n: 287, share: 47.8 }, { at: ['2'], label: 'Men', n: 313, share: 52.2 }] };
 const REGION: Margin = { vars: ['region'], title: 'Region', unanswered: 3, cells: ['North', 'South', 'East'].map((label, i) => ({ at: [String(i + 1)], label, n: 199, share: 33.3 })) };
@@ -42,12 +42,38 @@ describe('population figures', () => {
     expect(screen.getByText('3 cases have no answer.')).toBeTruthy();
   });
 
+  it('goes by the names beside the figures, whatever box and order they are pasted in', async () => {
+    render(<Dialog vars={['region']} />);
+    fireEvent.paste(await box('South, Region'), { clipboardData: { getData: () => 'Region\tCensus 2021\neast\t24.5\nNorth\t40\nSouth\t35.5\nTotal\t100\n' } });
+    expect((value as Targets[])[0]!.cells.map((c) => c.share)).toEqual([40, 35.5, 24.5]);
+  });
+
+  it('says why and changes nothing when a paste does not fit', async () => {
+    render(<Dialog vars={['region']} />);
+    fireEvent.change(await box('North, Region'), { target: { value: '7' } });
+    fireEvent.paste(await box('South, Region'), { clipboardData: { getData: () => '1\n2\n3' } });
+    expect(screen.getByRole('alert').textContent).toContain('You pasted 3 figures and there are 2 boxes from this one down.');
+    expect((value as Targets[])[0]!.cells.map((c) => c.share)).toEqual([7, null, null]);
+    fireEvent.change(await box('South, Region'), { target: { value: '8' } });
+    expect(screen.queryByText(/You pasted/)).toBeNull();
+  });
+
   it('keeps figures when a variable is taken out and put back', async () => {
     const { rerender } = render(<Dialog vars={['gender', 'region']} />);
     fireEvent.change(await box('Men, Gender'), { target: { value: '49' } });
     rerender(<Dialog vars={['region']} />);
     await waitFor(() => expect(value).toHaveLength(1));
     rerender(<Dialog vars={['gender', 'region']} />);
+    expect(((await box('Men, Gender')) as HTMLInputElement).value).toBe('49');
+  });
+
+  it('keeps the figures of a preset opened before any variable is chosen', async () => {
+    function Preset({ vars }: { vars: string[] }) {
+      const [v, setV] = useState<OptionValue>([{ vars: ['gender'], cells: [{ at: ['1'], share: 51 }, { at: ['2'], share: 49 }] }]);
+      return <TargetsField option={option} value={v} vars={vars} crossed={false} start={null} onChange={setV} />;
+    }
+    const { rerender } = render(<Preset vars={[]} />);
+    rerender(<Preset vars={['gender']} />);
     expect(((await box('Men, Gender')) as HTMLInputElement).value).toBe('49');
   });
 
@@ -67,14 +93,6 @@ describe('typing at once', () => {
     render(<TargetsField option={option} value={null} vars={['gender']} crossed={false} start={null} onChange={(v) => said.push(v)} />);
     fireEvent.change(await box('Women, Gender'), { target: { value: '51' } });
     expect((said.at(-1) as Targets[])[0]!.cells[0]!.share).toBe(51);
-  });
-});
-
-describe('reading a pasted column', () => {
-  it('takes the last number of each line', () => {
-    expect(pastedFigures('18 to 24\t11.2\r\n25 to 34\t16.9 %\n')).toEqual([11.2, 16.9]);
-    expect(pastedFigures('1,204,000\n980,500')).toEqual([1204000, 980500]);
-    expect(pastedFigures('Region\n20\n30')).toEqual([20, 30]);
   });
 });
 

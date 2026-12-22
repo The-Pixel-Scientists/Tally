@@ -167,6 +167,14 @@ def test_one_sided_correlation_against_40_digit_arithmetic():
     assert math.exp(post.one_way(False)) == pytest.approx(0.003775094309681047, rel=1e-9)
 
 
+def test_one_sided_far_against_the_data_to_30_digits():
+    """Student's t has no chance a number can hold that far out, and the Bayes factor still has one."""
+    x = np.linspace(-1, 1, 1000)
+    for mean, right in ((2.5, 0.000969202058110106), (0.05, 0.0141821118672582)):
+        post = bayes.one_mean((x - x.mean()) / x.std(ddof=1) + mean, 0, math.sqrt(0.5))
+        assert math.exp(post.one_way(False)) == pytest.approx(right, rel=1e-10)
+
+
 def test_correlations_of_several(s):
     out = s.run("bayes_correlation", vars=["score1", "score2", "age", "visits", "income"])
     rows = out.table("Correlations")["rows"]
@@ -276,7 +284,7 @@ def test_basic_gets_the_answer_in_plain_words_first(s):
             ("bayes_anova", {}, {"vars": ["score1"], "by": ["region"]}, "score1 was highest for "),
             ("bayes_correlation", {}, {"vars": ["score1", "score2"]}, "on a scale where 0 is none"),
             ("bayes_correlation", {}, {"vars": ["score1", "score2", "age"]}, "The closest link of the 3 pairs"),
-            ("bayes_crosstab", {}, {"rows": ["satisfied"], "cols": ["gender"]}, "The share answering “"),
+            ("bayes_crosstab", {}, {"rows": ["satisfied"], "cols": ["gender"]}, "For Satisfied, the share answering “"),
             ("bayes_proportion", {}, {"vars": ["gender"]}, "287 of the 600 cases (48%) are “Women” on Gender, against the 50% you named."),
             ("bayes_regression", {}, {"dependent": ["score2"], "covariates": ["score1", "age"]}, "Together, the 2 predictors go with ")]
     for proc, options, slots, words in runs:

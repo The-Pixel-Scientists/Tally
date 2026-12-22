@@ -18,7 +18,7 @@ import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
 import { GroupsField } from './GroupsField.tsx';
 import { TargetsField } from './TargetsField.tsx';
-import { crossed, defaults, missing, RECORDED, shown } from './spec.ts';
+import { crossed, defaults, missing, RECORDED, shown, toRun } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 import { SpecWarnings } from './SpecWarnings.tsx';
@@ -182,7 +182,11 @@ function Overview() {
 function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   const { file, run, cancelRun, engine, keptSetup, keepSetup, mode, say } = useStore();
   const filled = keptSetup(procedure.id);
-  const [slots, setSlots] = useState<Record<string, string[]>>(() => structuredClone(filled?.slots ?? {}));
+  // A variable may have been renamed or deleted since the choices were kept.
+  const [slots, setSlots] = useState<Record<string, string[]>>(() => {
+    const there = new Set(file?.variables.map((v) => v.name));
+    return Object.fromEntries(Object.entries(filled?.slots ?? {}).map(([slot, names]) => [slot, names.filter((n) => there.has(n))]));
+  });
   const [options, setOptions] = useState<Record<string, OptionValue>>(() => ({ ...defaults(procedure), ...known(procedure, startingOptions(procedure.id)), ...structuredClone(filled?.options ?? {}) }));
   const [running, setRunning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -198,11 +202,11 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   const variables = file?.variables ?? [];
   const needs = procedure.needs_file && !file ? t('Open a file first.') : missing(procedure, slots, options);
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
-  const preview = usePreview({ engine, file, procedure: procedure.id, slots, options, needs, cannotRun: cannotReplay, running });
+  const preview = usePreview({ engine, file, procedure: procedure.id, slots, options: toRun(procedure, slots, options), needs, cannotRun: cannotReplay, running });
 
   async function submit() {
     setRunning(true);
-    await run({ procedure: procedure.id, slots, options });
+    await run({ procedure: procedure.id, slots, options: toRun(procedure, slots, options) });
     setRunning(false);
   }
 
@@ -285,7 +289,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
         {procedure.plugin && (
           <div className="px-7 pb-6">
             <Notice tone="info" title={t('From the plugin {name} {version} by {author}', { name: procedure.plugin.name, version: procedure.plugin.version, author: procedure.plugin.author })}>
-              {t('Tally has not checked its figures. It sees only the variables you choose here.')}
+              {t('Tally has not checked its figures. It sees the variables you choose here, with the weight if it uses one and the name of each group if the file is split.')}
             </Notice>
           </div>
         )}

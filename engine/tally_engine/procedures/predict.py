@@ -13,9 +13,10 @@ from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
-from ..models import FAMILIES, GlmFit, auc, build_design, fit_glm, fit_linear, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
+from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
 from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
+from .sketch import clustered, literal, target, terms
 from .describe import weights_note
 
 CAT = ("nominal", "ordinal")
@@ -57,6 +58,13 @@ def shares(codes: np.ndarray, w, k: int) -> np.ndarray:
     totals = np.bincount(codes, weights=None if w is None else np.asarray(w, dtype="float64"), minlength=k).astype("float64")
     return 100 * totals / totals.sum()
 
+
+
+def large_units(df, covs: list[str]) -> str:
+    """A line for the sketch when a predictor runs to large numbers: Tally evens predictors out before it fits
+    them, and statsmodels' own optimiser, given them as they are, can stop short of the answer."""
+    large = [c for c in covs if df[c].std() > 100]
+    return f"# {' and '.join(large)}: divide by 1,000 or so first, as this fit can stop short with large numbers\n" if large else ""
 
 
 def reference_note(d, skip=()) -> str:
@@ -145,6 +153,13 @@ def varying_groups(ctx, df, y: np.ndarray, fixed: list[str], what: str) -> tuple
     return df[keep], y[keep], f"{gone:,} cases were left out: they are in fixed-effect groups where every case had {what}, which say nothing about the predictors."
 
 
+def without_flat_groups(y: str, fixed: list[str], fam: str) -> str:
+    """varying_groups, as the sketch has it."""
+    keep = f"d.groupby(g)[{y!r}].transform('max') > 0" if fam in ("poisson", "negbin") else f"d.groupby(g)[{y!r}].transform('nunique') > 1"
+    return (f"for _ in range(len(d)):  # leave out the groups whose cases all have the same outcome, until there are none\n    before = len(d)\n    for g in {fixed!r}:\n        d = d[{keep}]\n"
+            "    if len(d) == before:\n        break\n")
+
+
 def binary_outcome(ctx, df, name, event):
     """The 0/1 outcome and the labels of its two categories."""
     levels = ctx.levels(name, df[name])
@@ -160,6 +175,13 @@ def binary_outcome(ctx, df, name, event):
     return (df[name] == target).to_numpy(dtype="float64"), ctx.vlabel(name, target), ctx.vlabel(name, other)
 
 
+def ratios(name: str, b: float, lo: float, hi: float) -> dict:
+    """An odds, rate or hazard ratio and its interval."""
+    if max(b, lo, hi) > 700:             # past this it is beyond what a number can hold
+        raise Problem(f"{name}: a change of one whole unit is so far beyond the range of its values that its ratio is too large to work out. Multiply it by 1,000 or more first, with Compute a variable under Change.")
+    return {"exp": math.exp(b), "exp_lo": math.exp(lo), "exp_hi": math.exp(hi)}
+
+
 def coefficient_rows(d, f, exp: bool = False, std: np.ndarray | None = None, vifs: np.ndarray | None = None, hidden=()) -> list[dict]:
     """One row for each coefficient. d: anything with .names in the order
     of the fit's coefficients. hidden: columns fitted but not listed."""
@@ -171,7 +193,7 @@ def coefficient_rows(d, f, exp: bool = False, std: np.ndarray | None = None, vif
         lo, hi = f.ci(j)
         row = {"term": name, "b": f.beta[j], "se": f.se[j], "stat": stat, "p": p, "lo": lo, "hi": hi}
         if exp and name != "(Intercept)":
-            row.update(exp=math.exp(f.beta[j]), exp_lo=math.exp(lo), exp_hi=math.exp(hi))
+            row.update(ratios(name, f.beta[j], lo, hi))
         if std is not None and j > 0:
             row["beta"] = std[j]
         if vifs is not None and j > 0:
@@ -363,8 +385,10 @@ def regression_linear(ctx, slots, o):
             res.chart(told(hres, headline=f"How far the model of {ctx.short(y_name)} was out",
                            description=f"A histogram of the {fmt_n(len(f.resid))} residuals (observed minus predicted {ctx.short(y_name)}). A model that fits leaves them centred on zero and roughly bell-shaped.",
                            n=len(f.resid)))
-    terms = " + ".join(covs + [f"C({x})" for x in factors + fixed])
-    res.code = ctx.code_intro([y_name] + covs + factors + fixed) + (f"import statsmodels.formula.api as smf\nmodel = smf.{'wls' if ctx.weighted else 'ols'}('{y_name} ~ {terms}', data=df{', weights=w' if ctx.weighted else ''}).fit({'cov_type=' + repr('HC1') if ctx.weighted else ''})\nprint(model.summary())\n")
+    used = [y_name] + covs + factors + fixed + ([cluster] if cluster else [])
+    errors = clustered(cluster) + ", use_t=True" if cluster else "cov_type='HC1', use_t=True" if ctx.weighted else "cov_type='HC3', use_t=True" if robust else ""
+    res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nmodel = smf.{'wls' if ctx.weighted else 'ols'}('{y_name} ~ {terms(covs, factors + fixed)}', data=d{', weights=w[d.index]' if ctx.weighted else ''}).fit({errors})\n"
+                                       "print(model.summary())" + ("  # Tally's standard errors are the survey kind, a little different from these" if ctx.weighted else "") + "\n")
     return res
 
 
@@ -491,8 +515,9 @@ def regression_logistic(ctx, slots, o):
     if o["predicted"] and not fixed:
         for c in covs[:3]:
             res.chart(predicted_chances(ctx, d, f, df, w, c, y_name, yes, int(n)))
-    terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\ndf['outcome'] = (df[{y_name!r}] == df[{y_name!r}].max()).astype(int)\nmodel = smf.logit('outcome ~ {terms}', data=df.dropna()).fit()\nprint(model.summary())\nprint(np.exp(model.params))  # odds ratios\n"
+    used = [y_name] + covs + factors + fixed + ([cluster] if cluster else [])
+    res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nd['outcome'] = (d[{y_name!r}] == {target(df[y_name], y == 1)}).astype(int)\n" + (without_flat_groups("outcome", fixed, "logit") if left_out else "")
+                                       + f"model = smf.logit('outcome ~ {terms(covs, factors + fixed)}', data=d).fit({clustered(cluster)})\nprint(model.summary())\nprint(np.exp(model.params))  # odds ratios\n")
     return res
 
 
@@ -599,9 +624,12 @@ def glm(ctx, slots, o):
     if o["chart"] and ratio and p <= 40:
         res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
                        **ratio_words(rows, ratio_name, ctx.short(y_name), int(n))))
-    sm_family = {"poisson": "Poisson()", "negbin": "NegativeBinomial()", "gamma": "Gamma(sm.families.links.Log())", "logit": "Binomial()", "probit": "Binomial(sm.families.links.Probit())", "gaussian": "Gaussian()"}[fam]
-    terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nmodel = smf.glm('{y_name} ~ {terms}', data=df, family=sm.families.{sm_family}).fit()\nprint(model.summary())\n"
+    sm_family = {"poisson": "Poisson()", "gamma": "Gamma(sm.families.links.Log())", "logit": "Binomial()", "probit": "Binomial(sm.families.links.Probit())", "gaussian": "Gaussian()"}.get(fam)
+    used = [y_name] + covs + factors + fixed + ([exposure] if exposure else []) + ([cluster] if cluster else [])
+    exposed = f", exposure=d[{exposure!r}]" if exposure else ""
+    res.code = ctx.code_intro(used) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\n" + (without_flat_groups(y_name, fixed, fam) if left_out else "") + (
+        large_units(df, covs) + f"model = smf.negativebinomial('{y_name} ~ {terms(covs, factors + fixed)}', data=d{exposed}).fit(maxiter=500)" if fam == "negbin" else f"model = smf.glm('{y_name} ~ {terms(covs, factors + fixed)}', data=d, family=sm.families.{sm_family}{exposed}).fit({clustered(cluster)})") + "\nprint(model.summary())" + (
+        "  # Tally's clustered standard errors are those of R's sandwich package, a little different from these" if cluster and fam in ("gamma", "probit") else "") + "\n"
     return res
 
 
@@ -645,21 +673,15 @@ def regression_multinomial(ctx, slots, o):
               [cases_note(ctx, n) or f"{n:,} cases."])
     dfm = p * m
     if w is None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            r = sm.MNLogit(codes, d.X).fit(method="newton", maxiter=200, disp=False)
-        if not r.mle_retvals.get("converged", True) or not np.all(np.isfinite(r.bse)):
-            raise Problem("The model did not settle on an answer: a category is too small, or the predictors pick one out perfectly. Combine small categories or take a predictor out.")
-        # The model with intercepts alone fits each category's share, so its log likelihood is exact, not fitted:
-        # statsmodels' llnull refits it by Nelder-Mead, which took three quarters of the time on a big file.
+        f = fit_multinomial(codes, d.X)
+        # The model with intercepts alone fits each category's share, so its log likelihood is exact, not fitted.
         llnull = float(sum(c * math.log(c / n) for c in counts if c > 0))
-        chi = 2 * (r.llf - llnull)
+        chi = 2 * (f.llf - llnull)
         pm = float(stats.chi2.sf(chi, dfm))
         cs = 1 - math.exp(-chi / n)
         nag = cs / (1 - math.exp(2 * llnull / n))
         res.table("Model fit", [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("nag", "Nagelkerke R squared"), col("mcf", "McFadden R squared"), col("aic", "AIC")],
-                  [{"chi": chi, "df": dfm, "p": pm, "ll": -2 * r.llf, "nag": nag, "mcf": 1 - r.llf / llnull, "aic": r.aic}])
-        f = GlmFit(np.asarray(r.params).T.ravel(), np.diag(np.asarray(r.bse).T.ravel() ** 2), n, n - d.p * m, np.asarray(r.predict()), "multinomial", False)
+                  [{"chi": chi, "df": dfm, "p": pm, "ll": -2 * f.llf, "nag": nag, "mcf": 1 - f.llf / llnull, "aic": 2 * (d.p * m - f.llf)}])
         fit_text = f"The model was {'significant' if significant(pm) else 'not significant'}, χ²({dfm}) = {fmt_num(chi)}, {fmt_p(pm)}, Nagelkerke R² = {fmt_num(nag, 3)}"
     else:
         if dfm > survey.design_df(w):
@@ -677,7 +699,7 @@ def regression_multinomial(ctx, slots, o):
             row = {"outcome": ctx.vlabel(y_name, order[k + 1]), "term": name, "b": f.beta[at], "se": f.se[at], "stat": stat, "p": pv}
             if j > 0:
                 lo, hi = f.ci(at)
-                row.update(exp=math.exp(f.beta[at]), exp_lo=math.exp(lo), exp_hi=math.exp(hi))
+                row.update(ratios(name, f.beta[at], lo, hi))
             rows.append(row)
     res.table("Coefficients", [col("outcome", ctx.short(y_name, 30), "text", merge=True), col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p"), col("exp", "Relative risk ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
               [f"Each category is compared with “{ctx.vlabel(y_name, refl)}”.", reference_note(d)])
@@ -686,27 +708,11 @@ def regression_multinomial(ctx, slots, o):
     sig = [f"{x['term']} for “{x['outcome']}” (ratio {fmt_num(x['exp'])}, {fmt_p(x['p'])})" for x in rows if "exp" in x and significant(x["p"])]
     res.sentence(fit_text + f", and put {right:.1f}% of cases in the right category. "
                  + ("Compared with “" + ctx.vlabel(y_name, refl) + "”, significant predictors were: " + "; ".join(sig[:6]) + (f"; and {len(sig) - 6} more." if len(sig) > 6 else ".") if sig else "No single predictor was significant on its own."))
-    terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].astype('category').cat.codes\nprint(smf.mnlogit('outcome ~ {terms}', data=d).fit().summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].map({{{', '.join(f'{literal(l)}: {i}' for i, l in enumerate(order))}}})  # 0 is the category the others are compared with\nprint(smf.mnlogit('outcome ~ {terms(covs, factors)}', data=d).fit().summary())\n"
     return res
 
 
 # ---------------------------------------------------------------- ordinal
-
-def quick_ordered(OrderedModel):
-    """statsmodels' OrderedModel with its distribution's own cdf and pdf
-    called straight (the same scipy functions the distribution object calls
-    after checking its arguments). The checks took half of a fit: a model
-    on 300,000 cases went from 13 s to 6 s, with the same figures to the
-    last bit."""
-    class Quick(OrderedModel):
-        def cdf(self, x):
-            return self.distr._cdf(np.asarray(x, dtype="float64"))
-
-        def pdf(self, x):
-            return self.distr._pdf(np.asarray(x, dtype="float64"))
-    return Quick
-
 
 @procedure(
     "regression_ordinal", "predict", "Ordinal regression", "Which things predict an outcome whose categories are in order?",
@@ -716,8 +722,6 @@ def quick_ordered(OrderedModel):
     one_of=ONE_PREDICTOR,
 )
 def regression_ordinal(ctx, slots, o):
-    from statsmodels.miscmodels.ordinal_model import OrderedModel
-
     need_predictors(slots)
     res = Result("Ordinal regression")
     y_name, covs, factors = slots["dependent"][0], slots["covariates"], slots["factors"]
@@ -736,27 +740,14 @@ def regression_ordinal(ctx, slots, o):
     res.table("Cases", [col("cat", ctx.short(y_name), "text"), col("n", "N", "int"), col("pct", "%", "pct")], [{"cat": ctx.vlabel(y_name, l), "n": int(counts[i]), "pct": share[i]} for i, l in enumerate(levels)],
               ["Categories run from lowest to highest in this order.", cases_note(ctx, n) or f"{n:,} cases."])
     if w is None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            model = quick_ordered(OrderedModel)(codes, X, distr=o["link"])
-            r = model.fit(method="bfgs", maxiter=2000, gtol=1e-8, disp=False)
-            null_ll = float(sum(c * math.log(c / n) for c in np.bincount(codes) if c))
-        params = np.asarray(r.params)
-        cov = np.asarray(r.cov_params())
-        if not np.all(np.isfinite(cov)) or np.any(np.diag(cov) <= 0):
-            raise Problem("The model did not settle on an answer: a category is too small, or the predictors pick one out perfectly.")
-        J = np.eye(p + K - 1)
-        for k in range(1, K - 1):
-            J[p + k, p] = 1.0
-            for j in range(1, k + 1):
-                J[p + k, p + j] = math.exp(params[p + j])
-        f = GlmFit(np.r_[params[:p], np.cumsum(np.r_[params[p], np.exp(params[p + 1:])])], J @ cov @ J.T, n, n - p - K + 1, np.empty(0), "ordinal", False)
-        chi = 2 * (float(r.llf) - null_ll)
+        f = fit_ordinal(codes, X, o["link"])
+        null_ll = float(sum(c * math.log(c / n) for c in counts if c))
+        chi = 2 * (f.llf - null_ll)
         pm = float(stats.chi2.sf(chi, p))
         cs = 1 - math.exp(-chi / n)
         nag = cs / (1 - math.exp(2 * null_ll / n))
         res.table("Model fit", [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("nag", "Nagelkerke R squared"), col("mcf", "McFadden R squared"), col("aic", "AIC")],
-                  [{"chi": chi, "df": p, "p": pm, "ll": -2 * float(r.llf), "nag": nag, "mcf": 1 - float(r.llf) / null_ll, "aic": float(r.aic)}])
+                  [{"chi": chi, "df": p, "p": pm, "ll": -2 * f.llf, "nag": nag, "mcf": 1 - f.llf / null_ll, "aic": 2 * (p + K - 1 - f.llf)}])
         fit_text = f"The model was {'significant' if significant(pm) else 'not significant'}, χ²({p}) = {fmt_num(chi)}, {fmt_p(pm)}, Nagelkerke R² = {fmt_num(nag, 3)}. "
     else:
         if p > survey.design_df(w):
@@ -773,34 +764,20 @@ def regression_ordinal(ctx, slots, o):
         lo, hi = f.ci(j)
         row = {"term": name, "b": f.beta[j], "se": se[j], "stat": stat, "p": pv, "lo": lo, "hi": hi}
         if o["link"] == "logit":
-            row.update(exp=math.exp(row["b"]), exp_lo=math.exp(row["lo"]), exp_hi=math.exp(row["hi"]))
+            row.update(ratios(name, row["b"], row["lo"], row["hi"]))
         rows.append(row)
     ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p")] + ([col("exp", "Odds ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if o["link"] == "logit" else [col("lo", "95% CI from"), col("hi", "to")])
     res.table("Coefficients", ccols, rows, ["An odds ratio above 1 means higher categories become more likely as the predictor rises." if o["link"] == "logit" else "A positive B means higher categories become more likely as the predictor rises.", reference_note(d)])
     res.table("Thresholds", [col("cut", "Between", "text"), col("b", "Estimate"), col("se", "Std. error")], [{"cut": f"{ctx.vlabel(y_name, levels[k])} | {ctx.vlabel(y_name, levels[k + 1])}", "b": f.beta[p + k], "se": se[p + k]} for k in range(K - 1)])
     res.sentence(fit_text + effects_sentence(d, rows, exp=o["link"] == "logit").replace("Significant predictors:", "Significant predictors of a higher category:" if o["link"] != "logit" else "Significant predictors of a higher category (change in the odds):"))
-    terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([y_name] + covs + factors) + f"from statsmodels.miscmodels.ordinal_model import OrderedModel\nd = df.dropna(subset={[y_name] + covs + factors!r})\nmodel = OrderedModel.from_formula('{y_name} ~ 0 + {terms}', data=d, distr='{o['link']}').fit(method='bfgs')\nprint(model.summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors) + (
+        f"from statsmodels.miscmodels.ordinal_model import OrderedModel\nd = df.dropna(subset={[y_name] + covs + factors!r})\n{large_units(df, covs)}"
+        + (f"X = pd.get_dummies(d[{covs + factors!r}], columns={factors!r}, drop_first=True, dtype=float)\n" if factors else f"X = d[{covs!r}]\n")
+        + f"model = OrderedModel(d[{y_name!r}].astype('category').cat.as_ordered(), X, distr={o['link']!r}).fit(method='bfgs')\nprint(model.summary())  # the last rows are the lowest cut between two categories, then the log of each step up to the next\n")
     return res
 
 
 # ---------------------------------------------------------------- mixed models
-
-def fixed_effects_cov(X, Z, codes, D, sigma2) -> np.ndarray:
-    """The covariance of a mixed model's fixed effects, (X' V^-1 X)^-1, at
-    the estimated variances: what lme4 and SPSS report. V^-1 is formed a
-    cluster at a time without building V."""
-    q = Z.shape[1]
-    total = np.zeros((X.shape[1], X.shape[1]))
-    order = np.argsort(codes, kind="stable")
-    bounds = np.r_[0, np.cumsum(np.bincount(codes))]
-    for g in range(len(bounds) - 1):
-        idx = order[bounds[g]:bounds[g + 1]]
-        Xg, Zg = X[idx], Z[idx]
-        inner = np.linalg.solve(sigma2 * np.eye(q) + D @ Zg.T @ Zg, D @ Zg.T @ Xg)
-        total += (Xg.T @ Xg - Xg.T @ Zg @ inner) / sigma2
-    return np.linalg.inv(total)
-
 
 @procedure(
     "mixed", "predict", "Linear mixed model", "Which things predict a measure when cases come in clusters, such as pupils in schools or repeat visits?",
@@ -811,8 +788,6 @@ def fixed_effects_cov(X, Z, codes, D, sigma2) -> np.ndarray:
     about="A multilevel model with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, variance components and the intraclass correlation.",
 )
 def mixed(ctx, slots, o):
-    import statsmodels.api as sm
-
     res = Result("Linear mixed model")
     y_name, covs, factors, cluster = slots["dependent"][0], slots["covariates"], slots["factors"], slots["cluster"][0]
     slope = slots["slope"][0] if slots["slope"] else None
@@ -827,32 +802,12 @@ def mixed(ctx, slots, o):
         raise Problem(f"Every case has its own value of {ctx.short(cluster)}, so there are no clusters to model.")
     y = df[y_name].to_numpy(dtype="float64")
     d = build_design(ctx, df, factors=factors, covariates=covs)
-    Z = np.column_stack([np.ones(len(df)), df[slope].to_numpy(dtype="float64")]) if slope else None
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = sm.MixedLM(y, d.X, groups=groups.astype(str).to_numpy(), exog_re=Z)
-        r = None
-        # One optimiser can stop at a poor answer, so two are tried and the
-        # better likelihood kept. BFGS is run to a tight gradient: at its
-        # default it stops while the variances are still moving in the fourth
-        # figure, short of the answer R gives, and where it stops then turns
-        # on how the processor adds up, so the downloaded script could give
-        # other figures from the page on some computers (issue #118).
-        for method, tight in ((["bfgs"], {"gtol": 1e-8}), (["powell", "lbfgs"], {})):
-            try:
-                got = model.fit(reml=o["reml"], method=method, **tight)
-            except Exception:
-                continue
-            if np.all(np.isfinite(got.bse_fe)) and (r is None or got.llf > r.llf + 1e-8):
-                r = got
-    if r is None:
+    f = fit_mixed(y, d.X, pd.factorize(groups)[0], df[slope].to_numpy(dtype="float64") if slope else None, o["reml"])
+    if f is None:
         raise Problem("The model did not settle on an answer. Try without the varying effect, or with fewer predictors.")
     n = len(df)
-    p = d.p
-    cov_re = np.atleast_2d(np.asarray(r.cov_re, dtype="float64"))
-    resid_var = float(r.scale)
-    beta = np.asarray(r.fe_params)
-    se = np.sqrt(np.diag(fixed_effects_cov(d.X, Z if Z is not None else np.ones((n, 1)), pd.factorize(groups)[0], cov_re, resid_var)))
+    cov_re, resid_var = f.between, f.within
+    beta, se = f.beta, np.sqrt(np.diag(f.cov))
     rows = []
     for j, name in enumerate(d.names):
         z = beta[j] / se[j]
@@ -867,18 +822,24 @@ def mixed(ctx, slots, o):
         den = math.sqrt(cov_re[0, 0] * cov_re[1, 1])
         vrows.append({"part": "Correlation of intercept and effect", "var": float(cov_re[0, 1] / den) if den > 0 else None})
     vrows.append({"part": "Within clusters (residual)", "var": resid_var, "sd": math.sqrt(resid_var)})
+    if cov_re[0, 0] == 0 and not slope:
+        res.notice(f"The cases in one cluster of {ctx.short(cluster, 30)} were no more alike than cases from different ones, so the variation between clusters is put at nought.", "info")
+    elif slope and (np.any(np.diag(cov_re) == 0) or abs(cov_re[0, 1]) >= (1 - 1e-6) * math.sqrt(cov_re[0, 0] * cov_re[1, 1])):
+        res.notice(f"There is too little in these data to tell how the effect of {ctx.short(slope, 30)} varies between clusters apart from how the clusters differ overall (R's lme4 calls this a singular fit). "
+                   "Take the average effects as they are, but leave the varying effect out unless you have a reason to keep it.", "warn")
     icc = float(cov_re[0, 0] / (cov_re[0, 0] + resid_var))
     res.table("Variance components", [col("part", "", "text"), col("var", "Variance"), col("sd", "Std. deviation")], vrows,
-              [f"Intraclass correlation = {icc:.3f}: about {icc * 100:.0f}% of the variation left over lies between clusters." if not slope else "", f"{'REML' if o['reml'] else 'Maximum likelihood'} estimates. Log likelihood = {float(r.llf):.2f}."])
+              [f"Intraclass correlation = {icc:.3f}: about {icc * 100:.0f}% of the variation left over lies between clusters." if not slope else "", f"{'REML' if o['reml'] else 'Maximum likelihood'} estimates. Log likelihood = {f.llf:.2f}."])
     # Is the random intercept needed? Compare with the same model without it.
     ols = fit_ols(y, d.X)
     if not slope and not o["reml"]:
         ll0 = -n / 2 * (math.log(2 * math.pi * ols.sse / n) + 1)
-        lr = max(0.0, 2 * (float(r.llf) - ll0))
+        lr = max(0.0, 2 * (f.llf - ll0))
         res.blocks[-1]["footnotes"].append(f"Against a model with no clusters: likelihood-ratio chi-square(1) = {lr:.2f}, {fmt_p(0.5 * float(stats.chi2.sf(lr, 1)))} (halved, as a variance cannot be negative).")
     res.sentence(f"With {int(n_groups)} clusters of {ctx.short(cluster, 30)} allowed for" + (f" (intraclass correlation = {fmt_num(icc, 3)})" if not slope else "") + ", " + effects_sentence(d, rows)[0].lower() + effects_sentence(d, rows)[1:])
-    terms = " + ".join(covs + [f"C({x})" for x in factors]) or "1"
-    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r})\nmodel = smf.mixedlm('{y_name} ~ {terms}', data=d, groups=d[{cluster!r}]{', re_formula=' + repr('~' + slope) if slope else ''}).fit(reml={o['reml']})\nprint(model.summary())\n"
+    shape = terms(covs, factors) or "1"
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r})\nmodel = smf.mixedlm('{y_name} ~ {shape}', data=d, groups=d[{cluster!r}]{', re_formula=' + repr('~' + slope) if slope else ''}).fit(reml={o['reml']}{", method=['powell', 'lbfgs']" if slope else ", method='bfgs', gtol=1e-8"})\nprint(model.summary())  # Tally's standard errors are lme4's, a little different from these\n" + (
+        f"# With an effect that varies, statsmodels can stop short of the answer. In R, lme4 gives Tally's figures:\n#   lmer({y_name} ~ {shape.replace('C(', 'factor(')} + ({slope} | {cluster}), data = df, REML = {str(o['reml']).upper()})\n" if slope else "")
     return res
 
 
@@ -923,12 +884,14 @@ def gee(ctx, slots, o):
             raise Problem("The model could not be fitted to these data. Try fewer predictors, or another kind of outcome.") from None
     beta, se = np.asarray(r.params), np.asarray(r.bse)
     ratio = fam in ("logit", "poisson")
+    if ratio:
+        check_settled(beta, np.asarray(r.cov_naive), d.X, NOUGHT if fam == "poisson" else SEPARATED)
     rows = []
     for j, name in enumerate(d.names):
         z = beta[j] / se[j]
         row = {"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), "lo": beta[j] - 1.959964 * se[j], "hi": beta[j] + 1.959964 * se[j]}
         if ratio and j > 0:
-            row.update(exp=math.exp(row["b"]), exp_lo=math.exp(row["lo"]), exp_hi=math.exp(row["hi"]))
+            row.update(ratios(name, row["b"], row["lo"], row["hi"]))
         rows.append(row)
     alpha = getattr(struct, "dep_params", None)
     info = [{"what": "Cases", "value": len(df)}, {"what": f"Clusters ({ctx.short(cluster, 30)})", "value": n_groups}, {"what": "Largest cluster", "value": int(np.bincount(groups).max())}]
@@ -940,8 +903,7 @@ def gee(ctx, slots, o):
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Robust std. error"), col("stat", "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")]), rows,
               [reference_note(d), "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
     res.sentence(f"Allowing for cases in the same cluster of {ctx.short(cluster, 30)} being alike, " + effects_sentence(d, rows, exp=ratio)[0].lower() + effects_sentence(d, rows, exp=ratio)[1:])
-    terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r})\nmodel = smf.gee('{y_name} ~ {terms}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}()).fit()\nprint(model.summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
     return res
 
 

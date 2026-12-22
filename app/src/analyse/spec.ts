@@ -7,8 +7,15 @@
 import type { OptionValue, Procedure, ProcedureOption, Slot, Targets, Variable, VariableGroup } from '../engine/types.ts';
 import { plural, t, tr } from '../i18n/index.ts';
 
+/** How many different answers a number variable has, those that stand for no answer set aside. A file saved before the
+ * engine counted them has only the count of all its values, which will not do when some stand for no answer. */
+function answersOf(v: Variable): number {
+  return v.stats.answers ?? (v.missing.length > 0 || v.missing_range ? Infinity : v.stats.distinct);
+}
+
 export function fits(slot: Slot, v: Variable): boolean {
-  return slot.measures.includes(v.measure) && slot.types.includes(v.type);
+  if (!slot.types.includes(v.type)) return false;
+  return slot.measures.includes(v.measure) || (!!slot.two && v.measure === 'nominal' && v.type === 'number' && answersOf(v) <= 2);
 }
 
 export function defaults(p: Procedure): Record<string, OptionValue> {
@@ -29,11 +36,22 @@ export function crossed(option: ProcedureOption, slots: Record<string, string[]>
 export const targetsOf = (value: OptionValue | undefined): Targets[] => (Array.isArray(value) ? (value.filter((v) => typeof v === 'object' && 'cells' in v) as Targets[]) : []);
 export const sameVars = (a: string[], b: string[]) => a.length === b.length && a.every((v) => b.includes(v));
 
+/** A groups option as the dialog holds it, with any variable that has since left the slot. */
+export const heldGroups = (value: OptionValue | undefined): VariableGroup[] => (Array.isArray(value) ? (value.filter((v) => typeof v === 'object' && 'items' in v) as VariableGroup[]) : []);
+
 /** A groups option as it stands for these variables: one group holds them all, and none given is one group. */
 export function groupsOf(value: OptionValue | undefined, vars: string[]): VariableGroup[] {
-  const given = Array.isArray(value) ? (value.filter((v) => typeof v === 'object' && 'items' in v) as VariableGroup[]) : [];
+  const given = heldGroups(value);
   if (given.length < 2) return [{ name: given[0]?.name ?? '', items: vars }];
   return given.map((g) => ({ name: g.name, items: vars.filter((v) => g.items.includes(v)) }));
+}
+
+/** The options as the engine is given them: a groups option holds the slot's variables as they stand. The dialog keeps
+ * more than that, so that a variable taken out and put back is still in its group. */
+export function toRun(p: Procedure, slots: Record<string, string[]>, options: Record<string, OptionValue>): Record<string, OptionValue> {
+  const grouped = p.options.filter((o) => o.type === 'groups' && Array.isArray(options[o.id]));
+  if (grouped.length === 0) return options;
+  return { ...options, ...Object.fromEntries(grouped.map((o) => [o.id, groupsOf(options[o.id], slots[o.of ?? ''] ?? [])])) };
 }
 
 /** A factor's name, or its number while it has none. */

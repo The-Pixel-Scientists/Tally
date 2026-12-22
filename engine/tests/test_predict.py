@@ -1,9 +1,13 @@
 """Correlations and regression models, checked against R."""
 
+import numpy as np
+import pandas as pd
 import pytest
 
-from conftest import data, ref
+from conftest import Study, data, ref
 from test_compare import KNOWN, close
+
+from tally_engine.datasets import Problem
 
 
 @pytest.fixture()
@@ -190,10 +194,42 @@ def test_mixed_model(s):
     assert out.table("Clusters")["rows"][0]["value"] == r["n"]
 
 
+def same_as_lmer(out, r):
+    for row, b, se in zip(out.table("Fixed effects")["rows"], r["b"], r["se"], strict=True):
+        close(row["b"], b, 1e-6); close(row["se"], se, 1e-5)
+    v = out.table("Variance components")["rows"]
+    for row, var in zip([v[0], v[1], v[-1]], r["var"], strict=True):
+        close(row["var"], var, 1e-5)
+    close(v[2]["var"], r["corr"], 1e-4)
+    assert f"Log likelihood = {r['ll']:.2f}" in " ".join(out.table("Variance components")["footnotes"])
+
+
 def test_mixed_model_with_a_varying_effect(s):
-    out = s.run("mixed", dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"], slope=["age"])
-    for row, b in zip(out.table("Fixed effects")["rows"], ref("mixed_slope", "b")):
-        close(row["b"], b, 2e-2)
+    """A general optimiser stops short here: it left the variance between clinics 22% too large."""
+    for reml, name in ((True, "mixed_slope"), (False, "mixed_slope_ml")):
+        out = s.run("mixed", {"reml": reml}, dependent=["score1"], covariates=["age"], factors=["gender"], cluster=["clinic"], slope=["age"])
+        same_as_lmer(out, ref(name))
+        assert "singular fit" in " ".join(out.notices())
+
+
+def test_mixed_model_whose_effect_does_vary(files):
+    d = data("study")
+    d["lift"] = d["score1"] + 3 * np.cos(d["clinic"]) + np.sin(d["clinic"]) * d["score2"] / 5
+    d["tiny"], d["huge"] = d["score2"] / 1e4, d["score2"] * 1e4
+    s = Study(files, d)
+    out = s.run("mixed", dependent=["lift"], covariates=["score2"], cluster=["clinic"], slope=["score2"])
+    same_as_lmer(out, ref("mixed_lift"))
+    assert "singular" not in " ".join(out.notices())
+    z = out.table("Fixed effects")["rows"][1]["stat"]
+    for name in ("tiny", "huge"):               # the unit it is in changes nothing
+        close(s.run("mixed", dependent=["lift"], covariates=[name], cluster=["clinic"], slope=[name]).table("Fixed effects")["rows"][1]["stat"], z, 1e-8)
+
+
+def test_mixed_model_whose_clusters_do_not_differ(files):
+    d = pd.DataFrame({"y": np.tile([1.0, 2, 3, 4], 30), "x": np.arange(120) % 7, "g": np.arange(120) // 4})
+    out = Study(files, d).run("mixed", dependent=["y"], covariates=["x"], cluster=["g"])
+    assert out.table("Variance components")["rows"][0]["var"] == 0
+    assert "put at nought" in " ".join(out.notices())
 
 
 def test_gee(s):
@@ -235,3 +271,112 @@ def test_mediation_path_diagram_reads_the_paths_table(s):
     assert [p["b"] for p in c["paths"]] == [rows[0]["b"], rows[1]["b"], rows[3]["b"]] and c["total"]["b"] == rows[2]["b"]
     assert (c["indirect"]["b"], c["indirect"]["lo"], c["indirect"]["hi"]) == (ind["effect"], ind["lo"], ind["hi"])
     assert not s.run("mediation", {"samples": 200, "chart": False}, x=["age"], m=["score1"], y=["score2"]).charts()
+
+
+def test_a_predictor_in_large_units(s):
+    """An income in the tens of thousands beside an age: a general optimiser stops short of the answer, or finds none."""
+    r = ref("large_units")
+    x = dict(covariates=["age", "income"])
+    for name, out in (("cox", s.run("cox", time=["time"], event=["event"], **x)), ("ordinal", s.run("regression_ordinal", dependent=["q1"], **x)),
+                      ("negbin", s.run("glm", {"family": "negbin"}, dependent=["visits"], **x))):
+        for i, term in enumerate(x["covariates"]):
+            row = out.row("Coefficients", term=term)
+            close(row["b"], r[name]["b"][i], 1e-5)
+            close(row["se"], r[name]["se"][i], 1e-2 if name == "negbin" else 1e-5)       # glm.nb takes its spread as known
+        assert "# income: divide by 1,000 or so first" in out.result["code"]
+    close(out.table("Model fit")["rows"][0]["ll"], r["negbin"]["ll"], 1e-8)
+    plain = s.run("cox", time=["time"], event=["event"], covariates=["age"])
+    assert "divide by" not in plain.result["code"]
+
+
+@pytest.mark.parametrize("model", ["cox", "regression_ordinal", "regression_logistic", "regression_multinomial", "glm", "gee"])
+def test_the_unit_a_predictor_is_in_changes_nothing(study, model):
+    df = data("study")
+    df["income"] *= 100
+    df["same"] = (df["income"] - 4e6) / 1e8
+    s = study(df, known=KNOWN)
+    slots, options = {"cox": (dict(time=["time"], event=["event"]), {}), "regression_ordinal": (dict(dependent=["q1"]), {}), "regression_logistic": (dict(dependent=["satisfied"]), {}),
+                      "regression_multinomial": (dict(dependent=["transport"]), {}), "glm": (dict(dependent=["visits"]), {"family": "negbin"}),
+                      "gee": (dict(dependent=["satisfied"], cluster=["clinic"]), {"family": "logit"})}[model]
+    one, other = (s.run(model, options, covariates=["age", v], factors=["gender"], **slots).row("Coefficients", term=v) for v in ("income", "same"))
+    close(one["b"] * 1e8, other["b"], 1e-6); close(one["stat"], other["stat"], 1e-6); close(one["p"], other["p"], 1e-6)
+
+
+def test_a_small_unit_is_not_a_separated_outcome(study):
+    """Whether a model is refused goes by what a predictor does over its values, not by the size of its coefficient."""
+    rng = np.random.default_rng(2)
+    df = data("study")
+    odds = 0.5 * rng.normal(size=len(df))
+    df["rate"], df["year"] = 0.2 + odds / 50, 2000 + rng.integers(0, 25, len(df))
+    df["percent"] = 100 * df["rate"]
+    df["yes"] = (rng.random(len(df)) < 1 / (1 + np.exp(-odds))).astype(int)
+    df["later"] = (rng.random(len(df)) < 1 / (1 + np.exp(-0.2 * (df["year"] - 2012)))).astype(int)
+    df["tiny"] = df["rate"] / 1e5
+    df["club"] = ((df["yes"] == 1) & (rng.random(len(df)) < 0.05)).astype(int)            # its members all said yes
+    s = study(df, known={**KNOWN, **{n: {"measure": "scale"} for n in ("rate", "percent", "tiny", "year")}, "club": {"measure": "nominal"}})
+    models = [("regression_logistic", {}, dict(dependent=["yes"])), ("glm", {"family": "logit"}, dict(dependent=["yes"], fixed=["region"])),
+              ("gee", {"family": "logit"}, dict(dependent=["yes"], cluster=["clinic"])), ("cox", {}, dict(time=["time"], event=["yes"]))]
+    for model, options, slots in models:
+        one, other = (s.run(model, options, covariates=[v], **slots).row("Coefficients", term=v) for v in ("rate", "percent"))
+        close(one["b"], 100 * other["b"], 1e-6); close(one["stat"], other["stat"], 1e-6)
+        with pytest.raises(Problem, match="tiny: a change of one whole unit"):
+            s.run(model, options, covariates=["tiny"], **slots)
+        if model != "cox":
+            with pytest.raises(Problem, match="separate the outcome"):
+                s.run(model, options, factors=["club"], **slots)
+    # the intercept is where the predictors are nought, which for a year is 2,000 years off
+    assert s.run("regression_logistic", dependent=["later"], covariates=["year"]).row("Coefficients", term="year")["b"] == pytest.approx(0.2, abs=0.05)
+    df["none"] = df["visits"].where(df["region"] != 1, 0)
+    for options in ({"family": "poisson"}, {"family": "negbin"}):
+        with pytest.raises(Problem, match="all have a count of nought"):
+            study(df, known=KNOWN).run("glm", options, dependent=["none"], factors=["region"])
+
+
+def test_the_code_shown_for_count_models_gives_the_same_figures(study):
+    df = data("study")
+    df["visits"] = df["visits"].where(df["clinic"] > 2, 0)          # two clinics with no visits at all, left out
+    for family, other in (("poisson", {"exposure": ["score1"]}), ("negbin", {"exposure": ["score1"]}), ("poisson", {})):
+        out = study(df, known=KNOWN).run("glm", {"family": family}, dependent=["visits"], covariates=["age"], factors=["gender"], fixed=["clinic"], **other)
+        space = {"DF": df}
+        exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF.copy()"), space)
+        model = space["model"]
+        row = out.row("Coefficients", term="age")
+        close(model.params["age"], row["b"], 1e-4)
+        assert len(space["d"]) == model.nobs == (df["clinic"] > 2).sum() - df.loc[df["clinic"] > 2, ["age", "score1"][:1 + len(other)]].isna().any(axis=1).sum()
+
+
+def test_very_many_cases_smooth_from_a_sample_and_say_so(monkeypatch):
+    from tally_engine import results
+
+    rng = np.random.default_rng(1)
+    x, e = rng.normal(size=5000), rng.normal(size=5000)
+    check = lambda: results.residual_check(x, e, e, np.full(5000, 0.001), 2)
+    every = check()
+    assert "the smooth lines, Q-Q positions and Cook's distances use every case" in every["note"] and "random 5" not in every["note"]
+    monkeypatch.setattr(results, "SMOOTH_FROM", 3000)
+    some = check()
+    assert "the Q-Q positions and Cook's distances use every case. The smooth lines use a random 3,000." in some["note"]
+    for line in ("fitted", "scale"):
+        assert len(some["smooth"][line]) == 100
+        a, b = np.array(every["smooth"][line]), np.array(some["smooth"][line])
+        assert np.abs(np.interp(np.linspace(-2, 2, 9), *a.T) - np.interp(np.linspace(-2, 2, 9), *b.T)).max() < 0.1
+
+
+def test_the_checks_smooth_lines_are_rs(s):
+    """R's lowess skips along the range by hundredths of it, which a fit at every case does not match."""
+    from tally_engine import results
+
+    r = ref("large_units")["lowess"]
+    df = data("study").dropna(subset=["score1", "age", "income"])
+    X = np.column_stack([np.ones(len(df)), df["age"], df["income"], df["gender"] == 2]).astype(float)
+    y = df["score1"].to_numpy()
+    Q, _ = np.linalg.qr(X)
+    fitted, h = Q @ (Q.T @ y), (Q ** 2).sum(axis=1)
+    resid = y - fitted
+    root = np.sqrt(np.abs(resid / np.sqrt(resid @ resid / (len(y) - 4) * (1 - h))))
+    for of, theirs in ((resid, r["resid"]), (root, r["scale"])):
+        line = np.array(results.smooth_line(fitted, of, points=len(y)))
+        at = np.searchsorted(line[:, 0], np.array(r["x"]) - 1e-9)
+        np.testing.assert_allclose(line[at, 1], theirs, atol=1e-7)
+    # the ends of the line are the ends of the cases
+    assert len(results.smooth_line(fitted, resid)) == 100 and results.smooth_line(fitted, resid)[-1][0] == fitted.max()

@@ -278,7 +278,7 @@ def test_each_chart_is_described_with_its_data_in_every_export(client):
 
     page = client.post(url, json={"format": "html", "images": {key: png}, "charts": charts}, headers=ME).text
     assert f'alt="{said["description"]}"' in page and "<summary>Data behind the chart</summary>" in page
-    assert "<caption>Region</caption>" in page and "<td>North</td>" in page and "Shows the first 2 of 4 bars." in page
+    assert "<caption>Region</caption>" in page and "<th scope=\"row\" class=\"t\">North</th>" in page and "Shows the first 2 of 4 bars." in page
     bare = client.post(url, json={"format": "html", "charts": {key: {"description": "<b>bold</b>", "table": None}}}, headers=ME).text
     assert "<p>&lt;b&gt;bold&lt;/b&gt;</p>" in bare and "[Chart:" not in bare and "<details>" not in bare, "no picture: the words stand in its place"
     own = client.post(url, json={"format": "html"}, headers=ME).text
@@ -1258,6 +1258,31 @@ def test_the_output_as_latex_source_compiles_with_any_engine_and_keeps_its_figur
                                                      r"\ensuremath{\leq} \ensuremath{-}2 \ensuremath{\eta}\textsuperscript{2}")
     assert tex("Zürich “λ” 東京") == r"Zürich “\ensuremath{\lambda}” \TallyOther{東}\TallyOther{京}", "xelatex and lualatex show what pdflatex has no font for"
     assert alt("χ² {x} 5% & y") == "chi2 x 5 y"
+    assert tex("Ħamrun\x07 ŷ") == r"\TallyOther{Ħ}amrun  ŷ", "a letter its fonts lack, and a control character, do not stop pdflatex"
+
+
+def test_a_latex_table_never_runs_off_the_page():
+    """What does not fit wraps, and what still does not is cut into parts
+    that each name the rows. LaTeX would only have warned in its log."""
+    import re
+
+    from tally_engine import latex
+
+    def source(columns, rows, align):
+        out: list[str] = []
+        latex.table({"caption": "Wide", "columns": columns, "rows": rows, "align": align, "note": "Said once."}, out)
+        return "\n".join(out)
+
+    question = "How confident do you feel about speaking up on safety at work, thinking about your own team?"
+    one = source(["Answer", "", "Women", "Men"], [["Yes", f"% within {question}", "1.0%", "2.0%"]], ["start", "start", "end", "end"])
+    widths = [float(w) for w in re.findall(r"p\{([\d.]+)pt\}", one)]
+    assert len(widths) == 1 and widths[0] < latex.PAGE and "part 1" not in one
+    many = source(["Answer", *(f"Country {i}" for i in range(40))], [["Yes", *(str(1000 + i) for i in range(40))]], ["start", *["end"] * 40])
+    parts = many.split(r"\begin{longtable}")[1:]
+    assert len(parts) > 1 and all("Yes & " in p for p in parts) and r"\tiny" not in many and many.count("Said once.") == 1
+    assert [int(n) for n in re.findall(r"& (\d{4})", many)] == [1000 + i for i in range(40)], "every figure is there, in order"
+    odd = source(["Answer", "N"], [["Yes", "1"], ["[Refused]", "2"], ["* Provisional", "3"]], ["start", "end"])
+    assert "{}[Refused] & 2" in odd and "{}* Provisional & 3" in odd, "or LaTeX reads them as part of the line break before"
 
 
 def test_the_word_file_is_built_to_be_read_out(client):
@@ -1316,10 +1341,24 @@ def test_the_column_that_names_the_rows_lines_up_at_the_start_in_every_export(cl
     cells = [c for row in ws.iter_rows() for c in row if c.value in ("Value", "Count", 1, 5, "Total valid")]
     assert {c.value: c.alignment.horizontal for c in cells} == {"Value": "left", "Count": "right", 1: "left", 5: "right", "Total valid": "left"}
     page = export.export([item], meta, "html")[0].decode()
-    assert '<th scope="col" class="t">Value</th>' in page and '<td class="t">1</td>' in page and '<td class="">5</td>' in page
+    assert '<th scope="col" class="t">Value</th>' in page and '<th scope="row" class="t">1</th>' in page and '<td>5</td>' in page
+    assert '<body><main>' in page and '</main></body>' in page                                  # what a screen reader jumps to (#99)
+    bare = [{**item, "blocks": [{**item["blocks"][0], "columns": [{"key": "value", "label": "", "format": "auto"}, *item["blocks"][0]["columns"][1:]]}]}]
+    assert '<thead><tr><td class="t"></td><th scope="col">Count</th>' in export.export(bare, meta, "html")[0].decode()     # no empty headings
     deck = Presentation(io.BytesIO(export.export([item], meta, "pptx")[0]))
     grid = next(sh.table for sl in deck.slides for sh in sl.shapes if sh.has_table)
     assert [str(grid.cell(1, j).text_frame.paragraphs[0].alignment) for j in range(3)] == ["LEFT (1)", "RIGHT (3)", "LEFT (1)"]
+
+
+def test_a_long_report_keeps_every_chart(monkeypatch):
+    """The pictures and words past the 300th were left out, and nothing said so."""
+    from tally_engine import export
+    said = {f"r{i}/0": {"description": f"Chart {i}", "table": None} for i in range(1200)}
+    drawn = {f"r{i}/0": {"light": "<svg/>", "dark": "<svg/>"} for i in range(1200)}
+    assert len(export.chart_words(said)) == len(export.svg_pictures(drawn)) == 1200
+    monkeypatch.setattr(export, "MOST_CHARTS", 1000)
+    with pytest.raises(datasets.Problem, match="Leave some results out"):
+        export.chart_words(said)
 
 
 def test_a_long_chart_table_stays_out_of_printed_reports(client):
@@ -1345,7 +1384,7 @@ def test_a_long_chart_table_stays_out_of_printed_reports(client):
     assert any("200 rows, is in the Excel download" in p.text for p in word.paragraphs)
     book = load_workbook(io.BytesIO(client.post(url, json={"format": "xlsx", "charts": charts}, headers=ME).content))
     assert sum(c.value == "199.5" for ws in book.worksheets for row in ws.iter_rows() for c in row) == 1
-    assert "<td>199.5</td>" in client.post(url, json={"format": "html", "charts": charts}, headers=ME).text
+    assert "<th scope=\"row\" class=\"t\">199.5</th>" in client.post(url, json={"format": "html", "charts": charts}, headers=ME).text
     short = {key: {**charts[key], "table": {**charts[key]["table"], "rows": points[:25]}}}
     kept = client.post(url, json={"format": "blocks", "charts": short}, headers=ME).json()["blocks"]
     assert any(b["kind"] == "table" and b["caption"] == "Points" and len(b["rows"]) == 25 for b in kept)

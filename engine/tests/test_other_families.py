@@ -2,11 +2,13 @@
 missing data, power, meta-analysis and matching, checked against R."""
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from conftest import data, ref
+from conftest import Study, data, ref
 from test_compare import KNOWN, close
 
+from tally_engine.datasets import Problem
 from tally_engine.procedures import run as run_procedure
 
 
@@ -313,6 +315,50 @@ def test_cox(s):
     assert out.table("Cases")["rows"][0]["n"] == r["cox_n"]
 
 
+def test_survival_counts_each_pair_and_each_time():
+    """The running totals against the plain definitions, with ties and without."""
+    from tally_engine.procedures.survival import concordance, log_rank
+
+    rng = np.random.default_rng(4)
+    for rounded in (0, 1, 6):
+        t = rng.exponential(5, 300)
+        t = np.round(t, rounded) if rounded < 6 else t
+        event, risk, codes = rng.random(300) < 0.6, np.round(rng.normal(size=300), 1), rng.integers(0, 3, 300)
+        good = pairs = 0.0
+        for i in np.flatnonzero(event):
+            later = (t > t[i]) | ((t == t[i]) & ~event)
+            good += (risk[later] < risk[i]).sum() + (risk[later] == risk[i]).sum() / 2
+            pairs += later.sum()
+        assert concordance(t, event, risk) == good / pairs
+        expected, V = np.zeros(3), np.zeros((3, 3))
+        for u in np.unique(t[event]):
+            n = np.array([((t >= u) & (codes == j)).sum() for j in range(3)], dtype=float)
+            d, N = ((t == u) & event).sum(), n.sum()
+            expected += d * n / N
+            if N > 1:
+                V += d * (N - d) / (N * N * (N - 1)) * (np.diag(n) * N - np.outer(n, n))
+        out = log_rank(t, event, codes, 3)
+        np.testing.assert_allclose(out["expected"], expected, rtol=1e-10)
+        gap = (out["observed"] - expected)[:2]
+        assert out["chi"] == pytest.approx(gap @ np.linalg.solve(V[:2, :2], gap), rel=1e-9)
+    assert np.isnan(concordance(np.array([1.0, 2.0]), np.array([False, False]), np.zeros(2)))
+
+
+def test_big_files_finish(study):
+    """Time that grew with the square of the cases, or a step in Python for each time, kept these going for minutes."""
+    import time
+
+    rng = np.random.default_rng(1)
+    n = 60_000
+    d = pd.DataFrame({"t": rng.exponential(10, n), "e": rng.integers(0, 2, n), "x": rng.normal(size=n), "y": rng.normal(size=n), "g": rng.integers(1, 4, n)})
+    s = study(d, known={"g": {"measure": "nominal"}})
+    start = time.perf_counter()
+    s.run("kaplan_meier", time=["t"], event=["e"], by=["g"])
+    s.run("cox", time=["t"], event=["e"], covariates=["x"], factors=["g"])
+    s.run("regression_linear", dependent=["y"], covariates=["x"], factors=["g"])
+    assert time.perf_counter() - start < 45         # about 3 seconds here, and several minutes before
+
+
 # ---------------------------------------------------------------- time series
 
 @pytest.fixture()
@@ -539,6 +585,19 @@ def test_matching_takes_the_nearest_free_control_as_a_scan_of_every_one_would():
         tps = -np.sort(-tps)
         cal = (np.inf, 0.05, 0.2, 0.0)[trial % 4]
         assert greedy_matches(tps, cps, cal) == scan(tps, cps, cal), trial
+
+
+def test_effects_too_large_to_be_logs_are_refused_in_words(files):
+    df = pd.DataFrame({"es": [900.0, 1000.0, 1100.0], "se": [1.0, 2.0, 3.0]})
+    with pytest.raises(Problem, match="too large to be the log of a ratio"):
+        Study(files, df).run("meta_analysis", {"exp": True}, effect=["es"], se=["se"])
+
+
+def test_propensity_matching_says_what_stayed_out_of_balance(s):
+    """What is furthest out can be the score itself or one group of a factor, which are not variables of the file."""
+    out = s.run("propensity", {"caliper": 0, "treated": "0"}, treatment=["satisfied"], covariates=["age", "score1"], factors=["gender"])
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert chart["headline"].startswith("Propensity score was still out of balance after matching")
 
 
 def test_propensity_matching(s):

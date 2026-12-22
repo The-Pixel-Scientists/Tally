@@ -95,7 +95,7 @@ def load(data, reading: dict) -> tuple[pd.DataFrame, dict]:
         elif kind == "text":
             df[name] = s.map(lambda x: None if x is None or x != x else code_key(x)).astype("object")
     described = {v["name"]: v for v in variables}
-    described.update({n: {k: v[k] for k in ("label", "measure", "values", "missing", "missing_range", "decimals") if k in v} for n, v in told.items()})
+    described.update({n: {k: v[k] for k in ("label", "measure", "values", "missing", "missing_range", "decimals", "matched") if k in v} for n, v in told.items()})
     names = set(df.columns)
     weight = reading.get("weight")
     design = reading.get("design") if weight else None
@@ -311,7 +311,7 @@ def script(results: list[dict], file_name: str | None, bundled: bool = False) ->
 
 # What a script needs of the engine: the analyses and what they share. The service's own parts (the web
 # service, the exports, the data check) stay behind.
-BUNDLED = ("__init__.py", "bayes.py", "datasets.py", "expressions.py", "memory.py", "models.py", "readers.py", "replay.py", "results.py", "storage.py", "survey.py")
+BUNDLED = ("__init__.py", "bayes.py", "datasets.py", "expressions.py", "factors.py", "gaps.py", "memory.py", "models.py", "ordered.py", "readers.py", "replay.py", "results.py", "storage.py", "survey.py")
 NEEDS = ("pandas", "numpy", "scipy", "statsmodels", "scikit-learn", "pyarrow", "pyreadstat", "openpyxl")
 
 

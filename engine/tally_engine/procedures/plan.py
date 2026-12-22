@@ -13,6 +13,7 @@ from ..datasets import Problem
 from ..models import build_design, fit_glm
 from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, scatter_chart, significant, size_word, told
 from . import Opt, Slot, procedure
+from .sketch import target, terms
 from .predict import binary_outcome
 
 NUM = ("scale", "ordinal")
@@ -259,6 +260,8 @@ def meta_analysis(ctx, slots, o):
     labels = [str(ctx.vlabel(lab, v)) if not hasattr(v, "strftime") else v.strftime("%Y-%m-%d") for v in df[lab]] if lab else [f"Study {i + 1}" for i in range(k)]
     v = se ** 2
     m = meta(y, v, o["model"])
+    if o["exp"] and max(float(np.max(np.abs(y) + 2 * se)), *(abs(m.get(x, 0.0)) for x in ("lo", "hi", "pi_lo", "pi_hi"))) > 700:
+        raise Problem(f"{ctx.short(e_name)} is too large to be the log of a ratio. Turn off “show the ratios”, or take its log first with Compute a variable under Change.")
     tr = (lambda x: math.exp(x)) if o["exp"] else (lambda x: x)
     unit = "Ratio" if o["exp"] else "Effect"
     srows = [{"study": labels[i], "est": tr(y[i]), "lo": tr(y[i] - 1.959964 * se[i]), "hi": tr(y[i] + 1.959964 * se[i]), "w": float(m["weights"][i])} for i in range(k)]
@@ -293,7 +296,10 @@ def meta_analysis(ctx, slots, o):
                        else "How each study's effect sits against its precision",
                        "Each study's effect against its standard error, the most precise at the top. Without small-study bias the points form a symmetrical funnel around the pooled effect."
                        + ("" if eg and k >= 10 else " With fewer than ten studies the shape says little."), n=k, n_label="studies"))
-    res.code = ctx.code_intro([e_name, s_name]) + f"from statsmodels.stats.meta_analysis import combine_effects\nd = df[[{e_name!r}, {s_name!r}]].dropna()\nprint(combine_effects(d[{e_name!r}], d[{s_name!r}] ** 2, method_re='{'dl' if o['model'] == 'dl' else 'iterated'}').summary_frame())\n"
+    tau = {"fixed": "", "dl": "w = 1 / v\nq = (w * (y - (w * y).sum() / w.sum()) ** 2).sum()\ntau2 = max(0, (q - len(y) + 1) / (w.sum() - (w ** 2).sum() / w.sum()))  # DerSimonian and Laird\n",
+           "reml": "for _ in range(500):  # REML\n    w = 1 / (v + tau2)\n    pooled = (w * y).sum() / w.sum()\n    tau2 = max(0, (w ** 2 * ((y - pooled) ** 2 - v)).sum() / (w ** 2).sum() + 1 / w.sum())\n"}[o["model"]]
+    res.code = ctx.code_intro([e_name, s_name]) + (f"d = df[[{e_name!r}, {s_name!r}]].dropna()\ny, v = d[{e_name!r}], d[{s_name!r}] ** 2\ntau2 = 0.0  # how much the true effects vary between studies\n{tau}"
+                                                   "w = 1 / (v + tau2)\nprint('pooled effect', (w * y).sum() / w.sum(), 'standard error', w.sum() ** -0.5, 'tau squared', tau2)\n") + ("print('as a ratio', np.exp((w * y).sum() / w.sum()))\n" if o["exp"] else "")
     return res
 
 
@@ -428,7 +434,7 @@ def propensity(ctx, slots, o):
         worst = max(brows, key=lambda r: abs(r["smd_after"]))
         res.chart(told(bar_chart("Standardised differences before and after matching", [r["term"] for r in brows], [{"name": "Before", "values": [abs(r["smd_before"]) for r in brows]}, {"name": "After", "values": [abs(r["smd_after"]) for r in brows]}], y_label="Absolute standardised difference", decimals=2, horizontal=True) | {"bounds": [0.1], "bounds_name": "0.1, usually taken as balanced"},
                        f"Every variable was balanced after matching (largest difference {fmt_num(abs(worst['smd_after']))})" if abs(worst["smd_after"]) < 0.1
-                       else f"{ctx.short(worst['term'], 40)} was still out of balance after matching ({fmt_num(abs(worst['smd_after']))})",
+                       else f"{worst['term']} was still out of balance after matching ({fmt_num(abs(worst['smd_after']))})",
                        f"How far apart the treated and untreated cases were on the propensity score and each of the {len(brows) - 1} variable{'s' if len(brows) > 2 else ''}, in standard deviations, before and after matching."
                        " Below 0.1 is usually taken as balanced.", n=2 * len(pairs)))
     if o["save"]:
@@ -440,6 +446,8 @@ def propensity(ctx, slots, o):
         known["Pair_"] = {"label": "Matched pair number", "measure": "nominal"}
         known["Propensity_"] = {"label": "Propensity score", "measure": "scale"}
         res.new_file = {"name": f"{ctx.meta.get('name', 'File')} (matched)", "frame": keep.sort_values("Pair_", kind="stable").reset_index(drop=True), "known": known}
-    terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([t_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[t_name] + covs + factors!r}).copy()\nd['treated'] = (d[{t_name!r}] == d[{t_name!r}].max()).astype(int)\nd['score'] = smf.logit('treated ~ {terms}', d).fit().predict()\nprint(d.groupby('treated')['score'].describe())\n"
+    use = [t_name] + covs + factors + ([out_name] if out_name else [])
+    res.unsaid.append("the matching, and what follows from it")
+    res.code = ctx.code_intro(use) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={use!r}).copy()\nd['treated'] = (d[{t_name!r}] == {target(df[t_name], t)}).astype(int)\n"
+                                      f"d['score'] = smf.logit('treated ~ {terms(covs, factors)}', d).fit().predict()\nprint(d.groupby('treated')['score'].describe())\n")
     return res

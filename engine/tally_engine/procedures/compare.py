@@ -13,7 +13,7 @@ from .. import survey
 from ..datasets import Problem
 from ..models import build_design, emm, fit_ols, pairwise
 from ..results import Result, bar_chart, chance, col, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
-from . import WEIGHT_COL as W, Opt, Slot, procedure
+from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, small_base_notice, weights_note
 
 CAT = ("nominal", "ordinal")
@@ -107,7 +107,8 @@ def means(ctx, slots, o):
                            description=f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: "
                                        + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=2) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
-    res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', 'mean', 'std']))\n"
+    res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', 'mean', 'std']))\n" + (
+        f"from scipy import stats\nprint(stats.f_oneway(*[g[{slots['vars'][0]!r}].dropna() for _, g in df.groupby({by[0]!r})]))\n" if o["anova"] else "")
     return res
 
 
@@ -158,10 +159,11 @@ def ttest_one(ctx, slots, o):
 )
 def ttest_independent(ctx, slots, o):
     res = Result("Independent-samples t-test")
-    by = slots["by"][0]
+    by, pair = slots["by"][0], None
     for name in slots["vars"]:
         df = ctx.frame([name, by], numeric=[name])
         a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
+        pair = pair or (plain_code(a), plain_code(b))       # for the code, which shows the first measure
         df = df[df[by].isin([a, b])]
         x1, x2 = df.loc[df[by] == a, name].to_numpy(dtype="float64"), df.loc[df[by] == b, name].to_numpy(dtype="float64")
         if min(len(x1), len(x2)) < 2:
@@ -226,7 +228,7 @@ def ttest_independent(ctx, slots, o):
                              + ("does not include zero." if main_ci[0] > 0 or main_ci[1] < 0 else "includes zero.")),
                 n=(rows[0].get("n") or 0) + (rows[1].get("n") or 0)))
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.ttest_ind(groups[0], groups[1], equal_var=False))  # Welch\n"
+    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [df.loc[df[{by!r}] == g, {n0!r}].dropna() for g in {pair!r}]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.ttest_ind(groups[0], groups[1], equal_var=False))  # Welch\n"
     return res
 
 
@@ -260,7 +262,8 @@ def ttest_paired(ctx, slots, o):
               [{"pair": f"{ctx.short(a, 30)} − {ctx.short(b, 30)}", **dd, "t": t, "df": dfree, "p": p, "d": dz}],
               [f"The two measures correlate r = {r:.3f} ({fmt_p(float(rp))})" + (", unweighted." if ctx.weighted else "."), "Cohen's d here is the mean difference divided by the standard deviation of the differences."])
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
-    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {fmt_num(da['mean'])} ({ctx.short(a)}) to {fmt_num(db['mean'])} ({ctx.short(b)}): "
+    first, second = ctx.short_pair(a, b)
+    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {fmt_num(da['mean'])} ({first}) to {fmt_num(db['mean'])} ({second}): "
               f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p)}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fmt_num(da['mean'])}, SD = {fmt_num(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fmt_num(db['mean'])}, SD = {fmt_num(db['sd'])}), "
@@ -312,34 +315,33 @@ def anova_rows(a) -> list[dict]:
             {"source": "Total", "ss": a["ssb"] + a["ssw"], "df": a["dfb"] + a["dfw"], "_total": True}]
 
 
+def ranged(groups: list[np.ndarray], spread) -> list[dict]:
+    """Every pair of groups compared by the studentized range.
+    spread: two groups' (standard error of the difference, degrees of freedom)."""
+    out, dfs = [], []
+    for i, j in itertools.combinations(range(len(groups)), 2):
+        se, dfree = spread(groups[i], groups[j])
+        out.append({"i": i, "j": j, "diff": float(groups[i].mean() - groups[j].mean()), "se": float(se)})
+        dfs.append(dfree)
+    known = [n for n, pair in enumerate(out) if pair["se"] > 0]
+    ps, widths = np.full(len(out), np.nan), np.full(len(out), np.nan)
+    if known:
+        se, dfs = np.array([out[n]["se"] for n in known]) / math.sqrt(2), np.array(dfs)[known]
+        ps[known] = studentized.sf(np.array([abs(out[n]["diff"]) for n in known]) / se, len(groups), dfs)
+        widths[known] = studentized.isf(0.05, len(groups), dfs) * se
+    return [{**pair, "p": float(p), "lo": pair["diff"] - float(h), "hi": pair["diff"] + float(h)} for pair, p, h in zip(out, ps, widths)]
+
+
 def games_howell(groups: list[np.ndarray]) -> list[dict]:
-    k = len(groups)
-    out = []
-    for i, j in itertools.combinations(range(k), 2):
-        a, b = groups[i], groups[j]
+    def spread(a, b):
         va, vb = a.var(ddof=1) / len(a), b.var(ddof=1) / len(b)
-        se = math.sqrt(va + vb)
-        dfree = (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1))
-        diff = a.mean() - b.mean()
-        q = abs(diff) / (se / math.sqrt(2)) if se > 0 else float("nan")
-        p = float(stats.studentized_range.sf(q, k, dfree))
-        h = stats.studentized_range.ppf(0.95, k, dfree) * se / math.sqrt(2)
-        out.append({"i": i, "j": j, "diff": float(diff), "se": float(se), "p": p, "lo": float(diff - h), "hi": float(diff + h)})
-    return out
+        return math.sqrt(va + vb), (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1)) if va + vb > 0 else float("nan")
+
+    return ranged(groups, spread)
 
 
 def tukey(groups: list[np.ndarray], mse: float, dfw: int) -> list[dict]:
-    k = len(groups)
-    out = []
-    for i, j in itertools.combinations(range(k), 2):
-        a, b = groups[i], groups[j]
-        se = math.sqrt(mse * (1 / len(a) + 1 / len(b)))
-        diff = a.mean() - b.mean()
-        q = abs(diff) / (se / math.sqrt(2))
-        p = float(stats.studentized_range.sf(q, k, dfw))
-        h = stats.studentized_range.ppf(0.95, k, dfw) * se / math.sqrt(2)
-        out.append({"i": i, "j": j, "diff": float(diff), "se": float(se), "p": p, "lo": float(diff - h), "hi": float(diff + h)})
-    return out
+    return ranged(groups, lambda a, b: (math.sqrt(mse * (1 / len(a) + 1 / len(b))), dfw))
 
 
 def bonferroni(groups: list[np.ndarray], mse: float, dfw: int) -> list[dict]:
@@ -392,6 +394,7 @@ def anova_oneway(ctx, slots, o):
 
     res = Result("One-way ANOVA")
     by = slots["by"][0]
+    compared = ""              # the post hoc test the first measure had
     for name in slots["vars"]:
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
@@ -435,6 +438,7 @@ def anova_oneway(ctx, slots, o):
             res.table("Effect size", [col("measure", "", "text"), col("value", "Value")], [{"measure": "Eta squared", "value": a["eta2"]}, {"measure": "Omega squared", "value": a["omega2"]}], ["Eta squared: about 0.01 is small, 0.06 medium, 0.14 large."])
             unequal = lev.pvalue < 0.05
             choice = o["posthoc"] if o["posthoc"] != "auto" else ("games_howell" if unequal else "tukey")
+            compared = compared or choice
             pairs, post_hoc_name = [], ""
             if choice != "none" and len(levels) > 2 and len(levels) <= 20:
                 mse = a["ssw"] / a["dfw"]
@@ -468,7 +472,10 @@ def anova_oneway(ctx, slots, o):
                                        + listed(sorted(((lab, r["mean"]) for lab, r in zip(labels, rows) if r.get("mean") is not None), key=lambda x: -x[1]), suffix="", decimals=2) + f" ({fmt_p(p)}).",
                            n=sum(r.get("n") or 0 for r in rows)))
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\nprint(stats.tukey_hsd(*groups))\n"
+    if compared == "bonferroni":
+        res.unsaid.append("the Bonferroni comparisons")
+    res.code = ctx.code_intro(slots["vars"] + [by]) + (f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\n"
+                                                       + {"tukey": "print(stats.tukey_hsd(*groups))\n", "games_howell": "print(stats.tukey_hsd(*groups, equal_var=False))  # Games-Howell\n"}.get(compared, ""))
     return res
 
 

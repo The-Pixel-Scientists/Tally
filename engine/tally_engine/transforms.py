@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import duck, survey
-from .datasets import BASES, NAME_RE, Problem, apply_missing, clean_name, code_key, missing_mask, plain_letters
+from .datasets import BASES, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
@@ -401,6 +401,8 @@ def edit_variable(meta, df, o):
     if "missing_range" in o:
         r = o["missing_range"]
         var["missing_range"] = None if not r or (r[0] in (None, "") and r[1] in (None, "")) else [None if r[0] in (None, "") else float(r[0]), None if r[1] in (None, "") else float(r[1])]
+    if "missing" in o or "missing_range" in o:
+        count_answers(var)
     if "decimals" in o and var["type"] == "number":
         var["decimals"] = max(0, min(10, int(o["decimals"])))
     new_name = o.get("rename")
@@ -414,6 +416,10 @@ def edit_variable(meta, df, o):
         meta["split"] = [new_name if s == n else s for s in meta.get("split") or []]
         for s in meta.get("sets") or []:
             s["vars"] = [new_name if v == n else v for v in s["vars"]]
+        for matched in [v["matched"] for v in meta["variables"] if v.get("matched")]:       # what a weight was matched to (#296)
+            matched["start"] = new_name if matched["start"] == n else matched["start"]
+            for m in matched["margins"]:
+                m["vars"] = [new_name if v == n else v for v in m["vars"]]
         if meta.get("filter") and n in _safe_names(meta["filter"]["expr"]):
             meta["filter"]["expr"] = re.sub(rf"\b{re.escape(n)}\b", new_name, meta["filter"]["expr"])
         return {"df": df.rename(columns={n: new_name}), "known": {new_name: var}, "say": f"{n} renamed {new_name}."}
@@ -883,6 +889,11 @@ def apply(files, file_id: str, op: str, o: dict, by: str | None = None) -> dict:
     by: who asked, when it was not the person ("assistant"), kept on the step."""
     if op not in OPS:
         raise Problem("There is no such change.", 404)
+    with files.changing(file_id):       # one change at a time, each on what the last one left
+        return _apply(files, file_id, op, o, by)
+
+
+def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     meta = files.read_meta(file_id)
     o = o if isinstance(o, dict) else {}
     needs_data = op not in META_ONLY and not (op == "variable" and not o.get("rename") and "type" not in o) and not (op == "select" and o.get("mode") == "all")

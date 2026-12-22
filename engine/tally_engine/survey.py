@@ -24,6 +24,12 @@ A stratum with a single cluster has no spread of its own to measure; its
 cluster is measured about nought instead (R's survey.lonely.psu = "adjust"),
 which errs on the cautious side, and the result says so.
 
+A weight that raking or post-stratification made can also carry what it was
+matched to (Known), when the person says those figures are known for certain.
+The part of an estimate that the known figures explain then does not vary
+from sample to sample, and is taken out before the spread is measured
+(#296): survey::calibrate, then svymean.
+
 The weights of the cases reach these functions as an array. On a weighted
 file that array is a Weights: it remembers each case's stratum and
 cluster, and a selection of it (w[mask]) remembers them for the cases
@@ -51,17 +57,19 @@ class Design:
     """How the cases in hand were sampled: each one's stratum and cluster,
     and the number of clusters every stratum has in the whole sample."""
 
-    def __init__(self, stratum: np.ndarray, cluster: np.ndarray, clusters_in: np.ndarray, own: bool = False):
+    def __init__(self, stratum: np.ndarray, cluster: np.ndarray, clusters_in: np.ndarray, own: bool = False, known: "Known | None" = None, rows: np.ndarray | None = None):
         self.stratum = stratum            # each case's stratum, as a whole number from 0
         self.cluster = cluster            # each case's cluster, numbered so that no two strata share one
         self.clusters_in = clusters_in    # clusters in each stratum of the whole sample, by stratum number
         self.own = own                    # every case its own cluster (no clusters named): nothing to group
+        self.known = known                # the population figures the weights were matched to, for the whole sample
+        self.rows = rows                  # with known: each case's place in the whole sample
 
     def take(self, key) -> "Design":
         """The design of some of these cases: a domain of the same sample.
         A selection that may repeat a case (by position) is grouped again."""
         kept = self.own and (isinstance(key, slice) or getattr(key, "dtype", None) == bool)
-        return Design(self.stratum[key], self.cluster[key], self.clusters_in, kept)
+        return Design(self.stratum[key], self.cluster[key], self.clusters_in, kept, self.known, None if self.known is None else self.rows[key])
 
     def strata(self) -> tuple[np.ndarray, np.ndarray]:
         """The strata among the cases in hand, and each case's place among
@@ -89,6 +97,8 @@ class Design:
         z = np.asarray(z, dtype="float64")
         if z.ndim == 1:
             z = z[:, None]
+        if self.known is not None:
+            return self.known.total_cov(z, self.rows)
         if self.own:                      # each case is its cluster's total, as on a weight alone
             totals = z
             strata, where_s = self.strata()
@@ -107,6 +117,103 @@ class Design:
         if many.any():
             v -= (sums[many] / (n_h[many] - 1)[:, None]).T @ sums[many]
         return v
+
+
+class Known:
+    """The population figures a file's weights were matched to, over the
+    whole sample: each case's category in each margin, its weight, the
+    weight it started from, and the design.
+
+    A total Z of w u, over whichever cases, is then as precise as the total
+    of w e, where e is what is left of u (nought for a case outside the
+    domain) after regressing it on the margins' categories with the starting
+    weights: the calibration residuals of Deville and Särndal (1992), as
+    survey::calibrate leaves them for svyrecvar. A case outside the domain
+    has a residual too, so the sum runs over the whole sample.
+
+    blanks: for each margin, the number of its category for the cases with
+    no answer, or None. Their share k is this sample's and nobody knows the
+    population's, so the raking gives category c the share s_c of the cases
+    that did answer: what is known is that the total of w (I_c - s_c A) is
+    nought, A being 1 for a case with an answer. The part taken out of u is
+    then the sum of b_c (I_c - s_c A) and a constant, in place of the sum of
+    b_c I_c, with the same slopes b. With no blanks the two are the same."""
+
+    FIXED = 1e-9        # a variance this small beside its ordinary one is nought but for rounding
+
+    def __init__(self, w: np.ndarray, start: np.ndarray, margins: list[np.ndarray], whole: Design, blanks: list[int | None] | None = None):
+        from scipy import sparse
+
+        n = len(w)
+        self.w, self.whole = np.asarray(w, dtype="float64"), whole
+        sizes = [int(c.max()) + 1 for c in margins]
+        begin = np.cumsum([0, *sizes[:-1]])
+        at = np.concatenate([c + b for c, b in zip(margins, begin)])
+        self.X = sparse.csr_matrix((np.ones(n * len(margins)), (np.tile(np.arange(n), len(margins)), at)), shape=(n, sum(sizes)))
+        self.ratio = np.asarray(start, dtype="float64") / self.w
+        self.inverse = np.linalg.pinv(np.asarray((self.X.T @ sparse.diags(np.asarray(start, dtype="float64")) @ self.X).todense()), hermitian=True)
+        if any(b is not None for b in blanks or []):
+            everyone = np.zeros(sum(sizes))         # a column of ones is the sum of the first margin's
+            everyone[: sizes[0]] = 1.0
+            known = np.eye(sum(sizes))              # each column of X as what is known of it, in terms of X's own columns
+            for c, first, size, blank in zip(margins, begin, sizes, blanks):
+                if blank is None:
+                    continue
+                share = np.bincount(c, weights=self.w, minlength=size) / self.w.sum()
+                k = share[blank]
+                for i in range(size):
+                    if i == blank:
+                        known[:, first + i] = k * everyone
+                    else:                           # I - s A + s (1 - k), and A is 1 less the blanks' column
+                        s = share[i] / (1 - k)
+                        known[first + blank, first + i] += s
+                        known[:, first + i] -= s * k * everyone
+            self.inverse = known @ self.inverse
+
+    def total_cov(self, z: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        everyone = np.zeros((len(self.w), z.shape[1]))
+        np.add.at(everyone, rows, z)
+        slopes = self.inverse @ (self.X.T @ (self.ratio[:, None] * everyone))
+        plain = self.whole.total_cov(everyone)
+        cov = self.whole.total_cov(everyone - self.w[:, None] * (self.X @ slopes))
+        return plain if self.fixes(cov, plain) else cov
+
+    def cells(self, cell: np.ndarray, K: int, w: np.ndarray, p: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        """total_cov of the scores w (e - p), e being each case's cell of K,
+        without writing them out (see cells_cov)."""
+        from scipy import sparse
+
+        n, whole = len(self.w), self.whole
+        A = sparse.coo_matrix((w, (rows, cell)), shape=(n, K)).tocsr()
+        b = sparse.csr_matrix(np.bincount(rows, weights=w, minlength=n)[:, None])
+        parts = sparse.hstack([A, b, sparse.diags(self.w) @ self.X]).tocsr()
+        if not whole.own:
+            clusters, first, where = np.unique(whole.cluster, return_index=True, return_inverse=True)
+            parts = sparse.csr_matrix((np.ones(n), (where, np.arange(n))), shape=(len(clusters), n)) @ parts
+            stratum = whole.stratum[first]
+        else:
+            stratum = whole.stratum
+        strata, where_s = np.unique(stratum, return_inverse=True)
+        n_h = whole.clusters_in[strata].astype("float64")
+        many = n_h > 1
+        scale = np.where(many, n_h / np.where(many, n_h - 1, 1.0), 1.0)[where_s]
+        S = np.asarray((parts.T @ sparse.diags(scale) @ parts).todense())
+        if many.any():
+            sums = np.asarray((sparse.csr_matrix((np.ones(len(where_s)), (where_s, np.arange(len(where_s)))), shape=(len(n_h), len(where_s))) @ parts).todense())
+            S -= (sums[many] / (n_h[many] - 1)[:, None]).T @ sums[many]
+        about = np.vstack([np.eye(K), -p[None, :], np.zeros((self.X.shape[1], K))])        # the scores as sums of the columns of parts
+        slopes = self.inverse @ (np.asarray((self.X.T @ sparse.diags(self.ratio) @ A).todense()) - (self.X.T @ (self.ratio[:, None] * b.toarray())) * p)
+        left = about.copy()
+        left[K + 1:] = -slopes
+        plain, cov = about.T @ S @ about, left.T @ S @ left
+        return plain if self.fixes(cov, plain) else cov
+
+    def fixes(self, cov: np.ndarray, plain: np.ndarray) -> bool:
+        """The known figures settle every one of these totals: the share of
+        a category the weights were matched to, say. It has no margin of
+        error left, and a test of it would divide by nought, so it keeps its
+        ordinary one."""
+        return bool(np.trace(cov) <= self.FIXED * np.trace(plain))
 
 
 class Weights(np.ndarray):
@@ -249,6 +356,8 @@ def cells_cov(cell: np.ndarray, K: int, w: np.ndarray) -> tuple[np.ndarray, np.n
     w = np.asarray(w, dtype="float64")
     n, W = len(w), float(np.sum(w))
     p = np.bincount(cell, weights=w, minlength=K) / W
+    if design is not None and design.known is not None:
+        return p, design.known.cells(cell, K, w, p, design.rows) / (W * W)
     if design is None:                      # every case its own cluster, in one stratum
         where = np.arange(n)
         where_s = np.zeros(n, dtype="int64")

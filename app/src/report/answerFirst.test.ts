@@ -9,7 +9,7 @@ import { answerFirst, expertOrder } from './ResultCard.tsx';
 
 it('puts the answer, any warning and the chart before the statistics, keeping each block its own number', () => {
   const blocks = [
-    { type: 'heading', text: 'Ranks' },
+    { type: 'text', text: 'Ranks' },
     { type: 'sentence', text: 'Confidence rose.' },
     { type: 'table' },
     { type: 'sentence', text: 'A second sentence.' },
@@ -29,4 +29,17 @@ it('leads Basic with the everyday-words answer, and leaves it out of Expert', ()
   ] as unknown as Block[];
   expect(answerFirst(blocks)).toEqual([2, 3, 0, 1]);
   expect(expertOrder(blocks)).toEqual([0, 1, 3]);
+});
+
+it('keeps the answer for each group of a split file under its heading', () => {
+  const blocks = [
+    { type: 'heading', text: 'Region = North' },
+    { type: 'table' },
+    { type: 'sentence', text: 'Women scored higher.', plain: true },
+    { type: 'chart' },
+    { type: 'heading', text: 'Region = South' },
+    { type: 'table' },
+    { type: 'sentence', text: 'Men scored higher.', plain: true },
+  ] as unknown as Block[];
+  expect(answerFirst(blocks)).toEqual([0, 2, 3, 1, 4, 6, 5]);
 });

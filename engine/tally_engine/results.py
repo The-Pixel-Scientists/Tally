@@ -103,10 +103,12 @@ def significant(p, alpha: float = 0.05) -> bool:
 
 def chance(p, what: str = "difference") -> str:
     """Whether a finding is likely to be chance, in everyday words, for
-    Basic's first sentence (#275)."""
+    Basic's first sentence (#275). It says nothing about size, which p does
+    not measure: a large gap between few cases can easily be chance, and a
+    tiny one between very many is not."""
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return ""
-    return f"A {what} this large is unlikely to be chance." if significant(p) else f"A {what} this small could easily be chance."
+    return f"This {what} is unlikely to be chance alone." if significant(p) else f"This {what} could easily be chance."
 
 
 def size_word(value: float, cuts: tuple[float, float, float], words=("negligible", "small", "medium", "large")) -> str:
@@ -123,6 +125,7 @@ class Result:
         self.procedure = procedure
         self.blocks: list[dict] = []
         self.code: str = ""
+        self.unsaid: list[str] = []         # what those lines leave out of what the person asked for (procedures/sketch.py)
         # What an analysis may leave behind when the person asks for it:
         # new variables for the file ([{name, label, measure, values, value_labels?, weight?}],
         # values a Series on the file's row numbers; weight: the file is weighted by it from then on) and a whole new file
@@ -243,13 +246,20 @@ def answer_first(blocks: list[dict]) -> list[dict]:
     """A result with one finding opens with it: the sentence in plain words
     goes above the tables it was written from, so a reader has the answer
     before the working. A result with several findings (one for each measure,
-    say) keeps each sentence beside its own tables."""
-    plain = [b for b in blocks if b.get("plain")]          # Basic's everyday words (#275) lead, wherever a notice was put
-    rest = [b for b in blocks if not b.get("plain")]
-    at = [i for i, b in enumerate(rest) if b["type"] == "sentence"]
-    if len(at) == 1 and at[0] != 0:
-        rest = [rest[at[0]], *rest[: at[0]], *rest[at[0] + 1:]]
-    out = [*plain, *rest]
+    say) keeps each sentence beside its own tables. Under a heading, as each
+    group of a split file is, the same holds for what the heading covers, and
+    nothing leaves it: a finding away from its heading is about no one."""
+    out: list[dict] = []
+    starts = [i for i, b in enumerate(blocks) if b["type"] == "heading"]
+    for a, z in zip([0, *starts], [*starts, len(blocks)]):
+        part = blocks[a:z]
+        head = [part.pop(0)] if part and part[0]["type"] == "heading" else []
+        plain = [b for b in part if b.get("plain")]        # Basic's everyday words (#275) lead, wherever a notice was put
+        rest = [b for b in part if not b.get("plain")]
+        at = [i for i, b in enumerate(rest) if b["type"] == "sentence"]
+        if len(at) == 1 and at[0] != 0:
+            rest = [rest[at[0]], *rest[: at[0]], *rest[at[0] + 1:]]
+        out += [*head, *plain, *rest]
     return blocks if out == blocks else out
 
 
@@ -413,14 +423,29 @@ def ppoints(n: int) -> np.ndarray:
     return (np.arange(1, n + 1) - a) / (n + 1 - 2 * a)
 
 
+SMOOTH_FROM = 100_000       # a smooth line over more cases than this is worked out from a random this many
+
+
+def smooth_line(x, y, *, seed=1, points=100) -> list[list[float]]:
+    """R's lowess(x, y) with its own defaults: a span of two thirds, three
+    rounds that play down outliers, and a fit at every hundredth of the range
+    with straight lines between. That last is what keeps it quick: a fit at
+    every case takes time that grows with the square of their number."""
+    from statsmodels.nonparametric.smoothers_lowess import lowess
+
+    if len(x) > SMOOTH_FROM:
+        some = np.random.default_rng(seed).choice(len(x), size=SMOOTH_FROM, replace=False)
+        x, y = x[some], y[some]
+    out = lowess(y, x, frac=2 / 3, it=3, delta=0.01 * float(np.ptp(x)), return_sorted=True)
+    return [[float(a), float(b)] for a, b in out[np.unique(np.linspace(0, len(out) - 1, points).astype(int))]]
+
+
 def residual_check(fitted, resid, std_resid, leverage, n_params, *, limit=2000, seed=1):
     """The four standard checks of a linear model (R's plot.lm): residuals
     against fitted values, a normal Q-Q plot of the standardised residuals,
     scale-location, and standardised residuals against leverage with Cook's
-    distance 0.5 and 1 marked. Smooth lines are lowess (f = 2/3, 3
-    iterations, as R) over every case; points are a random `limit` of them."""
-    from statsmodels.nonparametric.smoothers_lowess import lowess
-
+    distance 0.5 and 1 marked. Smooth lines are R's lowess (smooth_line);
+    points are a random `limit` of the cases."""
     fitted, resid, sres, lev = (np.asarray(v, dtype="float64") for v in (fitted, resid, std_resid, leverage))
     n = len(fitted)
     cook = sres ** 2 * lev / (np.clip(1 - lev, 1e-12, None) * n_params)
@@ -428,13 +453,9 @@ def residual_check(fitted, resid, std_resid, leverage, n_params, *, limit=2000, 
     note = None
     if n > limit:
         idx = np.sort(np.random.default_rng(seed).choice(idx, size=limit, replace=False))
-        note = f"A random {limit:,} of {n:,} cases are drawn as points; the smooth lines, Q-Q positions and Cook's distances use every case."
+        note = f"A random {limit:,} of {n:,} cases are drawn as points; the " + ("Q-Q positions and Cook's distances use every case." if n > SMOOTH_FROM else "smooth lines, Q-Q positions and Cook's distances use every case.") \
+            + (f" The smooth lines use a random {SMOOTH_FROM:,}." if n > SMOOTH_FROM else "")
     root = np.sqrt(np.abs(sres))
-
-    def smooth(x, y):
-        out = lowess(y, x, frac=2 / 3, it=3, return_sorted=True)
-        step = max(1, len(out) // 100)
-        return [[float(a), float(b)] for a, b in out[::step]]
 
     order = np.argsort(sres, kind="stable")
     theo = np.empty(n)
@@ -448,7 +469,7 @@ def residual_check(fitted, resid, std_resid, leverage, n_params, *, limit=2000, 
     return {
         "kind": "residuals", "title": "Checks of the model",
         "points": [[float(fitted[i]), float(resid[i]), float(sres[i]), float(lev[i]), float(cook[i]), float(theo[i])] for i in idx],
-        "smooth": {"fitted": smooth(fitted, resid), "scale": smooth(fitted, root)},
+        "smooth": {"fitted": smooth_line(fitted, resid), "scale": smooth_line(fitted, root)},
         "contours": contours, "n": n, **({"note": note} if note else {}),
         "summary": {"beyond3": int(np.sum(np.abs(sres) > 3)), "max_cook": float(cook.max()), "max_leverage": hmax},
     }

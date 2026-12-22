@@ -38,9 +38,12 @@ To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
 - **Weights.** An analysis either gives weighted figures with design-based
   standard errors, or has no accepted weighted form. In that case it runs
   unweighted and says so on the result. Each analysis below says which.
-- **Repeatable.** "Show the code" on a result gives a script that runs the
+- **Repeatable.** **Copy script** on a result copies a script that runs the
   same analysis again and gives the same figures. Anything random, such as
-  a bootstrap or an imputation, takes a seed that you can set.
+  a bootstrap or an imputation, takes a seed that you can set. **The method
+  in Python**, under the result, is a shorter version for reading: a few
+  lines of pandas, SciPy or statsmodels, with a note of anything they leave
+  out, such as a weight.
 
 ## How these pages are kept
 

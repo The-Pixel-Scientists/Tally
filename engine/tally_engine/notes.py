@@ -129,11 +129,33 @@ def figure_place(ref: str) -> tuple[str, int, int, str] | None:
     return parts[0], int(parts[1]), int(parts[2]), unquote(parts[3])
 
 
-def moved_figures(text: str, ids: dict[str, str]) -> str:
+def same_tables(before: dict, after: dict) -> dict[int, int]:
+    """Where each table of a result is in a new run of it: the same title,
+    else the same place among the tables if there are as many. An update to
+    Tally may have put a sentence or a chart in between."""
+    old, new = ([(i, b.get("title")) for i, b in enumerate(r.get("blocks") or []) if b.get("type") == "table"] for r in (before, after))
+    out, left = {}, list(new)
+    for i, title in old:
+        k = next((k for k, (_, other) in enumerate(left) if other == title), None)
+        if k is not None:
+            out[i] = left.pop(k)[0]
+    if len(old) == len(new):
+        for (i, _), (j, _) in zip(old, new):
+            if i not in out and j not in out.values():
+                out[i] = j
+    return out
+
+
+def moved_figures(text: str, runs: dict[str, tuple[str, dict[int, int]]]) -> str:
     """The note with each figure pointing at the new result its old one became
-    when the Report was run again (#94); figures of results that did not run
-    are left as they were, and read as gone."""
-    return FIGURES.sub(lambda m: f"{{{{figure:{ids.get(m.group(1), m.group(1))}{m.group(2)}}}}}", text or "")
+    when the Report was run again (#94): {old id: (new id, same_tables)}.
+    Figures of results that did not run, and of tables the new run does not
+    have, are left as they were, and read as gone."""
+    def moved(m):
+        new, tables = runs.get(m.group(1), (None, {}))
+        _, block, rest = m.group(2).split("/", 2)
+        return f"{{{{figure:{new}/{tables[int(block)]}/{rest}}}}}" if new and int(block) in tables else m.group(0)
+    return FIGURES.sub(moved, text or "")
 
 
 GONE = "[figure no longer in the output]"

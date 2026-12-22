@@ -203,13 +203,65 @@ def test_the_dialogs_list_of_categories(s):
     assert shares(s.files, s.meta, [], False) == []
 
 
+def sketch(out, frame):
+    """What the lines shown under a result give, run on this file."""
+    space = {"DF": frame}
+    exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF"), space)
+    return space["d"]["w"]
+
+
 def test_the_sketch_gives_the_same_weights(s):
     for options, slots in (({"targets": [GENDER, REGION]}, {"vars": ["gender", "region"], "start": ["wt"]}),
                            ({"method": "cells", "targets": [{"vars": ["region", "gender"], "cells": [{"at": [str(1 + i % 4), str(1 + i // 4)], "share": x} for i, x in enumerate(CELLS)]}]}, {"vars": ["gender", "region"]})):
         out = s.run("rake", options, **slots)
-        space = {}
-        exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF").replace("import pandas as pd", "import pandas as pd; from conftest import data; DF = data('study')"), space)
-        assert space["d"]["w"].max() == pytest.approx(out.table("The weights")["rows"][0]["hi"], rel=1e-9)
+        assert sketch(out, data("study")).max() == pytest.approx(out.table("The weights")["rows"][0]["hi"], rel=1e-9)
+
+
+@pytest.mark.parametrize("missing", ["keep", "leave"])
+@pytest.mark.parametrize("method", ["rake", "cells"])
+def test_the_sketch_treats_no_answer_as_the_result_does(study, missing, method):
+    d = data("study")
+    d.loc[d["id"] % 11 == 0, "region"] = np.nan
+    s = study(d, known=KNOWN)
+    targets = [GENDER, REGION] if method == "rake" else [{"vars": ["gender", "region"], "cells": [{"at": [str(1 + i // 4), str(1 + i % 4)], "share": x} for i, x in enumerate(CELLS)]}]
+    out, w, _ = weights_of(s, {"method": method, "targets": targets, "missing": missing}, vars=["gender", "region"])
+    shown = sketch(out, d)
+    np.testing.assert_allclose(shown, w[shown.index], rtol=1e-8)
+    assert len(shown) == np.isfinite(w).sum()
+
+
+def test_the_sketch_says_it_leaves_the_cap_out(s):
+    options = {"targets": [GENDER, margin("region", 20, 10, 55, 15)]}
+    slots = {"vars": ["gender", "region"]}
+    assert "cap" not in s.run("rake", options, **slots).result["code"]
+    assert "leaves out the cap of 2.5 times the average" in s.run("rake", {**options, "limit": True, "cap": 2.5}, **slots).result["code"]
+
+
+def test_a_frequency_weight_on_the_file_is_not_blamed_for_the_count(study):
+    d = data("study").assign(times=2)
+    out = study(d, known=KNOWN, weight="times", design={"kind": "frequency"}).run("rake", {"targets": [GENDER]}, vars=["gender"])
+    assert out.table("The weights")["rows"][0]["n"] == 600
+    assert not any("number of cases" in n or "stands for" in n for n in out.notices())
+
+
+def test_the_script_repeats_the_run_as_it_was_made(study):
+    """The new weight goes on the file once it has been made, so the script must not start from it."""
+    s = study(data("study"), known=KNOWN)
+    kept = s.run_keeping("rake", {"targets": [GENDER], "name": "census"}, vars=["gender"])
+    assert s.files.read_meta(s.meta["id"])["weight"] == "census"
+    assert kept.result["reading"].get("weight") is None
+
+
+def test_figures_that_contradict_each_other_are_refused_at_once(monkeypatch):
+    from tally_engine.procedures import weighting
+
+    monkeypatch.setattr(weighting, "ROUNDS", weighting.SLOW)
+    rng = np.random.default_rng(5)
+    a = rng.integers(0, 2, 5000)
+    b = np.where(rng.random(5000) < 0.5, a, 2)
+    with pytest.raises(weighting.NotMet) as e:        # most of a's second group cannot be had with so little of b's
+        rake(np.ones(5000), [a, b], [np.array([0.1, 0.9]), np.array([0.6, 0.2, 0.2])])
+    assert e.value.least is None
 
 
 def test_many_cases_are_quick():

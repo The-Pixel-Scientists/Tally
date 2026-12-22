@@ -16,7 +16,7 @@ import { msg, plural, t, tr } from '../i18n/index.ts';
 
 const TYPE_WORDS = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
 
-/** "nominal, ordinal or scale". Not Intl.ListFormat: Chromium has no Welsh for it. */
+/** "nominal, ordinal or scale". Not Intl.ListFormat: Chromium lacks it for some languages. */
 const orList = (words: string[]) => (words.length < 2 ? words.join('') : t('{list} or {last}', { list: words.slice(0, -1).join(', '), last: words.at(-1)! }));
 
 export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; variables: Variable[]; chosen: string[]; onChange: (names: string[]) => void }) {
@@ -183,6 +183,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                     measures: orList(slot.measures.map((m) => measureWords[m].toLowerCase())),
                     types: orList(slot.types.map((x) => tr(TYPE_WORDS[x]).toLowerCase())),
                   })}
+                  {slot.two && ` ${t('Questions with two answers, such as yes and no, fit whatever their level.')}`}
                 </p>
               )}
             </Popover.Content>

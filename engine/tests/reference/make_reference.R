@@ -177,8 +177,14 @@ pl <- MASS::polr(factor(worry) ~ age + genderf, data = d, Hess = TRUE); spl <- c
 ref$ordinal <- list(b_age = spl["age", 1], se_age = spl["age", 2], b_gender = spl["genderf2", 1], se_gender = spl["genderf2", 2], cut1 = spl["1|2", 1], cut1_se = spl["1|2", 2], cut2 = spl["2|3", 1], cut2_se = spl["2|3", 2], deviance = pl$deviance)
 mx <- lme4::lmer(score1 ~ genderf + age + (1 | clinic), data = d); smx <- coef(summary(mx)); vc <- as.data.frame(lme4::VarCorr(mx))
 ref$mixed <- list(b = num(smx[, 1]), se = num(smx[, 2]), var_clinic = vc$vcov[1], var_resid = vc$vcov[2], icc = vc$vcov[1] / sum(vc$vcov), n = nobs(mx))
-mxs <- lme4::lmer(score1 ~ genderf + age + (1 + age | clinic), data = d, control = lme4::lmerControl(calc.derivs = FALSE)); 
-ref$mixed_slope <- list(b = num(lme4::fixef(mxs)), ll = num(logLik(mxs)))
+# To the last digits: lmer's own stopping rule leaves the variances moving in the fourth. On age the fit is singular (a
+# correlation of -1); lift has an effect of score2 that does vary between the clinics.
+exact <- lme4::lmerControl(optimizer = "bobyqa", optCtrl = list(rhobeg = 0.02, rhoend = 1e-10, maxfun = 1e5), check.conv.singular = "ignore", calc.derivs = FALSE)
+varying <- function(m) { v <- as.data.frame(lme4::VarCorr(m)); list(b = num(lme4::fixef(m)), se = num(sqrt(diag(as.matrix(vcov(m))))), var = num(v$vcov[c(1, 2, 4)]), corr = num(v$sdcor[3]), ll = num(logLik(m))) }
+dm <- d; dm$lift <- dm$score1 + 3 * cos(dm$clinic) + sin(dm$clinic) * dm$score2 / 5
+ref$mixed_slope <- varying(lme4::lmer(score1 ~ genderf + age + (1 + age | clinic), data = dm, control = exact))
+ref$mixed_slope_ml <- varying(lme4::lmer(score1 ~ genderf + age + (1 + age | clinic), data = dm, REML = FALSE, control = exact))
+ref$mixed_lift <- varying(lme4::lmer(lift ~ score2 + (1 + score2 | clinic), data = dm, control = exact))
 dg <- d[complete.cases(d[, c("score1", "age", "clinic")]), ]; dg <- dg[order(dg$clinic), ]
 g1 <- geepack::geeglm(score1 ~ genderf + age, id = clinic, data = dg, corstr = "independence"); sg1 <- coef(summary(g1))
 g2 <- geepack::geeglm(satisfied ~ genderf + age, id = clinic, data = dg, family = binomial, corstr = "exchangeable"); sg2 <- coef(summary(g2))
@@ -295,6 +301,19 @@ mm <- MatchIt::matchit(satisfied ~ gender + age + score1, data = mi, method = "n
 bal <- summary(mm)
 ref$propensity <- list(n_matched = sum(mm$weights[mi$satisfied == 1] > 0), smd_age_before = bal$sum.all["age", "Std. Mean Diff."], smd_age_after = bal$sum.matched["age", "Std. Mean Diff."],
   smd_score_after = bal$sum.matched["score1", "Std. Mean Diff."], ps_mean_treated = mean(mm$distance[mi$satisfied == 1]), outcome_diff = mean(md$score3[md$satisfied == 1]) - mean(md$score3[md$satisfied == 0]))
+
+# ------------------------------------------------------------------ a predictor in large units
+# An income in the tens of thousands beside an age: an optimiser that is not told of the difference stops short.
+# R's do too, so R is given the income in thousands and its answer is put back in ones.
+big <- function(m) { s <- coef(summary(m)); by <- c(1, 1000); v <- c("age", "thousands")
+  list(b = num(s[v, 1]) / by, se = num(s[v, if ("se(coef)" %in% colnames(s)) "se(coef)" else 2]) / by) }
+le <- d[!is.na(d$income) & !is.na(d$age), ]; le$thousands <- le$income / 1000
+le$q1f <- factor(le$q1); nb1 <- MASS::glm.nb(visits ~ age + thousands, data = le, control = glm.control(epsilon = 1e-12, maxit = 100))
+lm1 <- lm(score1 ~ age + income + genderf, data = d); at <- round(seq(1, nobs(lm1), length.out = 9))
+ref$large_units <- list(cox = big(coxph(Surv(time, event) ~ age + thousands, data = le)),
+  ordinal = big(ordinal::clm(q1f ~ age + thousands, data = le)),
+  negbin = c(big(nb1), list(ll = num(logLik(nb1)))),
+  lowess = list(x = num(lowess(fitted(lm1), resid(lm1))$x[at]), resid = num(lowess(fitted(lm1), resid(lm1))$y[at]), scale = num(lowess(fitted(lm1), sqrt(abs(rstandard(lm1))))$y[at])))
 
 write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE), "reference.json")
 cat("wrote reference.json with", length(ref), "sections\n")

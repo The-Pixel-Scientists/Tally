@@ -18,6 +18,7 @@ ranks, which does not.
 
 from __future__ import annotations
 
+import itertools
 import re
 
 from .procedures import design_of_file, load_all
@@ -363,14 +364,41 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     return bands + about_together(files, meta, names)
 
 
-def about_together(files, meta: dict, names: list[str], plain: bool = True) -> list[dict]:
+# Which variables an analysis reads together, for check_spec. Most read every one given, and leave out a case that
+# lacks any. These take the variables of a slot one at a time, each with its own cases...
+ONE_AT_A_TIME = {
+    **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
+                     "mann_whitney", "kruskal_wallis", "median_test", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
+    "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
+}
+IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
+KEEP_GAPS = {"frequencies", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
+MOST_SETS = 100
+
+
+def read_together(procedure: str, given: dict[str, list[str]]) -> list[list[str]]:
+    """The sets of variables this analysis reads together (given: the ones
+    in each slot): it works on the cases that answer all of a set."""
+    if procedure in KEEP_GAPS:
+        return []
+    if procedure in IN_PAIRS:
+        sets = [list(pair) for pair in itertools.combinations(given.get(IN_PAIRS[procedure]) or [], 2)]
+    else:
+        apart = ONE_AT_A_TIME.get(procedure, ())
+        rest = [n for slot, names in given.items() if slot not in apart for n in names]
+        sets = [[*one, *rest] for one in itertools.product(*(given[s] for s in apart if given.get(s)))]
+    return [list(dict.fromkeys(s)) for s in sets[:MOST_SETS]]
+
+
+def about_together(files, meta: dict, names: list[str], plain: bool = True, sets: list[list[str]] | None = None) -> list[dict]:
     """The cautions on these variables (cautions, check_spec): a long
     "ordered" list, no case with all of them, one that never varies among
     those cases, and too few such cases.
 
     plain names the measurement levels as Basic does ("groups", "groups in
     order", "numbers"); Expert's check_spec keeps nominal, ordinal and scale
-    (Aaron, 22 Dec 2026)."""
+    (Aaron, 22 Dec 2026). sets: the ones that are read together
+    (read_together); all of them unless given."""
     from .datasets import code_key
     from .procedures import Ctx
 
@@ -392,32 +420,45 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True) -> l
                         "text": f"{label(n)} is marked as {ordered}, but it has {distinct:,} different answers with names, which reads like a list such as countries. "
                                 f"Tally would rank its codes and could even average them. If its answers have no order, treat it as {groups}.",
                         "fix": {"op": "variable", "name": n, "measure": "nominal"}, "fix_label": f"Treat {label(n)} as {groups}"})
-    if len(names) < 2:
+    sets = [names] if sets is None else sets
+    if not any(len(s) > 1 for s in sets):
         return out
     try:
-        df = Ctx(files, meta)._base(names)[names].dropna()
+        answers = Ctx(files, meta)._base(names)[names]
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return out
     rows = int(meta.get("rows") or 0)
-    together = len(df)
-    if together == 0:
-        out.append({"kind": "no_overlap", "text": f"No case has an answer for all of {', '.join(label(n) for n in names)}, so no test can use them together. "
-                                                 "Each may be asked of different people: check who answers each one on the Data page."})
-        return out
-    for n in names:
-        values = df[n].unique()
-        if len(values) == 1:
-            said = (variables[n].get("values") or {}).get(code_key(values[0]), str(values[0]) if not isinstance(values[0], float) else f"{values[0]:g}")
-            out.append({"kind": "constant", "variable": n,
-                        "text": f"Among the {together:,} cases that answer all of these, {label(n)} is always “{said}”, so no test can show how it goes with the others. "
-                                "A variable asked only of some people, such as one country's regions, often does this."})
-    if together < FEW_CASES:
-        out.append({"kind": "few_cases", "text": f"Only {together:,} of the {rows:,} cases answer all of these, so any test on them will be very uncertain."})
+    found: dict[str, list[dict]] = {"no_overlap": [], "constant": [], "few_cases": []}
+    for these in sets:
+        if len(these) < 2:
+            continue
+        # Said by name when there is more than one set, or "these" would be read as all of them.
+        all_of = "all of these" if len(sets) == 1 else f"{'both' if len(these) == 2 else 'all of'} {' and '.join(label(n) for n in these)}"
+        df = answers[these].dropna()
+        together = len(df)
+        if together == 0:
+            found["no_overlap"].append({"kind": "no_overlap", "text": f"No case has an answer for all of {', '.join(label(n) for n in these)}, so no test can use them together. "
+                                                                     "Each may be asked of different people: check who answers each one on the Data page."})
+            continue
+        for n in these:
+            values = df[n].unique()
+            if len(values) == 1:
+                said = (variables[n].get("values") or {}).get(code_key(values[0]), str(values[0]) if not isinstance(values[0], float) else f"{values[0]:g}")
+                found["constant"].append({"kind": "constant", "variable": n,
+                                          "text": f"Among the {together:,} cases that answer {all_of}, {label(n)} is always “{said}”, so no test can show how it goes with the {'others' if len(these) > 2 or len(sets) == 1 else 'other'}. "
+                                                  "A variable asked only of some people, such as one country's regions, often does this."})
+        if together < FEW_CASES:
+            found["few_cases"].append({"kind": "few_cases", "text": f"Only {together:,} of the {rows:,} cases answer {all_of}, so any test on them will be very uncertain."})
+    for said in found.values():
+        out += said[:MOST_SAID]
+        if len(said) > MOST_SAID:
+            out[-1]["text"] += f" The same goes for {len(said) - MOST_SAID} more of the choices here."
     return out
 
 
 MEASURE_WORDS = {"nominal": "nominal", "ordinal": "ordinal", "scale": "scale"}       # Expert keeps the standard terms
 FEW_IN_GROUP = 5
+MOST_SAID = 3           # cautions of one kind, before the rest are only counted
 
 
 def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
@@ -459,35 +500,42 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
             if n not in names:
                 names.append(n)
             measure = v.get("measure")
-            if slot.measures and measure and measure not in slot.measures:
+            # The kind of value comes first: text in a place for numbers is refused, whatever it is marked as.
+            if slot.types and v.get("type") not in slot.types:
+                out.append({"kind": "type", "slot": slot.id, "variable": n,
+                            "text": f"{slot.label} takes {' or '.join(slot.types)} variables, and {label(n)} holds {v.get('type')}{'' if v.get('type') == 'text' else 's'}, so the analysis will say it cannot use it."})
+            elif not slot.takes(v):
                 wanted = " or ".join(dict.fromkeys(MEASURE_WORDS[m] for m in slot.measures if m in MEASURE_WORDS))
                 out.append({"kind": "measure", "slot": slot.id, "variable": n,
                             "text": f"{slot.label} usually takes {wanted} variables, and {label(n)} is marked as {MEASURE_WORDS.get(measure, measure)}. "
                                     "If that mark is wrong, change it on the Data page; otherwise the result may not mean much."})
-            elif slot.types and v.get("type") not in slot.types:
-                out.append({"kind": "type", "slot": slot.id, "variable": n,
-                            "text": f"{slot.label} takes {' or '.join(slot.types)} variables, and {label(n)} holds {v.get('type')}s, so the analysis will say it cannot use it."})
             if slot.measures and "scale" not in slot.measures:
                 group_slots.append((slot.id, n))
 
-    out += about_together(files, meta, names, plain=False)
-    if meta.get("weight") and proc.weights == "ignored":
+    sets = read_together(proc.id, {s: [n for n in names if placed[n] == s] for s in dict.fromkeys(placed.values())})
+    out += about_together(files, meta, names, plain=False, sets=sets)
+    # A frequency weight repeats the cases, so it counts whatever the analysis is.
+    if meta.get("weight") and proc.weights == "ignored" and design_of_file(meta)["kind"] == "survey":
         out.append({"kind": "weight_ignored",
                     "text": f"A weight is on, and {proc.title} does not use it: the result describes the cases as they are in the file, not the population the weight stands for."})
     if group_slots:
         try:
-            df = Ctx(files, meta)._base(names)[names].dropna()
+            answers = Ctx(files, meta)._base(names)[names]
         except Exception:       # noqa: BLE001 — a warning must never stop the dialog
             return out
         for slot_id, n in group_slots:
-            counts = df[n].value_counts()
-            small = counts[counts < FEW_IN_GROUP]
-            if len(counts) > 1 and len(small):
-                values = variables[n].get("values") or {}
-                named = [values.get(code_key(g), str(g) if not isinstance(g, float) else f"{g:g}") for g in small.index[:3]]
-                more = f" and {len(small) - 3} more" if len(small) > 3 else ""
-                out.append({"kind": "few_in_group", "slot": slot_id, "variable": n,
-                            "text": f"{'One group' if len(small) == 1 else f'{len(small)} groups'} of {label(n)} "
-                                    f"({', '.join(f'“{x}”' for x in named)}{more}) {'has' if len(small) == 1 else 'have'} fewer than {FEW_IN_GROUP} cases with every answer, "
-                                    "so what the result says about them is very uncertain."})
+            for these in [s for s in sets if n in s] or [[n]]:
+                counts = answers[these].dropna()[n].value_counts()
+                small = counts[counts < FEW_IN_GROUP]
+                if len(counts) > 1 and len(small):
+                    break
+            else:
+                continue
+            values = variables[n].get("values") or {}
+            named = [values.get(code_key(g), str(g) if not isinstance(g, float) else f"{g:g}") for g in small.index[:3]]
+            more = f" and {len(small) - 3} more" if len(small) > 3 else ""
+            out.append({"kind": "few_in_group", "slot": slot_id, "variable": n,
+                        "text": f"{'One group' if len(small) == 1 else f'{len(small)} groups'} of {label(n)} "
+                                f"({', '.join(f'“{x}”' for x in named)}{more}) {'has' if len(small) == 1 else 'have'} fewer than {FEW_IN_GROUP} cases with every answer, "
+                                "so what the result says about them is very uncertain."})
     return out
