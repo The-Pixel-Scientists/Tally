@@ -92,6 +92,16 @@ def test_a_read_during_writes_gets_one_of_them_whole(store):
     assert all(answers[-1]) and all(answers[-2])
 
 
+def test_a_copy_is_kept_where_the_disk_has_no_hard_links(store, monkeypatch):
+    def refuse(*_):
+        raise OSError("not on this disk")
+    monkeypatch.setattr("os.link", refuse)
+    store.write("files/one", b"first")
+    assert store.keep_copy("files/one", "files/two")
+    store.write("files/one", b"second")
+    assert store.read("files/two") == b"first" and not list(store.dir.rglob("*.part"))
+
+
 def test_a_path_windows_answers_for_a_file_being_replaced():
     """Seen on Windows: the folder's own file was taken for one outside it."""
     assert without_prefix("\\\\?\\C:\\Users\\a\\Tally\\files\\one") == "C:\\Users\\a\\Tally\\files\\one"

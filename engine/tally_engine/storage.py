@@ -278,7 +278,7 @@ class LocalStore:
         except OSError:
             tmp = part(b)
             shutil.copyfile(a, tmp)
-            _move(tmp, b)
+            _patiently(lambda: tmp.replace(b))
         return True
 
     def local_path(self, key: str) -> Path:
