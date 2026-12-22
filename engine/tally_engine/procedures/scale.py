@@ -83,6 +83,8 @@ def reliability(ctx, slots, o):
     if worse:
         best = max(worse)
         text += f" Leaving out {ctx.short(best[1], 40)} would raise it to {fmt_num(best[0])}."
+    res.plain(f"The {k} items " + ("hang together well enough to add up into one score" if alpha >= 0.7 else "do not hang together well enough to add up into one score")
+              + (f"; leaving out {ctx.short(max(worse)[1], 40)} would help." if worse else "."))
     res.sentence(text)
     if o["chart"] and k <= 40:
         off = R[~np.eye(k, dtype=bool)]
