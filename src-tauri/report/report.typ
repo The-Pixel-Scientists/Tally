@@ -16,8 +16,10 @@
   numbering: "1 of 1",
   number-align: right,
 )
-#set text(font: "Atkinson Hyperlegible Next", size: 10.5pt, fill: ink, lang: doc.lang)
-#show raw: set text(font: "Atkinson Hyperlegible Mono")
+// Atkinson Hyperlegible covers Latin only; Noto Sans and Noto Sans Math
+// carry Greek letters, Cyrillic, arrows and maths signs.
+#set text(font: ("Atkinson Hyperlegible Next", "Noto Sans", "Noto Sans Math"), size: 10.5pt, fill: ink, lang: doc.lang)
+#show raw: set text(font: ("Atkinson Hyperlegible Mono", "Noto Sans", "Noto Sans Math"))
 #set par(leading: 0.7em, spacing: 1.1em)
 #show heading: set text(weight: 700)
 #show heading: set block(above: 1.6em, below: 0.8em)
@@ -27,6 +29,8 @@
 #show figure.caption: set text(size: 9.5pt)
 #show figure: set block(breakable: true)
 #show figure.where(kind: table): set figure.caption(position: top)
+// A caption above a table never sits alone at the foot of a page (#272).
+#show figure.caption.where(position: top): it => block(sticky: true, it)
 #show figure.where(kind: table): set align(start)
 #show table: set text(number-width: "tabular")
 
