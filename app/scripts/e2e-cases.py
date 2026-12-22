@@ -91,7 +91,8 @@ def raises(expr: ast.expr) -> bool:
     return isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and expr.func.attr == "raises"
 
 
-def cases() -> list[dict]:
+def cases(every: bool = False) -> list[dict]:
+    """The first plain run of each analysis, or every different one (engine/bench/analyses.py times those)."""
     found: dict[str, dict] = {}
     for path in sorted(TESTS.glob("test_*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -110,7 +111,7 @@ def cases() -> list[dict]:
                 if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("run", "run_keeping") and node.args and isinstance(node.args[0], ast.Constant)):
                     continue
                 proc = node.args[0].value
-                if proc in found:
+                if proc in found and not every:
                     continue
                 recv = node.func.value
                 spec = local.get(recv.id) if isinstance(recv, ast.Name) else study_spec(recv)
@@ -124,7 +125,8 @@ def cases() -> list[dict]:
                 if not isinstance(options, dict) or None in slots:
                     continue
                 options.pop("save", None)            # the page saves new variables only when asked; the figures are the same
-                found[proc] = {"procedure": proc, **spec, "slots": slots, "options": options, "checked_by": f"engine/tests/{path.name}::{fn.name}"}
+                key = json.dumps([proc, slots, options, spec["weight"]]) if every and proc in found else proc
+                found[key] = {"procedure": proc, **spec, "slots": slots, "options": options, "checked_by": f"engine/tests/{path.name}::{fn.name}"}
     for extra in EXTRA:
         found.setdefault(extra["procedure"], extra)
     return sorted(found.values(), key=lambda c: c["procedure"])

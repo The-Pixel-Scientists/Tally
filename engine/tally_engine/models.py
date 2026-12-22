@@ -597,6 +597,20 @@ def _fit_glm_absorbed(y: np.ndarray, X: np.ndarray, family: str, w, offset, grou
     return GlmFit(beta, cov, n, df_resid, mu, family, False, deviance=dev, scale=scale, bread=bread)
 
 
+def evened(X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """X with each column but the intercept centred and given a spread of 1,
+    and the matrix that turns its coefficients back into X's own. A general
+    optimiser stops short, or fails, when one predictor runs to tens of
+    thousands (an income) and another from 0 to 1."""
+    spread = X.std(axis=0)
+    flat = np.flatnonzero(spread == 0)
+    back = np.diag(1 / np.where(spread > 0, spread, 1.0))
+    if not len(flat):
+        return X @ back, back
+    back[flat[0]] -= np.where(spread > 0, X.mean(axis=0) / np.where(spread > 0, spread, 1.0), 0.0) / X[0, flat[0]]
+    return X @ back, back
+
+
 def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = None, offset: np.ndarray | None = None, *,
             cluster: np.ndarray | None = None, listed: int | None = None, absorbed: list[np.ndarray] | None = None, names: list[str] | None = None) -> GlmFit:
     """A generalised linear model by maximum likelihood. With a survey
@@ -626,12 +640,13 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
             raise Problem("The negative binomial model here does not take a cluster. Use the Poisson model with the cluster: its clustered standard errors already allow for counts that vary more than Poisson expects.")
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            start = sm.GLM(y, X, family=sm.families.Poisson(), offset=offset).fit()
-            model = sm.NegativeBinomial(y, X, offset=offset)
+            Z, back = evened(X)
+            start = sm.GLM(y, Z, family=sm.families.Poisson(), offset=offset).fit()
+            model = sm.NegativeBinomial(y, Z, offset=offset)
             r = model.fit(start_params=np.append(start.params, 0.1), method="bfgs", maxiter=500, disp=False)
             r = model.fit(start_params=r.params, method="newton", maxiter=100, disp=False)
-        beta = np.asarray(r.params[:p])
-        cov = np.asarray(r.cov_params())[:p, :p]
+        beta = back @ np.asarray(r.params[:p])
+        cov = back @ np.asarray(r.cov_params())[:p, :p] @ back.T
         eta = X @ beta + (offset if offset is not None else 0.0)
         null = sm.NegativeBinomial(y, np.ones((n, 1)), offset=offset).fit(method="bfgs", maxiter=500, disp=False)
         return GlmFit(beta, cov, n, n - p, np.exp(eta), family, False, llf=float(r.llf), llnull=float(null.llf), aic=float(r.aic), bic=float(r.bic),

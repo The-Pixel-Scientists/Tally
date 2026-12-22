@@ -7,7 +7,7 @@ The rest of this guide is in the [index](README.md).
 ## Method notes
 
 - Kaplan-Meier curves use Greenwood's standard errors with log-log confidence limits. They give the median survival time with its interval and the restricted mean. Groups are compared by the log-rank test. All of this is checked against R's survival package (`survfit(conf.type = "log-log")` and `survdiff`).
-- Cox regression gives hazard ratios with intervals, the likelihood ratio and Wald tests, and the concordance. Ties are handled by Efron's method, checked against `coxph`.
+- Cox regression gives hazard ratios with intervals, the likelihood ratio and Wald tests, and the concordance. Ties are handled by Efron's method, checked against `coxph`. The concordance compares every pair of cases, however many there are.
 - With a weight on, these run unweighted and say so.
 
 ## The analyses

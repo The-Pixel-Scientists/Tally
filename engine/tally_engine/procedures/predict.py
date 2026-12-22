@@ -59,6 +59,13 @@ def shares(codes: np.ndarray, w, k: int) -> np.ndarray:
 
 
 
+def large_units(df, covs: list[str]) -> str:
+    """A line for "Show the code" when a predictor runs to large numbers: Tally evens predictors out before it fits
+    them, and statsmodels' own optimiser, given them as they are, can stop short of the answer."""
+    large = [c for c in covs if df[c].std() > 100]
+    return f"# {' and '.join(large)}: divide by 1,000 or so first, as this fit can stop short with large numbers\n" if large else ""
+
+
 def reference_note(d, skip=()) -> str:
     named = [f for f in d.factors if f not in skip]
     return "Each group is compared with its reference group: " + "; ".join(f"{d.short[f]} = {d.labels[f][d.reference[f]]}" for f in named) + "." if named else ""
@@ -599,9 +606,13 @@ def glm(ctx, slots, o):
     if o["chart"] and ratio and p <= 40:
         res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
                        **ratio_words(rows, ratio_name, ctx.short(y_name), int(n))))
-    sm_family = {"poisson": "Poisson()", "negbin": "NegativeBinomial()", "gamma": "Gamma(sm.families.links.Log())", "logit": "Binomial()", "probit": "Binomial(sm.families.links.Probit())", "gaussian": "Gaussian()"}[fam]
+    sm_family = {"poisson": "Poisson()", "gamma": "Gamma(sm.families.links.Log())", "logit": "Binomial()", "probit": "Binomial(sm.families.links.Probit())", "gaussian": "Gaussian()"}.get(fam)
     terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nmodel = smf.glm('{y_name} ~ {terms}', data=df, family=sm.families.{sm_family}).fit()\nprint(model.summary())\n"
+    used = [y_name] + covs + factors + fixed + ([exposure] if exposure else [])
+    exposed = f", exposure=d[{exposure!r}]" if exposure else ""
+    terms += "".join(f" + C({x})" for x in fixed)
+    res.code = ctx.code_intro(used) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\n" + (
+        large_units(df, covs) + f"model = smf.negativebinomial('{y_name} ~ {terms}', data=d{exposed}).fit(maxiter=500)" if fam == "negbin" else f"model = smf.glm('{y_name} ~ {terms}', data=d, family=sm.families.{sm_family}{exposed}).fit()") + "\nprint(model.summary())\n"
     return res
 
 
@@ -693,21 +704,6 @@ def regression_multinomial(ctx, slots, o):
 
 # ---------------------------------------------------------------- ordinal
 
-def quick_ordered(OrderedModel):
-    """statsmodels' OrderedModel with its distribution's own cdf and pdf
-    called straight (the same scipy functions the distribution object calls
-    after checking its arguments). The checks took half of a fit: a model
-    on 300,000 cases went from 13 s to 6 s, with the same figures to the
-    last bit."""
-    class Quick(OrderedModel):
-        def cdf(self, x):
-            return self.distr._cdf(np.asarray(x, dtype="float64"))
-
-        def pdf(self, x):
-            return self.distr._pdf(np.asarray(x, dtype="float64"))
-    return Quick
-
-
 @procedure(
     "regression_ordinal", "predict", "Ordinal regression", "Which things predict an outcome whose categories are in order?",
     slots=[Slot("dependent", "Outcome (ordered categories)", measures=("ordinal", "nominal", "scale"), types=("number",))] + PREDICTORS,
@@ -716,8 +712,6 @@ def quick_ordered(OrderedModel):
     one_of=ONE_PREDICTOR,
 )
 def regression_ordinal(ctx, slots, o):
-    from statsmodels.miscmodels.ordinal_model import OrderedModel
-
     need_predictors(slots)
     res = Result("Ordinal regression")
     y_name, covs, factors = slots["dependent"][0], slots["covariates"], slots["factors"]
@@ -736,27 +730,14 @@ def regression_ordinal(ctx, slots, o):
     res.table("Cases", [col("cat", ctx.short(y_name), "text"), col("n", "N", "int"), col("pct", "%", "pct")], [{"cat": ctx.vlabel(y_name, l), "n": int(counts[i]), "pct": share[i]} for i, l in enumerate(levels)],
               ["Categories run from lowest to highest in this order.", cases_note(ctx, n) or f"{n:,} cases."])
     if w is None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            model = quick_ordered(OrderedModel)(codes, X, distr=o["link"])
-            r = model.fit(method="bfgs", maxiter=2000, gtol=1e-8, disp=False)
-            null_ll = float(sum(c * math.log(c / n) for c in np.bincount(codes) if c))
-        params = np.asarray(r.params)
-        cov = np.asarray(r.cov_params())
-        if not np.all(np.isfinite(cov)) or np.any(np.diag(cov) <= 0):
-            raise Problem("The model did not settle on an answer: a category is too small, or the predictors pick one out perfectly.")
-        J = np.eye(p + K - 1)
-        for k in range(1, K - 1):
-            J[p + k, p] = 1.0
-            for j in range(1, k + 1):
-                J[p + k, p + j] = math.exp(params[p + j])
-        f = GlmFit(np.r_[params[:p], np.cumsum(np.r_[params[p], np.exp(params[p + 1:])])], J @ cov @ J.T, n, n - p - K + 1, np.empty(0), "ordinal", False)
-        chi = 2 * (float(r.llf) - null_ll)
+        f = fit_ordinal(codes, X, o["link"])
+        null_ll = float(sum(c * math.log(c / n) for c in counts if c))
+        chi = 2 * (f.llf - null_ll)
         pm = float(stats.chi2.sf(chi, p))
         cs = 1 - math.exp(-chi / n)
         nag = cs / (1 - math.exp(2 * null_ll / n))
         res.table("Model fit", [col("chi", "Likelihood-ratio chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("nag", "Nagelkerke R squared"), col("mcf", "McFadden R squared"), col("aic", "AIC")],
-                  [{"chi": chi, "df": p, "p": pm, "ll": -2 * float(r.llf), "nag": nag, "mcf": 1 - float(r.llf) / null_ll, "aic": float(r.aic)}])
+                  [{"chi": chi, "df": p, "p": pm, "ll": -2 * f.llf, "nag": nag, "mcf": 1 - f.llf / null_ll, "aic": 2 * (p + K - 1 - f.llf)}])
         fit_text = f"The model was {'significant' if significant(pm) else 'not significant'}, χ²({p}) = {fmt_num(chi)}, {fmt_p(pm)}, Nagelkerke R² = {fmt_num(nag, 3)}. "
     else:
         if p > survey.design_df(w):
@@ -780,7 +761,7 @@ def regression_ordinal(ctx, slots, o):
     res.table("Thresholds", [col("cut", "Between", "text"), col("b", "Estimate"), col("se", "Std. error")], [{"cut": f"{ctx.vlabel(y_name, levels[k])} | {ctx.vlabel(y_name, levels[k + 1])}", "b": f.beta[p + k], "se": se[p + k]} for k in range(K - 1)])
     res.sentence(fit_text + effects_sentence(d, rows, exp=o["link"] == "logit").replace("Significant predictors:", "Significant predictors of a higher category:" if o["link"] != "logit" else "Significant predictors of a higher category (change in the odds):"))
     terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([y_name] + covs + factors) + f"from statsmodels.miscmodels.ordinal_model import OrderedModel\nd = df.dropna(subset={[y_name] + covs + factors!r})\nmodel = OrderedModel.from_formula('{y_name} ~ 0 + {terms}', data=d, distr='{o['link']}').fit(method='bfgs')\nprint(model.summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors) + f"from statsmodels.miscmodels.ordinal_model import OrderedModel\nd = df.dropna(subset={[y_name] + covs + factors!r})\n{large_units(df, covs)}model = OrderedModel.from_formula('{y_name} ~ 0 + {terms}', data=d, distr='{o['link']}').fit(method='bfgs')\nprint(model.summary())\n"
     return res
 
 

@@ -1,5 +1,6 @@
 """Correlations and regression models, checked against R."""
 
+import numpy as np
 import pytest
 
 from conftest import data, ref
@@ -235,3 +236,52 @@ def test_mediation_path_diagram_reads_the_paths_table(s):
     assert [p["b"] for p in c["paths"]] == [rows[0]["b"], rows[1]["b"], rows[3]["b"]] and c["total"]["b"] == rows[2]["b"]
     assert (c["indirect"]["b"], c["indirect"]["lo"], c["indirect"]["hi"]) == (ind["effect"], ind["lo"], ind["hi"])
     assert not s.run("mediation", {"samples": 200, "chart": False}, x=["age"], m=["score1"], y=["score2"]).charts()
+
+
+def test_a_predictor_in_large_units(s):
+    """An income in the tens of thousands beside an age: a general optimiser stops short of the answer, or finds none."""
+    r = ref("large_units")
+    x = dict(covariates=["age", "income"])
+    for name, out in (("cox", s.run("cox", time=["time"], event=["event"], **x)), ("ordinal", s.run("regression_ordinal", dependent=["q1"], **x)),
+                      ("negbin", s.run("glm", {"family": "negbin"}, dependent=["visits"], **x))):
+        for i, term in enumerate(x["covariates"]):
+            row = out.row("Coefficients", term=term)
+            close(row["b"], r[name]["b"][i], 1e-5)
+            close(row["se"], r[name]["se"][i], 1e-2 if name == "negbin" else 1e-5)       # glm.nb takes its spread as known
+        assert "# income: divide by 1,000 or so first" in out.result["code"]
+    close(out.table("Model fit")["rows"][0]["ll"], r["negbin"]["ll"], 1e-8)
+    plain = s.run("cox", time=["time"], event=["event"], covariates=["age"])
+    assert "divide by" not in plain.result["code"]
+
+
+@pytest.mark.parametrize("model", ["cox", "regression_ordinal", "regression_logistic", "regression_multinomial", "glm", "gee"])
+def test_the_unit_a_predictor_is_in_changes_nothing(study, model):
+    df = data("study")
+    df["income"] *= 100
+    df["same"] = (df["income"] - 4e6) / 1e8
+    s = study(df, known=KNOWN)
+    slots, options = {"cox": (dict(time=["time"], event=["event"]), {}), "regression_ordinal": (dict(dependent=["q1"]), {}), "regression_logistic": (dict(dependent=["satisfied"]), {}),
+                      "regression_multinomial": (dict(dependent=["transport"]), {}), "glm": (dict(dependent=["visits"]), {"family": "negbin"}),
+                      "gee": (dict(dependent=["satisfied"], cluster=["clinic"]), {"family": "logit"})}[model]
+    one, other = (s.run(model, options, covariates=["age", v], factors=["gender"], **slots).row("Coefficients", term=v) for v in ("income", "same"))
+    close(one["b"] * 1e8, other["b"], 1e-6); close(one["stat"], other["stat"], 1e-6); close(one["p"], other["p"], 1e-6)
+
+
+def test_the_checks_smooth_lines_are_rs(s):
+    """R's lowess skips along the range by hundredths of it, which a fit at every case does not match."""
+    from tally_engine import results
+
+    r = ref("large_units")["lowess"]
+    df = data("study").dropna(subset=["score1", "age", "income"])
+    X = np.column_stack([np.ones(len(df)), df["age"], df["income"], df["gender"] == 2]).astype(float)
+    y = df["score1"].to_numpy()
+    Q, _ = np.linalg.qr(X)
+    fitted, h = Q @ (Q.T @ y), (Q ** 2).sum(axis=1)
+    resid = y - fitted
+    root = np.sqrt(np.abs(resid / np.sqrt(resid @ resid / (len(y) - 4) * (1 - h))))
+    for of, theirs in ((resid, r["resid"]), (root, r["scale"])):
+        line = np.array(results.smooth_line(fitted, of, points=len(y)))
+        at = np.searchsorted(line[:, 0], np.array(r["x"]) - 1e-9)
+        np.testing.assert_allclose(line[at, 1], theirs, atol=1e-7)
+    # the ends of the line are the ends of the cases, and very many cases take a sample
+    assert len(results.smooth_line(fitted, resid)) == 100 and results.smooth_line(fitted, resid)[-1][0] == fitted.max()
