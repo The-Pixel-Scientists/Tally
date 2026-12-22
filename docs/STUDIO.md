@@ -105,7 +105,10 @@ Every library is open source and on the allowed list in
 - **Typst for PDF, not LaTeX.** A TeX distribution would add hundreds of
   megabytes to the installer or fetch packages from the network, and Typst
   tags its PDFs by default. A LaTeX source export, with charts as figures,
-  follows after v1.3 for people who compile with their own installation.
+  is there for people who compile with their own installation (#106): a
+  zip of report.tex and the charts as PNG files, which compiles with
+  pdflatex, xelatex or lualatex using only packages in every standard TeX
+  set.
 - **Slides are not tied to one program.** Charts go onto slides as pictures.
   The deck uses nothing that only PowerPoint understands, so it opens the
   same in Keynote, Google Slides and LibreOffice, and each chart is also
