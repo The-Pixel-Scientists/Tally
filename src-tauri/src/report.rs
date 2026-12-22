@@ -195,7 +195,7 @@ mod layout {
 
     const TEMPLATE: &str = include_str!("../report/report.typ");
 
-    pub(super) const FONT_FILES: [(&str, &[u8]); 4] = [
+    pub(super) const FONT_FILES: [(&str, &[u8]); 7] = [
         (
             "AtkinsonHyperlegibleNext.ttf",
             include_bytes!("../fonts/AtkinsonHyperlegibleNext.ttf"),
@@ -211,6 +211,16 @@ mod layout {
         (
             "AtkinsonHyperlegibleMono-Italic.ttf",
             include_bytes!("../fonts/AtkinsonHyperlegibleMono-Italic.ttf"),
+        ),
+        // Fallbacks for what Atkinson lacks: Greek, Cyrillic, arrows, maths.
+        ("NotoSans.ttf", include_bytes!("../fonts/NotoSans.ttf")),
+        (
+            "NotoSans-Italic.ttf",
+            include_bytes!("../fonts/NotoSans-Italic.ttf"),
+        ),
+        (
+            "NotoSansMath.ttf",
+            include_bytes!("../fonts/NotoSansMath.ttf"),
         ),
     ];
 
@@ -419,6 +429,19 @@ mod tests {
             error,
             "The chart \u{201c}Count by region\u{201d} has no description, so the PDF was not made. Add one and try again."
         );
+    }
+
+    #[test]
+    fn greek_letters_and_arrows_have_a_font() {
+        // Atkinson Hyperlegible is Latin only; these come from the Noto fallbacks.
+        let mut report = sample("Two bars.");
+        report.blocks.push(Block::Paragraph { text: "\u{3c7}\u{b2}(2) = 4.1, \u{3b7}\u{b2} = 0.12, Cronbach\u{2019}s \u{3b1} = 0.81, \u{39b} = 0.7".into() });
+        report.blocks.push(Block::Paragraph {
+            text: "p \u{2264} .05 \u{2192} \u{2191} \u{2261} \u{221a}".into(),
+        });
+        let pdf = text_of(&render(&report, Standard::Tagged).unwrap());
+        assert!(pdf.contains("NotoSans-"), "Greek from Noto Sans");
+        assert!(pdf.contains("NotoSansMath"), "signs from Noto Sans Math");
     }
 
     #[test]

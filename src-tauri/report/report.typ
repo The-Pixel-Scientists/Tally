@@ -16,8 +16,10 @@
   numbering: "1 of 1",
   number-align: right,
 )
-#set text(font: "Atkinson Hyperlegible Next", size: 10.5pt, fill: ink, lang: doc.lang)
-#show raw: set text(font: "Atkinson Hyperlegible Mono")
+// Atkinson Hyperlegible covers Latin only; Noto Sans and Noto Sans Math
+// carry Greek letters, Cyrillic, arrows and maths signs.
+#set text(font: ("Atkinson Hyperlegible Next", "Noto Sans", "Noto Sans Math"), size: 10.5pt, fill: ink, lang: doc.lang)
+#show raw: set text(font: ("Atkinson Hyperlegible Mono", "Noto Sans", "Noto Sans Math"))
 #set par(leading: 0.7em, spacing: 1.1em)
 #show heading: set text(weight: 700)
 #show heading: set block(above: 1.6em, below: 0.8em)
