@@ -260,6 +260,8 @@ def meta_analysis(ctx, slots, o):
     labels = [str(ctx.vlabel(lab, v)) if not hasattr(v, "strftime") else v.strftime("%Y-%m-%d") for v in df[lab]] if lab else [f"Study {i + 1}" for i in range(k)]
     v = se ** 2
     m = meta(y, v, o["model"])
+    if o["exp"] and max(float(np.max(np.abs(y) + 2 * se)), *(abs(m.get(x, 0.0)) for x in ("lo", "hi", "pi_lo", "pi_hi"))) > 700:
+        raise Problem(f"{ctx.short(e_name)} is too large to be the log of a ratio. Turn off “show the ratios”, or take its log first with Compute a variable under Change.")
     tr = (lambda x: math.exp(x)) if o["exp"] else (lambda x: x)
     unit = "Ratio" if o["exp"] else "Effect"
     srows = [{"study": labels[i], "est": tr(y[i]), "lo": tr(y[i] - 1.959964 * se[i]), "hi": tr(y[i] + 1.959964 * se[i]), "w": float(m["weights"][i])} for i in range(k)]

@@ -853,13 +853,13 @@
    ],
    "factors": [
     "gender"
-   ],
-   "outcome": [
-    "score3"
    ]
   },
-  "options": {},
-  "checked_by": "engine/tests/test_other_families.py::test_propensity_matching"
+  "options": {
+   "caliper": 0,
+   "treated": "0"
+  },
+  "checked_by": "engine/tests/test_other_families.py::test_propensity_matching_says_what_stayed_out_of_balance"
  },
  {
   "procedure": "rake",

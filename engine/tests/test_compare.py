@@ -1,5 +1,9 @@
 """Comparing groups, checked against R (tests/reference/make_reference.R)."""
 
+import time
+
+import numpy as np
+import pandas as pd
 import pytest
 
 from conftest import data, ref
@@ -267,3 +271,30 @@ def test_the_code_shown_counts_the_category_chosen(study, pid):
     d = data("study")
     out = study(d, known=KNOWN).run(pid, {"category": "Men"}, vars=["gender"])
     assert "== 2)" in out.result["code"]
+
+
+def test_the_studentized_range_is_scipys():
+    """Every pair at once, against SciPy's one at a time."""
+    from scipy import stats
+
+    from tally_engine.procedures import studentized
+
+    q = np.array([0.05, 0.5, 2, 3.5, 5, 8, 15])
+    for k in (3, 7, 20):
+        for df in (1.2, 2, 5, 17.3, 500, 20000):
+            assert studentized.sf(q, k, np.full(len(q), df)) == pytest.approx(stats.studentized_range.sf(q, k, df), abs=1e-8)
+        dfs = np.array([1.2, 4, 17.3, 17.3, 20000])
+        assert studentized.sf(studentized.isf(0.05, k, dfs), k, dfs) == pytest.approx(np.full(5, 0.05), rel=1e-10)
+    assert studentized.isf(0.05, 7, [17.3])[0] == pytest.approx(stats.studentized_range.isf(0.05, 7, 17.3), rel=1e-8)
+    # far out, where one minus a rounded figure would be nought
+    assert 0 < studentized.sf([60.0], 5, [200])[0] < 1e-60
+
+
+@pytest.mark.parametrize("posthoc", ["tukey", "games_howell"])
+def test_twenty_groups_are_compared_quickly(study, posthoc):
+    df = pd.DataFrame({"y": np.random.default_rng(3).normal(size=600), "g": np.arange(600) % 20})
+    s = study(df, known={"g": {"measure": "nominal"}})
+    start = time.perf_counter()
+    out = s.run("anova_oneway", {"posthoc": posthoc}, vars=["y"], by=["g"])
+    assert len(out.table("Post hoc")["rows"]) == 190
+    assert time.perf_counter() - start < 20           # run twice here, and it took over a minute

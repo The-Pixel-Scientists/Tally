@@ -5,9 +5,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data, ref
+from conftest import Study, data, ref
 from test_compare import KNOWN, close
 
+from tally_engine.datasets import Problem
 from tally_engine.procedures import run as run_procedure
 
 
@@ -584,6 +585,12 @@ def test_matching_takes_the_nearest_free_control_as_a_scan_of_every_one_would():
         tps = -np.sort(-tps)
         cal = (np.inf, 0.05, 0.2, 0.0)[trial % 4]
         assert greedy_matches(tps, cps, cal) == scan(tps, cps, cal), trial
+
+
+def test_effects_too_large_to_be_logs_are_refused_in_words(files):
+    df = pd.DataFrame({"es": [900.0, 1000.0, 1100.0], "se": [1.0, 2.0, 3.0]})
+    with pytest.raises(Problem, match="too large to be the log of a ratio"):
+        Study(files, df).run("meta_analysis", {"exp": True}, effect=["es"], se=["se"])
 
 
 def test_propensity_matching_says_what_stayed_out_of_balance(s):

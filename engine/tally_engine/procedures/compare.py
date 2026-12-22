@@ -13,7 +13,7 @@ from .. import survey
 from ..datasets import Problem
 from ..models import build_design, emm, fit_ols, pairwise
 from ..results import Result, bar_chart, chance, col, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
-from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
+from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, small_base_notice, weights_note
 
 CAT = ("nominal", "ordinal")
@@ -315,34 +315,33 @@ def anova_rows(a) -> list[dict]:
             {"source": "Total", "ss": a["ssb"] + a["ssw"], "df": a["dfb"] + a["dfw"], "_total": True}]
 
 
+def ranged(groups: list[np.ndarray], spread) -> list[dict]:
+    """Every pair of groups compared by the studentized range.
+    spread: two groups' (standard error of the difference, degrees of freedom)."""
+    out, dfs = [], []
+    for i, j in itertools.combinations(range(len(groups)), 2):
+        se, dfree = spread(groups[i], groups[j])
+        out.append({"i": i, "j": j, "diff": float(groups[i].mean() - groups[j].mean()), "se": float(se)})
+        dfs.append(dfree)
+    known = [n for n, pair in enumerate(out) if pair["se"] > 0]
+    ps, widths = np.full(len(out), np.nan), np.full(len(out), np.nan)
+    if known:
+        se, dfs = np.array([out[n]["se"] for n in known]) / math.sqrt(2), np.array(dfs)[known]
+        ps[known] = studentized.sf(np.array([abs(out[n]["diff"]) for n in known]) / se, len(groups), dfs)
+        widths[known] = studentized.isf(0.05, len(groups), dfs) * se
+    return [{**pair, "p": float(p), "lo": pair["diff"] - float(h), "hi": pair["diff"] + float(h)} for pair, p, h in zip(out, ps, widths)]
+
+
 def games_howell(groups: list[np.ndarray]) -> list[dict]:
-    k = len(groups)
-    out = []
-    for i, j in itertools.combinations(range(k), 2):
-        a, b = groups[i], groups[j]
+    def spread(a, b):
         va, vb = a.var(ddof=1) / len(a), b.var(ddof=1) / len(b)
-        se = math.sqrt(va + vb)
-        dfree = (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1))
-        diff = a.mean() - b.mean()
-        q = abs(diff) / (se / math.sqrt(2)) if se > 0 else float("nan")
-        p = float(stats.studentized_range.sf(q, k, dfree))
-        h = stats.studentized_range.ppf(0.95, k, dfree) * se / math.sqrt(2)
-        out.append({"i": i, "j": j, "diff": float(diff), "se": float(se), "p": p, "lo": float(diff - h), "hi": float(diff + h)})
-    return out
+        return math.sqrt(va + vb), (va + vb) ** 2 / (va ** 2 / (len(a) - 1) + vb ** 2 / (len(b) - 1)) if va + vb > 0 else float("nan")
+
+    return ranged(groups, spread)
 
 
 def tukey(groups: list[np.ndarray], mse: float, dfw: int) -> list[dict]:
-    k = len(groups)
-    out = []
-    for i, j in itertools.combinations(range(k), 2):
-        a, b = groups[i], groups[j]
-        se = math.sqrt(mse * (1 / len(a) + 1 / len(b)))
-        diff = a.mean() - b.mean()
-        q = abs(diff) / (se / math.sqrt(2))
-        p = float(stats.studentized_range.sf(q, k, dfw))
-        h = stats.studentized_range.ppf(0.95, k, dfw) * se / math.sqrt(2)
-        out.append({"i": i, "j": j, "diff": float(diff), "se": float(se), "p": p, "lo": float(diff - h), "hi": float(diff + h)})
-    return out
+    return ranged(groups, lambda a, b: (math.sqrt(mse * (1 / len(a) + 1 / len(b))), dfw))
 
 
 def bonferroni(groups: list[np.ndarray], mse: float, dfw: int) -> list[dict]:
