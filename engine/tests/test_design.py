@@ -239,6 +239,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "regression_logistic": ({}, {"dependent": ["satisfied"], "covariates": ["age"], "factors": ["gender"]}),
         "glm": ({"family": "poisson"}, {"dependent": ["visits"], "covariates": ["age"], "factors": ["gender"]}),
         "moderation": ({}, {"x": ["age"], "w": ["income"], "y": ["score1"], "covariates": ["score2"]}),
+        "cfa": ({}, {"items": ["q1", "q2", "q3"]}),
         "correspondence": ({}, {"row": ["region"], "column": ["worry"]}),
         "regression_multinomial": ({"reference": "Walk"}, {"dependent": ["transport"], "covariates": ["age"], "factors": ["gender"]}),
         "regression_ordinal": ({"link": "probit"}, {"dependent": ["worry"], "covariates": ["age"], "factors": ["gender"]}),

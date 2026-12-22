@@ -217,6 +217,15 @@ export function chartTable(chart: Chart): ChartTable | null {
         ],
       };
     }
+    case 'factors': {
+      const f = (v: number) => num(v, chart.decimals);
+      const name = (i: number) => chart.factors[i]?.name ?? '';
+      return {
+        caption: chart.title,
+        columns: ['From', 'To', 'Standardised'],
+        rows: [...chart.factors.flatMap((x) => x.loads.map((l) => [x.name, chart.items[l.item] ?? '', f(l.std)])), ...chart.links.map((l) => [name(l.a), `${name(l.b)} (correlation)`, f(l.r)])],
+      };
+    }
     case 'mosaic':
       return {
         caption: chart.title,
@@ -306,6 +315,11 @@ export function describeChart(chart: Chart): string {
       return `Scatterplot matrix of ${list(chart.variables)}: each pair as a small scatter plot below the diagonal for ${plural(chart.rows.length, 'case')}, with its ${chart.symbol} above.${chart.note ? ` ${chart.note}` : ''}`;
     case 'paths':
       return `Path diagram from ${chart.nodes.x} to ${chart.nodes.y} through ${chart.nodes.m}: ${list(chart.paths.map((p) => `${p.name} = ${num(p.b, chart.decimals)}`))}. The indirect effect a × b is ${num(chart.indirect.b, chart.decimals)}, 95% interval ${num(chart.indirect.lo, chart.decimals)} to ${num(chart.indirect.hi, chart.decimals)}.`;
+    case 'factors': {
+      const drawn = chart.factors.map((x) => `${x.name} (${list(x.loads.map((l) => `${chart.items[l.item] ?? ''} ${num(l.std, chart.decimals)}`))})`);
+      const links = chart.links.map((l) => `${chart.factors[l.a]?.name ?? ''} with ${chart.factors[l.b]?.name ?? ''} ${num(l.r, chart.decimals)}`);
+      return `Diagram of a measurement model, with a line from each factor to each of its items, labelled with the standardised loading: ${list(drawn)}.${links.length ? ` Correlations between factors: ${list(links)}.` : ''}`;
+    }
     case 'mosaic':
       return `Mosaic of ${plural(chart.cols.length, 'group')}${chart.x_label ? ` of ${chart.x_label}` : ''}, each a column as wide as its share of the cases, split into the share giving each of ${list(chart.rows)}.`;
     case 'diverging':

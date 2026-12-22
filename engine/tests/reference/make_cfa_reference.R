@@ -1,0 +1,67 @@
+# Makes cfa_reference.json: confirmatory factor analysis as R's lavaan works
+# it out, and with strata and clusters, lavaan's model with the survey
+# package's covariance. The tests in ../test_confirm.py compare Tally with
+# these.
+#
+# It reads ../data/study.csv and changes no data:
+#     Rscript make_cfa_reference.R
+# Needs R with: lavaan survey jsonlite.
+
+suppressPackageStartupMessages({ library(jsonlite); library(lavaan); library(survey) })
+options(digits = 15, survey.lonely.psu = "adjust")
+ref <- list()
+num <- function(x) unname(as.numeric(x))
+d <- read.csv("../data/study.csv")
+FIT <- c("chisq", "df", "pvalue", "baseline.chisq", "baseline.df", "cfi", "tli", "rmsea", "rmsea.ci.lower", "rmsea.ci.upper", "rmsea.pvalue", "srmr", "aic", "bic", "logl", "npar", "ntotal")
+ROBUST <- c("chisq.scaled", "pvalue.scaled", "chisq.scaling.factor", "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust", "rmsea.pvalue.robust")
+# Started again from its own answer, so the optimiser's last steps are small ones.
+fit <- function(model, ..., from = model) { f <- cfa(from, d, ...); for (i in 1:4) f <- cfa(model, d, start = f, ...); f }
+rows <- function(t) lapply(seq_len(nrow(t)), function(i) as.list(t[i, ]))
+told <- function(f, fits = FIT) {
+  p <- parameterEstimates(f)[, c("lhs", "op", "rhs", "est", "se", "z", "pvalue")]
+  s <- standardizedSolution(f)[, c("est.std", "se", "ci.lower", "ci.upper")]
+  names(s) <- c("std", "std_se", "std_lo", "std_hi")
+  list(fit = as.list(fitMeasures(f, fits)), rows = rows(cbind(p, s)))
+}
+three <- "A =~ q1 + q2 + q3\nB =~ q4 + q5 + q6\nC =~ score1 + score2 + score3"
+one <- "A =~ q1 + q2 + q3 + q4 + q5 + q6"
+# These six items are really two sets of three, so one factor has two answers
+# where no small step helps: one on q1 to q3, one on q4 to q6. The second has
+# the higher likelihood. lavaan's own start leads to the first, so begin near
+# the second.
+near <- "A =~ q1 + start(0.9)*q2 + start(0.7)*q3 + start(4)*q4 + start(3.6)*q5 + start(3)*q6\nA ~~ start(0.05)*A"
+
+ref$three <- told(fit(three))
+ref$one <- told(fit(one, from = near))
+ref$cross <- told(fit("A =~ q1 + q2 + q3 + q4\nB =~ q4 + q5 + q6\nq2 ~~ q3"))
+ref$apart <- told(fit(three, orthogonal = TRUE))
+ref$three_robust <- told(fit(three, estimator = "MLR"), c(FIT, ROBUST))
+ref$one_robust <- told(fit(one, from = near, estimator = "MLR"), c(FIT, ROBUST))
+ref$weighted <- told(fit(one, from = near, estimator = "MLR", sampling.weights = "wt"), c(FIT, ROBUST))
+
+mi <- modindices(fit(one, from = near)); mi <- mi[order(-mi$mi), ][1:8, c("lhs", "op", "rhs", "mi", "epc", "sepc.all")]
+ref$mi_one <- rows(mi)
+two <- modindices(fit("A =~ q1 + q2 + q3 + q4\nB =~ q5 + q6")); two <- two[order(-two$mi), ][1:8, c("lhs", "op", "rhs", "mi", "epc", "sepc.all")]
+ref$mi_two <- rows(two)
+
+f <- fit(three)
+ref$scores <- unname(lapply(1:10, function(i) num(lavPredict(f)[i, ])))
+ref$residual <- list(first = num(lavResiduals(f, type = "cor.bentler")$cov["q1", "q4"]), last = num(lavResiduals(f, type = "cor.bentler")$cov["q6", "score3"]))
+
+# Strata and clusters: the sandwich with the covariance the survey package gives the totals of the cases' scores.
+used <- complete.cases(d[, paste0("q", 1:6)])
+weighted <- fit(one, from = near, estimator = "MLR", sampling.weights = "wt")
+w1 <- d$wt[used] * sum(used) / sum(d$wt[used])
+X <- as.matrix(d[used, paste0("q", 1:6)]); Y <- sweep(X, 2, colSums(X * w1) / sum(w1))
+P <- solve(fitted(weighted)$cov); D <- lavInspect(weighted, "delta"); YP <- Y %*% P
+# Each case's score for each parameter, from the change in the model's covariances the parameter makes.
+score <- sapply(seq_len(ncol(D)), function(a) { S <- matrix(0, 6, 6); S[lower.tri(S, TRUE)] <- D[, a]; S <- S + t(S) - diag(diag(S)); (rowSums((YP %*% S) * YP) - sum(P * S)) / 2 })
+plain <- matrix(0, nrow(d), ncol(score)); plain[used, ] <- score
+w <- d$wt; w[used] <- d$wt[used] * sum(used) / sum(d$wt[used])
+des <- svydesign(ids = ~clinic, strata = ~region, weights = ~w, data = cbind(d, w = w, setNames(as.data.frame(plain), paste0("s", seq_len(ncol(score))))), nest = TRUE)
+meat <- vcov(svytotal(as.formula(paste("~", paste0("s", seq_len(ncol(score)), collapse = "+"))), des))
+bread <- solve(lavInspect(weighted, "information.observed") * sum(used))
+ref$design <- list(se = num(sqrt(diag(bread %*% meat %*% bread))), names = names(coef(weighted)))
+
+write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null"), "cfa_reference.json")
+cat("Wrote cfa_reference.json:", length(ref), "sets of figures\n")

@@ -4,7 +4,7 @@
 // the procedure: which variables fit a slot, which options show, and whether
 // the analysis is ready to run.
 
-import type { OptionValue, Procedure, ProcedureOption, Slot, Targets, Variable } from '../engine/types.ts';
+import type { OptionValue, Procedure, ProcedureOption, Slot, Targets, Variable, VariableGroup } from '../engine/types.ts';
 import { plural, t, tr } from '../i18n/index.ts';
 
 export function fits(slot: Slot, v: Variable): boolean {
@@ -26,8 +26,31 @@ export function crossed(option: ProcedureOption, slots: Record<string, string[]>
   return (slots[option.of ?? '']?.length ?? 0) > 1 && when.length > 0 && when.every(([id, allowed]) => allowed.some((a) => a === values[id]));
 }
 
-export const targetsOf = (value: OptionValue | undefined): Targets[] => (Array.isArray(value) ? (value.filter((v) => typeof v === 'object') as Targets[]) : []);
+export const targetsOf = (value: OptionValue | undefined): Targets[] => (Array.isArray(value) ? (value.filter((v) => typeof v === 'object' && 'cells' in v) as Targets[]) : []);
 export const sameVars = (a: string[], b: string[]) => a.length === b.length && a.every((v) => b.includes(v));
+
+/** A groups option as it stands for these variables: one group holds them all, and none given is one group. */
+export function groupsOf(value: OptionValue | undefined, vars: string[]): VariableGroup[] {
+  const given = Array.isArray(value) ? (value.filter((v) => typeof v === 'object' && 'items' in v) as VariableGroup[]) : [];
+  if (given.length < 2) return [{ name: given[0]?.name ?? '', items: vars }];
+  return given.map((g) => ({ name: g.name, items: vars.filter((v) => g.items.includes(v)) }));
+}
+
+/** A factor's name, or its number while it has none. */
+export const factorName = (g: VariableGroup, i: number): string => g.name.trim() || t('Factor {n}', { n: i + 1 });
+
+/** What is left to sort in a groups option, in words, or nothing. */
+function unsorted(option: ProcedureOption, slots: Record<string, string[]>, values: Record<string, OptionValue>): string | null {
+  const vars = slots[option.of ?? ''] ?? [];
+  const groups = groupsOf(values[option.id], vars);
+  const names = groups.map(factorName);
+  const loose = vars.find((v) => !groups.some((g) => g.items.includes(v)));
+  if (loose) return t('Say which factor {item} measures.', { item: loose });
+  const small = groups.findIndex((g) => g.items.length < 2);
+  if (small >= 0) return t('Give {factor} at least two items.', { factor: names[small]! });
+  const twice = names.find((n, i) => names.findIndex((m) => m.toLowerCase() === n.toLowerCase()) < i);
+  return twice ? t('Two factors are called {name}. Give each its own name.', { name: twice }) : null;
+}
 
 /** The variables whose figures are not all typed yet, in words, or nothing. */
 function untyped(option: ProcedureOption, slots: Record<string, string[]>, values: Record<string, OptionValue>): string | null {
@@ -55,7 +78,7 @@ export function missing(p: Procedure, slots: Record<string, string[]>, options: 
     if (rule.slots.every((id) => (slots[id]?.length ?? 0) === 0)) return tr(rule.message);
   }
   for (const option of p.options) {
-    const more = option.type === 'targets' ? untyped(option, slots, options) : null;
+    const more = option.type === 'targets' ? untyped(option, slots, options) : option.type === 'groups' ? unsorted(option, slots, options) : null;
     if (more) return more;
   }
   return null;

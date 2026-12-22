@@ -38,12 +38,18 @@ export interface Margin {
   unanswered: number;
 }
 
-export type OptionValue = string | number | boolean | string[] | Targets[] | null;
+/** Some of a slot's variables under a name, such as the items that measure one factor. */
+export interface VariableGroup {
+  name: string;
+  items: string[];
+}
+
+export type OptionValue = string | number | boolean | string[] | Targets[] | VariableGroup[] | null;
 
 export interface ProcedureOption {
   id: string;
   label: string;
-  type: 'select' | 'check' | 'checks' | 'number' | 'text' | 'targets';
+  type: 'select' | 'check' | 'checks' | 'number' | 'text' | 'targets' | 'groups';
   default: OptionValue;
   choices: { value: string; label: string }[];
   hint: string;
@@ -53,7 +59,7 @@ export interface ProcedureOption {
   show_if: Record<string, OptionValue[]> | null;
   /** The id of a slot whose chosen variable's values the answer should be one of. */
   levels_of: string;
-  /** For targets: the slot whose variables have the categories, when it is their combinations that are asked for, and the slot with the weight to start from. */
+  /** For groups: the slot whose variables are sorted into them. For targets: the slot whose variables have the categories, when it is their combinations that are asked for, and the slot with the weight to start from. */
   of?: string;
   crossed_when?: Record<string, OptionValue[]>;
   start_from?: string;

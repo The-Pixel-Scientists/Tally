@@ -63,7 +63,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "bayes", "scale", "classify", "survival", "series", "missing", "plan", "weighting"]
+MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "bayes", "scale", "classify", "survival", "series", "missing", "plan", "weighting", "confirm"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
@@ -101,7 +101,7 @@ class Slot:
 class Opt:
     id: str
     label: str
-    type: str = "check"                 # check, select, number, text, checks, targets
+    type: str = "check"                 # check, select, number, text, checks, targets, groups
     default: object = None
     choices: tuple = ()                 # (value, label) pairs for select and checks
     hint: str = ""
@@ -112,11 +112,12 @@ class Opt:
     # a targets option (a figure for every category, clean_targets): the slot whose variables have the categories,
     # the options under which it is their combinations that are asked for, and the slot with the weight to start from
     of: str = ""
+    # (and of a groups option, which sorts that slot's variables into named groups, clean_groups)
     crossed_when: dict | None = None
     start_from: str = ""
 
     def to_dict(self):
-        more = {"of": self.of, "crossed_when": {k: [v] for k, v in (self.crossed_when or {}).items()}, "start_from": self.start_from} if self.type == "targets" else {}
+        more = {"of": self.of, "crossed_when": {k: [v] for k, v in (self.crossed_when or {}).items()}, "start_from": self.start_from} if self.type == "targets" else {"of": self.of} if self.type == "groups" else {}
         return {"id": self.id, "label": self.label, "type": self.type, "default": self.default,
                 "choices": [{"value": v, "label": l} for v, l in self.choices], "hint": self.hint, "min": self.min, "max": self.max,
                 "show_if": self.shown_when(), "levels_of": self.levels_of, **more}
@@ -567,6 +568,17 @@ def clean_targets(label: str, raw) -> list[dict] | None:
     return out or None
 
 
+def clean_groups(raw, names: list[str]) -> list[dict] | None:
+    """A groups option as it is kept: the slot's variables sorted into named
+    groups, [{"name": "Trust", "items": ["q1", "q2"]}, ...]. A variable may
+    be in several; one no longer in the slot is dropped."""
+    out = []
+    for g in (raw if isinstance(raw, list) else [])[:50]:
+        if isinstance(g, dict):
+            out.append({"name": " ".join(str(g.get("name") or "").split())[:60], "items": [n for n in dict.fromkeys(g.get("items") or []) if n in names]})
+    return out if any(g["items"] for g in out) else None
+
+
 def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
     """The person's choices, checked against what the analysis accepts."""
     spec = spec if isinstance(spec, dict) else {}
@@ -614,6 +626,8 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
             v = [x for x in (v if isinstance(v, list) else o.default or []) if x in allowed]
         elif o.type == "targets":
             v = clean_targets(o.label, v)
+        elif o.type == "groups":
+            v = clean_groups(v, slots.get(o.of) or [])
         else:
             v = "" if v is None else str(v)[:2000]
         options[o.id] = v

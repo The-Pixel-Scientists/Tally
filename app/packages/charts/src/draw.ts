@@ -11,7 +11,7 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -865,6 +865,90 @@ function paths(c: PathsChart, p: ChartTheme, width: number): Built {
   return { plot: out, legend: [{ name: 'Interval clear of zero', colour: p.ink, line: 'solid' }, { name: 'Interval includes zero', colour: p.ink, line: 'dashed' }] };
 }
 
+/** A name on at most two lines of about this many letters, cut short with an ellipsis if it needs more. */
+export function twoLines(name: string, most: number): string[] {
+  const lines = [''];
+  for (const word of name.split(' ')) {
+    const last = lines[lines.length - 1]!;
+    if (last && last.length + 1 + word.length > most && lines.length < 2) lines.push(word);
+    else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+  }
+  return lines.map((l) => (l.length > most ? `${l.slice(0, most - 1).trimEnd()}…` : l));
+}
+
+/** Where a factor diagram's parts go: items down the right, each factor level with the middle of its items, its links curving out to the left. */
+export function factorLayout(c: FactorsChart, width: number) {
+  const row = 32;
+  const oval = { w: 132, h: 44 };
+  const w = Math.min(width, 720);
+  // More curves than these cross too much to read; the figures stay in the table.
+  const curves = c.factors.length <= 6 ? c.links : [];
+  const span = Math.max(0, ...curves.map((l) => Math.abs(l.a - l.b)));
+  const box = { w: Math.min(230, Math.max(70, 18 + Math.max(...c.items.map((n) => n.length)) * 6.6), w * 0.38), h: 24 };
+  const need = c.factors.length * (oval.h + 16);
+  const h = Math.max(c.items.length * row, need) + 16;
+  const gap = (h - 16) / c.items.length;
+  const items = c.items.map((_, i) => ({ x: w - box.w - 2, y: 8 + gap * (i + 0.5) }));
+  // Level with its items, but never on top of the factor above, nor past the bottom.
+  const middle = c.factors.map((f) => f.loads.reduce((sum, l) => sum + (items[l.item]?.y ?? 0), 0) / Math.max(1, f.loads.length));
+  const order = middle.map((_, i) => i).sort((a, b) => middle[a]! - middle[b]!);
+  const step = oval.h + 16;
+  const y = [...middle];
+  order.forEach((f, i) => (y[f] = Math.max(y[f]!, i === 0 ? 8 + oval.h / 2 : y[order[i - 1]!]! + step)));
+  order.toReversed().forEach((f, i, all) => (y[f] = Math.min(y[f]!, i === 0 ? h - 8 - oval.h / 2 : y[all[i - 1]!]! - step)));
+  const out = curves.length ? 34 + 30 * span : 4;
+  return { w, h, box, oval, items, curves, factors: y.map((cy) => ({ cx: out + oval.w / 2, cy })) };
+}
+
+function factors(c: FactorsChart, p: ChartTheme, width: number): Built {
+  const doc = target ?? document;
+  const el = (tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const e = doc.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const L = factorLayout(c, width);
+  const out = el('svg', { width: L.w, height: L.h, viewBox: `0 0 ${L.w} ${L.h}` }) as SVGSVGElement;
+  const lines = el('g', { fill: 'none', stroke: p.ink });
+  const words = el('g', { 'font-size': 12, 'font-weight': 600, fill: p.ink, stroke: p.surface, 'stroke-width': 8, 'stroke-linejoin': 'round', 'paint-order': 'stroke', 'text-anchor': 'middle' });
+  const shapes = el('g', {});
+  out.append(lines, words, shapes);
+  const dash = (v: number) => (v < 0 ? '5 4' : '');
+  for (const l of L.curves) {
+    const a = L.factors[l.a]!;
+    const b = L.factors[l.b]!;
+    const x = a.cx - L.oval.w / 2;
+    const bow = x - 30 * Math.abs(l.a - l.b) * (4 / 3);
+    lines.append(el('path', { d: `M ${x} ${a.cy} C ${bow} ${a.cy} ${bow} ${b.cy} ${x} ${b.cy}`, 'stroke-width': 1 + 2.5 * Math.min(1, Math.abs(l.r)), 'stroke-dasharray': dash(l.r) }));
+    words.append(el('text', { x: x - 30 * Math.abs(l.a - l.b), y: (a.cy + b.cy) / 2 + 4 }, fixed(l.r, c.decimals)));
+  }
+  c.factors.forEach((f, i) => {
+    const from = L.factors[i]!;
+    for (const l of f.loads) {
+      const to = L.items[l.item]!;
+      const x1 = from.cx + L.oval.w / 2;
+      lines.append(el('line', { x1, y1: from.cy, x2: to.x, y2: to.y, 'stroke-width': 1 + 2.5 * Math.min(1, Math.abs(l.std)), 'stroke-dasharray': dash(l.std) }));
+      // Nearer the item than the factor, where the lines have spread apart.
+      words.append(el('text', { x: x1 + (to.x - x1) * 0.68, y: from.cy + (to.y - from.cy) * 0.68 + 4 }, fixed(l.std, c.decimals)));
+    }
+  });
+  c.factors.forEach((f, i) => {
+    const { cx, cy } = L.factors[i]!;
+    shapes.append(el('ellipse', { cx, cy, rx: L.oval.w / 2, ry: L.oval.h / 2, fill: p.surface, stroke: p.mark, 'stroke-width': 2 }));
+    const said = twoLines(f.name, 17);
+    said.forEach((t, k) => shapes.append(el('text', { x: cx, y: cy + 4 + (k - (said.length - 1) / 2) * 14, 'text-anchor': 'middle', fill: p.ink, 'font-size': 12, 'font-weight': 600 }, t)));
+  });
+  const fits = Math.floor((L.box.w - 12) / 6.4);
+  c.items.forEach((n, i) => {
+    const { x, y } = L.items[i]!;
+    shapes.append(el('rect', { x, y: y - L.box.h / 2, width: L.box.w, height: L.box.h, rx: 4, fill: p.surface, stroke: p.muted, 'stroke-width': 1.25 }));
+    shapes.append(el('text', { x: x + 8, y: y + 4, fill: p.ink, 'font-size': 12 }, n.length > fits ? `${n.slice(0, fits - 1).trimEnd()}…` : n));
+  });
+  const values = [...c.factors.flatMap((f) => f.loads.map((l) => l.std)), ...L.curves.map((l) => l.r)];
+  return { plot: out, legend: values.some((v) => v < 0) ? [{ name: 'Goes with', colour: p.ink, line: 'solid' }, { name: 'Goes against', colour: p.ink, line: 'dashed' }] : [] };
+}
+
 function survival(c: SurvivalChart, p: ChartTheme, width: number): Built {
   const doc = target ?? document;
   const NS = 'http://www.w3.org/2000/svg';
@@ -1210,6 +1294,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return slope(chart, palette, width);
     case 'residuals':
       return residuals(chart, palette, width);
+    case 'factors':
+      return factors(chart, palette, width);
     case 'paths':
       return paths(chart, palette, width);
     case 'splom':

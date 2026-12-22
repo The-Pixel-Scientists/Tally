@@ -279,6 +279,7 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
             add("reliability", "Cronbach's alpha says how well the items hang together, and what each one adds.", {"items": items})
         if len(items) >= 3:
             add("factor", "Factor analysis asks whether the items measure one thing or several.", {"vars": items}, {"method": "paf", "rotation": "oblimin"})
+            add("cfa", "If you already know which items should go together, confirmatory factor analysis tests that. It starts with all of them measuring one thing.", {"items": items})
     elif goal == "structure":
         vs = got["vars"]
         nums = [n for n in vs if variables[n]["type"] == "number" and kind(n) != "nominal"]

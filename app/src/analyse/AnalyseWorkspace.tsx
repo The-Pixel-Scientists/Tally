@@ -16,6 +16,7 @@ import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
+import { GroupsField } from './GroupsField.tsx';
 import { TargetsField } from './TargetsField.tsx';
 import { crossed, defaults, missing, RECORDED, shown } from './spec.ts';
 import { Guide } from './Guide.tsx';
@@ -265,6 +266,8 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
                       onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))}
                     />
                   );
+                if (option.type === 'groups')
+                  return <GroupsField key={option.id} option={option} value={options[option.id] ?? null} vars={slots[option.of ?? ''] ?? []} onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))} />;
                 const levelsName = option.levels_of ? slots[option.levels_of]?.[0] : undefined;
                 return (
                   <OptionField
