@@ -113,7 +113,7 @@ def chisquare_gof(ctx, slots, o):
         res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("w", "Cohen's w")], [{"chi": chi, "df": dfree, "p": p, "w": w}])
         big = max(rows[:-1], key=lambda r: abs(r["std"]))
         most, least = max(rows[:-1], key=lambda r: r["obs"]), min(rows[:-1], key=lambda r: r["obs"])
-        res.plain(f"“{most['cat']}” came up most often ({100 * most['obs'] / obs.sum():.0f}%) and “{least['cat']}” least ({100 * least['obs'] / obs.sum():.0f}%), "
+        res.plain(f"For {ctx.short(name)}, “{most['cat']}” came up most often ({100 * most['obs'] / obs.sum():.0f}%) and “{least['cat']}” least ({100 * least['obs'] / obs.sum():.0f}%), "
                   + (f"against the shares you gave. {chance(p)}" if share else f"where an even split would give each {100 / len(levels):.0f}%. {chance(p)}"))
         res.sentence(f"The categories of {ctx.short(name)} {'did not occur' if significant(p) else 'occurred'} {'as expected' if share else 'equally often'}"
                      + (f"{'' if significant(p) else ' (no significant departure)'}, χ²({dfree}, N = {int(obs.sum()):,}) = {fmt_num(chi)}, {fmt_p(p)}.")
@@ -437,7 +437,8 @@ def wilcoxon(ctx, slots, o):
     res.table("Test", [col("w", "W (smaller sum of ranks)", "num1"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r")], [{"w": min(pos, neg), "z": z, "p": p, "r": r}], ["Normal approximation, corrected for ties; cases with no change are left out."])
     ma, mb = float(np.median(x)), float(np.median(y))
     up, down, same = int((d > 0).sum()), int((d < 0).sum()), int((d == 0).sum())
-    res.plain(f"From {ctx.short(a)} to {ctx.short(b)}, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
+    first, second = ctx.short_pair(a, b)
+    res.plain(f"From {first} to {second}, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
     res.sentence(f"{ctx.short(b)} (Mdn = {fmt_num(mb)}) was {'significantly ' + ('higher' if pos > neg else 'lower') + ' than' if significant(p) else 'not significantly different from'} {ctx.short(a)} (Mdn = {fmt_num(ma)}), z = {fmt_num(z)}, {fmt_p(p)}, r = {fmt_num(r)}.")
     if o["sign"]:
         k, m = int((nz > 0).sum()), len(nz)

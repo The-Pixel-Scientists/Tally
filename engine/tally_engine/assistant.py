@@ -150,6 +150,8 @@ def summary_of(result: dict) -> dict:
     blocks = []
     for b in result.get("blocks") or []:
         kind = b.get("type")
+        if b.get("plain"):              # Basic's everyday words (#275), which say the finding again
+            continue
         if kind in ("sentence", "text", "notice", "heading"):
             blocks.append({"type": "finding" if kind == "sentence" else kind, "text": b.get("text", "")})
         elif kind == "table":

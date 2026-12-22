@@ -1100,11 +1100,11 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if not any(r.get("kind") not in OWN_ITEMS for r in made) and skipped:
                 made = []                           # nothing ran: leave the output as it was
             # Figures quoted in the notes follow their results to the new run (#94).
-            ids = {old.get("id"): new["id"] for old, new in ran}
+            runs = {old.get("id"): (new["id"], notes.same_tables(old, new)) for old, new in ran}
             for item in made:
                 for key in ("text", "note") if item.get("kind") == "note" else ("note",):
                     if item.get(key):
-                        item[key] = notes.moved_figures(item[key], ids)
+                        item[key] = notes.moved_figures(item[key], runs)
             add_results(files, file_id, made)
             return {"results": made, "skipped": skipped}
         return await run_in_threadpool(work)

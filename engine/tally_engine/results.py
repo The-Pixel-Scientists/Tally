@@ -103,10 +103,12 @@ def significant(p, alpha: float = 0.05) -> bool:
 
 def chance(p, what: str = "difference") -> str:
     """Whether a finding is likely to be chance, in everyday words, for
-    Basic's first sentence (#275)."""
+    Basic's first sentence (#275). It says nothing about size, which p does
+    not measure: a large gap between few cases can easily be chance, and a
+    tiny one between very many is not."""
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return ""
-    return f"A {what} this large is unlikely to be chance." if significant(p) else f"A {what} this small could easily be chance."
+    return f"This {what} is unlikely to be chance alone." if significant(p) else f"This {what} could easily be chance."
 
 
 def size_word(value: float, cuts: tuple[float, float, float], words=("negligible", "small", "medium", "large")) -> str:
@@ -243,13 +245,20 @@ def answer_first(blocks: list[dict]) -> list[dict]:
     """A result with one finding opens with it: the sentence in plain words
     goes above the tables it was written from, so a reader has the answer
     before the working. A result with several findings (one for each measure,
-    say) keeps each sentence beside its own tables."""
-    plain = [b for b in blocks if b.get("plain")]          # Basic's everyday words (#275) lead, wherever a notice was put
-    rest = [b for b in blocks if not b.get("plain")]
-    at = [i for i, b in enumerate(rest) if b["type"] == "sentence"]
-    if len(at) == 1 and at[0] != 0:
-        rest = [rest[at[0]], *rest[: at[0]], *rest[at[0] + 1:]]
-    out = [*plain, *rest]
+    say) keeps each sentence beside its own tables. Under a heading, as each
+    group of a split file is, the same holds for what the heading covers, and
+    nothing leaves it: a finding away from its heading is about no one."""
+    out: list[dict] = []
+    starts = [i for i, b in enumerate(blocks) if b["type"] == "heading"]
+    for a, z in zip([0, *starts], [*starts, len(blocks)]):
+        part = blocks[a:z]
+        head = [part.pop(0)] if part and part[0]["type"] == "heading" else []
+        plain = [b for b in part if b.get("plain")]        # Basic's everyday words (#275) lead, wherever a notice was put
+        rest = [b for b in part if not b.get("plain")]
+        at = [i for i, b in enumerate(rest) if b["type"] == "sentence"]
+        if len(at) == 1 and at[0] != 0:
+            rest = [rest[at[0]], *rest[: at[0]], *rest[at[0] + 1:]]
+        out += [*head, *plain, *rest]
     return blocks if out == blocks else out
 
 

@@ -261,7 +261,8 @@ def ttest_paired(ctx, slots, o):
               [{"pair": f"{ctx.short(a, 30)} − {ctx.short(b, 30)}", **dd, "t": t, "df": dfree, "p": p, "d": dz}],
               [f"The two measures correlate r = {r:.3f} ({fmt_p(float(rp))})" + (", unweighted." if ctx.weighted else "."), "Cohen's d here is the mean difference divided by the standard deviation of the differences."])
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
-    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {fmt_num(da['mean'])} ({ctx.short(a)}) to {fmt_num(db['mean'])} ({ctx.short(b)}): "
+    first, second = ctx.short_pair(a, b)
+    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {fmt_num(da['mean'])} ({first}) to {fmt_num(db['mean'])} ({second}): "
               f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p)}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fmt_num(da['mean'])}, SD = {fmt_num(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fmt_num(db['mean'])}, SD = {fmt_num(db['sd'])}), "
