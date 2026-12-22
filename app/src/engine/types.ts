@@ -21,6 +21,8 @@ export interface Slot {
   min: number;
   max: number | null;
   hint: string;
+  /** Takes a nominal number with two different answers as well: two are always in order. */
+  two?: boolean;
 }
 
 /** Population figures: for a variable, or several crossed, one for each category by its code; null until typed. */

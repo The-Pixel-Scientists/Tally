@@ -8,7 +8,8 @@ import type { OptionValue, Procedure, ProcedureOption, Slot, Targets, Variable, 
 import { plural, t, tr } from '../i18n/index.ts';
 
 export function fits(slot: Slot, v: Variable): boolean {
-  return slot.measures.includes(v.measure) && slot.types.includes(v.type);
+  if (!slot.types.includes(v.type)) return false;
+  return slot.measures.includes(v.measure) || (!!slot.two && v.measure === 'nominal' && v.type === 'number' && v.stats.distinct - v.missing.length <= 2);
 }
 
 export function defaults(p: Procedure): Record<string, OptionValue> {

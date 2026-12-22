@@ -59,6 +59,8 @@ def what_fits(slot: dict) -> str:
         said += ", numbers only"
     elif types == {"number", "text"}:
         said += ", numbers or text"
+    if slot.get("two"):
+        said += ", or a question with two answers"
     return said
 
 

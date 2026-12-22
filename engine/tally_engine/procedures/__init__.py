@@ -98,9 +98,15 @@ class Slot:
     min: int = 1
     max: int | None = 1                 # None: any number
     hint: str = ""
+    two: bool = False                   # a nominal number with two different answers fits as well: two are always in order
 
     def to_dict(self):
-        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint}
+        return {"id": self.id, "label": self.label, "measures": list(self.measures), "types": list(self.types), "min": self.min, "max": self.max, "hint": self.hint, **({"two": True} if self.two else {})}
+
+    def takes(self, var: dict) -> bool:
+        """Whether a variable is at a level of measurement this is meant for."""
+        measure = var.get("measure")
+        return not self.measures or not measure or measure in self.measures or self.two and measure == "nominal" and var.get("type") == "number" and (var.get("stats") or {}).get("distinct", 0) - len(var.get("missing") or []) <= 2
 
 
 @dataclass

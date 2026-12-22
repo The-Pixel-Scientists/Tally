@@ -504,7 +504,7 @@ def check_spec(files, meta: dict, procedure: str, slots: dict) -> list[dict]:
             if slot.types and v.get("type") not in slot.types:
                 out.append({"kind": "type", "slot": slot.id, "variable": n,
                             "text": f"{slot.label} takes {' or '.join(slot.types)} variables, and {label(n)} holds {v.get('type')}{'' if v.get('type') == 'text' else 's'}, so the analysis will say it cannot use it."})
-            elif slot.measures and measure and measure not in slot.measures:
+            elif not slot.takes(v):
                 wanted = " or ".join(dict.fromkeys(MEASURE_WORDS[m] for m in slot.measures if m in MEASURE_WORDS))
                 out.append({"kind": "measure", "slot": slot.id, "variable": n,
                             "text": f"{slot.label} usually takes {wanted} variables, and {label(n)} is marked as {MEASURE_WORDS.get(measure, measure)}. "

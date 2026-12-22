@@ -183,6 +183,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                     measures: orList(slot.measures.map((m) => measureWords[m].toLowerCase())),
                     types: orList(slot.types.map((x) => tr(TYPE_WORDS[x]).toLowerCase())),
                   })}
+                  {slot.two && ` ${t('Questions with two answers, such as yes and no, fit whatever their level.')}`}
                 </p>
               )}
             </Popover.Content>
