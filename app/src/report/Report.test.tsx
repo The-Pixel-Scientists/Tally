@@ -58,6 +58,9 @@ describe('The Report', () => {
     expect(kept).toHaveLength(7);
     // The outline lists it over the results.
     expect(within(screen.getByRole('navigation', { name: 'Results' })).getByRole('link', { name: 'Who worries' })).toBeTruthy();
+    // Each result says what it was run on, so two of one kind tell apart (#282).
+    const links = within(screen.getByRole('navigation', { name: 'Results' })).getAllByRole('link').map((a) => a.textContent ?? '');
+    expect(links.find((t) => t.includes('Crosstabs'))).toMatch(/Crosstabs.+,/);
   });
 
   it('adds a template\'s headings and guiding notes at the end, in order (#103)', async () => {
