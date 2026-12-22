@@ -169,7 +169,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
         <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-muted hover:text-ink">
           <Icon name="chevron" className="transition-transform duration-(--motion-fast) group-open:rotate-90" />
           <Icon name="code" />
-          {t('Python that repeats this result')}
+          {t('The method in Python')}
         </summary>
         <pre className="tally-code max-h-96 overflow-auto border-t border-divider px-4 py-3 text-ink">{result.code}</pre>
       </details>

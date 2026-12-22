@@ -92,7 +92,7 @@ def reliability(ctx, slots, o):
                        f"The {k} items formed a scale of {alpha_word(alpha)} reliability (α = {fmt_num(alpha)})",
                        f"A grid of the correlation between each pair of the {k} items, from {fmt_num(float(off.min()))} to {fmt_num(float(off.max()))}"
                        f" (average {fmt_num(rbar)}). Items that belong together correlate positively.", n=n))
-    res.code = ctx.code_intro(names) + f"items = df[{names!r}].dropna()\nk = items.shape[1]\nalpha = k / (k - 1) * (1 - items.var(ddof=1).sum() / items.sum(axis=1).var(ddof=1))\nprint(alpha)\n"
+    res.code = ctx.code_intro(names) + f"items = df[{names!r}].dropna()\n" + "".join(f"items[{r!r}] = items[{r!r}].max() + items[{r!r}].min() - items[{r!r}]  # reversed\n" for r in rev) + "k = items.shape[1]\nalpha = k / (k - 1) * (1 - items.var(ddof=1).sum() / items.sum(axis=1).var(ddof=1))\nprint(alpha)\n"
     return res
 
 
@@ -276,8 +276,19 @@ def factor(ctx, slots, o):
         struct = Lr @ phi if phi is not None else Lr
         scores = Z @ np.linalg.solve(R, struct)                 # regression method
         res.save = [{"name": f"{'PC' if o['method'] == 'pca' else 'FAC'}{j + 1}", "label": f"{word} {j + 1} score", "measure": "scale", "values": pd.Series(scores[:, j], index=df.index)} for j in range(m)]
-    res.code = ctx.code_intro(names) + (f"d = df[{names!r}].dropna()\nR = d.corr().to_numpy()\nvalues, vectors = np.linalg.eigh(R)\norder = np.argsort(values)[::-1]\nprint(values[order])                                  # eigenvalues\n"
-                                        f"loadings = vectors[:, order[:{m}]] * np.sqrt(values[order[:{m}]])\nfrom statsmodels.multivariate.factor_rotation import rotate_factors\nprint(rotate_factors(loadings, 'varimax')[0])\n")
+    turn = o["rotation"] if m > 1 else "none"
+    if turn == "promax":
+        res.unsaid.append("the promax rotation, for which varimax stands in")
+        turn = "varimax"
+    res.code = ctx.code_intro(names) + (
+        f"d = df[{names!r}].dropna()\nR = d.corr().to_numpy(copy=True)\nvalues, vectors = np.linalg.eigh(R)\nprint(values[::-1])  # eigenvalues\n"
+        + ("" if o["method"] == "pca" else
+           f"shared = 1 - 1 / np.diag(np.linalg.inv(R))\nfor _ in range(1000):  # principal axis factoring: the communalities, until they settle\n    np.fill_diagonal(R, shared)\n    values, vectors = np.linalg.eigh(R)\n    shared = (vectors[:, -{m}:] ** 2 * values[-{m}:]).sum(axis=1)\n")
+        + f"loadings = vectors[:, -{m}:][:, ::-1] * np.sqrt(values[-{m}:][::-1])\n"
+        + ("" if turn == "none" else
+           "from statsmodels.multivariate.factor_rotation import rotate_factors\nsize = np.sqrt((loadings ** 2).sum(axis=1))[:, None]  # Kaiser normalisation\n"
+           + f"loadings = rotate_factors(loadings / size, {turn!r}{', 0, ' + repr('oblique') if turn == 'oblimin' else ''})[0] * size\n")
+        + "print(pd.DataFrame(loadings, index=d.columns))  # the order and the signs of the columns are arbitrary\n")
     return res
 
 

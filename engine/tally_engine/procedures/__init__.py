@@ -212,7 +212,8 @@ class Ctx:
     """One file, read for analysis: the variables' own missing codes set
     aside, the filter applied and the weight alongside."""
 
-    def __init__(self, files, meta: dict, extra_mask: pd.Series | None = None, group_note: str = "", used: set | None = None, shared: dict | None = None):
+    def __init__(self, files, meta: dict, extra_mask: pd.Series | None = None, group_note: str = "", used: set | None = None, shared: dict | None = None,
+                 group: dict | None = None):
         self.files = files
         self.meta = meta
         # what the contexts of one run share (the groups of a split file): the sample's strata and clusters, read once
@@ -228,6 +229,7 @@ class Ctx:
         self.base = base_of_file(meta)               # valid (cases with an answer) or asked (marked codes count)
         self._extra = extra_mask
         self.group_note = group_note
+        self.group = group                            # one group of a split file: the split variables and their values here
         self._cache: dict[tuple, pd.DataFrame] = {}
 
     # -- variables
@@ -548,10 +550,12 @@ class Ctx:
         return int(self.meta.get("rows", 0))
 
     def code_intro(self, names: list[str], codes: list[str] | None = None) -> str:
-        """The opening lines of "Show the code": reading the file and
+        """The opening lines of the sketch (sketch.py): reading the file and
         applying its missing codes, filter and weight.
         codes: the variables whose marked codes the analysis counted as
         answers (counted_codes), which the sketch must then leave in."""
+        from .sketch import literal, weight_lines
+
         lines = ["import numpy as np", "import pandas as pd", "", "# Download this file from Tally as CSV (codes, not labels), then:",
                  'df = pd.read_csv("your-file.csv")']
         kept = set(codes or [])
@@ -566,9 +570,10 @@ class Ctx:
                 lo, hi = v["missing_range"]
                 lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({lo!r}, {hi!r}))  # its missing range")
         if self.filter:
-            lines.append(f"# Select cases: {self.filter}")
-        if self.weight:
-            lines.append(f"w = df[{self.weight!r}]  # the weight")
+            lines.append(f"# Select cases first, which these lines do not do: {' '.join(str(self.filter).split())}")
+        for n, k in (self.group or {}).items():
+            lines.append(f"df = df[df[{n!r}] == {literal(k)}]  # the first group; the file is split by {n}")
+        lines += weight_lines(self)
         return "\n".join(lines) + "\n"
 
 
@@ -778,6 +783,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     split on the file, it runs once per group and the results follow one
     another under a heading each. keep: also save the new variables or the
     new file the analysis offers (never with a split on)."""
+    from .sketch import finish
+
     procs = load_all()
     if proc_id not in procs:
         raise Problem("There is no analysis by that name.", 404)
@@ -819,14 +826,15 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             if seen > 50:
                 raise Problem("The split on this file makes more than 50 groups. Split by fewer variables, or turn the split off.")
             note = ", ".join(f"{base.short(n, 40)} = {base.vlabel(n, k)}" for n, k in zip(split, key))
-            sub = Ctx(files, meta, extra_mask=pd.Series(True, index=part.index[~part.index.duplicated()]), group_note=note, used=used, shared=shared)
+            sub = Ctx(files, meta, extra_mask=pd.Series(True, index=part.index[~part.index.duplicated()]), group_note=note, used=used, shared=shared, group=dict(zip(split, key)))
             try:
                 r = one(sub)
             except Problem as e:
                 r = Result(proc.title, proc.id).notice(f"Not run for this group: {e}", "warn")
             if result is None:
                 result = Result(r.title, proc.id)
-                result.code = r.code
+            if not result.code:             # the first group there is a result for
+                result.code, result.unsaid = r.code, r.unsaid
             for block in r.blocks:
                 if block.get("type") == "chart":
                     block["chart"]["group"] = note           # for its subtitle (results.stamp_charts)
@@ -835,6 +843,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         if result is None:
             raise Problem("No cases are left once the split variables' missing values are set aside.")
     result.procedure = proc.id
+    result.code = finish(proc, ctx, spec["slots"], result.unsaid, result.code) if proc.needs_file else result.code
     # Every variable the person's choices name: in a box, or as the value of an option. How the file was read is
     # noted before the result adds to it, or a script of it would ask for the variables it made.
     named = {n for box in (spec.get("slots") or {}).values() for n in box} | {v for v in (spec.get("options") or {}).values() if isinstance(v, str)}

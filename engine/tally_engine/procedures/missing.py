@@ -278,6 +278,7 @@ def multiple_imputation(ctx, slots, o):
         known["Imputation_"] = {"label": "Imputed data set number", "measure": "nominal"}
         known["Case_"] = {"label": "Row in the original file", "measure": "nominal"}
         res.new_file = {"name": f"{ctx.meta.get('name', 'File')} (imputed)", "frame": pd.concat(frames, ignore_index=True), "known": known}
-    res.code = ctx.code_intro(names) + (f"from sklearn.experimental import enable_iterative_imputer\nfrom sklearn.impute import IterativeImputer\nd = df[{names!r}]\n"
-                                        f"filled = [IterativeImputer(sample_posterior=True, random_state=i).fit_transform(d) for i in range({m})]\nprint(np.mean([f.mean(axis=0) for f in filled], axis=0))  # pooled means\n")
+    res.code = ctx.code_intro(names) + (f"from sklearn.experimental import enable_iterative_imputer\nfrom sklearn.impute import IterativeImputer\nd = df[{names!r}].dropna(how='all')\nlow, high = d.min().to_numpy(), d.max().to_numpy()\n"
+                                        f"filled = [IterativeImputer(sample_posterior=True, random_state={seed * 1000} + i, min_value=2 * low - high, max_value=2 * high - low).fit_transform(d) for i in range({m})]\n"
+                                        "print(dict(zip(d.columns, np.mean([f.mean(axis=0) for f in filled], axis=0))))  # pooled means\n")
     return res

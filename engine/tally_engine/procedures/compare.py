@@ -107,7 +107,8 @@ def means(ctx, slots, o):
                            description=f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: "
                                        + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=2) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
-    res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', 'mean', 'std']))\n"
+    res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', 'mean', 'std']))\n" + (
+        f"from scipy import stats\nprint(stats.f_oneway(*[g[{slots['vars'][0]!r}].dropna() for _, g in df.groupby({by[0]!r})]))\n" if o["anova"] else "")
     return res
 
 
@@ -394,6 +395,7 @@ def anova_oneway(ctx, slots, o):
 
     res = Result("One-way ANOVA")
     by = slots["by"][0]
+    compared = ""              # the post hoc test the first measure had
     for name in slots["vars"]:
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
@@ -437,6 +439,7 @@ def anova_oneway(ctx, slots, o):
             res.table("Effect size", [col("measure", "", "text"), col("value", "Value")], [{"measure": "Eta squared", "value": a["eta2"]}, {"measure": "Omega squared", "value": a["omega2"]}], ["Eta squared: about 0.01 is small, 0.06 medium, 0.14 large."])
             unequal = lev.pvalue < 0.05
             choice = o["posthoc"] if o["posthoc"] != "auto" else ("games_howell" if unequal else "tukey")
+            compared = compared or choice
             pairs, post_hoc_name = [], ""
             if choice != "none" and len(levels) > 2 and len(levels) <= 20:
                 mse = a["ssw"] / a["dfw"]
@@ -470,7 +473,10 @@ def anova_oneway(ctx, slots, o):
                                        + listed(sorted(((lab, r["mean"]) for lab, r in zip(labels, rows) if r.get("mean") is not None), key=lambda x: -x[1]), suffix="", decimals=2) + f" ({fmt_p(p)}).",
                            n=sum(r.get("n") or 0 for r in rows)))
     n0 = slots["vars"][0]
-    res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\nprint(stats.tukey_hsd(*groups))\n"
+    if compared == "bonferroni":
+        res.unsaid.append("the Bonferroni comparisons")
+    res.code = ctx.code_intro(slots["vars"] + [by]) + (f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\n"
+                                                       + {"tukey": "print(stats.tukey_hsd(*groups))\n", "games_howell": "print(stats.tukey_hsd(*groups, equal_var=False))  # Games-Howell\n"}.get(compared, ""))
     return res
 
 

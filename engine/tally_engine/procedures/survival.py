@@ -13,6 +13,7 @@ from ..datasets import Problem
 from ..models import build_design, check_settled
 from ..results import Result, col, fmt_num, fmt_p, forest_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
+from .sketch import target, terms
 from .predict import large_units, ratios, reference_note
 
 NUM = ("scale", "ordinal")
@@ -163,8 +164,12 @@ def kaplan_meier_proc(ctx, slots, o):
                                    + ", with a shaded 95% confidence band, a tick for each case censored, and the number still at risk below the axis."
                                    + f" {sum(km['events'] for km in kms):,} of {sum(km['n'] for km in kms):,} cases had the event.",
                        n=sum(km["n"] for km in kms)))
-    res.code = ctx.code_intro([t_name, e_name] + ([by] if by else [])) + (f"import statsmodels.api as sm\nd = df[{[t_name, e_name] + ([by] if by else [])!r}].dropna()\nevent = (d[{e_name!r}] == d[{e_name!r}].max()).astype(int)\nprint(sm.SurvfitRight(d[{t_name!r}], event).summary())\n"
-                                                                           + (f"print(sm.duration.survdiff(d[{t_name!r}], event, d[{by!r}]))  # log-rank: chi-square, p\n" if by else ""))
+    use = [t_name, e_name] + ([by] if by else [])
+    fitted = f"sm.SurvfuncRight(d[{t_name!r}], event).summary()"
+    if by:
+        fitted = f"d.groupby({by!r}).apply(lambda g: sm.SurvfuncRight(g[{t_name!r}], event[g.index]).summary())"
+    res.code = ctx.code_intro(use) + (f"import statsmodels.api as sm\nd = df[{use!r}].dropna().reset_index(drop=True)\nevent = (d[{e_name!r}] == {target(df[e_name], event)}).astype(int)\nprint({fitted})\n"
+                                      + (f"print(sm.duration.survdiff(d[{t_name!r}], event, d[{by!r}]))  # log-rank: chi-square, p\n" if by else ""))
     return res
 
 
@@ -219,8 +224,7 @@ def cox(ctx, slots, o):
 
         res.chart(told(forest_chart("Hazard ratios with 95% confidence intervals", [{"label": x["term"], "est": x["exp"], "lo": x["exp_lo"], "hi": x["exp_hi"]} for x in rows if x["exp_hi"] < 1e6], x_label="Hazard ratio (log scale)", ref=1.0, log=True),
                        **ratio_words(rows, "Hazard ratio", "the hazard of the event", n)))
-    terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == d[{e_name!r}].max()).astype(int)\n{large_units(df, covs)}print(smf.phreg('{t_name} ~ {terms}', d, status=status, ties='efron').fit().summary())\n"
+    res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == {target(df[e_name], event)}).astype(int)\n{large_units(df, covs)}print(smf.phreg('{t_name} ~ {terms(covs, factors)}', d, status=status, ties='efron').fit().summary())\n"
     return res
 
 
