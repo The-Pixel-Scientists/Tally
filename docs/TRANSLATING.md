@@ -71,6 +71,10 @@ tr(tab.label);                                       // and say it here
   given to `t` and `plural` are written for you.
 - Rewording the English is safe. The old translation stops matching, and the
   app shows the new English until it is translated.
+- The names, questions, options and hints of the analyses come from the
+  engine. `pnpm messages` lists them from the recording in
+  `app/fixtures/recorded-engine.json`, and the interface says them with
+  `tr()`.
 - A missing translation never fails a check. A lost `{value}`, a missing
   plural form or text the script cannot find does.
 
