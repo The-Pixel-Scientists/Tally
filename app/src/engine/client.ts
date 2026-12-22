@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, Assistant, AssistantCall } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -39,6 +39,11 @@ export function tablesToChoose(error: unknown): { created: string; tables: Snaps
   if (!(error instanceof EngineError) || error.status !== 409) return null;
   return (error.detail['choose_table'] as { created: string; tables: SnapshotTable[] } | undefined) ?? null;
 }
+
+/** A plugin's file: the one the person chose, or its path on this computer. */
+export type PluginFile = File | { path: string };
+
+export const isPlugin = (procedure: string) => procedure.startsWith('plugin:');
 
 export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'py' | 'pyzip';
 
@@ -142,6 +147,15 @@ export interface Engine {
   setAssistant(change: { enabled?: boolean; changes?: boolean }): Promise<Assistant>;
   /** The newest calls an assistant made: results and summaries only, never rows. */
   assistantActivity(): Promise<AssistantCall[]>;
+  /** The plugins installed. Their analyses are in the catalogue too, under "From plugins". */
+  plugins(): Promise<Plugins>;
+  /** What a plugin's file holds, before anything is kept; replaces is the version it would take the place of. */
+  lookAtPlugin(from: PluginFile): Promise<{ plugin: Plugin; replaces: { version: string; author: string } | null }>;
+  /** Keeps a plugin, naming the sha256 of the file the person was shown. */
+  installPlugin(from: PluginFile, sha256: string): Promise<Plugins>;
+  removePlugin(id: string): Promise<Plugins>;
+  /** Ends a plugin's run by closing the room it is in. True when there was one. The engine is left alone. */
+  stopPlugin?: () => boolean;
   /** Removes a file and its results for good. */
   deleteFile(id: string): Promise<void>;
 }
