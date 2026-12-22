@@ -63,5 +63,26 @@ meat <- vcov(svytotal(as.formula(paste("~", paste0("s", seq_len(ncol(score)), co
 bread <- solve(lavInspect(weighted, "information.observed") * sum(used))
 ref$design <- list(se = num(sqrt(diag(bread %*% meat %*% bread))), names = names(coef(weighted)))
 
+# Cases that skipped some items, counted for what they did answer. The gaps
+# are made by rule, some of them by another answer, so test_confirm.py can
+# make the same ones.
+whole <- d
+d$q2[d$id %% 5 == 0] <- NA
+d$q5[d$q1 >= 4 & d$id %% 3 == 0] <- NA
+d$score1[d$age > 50 & d$id %% 2 == 0] <- NA
+d$q6[d$id %% 7 == 1] <- NA
+GAPS <- c(FIT, "cfi.robust", "tli.robust", "rmsea.robust", "rmsea.ci.lower.robust", "rmsea.ci.upper.robust", "rmsea.pvalue.robust", "srmr_bentler_nomean", "unrestricted.logl")
+fiml <- function(model, ...) fit(model, ..., missing = "fiml")
+ref$gaps <- told(fiml(three), GAPS)
+ref$gaps_robust <- told(fiml(three, estimator = "MLR"), c(GAPS, ROBUST, "baseline.chisq.scaling.factor"))
+ref$gaps_one <- told(fiml(one, from = near), GAPS)
+ref$gaps_one_robust <- told(fiml(one, from = near, estimator = "MLR"), c(GAPS, ROBUST, "baseline.chisq.scaling.factor"))
+ref$gaps_weighted <- told(fiml(one, from = near, estimator = "MLR", sampling.weights = "wt"), c(GAPS, ROBUST, "baseline.chisq.scaling.factor"))
+g <- fiml(three, information = "expected")
+mi <- modindices(g); mi <- mi[order(-mi$mi), ][1:8, c("lhs", "op", "rhs", "mi", "epc", "sepc.all")]
+ref$gaps_mi <- rows(mi)
+ref$gaps_scores <- unname(lapply(1:10, function(i) num(lavPredict(fiml(three))[i, ])))
+d <- whole
+
 write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null"), "cfa_reference.json")
 cat("Wrote cfa_reference.json:", length(ref), "sets of figures\n")

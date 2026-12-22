@@ -12,9 +12,10 @@ from conftest import data
 from test_compare import KNOWN
 from test_design import DESIGN
 
-from tally_engine import survey
+from tally_engine import gaps, survey
+from tally_engine.datasets import Problem
 from tally_engine.procedures import clean_groups
-from tally_engine.procedures.confirm import Model, Shape, analyse, factor_scores, improvements, settle, standardised
+from tally_engine.procedures.confirm import Model, Shape, analyse, analyse_gaps, factor_scores, improvements, settle, standardised
 
 R = json.loads((Path(__file__).parent / "reference" / "cfa_reference.json").read_text())
 Q = ["q1", "q2", "q3", "q4", "q5", "q6"]
@@ -131,6 +132,92 @@ def test_factor_scores_and_the_correlations_missed():
     assert off[0, 3] == pytest.approx(R["residual"]["first"], abs=1e-6) and off[5, 8] == pytest.approx(R["residual"]["last"], abs=1e-6)
 
 
+def with_gaps():
+    """Gaps made by rule, as in the R script; those in q5 and score1 go with other answers."""
+    d = data("study")
+    d[NINE] = d[NINE].astype(float)
+    for name, where in (("q2", d["id"] % 5 == 0), ("q5", (d["q1"] >= 4) & (d["id"] % 3 == 0)), ("score1", (d["age"] > 50) & (d["id"] % 2 == 0)), ("q6", d["id"] % 7 == 1)):
+        d.loc[where, name] = np.nan
+    return d
+
+
+def same_gaps(r, ref, items, factors):
+    """lavaan's own steps stop where the figures are good to five places or so."""
+    import copy
+    ref = copy.deepcopy(ref)
+    fit = ref["fit"]
+    if "baseline.chisq.scaling.factor" in fit:
+        assert r.base_scale == pytest.approx(fit["baseline.chisq.scaling.factor"], rel=1e-5)
+    fit["srmr"] = fit["srmr_bentler_nomean"]            # the covariances' part, as with no gaps; lavaan's own counts the means
+    if not r.robust:                                    # Tally always gives the corrected ones
+        for k in ("cfi", "tli", "rmsea", "rmsea.ci.lower", "rmsea.ci.upper", "rmsea.pvalue"):
+            fit[k] = fit[k + ".robust"]
+    ref["rows"] = [x for x in ref["rows"] if x["op"] != "~1"]
+    fit["npar"] -= len(items)
+    same(r, ref, items, factors, rel=1e-4)
+
+
+def test_cases_with_gaps_count_for_what_they_did_answer():
+    d = with_gaps()
+    for robust, tail in ((False, ""), (True, "_robust")):
+        same_gaps(analyse_gaps(d[NINE].to_numpy(), THREE, robust), R["gaps" + tail], NINE, ["A", "B", "C"])
+        same_gaps(analyse_gaps(d[Q].to_numpy(), ONE, robust), R["gaps_one" + tail], Q, ["A"])
+
+
+def test_gaps_with_a_survey_weight():
+    d = with_gaps()
+    r = analyse_gaps(d[Q].to_numpy(), ONE, True, d["wt"].to_numpy())
+    less = (len(d) - 1) / len(d)                        # as in test_with_a_survey_weight
+    r.cov, r.scale, r.base_scale = r.cov * less, r.scale * less, r.base_scale * less
+    r.whole = tuple(x * less for x in r.whole)          # lavaan takes the misfit of weighted cases n - 1 times, and of others n times
+    same_gaps(r, R["gaps_weighted"], Q, ["A"])
+
+
+def test_with_no_gaps_the_two_ways_agree():
+    X = cases(NINE)
+    for robust in (False, True):
+        a, b = analyse(X, THREE, robust), analyse_gaps(X, THREE, robust)
+        np.testing.assert_allclose(b.model.S, a.model.S, rtol=1e-6)
+        assert (b.chi, b.base, b.loglik) == pytest.approx((a.chi, a.base, a.loglik), rel=1e-7)
+        for k in ("cfi", "tli", "rmsea", "srmr"):
+            assert b.measures()[k] == pytest.approx(a.measures()[k], rel=0.01, abs=0.001)
+
+
+def test_what_would_improve_the_fit_and_scores_with_gaps():
+    X = with_gaps()[NINE].to_numpy()
+    r = analyse_gaps(X, THREE, False)
+    ours = {("ABC"[x["j"]], NINE[x["i"]]) if x["kind"] == "load" else (NINE[x["i"]], NINE[x["j"]]): x for x in improvements(r)}
+    for y in R["gaps_mi"]:
+        x = ours[y["lhs"], y["rhs"]]
+        assert (x["mi"], x["epc"], x["std"]) == pytest.approx((y["mi"], y["epc"], y["sepc.all"]), rel=1e-3)
+    ours = gaps.Answers(X).filled(r.mean, r.model.S) @ r.model.L @ r.model.P
+    np.testing.assert_allclose(ours[:10], R["gaps_scores"], rtol=1e-3, atol=1e-4)
+
+
+def test_the_dialog_can_count_cases_with_gaps(study):
+    d = with_gaps()
+    d.loc[d.index[:3], NINE] = np.nan
+    s = study(d, known=KNOWN)
+    groups = [A, B, C]
+    out = s.run("cfa", {"factors": groups}, items=NINE)
+    notes = json.dumps(out.table("Test of the model"), ensure_ascii=False)
+    assert "left out for lack of an answer to every item. To count the" in notes and "answered some" in notes
+    out = s.run("cfa", {"factors": groups, "gaps": "use", "save": True}, items=NINE)
+    test = out.table("Test of the model")
+    assert test["rows"][0]["n"] == 597 and "3 cases were left out for lack of any answer." in json.dumps(test)
+    assert "Zhang and Savalei" in json.dumps(out.table("Measures of fit"))
+    assert "how=\"all\"" in out.result["code"]
+
+
+def test_items_never_answered_together_are_refused(study):
+    d = data("study")
+    d["q1"], d["q4"] = d["q1"].astype(float), d["q4"].astype(float)
+    d.loc[d["id"] % 2 == 0, "q1"] = np.nan
+    d.loc[d["id"] % 2 == 1, "q4"] = np.nan
+    with pytest.raises(Problem, match="answered both q1 and q4"):
+        study(d, known=KNOWN).run("cfa", {"gaps": "use"}, items=Q)
+
+
 def test_strata_and_clusters(study):
     """The errors with the survey package's covariance of the scores' totals."""
     out = study(data("study"), known=KNOWN, weight="wt", design=DESIGN).run("cfa", {}, items=Q)
@@ -222,6 +309,20 @@ def test_items_in_very_different_units_fit_the_same():
     here, there = analyse(X, ONE, True), analyse(X * np.array([1e-3, 1, 1, 1, 1, 1e6]), ONE, True)
     assert there.chi == pytest.approx(here.chi, rel=1e-6)
     assert [v for v, _ in standardised(there.model).values()] == pytest.approx([v for v, _ in standardised(here.model).values()], rel=1e-5)
+    X = with_gaps()[Q].to_numpy()
+    here, there = analyse_gaps(X, ONE, True), analyse_gaps(X * np.array([1e-3, 1, 1, 1, 1, 1e6]) + 1e4, ONE, True)
+    assert (there.chi, there.scale, *there.whole) == pytest.approx((here.chi, here.scale, *here.whole), rel=1e-5)
+
+
+@pytest.mark.parametrize("weight", [None, "wt"])
+def test_the_code_shown_for_cases_with_gaps(study, weight):
+    d = with_gaps()
+    out = study(d, known=KNOWN, weight=weight).run("cfa", {"factors": [A, B], "gaps": "use"}, items=Q)
+    space = {"DF": d}
+    exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF"), space)
+    x, sd = space["x"], space["sd"]
+    ours = [abs(row["std"]) for row in out.table("Loadings")["rows"]]
+    assert [abs(v / sd[i]) for (i, j), v in zip(space["loads"], x)] == pytest.approx(ours, abs=1e-3)
 
 
 @pytest.mark.parametrize("weight", [None, "wt"])

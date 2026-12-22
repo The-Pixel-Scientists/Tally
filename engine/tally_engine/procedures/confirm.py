@@ -33,12 +33,14 @@ import numpy as np
 import pandas as pd
 from scipy import optimize, stats
 
-from .. import survey
+from .. import gaps, survey
 from ..datasets import Problem
 from ..results import Result, col, fmt_num, fmt_p, heat_chart, told
 from . import Opt, Slot, procedure
 
 MOST_ITEMS = 100
+MOST_WITH_GAPS = 50                 # past this the curvature of all the covariances is too large to hold
+FEWEST_TOGETHER = 10                # cases that answered both of any two items
 STEPS = 500
 SLICE = 50_000
 
@@ -130,7 +132,11 @@ class Model:
         U, V = self.U, self.V
         UW, VW, UI, VI = U.T @ W, V.T @ W, U.T @ inv, V.T @ inv
         H = -self.information(inv) + (VW @ U) * (UI @ V) + (UW @ U) * (VI @ V) + (VW @ V) * (UI @ U) + (UW @ V) * (VI @ U)
-        G = inv - W
+        return self.bent(H, inv - W)
+
+    def bent(self, H, G) -> np.ndarray:
+        """A curvature with the part added that comes from the model's own
+        bends: a loading's step moves the vectors the others go by."""
         GL = G @ self.L
         for a, (what, i, j) in enumerate(self.names):
             if what != "load":
@@ -291,6 +297,10 @@ class Fitted:
     robust: bool
     loglik: float
     C: np.ndarray
+    whole: tuple | None = None      # with gaps in the answers: chi, scale, base and base_scale of the misfit had there been none
+    mean: np.ndarray | None = None  # with gaps: the items' means
+    info: np.ndarray | None = None  # with gaps: the information of the items' covariances, by pairs, a case
+    G: np.ndarray | None = None     # with gaps: the loss's slope for the covariances, a case
 
     @property
     def p(self) -> float | None:
@@ -299,14 +309,15 @@ class Fitted:
     def measures(self) -> dict:
         p = self.model.shape.p
         df0 = p * (p - 1) // 2
-        far, far0 = max(self.chi - self.scale * self.df, 0.0), self.base - self.base_scale * df0
+        chi, scale, base, base_scale = self.whole or (self.chi, self.scale, self.base, self.base_scale)
+        far, far0 = max(chi - scale * self.df, 0.0), base - base_scale * df0
         sd = np.sqrt(np.diag(self.C))
         off = (self.C - self.model.S) / np.outer(sd, sd)
         out = {"cfi": 1 - far / max(far, far0, 1e-300), "srmr": math.sqrt(np.sum(off[np.tril_indices(p)] ** 2) / (p * (p + 1) / 2))}
         if self.df:
-            out["tli"] = 1 - ((self.chi - self.scale * self.df) / self.df) / (far0 / df0)
-            out |= rmsea(self.chi / self.scale, self.df, self.n, self.scale)
-        q = self.model.q
+            out["tli"] = 1 - ((chi - scale * self.df) / self.df) / (far0 / df0)
+            out |= rmsea(chi / scale, self.df, self.n, scale)
+        q = self.model.q + (0 if self.mean is None else p)
         out |= {"aic": -2 * self.loglik + 2 * q, "bic": -2 * self.loglik + math.log(self.n) * q}
         return out
 
@@ -366,12 +377,126 @@ def analyse(X: np.ndarray, shape: Shape, robust: bool, w=None) -> Fitted:
     return Fitted(f, n, bread @ meat @ bread / n, chi, df, scale, base, base_scale, True, loglik, C)
 
 
+def settle_gaps(f: Model, answers: gaps.Answers, mean: np.ndarray) -> tuple[Model, np.ndarray, gaps.Look, np.ndarray]:
+    """The likeliest answer from cases with gaps, starting from the answer
+    for the covariances they give when nothing is asked of them. Returns the
+    model, the means, what the cases say there and the curvature."""
+    p = f.shape.p
+    now = answers.look(mean, f.S, deep=True)
+    for _ in range(STEPS):
+        D = np.block([[np.eye(p), np.zeros((p, f.q))], [np.zeros((len(answers.i), p)), gaps.moves(f.U, f.V)]])
+        slope = np.concatenate([now.toward, -np.einsum("ia,ij,ja->a", f.U, now.G, f.V)])
+        curve = D.T @ now.observed @ D
+        curve[p:, p:] = f.bent(curve[p:, p:], now.G)
+        scale = 1 / np.sqrt(np.abs(np.diag(curve)))
+        try:
+            half = np.linalg.cholesky(curve * np.outer(scale, scale))
+        except np.linalg.LinAlgError:           # not near enough yet for the curvature: the expected one always leads down
+            sure = np.block([[now.J, np.zeros((p, f.q))], [np.zeros((f.q, p)), D[p:, p:].T @ now.expected @ D[p:, p:]]])
+            scale = 1 / np.sqrt(np.diag(sure))
+            half = np.linalg.cholesky(sure * np.outer(scale, scale) + np.eye(len(sure)) * 1e-9)
+        step = scale * np.linalg.solve(half.T, np.linalg.solve(half, slope * scale))
+        gain = float(step @ slope)
+        if gain < 1e-18 * answers.n:
+            return f, mean, now, curve
+        size = 1.0
+        while size > 1e-8:
+            new = f.moved(size * step[p:])
+            after = answers.look(mean + size * step[:p], new.S)
+            if after and (after.loss <= now.loss - 1e-4 * size * gain or (gain < 1e-10 * answers.n and after.loss <= now.loss + 1e-10 * abs(now.loss))):
+                break
+            size /= 2
+        else:
+            break
+        f, mean = new, mean + size * step[:p]
+        now = answers.look(mean, f.S, deep=True)
+    raise Problem("The model did not settle on an answer with the gaps in these answers. Try it on the cases with an answer to every item.")
+
+
+def analyse_gaps(X: np.ndarray, shape: Shape, robust: bool, w=None) -> Fitted:
+    """Fit the model to cases with gaps in their answers (nan), each counting
+    for what it did answer. As lavaan's missing = "fiml".
+
+    The test is on the likelihood of the answers there are. The measures of
+    fit are not taken from it: gaps make any misfit look smaller. They
+    compare the model with the covariances the answers point to, as if there
+    were no gaps, less what that misfit would come to by chance in a true
+    model (Zhang and Savalei 2023, their FIML-C)."""
+    n, p = X.shape
+    weights = None
+    if w is not None:
+        weights = np.asarray(w) * (n / np.sum(w))
+        if isinstance(w, survey.Weights):
+            weights = survey.Weights(weights, w.design)
+    robust = robust or w is not None
+    answers = gaps.Answers(X, weights)
+    level, C, free = answers.free()
+    f, mean, now, curve = settle_gaps(fit(C, shape), answers, level)
+    pairs = len(answers.i)
+    df, df0 = pairs - f.q, p * (p - 1) // 2
+    # The model of no relations: each item's own mean and variance.
+    alone = answers.Y + answers.middle
+    seen = answers.seen[answers.of]
+    v = np.where(seen, answers.w[:, None], 0.0)
+    flat_mean = (v * alone).sum(axis=0) / v.sum(axis=0)
+    flat_var = (v * (alone - flat_mean) ** 2).sum(axis=0) / v.sum(axis=0)
+    flat = answers.look(flat_mean, np.diag(flat_var), deep=True)
+    chi, base = max(2 * (now.loss - free.loss), 0.0), 2 * (flat.loss - free.loss)
+    cov = np.linalg.inv(curve)
+
+    # What the free covariances' errors would be, and how far each model can follow them.
+    U, V = gaps.pairs_as_moves(p)
+    A = free.observed / n
+    A_inv = np.linalg.inv(A)
+
+    def leans(mean, S, U, V) -> np.ndarray:
+        """The covariance of the cases' summed scores, a case."""
+        z = answers.leans(mean, S, U, V)
+        return (z.T @ z if weights is None else survey.total_cov(np.asarray(weights)[:, None] * z, weights)) / n
+
+    noise = A_inv @ leans(level, C, U, V) @ A_inv if robust else A_inv
+    inv = np.linalg.inv(C)
+    c = np.where(answers.i == answers.j, 0.5, 1.0)
+    i, j = answers.i, answers.j
+    filled = np.zeros_like(A)                   # the information had there been no gaps
+    filled[:p, :p] = inv
+    filled[p:, p:] = np.outer(c, c) * (inv[np.ix_(i, i)] * inv[np.ix_(j, j)] + inv[np.ix_(i, j)] * inv[np.ix_(j, i)])
+    model_moves = np.block([[np.eye(p), np.zeros((p, f.q))], [np.zeros((pairs, p)), gaps.moves(f.U, f.V)]])
+    flat_moves = np.zeros((p + pairs, 2 * p))
+    flat_moves[:p, :p] = np.eye(p)
+    flat_moves[p + answers.at[np.arange(p), np.arange(p)], p + np.arange(p)] = 1.0
+
+    def chance(moves) -> float:
+        """What the misfit with no gaps comes to by chance."""
+        out = np.eye(p + pairs) - moves @ np.linalg.solve(moves.T @ A @ moves, moves.T @ A)
+        return float(np.sum(filled * (out @ noise @ out.T)))
+
+    logdet = np.linalg.slogdet(C)[1]
+    apart = mean - level
+    held = np.linalg.solve(f.S, np.column_stack([C, apart]))
+    misfit = n * max(np.linalg.slogdet(f.S)[1] - logdet + np.trace(held[:, :p]) - p + float(apart @ held[:, p]), 0.0)
+    apart = flat_mean - level
+    misfit0 = n * (float(np.sum(np.log(flat_var) + (np.diag(C) + apart ** 2) / flat_var)) - logdet - p)
+    whole = (misfit, chance(model_moves) / df if df else 1.0, misfit0, chance(flat_moves) / df0)
+    loglik = answers.loglik(now.loss)
+    info = now.expected / n
+    if not robust:
+        return Fitted(f, n, cov[p:, p:], chi, df, 1.0, base, 1.0, False, loglik, C, whole, mean, info, now.G / n)
+    all_free = float(np.sum(A * noise.T))
+    meat = leans(mean, f.S, f.U, f.V) * n
+    scale = (all_free - float(np.sum(cov * meat))) / df if df else 1.0
+    one = np.eye(p)
+    flat_curve = flat_moves.T @ flat.observed @ flat_moves
+    flat_meat = leans(flat_mean, np.diag(flat_var), one, one / 2) * n
+    base_scale = (all_free - float(np.sum(np.linalg.inv(flat_curve) * flat_meat))) / df0
+    return Fitted(f, n, (cov @ meat @ cov)[p:, p:], chi, df, scale, base, base_scale, True, loglik, C, whole, mean, info, now.G / n)
+
+
 def improvements(r: Fitted) -> list[dict]:
     """What each thing the model leaves at nought would do if it were let go
     (modification indices): how far the test would fall, and what the
     parameter would then be, in its own units and standardised."""
     f, shape = r.model, r.model.shape
-    g, inv, W = f.slopes(r.C)
     u, v, what = [], [], []
     one = np.eye(shape.p)
     LP = f.L @ f.P
@@ -391,10 +516,17 @@ def improvements(r: Fitted) -> list[dict]:
     if not what:
         return []
     U, V = np.array(u).T, np.array(v).T
-    slope = np.einsum("ia,ij,ja->a", U, inv - W, V)
-    cross = f.information(inv, U, V)
-    own = np.einsum("ia,ij,ja->a", V, inv, U) ** 2 + np.einsum("ia,ij,ja->a", V, inv, V) * np.einsum("ia,ij,ja->a", U, inv, U)
-    left = own - np.einsum("ab,bc,ac->a", cross, np.linalg.inv(f.information(inv)), cross)
+    if r.info is None:
+        _, inv, W = f.slopes(r.C)
+        G, info = inv - W, f.information(inv)
+        cross = f.information(inv, U, V)
+        own = np.einsum("ia,ij,ja->a", V, inv, U) ** 2 + np.einsum("ia,ij,ja->a", V, inv, V) * np.einsum("ia,ij,ja->a", U, inv, U)
+    else:
+        G, D, more = r.G, gaps.moves(f.U, f.V), gaps.moves(U, V)
+        info, cross = D.T @ r.info @ D, more.T @ r.info @ D
+        own = np.einsum("pa,pa->a", more, r.info @ more)
+    slope = np.einsum("ia,ij,ja->a", U, G, V)
+    left = own - np.einsum("ab,bc,ac->a", cross, np.linalg.inv(info), cross)
     sd = np.sqrt(np.diag(f.S))
     out = []
     for a, (kind, i, j) in enumerate(what):
@@ -447,6 +579,7 @@ def fit_word(m: dict) -> str:
     slots=[Slot("items", "Items", measures=("scale", "ordinal"), min=3, max=MOST_ITEMS, hint="Every question in the model. Say which factor each belongs to under Options.")],
     options=[Opt("factors", "Which items measure which factor", "groups", None, hint="A factor is what a set of items was written to measure, such as trust. Each is put on the scale of the first item that is its alone.", of="items"),
              Opt("method", "Standard errors and test", "select", "robust", (("robust", "Robust to answers that do not follow a bell curve (MLR)"), ("ml", "Normal theory (ML)")), hint="Robust suits rating scales. With a survey weight on, it is always robust."),
+             Opt("gaps", "Cases that skipped some of the items", "select", "out", (("out", "Leave them out"), ("use", "Count them for what they did answer")), hint="Counting them uses every answer (full information maximum likelihood). It assumes nobody skipped an item because of what they would have answered, beyond what their other answers show. Leaving cases out assumes more."),
              Opt("related", "Factors may be related to one another", "check", True),
              Opt("errors", "Pairs of items whose errors may be related", "text", "", hint="Such as q1 with q2, q4 with q5. For items that share something besides the factor, such as their wording."),
              Opt("chart", "Diagram of the model", "check", True), Opt("changes", "What would improve the fit most", "check", True),
@@ -475,16 +608,31 @@ def cfa(ctx, slots, o):
     if df_ < 0:
         raise Problem(f"This model has more to work out ({count}) than the items' variances and covariances can tell it ({p * (p + 1) // 2}). Give each factor at least three items, or take out cross-loadings or pairs of errors.")
     res = Result("Confirmatory factor analysis")
-    df = ctx.frame(names, numeric=names)
+    df = ctx.frame(names, drop=False, numeric=names)
+    asked = len(df)
+    holes = df[names].isna()
+    partly = int((holes.any(axis=1) & ~holes.all(axis=1)).sum())
+    with_gaps = o["gaps"] == "use" and partly > 0
+    df = df[~holes.all(axis=1)] if with_gaps else df.dropna(subset=names)
     X = df[names].to_numpy(dtype="float64")
     n = len(X)
     if n <= p:
-        raise Problem(f"There are {n:,} cases with an answer to every item, too few for {p} items.")
-    if np.any(np.ptp(X, axis=0) == 0):
-        raise Problem(f"{names[int(np.argmin(np.ptp(X, axis=0)))]} is the same for every case, so it cannot measure anything.")
-    if np.linalg.matrix_rank(np.corrcoef(X, rowvar=False)) < p:
+        raise Problem(f"There are {n:,} cases with an answer to every item, too few for {p} items." if not with_gaps else f"There are {n:,} cases with an answer, too few for {p} items.")
+    if with_gaps:
+        if p > MOST_WITH_GAPS:
+            raise Problem(f"Cases that skipped some items can be counted with up to {MOST_WITH_GAPS} items, and this model has {p}. Leave those cases out, or take out some items.")
+        have = (~np.isnan(X)).astype(float)
+        both = have.T @ have
+        if both.min() < FEWEST_TOGETHER:
+            i, k = np.unravel_index(int(np.argmin(both)), both.shape)
+            raise Problem(f"Only {int(both[i, k]):,} cases answered {names[i]}." if i == k else f"Only {int(both[i, k]):,} cases answered both {names[i]} and {names[k]}, too few to say how the two go together. Take one of them out.")
+    same = np.nanmax(X, axis=0) == np.nanmin(X, axis=0)
+    if same.any():
+        raise Problem(f"{names[int(np.argmax(same))]} is the same for every case, so it cannot measure anything.")
+    alike = pd.DataFrame(X).corr().to_numpy() if with_gaps else np.corrcoef(X, rowvar=False)
+    if np.any(np.abs(alike[np.tril_indices(p, -1)]) > 1 - 1e-12) or (not with_gaps and np.linalg.matrix_rank(alike) < p):
         raise Problem("Some items repeat one another exactly, so a model cannot tell them apart. Take one out.")
-    r = analyse(X, shape, o["method"] == "robust", ctx.w(df) if ctx.weighted else None)
+    r = (analyse_gaps if with_gaps else analyse)(X, shape, o["method"] == "robust", ctx.w(df) if ctx.weighted else None)
     f, fits = r.model, r.measures()
     se = np.sqrt(np.clip(np.diag(r.cov), 0, None))
     std = standardised(f)
@@ -498,12 +646,17 @@ def cfa(ctx, slots, o):
 
     # -- the fit
     chi = r.chi / r.scale
-    missing = ctx.frame(names, drop=False)[names].isna().any(axis=1).sum()
+    missing = asked - n
+    left_out = ""
+    if missing:
+        left_out = f"{missing:,} {'case was' if missing == 1 else 'cases were'} left out for lack of " + ("any answer." if with_gaps else "an answer to every item.")
+        if not with_gaps and partly:
+            left_out += f" To count the {'one' if partly == 1 else f'{partly:,}'} that answered some, change “Cases that skipped some of the items”."
     how = "Robust maximum likelihood (MLR)" if r.robust else "Maximum likelihood"
     res.table("Test of the model", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")] + ([col("scale", "Scaling correction")] if r.robust else []) + [col("n", "N", "int")],
               [{"chi": chi, "df": r.df, "p": r.p, "scale": r.scale, "n": n}],
               [how + (f", weighted by {ctx.weight}." if ctx.weighted else "."), "The test asks whether the model fits exactly. With many cases it is significant for small faults too, so read it with the measures of fit." if r.df else "The model uses up everything the items can tell it (df = 0), so its fit cannot be tested.",
-               f"{missing:,} {'case was' if missing == 1 else 'cases were'} left out for lack of an answer to every item." if missing else ""])
+               f"{partly:,} {'case' if partly == 1 else 'cases'} skipped some of the items and {'counts' if partly == 1 else 'count'} for what {'it' if partly == 1 else 'they'} did answer (full information maximum likelihood)." if with_gaps else "", left_out])
     word = fit_word(fits)
     if r.df:
         measures = [{"name": "Comparative fit index (CFI)", "value": fits["cfi"], "good": "0.95 or more"}, {"name": "Tucker-Lewis index (TLI)", "value": fits["tli"], "good": "0.95 or more"},
@@ -512,7 +665,7 @@ def cfa(ctx, slots, o):
         if not ctx.weighted:
             measures += [{"name": "AIC", "value": fits["aic"], "good": "Lower than another model's"}, {"name": "BIC", "value": fits["bic"], "good": "Lower than another model's"}]
         res.table("Measures of fit", [col("name", "", "text"), col("value", "Value"), col("lo", "90% CI from"), col("hi", "to"), col("good", "Usually wanted", "text")], measures,
-                  [f"Chance of an RMSEA this high if it were really 0.05 or less: {fmt_p(fits['close'])}.", "CFI, TLI and RMSEA are the robust versions." if r.robust else "", "The usual limits are rules of thumb, not tests. A CFI or TLI of 0.90, an RMSEA of 0.08 and an SRMR of 0.10 are often accepted."])
+                  [f"Chance of an RMSEA this high if it were really 0.05 or less: {fmt_p(fits['close'])}.", "CFI, TLI and RMSEA are worked out as if nobody had skipped an item, with Zhang and Savalei's correction, since gaps in the answers make a poor fit look better." if with_gaps else "CFI, TLI and RMSEA are the robust versions." if r.robust else "", "The usual limits are rules of thumb, not tests. A CFI or TLI of 0.90, an RMSEA of 0.08 and an SRMR of 0.10 are often accepted."])
 
     # -- the loadings
     rows, weak = [], []
@@ -610,24 +763,19 @@ def cfa(ctx, slots, o):
                        f"The model missed {ctx.short(names[a], 30)} and {ctx.short(names[b], 30)} by most ({fmt_num(off[a, b])})",
                        f"A grid of each pair of the {p} items: the correlation in the answers less the one the model gives. Beyond about 0.1 either way, the model misses something about the pair.", n=n))
     if o["save"]:
-        plain = np.asarray(ctx.w(df)) if ctx.weighted else np.ones(n)
-        s = factor_scores(f, X - plain @ X / plain.sum())
+        if with_gaps:                           # the likeliest scores, given what each case did answer
+            s = gaps.Answers(X).filled(r.mean, f.S) @ f.L @ f.P
+        else:
+            plain = np.asarray(ctx.w(df)) if ctx.weighted else np.ones(n)
+            s = factor_scores(f, X - plain @ X / plain.sum())
         res.save = [{"name": heads[j], "label": f"{heads[j]} (factor score)", "measure": "scale", "values": pd.Series(s[:, j], index=df.index)} for j in range(m)]
-    res.code = ctx.code_intro(names) + _sketch(names, shape, ctx.weight if ctx.weighted else None)
+    res.code = ctx.code_intro(names) + (_sketch_gaps if with_gaps else _sketch)(names, shape, ctx.weight if ctx.weighted else None)
     return res
 
 
-def _sketch(names: list[str], shape: Shape, weight: str | None) -> str:
-    """The method in a page of SciPy: the same estimates, by a general
-    optimiser."""
-    return f'''from scipy.optimize import minimize
-
-d = df[{names!r}].dropna()
-n, p = d.shape
-S = np.cov(d.to_numpy().T, bias=True{", aweights=w[d.index]" if weight else ""})
-sd = np.sqrt(np.diag(S))
-R = S / np.outer(sd, sd)
-factors = {shape.loads!r}             # each factor's items, by position
+def _implied(shape: Shape) -> str:
+    """The part of the code that builds a model's covariances."""
+    return f'''factors = {shape.loads!r}             # each factor's items, by position
 errors = {shape.pairs!r}              # items whose errors may covary
 links = {shape.links()!r}             # factors that may correlate
 loads = [(i, j) for j, items in enumerate(factors) for i in items]
@@ -641,8 +789,20 @@ def implied(x):
     for M, pairs, values in ((E, errors, rest), (P, links, rest[len(errors):])):
         for (i, j), v in zip(pairs, values):
             M[i, j] = M[j, i] = v
-    return L @ P @ L.T + E
+    return L @ P @ L.T + E'''
 
+
+def _sketch(names: list[str], shape: Shape, weight: str | None) -> str:
+    """The method in a page of SciPy: the same estimates, by a general
+    optimiser."""
+    return f'''from scipy.optimize import minimize
+
+d = df[{names!r}].dropna()
+n, p = d.shape
+S = np.cov(d.to_numpy().T, bias=True{", aweights=w[d.index]" if weight else ""})
+sd = np.sqrt(np.diag(S))
+R = S / np.outer(sd, sd)
+{_implied(shape)}
 
 def misfit(x):
     M = implied(x)
@@ -657,4 +817,47 @@ fit = min((minimize(misfit, x, method="BFGS") for x in starts), key=lambda f: f.
 print("chi-square", n * fit.fun, "df", p * (p + 1) // 2 - len(fit.x))       # before the robust correction
 for (i, j), v in zip(loads, fit.x):
     print("factor", j + 1, d.columns[i], round(v, 3))      # standardised loadings
+'''
+
+
+def _sketch_gaps(names: list[str], shape: Shape, weight: str | None) -> str:
+    """As _sketch, with each case counting for the items it answered."""
+    return f'''from scipy.optimize import minimize
+
+d = df[{names!r}].dropna(how="all")
+n, p = d.shape
+X = ((d - d.mean()) / d.std()).to_numpy()
+weight = {"(w[d.index] * n / w[d.index].sum()).to_numpy()" if weight else "np.ones(n)"}
+{_implied(shape)}
+
+
+# The cases a pattern of answers at a time: how many, their means and their covariances.
+seen = ~np.isnan(X)
+patterns = []
+for have in np.unique(seen, axis=0):
+    rows = (seen == have).all(axis=1)
+    x, v = X[rows][:, have], weight[rows]
+    mean = v @ x / v.sum()
+    patterns.append((have, v.sum(), mean, ((x - mean) * v[:, None]).T @ (x - mean) / v.sum()))
+
+
+def misfit(x):
+    """-2 times the log-likelihood of the answers there are, but for a constant."""
+    means, M, total = x[:p], implied(x[p:]), 0.0
+    if np.linalg.eigvalsh(M)[0] <= 0:
+        return 1e9
+    for have, count, mean, cov in patterns:
+        part, off = M[np.ix_(have, have)], mean - means[have]
+        total += count * (np.linalg.slogdet(part)[1] + np.trace(np.linalg.solve(part, cov + np.outer(off, off))))
+    return total
+
+
+# From several beginnings, as there can be more than one place where no small step helps.
+begin = np.random.default_rng(1)
+starts = [np.r_[np.zeros(p), begin.uniform(0.1, 0.9, len(loads)), np.full(p, 0.6), np.zeros(len(errors) + len(links))] for _ in range(4)]
+fit = min((minimize(misfit, x, method="BFGS") for x in starts), key=lambda f: f.fun)
+x = fit.x[p:]
+sd = np.sqrt(np.diag(implied(x)))
+for (i, j), v in zip(loads, x):
+    print("factor", j + 1, d.columns[i], round(v / sd[i], 3))      # standardised loadings
 '''
