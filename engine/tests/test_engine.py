@@ -1505,6 +1505,10 @@ def test_cautions_warn_about_variables_no_test_can_use_together(files):
     got = chooser.cautions(files, st.meta, "relate", {"vars": ["country", "region"]})
     kinds = {c["kind"]: c for c in got}
     assert kinds["long_ordered"]["fix"] == {"op": "variable", "name": "country", "measure": "nominal"}
+    # Basic names the levels in plain words; Expert's check-spec keeps the standard terms (Aaron, 22 Dec 2026).
+    assert "marked as groups in order" in kinds["long_ordered"]["text"] and kinds["long_ordered"]["fix_label"] == "Treat country as groups"
+    expert = {c["kind"]: c for c in chooser.check_spec(files, st.meta, "crosstabs", {"rows": ["country"], "cols": ["region"]})}
+    assert "marked as ordinal" in expert["long_ordered"]["text"] and expert["long_ordered"]["fix_label"] == "Treat country as nominal"
     assert "always “Land 3”" in kinds["constant"]["text"] and kinds["constant"]["variable"] == "country"
     assert "few_cases" not in kinds
     assert chooser.cautions(files, st.meta, "relate", {"vars": ["age", "region"]}) == []
@@ -1545,7 +1549,7 @@ def test_expert_warns_about_an_analysis_on_unsuitable_variables_and_never_blocks
     assert set(few) == {"few_in_group"} and few["few_in_group"]["slot"] == "by"
     assert "One group of group (“Islands”) has fewer than 5 cases" in few["few_in_group"]["text"]
     odd = warned("correlations", {"vars": ["score", "group"]})
-    assert odd["measure"]["variable"] == "group" and "marked as categories" in odd["measure"]["text"]
+    assert odd["measure"]["variable"] == "group" and "marked as nominal" in odd["measure"]["text"]
     twice = warned("ttest_paired", {"first": ["score"], "second": ["score"]})
     assert twice["twice"]["variable"] == "score"
     client.post(f"{url}/transform", json={"op": "weight", "var": "wt"}, headers=ME)

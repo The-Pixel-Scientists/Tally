@@ -128,7 +128,7 @@ class Replayed:
         """The result as the page shows it, in plain text."""
         lines = ["", self.title, "=" * len(self.title)]
         for b in self.result.get("blocks", []):
-            kind = b["type"]
+            kind = "basic only" if b.get("plain") else b["type"]
             if kind == "heading":
                 lines += ["", b["text"], "-" * len(b["text"])]
             elif kind in ("sentence", "text"):
