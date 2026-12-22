@@ -239,6 +239,8 @@ def bins(meta, df, o):
 
 def standardise(meta, df, o):
     names = _need(meta, o.get("vars"))
+    if not names:
+        raise Problem("Choose at least one variable to standardise.")
     out, known, taken = df.copy(), {}, set(df.columns)
     info = _vars(meta)
     for n in names:
@@ -324,11 +326,15 @@ def select_cases(meta, df, o):
         k = int(round(n * _number(o["percent"], ask) / 100)) if o.get("percent") else int(_number(o.get("n") or 0, ask))
         if not 1 <= k <= n:
             raise Problem(ask)
-        seed = _number(o.get("seed") or 0, "The seed is a whole number, nought or above.")
+        raw = o.get("seed") or 0
+        try:                            # as a whole number from the start: a float would round a long seed to another one
+            seed = int(raw if isinstance(raw, int) else str(raw).strip().removesuffix(".0"))
+        except ValueError:
+            seed = -1
         if seed < 0:
             raise Problem("The seed is a whole number, nought or above.")
         pick = np.zeros(n)
-        pick[np.random.default_rng(int(seed) or None).choice(n, size=k, replace=False)] = 1.0
+        pick[np.random.default_rng(seed or None).choice(n, size=k, replace=False)] = 1.0
         out = df.copy()
         name = "sample_"
         while name in out.columns:

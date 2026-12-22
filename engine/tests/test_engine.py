@@ -679,9 +679,27 @@ def test_a_change_with_a_variable_twice_or_none_works_or_says_so(files):
         ("bins", {"var": "age", "into": "band", "method": "cutpoints", "cuts": ["30", "old"]}, "“old” is not a number"),
         ("bins", {"var": "age", "into": "band", "n": "a few"}, "between 2 and 20 bands"),
         ("select", {"mode": "sample", "n": 10, "seed": -1}, "seed is a whole number"),
+        ("select", {"mode": "sample", "n": 10, "seed": 0.5}, "seed is a whole number"),
+        ("select", {"mode": "sample", "n": 10, "seed": "0.5"}, "seed is a whole number"),
+        ("standardise", {"vars": []}, "at least one variable to standardise"),
     ]:
         with pytest.raises(datasets.Problem, match=says):
             transforms.apply(files, fid, op, o)
+
+
+def test_the_seed_of_a_random_sample_is_used_as_it_is_given(files):
+    """Two seeds beyond what a float can tell apart (2 to the 53) are two
+    samples, and the same seed, typed or sent as a number, is the same one."""
+    from conftest import Study
+
+    def picked(seed):
+        st = Study(files, data("study"))
+        transforms.apply(files, st.meta["id"], "select", {"mode": "sample", "n": 50, "seed": seed})
+        return files.read_frame(files.read_meta(st.meta["id"]))["sample_"].tolist()
+
+    big = 2 ** 53
+    assert picked(big) != picked(big + 1) and picked(big + 1) == picked(str(big + 1))
+    assert picked(7) == picked("7") == picked(7.0)
 
 
 # ---------------------------------------------------------------- the chooser
