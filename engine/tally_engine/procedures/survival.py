@@ -4,17 +4,16 @@ got there yet (Kaplan-Meier, the log-rank test, Cox regression)."""
 from __future__ import annotations
 
 import math
-import warnings
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..models import build_design
+from ..models import build_design, check_settled
 from ..results import Result, col, fmt_num, fmt_p, forest_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
-from .predict import reference_note
+from .predict import large_units, ratios, reference_note
 
 NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
@@ -71,18 +70,13 @@ def kaplan_meier(time: np.ndarray, event: np.ndarray) -> dict:
 def log_rank(time: np.ndarray, event: np.ndarray, codes: np.ndarray, k: int) -> dict:
     """The log-rank (Mantel-Cox) test that k groups share one survival curve."""
     times = np.unique(time[event])
-    O, E = np.zeros(k), np.zeros(k)
-    V = np.zeros((k, k))
-    for u in times:
-        at = time >= u
-        n_j = np.array([(at & (codes == j)).sum() for j in range(k)], dtype="float64")
-        d_j = np.array([((time == u) & event & (codes == j)).sum() for j in range(k)], dtype="float64")
-        n, d = n_j.sum(), d_j.sum()
-        O += d_j
-        E += d * n_j / n
-        if n > 1:
-            c = d * (n - d) / (n * n * (n - 1))
-            V += c * (np.diag(n_j) * n - np.outer(n_j, n_j))
+    at = lambda who: len(who) - np.searchsorted(np.sort(who), times, side="left")
+    risk = np.column_stack([at(time[codes == j]) for j in range(k)]).astype("float64")
+    fell = np.column_stack([np.bincount(np.searchsorted(times, time[event & (codes == j)]), minlength=len(times)) for j in range(k)]).astype("float64")
+    n, d = risk.sum(axis=1), fell.sum(axis=1)
+    O, E = fell.sum(axis=0), (risk * (d / n)[:, None]).sum(axis=0)
+    c = np.where(n > 1, d * (n - d) / (n * n * np.maximum(n - 1, 1)), 0.0)
+    V = np.diag((risk * (c * n)[:, None]).sum(axis=0)) - (risk * c[:, None]).T @ risk
     diff = (O - E)[:-1]
     chi = float(diff @ np.linalg.solve(V[:-1, :-1], diff))
     return {"chi": chi, "df": k - 1, "p": float(stats.chi2.sf(chi, k - 1)), "observed": O, "expected": E}
@@ -183,8 +177,6 @@ def kaplan_meier_proc(ctx, slots, o):
     one_of=ONE_PREDICTOR,
 )
 def cox(ctx, slots, o):
-    import statsmodels.api as sm
-
     t_name, e_name, covs, factors = slots["time"][0], slots["event"][0], slots["covariates"], slots["factors"]
     if not covs and not factors:
         raise Problem("Add at least one predictor.")
@@ -200,17 +192,13 @@ def cox(ctx, slots, o):
     p = X.shape[1]
     if ev < p + 1:
         raise Problem(f"The event happens only {ev} times among the cases used, too few for {p} predictors.")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = sm.PHReg(time, X, status=event.astype(int), ties="efron")
-        r = model.fit()
-        ll0 = float(model.loglike(np.zeros(p)))
-    beta, se = np.asarray(r.params), np.asarray(r.bse)
-    if not np.all(np.isfinite(se)) or np.max(np.abs(beta)) > 30 or np.max(np.abs(beta) + 1.96 * se) > 700:      # past 700 the interval's ends are beyond what a number can hold
-        raise Problem("The model did not settle on an answer: a predictor picks out the cases with the event perfectly. Take one out, or combine small groups.")
-    ll1 = float(r.llf)
+    r = CoxFit(time, event, X).fit()
+    beta, cov, ll1, ll0 = r if r else (np.full(p, np.nan), np.full((p, p), np.nan), 0.0, 0.0)
+    with np.errstate(invalid="ignore"):
+        se = np.sqrt(np.diag(cov))
+    check_settled(beta, cov, X, "The model did not settle on an answer: a predictor picks out the cases with the event perfectly. Take one out, or combine small groups.")
     lr = 2 * (ll1 - ll0)
-    wald = float(beta @ np.linalg.solve(np.asarray(r.cov_params()), beta))
+    wald = float(beta @ np.linalg.solve(cov, beta))
     risk = X @ beta
     conc = concordance(time, event, risk)
     res.table("Cases", [col("n", "N", "int"), col("events", "Events", "int"), col("censored", "Censored", "int"), col("pct", "% censored", "pct")], [{"n": n, "events": ev, "censored": n - ev, "pct": 100 * (n - ev) / n}], [f"The event is {ctx.short(e_name, 30)} = {happened}."])
@@ -220,7 +208,7 @@ def cox(ctx, slots, o):
     rows = []
     for j, name in enumerate(d.names[1:]):
         z = beta[j] / se[j]
-        rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), "exp": math.exp(beta[j]), "exp_lo": math.exp(beta[j] - 1.959964 * se[j]), "exp_hi": math.exp(beta[j] + 1.959964 * se[j])})
+        rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), **ratios(name, beta[j], beta[j] - 1.959964 * se[j], beta[j] + 1.959964 * se[j])})
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("exp", "Hazard ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
               ["A hazard ratio above 1 means the event comes sooner as the predictor rises; below 1, later.", reference_note(d)])
     sig = [f"{x['term']} (hazard ratio {fmt_num(x['exp'])}, {fmt_p(x['p'])})" for x in rows if significant(x["p"])]
@@ -232,22 +220,103 @@ def cox(ctx, slots, o):
         res.chart(told(forest_chart("Hazard ratios with 95% confidence intervals", [{"label": x["term"], "est": x["exp"], "lo": x["exp_lo"], "hi": x["exp_hi"]} for x in rows if x["exp_hi"] < 1e6], x_label="Hazard ratio (log scale)", ref=1.0, log=True),
                        **ratio_words(rows, "Hazard ratio", "the hazard of the event", n)))
     terms = " + ".join(covs + [f"C({x})" for x in factors])
-    res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == d[{e_name!r}].max()).astype(int)\nprint(smf.phreg('{t_name} ~ {terms}', d, status=status, ties='efron').fit().summary())\n"
+    res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == d[{e_name!r}].max()).astype(int)\n{large_units(df, covs)}print(smf.phreg('{t_name} ~ {terms}', d, status=status, ties='efron').fit().summary())\n"
     return res
 
 
-def concordance(time: np.ndarray, event: np.ndarray, risk: np.ndarray, limit: int = 4000, seed: int = 1) -> float:
-    """Harrell's concordance. On a random sample of cases when there are
-    very many, as every pair is compared."""
-    n = len(time)
-    if n > limit:
-        idx = np.random.default_rng(seed).choice(n, limit, replace=False)
-        time, event, risk = time[idx], event[idx], risk[idx]
-    conc = disc = tied = 0.0
-    for i in np.nonzero(event)[0]:
-        later = (time > time[i]) | ((time == time[i]) & ~event)
-        conc += np.sum(risk[later] < risk[i])
-        disc += np.sum(risk[later] > risk[i])
-        tied += np.sum(risk[later] == risk[i])
-    total = conc + disc + tied
-    return float((conc + tied / 2) / total) if total else float("nan")
+class CoxFit:
+    """Cox's partial likelihood with Efron's way of handling ties. The sums
+    over the cases still at risk are running totals from the longest time
+    down, so a fit takes one pass over the cases however many different
+    times they have."""
+
+    def __init__(self, time: np.ndarray, event: np.ndarray, X: np.ndarray):
+        order = np.argsort(-time, kind="stable")
+        self.event, self.middle, self.spread = event[order], X.mean(axis=0), X.std(axis=0)
+        self.spread = np.where(self.spread > 0, self.spread, 1.0)
+        self.X = (X[order] - self.middle) / self.spread
+        down = -time[order]
+        times, self.n_at = np.unique(down[self.event], return_counts=True)      # the longest first
+        self.last = np.searchsorted(down, times, side="right") - 1              # the last case at risk at each time
+        self.first = np.searchsorted(times, down, side="left")                  # each case is at risk from this time on
+        self.tie = np.repeat(np.arange(len(times)), self.n_at)
+        before = np.repeat(np.cumsum(self.n_at) - self.n_at, self.n_at)
+        self.part = (np.arange(len(self.tie)) - before) / self.n_at[self.tie]   # Efron's share of the tied cases taken out
+
+    def look(self, beta: np.ndarray, whole: bool = True):
+        """The log likelihood, its slope and its curvature (minus the second
+        derivative) at coefficients of the standardised predictors."""
+        X, event, tie, part, T = self.X, self.event, self.tie, self.part, len(self.n_at)
+        eta = X @ beta
+        top = eta.max()
+        w = np.exp(eta - top)
+        mine = self.first[event]                # each event's own time
+        at_risk = np.cumsum(w)[self.last]
+        tied = np.bincount(mine, weights=w[event], minlength=T)
+        left = at_risk[tie] - part * tied[tie]
+        ll = float((eta[event] - top).sum() - np.log(left).sum())
+        if not whole:
+            return ll
+        means = np.empty((len(tie), X.shape[1]))
+        for j in range(X.shape[1]):
+            v = w * X[:, j]
+            means[:, j] = (np.cumsum(v)[self.last][tie] - part * np.bincount(mine, weights=v[event], minlength=T)[tie]) / left
+        slope = X[event].sum(axis=0) - means.sum(axis=0)
+        # a case counts in the curvature at every time it was still at risk
+        a, b = np.bincount(tie, weights=1 / left, minlength=T), np.bincount(tie, weights=part / left, minlength=T)
+        ever = np.r_[np.cumsum(a[::-1])[::-1], 0.0][self.first]
+        ever[event] -= b[mine]
+        return ll, slope, (X * (w * ever)[:, None]).T @ X - means.T @ means
+
+    def fit(self):
+        """The coefficients, their covariance and the log likelihood with
+        them and without: Newton's steps, halved when one goes too far.
+        None when they run away, as they do when a predictor picks out the
+        cases with the event."""
+        beta = np.zeros(self.X.shape[1])
+        ll, slope, curve = self.look(beta)
+        none = ll
+        for _ in range(60):
+            try:
+                step = np.linalg.solve(curve, slope)
+            except np.linalg.LinAlgError:
+                return None
+            if not np.all(np.isfinite(step)):
+                return None
+            if float(slope @ step) < 1e-14 * max(1.0, abs(ll)):
+                return (beta + step) / self.spread, np.linalg.inv(curve) / np.outer(self.spread, self.spread), ll, none
+            for _ in range(30):
+                there = self.look(beta + step, whole=False)
+                if there >= ll - 1e-9 * abs(ll):
+                    break
+                step = step / 2
+            beta = beta + step
+            ll, slope, curve = self.look(beta)
+        return None
+
+
+def concordance(time: np.ndarray, event: np.ndarray, risk: np.ndarray) -> float:
+    """Harrell's concordance, over every pair of cases it is known which of
+    comes first. With the cases in order from the longest time, the ones to
+    compare an event with are all those before it; how many of them have a
+    lower risk is counted in blocks of 1, 2, 4, ... cases, each sorted once."""
+    order = np.lexsort((event, -time))          # at one time, the cases censored outlast the events
+    t, e = time[order], event[order]
+    ranks = np.unique(risk[order], return_inverse=True)[1].astype("int64")
+    n, kinds = len(t), int(ranks.max()) + 1
+    fresh = np.r_[True, (np.diff(t) != 0) | (e[1:] != e[:-1])]
+    ahead = np.maximum.accumulate(np.where(fresh, np.arange(n), 0))[e]          # how many cases outlast each event
+    mine = ranks[e]
+    lower = same = 0
+    for level in range(int(n).bit_length()):
+        has = (ahead >> level) & 1 == 1
+        if not has.any():
+            continue
+        block = ((ahead[has] >> (level + 1)) << 1)
+        keys = np.sort((np.arange(n) >> level) * kinds + ranks)
+        want = block * kinds + mine[has]
+        under = np.searchsorted(keys, want, side="left")
+        lower += int((under - (block << level)).sum())
+        same += int((np.searchsorted(keys, want, side="right") - under).sum())
+    pairs = int(ahead.sum())
+    return (lower + same / 2) / pairs if pairs else float("nan")

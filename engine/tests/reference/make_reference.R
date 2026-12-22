@@ -296,5 +296,18 @@ bal <- summary(mm)
 ref$propensity <- list(n_matched = sum(mm$weights[mi$satisfied == 1] > 0), smd_age_before = bal$sum.all["age", "Std. Mean Diff."], smd_age_after = bal$sum.matched["age", "Std. Mean Diff."],
   smd_score_after = bal$sum.matched["score1", "Std. Mean Diff."], ps_mean_treated = mean(mm$distance[mi$satisfied == 1]), outcome_diff = mean(md$score3[md$satisfied == 1]) - mean(md$score3[md$satisfied == 0]))
 
+# ------------------------------------------------------------------ a predictor in large units
+# An income in the tens of thousands beside an age: an optimiser that is not told of the difference stops short.
+# R's do too, so R is given the income in thousands and its answer is put back in ones.
+big <- function(m) { s <- coef(summary(m)); by <- c(1, 1000); v <- c("age", "thousands")
+  list(b = num(s[v, 1]) / by, se = num(s[v, if ("se(coef)" %in% colnames(s)) "se(coef)" else 2]) / by) }
+le <- d[!is.na(d$income) & !is.na(d$age), ]; le$thousands <- le$income / 1000
+le$q1f <- factor(le$q1); nb1 <- MASS::glm.nb(visits ~ age + thousands, data = le, control = glm.control(epsilon = 1e-12, maxit = 100))
+lm1 <- lm(score1 ~ age + income + genderf, data = d); at <- round(seq(1, nobs(lm1), length.out = 9))
+ref$large_units <- list(cox = big(coxph(Surv(time, event) ~ age + thousands, data = le)),
+  ordinal = big(ordinal::clm(q1f ~ age + thousands, data = le)),
+  negbin = c(big(nb1), list(ll = num(logLik(nb1)))),
+  lowess = list(x = num(lowess(fitted(lm1), resid(lm1))$x[at]), resid = num(lowess(fitted(lm1), resid(lm1))$y[at]), scale = num(lowess(fitted(lm1), sqrt(abs(rstandard(lm1))))$y[at])))
+
 write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE), "reference.json")
 cat("wrote reference.json with", length(ref), "sections\n")

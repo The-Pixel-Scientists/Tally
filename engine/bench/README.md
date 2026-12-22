@@ -100,6 +100,25 @@ objects that grew). Measured on 20 December 2026:
   did before #110; a larger one gets the warning before it opens (#65). A slower processor than this server's makes each step two or
   three times as long.
 
+## Every analysis at 100,000 cases (22 December 2026, #32)
+
+`analyses.py` times all 65 analyses on the tests' own made-up data, grown to any size, each in a
+process of its own (`uv run python bench/analyses.py --rows 100000`; `--every` takes all the ways the
+tests run them, about 170). On the same machine every analysis now answers in three seconds or
+less, but for hierarchical clustering, which takes up to 10,000 cases and says so. The slowest are
+multiple imputation (3.0 s), mixed models (2.6 s), k-means (1.9 s) and mediation (1.4 s).
+
+Three did not finish in a minute before this:
+
+| Analysis | Why | Before | 100,000 cases | 1,000,000 cases |
+|---|---|---|---|---|
+| Linear regression | The smooth lines of its checks were fitted again at every case | over 60 s | 0.7 s | 1.3 s |
+| Kaplan-Meier, with groups | The log-rank test compared every case at every time | over 20 s | 0.2 s | 2.0 s |
+| Cox regression | statsmodels goes through the times one by one | over 20 s | 0.2 s | 2.3 s |
+
+They were quick on data with few different times, or without the checks, which is why the tables
+above did not show it.
+
 ## What it means
 
 - **The analyses are not the problem.** Even at two million cases every analysis tried answers in under

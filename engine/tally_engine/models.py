@@ -160,7 +160,8 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     d.names, d.terms, d._blocks = names, terms, blocks
     if d.X.shape[1] >= n:
         raise Problem("There are more things in the model than cases to estimate them from.")
-    if np.linalg.matrix_rank(d.X) < d.X.shape[1]:
+    size = np.sqrt((d.X ** 2).sum(axis=0))              # a column in a very small unit is still a column of its own
+    if np.linalg.matrix_rank(d.X / np.where(size > 0, size, 1.0)) < d.X.shape[1]:
         raise Problem("Some of the variables repeat one another exactly (or a combination of groups has no cases), so their effects cannot be told apart. Take one out.")
     return d
 
@@ -503,7 +504,32 @@ class GlmFit:
 
 
 SEPARATED = "The predictors separate the outcome perfectly, or nearly so, and the model has no finite answer. Take a predictor out, or combine small groups."
+NOUGHT = "The model has no finite answer: the cases in some group, or at one end of a predictor, all have a count of nought. Take a predictor out, or combine small groups."
 UNSETTLED = "The model did not settle on an answer with these fixed effects. Take a predictor out, or use a fixed effect with fewer groups."
+
+
+def reach(X: np.ndarray) -> np.ndarray:
+    """How far each column goes, in its own unit: from one value to the
+    other when it has two, as a dummy has, and otherwise two standard
+    deviations. A coefficient times this means the same whatever unit the
+    predictor is in. It is 0 for the intercept."""
+    low, high = X.min(axis=0), X.max(axis=0)
+    two = np.array([np.all((x == a) | (x == b)) for x, a, b in zip(X.T, low, high)], dtype=bool)
+    return np.where(two, high - low, 2 * X.std(axis=0))
+
+
+def check_settled(beta: np.ndarray, bread: np.ndarray, X: np.ndarray, words: str = SEPARATED) -> None:
+    """Refuse a fit whose coefficients were still running off when it
+    stopped, as they do when the predictors separate the outcome. bread: the
+    model's own covariance, as a robust one can be small there. The bounds
+    are on the log of the odds or of the rate across a predictor's reach:
+    nobody has an odds ratio of e to the 30, or one that could be 100 powers
+    of e either way."""
+    far = reach(X)
+    with np.errstate(invalid="ignore"):
+        se = np.sqrt(np.diag(bread))
+    if not (np.all(np.isfinite(beta)) and np.all(np.isfinite(se))) or np.max(np.abs(beta) * far) > 30 or np.max(se * far) > 100:
+        raise Problem(words)
 
 
 def _fit_glm_absorbed(y: np.ndarray, X: np.ndarray, family: str, w, offset, groups: list[np.ndarray], cluster, names) -> GlmFit:
@@ -572,7 +598,7 @@ def _fit_glm_absorbed(y: np.ndarray, X: np.ndarray, family: str, w, offset, grou
             if settled and turn > 0:
                 converged = True
                 break
-        if family in ("logit", "probit") and (not converged or not np.all(np.isfinite(beta)) or np.max(np.abs(beta)) > 30 or np.allclose(mu, y, atol=1e-10)):
+        if family in ("logit", "probit") and (not converged or not np.all(np.isfinite(beta)) or np.allclose(mu, y, atol=1e-10)):
             raise Problem(SEPARATED)
         if not converged or not np.all(np.isfinite(beta)):
             raise Problem(UNSETTLED)
@@ -580,6 +606,8 @@ def _fit_glm_absorbed(y: np.ndarray, X: np.ndarray, family: str, w, offset, grou
         beta = np.linalg.solve(A, Xt.T @ (W * zt))
         dmu, var = fam.link.inverse_deriv(eta), fam.variance(mu)
     bread = np.linalg.inv(A)
+    if family in ("logit", "probit", "poisson"):
+        check_settled(beta, bread * float(np.mean(prior)), X, NOUGHT if family == "poisson" else SEPARATED)
     scores = Xt * (prior * (y - mu) * dmu / var)[:, None]
     if w is not None:
         design, df_resid = survey.design_of(w), model_df(w, p + 1)          # as a model with one intercept and these predictors
@@ -595,6 +623,20 @@ def _fit_glm_absorbed(y: np.ndarray, X: np.ndarray, family: str, w, offset, grou
         cov, g = cluster_cov(bread, scores, cluster, n, k)
         df_resid = g - 1
     return GlmFit(beta, cov, n, df_resid, mu, family, False, deviance=dev, scale=scale, bread=bread)
+
+
+def evened(X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """X with each column but the intercept centred and given a spread of 1,
+    and the matrix that turns its coefficients back into X's own. A general
+    optimiser stops short, or fails, when one predictor runs to tens of
+    thousands (an income) and another from 0 to 1."""
+    spread = X.std(axis=0)
+    flat = np.flatnonzero(spread == 0)
+    back = np.diag(1 / np.where(spread > 0, spread, 1.0))
+    if not len(flat):
+        return X @ back, back
+    back[flat[0]] -= np.where(spread > 0, X.mean(axis=0) / np.where(spread > 0, spread, 1.0), 0.0) / X[0, flat[0]]
+    return X @ back, back
 
 
 def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = None, offset: np.ndarray | None = None, *,
@@ -626,12 +668,14 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
             raise Problem("The negative binomial model here does not take a cluster. Use the Poisson model with the cluster: its clustered standard errors already allow for counts that vary more than Poisson expects.")
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            start = sm.GLM(y, X, family=sm.families.Poisson(), offset=offset).fit()
-            model = sm.NegativeBinomial(y, X, offset=offset)
+            Z, back = evened(X)
+            start = sm.GLM(y, Z, family=sm.families.Poisson(), offset=offset).fit()
+            model = sm.NegativeBinomial(y, Z, offset=offset)
             r = model.fit(start_params=np.append(start.params, 0.1), method="bfgs", maxiter=500, disp=False)
             r = model.fit(start_params=r.params, method="newton", maxiter=100, disp=False)
-        beta = np.asarray(r.params[:p])
-        cov = np.asarray(r.cov_params())[:p, :p]
+        beta = back @ np.asarray(r.params[:p])
+        cov = back @ np.asarray(r.cov_params())[:p, :p] @ back.T
+        check_settled(beta, cov, X, NOUGHT)
         eta = X @ beta + (offset if offset is not None else 0.0)
         null = sm.NegativeBinomial(y, np.ones((n, 1)), offset=offset).fit(method="bfgs", maxiter=500, disp=False)
         return GlmFit(beta, cov, n, n - p, np.exp(eta), family, False, llf=float(r.llf), llnull=float(null.llf), aic=float(r.aic), bic=float(r.bic),
@@ -647,8 +691,8 @@ def fit_glm(y: np.ndarray, X: np.ndarray, family: str, w: np.ndarray | None = No
         raise Problem("The predictors separate the outcome perfectly: some combination of them picks out one outcome every time, so the model has no finite answer. Take a predictor out, or combine small groups.")
     beta = np.asarray(r.params)
     mu = np.asarray(r.fittedvalues)
-    if family in ("logit", "probit") and (np.max(np.abs(beta)) > 30 or np.any(~np.isfinite(beta))):
-        raise Problem("The predictors separate the outcome perfectly, or nearly so, and the model has no finite answer. Take a predictor out, or combine small groups.")
+    if family in ("logit", "probit", "poisson"):
+        check_settled(beta, np.asarray(r.cov_params()) * (1.0 if w is None else float(np.mean(w))), X, NOUGHT if family == "poisson" else SEPARATED)
     if w is None:
         scale = float(r.scale)
         if family == "gaussian":

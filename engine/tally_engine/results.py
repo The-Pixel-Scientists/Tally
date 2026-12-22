@@ -422,14 +422,29 @@ def ppoints(n: int) -> np.ndarray:
     return (np.arange(1, n + 1) - a) / (n + 1 - 2 * a)
 
 
+SMOOTH_FROM = 100_000       # a smooth line over more cases than this is worked out from a random this many
+
+
+def smooth_line(x, y, *, seed=1, points=100) -> list[list[float]]:
+    """R's lowess(x, y) with its own defaults: a span of two thirds, three
+    rounds that play down outliers, and a fit at every hundredth of the range
+    with straight lines between. That last is what keeps it quick: a fit at
+    every case takes time that grows with the square of their number."""
+    from statsmodels.nonparametric.smoothers_lowess import lowess
+
+    if len(x) > SMOOTH_FROM:
+        some = np.random.default_rng(seed).choice(len(x), size=SMOOTH_FROM, replace=False)
+        x, y = x[some], y[some]
+    out = lowess(y, x, frac=2 / 3, it=3, delta=0.01 * float(np.ptp(x)), return_sorted=True)
+    return [[float(a), float(b)] for a, b in out[np.unique(np.linspace(0, len(out) - 1, points).astype(int))]]
+
+
 def residual_check(fitted, resid, std_resid, leverage, n_params, *, limit=2000, seed=1):
     """The four standard checks of a linear model (R's plot.lm): residuals
     against fitted values, a normal Q-Q plot of the standardised residuals,
     scale-location, and standardised residuals against leverage with Cook's
-    distance 0.5 and 1 marked. Smooth lines are lowess (f = 2/3, 3
-    iterations, as R) over every case; points are a random `limit` of them."""
-    from statsmodels.nonparametric.smoothers_lowess import lowess
-
+    distance 0.5 and 1 marked. Smooth lines are R's lowess (smooth_line);
+    points are a random `limit` of the cases."""
     fitted, resid, sres, lev = (np.asarray(v, dtype="float64") for v in (fitted, resid, std_resid, leverage))
     n = len(fitted)
     cook = sres ** 2 * lev / (np.clip(1 - lev, 1e-12, None) * n_params)
@@ -437,13 +452,9 @@ def residual_check(fitted, resid, std_resid, leverage, n_params, *, limit=2000, 
     note = None
     if n > limit:
         idx = np.sort(np.random.default_rng(seed).choice(idx, size=limit, replace=False))
-        note = f"A random {limit:,} of {n:,} cases are drawn as points; the smooth lines, Q-Q positions and Cook's distances use every case."
+        note = f"A random {limit:,} of {n:,} cases are drawn as points; the " + ("Q-Q positions and Cook's distances use every case." if n > SMOOTH_FROM else "smooth lines, Q-Q positions and Cook's distances use every case.") \
+            + (f" The smooth lines use a random {SMOOTH_FROM:,}." if n > SMOOTH_FROM else "")
     root = np.sqrt(np.abs(sres))
-
-    def smooth(x, y):
-        out = lowess(y, x, frac=2 / 3, it=3, return_sorted=True)
-        step = max(1, len(out) // 100)
-        return [[float(a), float(b)] for a, b in out[::step]]
 
     order = np.argsort(sres, kind="stable")
     theo = np.empty(n)
@@ -457,7 +468,7 @@ def residual_check(fitted, resid, std_resid, leverage, n_params, *, limit=2000, 
     return {
         "kind": "residuals", "title": "Checks of the model",
         "points": [[float(fitted[i]), float(resid[i]), float(sres[i]), float(lev[i]), float(cook[i]), float(theo[i])] for i in idx],
-        "smooth": {"fitted": smooth(fitted, resid), "scale": smooth(fitted, root)},
+        "smooth": {"fitted": smooth_line(fitted, resid), "scale": smooth_line(fitted, root)},
         "contours": contours, "n": n, **({"note": note} if note else {}),
         "summary": {"beyond3": int(np.sum(np.abs(sres) > 3)), "max_cook": float(cook.max()), "max_leverage": hmax},
     }
