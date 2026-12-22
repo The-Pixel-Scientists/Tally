@@ -54,7 +54,7 @@ function lines(text: string, isCategory: (label: string) => boolean): Line[] {
 }
 
 const plain = (s: string) => s.normalize('NFKC').toLocaleLowerCase().replace(/[\s,–—-]+/g, ' ').trim();
-const TOTAL = /^(all|total|sum|cyfanswm)\b/;
+const TOTAL = /^(all|total|sum)\b/;
 
 /** What to put in each box, by its place, or why the paste cannot be used.
  * labels: the categories. from: the box pasted into. */
