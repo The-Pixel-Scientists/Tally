@@ -44,6 +44,11 @@ src-tauri/fonts/
   Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors and
   The Atkinson Hyperlegible Mono Project Authors.
   SIL Open Font License, Version 1.1 (see the OFL-*.txt files beside them).
+  Beside them, cut down to Latin, Greek, Cyrillic, arrows and maths signs
+  as fallbacks for letters Atkinson Hyperlegible lacks: Noto Sans and Noto
+  Sans Math (https://github.com/notofonts), from google/fonts.
+  Copyright 2022 The Noto Project Authors.
+  SIL Open Font License, Version 1.1 (OFL-NotoSans.txt, OFL-NotoSansMath.txt).
 
 app/fixtures/recorded-engine.json, app/src/report/format.ts,
 app/src/engine/recorded.ts

@@ -12,7 +12,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde::Serialize;
-use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
+#[cfg(target_os = "macos")]
+use tauri::menu::PredefinedMenuItem;
+use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, SubmenuBuilder};
 use tauri::{
     AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
@@ -43,6 +45,10 @@ const SAVE_AS: &str = "save-as";
 const CLEAR_RECENT: &str = "clear-recent";
 const SHOW_LOGS: &str = "show-logs";
 const CHECK_UPDATES: &str = "check-updates";
+// Our own Close Window and Quit outside macOS: GTK has no predefined ones,
+// so muda shows them greyed out on Linux (#274).
+const CLOSE_WINDOW: &str = "close-window";
+const QUIT: &str = "quit";
 const RECENT_PREFIX: &str = "recent:";
 
 #[derive(Clone, Debug, Serialize)]
@@ -124,15 +130,17 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .separator()
         .item(&item("save", "Save", Some("CmdOrCtrl+S"))?)
         .item(&item(SAVE_AS, "Save As…", Some("CmdOrCtrl+Shift+S"))?)
-        .separator()
-        .item(&PredefinedMenuItem::close_window(
-            app,
-            Some("Close Window"),
-        )?);
+        .separator();
+    #[cfg(target_os = "macos")]
+    let file = file.item(&PredefinedMenuItem::close_window(
+        app,
+        Some("Close Window"),
+    )?);
     #[cfg(not(target_os = "macos"))]
     let file = file
+        .item(&item(CLOSE_WINDOW, "Close Window", Some("CmdOrCtrl+W"))?)
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some("Quit Tally"))?);
+        .item(&item(QUIT, "Quit Tally", Some("CmdOrCtrl+Q"))?);
 
     let edit = SubmenuBuilder::new(app, "Edit")
         .undo()
@@ -229,6 +237,18 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         SAVE_AS => {
             if let Some(window) = front {
                 crate::files::save_as(app, window.label().to_string());
+            }
+        }
+        // A close goes through CloseRequested, so unsaved work is asked
+        // about first (#157); a quit asks each unsaved window in turn.
+        CLOSE_WINDOW => {
+            if let Some(window) = front {
+                let _ = window.close();
+            }
+        }
+        QUIT => {
+            if !crate::guard::hold_exit(app) {
+                app.exit(0);
             }
         }
         CLEAR_RECENT => crate::files::clear_recent(app),

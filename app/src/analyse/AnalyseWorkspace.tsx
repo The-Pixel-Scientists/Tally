@@ -29,7 +29,7 @@ import { NotLoaded } from '../shell/EngineWait.tsx';
 export { RECORDED } from './spec.ts';
 
 export function AnalyseWorkspace() {
-  const { catalogue, procedureId, chooseProcedure, engine, mode } = useStore();
+  const { catalogue, procedureId, chooseProcedure, engine, mode, file } = useStore();
   const [query, setQuery] = useState('');
   const narrow = useNarrow();
   // The analysis to put focus back on when a narrow window returns to the list.
@@ -60,7 +60,7 @@ export function AnalyseWorkspace() {
           <Button onClick={() => chooseProcedure(null)}>Back to the guide</Button>
           <span className="text-sm text-muted">All of this analysis's settings. The guide keeps your place.</span>
         </div>
-        <ProcedureDialog key={procedure.id} procedure={procedure} />
+        <ProcedureDialog key={`${file?.id ?? ''}/${procedure.id}`} procedure={procedure} />
       </div>
     );
   }
@@ -80,7 +80,7 @@ export function AnalyseWorkspace() {
             All analyses
           </Button>
         </div>
-        <ProcedureDialog key={procedure.id} procedure={procedure} />
+        <ProcedureDialog key={`${file?.id ?? ''}/${procedure.id}`} procedure={procedure} />
       </div>
     );
 
@@ -137,7 +137,7 @@ export function AnalyseWorkspace() {
           {groups.length === 0 && <p className="px-2.5 text-sm text-muted">No analysis matches “{query}”.</p>}
         </div>
       </nav>
-      {!narrow && <div className="flex min-h-0 min-w-0 flex-1 flex-col">{procedure ? <ProcedureDialog key={procedure.id} procedure={procedure} /> : <Overview />}</div>}
+      {!narrow && <div className="flex min-h-0 min-w-0 flex-1 flex-col">{procedure ? <ProcedureDialog key={`${file?.id ?? ''}/${procedure.id}`} procedure={procedure} /> : <Overview />}</div>}
     </div>
   );
 }
@@ -176,8 +176,8 @@ function Overview() {
 }
 
 function ProcedureDialog({ procedure }: { procedure: Procedure }) {
-  const { file, run, cancelRun, engine, draft, mode, say } = useStore();
-  const filled = draft?.procedure === procedure.id ? draft : null;
+  const { file, run, cancelRun, engine, keptSetup, keepSetup, mode, say } = useStore();
+  const filled = keptSetup(procedure.id);
   const [slots, setSlots] = useState<Record<string, string[]>>(() => structuredClone(filled?.slots ?? {}));
   const [options, setOptions] = useState<Record<string, OptionValue>>(() => ({ ...defaults(procedure), ...known(procedure, startingOptions(procedure.id)), ...structuredClone(filled?.options ?? {}) }));
   const [running, setRunning] = useState(false);
@@ -186,6 +186,10 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   useEffect(() => {
     heading.current?.focus();
   }, []);
+  // Whatever the person leaves here is here when they come back (#276).
+  useEffect(() => {
+    keepSetup(procedure.id, { slots, options });
+  }, [keepSetup, procedure.id, slots, options]);
 
   const variables = file?.variables ?? [];
   const needs = procedure.needs_file && !file ? 'Open a file first.' : missing(procedure, slots, options);

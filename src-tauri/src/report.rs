@@ -195,7 +195,7 @@ mod layout {
 
     const TEMPLATE: &str = include_str!("../report/report.typ");
 
-    pub(super) const FONT_FILES: [(&str, &[u8]); 4] = [
+    pub(super) const FONT_FILES: [(&str, &[u8]); 7] = [
         (
             "AtkinsonHyperlegibleNext.ttf",
             include_bytes!("../fonts/AtkinsonHyperlegibleNext.ttf"),
@@ -211,6 +211,16 @@ mod layout {
         (
             "AtkinsonHyperlegibleMono-Italic.ttf",
             include_bytes!("../fonts/AtkinsonHyperlegibleMono-Italic.ttf"),
+        ),
+        // Fallbacks for what Atkinson lacks: Greek, Cyrillic, arrows, maths.
+        ("NotoSans.ttf", include_bytes!("../fonts/NotoSans.ttf")),
+        (
+            "NotoSans-Italic.ttf",
+            include_bytes!("../fonts/NotoSans-Italic.ttf"),
+        ),
+        (
+            "NotoSansMath.ttf",
+            include_bytes!("../fonts/NotoSansMath.ttf"),
         ),
     ];
 
@@ -288,6 +298,40 @@ mod layout {
             parts.next()?.parse().ok()?,
             parts.next()?.parse().ok()?,
         ))
+    }
+
+    /// The text on each page, for tests of where things fall.
+    #[cfg(test)]
+    pub(super) fn page_texts(report_json: Vec<u8>) -> Vec<String> {
+        use typst::layout::{Frame, FrameItem};
+        fn walk(frame: &Frame, out: &mut String) {
+            for (_, item) in frame.items() {
+                match item {
+                    FrameItem::Text(text) => {
+                        out.push_str(&text.text);
+                        out.push(' ');
+                    }
+                    FrameItem::Group(group) => walk(&group.frame, out),
+                    _ => {}
+                }
+            }
+        }
+        let sheet = Sheet {
+            main: id("report.typ"),
+            data: id("report.json"),
+            report: Bytes::new(report_json),
+            today: today(),
+        };
+        let document: PagedDocument = typst::compile(&sheet).output.expect("lays out");
+        document
+            .pages()
+            .iter()
+            .map(|page| {
+                let mut out = String::new();
+                walk(&page.frame, &mut out);
+                out
+            })
+            .collect()
     }
 
     pub(super) fn pdf(report_json: Vec<u8>, standard: Standard) -> Result<Vec<u8>, String> {
@@ -419,6 +463,74 @@ mod tests {
             error,
             "The chart \u{201c}Count by region\u{201d} has no description, so the PDF was not made. Add one and try again."
         );
+    }
+
+    #[test]
+    fn a_table_caption_stays_with_its_table() {
+        // Push the table down a line at a time, so at some point it meets
+        // the foot of the page; its caption must never be left behind (#272).
+        for lines in 30..60 {
+            let mut report = sample("Two bars.");
+            report.blocks.clear();
+            for i in 0..lines {
+                report.blocks.push(Block::Paragraph {
+                    text: format!("Filler line {i}."),
+                });
+            }
+            report.blocks.push(Block::Table {
+                caption: Some("Scores by group".into()),
+                columns: vec!["Group".into(), "Mean".into()],
+                rows: (0..12)
+                    .map(|r| vec![format!("G{r}"), "1.0".into()])
+                    .collect(),
+                align: None,
+                note: None,
+            });
+            let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
+            let caption = pages.iter().position(|p| p.contains("Scores by group"));
+            let header = pages.iter().position(|p| p.contains("Mean"));
+            assert_eq!(
+                caption, header,
+                "with {lines} lines the caption left its table"
+            );
+        }
+        // A table longer than a page still starts right after the text above
+        // it and runs on, with its caption on the first page.
+        let mut report = sample("Two bars.");
+        report.blocks = vec![
+            Block::Paragraph {
+                text: "Before the table.".into(),
+            },
+            Block::Table {
+                caption: Some("Every case".into()),
+                columns: vec!["Case".into(), "Score".into()],
+                rows: (0..90)
+                    .map(|r| vec![format!("C{r}"), "1.0".into()])
+                    .collect(),
+                align: None,
+                note: None,
+            },
+        ];
+        let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
+        assert!(pages.len() > 1, "the table runs on");
+        assert!(
+            pages[0].contains("Before the table.")
+                && pages[0].contains("Every case")
+                && pages[0].contains("C0 ")
+        );
+    }
+
+    #[test]
+    fn greek_letters_and_arrows_have_a_font() {
+        // Atkinson Hyperlegible is Latin only; these come from the Noto fallbacks.
+        let mut report = sample("Two bars.");
+        report.blocks.push(Block::Paragraph { text: "\u{3c7}\u{b2}(2) = 4.1, \u{3b7}\u{b2} = 0.12, Cronbach\u{2019}s \u{3b1} = 0.81, \u{39b} = 0.7".into() });
+        report.blocks.push(Block::Paragraph {
+            text: "p \u{2264} .05 \u{2192} \u{2191} \u{2261} \u{221a}".into(),
+        });
+        let pdf = text_of(&render(&report, Standard::Tagged).unwrap());
+        assert!(pdf.contains("NotoSans-"), "Greek from Noto Sans");
+        assert!(pdf.contains("NotoSansMath"), "signs from Noto Sans Math");
     }
 
     #[test]
