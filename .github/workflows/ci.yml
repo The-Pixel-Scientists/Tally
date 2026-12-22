@@ -212,10 +212,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # For the roadmap push, pull requests skip the Mac runners, which are
-        # few and slow to come free; the Macs run on main after each merge.
-        # Switch back when the push ends (#301).
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "windows-2025"]' || '["ubuntu-24.04", "windows-2025", "macos-15", "macos-15-intel"]') }}
+        os: [ubuntu-24.04, windows-2025, macos-15, macos-15-intel]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
