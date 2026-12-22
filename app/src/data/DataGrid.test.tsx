@@ -203,7 +203,7 @@ describe('A wide file', () => {
     grid.focus();
     await user.keyboard('{End}');
     // jsdom does no layout, so scroll the grid to its far side by hand, as End does in a browser.
-    grid.scrollLeft = 260 * 120;
+    grid.scrollLeft = 260 * 240;
     grid.dispatchEvent(new Event('scroll'));
     await waitFor(() => expect(rows).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ first: 200, count: 60 })));
     // Only the columns in view are drawn: each must show its own value, the ones past the 200th too.
