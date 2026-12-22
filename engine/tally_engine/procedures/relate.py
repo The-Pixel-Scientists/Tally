@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..results import Result, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, scatter_chart, significant, size_word, told
+from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, scatter_chart, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 R_CUTS = (0.1, 0.3, 0.5)
@@ -57,6 +57,20 @@ def one_r(x, y, method: str, w=None) -> dict:
 
 def strength(r: float) -> str:
     return size_word(r, R_CUTS, ("negligible", "weak", "moderate", "strong"))
+
+
+def together(ctx, a, b, r: float) -> str:
+    """How two measures move together, in everyday words (#275)."""
+    if abs(r) < 0.1:
+        return f"{ctx.short(a)} and {ctx.short(b)} barely move together: knowing one tells you almost nothing about the other."
+    way = "higher" if r > 0 else "lower"
+    return (f"Cases with a higher {ctx.short(a)} tended to have a {way} {ctx.short(b)}: a {strength(r)} link, "
+            f"{fmt_num(r)} on a scale where 0 is none and {'1' if r > 0 else '-1'} is a perfect line.")
+
+
+def plain_pair(ctx, a, b, c) -> str:
+    """Basic's first sentence for two measures (#275)."""
+    return f"{together(ctx, a, b, c['r'])} {chance(c['p'], 'link')}"
 
 
 def describe_pair(ctx, a, b, c, method) -> str:
@@ -109,6 +123,8 @@ def correlations(ctx, slots, o):
         c = cells[(a, b)]
         if method == "pearson" and not weighted and c.get("lo") is not None:
             res.table("Confidence interval", [col("r", "r"), col("lo", "95% CI from"), col("hi", "to"), col("r2", "R squared")], [{"r": c["r"], "lo": c["lo"], "hi": c["hi"], "r2": c["r"] ** 2}], ["R squared is the share of the variation in one that goes with the other."])
+        if c["r"] is not None:
+            res.plain(plain_pair(ctx, a, b, c))
         res.sentence(describe_pair(ctx, a, b, c, method))
         if o["chart"]:
             part = df[[a, b]].dropna()
@@ -132,6 +148,9 @@ def correlations(ctx, slots, o):
         sig = [t for t in found if significant(t[3]["p"])]
         if found:
             top = found[0]
+            res.plain(f"The closest link of the {len(found)} pairs is between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)}: cases higher on one tended to be "
+                      f"{'higher' if top[0] > 0 else 'lower'} on the other ({fmt_num(top[0])}, where 0 is no link). "
+                      f"{len(sig)} of the {len(found)} links {'is' if len(sig) == 1 else 'are'} larger than chance would easily give.")
             res.sentence(f"{len(sig)} of the {len(found)} pairs were significantly related (p < .05). The strongest was between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)} "
                          f"({SYMBOL[method]} = {fmt_num(top[0])}, {fmt_p(top[3]['p'])}), a {strength(top[0])} {'positive' if top[0] > 0 else 'negative'} relationship.")
         if o["chart"]:

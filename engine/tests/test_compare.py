@@ -178,7 +178,7 @@ def test_independent_t_test_reads_first_group_minus_second_in_either_order(study
         assert rows[0]["group"] == first
         # The difference is the first group's mean less the second's, with the same sign as t.
         assert test["diff"] == pytest.approx(rows[0]["mean"] - rows[1]["mean"]) and (test["diff"] > 0) == (test["t"] > 0)
-    words = next(b["text"] for b in two.result["blocks"] if b["type"] == "sentence")
+    words = two.sentences()[0]
     assert words.startswith("score1 was significantly higher for “Men” (M = 61.73")
 
 

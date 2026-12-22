@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "fairfold:sync": "node scripts/sync-fairfold.mjs",
     "dev:engine": "node scripts/dev-engine.mjs",
+    "messages": "node scripts/messages.mjs",
     "e2e": "playwright test",
     "e2e:cases": "python3 scripts/e2e-cases.py"
   },

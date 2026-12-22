@@ -7,6 +7,7 @@
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { useStore } from '../app/store.tsx';
+import { t } from '../i18n/index.ts';
 
 export function TooBigDialog() {
   const { tooBig, answerTooBig } = useStore();
@@ -16,15 +17,15 @@ export function TooBigDialog() {
       onOpenChange={(open) => {
         if (!open) answerTooBig(false);
       }}
-      title={tooBig ? `Open ${tooBig.name}?` : 'Open this file?'}
+      title={tooBig ? t('Open {name}?', { name: tooBig.name }) : t('Open this file?')}
       description={tooBig?.message}
       actions={
         <>
           <Button data-autofocus onClick={() => answerTooBig(false)}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button variant="primary" onClick={() => answerTooBig(true)}>
-            Open anyway
+            {t('Open anyway')}
           </Button>
         </>
       }

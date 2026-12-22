@@ -236,7 +236,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
         if note or stamp:
             blocks.append({"kind": "note", "text": "; ".join(x for x in (stamp, note) if x)})
         for i, block in enumerate(result.get("blocks", [])):
-            kind = block.get("type")
+            kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
                 blocks.append({"kind": "heading", "level": 2, "text": block["text"]})
             elif kind in ("sentence", "text"):
@@ -302,7 +302,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             run.font.size = Pt(9)
             run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
         for i, block in enumerate(result.get("blocks", [])):
-            kind = block.get("type")
+            kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
                 doc.add_heading(block["text"], level=2)
             elif kind in ("sentence", "text"):
@@ -621,7 +621,7 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
         r += 3
         widths: dict[int, int] = {}
         for i, block in enumerate(result.get("blocks", [])):
-            kind = block.get("type")
+            kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
                 ws.cell(r, 1, block["text"]).font = Font(bold=True, size=12)
                 r += 2
@@ -757,7 +757,7 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
         if note:
             out.append(f"<p class=\"meta\">{e(note)}</p>")
         for i, block in enumerate(result.get("blocks", [])):
-            kind = block.get("type")
+            kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
                 out.append(f"<h3>{e(block['text'])}</h3>")
             elif kind == "sentence":

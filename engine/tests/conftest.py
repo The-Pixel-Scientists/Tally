@@ -135,7 +135,12 @@ class Out:
         raise AssertionError(f"no row {where} in {t['title']!r}: {t['rows']}")
 
     def sentences(self) -> list[str]:
-        return [b["text"] for b in self.result["blocks"] if b["type"] == "sentence"]
+        """The findings as Expert and the exports give them."""
+        return [b["text"] for b in self.result["blocks"] if b["type"] == "sentence" and not b.get("plain")]
+
+    def plain(self) -> list[str]:
+        """Basic's everyday first sentences (#275)."""
+        return [b["text"] for b in self.result["blocks"] if b.get("plain")]
 
     def notices(self) -> list[str]:
         return [b["text"] for b in self.result["blocks"] if b["type"] == "notice"]

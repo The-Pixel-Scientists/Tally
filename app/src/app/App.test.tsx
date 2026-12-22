@@ -117,6 +117,31 @@ describe('Tally', () => {
     expect(screen.getByRole('button', { name: 'Run Frequencies' })).toBeTruthy();
   });
 
+  it('puts focus back where it was when Find anything closes without a choice (#278)', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    const analyse = screen.getByRole('button', { name: /^Analyse/ });
+    analyse.focus();
+    await user.keyboard('{Control>}k{/Control}');
+    await screen.findByRole('dialog', { name: 'Find anything' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(analyse));
+  });
+
+  it('opens the keyboard shortcuts with ?, as the side column shows, but not while typing (#279)', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByPlaceholderText(/^Find among/));
+    await user.keyboard('?');
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: /^Data/ }));
+    await user.keyboard('?');
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
+  });
+
   it('previews the result as the choices change on a small file, and keeps nothing until it is run', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);
@@ -342,7 +367,10 @@ describe('Tally', () => {
     await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
 
     expect(screen.getByRole('heading', { name: 'Check these variables first', level: 1 })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: /How .*gender.* is measured/i })).toBeTruthy();
+    const measure = screen.getByRole('combobox', { name: /^How it is measured: .*gender/i });
+    // Basic names the measures in everyday words; Expert keeps nominal, ordinal and scale.
+    expect([...measure.querySelectorAll('option')].map((o) => o.textContent).slice(0, 2)).toEqual(['Groups', 'Groups in order']);
+    expect(measure.textContent).not.toMatch(/Nominal|Ordinal|Scale/);
     await user.click(screen.getByRole('button', { name: 'Find the right test' }));
 
     const best = await screen.findByRole('region', { name: /t-test/i });

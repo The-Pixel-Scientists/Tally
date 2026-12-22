@@ -10,7 +10,7 @@ import type { Preview } from './usePreview.ts';
 export function PreviewPanel({ preview }: { preview: Preview }) {
   if (preview.state === 'off' && !preview.why) return null;
   const result = preview.state === 'ready' || preview.state === 'working' ? preview.result : null;
-  const firstSentence = result ? result.blocks.findIndex((b) => b.type === 'sentence') : -1;
+  const firstSentence = result ? result.blocks.findIndex((b) => b.type === 'sentence' && b.plain !== true) : -1;
   const status =
     preview.state === 'off'
       ? preview.why
@@ -33,7 +33,8 @@ export function PreviewPanel({ preview }: { preview: Preview }) {
       {result && (
         <div aria-busy={preview.state === 'working' || undefined} className={cx('tally-reading rounded-lg border border-divider bg-surface p-6 transition-opacity', preview.state === 'working' && 'opacity-60')}>
           <div className="flex flex-col gap-6">
-            {result.blocks.map((block, i) => (
+            {/* The preview sits in the full analysis, which reads as Expert does, without Basic's everyday words. */}
+            {result.blocks.map((block, i) => block.type === 'sentence' && block.plain === true ? null : (
               <BlockView key={i} block={block} lead={i === firstSentence} />
             ))}
           </div>

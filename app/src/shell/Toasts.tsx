@@ -3,7 +3,9 @@
 // Short messages after an action, at the foot of the window. A failure is
 // announced at once; anything else politely. Each closes itself after a while
 // unless the pointer or focus is on it. While a dialog is open they move to
-// the top of the window, clear of the dialog's buttons at its foot (#115).
+// the top of the window, clear of the dialog's buttons at its foot (#115), and
+// so they do while a workspace shows buttons along the window's foot, such as
+// an analysis's Run (#280); those footers carry data-toasts-clear.
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -56,11 +58,11 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
   );
 }
 
-/** Whether a dialog is open: watched on the page, since dialogs open from many places. */
+/** Whether a dialog, or a footer of buttons, is showing: watched on the page, since they come from many places. */
 function useDialogOpen(): boolean {
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    const look = () => setOpen(document.querySelector('[role="dialog"], [role="alertdialog"]') !== null);
+    const look = () => setOpen(document.querySelector('[role="dialog"], [role="alertdialog"], [data-toasts-clear]') !== null);
     look();
     const watch = new MutationObserver(look);
     watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['role'] });

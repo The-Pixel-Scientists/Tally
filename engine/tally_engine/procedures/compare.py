@@ -12,7 +12,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import build_design, emm, fit_ols, pairwise
-from ..results import Result, bar_chart, col, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, col, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 from .describe import describe_numbers, small_base_notice, weights_note
 
@@ -198,6 +198,7 @@ def ttest_independent(ctx, slots, o):
             main_ci = (float(ci_w.low), float(ci_w.high))
         res.table("Effect size", [col("measure", "", "text"), col("value", "Value")], [{"measure": "Cohen's d", "value": d}, {"measure": "Hedges' g", "value": g}], ["About 0.2 is small, 0.5 medium, 0.8 large." + (" Unweighted group sizes are used." if ctx.weighted else "")])
         size = size_word(d, D_CUTS)
+        res.plain(f"On average, {ctx.short(name)} was {fmt_num(m1)} for “{la}” and {fmt_num(m2)} for “{lb}”. {chance(main_p)}")
         if significant(main_p):
             res.sentence(f"{ctx.short(name)} was significantly {direction(m1, m2).replace(' than', '')} for “{la}” (M = {fmt_num(m1)}, SD = {fmt_num(s1)}) than for “{lb}” (M = {fmt_num(m2)}, SD = {fmt_num(s2)}), "
                          f"{kind}({fmt_num(dfree, 1) if dfree % 1 else int(dfree)}) = {fmt_num(main_t)}, {fmt_p(main_p)}, d = {fmt_num(d)} (a {size} difference).")
@@ -257,6 +258,9 @@ def ttest_paired(ctx, slots, o):
     res.table("Paired differences", [col("pair", "", "text"), col("mean", "Mean difference"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("d", "Cohen's d")],
               [{"pair": f"{ctx.short(a, 30)} − {ctx.short(b, 30)}", **dd, "t": t, "df": dfree, "p": p, "d": dz}],
               [f"The two measures correlate r = {r:.3f} ({fmt_p(float(rp))})" + (", unweighted." if ctx.weighted else "."), "Cohen's d here is the mean difference divided by the standard deviation of the differences."])
+    up, down = int((diff < 0).sum()), int((diff > 0).sum())
+    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {fmt_num(da['mean'])} ({ctx.short(a)}) to {fmt_num(db['mean'])} ({ctx.short(b)}): "
+              f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p)}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fmt_num(da['mean'])}, SD = {fmt_num(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fmt_num(db['mean'])}, SD = {fmt_num(db['sd'])}), "
                      f"t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)} (a {size_word(dz, D_CUTS)} difference).")
@@ -443,6 +447,9 @@ def anova_oneway(ctx, slots, o):
             if unequal and robust:
                 F, p = robust[0]["F"], robust[0]["p"]
                 stat = f"Welch's F({a['dfb']}, {fmt_num(robust[0]['df2'], 1)}) = {fmt_num(F)}"
+        if pd.notna(p):
+            res.plain(f"On average, {ctx.short(name)} was highest for “{hi['group']}” ({fmt_num(hi['mean'])}) and lowest for “{lo['group']}” ({fmt_num(lo['mean'])}), "
+                      f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p)}")
         if p != p and not any(np.std(np.asarray(gv, dtype="float64")) > 0 for gv in groups):
             # Every case has the same value in its group: no test can be done, and saying "did not differ" would mislead.
             res.sentence(f"{ctx.short(name)} could not be compared between the groups of {ctx.short(by)}: it does not vary within any group, so there is nothing for a test to work with.")

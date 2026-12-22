@@ -32,7 +32,6 @@ export const FILES = [
   'src/layout/Notice.tsx',
   'src/layout/Tag.tsx',
   'src/scheme/colourScheme.ts',
-  'src/scheme/ColourSchemeSwitch.tsx',
   'src/fonts/atkinson-hyperlegible-next-latin.woff2',
   'src/fonts/OFL.txt',
   'src/public/scheme.js',

@@ -266,3 +266,23 @@ def test_the_chooser_offers_them_after_the_usual_tests(s):
                         ("bayes_ttest_one", got("value", vars=["score1"])), ("bayes_proportion", got("value", vars=["satisfied"])),
                         ("bayes_correlation", got("relate", vars=["score1", "score2"])), ("bayes_regression", got("predict", outcome=["score1"], predictors=["score2"]))):
         assert want in order[1:], (want, order)
+
+
+def test_basic_gets_the_answer_in_plain_words_first(s):
+    runs = [("bayes_ttest_one", {"value": 60}, {"vars": ["score1"]}, "against the 60 you named. That is strong evidence that the average of score1 is 60."),
+            ("bayes_ttest_independent", {}, {"vars": ["score1"], "by": ["gender"]}, "score1 differs between “Women” and “Men”."),
+            ("bayes_ttest_independent", {"side": "higher"}, {"vars": ["score1"], "by": ["gender"]}, "That is very strong evidence against score1 being higher for “Women” than for “Men”."),
+            ("bayes_ttest_paired", {}, {"first": ["score1"], "second": ["score2"]}, "stayed the same."),
+            ("bayes_anova", {}, {"vars": ["score1"], "by": ["region"]}, "score1 was highest for "),
+            ("bayes_correlation", {}, {"vars": ["score1", "score2"]}, "on a scale where 0 is none"),
+            ("bayes_correlation", {}, {"vars": ["score1", "score2", "age"]}, "The closest link of the 3 pairs"),
+            ("bayes_crosstab", {}, {"rows": ["satisfied"], "cols": ["gender"]}, "The share answering “"),
+            ("bayes_proportion", {}, {"vars": ["gender"]}, "287 of the 600 cases (48%) are “Women” on Gender, against the 50% you named."),
+            ("bayes_regression", {}, {"dependent": ["score2"], "covariates": ["score1", "age"]}, "Together, the 2 predictors go with ")]
+    for proc, options, slots, words in runs:
+        out = s.run(proc, options, **slots)
+        first = out.result["blocks"][0]
+        assert first.get("plain") and words in first["text"], (proc, first)
+        assert len(out.plain()) == 1 and "evidence" in first["text"], proc
+        for jargon in ("BF", "Bayes", "prior", "credible", "r =", "times as likely"):
+            assert jargon not in first["text"], (proc, jargon)

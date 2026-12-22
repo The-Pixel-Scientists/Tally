@@ -20,6 +20,7 @@ from ..datasets import Problem
 from ..results import Result, bar_chart, col, dot_chart, fmt_n, fmt_num, line_chart, told
 from . import Opt, Slot, procedure
 from .describe import small_base_notice
+from .relate import together
 
 CAT = ("nominal", "ordinal")
 MEASURE = ("scale", "ordinal")
@@ -85,6 +86,15 @@ def verdict(log_bf: float, claim: str, against: str, if_so: str, if_not: str) ->
     word = strength(size)
     return (f"There is {word} evidence {claim if log_bf > 0 else against}: "
             f"these data are {times(size)} as likely if {if_so if log_bf > 0 else if_not} as if {if_not if log_bf > 0 else if_so}.")
+
+
+def weighed(log_bf: float, claim: str, against: str) -> str:
+    """The same in everyday words, for Basic's first sentence (#275): what the
+    figures before it are evidence of, without the odds."""
+    if abs(log_bf) < math.log(3):
+        return f"That is too little evidence to say {claim.replace('that ', 'whether ', 1)}."
+    word = strength(abs(log_bf)).replace("extreme", "extremely strong")
+    return f"That is {word} evidence {claim if log_bf > 0 else against}."
 
 
 HYPOTHESES = [col("what", "Claim", "text"), col("reading", "Evidence", "text"), col("bf10", "For it (BF10)", "bf"), col("bf01", "Against it (BF01)", "bf"), col("chance", "Chance it is right", "pct")]
@@ -166,6 +176,7 @@ def one_difference(res, o, make, words: dict, plus: float = 0.0) -> None:
         {"what": "Difference in standard deviations", "mid": d[1], "lo": d[0], "hi": d[2]}]
     res.table(f"{words['title']}: size of the difference", ESTIMATE_COLS, rows, [INTERVAL_NOTE, ESTIMATE_NOTE] + (["The intervals leave the direction open, whichever you looked for."] if side != "either" else []))
     v = logs[side]
+    res.plain(f"{words['plain']} {weighed(v, words[side]['claim'], words[side]['against'])}")
     res.sentence(verdict(v, words[side]["claim"], words[side]["against"], words[side]["if"], words["if_none"]) + f" {words['found']} "
                  + (f"There is a 95% chance that the true difference is {between(gap[0], gap[2])}." if v >= math.log(3) else f"If there is a difference, there is a 95% chance that it is {between(gap[0], gap[2])}."))
     other = {"higher": "lower", "lower": "higher"}.get(side)
@@ -208,6 +219,7 @@ def bayes_ttest_one(ctx, slots, o):
             "either": {"row": f"The average is not {mu:g}", "claim": f"that the average of {label} differs from {mu:g}", "against": f"that the average of {label} is {mu:g}", "if": f"it is not {mu:g}", "short": "a difference"},
             "higher": {"row": f"The average is above {mu:g}", "claim": f"that the average of {label} is above {mu:g}", "against": f"against the average of {label} being above {mu:g}", "if": f"it is above {mu:g}", "short": "an average above it"},
             "lower": {"row": f"The average is below {mu:g}", "claim": f"that the average of {label} is below {mu:g}", "against": f"against the average of {label} being below {mu:g}", "if": f"it is below {mu:g}", "short": "an average below it"},
+            "plain": f"On average, {label} was {fmt_num(s['mean'])} across the {fmt_n(len(x))} cases, against the {mu:g} you named.",
             "found": f"The average here is {fmt_num(s['mean'])}" + (f", {way(s['mean'] - mu)} than {mu:g}." if s["mean"] != mu else "."),
             "headline": headline(f"Evidence that the average of {label} is not {mu:g}", f"Evidence that the average of {label} is {mu:g}", f"Too little evidence to say whether the average of {label} is {mu:g}"),
         }, plus=mu)
@@ -255,6 +267,7 @@ def bayes_ttest_independent(ctx, slots, o):
             "either": {"row": "The two groups differ", "claim": f"that {label} differs between “{la}” and “{lb}”", "against": f"that {label} does not differ between “{la}” and “{lb}”", "if": "the groups differ", "short": "a difference"},
             "higher": {"row": f"“{la}” is higher", "claim": f"that {label} is higher for “{la}” than for “{lb}”", "against": f"against {label} being higher for “{la}” than for “{lb}”", "if": f"“{la}” is higher", "short": f"“{la}” higher"},
             "lower": {"row": f"“{la}” is lower", "claim": f"that {label} is lower for “{la}” than for “{lb}”", "against": f"against {label} being lower for “{la}” than for “{lb}”", "if": f"“{la}” is lower", "short": f"“{la}” lower"},
+            "plain": f"On average, {label} was {fmt_num(s1['mean'])} for “{la}” and {fmt_num(s2['mean'])} for “{lb}”.",
             "found": f"The average is {fmt_num(s1['mean'])} for “{la}” and {fmt_num(s2['mean'])} for “{lb}”" + (f", so “{la}” is {way(gap)}." if gap else "."),
             "headline": headline(f"Evidence that {label} differs between “{la}” and “{lb}”", f"Evidence that {label} does not differ between “{la}” and “{lb}”", f"Too little evidence to say whether {label} differs between “{la}” and “{lb}”"),
         })
@@ -287,11 +300,14 @@ def bayes_ttest_paired(ctx, slots, o):
     la, lb = ctx.short(a), ctx.short(b)
     s1, s2, sd = spread(x), spread(y), spread(diff)
     res.table("Paired statistics", [col("variable", "", "text")] + GROUP_COLS, [{"variable": la, **s1}, {"variable": lb, **s2}, {"variable": "Difference", **sd}])
+    up, down = int((diff < 0).sum()), int((diff > 0).sum())
     one_difference(res, o, lambda w: bayes.one_mean(diff, 0.0, w), {
         "title": f"{ctx.short(a, 30)} and {ctx.short(b, 30)}", "none": "no true difference between the two measures", "if_none": "they do not differ", "gap": f"{ctx.short(a, 30)} minus {ctx.short(b, 30)}", "n": len(diff),
         "either": {"row": "The two measures differ", "claim": f"that {la} and {lb} differ", "against": f"that {la} and {lb} do not differ", "if": "they differ", "short": "a difference"},
         "higher": {"row": f"{la} is higher", "claim": f"that {la} is higher than {lb}", "against": f"against {la} being higher than {lb}", "if": f"{la} is higher", "short": "the first higher"},
         "lower": {"row": f"{la} is lower", "claim": f"that {la} is lower than {lb}", "against": f"against {la} being lower than {lb}", "if": f"{la} is lower", "short": "the first lower"},
+        "plain": (f"For the same {fmt_n(len(diff))} cases, the average went from {fmt_num(s1['mean'])} ({la}) to {fmt_num(s2['mean'])} ({lb}): "
+                  f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same."),
         "found": f"For the same {fmt_n(len(diff))} cases the average is {fmt_num(s1['mean'])} for {la} and {fmt_num(s2['mean'])} for {lb}" + (f", so {la} is {way(sd['mean'])}." if sd["mean"] else "."),
         "headline": headline(f"Evidence that {la} and {lb} differ", f"Evidence that {la} and {lb} do not differ", f"Too little evidence to say whether {la} and {lb} differ"),
     })
@@ -336,7 +352,9 @@ def bayes_anova(ctx, slots, o):
         small_base_notice(res, ctx, by, labels, [r["n"] for r in rows])
         res.table(f"{label}: evidence", HYPOTHESES, [hypothesis("The groups differ", m.log_bf)], ["Set against no true difference between any of the groups. " + SCALE_NOTE])
         top, low = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
-        said = verdict(m.log_bf, f"that {label} differs between the {k} groups of {ctx.short(by)}", f"that {label} does not differ between the {k} groups of {ctx.short(by)}", "the groups differ", "they do not")
+        claims = f"that {label} differs between the {k} groups of {ctx.short(by)}", f"that {label} does not differ between the {k} groups of {ctx.short(by)}"
+        res.plain(f"On average, {label} was highest for “{top['group']}” ({fmt_num(top['mean'])}) and lowest for “{low['group']}” ({fmt_num(low['mean'])}). {weighed(m.log_bf, *claims)}")
+        said = verdict(m.log_bf, *claims, "the groups differ", "they do not")
         said += f" The averages run from {fmt_num(low['mean'])} for “{low['group']}” to {fmt_num(top['mean'])} for “{top['group']}”."
         if o["posthoc"] and 3 <= k <= 12:
             pairs, n_pairs = [], k * (k - 1) // 2
@@ -420,6 +438,7 @@ def bayes_correlation(ctx, slots, o):
         claim, against, if_so = {"either": (f"that {la} and {lb} are related", f"that {la} and {lb} are not related", "they are related"),
                                  "higher": (f"that {la} and {lb} rise together", f"against {la} and {lb} rising together", "they rise together"),
                                  "lower": (f"that {lb} falls as {la} rises", f"against {lb} falling as {la} rises", "one falls as the other rises")}[side]
+        res.plain(f"{together(ctx, *names, r['r'])} {weighed(v, claim, against)}")
         res.sentence(verdict(v, claim, against, if_so, "they are not") + f" The correlation here is r = {fmt_num(r['r'])}. "
                      + ("There" if v >= math.log(3) else "If there is a relationship, there") + f" is a 95% chance that the true correlation is between {fmt_num(r['lo'])} and {fmt_num(r['hi'])}.")
         other = {"higher": "lower", "lower": "higher"}.get(side)
@@ -441,6 +460,9 @@ def bayes_correlation(ctx, slots, o):
         cut = math.log(3)
         yes, no = [r for r in done if r["_v"] >= cut], [r for r in done if r["_v"] <= -cut]
         top = max(done, key=lambda r: r["_v"])
+        close = max(done, key=lambda r: abs(r["r"]))
+        res.plain(f"The closest link of the {len(done)} pairs is between {close['a']} and {close['b']}: cases higher on one tended to be {'higher' if close['r'] > 0 else 'lower'} on the other ({fmt_num(close['r'])}, where 0 is no link). "
+                  f"There is evidence for {says} in {len(yes)} of the pairs, evidence against it in {len(no)}, and too little to tell in {len(done) - len(yes) - len(no)}.")
         res.sentence(f"Of the {len(done)} pairs, {len(yes)} {'has' if len(yes) == 1 else 'have'} at least moderate evidence for {says}, {len(no)} {'has' if len(no) == 1 else 'have'} at least moderate evidence against it, and {len(done) - len(yes) - len(no)} {'has' if len(done) - len(yes) - len(no) == 1 else 'have'} too little to tell."
                      + (f" The strongest evidence is for {top['a']} and {top['b']} (r = {fmt_num(top['r'])}): these data are {times(top['_v'])} as likely if they are related as if they are not." if yes else ""))
         if o["robust"]:
@@ -496,7 +518,9 @@ def bayes_crosstab(ctx, slots, o):
         gaps = pct.max(axis=1) - pct.min(axis=1)
         i = int(np.flatnonzero(gaps >= gaps.max() - 1e-9)[-1])          # of two answers with the same gap (no and yes), the last
         big, small = int(np.argmax(pct[i])), int(np.argmin(pct[i]))
-        said = verdict(v, f"that {lr} differs between the groups of {lc}", f"that {lr} does not differ between the groups of {lc}", "the groups differ", "they do not")
+        claims = f"that {lr} differs between the groups of {lc}", f"that {lr} does not differ between the groups of {lc}"
+        res.plain(f"The share answering “{ra[i]}” differs most: {fmt_num(pct[i, big], 0)}% among “{ca[big]}” against {fmt_num(pct[i, small], 0)}% among “{ca[small]}”. {weighed(v, *claims)}")
+        said = verdict(v, *claims, "the groups differ", "they do not")
         said += f" The largest gap is in “{ra[i]}”: {pct[i, big]:.1f}% of “{ca[big]}” and {pct[i, small]:.1f}% of “{ca[small]}”."
         if len(cl) == 2:
             two = []
@@ -561,6 +585,7 @@ def bayes_proportion(ctx, slots, o):
         else:
             w = "above" if side == "higher" else "below"
             words = (f"that {what} is {w} {at}", f"against {what} being {w} {at}", f"it is {w} {at}")
+        res.plain(f"{fmt_n(k)} of the {fmt_n(n)} cases ({fmt_num(100 * k / n, 0)}%) are “{cat}” on {label}, against the {at} you named. {weighed(v, *words[:2])}")
         res.sentence(verdict(v, *words, f"it is {at}") + f" It is {100 * k / n:.1f}% here ({k:,} of {n:,}). " + ("There" if v >= math.log(3) else f"If it is not {at}, there") + f" is a 95% chance that the true share is between {lo:.1f}% and {hi:.1f}%.")
         other = {"higher": "lower", "lower": "higher"}.get(side)
         if other and logs[other] >= math.log(3):
@@ -628,7 +653,9 @@ def bayes_regression(ctx, slots, o):
         got = [ctx.short(x, 40) for x, v in zip(xs, here) if pick(v)]
         return got[0] if len(got) == 1 else ", ".join(got[:-1]) + " and " + got[-1] if got else ""
 
-    said = verdict(m.log_bf, f"that {'the predictors together help' if k > 1 else ctx.short(xs[0]) + ' helps'} to predict {ly}", f"that {'the predictors do' if k > 1 else ctx.short(xs[0]) + ' does'} not help to predict {ly}", f"{'they help' if k > 1 else 'it helps'}", f"{'they do' if k > 1 else 'it does'} not")
+    claims = f"that {'the predictors together help' if k > 1 else ctx.short(xs[0]) + ' helps'} to predict {ly}", f"that {'the predictors do' if k > 1 else ctx.short(xs[0]) + ' does'} not help to predict {ly}"
+    res.plain(f"{f'Together, the {k} predictors go' if k > 1 else ctx.short(xs[0]) + ' goes'} with {fmt_num(100 * r2, 0)}% of the differences in {ly} between the {fmt_n(n)} cases. {weighed(m.log_bf, *claims)}")
+    said = verdict(m.log_bf, *claims, f"{'they help' if k > 1 else 'it helps'}", f"{'they do' if k > 1 else 'it does'} not")
     if k > 1:
         yes, no, unsure = named(lambda v: v >= cut), named(lambda v: v <= -cut), named(lambda v: abs(v) < cut)
         said += "".join([f" With the others in the model, there is evidence that {yes} help{'' if ' and ' in yes else 's'}." if yes else "", f" There is evidence that {no} add{'' if ' and ' in no else 's'} nothing more." if no else "", f" It is too weak to tell for {unsure}." if unsure else ""])
