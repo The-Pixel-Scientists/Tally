@@ -16,13 +16,14 @@ import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
+import { plural, t, tr } from '../i18n/index.ts';
 
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
 
 const slotOf = (f: Extract<Field, { kind: 'vars' }>): Slot => ({
   id: f.id,
-  label: f.label,
-  hint: f.hint ?? '',
+  label: tr(f.label),
+  hint: f.hint ? tr(f.hint) : '',
   min: f.min,
   max: f.max,
   measures: f.measures ?? ['nominal', 'ordinal', 'scale'],
@@ -53,14 +54,14 @@ export function ChangeDialog({ change, file, onClose }: { change: Change; file: 
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
-      title={change.title}
-      description={change.about}
+      title={tr(change.title)}
+      description={tr(change.about)}
       wide
       actions={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button variant={change.danger ? 'danger' : 'primary'} type="submit" form={`${id}-form`} aria-disabled={saving || undefined}>
-            {saving ? 'Working…' : change.verb}
+            {saving ? t('Working…') : tr(change.verb)}
           </Button>
         </>
       }
@@ -84,7 +85,7 @@ export function ChangeDialog({ change, file, onClose }: { change: Change; file: 
 function FieldInput({ field, file, values, set, id }: { field: Field; file: DataFile; values: Values; set: (k: string, v: string | string[]) => void; id: string }) {
   const value = values[field.id];
   const str = typeof value === 'string' ? value : '';
-  const hint = 'hint' in field && field.hint ? <span id={`${id}-hint`} className="text-xs font-normal text-muted">{field.hint}</span> : null;
+  const hint = 'hint' in field && field.hint ? <span id={`${id}-hint`} className="text-xs font-normal text-muted">{tr(field.hint)}</span> : null;
   const described = 'hint' in field && field.hint ? `${id}-hint` : undefined;
 
   switch (field.kind) {
@@ -94,11 +95,11 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
     case 'list':
       return (
         <label className="grid gap-1 text-sm font-semibold">
-          {field.label}
+          {tr(field.label)}
           <input
             value={str}
             onChange={(e) => set(field.id, e.target.value)}
-            placeholder={'placeholder' in field ? field.placeholder : undefined}
+            placeholder={'placeholder' in field && field.placeholder ? tr(field.placeholder) : undefined}
             aria-describedby={described}
             aria-required={('required' in field && field.required) || undefined}
             spellCheck={field.kind === 'text' && !field.mono && !field.name}
@@ -110,7 +111,7 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
     case 'number':
       return (
         <label className="grid gap-1 text-sm font-semibold">
-          {field.label}
+          {tr(field.label)}
           <input type="number" value={str} min={field.min} max={field.max} step={field.step ?? 1} onChange={(e) => set(field.id, e.target.value)} aria-describedby={described} className="min-h-control w-32 rounded-md border border-edge bg-surface px-2.5 text-sm" />
           {hint}
         </label>
@@ -118,13 +119,13 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
     case 'choice':
       return (
         <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-semibold">{field.label}</legend>
+          <legend className="mb-1 text-sm font-semibold">{tr(field.label)}</legend>
           {field.options.map((o) => (
             <label key={o.value} className="flex cursor-pointer items-start gap-2.5 text-sm">
               <input type="radio" name={id} value={o.value} checked={str === o.value} onChange={() => set(field.id, o.value)} className="mt-0.5 size-4 accent-(--color-accent)" />
               <span>
-                {o.label}
-                {o.hint && <span className="block text-xs text-muted">{o.hint}</span>}
+                {tr(o.label)}
+                {o.hint && <span className="block text-xs text-muted">{tr(o.hint)}</span>}
               </span>
             </label>
           ))}
@@ -145,24 +146,24 @@ function FileInput({ field, file, value, onChange, id }: { field: Extract<Field,
   if (others.length === 0)
     return (
       <div className="grid gap-1 text-sm">
-        <span className="font-semibold">{field.label}</span>
-        <p className="text-muted">No other file is open. Open the file to add from, then come back here.</p>
+        <span className="font-semibold">{tr(field.label)}</span>
+        <p className="text-muted">{t('No other file is open. Open the file to add from, then come back here.')}</p>
       </div>
     );
   return (
     <label className="grid gap-1 text-sm font-semibold">
-      {field.label}
+      {tr(field.label)}
       <select value={value} onChange={(e) => onChange(e.target.value)} className={input} aria-describedby={field.hint ? `${id}-hint` : undefined}>
-        <option value="">Choose a file</option>
+        <option value="">{t('Choose a file')}</option>
         {others.map((f) => (
           <option key={f.id} value={f.id}>
-            {f.name} ({f.rows.toLocaleString('en-GB')} cases, {f.variables.toLocaleString('en-GB')} variables)
+            {f.name} ({plural(f.rows, '{n} case', '{n} cases')}, {plural(f.variables, '{n} variable', '{n} variables')})
           </option>
         ))}
       </select>
       {field.hint && (
         <span id={`${id}-hint`} className="text-xs font-normal text-muted">
-          {field.hint}
+          {tr(field.hint)}
         </span>
       )}
     </label>
@@ -173,22 +174,22 @@ function SummariesInput({ variables, summaries, onChange }: { variables: Variabl
   const edit = (i: number, next: Partial<Summary>) => onChange(summaries.map((m, j) => (j === i ? { ...m, ...next } : m)));
   return (
     <fieldset className="grid gap-2">
-      <legend className="mb-1 text-sm font-semibold">Summaries</legend>
-      <p className="-mt-1 text-xs text-muted">Each makes a variable in the new file, such as income_mean. The number of cases in each group is always there.</p>
+      <legend className="mb-1 text-sm font-semibold">{t('Summaries')}</legend>
+      <p className="-mt-1 text-xs text-muted">{t('Each makes a variable in the new file, such as income_mean. The number of cases in each group is always there.')}</p>
       {summaries.map((m, i) => {
         const v = variables.find((x) => x.name === m.var);
         return (
           <div key={i} className="flex items-center gap-2">
-            <select aria-label={`Kind of summary ${i + 1}`} value={m.fn} onChange={(e) => edit(i, { fn: e.target.value })} className="min-h-control w-56 shrink-0 rounded-md border border-edge bg-surface px-2.5 text-sm">
+            <select aria-label={t('Kind of summary {n}', { n: i + 1 })} value={m.fn} onChange={(e) => edit(i, { fn: e.target.value })} className="min-h-control w-56 shrink-0 rounded-md border border-edge bg-surface px-2.5 text-sm">
               {SUMMARIES.map((s) => (
                 <option key={s.value} value={s.value} disabled={s.numbers && v !== undefined && v.type !== 'number'}>
-                  {s.label}
+                  {tr(s.label)}
                 </option>
               ))}
             </select>
-            <span className="shrink-0 text-sm text-muted">of</span>
-            <select aria-label={`Variable for summary ${i + 1}`} value={m.var} onChange={(e) => edit(i, { var: e.target.value })} className={input}>
-              <option value="">Choose a variable</option>
+            <span className="shrink-0 text-sm text-muted">{t('of##a summary of a variable')}</span>
+            <select aria-label={t('Variable for summary {n}', { n: i + 1 })} value={m.var} onChange={(e) => edit(i, { var: e.target.value })} className={input}>
+              <option value="">{t('Choose a variable')}</option>
               {variables.map((x) => (
                 <option key={x.name} value={x.name} disabled={x.type !== 'number' && SUMMARIES.find((s) => s.value === m.fn)?.numbers}>
                   {x.name}
@@ -203,7 +204,7 @@ function SummariesInput({ variables, summaries, onChange }: { variables: Variabl
               className="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger disabled:opacity-40"
             >
               <Icon name="trash" />
-              <span className="sr-only">Remove summary {i + 1}</span>
+              <span className="sr-only">{t('Remove summary {n}', { n: i + 1 })}</span>
             </button>
           </div>
         );
@@ -211,7 +212,7 @@ function SummariesInput({ variables, summaries, onChange }: { variables: Variabl
       <div>
         <Button onClick={() => onChange([...summaries, { var: '', fn: 'mean' }])}>
           <Icon name="plus" />
-          Add a summary
+          {t('Add a summary')}
         </Button>
       </div>
     </fieldset>
@@ -222,15 +223,15 @@ function RulesInput({ rules, onChange }: { rules: Rule[]; onChange: (rules: Rule
   const edit = (i: number, key: keyof Rule, text: string) => onChange(rules.map((r, j) => (j === i ? { ...r, [key]: text } : r)));
   return (
     <fieldset className="grid gap-2">
-      <legend className="mb-1 text-sm font-semibold">Rules</legend>
+      <legend className="mb-1 text-sm font-semibold">{t('Rules')}</legend>
       <p className="-mt-1 text-xs text-muted">
-        An old value such as 3, a range such as 18-24, lo-17 or 65-hi, or the words missing or else. The new value is a value, missing, or copy to keep the old one.
+        {t('An old value such as 3, a range such as 18-24, lo-17 or 65-hi, or the words missing or else. The new value is a value, missing, or copy to keep the old one.')}
       </p>
       {rules.map((r, i) => (
         <div key={i} className="flex items-center gap-2">
-          <input aria-label={`Old value, rule ${i + 1}`} value={r.from} onChange={(e) => edit(i, 'from', e.target.value)} className={cx(input, 'font-mono')} spellCheck={false} />
+          <input aria-label={t('Old value, rule {n}', { n: i + 1 })} value={r.from} onChange={(e) => edit(i, 'from', e.target.value)} className={cx(input, 'font-mono')} spellCheck={false} />
           <Icon name="chevron" className="shrink-0 text-muted" />
-          <input aria-label={`New value, rule ${i + 1}`} value={r.to} onChange={(e) => edit(i, 'to', e.target.value)} className={cx(input, 'font-mono')} spellCheck={false} />
+          <input aria-label={t('New value, rule {n}', { n: i + 1 })} value={r.to} onChange={(e) => edit(i, 'to', e.target.value)} className={cx(input, 'font-mono')} spellCheck={false} />
           <button
             type="button"
             onClick={() => onChange(rules.filter((_, j) => j !== i))}
@@ -238,14 +239,14 @@ function RulesInput({ rules, onChange }: { rules: Rule[]; onChange: (rules: Rule
             className="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger disabled:opacity-40"
           >
             <Icon name="trash" />
-            <span className="sr-only">Remove rule {i + 1}</span>
+            <span className="sr-only">{t('Remove rule {n}', { n: i + 1 })}</span>
           </button>
         </div>
       ))}
       <div>
         <Button onClick={() => onChange([...rules, { from: '', to: '' }])}>
           <Icon name="plus" />
-          Add a rule
+          {t('Add a rule')}
         </Button>
       </div>
     </fieldset>

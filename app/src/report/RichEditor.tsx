@@ -18,6 +18,7 @@ import { FigureNode } from './figureNode.ts';
 import { FigurePicker } from './FigurePicker.tsx';
 import { figureAt } from './figures.ts';
 import { safeHref } from './richText.ts';
+import { t } from '../i18n/index.ts';
 
 const MOST = 4000;
 const tool =
@@ -133,19 +134,19 @@ export function RichEditor({
         {label}
       </span>
       {editor && (
-        <div role="toolbar" aria-label="Formatting" aria-controls={`${id}-text`} className="flex flex-wrap items-center gap-0.5">
-          {button('Bold', !!state?.bold, () => editor.chain().focus().toggleBold().run(), <span aria-hidden="true" className="font-bold">B</span>, 'Control+B')}
-          {button('Italic', !!state?.italic, () => editor.chain().focus().toggleItalic().run(), <span aria-hidden="true" className="font-serif italic">I</span>, 'Control+I')}
-          {button('Bulleted list', !!state?.bullets, () => editor.chain().focus().toggleBulletList().run(), <span aria-hidden="true">•≡</span>, 'Control+Shift+8')}
-          {button('Numbered list', !!state?.numbers, () => editor.chain().focus().toggleOrderedList().run(), <span aria-hidden="true">1.</span>, 'Control+Shift+7')}
-          {button('Quote a figure', quoting, () => setQuoting((q) => !q), <span aria-hidden="true" className="tabular-nums">1.23</span>)}
-          {button('Link', !!state?.link, () => setLinking((editor.getAttributes('link').href as string | undefined) ?? 'https://'), <span aria-hidden="true" className="underline">Link</span>)}
+        <div role="toolbar" aria-label={t('Formatting')} aria-controls={`${id}-text`} className="flex flex-wrap items-center gap-0.5">
+          {button(t('Bold'), !!state?.bold, () => editor.chain().focus().toggleBold().run(), <span aria-hidden="true" className="font-bold">B</span>, 'Control+B')}
+          {button(t('Italic'), !!state?.italic, () => editor.chain().focus().toggleItalic().run(), <span aria-hidden="true" className="font-serif italic">I</span>, 'Control+I')}
+          {button(t('Bulleted list'), !!state?.bullets, () => editor.chain().focus().toggleBulletList().run(), <span aria-hidden="true">•≡</span>, 'Control+Shift+8')}
+          {button(t('Numbered list'), !!state?.numbers, () => editor.chain().focus().toggleOrderedList().run(), <span aria-hidden="true">1.</span>, 'Control+Shift+7')}
+          {button(t('Quote a figure'), quoting, () => setQuoting((q) => !q), <span aria-hidden="true" className="tabular-nums">1.23</span>)}
+          {button(t('Link'), !!state?.link, () => setLinking((editor.getAttributes('link').href as string | undefined) ?? 'https://'), <span aria-hidden="true" className="underline">{t('Link')}</span>)}
         </div>
       )}
       {linking !== null && (
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid flex-1 gap-1 text-xs text-muted">
-            Link address
+            {t('Link address')}
             <input
               autoFocus
               value={linking}
@@ -159,7 +160,7 @@ export function RichEditor({
               className="min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm text-ink"
             />
           </label>
-          <Button onClick={applyLink}>{linking.trim() ? 'Add the link' : 'Remove the link'}</Button>
+          <Button onClick={applyLink}>{linking.trim() ? t('Add the link') : t('Remove the link')}</Button>
         </div>
       )}
       {quoting && editor && (
@@ -181,10 +182,10 @@ export function RichEditor({
           {saveLabel}
         </Button>
         <Button variant="quiet" onClick={onCancel}>
-          Cancel
+          {t('Cancel')}
         </Button>
         <span id={`${id}-keys`} className={cx('text-xs', over ? 'font-medium text-danger' : 'text-muted')}>
-          {over ? `Too long to keep: ${state?.length} of ${MOST} characters.` : 'Ctrl+Enter saves. Ctrl+B bold, Ctrl+I italic.'}
+          {over ? t('Too long to keep: {length} of {most} characters.', { length: state?.length ?? 0, most: MOST }) : t('Ctrl+Enter saves. Ctrl+B bold, Ctrl+I italic.')}
         </span>
       </div>
     </div>

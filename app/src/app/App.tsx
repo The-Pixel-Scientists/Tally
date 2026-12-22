@@ -6,7 +6,7 @@ import { TableChoiceDialog } from '../shell/TableChoiceDialog.tsx';
 import { PluginDialog } from '../plugins/PluginDialog.tsx';
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
-import { ShortcutsDialog } from '../fairfold/dialog/ShortcutsDialog.tsx';
+import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 
 import { AnalyseWorkspace } from '../analyse/AnalyseWorkspace.tsx';
 import { DataWorkspace } from '../data/DataWorkspace.tsx';

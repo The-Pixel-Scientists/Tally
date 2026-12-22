@@ -17,6 +17,7 @@ import { MeasureIcon } from '../ui/icons.tsx';
 import { cellText } from './labels.ts';
 import { ariaSort, nextSort, SortMark } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
+import { t } from '../i18n/index.ts';
 
 const ROW = 30;
 const PAGE = 200;
@@ -81,7 +82,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
           if (order && !w.sort) {
             // An engine from before sorting: say so rather than show the file's order as sorted.
             setSort(null);
-            say('This version of the engine cannot sort the cases yet.');
+            say(t('This version of the engine cannot sort the cases yet.'));
             return;
           }
           setPages((m) => new Map(m).set(key, w.rows));
@@ -89,7 +90,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
         },
         (error: unknown) => {
           asked.current.delete(key);
-          say(error instanceof Error ? error.message : 'The rows did not load.', 'danger');
+          say(error instanceof Error ? error.message : t('The rows did not load.'), 'danger');
         },
       );
     },
@@ -206,7 +207,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     <div
       ref={scroller}
       role="grid"
-      aria-label={`Cases in ${file.name}`}
+      aria-label={t('Cases in {file}', { file: file.name })}
       aria-rowcount={file.rows + 1}
       aria-colcount={cols.length + 1}
       aria-activedescendant={editing ? undefined : activeId}
@@ -217,13 +218,13 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       className="tally-reading relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:-outline-offset-3"
     >
       <p id="grid-how" className="sr-only">
-        Press Enter or start typing to change a value, Delete to clear it. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.
+        {t('Press Enter or start typing to change a value, Delete to clear it. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
       </p>
       <div style={{ height: rows.getTotalSize() + ROW + 1, width: total }} className="relative">
         {/* Column headings stay in view at the top. */}
         <div role="row" aria-rowindex={1} className="sticky top-0 z-20 flex border-b border-divider bg-surface/95 backdrop-blur-sm" style={{ height: ROW + 1, width: total }}>
           <div role="columnheader" aria-colindex={1} className="sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted" style={{ width: NUMBER_COL }}>
-            <span className="sr-only">Case</span>#
+            <span className="sr-only">{t('Case')}</span>#
           </div>
           <div className="relative" style={{ width: columns.getTotalSize() }}>
             {columns.getVirtualItems().map((col) => {
@@ -242,7 +243,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                     type="button"
                     tabIndex={-1}
                     onClick={() => setSort(nextSort(sort, v.name))}
-                    aria-label={`${v.name}: ${sort?.key === v.name ? (sort.dir === 'asc' ? 'sorted ascending. Sort descending' : 'sorted descending. Back to file order') : 'sort ascending'}`}
+                    aria-label={`${v.name}: ${sort?.key === v.name ? (sort.dir === 'asc' ? t('sorted ascending. Sort descending') : t('sorted descending. Back to file order')) : t('sort ascending')}`}
                     className="group/sort flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-sunken"
                   >
                     <MeasureIcon measure={v.measure} />
@@ -302,7 +303,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                     >
                       {isActive && editing && v ? (
                         <CellEditor
-                          label={`${v.name}, case ${row.index + 1}`}
+                          label={t('{variable}, case {n}', { variable: v.name, n: row.index + 1 })}
                           text={editing.text}
                           numeric={v.type === 'number'}
                           onKeyDown={editKeys}
@@ -310,7 +311,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                         />
                       ) : loaded ? (
                         value === null ? (
-                          <span className="text-muted/70" aria-label="Missing">·</span>
+                          <span className="text-muted/70" aria-label={t('Missing')}>·</span>
                         ) : (
                           <span className="truncate">{cellText(value ?? null, v, labels)}</span>
                         )

@@ -71,6 +71,11 @@ tr(tab.label);                                       // and say it here
   given to `t` and `plural` are written for you.
 - Rewording the English is safe. The old translation stops matching, and the
   app shows the new English until it is translated.
+- The names, questions, options and hints of the analyses come from the
+  engine. `pnpm messages` lists them from the recording in
+  `app/fixtures/recorded-engine.json`, and the interface says them with
+  `tr()`. For text that may or may not be in the catalogue, spread
+  `fromEngine(text)` on its element: it marks what stays English.
 - A missing translation never fails a check. A lost `{value}`, a missing
   plural form or text the script cannot find does.
 
@@ -92,3 +97,5 @@ its file holding `{}`, and run `pnpm messages`.
 Results are written by the engine: their sentences, tables, notes and chart
 descriptions. They stay in English for now, as do the engine's error
 messages, the system menus and the user guides.
+[TRANSLATING-RESULTS.md](TRANSLATING-RESULTS.md) sets out how results could
+follow.

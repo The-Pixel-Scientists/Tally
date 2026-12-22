@@ -10,11 +10,12 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { Tag } from '../fairfold/layout/Tag.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Check, DataFile } from '../engine/types.ts';
+import { ENGINE_LANGUAGE, msg, plural, t, tr } from '../i18n/index.ts';
 
 const levels = {
-  fix: { tone: 'danger', word: 'Fix' },
-  look: { tone: 'warning', word: 'Look' },
-  note: { tone: 'info', word: 'Note' },
+  fix: { tone: 'danger', word: msg('Fix') },
+  look: { tone: 'warning', word: msg('Look##level of a finding') },
+  note: { tone: 'info', word: msg('Note') },
 } as const;
 
 /**
@@ -47,30 +48,31 @@ export const checkCount = (check: Check | null) => (check ? check.counts.fix + c
 export function CheckView({ check, error }: { check: Check | null; error: string | null }) {
   const { transform } = useStore();
 
-  if (error) return <div className="px-7 py-6"><Notice tone="warning" title="The data check is not available">{error}</Notice></div>;
-  if (!check) return <p className="px-7 py-6 text-muted">Checking the file…</p>;
+  if (error) return <div className="px-7 py-6"><Notice tone="warning" title={t('The data check is not available')}>{error}</Notice></div>;
+  if (!check) return <p className="px-7 py-6 text-muted">{t('Checking the file…')}</p>;
 
+  const across = { cases: plural(check.cases, '{n} case', '{n} cases'), variables: plural(check.variables, '{n} variable', '{n} variables') };
   return (
     <div className="min-h-0 flex-1 overflow-auto px-7 py-6">
       <div className="mx-auto flex max-w-3xl flex-col gap-5">
         <p className="text-lg">
           {check.findings.length === 0
-            ? `Nothing to raise across ${check.cases.toLocaleString('en-GB')} cases and ${check.variables.toLocaleString('en-GB')} variables.`
-            : `${check.findings.length} ${check.findings.length === 1 ? 'thing' : 'things'} to look at across ${check.cases.toLocaleString('en-GB')} cases and ${check.variables.toLocaleString('en-GB')} variables.`}
+            ? t('Nothing to raise. Looked at {cases} and {variables}.', across)
+            : plural(check.findings.length, '{n} thing to look at across {cases} and {variables}.', '{n} things to look at across {cases} and {variables}.', across)}
         </p>
         <ul className="flex flex-col gap-3">
           {check.findings.map((f) => (
             <li key={f.id} className="flex flex-col gap-2 rounded-lg border border-divider bg-surface p-4 shadow-(--shadow-raised)">
               <div className="flex items-center gap-2.5">
-                <Tag tone={levels[f.level].tone}>{levels[f.level].word}</Tag>
-                <h3 className="font-semibold">{f.title}</h3>
+                <Tag tone={levels[f.level].tone}>{tr(levels[f.level].word)}</Tag>
+                <h3 lang={ENGINE_LANGUAGE} className="font-semibold">{f.title}</h3>
               </div>
-              <p className="text-body text-muted">{f.detail}</p>
+              <p lang={ENGINE_LANGUAGE} className="text-body text-muted">{f.detail}</p>
               {f.vars.length > 0 && (
                 <ul className="flex flex-wrap gap-2 text-sm">
                   {f.vars.map((v) => (
                     <li key={v.name} className="rounded-md bg-sunken px-2 py-0.5">
-                      <span className="font-semibold">{v.name}</span> <span className="text-muted">{v.note}</span>
+                      <span className="font-semibold">{v.name}</span> <span lang={ENGINE_LANGUAGE} className="text-muted">{v.note}</span>
                     </li>
                   ))}
                 </ul>
@@ -78,7 +80,7 @@ export function CheckView({ check, error }: { check: Check | null; error: string
               {f.fix && (
                 <div>
                   <Button variant="secondary" onClick={() => void transform({ op: f.fix!.op, ...f.fix!.args })}>
-                    {f.fix.label}
+                    <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>
                   </Button>
                 </div>
               )}
