@@ -15,6 +15,31 @@ export function tooBig(error: unknown): { message: string; neededBytes: number; 
   return { message: error.message, neededBytes: t.needed_bytes ?? 0, availableBytes: t.available_bytes ?? 0 };
 }
 
+/** One table of a Fairfold warehouse snapshot, as the engine offers it. */
+export interface SnapshotTable {
+  name: string;
+  group: string;
+  label: string;
+  about: string;
+  /** Rows with every version kept, and rows as things stand now. */
+  rows: number;
+  current: number;
+  /** Whether Fairfold keeps earlier versions of its rows. */
+  history: boolean;
+}
+
+/** Which table of a snapshot to open, and whether with every version of its rows. */
+export interface TablePick {
+  table: string;
+  history?: boolean;
+}
+
+/** The engine's question about a Fairfold snapshot, which holds many tables: which one to open. */
+export function tablesToChoose(error: unknown): { created: string; tables: SnapshotTable[] } | null {
+  if (!(error instanceof EngineError) || error.status !== 409) return null;
+  return (error.detail['choose_table'] as { created: string; tables: SnapshotTable[] } | undefined) ?? null;
+}
+
 export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'py' | 'pyzip';
 
 /** The output as the blocks of a laid-out report, for the shell's PDF export (#96). A chart block comes with its key and an empty svg for the page to fill. */
@@ -100,10 +125,11 @@ export interface Engine {
   reportBlocks(id: string, request: { only?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
+  /** `table` names the table of a Fairfold snapshot to open; without it the engine asks (tablesToChoose). */
   /** alreadyOpen: the same file, unchanged on disk, was open already, and this is that copy (#189). */
-  openPath(path: string, options?: { anyway?: boolean }): Promise<DataFile & { alreadyOpen?: boolean }>;
+  openPath(path: string, options?: { anyway?: boolean } & Partial<TablePick>): Promise<DataFile & { alreadyOpen?: boolean }>;
   /** Reads a file the person chose and keeps it as a data file. */
-  upload(file: File, options?: { anyway?: boolean }): Promise<DataFile>;
+  upload(file: File, options?: { anyway?: boolean } & Partial<TablePick>): Promise<DataFile>;
   /** Makes a file from a table pasted from the clipboard: tab-separated, as a spreadsheet copies it, or commas. */
   paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;

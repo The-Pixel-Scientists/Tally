@@ -1206,6 +1206,56 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     assert f"The first 36 of {len(longest['rows'])} rows: the whole table is in the Word and Excel downloads." in on_slides
 
 
+def test_the_output_as_latex_source_compiles_with_any_engine_and_keeps_its_figures(client):
+    """Issue #106: a zip of report.tex and the charts as PNG figures, for
+    the person's own LaTeX. It says what the report blocks say; every
+    character LaTeX reads as a command is escaped; the signs statistics use
+    are written so pdflatex has them; a chart with a picture is a figure
+    that names its file, with its description as alternative text."""
+    import base64
+    import re
+    import zipfile
+
+    from tally_engine.latex import alt, tex
+
+    f = upload(client, data("study"))
+    run = [client.post(f"/files/{f['id']}/run", json={"procedure": p, "spec": {"slots": s}}, headers=ME).json()["result"]
+           for p, s in (("frequencies", {"vars": ["region"]}), ("crosstabs", {"rows": ["region"], "cols": ["gender"]}))]
+    at = next(i for i, b in enumerate(run[0]["blocks"]) if b["type"] == "chart")
+    key = f"{run[0]['id']}/{at}"
+    charts = {key: {"description": "A bar chart: North has the most, 37% & rising.", "table": None}}
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+    url = f"/files/{f['id']}/output/export"
+    got = client.post(url, json={"format": "tex", "charts": charts, "images": {key: "data:image/png;base64," + base64.b64encode(png).decode()}}, headers=ME)
+    assert got.status_code == 200 and got.headers["content-type"] == "application/zip"
+    assert got.headers["content-disposition"].endswith('output.zip"')
+    z = zipfile.ZipFile(io.BytesIO(got.content))
+    assert sorted(z.namelist()) == ["figures/figure-01.png", "report.tex"] and z.read("figures/figure-01.png") == png
+    source = z.read("report.tex").decode("utf-8")
+    assert source.count(r"\begin{document}") == 1 and source.rstrip().endswith(r"\end{document}")
+    body = source.split(r"\begin{document}")[1]
+    assert r"\TallyPicture{figures/figure-01.png}{A bar chart: North has the most, 37 rising.}" in body
+    assert r"37\% \& rising" in body, "the description is printed under the picture, escaped"
+    assert body.count(r"\TallyPicture") == 1, "a chart with no picture keeps its caption and words, with no figure"
+    assert "χ" not in body and r"\ensuremath{\chi}" in body, "χ² is written so pdflatex has it"
+    unescaped = re.sub(r"\\[A-Za-z]+|\\[{}$&#%_^~ ,;!]|\\\\", "", body)
+    for ch in "$&#%_^~":
+        assert ch not in unescaped.replace("@{}", "").replace(" & ", " "), ch       # a table's own column breaks aside
+    depth = 0
+    for ch in re.sub(r"\\[{}]", "", body):
+        depth += {"{": 1, "}": -1}.get(ch, 0)
+        assert depth >= 0
+    assert depth == 0, "braces balance"
+    report = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME).json()
+    for b in report["blocks"]:
+        for w in [b.get(k) or "" for k in ("text", "caption", "source", "note")] + b.get("columns", []):
+            assert tex(w) in body or all(tex(x) in body for x in w.split()), w
+    assert tex("a_b {c} 50% $5 #1 ~ ^ \\ ≤ −2 η²") == (r"a\_b \{c\} 50\% \$5 \#1 \textasciitilde{} \textasciicircum{} \textbackslash{} "
+                                                     r"\ensuremath{\leq} \ensuremath{-}2 \ensuremath{\eta}\textsuperscript{2}")
+    assert tex("Zürich “λ” 東京") == r"Zürich “\ensuremath{\lambda}” \TallyOther{東}\TallyOther{京}", "xelatex and lualatex show what pdflatex has no font for"
+    assert alt("χ² {x} 5% & y") == "chi2 x 5 y"
+
+
 def test_the_word_file_is_built_to_be_read_out(client):
     """Issue #97: headings are Word headings, tables are tables whose first
     row is marked as their header, every table and chart is named by a

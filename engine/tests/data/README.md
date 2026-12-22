@@ -10,10 +10,13 @@ person, survey or grant is in any of these files.
 - `binary.csv`, `gaps.csv`, `series.csv`, `studies.csv`: smaller sets for the analyses that need
   another shape: yes-or-no outcomes, values missing on purpose, a monthly series of twelve years, and
   fourteen studies for meta-analysis.
+- `northfield-warehouse-snapshot.sql`: a Fairfold warehouse snapshot of a made-up funder, written by
+  Fairfold's own snapshot code (model version 10) from made-up rows. Some names are awkward on
+  purpose: tabs, new lines, quotes and SQL. Its line ends must stay as they are (`.gitattributes`).
 
 ## Changing it
 
-These files are written by `../reference/make_reference.R`, together with the figures the tests
+All but the snapshot are written by `../reference/make_reference.R`, together with the figures the tests
 compare against. Do not edit one by hand: the figures would no longer match. To change the data,
 change the R script and run it (`../reference/README.md`), then run the tests.
 

@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { tooBig } from './client.ts';
+import { tablesToChoose, tooBig } from './client.ts';
 import { httpEngine } from './http.ts';
 
 const ready = { state: 'ready' as const, baseUrl: 'http://127.0.0.1:4000', token: 't0k' };
@@ -99,5 +99,20 @@ describe('httpEngine run', () => {
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ path: '/data/big.sav' });
     await engine.openPath('/data/big.sav', { anyway: true });
     expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ path: '/data/big.sav', anyway: true });
+  });
+
+  it('keeps the tables of a Fairfold snapshot, and names the one chosen', async () => {
+    const tables = [{ name: 'fct_commitment', group: 'Grants', label: 'Awards', about: '', rows: 42, current: 38, history: true }];
+    const calls = stubFetch((url) =>
+      url.endsWith('/open') && calls.length === 1
+        ? [409, { error: 'Choose a table to open.', choose_table: { created: '2026-12-01T10:30:00.000Z', model_version: 10, tables } }]
+        : [200, { file: { id: 'F2', name: 'Awards (northfield)' } }],
+    );
+    const engine = httpEngine(() => ready);
+    const error = await engine.openPath('/data/northfield.sql').catch((e: unknown) => e);
+    expect(tablesToChoose(error)?.tables).toEqual(tables);
+    expect(tooBig(error)).toBeNull();
+    await engine.openPath('/data/northfield.sql', { table: 'fct_commitment', history: true });
+    expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ path: '/data/northfield.sql', table: 'fct_commitment', history: true });
   });
 });
