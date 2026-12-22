@@ -5,9 +5,11 @@
 // `engine://status` event (src-tauri/). Both change on every restart, so each
 // call reads the latest.
 
-import { EngineError } from './client.ts';
-import type { Engine, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning } from './types.ts';
+import { EngineError, isPlugin } from './client.ts';
+import { runInRoom } from '../plugins/room.ts';
+import type { RoomWork } from '../plugins/room.ts';
+import type { Engine, PluginFile, ReportBlocks } from './client.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Plugin, Plugins } from './types.ts';
 
 import type { EngineState } from './client.ts';
 
@@ -63,9 +65,57 @@ export function httpEngine(info: () => EngineInfo): Engine {
     return response.blob();
   }
 
+  async function part(name: string): Promise<ArrayBuffer> {
+    const { baseUrl, token } = info();
+    const response = await fetch(`${baseUrl}/plugins/room/${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new EngineError('Part of Python for plugins is missing. Download it again under Preferences.', response.status);
+    return response.arrayBuffer();
+  }
+
+  async function pluginFile(from: PluginFile): Promise<{ path: string } | { data: string }> {
+    if (!(from instanceof File)) return from;
+    const bytes = new Uint8Array(await from.arrayBuffer());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return { data: btoa(text) };
+  }
+
+  /** The plugin in the sealed room, if one is running. */
+  let inTheRoom: AbortController | null = null;
+
+  /** A plugin's analysis: the engine checks the choices, the room runs it, the engine checks the answer. */
+  async function runPlugin(id: string, { procedure, slots, options, keep }: RunRequest): Promise<{ result: Result }> {
+    const stop = new AbortController();
+    inTheRoom?.abort(new Error('Another plugin was started.'));
+    inTheRoom = stop;
+    try {
+      const { run, room } = await call<{ run: string; room: RoomWork }>('POST', `${f(id)}/plugin/prepare`, { procedure, spec: { slots, options } });
+      const started = performance.now();
+      const answer = await runInRoom(`${info().baseUrl}/plugins/room`, part, room, stop.signal);
+      return await call<{ result: Result }>('POST', `${f(id)}/plugin/finish`, { run, answer, seconds: (performance.now() - started) / 1000, keep: keep ?? true });
+    } finally {
+      if (inTheRoom === stop) inTheRoom = null;
+    }
+  }
+
   return {
     kind: 'engine',
-    catalogue: () => call<Catalogue>('GET', '/catalogue'),
+    // A plugin's analyses sit beside Tally's own, in a family that says where they came from.
+    catalogue: async () => {
+      const [own, { plugins }] = await Promise.all([call<Catalogue>('GET', '/catalogue'), call<Plugins>('GET', '/plugins')]);
+      if (plugins.length === 0) return own;
+      const theirs = plugins.flatMap(({ id, name, version, author, analyses }) => analyses.map((a) => ({ ...a, plugin: { id, name, version, author } })));
+      return { ...own, families: [...own.families, { id: 'plugins', label: 'From plugins' }], procedures: [...own.procedures, ...theirs] };
+    },
+    plugins: () => call<Plugins>('GET', '/plugins'),
+    lookAtPlugin: async (from) => call<{ plugin: Plugin; replaces: { version: string; author: string } | null }>('POST', '/plugins/look', await pluginFile(from)),
+    installPlugin: async (from, sha256) => call<Plugins>('POST', '/plugins', { ...(await pluginFile(from)), sha256 }),
+    removePlugin: (id) => call<Plugins>('DELETE', `/plugins/${encodeURIComponent(id)}`),
+    stopPlugin: () => {
+      if (!inTheRoom) return false;
+      inTheRoom.abort(new Error('Stopped.'));
+      return true;
+    },
     files: async () => (await call<{ files: FileSummary[] }>('GET', '/files')).files,
     file: async (id) => (await call<{ file: DataFile }>('GET', f(id))).file,
     rows: (id, w) => {
@@ -83,11 +133,15 @@ export function httpEngine(info: () => EngineInfo): Engine {
     editOutputItem: async (id, itemId, change) => (await call<{ item: OutputItem }>('PATCH', `${f(id)}/output/${itemId}`, change)).item,
     replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[] }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
     // The engine takes the dialog's answers as a spec: { slots, options }.
-    run: async (id, { procedure, slots, options, keep }: RunRequest) =>
-      call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true }),
+    run: async (id, request: RunRequest) => {
+      if (isPlugin(request.procedure)) return runPlugin(id, request);
+      const { procedure, slots, options, keep } = request;
+      return call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true });
+    },
     suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
     cautions: async (id, goal, slots) => (await call<{ cautions: Caution[] }>('POST', `${f(id)}/cautions`, { goal, slots })).cautions,
-    checkSpec: async (id, procedure, slots) => (await call<{ warnings: SpecWarning[] }>('POST', `${f(id)}/check-spec`, { procedure, slots })).warnings,
+    // The engine's warnings are about its own analyses; what a plugin needs, only its author knows.
+    checkSpec: async (id, procedure, slots) => isPlugin(procedure) ? [] : (await call<{ warnings: SpecWarning[] }>('POST', `${f(id)}/check-spec`, { procedure, slots })).warnings,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
     assistant: () => call<Assistant>('GET', '/assistant'),
     setAssistant: async (change) => {

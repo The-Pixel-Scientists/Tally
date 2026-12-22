@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Builds the add-on that holds the Python plugins run in (#38) and runs the
+# plugin specs against it: every library a plugin may ask for, in the sealed
+# room, and the plugin that tries to get out. The add-on is WebAssembly, so
+# one build serves every system.
+#
+# installers.yml calls this and takes the archive from its "plugin-room"
+# artefact. On a pull request it runs only when something it checks changes.
+
+name: Plugin room
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/plugin-room.yml
+      - app/e2e/plugins*
+      - app/e2e/plugins/**
+      - app/src/plugins/**
+      - engine/tally_engine/plugins.py
+      - engine/tally_engine/room/**
+      - scripts/build_plugin_room.py
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its run.
+concurrency:
+  group: plugin-room-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: 0.14.0
+  NODE_VERSION: '22'
+
+jobs:
+  build:
+    name: Build and test the plugins' Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install the engine and the interface
+        run: |
+          npm install --global --ignore-scripts corepack@0.36.0
+          corepack enable
+          uv sync --project engine --frozen
+          (cd app && pnpm install --frozen-lockfile)
+      - name: Build the add-on, each wheel checked by hash
+        run: python3 scripts/build_plugin_room.py --out "$RUNNER_TEMP/addon"
+      - name: Install Chromium for Playwright
+        run: cd app && pnpm exec playwright install --with-deps chromium
+      - name: Run plugins in the sealed room with the add-on
+        run: cd app && TALLY_ADDONS_PATH="$RUNNER_TEMP/addon/plugin-room" pnpm e2e plugins
+      - name: Keep what a failing case saw
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-room-failures
+          path: app/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-room
+          path: |
+            ${{ runner.temp }}/addon/tally-addon-plugin-room_*.tar.gz
+            ${{ runner.temp }}/addon/sbom-addon-plugin-room.cdx.json
+          if-no-files-found: error
+          retention-days: 14
