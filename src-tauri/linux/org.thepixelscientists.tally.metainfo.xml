@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What software centres (GNOME Software, KDE Discover, Flathub) show for
+     Tally. Installed with the .deb and .rpm (tauri.linux.conf.json). Check
+     with appstreamcli validate; scripts/tests/test_store_listings.py checks
+     its id, screenshots and install paths. -->
+<component type="desktop-application">
+  <id>org.thepixelscientists.tally</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>Tally</name>
+  <summary>Statistics for your data, with tables, charts and plain words</summary>
+  <developer id="org.thepixelscientists">
+    <name>The Pixel Scientists</name>
+  </developer>
+  <description>
+    <p>
+      Tally is open source desktop statistics for people who use SPSS, jamovi
+      or JASP today. Open a data file, say what you want to find out, pick the
+      variables, and get tables, charts and a plain sentence that says what
+      the result means.
+    </p>
+    <ul>
+      <li>Opens CSV, Excel, OpenDocument, SPSS, Stata, SAS and Parquet files</li>
+      <li>63 analyses, from frequencies and crosstabs to regression, ANOVA and survey weights</li>
+      <li>A guided Basic mode that suggests the right test, and an Expert mode with every option</li>
+      <li>Reports you can download as PDF, Word, slides, a web page or a spreadsheet</li>
+      <li>Python that repeats each result, so the work can be checked</li>
+    </ul>
+    <p>
+      Tally works offline. Your data never leaves your computer.
+    </p>
+  </description>
+  <launchable type="desktop-id">Tally.desktop</launchable>
+  <icon type="stock">tally</icon>
+  <url type="homepage">https://github.com/The-Pixel-Scientists/Tally</url>
+  <url type="vcs-browser">https://github.com/The-Pixel-Scientists/Tally</url>
+  <url type="bugtracker">https://github.com/The-Pixel-Scientists/Tally/issues</url>
+  <url type="help">https://github.com/The-Pixel-Scientists/Tally/blob/main/docs/GETTING-STARTED.md</url>
+  <url type="contribute">https://github.com/The-Pixel-Scientists/Tally/blob/main/CONTRIBUTING.md</url>
+  <categories>
+    <category>Education</category>
+    <category>Science</category>
+    <category>Math</category>
+  </categories>
+  <keywords>
+    <keyword>statistics</keyword>
+    <keyword>survey</keyword>
+    <keyword>data analysis</keyword>
+    <keyword>regression</keyword>
+    <keyword>ANOVA</keyword>
+    <keyword>SPSS</keyword>
+  </keywords>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A one-way ANOVA, with its result said in a sentence</caption>
+      <image>https://raw.githubusercontent.com/The-Pixel-Scientists/Tally/main/docs/images/screenshots/result.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A chart of means, ready for a report</caption>
+      <image>https://raw.githubusercontent.com/The-Pixel-Scientists/Tally/main/docs/images/screenshots/chart.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The data, as cases and variables</caption>
+      <image>https://raw.githubusercontent.com/The-Pixel-Scientists/Tally/main/docs/images/screenshots/data.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#d9e8fa</color>
+    <color type="primary" scheme_preference="dark">#17181b</color>
+  </branding>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <mediatype>application/x-tally</mediatype>
+  </provides>
+  <releases>
+    <release version="0.1.1" date="2026-12-21" type="development"/>
+    <release version="0.1.0" date="2026-12-20" type="development"/>
+  </releases>
+</component>

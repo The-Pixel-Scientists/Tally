@@ -521,6 +521,37 @@ mod tests {
     }
 
     #[test]
+    fn a_heading_and_its_note_stay_with_what_follows() {
+        // A result's heading and date must not be left at the foot of a page.
+        for lines in 30..60 {
+            let mut report = sample("Two bars.");
+            report.blocks.clear();
+            for i in 0..lines {
+                report.blocks.push(Block::Paragraph {
+                    text: format!("Filler line {i}."),
+                });
+            }
+            report.blocks.push(Block::Heading {
+                level: 2,
+                text: "Frequencies".into(),
+            });
+            report.blocks.push(Block::Note {
+                text: "2026-12-22 08:04".into(),
+            });
+            report.blocks.push(Block::Paragraph {
+                text: "The most common answer was a.".into(),
+            });
+            let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
+            let heading = pages.iter().position(|p| p.contains("Frequencies"));
+            let body = pages.iter().position(|p| p.contains("most common"));
+            assert_eq!(
+                heading, body,
+                "with {lines} lines the heading was left behind"
+            );
+        }
+    }
+
+    #[test]
     fn greek_letters_and_arrows_have_a_font() {
         // Atkinson Hyperlegible is Latin only; these come from the Noto fallbacks.
         let mut report = sample("Two bars.");
