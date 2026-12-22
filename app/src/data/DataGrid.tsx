@@ -25,7 +25,8 @@ const PAGE = 200;
 /** Variables in one window: the most the engine gives at once. A wider file is fetched a block of columns at a time. */
 const BLOCK = 200;
 const tile = (page: number, block: number) => `${page}:${block}`;
-const NUMBER_COL = 64;
+/** The case numbers' column: room for the longest, at 12 pixels a figure is about 7.5 wide. */
+const numberCol = (rows: number) => Math.max(64, Math.ceil(String(rows).length * 7.5) + 28);
 
 function widthOf(file: DataFile, name: string): number {
   const v = file.variables.find((x) => x.name === name);
@@ -50,7 +51,8 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const [saving, setSaving] = useState(false);
   const cols = file.variables.map((v) => v.name);
   const widths = cols.map((c) => widthOf(file, c));
-  const total = NUMBER_COL + widths.reduce((a, b) => a + b, 0);
+  const numbers = numberCol(file.rows);
+  const total = numbers + widths.reduce((a, b) => a + b, 0);
   const { rows, height, show, toTop } = useLongList(scroller, file.rows, ROW, ROW + 1);
 
   // A new file starts at the top; a change to this one (a new copy of it) keeps the place and fetches the rows again.
@@ -225,7 +227,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       <div style={{ height: height + ROW + 1, width: total }} className="relative">
         {/* Column headings stay in view at the top. */}
         <div role="row" aria-rowindex={1} className="sticky top-0 z-20 flex border-b border-divider bg-surface/95 backdrop-blur-sm" style={{ height: ROW + 1, width: total }}>
-          <div role="columnheader" aria-colindex={1} className="sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted" style={{ width: NUMBER_COL }}>
+          <div role="columnheader" aria-colindex={1} className="sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted" style={{ width: numbers }}>
             <span className="sr-only">{t('Case')}</span>#
           </div>
           <div className="relative" style={{ width: columns.getTotalSize() }}>
@@ -272,7 +274,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                 role="rowheader"
                 aria-colindex={1}
                 className={cx('sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted', active[0] === row.index && 'bg-accent-soft font-semibold text-ink')}
-                style={{ width: NUMBER_COL }}
+                style={{ width: numbers }}
               >
                 {loaded ? caseOf(row.index) : sort ? '' : row.index + 1}
               </div>
