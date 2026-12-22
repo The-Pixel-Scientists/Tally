@@ -279,27 +279,36 @@ def _across(ctx, res: Result, df: pd.DataFrame, names: list[str], by: str, shape
         X = here.loc[here[by] == v, names].to_numpy(dtype="float64")
         have = (~np.isnan(X)).astype(float)
         spread = [np.ptp(x[~np.isnan(x)]) if (~np.isnan(x)).any() else 0.0 for x in X.T]
-        (kept if len(X) > 2 * p and (have.T @ have).min() >= max(FEWEST_TOGETHER, p + 1) and min(spread) > 0 else left).append((v, text, len(X)))
+        able = len(X) > 2 * p and (have.T @ have).min() >= max(FEWEST_TOGETHER, p + 1) and min(spread) > 0
+        if able:                                # no two items the same as each other here, whatever they are elsewhere
+            able = float(np.nanmax(np.abs(np.tril(pd.DataFrame(X).corr().to_numpy(), -1)))) < 1 - 1e-12 and (np.isnan(X).any() or np.linalg.matrix_rank(np.corrcoef(X, rowvar=False)) == p)
+        (kept if able else left).append((v, text, len(X)))
     if len(kept) < 2:
-        res.notice(f"The groups of {what} were not compared: fewer than two have enough cases, with answers that vary, for {p} items.", "warn")
+        res.notice(f"The groups of {what} were not compared: fewer than two have enough cases for {p} items, with answers that vary and no two items alike.", "warn")
         return None
     here = here[here[by].isin([v for v, _, _ in kept])]
     of = here[by].map({v: g for g, (v, _, _) in enumerate(kept)}).to_numpy(dtype=int)
     groups, G = [text for _, text, _ in kept], len(kept)
-    cases = Cases(here[names].to_numpy(dtype="float64"), shape, robust, ctx.w(here) if ctx.weighted else None, of)
-    fits = [cases.fit(level) for level in LEVELS]
+    try:
+        cases = Cases(here[names].to_numpy(dtype="float64"), shape, robust, ctx.w(here) if ctx.weighted else None, of)
+        fits = [cases.fit(level) for level in LEVELS]
+    except (Problem, np.linalg.LinAlgError):    # the model for everyone together still stands
+        res.notice(f"The groups of {what} could not be compared: the model did not settle on an answer in every one of them. The figures here are for everyone together. Fewer or larger groups, or a simpler model, may work.", "warn")
+        return None
     steps = [(a, b, *stricter(a, b)) for a, b in zip(fits, fits[1:])]
     said = ["The same items on the same factors", "And the same loadings", "And the same starting points (intercepts)"]
     res.table(f"Does the model hold in the same way for each group of {what}?",
               [col("held", "What every group shares", "text"), col("chi", "Chi-square"), col("df", "df", "int"), col("cfi", "CFI"), col("rmsea", "RMSEA"), col("srmr", "SRMR")],
               [{"held": x, "chi": f.chi / f.scale, "df": f.df, **{k: f.measures.get(k) for k in ("cfi", "rmsea", "srmr")}} for x, f in zip(said, fits)],
               ["Groups: " + ", ".join(f"{text} ({n:,})" for _, text, n in kept) + ".",
-               f"Left out, with too few cases or answers that do not vary: {', '.join(f'{text} ({n:,})' for _, text, n in left)}." if left else "",
+               f"Left out, with too few cases, answers that do not vary, or items that repeat one another: {', '.join(f'{text} ({n:,})' for _, text, n in left)}." if left else "",
                "SRMR here counts the items' means as well, so it is not quite the one above."])
-    rows, held = [], []
+    rows, held, why = [], [], []
     for x, (a, b, chi, d, pv) in zip(said[1:], steps):
-        fall, rise = a.measures["cfi"] - b.measures["cfi"], b.measures.get("rmsea", 0.0) - a.measures.get("rmsea", 0.0)
-        held.append(fall <= CFI_FALL and (rise <= RMSEA_RISE or not a.df))
+        fall, rise = a.measures["cfi"] - b.measures["cfi"], b.measures["rmsea"] - a.measures["rmsea"] if a.df else 0.0
+        over = ([f"CFI fell by {fmt_num(fall, 3)}"] if fall > CFI_FALL else []) + ([f"RMSEA rose by {fmt_num(rise, 3)}"] if rise > RMSEA_RISE else [])
+        held.append(not over)
+        why.append(" and ".join(over))
         rows.append({"held": (x[4].upper() + x[5:]).removesuffix(" (intercepts)"), "chi": chi, "df": d, "p": pv, "cfi": round(-fall, 6) + 0.0, "rmsea": round(rise, 6) + 0.0 if a.df else None,
                      "ok": "No" if not held[-1] else "Yes" if all(held) else "Not reached"})
     res.table("What each step costs", [col("held", "Now shared as well", "text"), col("chi", "Chi-square rose by"), col("df", "df", "int"), col("p", "p", "p"), col("cfi", "CFI changed by"), col("rmsea", "RMSEA changed by"), col("ok", "Holds", "text")], rows,
@@ -344,10 +353,10 @@ def _across(ctx, res: Result, df: pd.DataFrame, names: list[str], by: str, shape
         return (f"Fitted to {all_} of {what} at once, the model did not suit them even with nothing else shared (CFI = {fmt_num(fits[0].measures['cfi'], 3)}, RMSEA = {fmt_num(fits[0].measures['rmsea'], 3)}), so whether it holds in the same way for each says little.",
                 f"The idea does not fit the groups of {what} taken one by one, so their scores should not be compared.")
     if fails == 0:
-        return (f"The loadings could not be held the same in {all_} of {what} (CFI fell by {fmt_num(max(-_change(steps[0]), 0), 3)}).{culprit}",
+        return (f"The loadings could not be held the same in {all_} of {what} ({why[0]}).{culprit}",
                 f"The questions do not work in the same way for each group of {what}, so their scores do not mean the same thing. Do not compare them.")
     if fails == 1:
-        return (f"The loadings could be held the same in {all_} of {what}, but not the starting points (CFI fell by {fmt_num(max(-_change(steps[1]), 0), 3)}).{culprit}",
+        return (f"The loadings could be held the same in {all_} of {what}, but not the starting points ({why[1]}).{culprit}",
                 f"The questions go together in the same way for each group of {what}, but some groups give higher answers to some questions whatever their {'factor' if m == 1 else 'factors'}. Compare how scores relate to other things, not their averages.")
     return (f"The loadings and the starting points could be held the same in {all_} of {what}, so the groups' scores can be compared.",
             f"The questions work in the same way for each group of {what}, so their average scores can be compared.")
@@ -363,10 +372,6 @@ def _sketch_across(names: list[str], shape: Shape, by: str, robust: bool, with_g
     for name, equal in (("form", ""), ("loadings", ', group.equal = "loadings"'), ("starts", ', group.equal = c("loadings", "intercepts")')):
         text.append(f"# {name} <- cfa(model, d, group = {json.dumps(by)}{equal}{more})")
     return "\n".join([*text, "# lavTestLRT(form, loadings, starts)"]) + "\n"
-
-
-def _change(step) -> float:
-    return step[1].measures["cfi"] - step[0].measures["cfi"]
 
 
 def _implied(shape: Shape) -> str:

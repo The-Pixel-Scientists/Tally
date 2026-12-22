@@ -300,11 +300,38 @@ def test_groups_the_model_does_not_suit(study):
     assert all(sum(row[f"g{g}"] for row in each) > 0 for g in range(4))
 
 
+def test_a_group_the_model_cannot_be_fitted_to_does_not_lose_the_rest(study, monkeypatch):
+    d = data("study")
+    d.loc[d["region"] == 2, "q2"] = d["q1"]                             # one region gives two items the same answers
+    out = study(d, known=KNOWN).run("cfa", {"factors": [A, B]}, items=Q, group=["region"])
+    assert "items that repeat one another: South" in json.dumps(out.table("Does the model hold in the same way for each group of Region?"))
+
+    def lost(*a, **k):
+        raise Problem("The model did not settle.")
+
+    monkeypatch.setattr(Cases, "fit", lost)
+    out = study(data("study"), known=KNOWN).run("cfa", {"factors": [A, B]}, items=Q, group=["region"])
+    assert "could not be compared" in json.dumps(out.result["blocks"]) and out.table("Loadings")["rows"]
+
+
+def test_the_reason_a_step_fails_is_the_measure_that_says_so(study, monkeypatch):
+    fit = Cases.fit
+
+    def looser(self, level="form"):
+        r = fit(self, level)
+        r.measures |= {"cfi": 0.990 - 0.004 * LEVELS.index(level), "rmsea": 0.03 + 0.02 * LEVELS.index(level)}
+        return r
+
+    monkeypatch.setattr(Cases, "fit", looser)
+    said = json.dumps(study(data("study"), known=KNOWN).run("cfa", {"factors": [A, B]}, items=Q, group=["region"]).result["blocks"])
+    assert "(RMSEA rose by 0.020)" in said and "CFI fell" not in said
+
+
 def test_groups_too_small_are_left_out_and_said(study):
     d = data("study")
     d.loc[(d["region"] == 4) & (d["id"] % 20 != 0), "region"] = 1
     out = study(d, known=KNOWN).run("cfa", {"factors": [A, B]}, items=Q, group=["region"])
-    assert "Left out, with too few cases or answers that do not vary: West" in json.dumps(out.table("Does the model hold in the same way for each group of Region?"))
+    assert "or items that repeat one another: West" in json.dumps(out.table("Does the model hold in the same way for each group of Region?"))
     d["region"] = np.where(d["id"] < 10, 2, 1)
     out = study(d, known=KNOWN).run("cfa", {"factors": [A, B]}, items=Q, group=["region"])
     assert "were not compared" in json.dumps(out.result["blocks"])
