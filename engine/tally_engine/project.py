@@ -6,10 +6,13 @@ A .tally file is a zip with four members and nothing else:
                  "engine": <engine version>, "saved_at": <time>}
   meta.json      the file's description, as datasets.py keeps it: its name,
                  variables with their labels and missing codes, weight,
-                 sampling design, filter, split, sets and base
+                 sampling design, filter, split, sets and base, and the
+                 report's theme (#98)
   data.parquet   the data
   output.json    the results kept on it, each with what it was given and
-                 the script that repeats it
+                 the script that repeats it, in the report's order, with the
+                 person's headings, notes, chart changes and what is left
+                 out of the report: so it reopens as the finished report
 
 The working copy stays in the engine's own folder (storage.py): opening a
 project makes a file there, and saving writes that file out to the
@@ -38,6 +41,7 @@ import pandas as pd
 from . import __version__
 from .datasets import BASES, UPLOAD_LIMIT, Files, Problem, clean_name, iso
 from .storage import give_mode
+from .theme import kept_theme, read_theme
 
 FORMAT = "tally-project"
 VERSION = 1
@@ -45,7 +49,7 @@ EXTENSION = ".tally"
 MEMBERS = ("tally.json", "meta.json", "data.parquet", "output.json")
 MOST_JSON = 64 * 1024 * 1024          # meta.json or output.json, unpacked
 MOST_RESULTS = 1000
-KEPT = ("name", "variables", "weight", "design", "filter", "split", "sets", "base")
+KEPT = ("name", "variables", "weight", "design", "filter", "split", "sets", "base", "report")
 
 
 def is_project(path: str) -> bool:
@@ -157,6 +161,12 @@ def open_project(files: Files, path: str) -> dict:
         extra["sets"] = [s for s in given["sets"] if isinstance(s, dict) and isinstance(s.get("vars"), list)]
     if given.get("base") in BASES:
         extra["base"] = given["base"]
+    report = given.get("report")
+    if isinstance(report, dict) and report.get("theme") is not None:
+        try:                                        # checked as if sent: a project may come from anyone
+            extra["report"] = {"theme": kept_theme(read_theme(report["theme"]))}
+        except Problem:
+            pass                                    # a theme that fails the checks is left behind; the report keeps Fairfold
     name = clean_name(given.get("name")) or clean_name(os.path.splitext(os.path.basename(path))[0]) or "Untitled"
     meta = files.create(name, df, known, {"kind": "project", "file_name": os.path.basename(path)}, **extra)
     if output:
@@ -170,8 +180,10 @@ def open_project(files: Files, path: str) -> dict:
 def fingerprint(files: Files, meta: dict) -> str:
     """What a project would hold if saved now, in a few characters: the
     data's tag (new at every change to the data), the description and the
-    results kept, in their order, with the person's headings and notes."""
-    kept = [[r.get("id"), r.get("text"), r.get("note")] for r in files.read_output(meta["id"])]
+    results kept, in their order, with the person's headings and notes,
+    their changes to charts, what is left out of the report, and the
+    report's theme (#98)."""
+    kept = [[r.get("id"), r.get("text"), r.get("note"), r.get("chart_edits"), r.get("left_out")] for r in files.read_output(meta["id"])]
     seen = json.dumps([meta.get("tag"), {k: meta.get(k) for k in KEPT}, kept], sort_keys=True, default=str)
     return hashlib.sha256(seen.encode("utf-8")).hexdigest()[:16]
 
