@@ -13,6 +13,7 @@ import { useStore } from '../app/store.tsx';
 import { useFocusBack } from '../ui/focusBack.ts';
 import { Icon } from '../ui/icons.tsx';
 import { addTheme, chooseTheme, FAIRFOLD, readTheme, removeTheme, useThemes, type ReportTheme } from './theme.ts';
+import { t } from '../i18n/index.ts';
 
 const item = 'flex cursor-default items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
 
@@ -39,24 +40,24 @@ export function ThemeMenu() {
   async function add(file: File) {
     const check = readTheme(await file.text());
     if (!check.theme) {
-      setTold({ title: `${file.name} cannot be used`, lines: check.problems });
+      setTold({ title: t('{name} cannot be used', { name: file.name }), lines: check.problems });
       return;
     }
     addTheme(check.theme);
-    if (check.warnings.length) setTold({ title: `Added ${check.theme.name}, with a caution`, lines: check.warnings });
-    else say(`Added the theme ${check.theme.name}. Downloads use it.`, 'success');
+    if (check.warnings.length) setTold({ title: t('Added {name}, with a caution', { name: check.theme.name }), lines: check.warnings });
+    else say(t('Added the theme {name}. Downloads use it.', { name: check.theme.name }), 'success');
   }
 
   return (
     <>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger ref={button} className={buttonClassName('secondary')}>
-          Theme: {chosen?.name ?? FAIRFOLD}
+          {t('Theme: {name}', { name: chosen?.name ?? FAIRFOLD })}
           <Icon name="chevron" className="rotate-90" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={4} className="z-50 w-72 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
-            <DropdownMenu.Label className="px-2.5 py-1 text-xs text-muted">Colours, type and logo of every download</DropdownMenu.Label>
+            <DropdownMenu.Label className="px-2.5 py-1 text-xs text-muted">{t('Colours, type and logo of every download')}</DropdownMenu.Label>
             <DropdownMenu.RadioGroup value={chosen?.name ?? FAIRFOLD} onValueChange={(name) => chooseTheme(name === FAIRFOLD ? undefined : name)}>
               {[undefined, ...themes].map((theme) => (
                 <DropdownMenu.RadioItem key={theme?.name ?? FAIRFOLD} value={theme?.name ?? FAIRFOLD} className={item}>
@@ -72,17 +73,17 @@ export function ThemeMenu() {
             </DropdownMenu.RadioGroup>
             <DropdownMenu.Separator className="my-1 h-px bg-divider" />
             <DropdownMenu.Item className={item} onSelect={() => input.current?.click()}>
-              Add a theme file…
+              {t('Add a theme file…')}
             </DropdownMenu.Item>
             {chosen && (
               <DropdownMenu.Item
                 className={item}
                 onSelect={() => {
                   removeTheme(chosen.name);
-                  say(`Removed the theme ${chosen.name}. Downloads use Fairfold.`, 'neutral');
+                  say(t('Removed the theme {name}. Downloads use Fairfold.', { name: chosen.name }), 'neutral');
                 }}
               >
-                Remove {chosen.name}
+                {t('Remove {name}', { name: chosen.name })}
               </DropdownMenu.Item>
             )}
           </DropdownMenu.Content>
@@ -105,10 +106,10 @@ export function ThemeMenu() {
         open={told !== null}
         onOpenChange={(open) => !open && setTold(null)}
         title={told?.title ?? ''}
-        description="A theme is checked in its light and dark colours, so every reader can read the words and tell the charts apart."
+        description={t('A theme is checked in its light and dark colours, so every reader can read the words and tell the charts apart.')}
         actions={
           <Button data-autofocus onClick={() => setTold(null)}>
-            Close
+            {t('Close')}
           </Button>
         }
       >

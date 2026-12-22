@@ -10,11 +10,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
 import type { Margin, OptionValue, ProcedureOption, Targets } from '../engine/types.ts';
+import { locale, plural, t, tr } from '../i18n/index.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { sameVars, targetsOf } from './spec.ts';
 
 const box = 'min-h-8 w-28 rounded-md border border-edge bg-surface px-2 text-right text-sm tabular-nums text-ink shadow-(--shadow-raised) hover:border-ink';
-const percent = (n: number) => `${n.toLocaleString('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+const percent = (n: number) => `${n.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
 const key = (vars: string[], at: string[]) => JSON.stringify(vars.map((v, i) => [v, at[i]]).sort());
 
@@ -107,15 +108,15 @@ export function TargetsField({
 
   return (
     <fieldset className="flex flex-col gap-3" aria-describedby={option.hint ? `${id}-hint` : undefined}>
-      <legend className="mb-1.5 font-medium">{option.label}</legend>
+      <legend className="mb-1.5 font-medium">{tr(option.label)}</legend>
       {option.hint && (
         <p id={`${id}-hint`} className="-mt-2 text-sm text-muted">
-          {option.hint} You can paste a column from a spreadsheet into the first box.
+          {tr(option.hint)} {t('You can paste a column from a spreadsheet into the first box.')}
         </p>
       )}
-      {vars.length === 0 && <p className="text-sm text-muted">Choose the variables first. A box for each of their categories then appears here.</p>}
+      {vars.length === 0 && <p className="text-sm text-muted">{t('Choose the variables first. A box for each of their categories then appears here.')}</p>}
       {failed && (
-        <Notice tone="warning" title="These categories cannot be used">
+        <Notice tone="warning" title={t('These categories cannot be used')}>
           {failed}
         </Notice>
       )}
@@ -132,16 +133,16 @@ export function TargetsField({
               <thead>
                 <tr className="border-b border-divider text-muted">
                   <th scope="col" className="py-1 pr-3 text-left font-medium">
-                    Category
+                    {t('Category')}
                   </th>
                   <th scope="col" className="px-3 py-1 text-right font-medium">
-                    Cases
+                    {t('Cases')}
                   </th>
                   <th scope="col" className="px-3 py-1 text-right font-medium">
-                    Sample
+                    {t('Sample')}
                   </th>
                   <th scope="col" className="py-1 pl-3 text-right font-medium">
-                    Population
+                    {t('Population')}
                   </th>
                 </tr>
               </thead>
@@ -151,7 +152,7 @@ export function TargetsField({
                     <th scope="row" className="py-1 pr-3 text-left font-normal">
                       {cell.label}
                     </th>
-                    <td className="px-3 py-1 text-right tabular-nums">{cell.n.toLocaleString('en-GB')}</td>
+                    <td className="px-3 py-1 text-right tabular-nums">{cell.n.toLocaleString(locale())}</td>
                     <td className="px-3 py-1 text-right tabular-nums">{percent(cell.share)}</td>
                     <td className="py-1 pl-3 text-right">
                       <input
@@ -159,7 +160,7 @@ export function TargetsField({
                         inputMode="decimal"
                         min={0}
                         step="any"
-                        aria-label={`Population figure for ${cell.label}, ${margin.title}`}
+                        aria-label={t('Population figure for {category}, {variable}', { category: cell.label, variable: margin.title })}
                         value={shares[i] ?? ''}
                         onChange={(e) => set(margin, i, [e.target.value === '' ? null : Number(e.target.value)])}
                         onPaste={(e) => {
@@ -177,17 +178,17 @@ export function TargetsField({
               <tfoot>
                 <tr>
                   <th scope="row" className="py-1.5 pr-3 text-left font-medium">
-                    Total
+                    {t('Total')}
                   </th>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{margin.cells.reduce((sum, c) => sum + c.n, 0).toLocaleString('en-GB')}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{margin.cells.reduce((sum, c) => sum + c.n, 0).toLocaleString(locale())}</td>
                   <td />
-                  <td className="py-1.5 pl-3 text-right font-medium tabular-nums">{left === shares.length ? '' : total.toLocaleString('en-GB', { maximumFractionDigits: 2 })}</td>
+                  <td className="py-1.5 pl-3 text-right font-medium tabular-nums">{left === shares.length ? '' : total.toLocaleString(locale(), { maximumFractionDigits: 2 })}</td>
                 </tr>
                 {(odd || margin.unanswered > 0) && (
                   <tr>
                     <td colSpan={4} className="pb-1 text-muted">
-                      {odd && 'These do not add up to 100. Each will be read as its part of the total. '}
-                      {margin.unanswered > 0 && `${margin.unanswered.toLocaleString('en-GB')} ${margin.unanswered === 1 ? 'case has' : 'cases have'} no answer.`}
+                      {odd && `${t('These do not add up to 100. Each will be read as its part of the total.')} `}
+                      {margin.unanswered > 0 && plural(margin.unanswered, '{n} case has no answer.', '{n} cases have no answer.')}
                     </td>
                   </tr>
                 )}

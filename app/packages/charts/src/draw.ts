@@ -115,7 +115,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   });
   // The interval lines are named in the legend, so they are never read as part of the bars.
   const legend: LegendEntry[] = many ? series.map((s) => ({ name: s.name, colour: colour[s.name]! })) : [];
-  if (c.errors) legend.push({ name: 'Confidence interval', colour: p.ink, line: 'solid' });
+  if (c.errors) legend.push({ name: c.credible ? 'Credible interval' : 'Confidence interval', colour: p.ink, line: 'solid' });
   if (c.bounds?.length) legend.push({ name: c.bounds_name ?? 'Reference', colour: p.muted, line: 'dashed' });
   return { plot, legend };
 }
@@ -661,7 +661,7 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
       }),
     ],
   });
-  return { plot, legend: [{ name: '95% confidence interval', colour: p.ink, line: 'solid' }] };
+  return { plot, legend: [{ name: c.credible ? '95% credible interval' : '95% confidence interval', colour: p.ink, line: 'solid' }] };
 }
 
 /**

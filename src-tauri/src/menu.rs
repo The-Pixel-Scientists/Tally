@@ -71,6 +71,7 @@ pub const DATA_FILTERS: &[(&str, &[&str])] = &[
         ],
     ),
     ("Tally projects", &["tally"]),
+    ("Tally plugins", &["tallyplugin"]),
 ];
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
@@ -363,7 +364,17 @@ mod tests {
             .flat_map(|(_, e)| e.iter().copied())
             .collect();
         for ext in [
-            "csv", "xlsx", "sav", "dta", "sas7bdat", "parquet", "ods", "json", "sql", "tally",
+            "csv",
+            "xlsx",
+            "sav",
+            "dta",
+            "sas7bdat",
+            "parquet",
+            "ods",
+            "json",
+            "sql",
+            "tally",
+            "tallyplugin",
         ] {
             assert!(all.contains(&ext), "{ext} missing from the Open dialog");
         }

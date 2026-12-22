@@ -84,7 +84,7 @@ describe('what still stops it running', () => {
   it('asks for every figure, of each variable or of the combinations', () => {
     expect(missing(p, { vars: ['a', 'b'] }, { method: 'rake', targets: [full(['a'])] })).toBe('Give the population figure for every category of b.');
     expect(missing(p, { vars: ['a', 'b'] }, { method: 'rake', targets: [full(['a']), full(['b'])] })).toBeNull();
-    expect(missing(p, { vars: ['a', 'b'] }, { method: 'cells', targets: [full(['a']), full(['b'])] })).toBe('Give the population figure for every category of a by b.');
+    expect(missing(p, { vars: ['a', 'b'] }, { method: 'cells', targets: [full(['a']), full(['b'])] })).toBe('Give the population figure for every category of a × b.');
     expect(missing(p, { vars: ['a', 'b'] }, { method: 'cells', targets: [full(['b', 'a'])] })).toBeNull();
   });
 });

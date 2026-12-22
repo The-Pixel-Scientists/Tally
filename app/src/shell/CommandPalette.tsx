@@ -14,6 +14,7 @@ import { useStore } from '../app/store.tsx';
 import { Icon, Kbd, MeasureIcon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
 import type { Measure } from '../engine/types.ts';
+import { plural, t, tr, useLanguage } from '../i18n/index.ts';
 
 interface Command {
   id: string;
@@ -33,19 +34,20 @@ const plain = (s: string) => s.toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+
 export function score(text: string, query: string): number {
   const q = plain(query);
   if (!q) return 1;
-  const t = plain(text);
+  const words = plain(text);
   // The whole phrase, as typed, counts for most.
-  let total = t.startsWith(q) ? 12 : t.includes(q) ? 8 : 0;
+  let total = words.startsWith(q) ? 12 : words.includes(q) ? 8 : 0;
   for (const part of q.split(/\s+/)) {
-    const at = t.indexOf(part);
+    const at = words.indexOf(part);
     if (at === -1) return 0;
-    total += at === 0 ? 3 : /\W/.test(t.charAt(at - 1)) ? 2 : 1;
+    total += at === 0 ? 3 : /\W/.test(words.charAt(at - 1)) ? 2 : 1;
   }
   return total;
 }
 
 export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, onPreferences }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
   const { catalogue, file, setWorkspace, chooseProcedure, results, openSample } = useStore();
+  const language = useLanguage();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listId = useId();
@@ -62,42 +64,43 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
 
   const commands = useMemo<Command[]>(() => {
     const go: Command[] = [
-      { id: 'go-data', group: 'Go to', title: 'Data', detail: 'Cases, variables and the data check', icon: 'data', run: () => setWorkspace('data') },
-      { id: 'go-analyse', group: 'Go to', title: 'Analyse', detail: 'Choose an analysis', icon: 'analyse', run: () => setWorkspace('analyse') },
-      { id: 'go-report', group: 'Go to', title: 'Report', detail: `${results.length} kept results`, icon: 'report', run: () => setWorkspace('report') },
+      { id: 'go-data', group: t('Go to'), title: t('Data'), detail: t('Cases, variables and the data check'), icon: 'data', run: () => setWorkspace('data') },
+      { id: 'go-analyse', group: t('Go to'), title: t('Analyse'), detail: t('Choose an analysis'), icon: 'analyse', run: () => setWorkspace('analyse') },
+      { id: 'go-report', group: t('Go to'), title: t('Report'), detail: plural(results.length, '{n} kept result', '{n} kept results'), icon: 'report', run: () => setWorkspace('report') },
     ];
     const actions: Command[] = [
-      { id: 'open', group: 'Actions', title: 'Open a file…', detail: 'CSV, SPSS, Stata, SAS, Excel, Parquet or a Fairfold snapshot', icon: 'open', words: 'import upload load', run: onOpenFile },
-      { id: 'sample', group: 'Actions', title: 'Open the sample survey', detail: '600 made-up respondents, to try things on', icon: 'open', words: 'example demo try data', run: () => void openSample() },
-      { id: 'preferences', group: 'Actions', title: 'Preferences…', detail: 'Basic or Expert, and the appearance', icon: 'chevron', words: 'settings options basic expert mode guide', run: onPreferences },
-      { id: 'shortcuts', group: 'Actions', title: 'Show keyboard shortcuts', icon: 'chevron', words: 'keys help', run: onShortcuts },
-      { id: 'scheme-dark', group: 'Actions', title: 'Use the dark appearance', icon: 'chevron', words: 'theme night', run: () => setSchemeChoice('dark') },
-      { id: 'scheme-light', group: 'Actions', title: 'Use the light appearance', icon: 'chevron', words: 'theme day', run: () => setSchemeChoice('light') },
-      { id: 'scheme-device', group: 'Actions', title: "Follow the device's appearance", icon: 'chevron', words: 'theme system', run: () => setSchemeChoice('device') },
+      { id: 'open', group: t('Actions'), title: t('Open a file…'), detail: t('CSV, SPSS, Stata, SAS, Excel, Parquet or a Fairfold snapshot'), icon: 'open', words: t('import upload load'), run: onOpenFile },
+      { id: 'sample', group: t('Actions'), title: t('Open the sample survey'), detail: t('600 made-up respondents, to try things on'), icon: 'open', words: t('example demo try data'), run: () => void openSample() },
+      { id: 'preferences', group: t('Actions'), title: t('Preferences…'), detail: t('Basic or Expert, and the appearance'), icon: 'chevron', words: t('settings options basic expert mode guide'), run: onPreferences },
+      { id: 'shortcuts', group: t('Actions'), title: t('Show keyboard shortcuts'), icon: 'chevron', words: t('keys help'), run: onShortcuts },
+      { id: 'scheme-dark', group: t('Actions'), title: t('Use the dark appearance'), icon: 'chevron', words: t('theme night'), run: () => setSchemeChoice('dark') },
+      { id: 'scheme-light', group: t('Actions'), title: t('Use the light appearance'), icon: 'chevron', words: t('theme day'), run: () => setSchemeChoice('light') },
+      { id: 'scheme-device', group: t('Actions'), title: t("Follow the device's appearance"), icon: 'chevron', words: t('theme system'), run: () => setSchemeChoice('device') },
     ];
     const families = new Map(catalogue?.families.map((f) => [f.id, f.label]));
     const analyses: Command[] = (catalogue?.procedures ?? []).map((p) => ({
       id: `p-${p.id}`,
-      group: 'Analyses',
-      title: p.title,
-      detail: p.question,
+      group: t('Analyses'),
+      title: tr(p.title),
+      detail: tr(p.question),
       icon: 'analyse',
-      words: `${families.get(p.family) ?? ''} ${p.about}`,
+      // Its English name finds it too: that is how many people learnt it.
+      words: [families.get(p.family) ?? '', p.about].map((x) => tr(x)).concat(p.title, p.question).join(' '),
       run: () => chooseProcedure(p.id),
     }));
     const variables: Command[] = (file?.variables ?? []).map((v) => ({
       id: `v-${v.name}`,
-      group: 'Variables',
+      group: t('Variables'),
       title: v.name,
       detail: v.label || undefined,
       measure: v.measure,
       run: () => setWorkspace('data'),
     }));
     return [...go, ...actions, ...analyses, ...variables];
-  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences, openSample]);
+  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences, openSample, language]);
 
   const shown = useMemo(() => {
-    if (!query.trim()) return commands.filter((c) => c.group !== 'Variables').slice(0, 14);
+    if (!query.trim()) return commands.filter((c) => !c.id.startsWith('v-')).slice(0, 14);
     return commands
       .map((c) => ({ c, s: score(c.title, query) * 3 + score(`${c.title} ${c.detail ?? ''} ${c.words ?? ''}`, query) }))
       .filter((x) => x.s > 0)
@@ -145,7 +148,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
             opener.current.focus();
           }}
           className="fixed top-[14vh] left-1/2 z-50 flex max-h-[68vh] w-[min(40rem,calc(100%-2rem))] -translate-x-1/2 animate-rise flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-overlay)">
-          <Dialog.Title className="sr-only">Find anything</Dialog.Title>
+          <Dialog.Title className="sr-only">{t('Find anything')}</Dialog.Title>
           <div className="flex items-center gap-3 border-b border-divider px-4">
             <Icon name="search" className="size-5 text-muted" />
             <input
@@ -154,8 +157,8 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
               aria-expanded="true"
               aria-controls={listId}
               aria-activedescendant={shown[active] ? `${listId}-${shown[active].id}` : undefined}
-              aria-label="Find a workspace, analysis, variable or action"
-              placeholder="Find a workspace, analysis, variable or action"
+              aria-label={t('Find a workspace, analysis, variable or action')}
+              placeholder={t('Find a workspace, analysis, variable or action')}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -177,7 +180,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
             />
             <Kbd>Esc</Kbd>
           </div>
-          <ul ref={list} id={listId} role="listbox" aria-label="Matches" className="min-h-0 flex-1 overflow-y-auto p-2">
+          <ul ref={list} id={listId} role="listbox" aria-label={t('Matches')} className="min-h-0 flex-1 overflow-y-auto p-2">
             {shown.map((c, i) => {
               const heading = c.group !== lastGroup;
               lastGroup = c.group;
@@ -205,7 +208,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
                 </li>
               );
             })}
-            {shown.length === 0 && <li className="px-3 py-8 text-center text-muted">Nothing matches “{query}”.</li>}
+            {shown.length === 0 && <li className="px-3 py-8 text-center text-muted">{t('Nothing matches “{query}”.', { query })}</li>}
           </ul>
         </Dialog.Content>
       </Dialog.Portal>

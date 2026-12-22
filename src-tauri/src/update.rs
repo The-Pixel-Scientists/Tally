@@ -115,47 +115,7 @@ pub fn decide(has_updater: bool, policy_off: bool, user: Option<bool>) -> Decide
 
 /// True when an organisation policy, or the environment, switches checks off.
 pub fn policy_disables() -> bool {
-    if std::env::var_os("TALLY_DISABLE_UPDATE_CHECK").is_some_and(|v| v != "0" && !v.is_empty()) {
-        return true;
-    }
-    system_policy_disables()
-}
-
-#[cfg(windows)]
-fn system_policy_disables() -> bool {
-    use winreg::enums::HKEY_LOCAL_MACHINE;
-    winreg::RegKey::predef(HKEY_LOCAL_MACHINE)
-        .open_subkey(r"SOFTWARE\Policies\The Pixel Scientists\Tally")
-        .and_then(|key| key.get_value::<u32, _>("DisableUpdateCheck"))
-        .is_ok_and(|v| v != 0)
-}
-
-#[cfg(target_os = "macos")]
-fn system_policy_disables() -> bool {
-    let file = Path::new("/Library/Managed Preferences/org.thepixelscientists.tally.plist");
-    plist::Value::from_file(file)
-        .ok()
-        .and_then(|v| v.as_dictionary()?.get("DisableUpdateCheck")?.as_boolean())
-        .unwrap_or(false)
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn system_policy_disables() -> bool {
-    linux_policy_disables(Path::new("/etc/tally/policy.json"))
-}
-
-#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
-fn linux_policy_disables(file: &Path) -> bool {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Policy {
-        #[serde(default)]
-        disable_update_check: bool,
-    }
-    fs::read(file)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Policy>(&b).ok())
-        .is_some_and(|p| p.disable_update_check)
+    crate::policy::says("DisableUpdateCheck", "TALLY_DISABLE_UPDATE_CHECK")
 }
 
 /// The shell's update state, managed by Tauri.
@@ -430,21 +390,6 @@ mod tests {
         assert!(fs::read_to_string(&file)
             .unwrap()
             .contains("checkForUpdates"));
-        let _ = fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn linux_policy_file() {
-        let dir = std::env::temp_dir().join(format!("tally-policy-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("policy.json");
-        assert!(!linux_policy_disables(&file));
-        fs::write(&file, br#"{"disableUpdateCheck": true}"#).unwrap();
-        assert!(linux_policy_disables(&file));
-        fs::write(&file, br#"{"disableUpdateCheck": false}"#).unwrap();
-        assert!(!linux_policy_disables(&file));
-        fs::write(&file, b"nonsense").unwrap();
-        assert!(!linux_policy_disables(&file));
         let _ = fs::remove_dir_all(dir);
     }
 

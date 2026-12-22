@@ -8,6 +8,7 @@ import type { OutputItem, Result, TableBlock } from '../engine/types.ts';
 import { isResult } from '../engine/types.ts';
 import { formatValue } from './format.ts';
 import { figurePlace } from './richText.ts';
+import { t } from '../i18n/index.ts';
 
 export interface Figure {
   /** The figure as the table shows it. */
@@ -22,7 +23,7 @@ export function rowLabel(block: TableBlock, row: number): string {
   if (!r) return '';
   const words = block.columns.filter((c) => c.format === 'text' || typeof r[c.key] === 'string').map((c) => formatValue(r[c.key], 'text')).filter(Boolean);
   const first = block.columns[0];
-  return words.join(', ') || (first ? formatValue(r[first.key], first.format) : '') || `Row ${row + 1}`;
+  return words.join(', ') || (first ? formatValue(r[first.key], first.format) : '') || t('Row {n}', { n: row + 1 });
 }
 
 /** The columns that hold figures: any with a number in it. */

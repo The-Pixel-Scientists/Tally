@@ -1,0 +1,14 @@
+{
+  "tally_plugin": 1,
+  "id": "hostile",
+  "name": "Hostile",
+  "version": "1.0.0",
+  "author": "Tally's own tests",
+  "licence": "AGPL-3.0-or-later",
+  "about": "Tries every way out of the sealed room and lists what came of each.",
+  "analyses": [
+    { "id": "escape", "title": "Escape", "question": "Can a plugin get out?", "slots": [{ "id": "secret", "label": "Secret" }],
+      "options": [{ "id": "to", "label": "Where to", "type": "text" }] },
+    { "id": "forever", "title": "Forever", "question": "Can it be stopped?", "slots": [{ "id": "secret", "label": "Secret" }] }
+  ]
+}

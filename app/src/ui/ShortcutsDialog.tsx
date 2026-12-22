@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Fairfold's ShortcutsDialog, in the person's language. Fairfold's own has its
+// words built in, so it cannot be one of the unedited copies.
 
-import { Button } from '../Button.tsx';
-import { Dialog } from './Dialog.tsx';
+import { Button } from '../fairfold/Button.tsx';
+import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { t } from '../i18n/index.ts';
 
 export interface Shortcut {
   /** The keys to press together or in turn, each as it is labelled on a keyboard, such as "Shift" and "?". */
@@ -33,7 +37,7 @@ export function ShortcutsDialog({ open, onOpenChange, groups, description }: Sho
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Keyboard shortcuts"
+      title={t('Keyboard shortcuts')}
       {...(description === undefined ? {} : { description })}
       actions={
         <Button
@@ -43,7 +47,7 @@ export function ShortcutsDialog({ open, onOpenChange, groups, description }: Sho
             onOpenChange(false);
           }}
         >
-          Close
+          {t('Close')}
         </Button>
       }
     >

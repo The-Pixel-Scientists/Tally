@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Measure } from '../engine/types.ts';
+import { msg, tr } from '../i18n/index.ts';
 
 const paths = {
   data: (
@@ -86,13 +87,14 @@ export function Icon({ name, className }: { name: IconName; className?: string }
 }
 
 /** The standard names, which Expert uses. */
-export const measureWords: Record<Measure, string> = { nominal: 'Nominal', ordinal: 'Ordinal', scale: 'Scale' };
+export const measureWords: Record<Measure, string> = { nominal: msg('Nominal'), ordinal: msg('Ordinal'), scale: msg('Scale') };
 /** Basic's everyday names for the same three (Aaron's choice, 22 Dec 2026). */
-export const plainMeasureWords: Record<Measure, string> = { nominal: 'Groups', ordinal: 'Groups in order', scale: 'Numbers' };
+export const plainMeasureWords: Record<Measure, string> = { nominal: msg('Groups'), ordinal: msg('Groups in order'), scale: msg('Numbers') };
 
 /** The names of the measures in the person's mode: everyday words in Basic, the standard terms otherwise. */
 export function useMeasureWords(): Record<Measure, string> {
-  return useMode() === 'basic' ? plainMeasureWords : measureWords;
+  const words = useMode() === 'basic' ? plainMeasureWords : measureWords;
+  return { nominal: tr(words.nominal), ordinal: tr(words.ordinal), scale: tr(words.scale) };
 }
 
 /** A variable's measure as an icon with its name for assistive technology. */

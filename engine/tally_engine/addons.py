@@ -8,6 +8,9 @@ yet is passed over. The engine runs with python -I, which ignores
 PYTHONPATH, so it puts these folders on sys.path itself, once, at start-up:
 the shell restarts the engine after an add-on is installed or removed.
 
+The sealed room's Python (room/, a folder holding pyodide/) comes the same
+way but runs in the window, not here, so its folder is left off sys.path.
+
 Nothing here imports an add-on. Whatever uses one imports it only when a
 step needs it, so an engine without it starts as fast as before.
 """
@@ -28,7 +31,7 @@ def load(env=os.environ) -> list[str]:
     added = []
     for folder in reversed([f for f in str(env.get("TALLY_ADDONS_PATH") or "").split(os.pathsep) if f.strip()]):
         folder = os.path.abspath(folder)
-        if os.path.isdir(folder) and folder not in sys.path:
+        if os.path.isdir(folder) and folder not in sys.path and not os.path.isdir(os.path.join(folder, "pyodide")):
             sys.path.insert(0, folder)
             added.insert(0, folder)
     if added:

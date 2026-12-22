@@ -54,6 +54,7 @@ FAMILIES = [
     ("relate", "Relationships"),
     ("predict", "Predict"),
     ("nonparametric", "Non-parametric tests"),
+    ("bayes", "Bayesian tests"),
     ("scale", "Scales and structure"),
     ("classify", "Classify"),
     ("survival", "Time to event"),
@@ -62,7 +63,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "scale", "classify", "survival", "series", "missing", "plan", "weighting"]
+MODULES = ["describe", "compare", "relate", "predict", "nonparametric", "bayes", "scale", "classify", "survival", "series", "missing", "plan", "weighting"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"

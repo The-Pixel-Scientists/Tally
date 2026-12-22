@@ -5,6 +5,7 @@
 // the analysis is ready to run.
 
 import type { OptionValue, Procedure, ProcedureOption, Slot, Targets, Variable } from '../engine/types.ts';
+import { plural, t, tr } from '../i18n/index.ts';
 
 export function fits(slot: Slot, v: Variable): boolean {
   return slot.measures.includes(v.measure) && slot.types.includes(v.type);
@@ -34,7 +35,7 @@ function untyped(option: ProcedureOption, slots: Record<string, string[]>, value
   const given = targetsOf(values[option.id]);
   for (const vars of crossed(option, slots, values) ? [names] : names.map((n) => [n])) {
     const mine = given.find((t) => sameVars(t.vars, vars));
-    if (!mine || mine.cells.some((c) => c.share === null)) return `Give the population figure for every category of ${vars.join(' by ')}.`;
+    if (!mine || mine.cells.some((c) => c.share === null)) return t('Give the population figure for every category of {names}.', { names: vars.join(' × ') });
   }
   return null;
 }
@@ -45,11 +46,13 @@ export function missing(p: Procedure, slots: Record<string, string[]>, options: 
     const n = slots[slot.id]?.length ?? 0;
     if (n < slot.min) {
       const more = slot.min - n;
-      return `Add ${more === 1 && slot.min === 1 ? 'a variable' : `${more} more ${more === 1 ? 'variable' : 'variables'}`} to ${slot.label}.`;
+      const to = { slot: tr(slot.label) };
+      if (slot.min === 1) return t('Add a variable to {slot}.', to);
+      return plural(more, 'Add {n} more variable to {slot}.', 'Add {n} more variables to {slot}.', to);
     }
   }
   for (const rule of p.one_of ?? []) {
-    if (rule.slots.every((id) => (slots[id]?.length ?? 0) === 0)) return rule.message;
+    if (rule.slots.every((id) => (slots[id]?.length ?? 0) === 0)) return tr(rule.message);
   }
   for (const option of p.options) {
     const more = option.type === 'targets' ? untyped(option, slots, options) : null;
@@ -59,9 +62,9 @@ export function missing(p: Procedure, slots: Record<string, string[]>, options: 
 }
 
 export function slotLimit(slot: Slot): string {
-  if (slot.max === 1) return slot.min === 0 ? 'Optional, one variable' : 'One variable';
-  if (slot.max === null) return slot.min === 0 ? 'Optional' : slot.min > 1 ? `At least ${slot.min}` : 'One or more';
-  return slot.min === 0 ? `Optional, up to ${slot.max}` : `${slot.min} to ${slot.max}`;
+  if (slot.max === 1) return slot.min === 0 ? t('Optional, one variable') : t('One variable');
+  if (slot.max === null) return slot.min === 0 ? t('Optional') : slot.min > 1 ? t('At least {n}', { n: slot.min }) : t('One or more');
+  return slot.min === 0 ? t('Optional, up to {n}', { n: slot.max }) : t('{low} to {high}', { low: slot.min, high: slot.max });
 }
 
 /** The analyses the recorded answers can replay. */

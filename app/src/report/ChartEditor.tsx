@@ -13,10 +13,12 @@ import type { FormEvent } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { Icon } from '../ui/icons.tsx';
+import { msg, t, tr } from '../i18n/index.ts';
 
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm font-normal';
 const small = 'inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';
 const MOST_NOTES = 5;
+const SIZE_NAMES: Record<ChartSize, string> = { report: msg('Report'), slide: msg('Slide, 16:9'), social: msg('Social post, square') };
 
 /** The edits a form describes, keeping only what differs from the chart as the engine drew it. */
 export function editsFrom(chart: Chart, form: Form): ChartEdits | null {
@@ -94,46 +96,46 @@ export function ChartEditor({ chart, edits, onSave, onClose }: { chart: Chart; e
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
-      title="Edit chart"
-      description="Changes show here and in every export. The figures stay as the analysis found them."
+      title={t('Edit chart')}
+      description={t('Changes show here and in every export. The figures stay as the analysis found them.')}
       wide
       actions={
         <>
           {edits && (
             <Button variant="quiet" onClick={() => void save(null)} className="mr-auto">
-              Undo all changes
+              {t('Undo all changes')}
             </Button>
           )}
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button variant="primary" type="submit" form={`${id}-form`} aria-disabled={saving || undefined}>
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving ? t('Saving…') : t('Save changes')}
           </Button>
         </>
       }
     >
       <form id={`${id}-form`} onSubmit={submit} className="grid gap-5" noValidate>
         <label className="grid gap-1 text-sm font-semibold">
-          Headline
+          {t('Headline')}
           <input data-autofocus value={form.headline} onChange={(e) => set('headline', e.target.value)} maxLength={200} aria-describedby={`${id}-headline`} className={input} />
           <span id={`${id}-headline`} className="text-xs font-normal text-muted">
-            What the chart shows, in a sentence. Leave it empty for none.
+            {t('What the chart shows, in a sentence. Leave it empty for none.')}
           </span>
         </label>
         <label className="grid gap-1 text-sm font-semibold">
-          Title
+          {t('Title')}
           <input value={form.title} onChange={(e) => set('title', e.target.value)} maxLength={200} placeholder={chart.title} className={input} />
         </label>
         {('x_label' in chart || 'y_label' in chart) && (
           <div className="grid gap-4 sm:grid-cols-2">
             {'x_label' in chart && (
               <label className="grid gap-1 text-sm font-semibold">
-                Name along the bottom
+                {t('Name along the bottom')}
                 <input value={form.x_label} onChange={(e) => set('x_label', e.target.value)} maxLength={100} placeholder={own.x_label} className={input} />
               </label>
             )}
             {'y_label' in chart && (
               <label className="grid gap-1 text-sm font-semibold">
-                Name up the side
+                {t('Name up the side')}
                 <input value={form.y_label} onChange={(e) => set('y_label', e.target.value)} maxLength={100} placeholder={own.y_label} className={input} />
               </label>
             )}
@@ -142,7 +144,7 @@ export function ChartEditor({ chart, edits, onSave, onClose }: { chart: Chart; e
 
         {canOrder(chart) && names.length > 1 && (
           <fieldset className="grid gap-1">
-            <legend className="mb-1 text-sm font-semibold">Order</legend>
+            <legend className="mb-1 text-sm font-semibold">{t('Order')}</legend>
             <ol className="grid gap-0.5 rounded-md border border-divider p-1">
               {form.order.map((name, i) => (
                 <li key={name} className="flex items-center gap-1 rounded-sm px-2 text-sm">
@@ -151,25 +153,25 @@ export function ChartEditor({ chart, edits, onSave, onClose }: { chart: Chart; e
                   </span>
                   <button type="button" className={small} disabled={i === 0} onClick={() => move(i, -1)}>
                     <Icon name="chevron" className="-rotate-90" />
-                    <span className="sr-only">Move {name} up</span>
+                    <span className="sr-only">{t('Move {name} up', { name })}</span>
                   </button>
                   <button type="button" className={small} disabled={i === form.order.length - 1} onClick={() => move(i, 1)}>
                     <Icon name="chevron" className="rotate-90" />
-                    <span className="sr-only">Move {name} down</span>
+                    <span className="sr-only">{t('Move {name} down', { name })}</span>
                   </button>
                 </li>
               ))}
             </ol>
             <button type="button" onClick={() => set('order', names)} className="justify-self-start rounded-md px-1 text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
-              Back to the analysis's order
+              {t("Back to the analysis's order")}
             </button>
           </fieldset>
         )}
 
         {canHighlight(chart) && names.length > 1 && (
           <fieldset className="grid gap-1.5">
-            <legend className="mb-1 text-sm font-semibold">Stand out</legend>
-            <p className="text-xs text-muted">Bars ticked keep their colour; the rest turn grey. Tick none to colour them all.</p>
+            <legend className="mb-1 text-sm font-semibold">{t('Stand out')}</legend>
+            <p className="text-xs text-muted">{t('Bars ticked keep their colour; the rest turn grey. Tick none to colour them all.')}</p>
             <div className="flex flex-wrap gap-x-5 gap-y-1.5">
               {names.map((name) => (
                 <label key={name} className="flex cursor-pointer items-center gap-2 text-sm">
@@ -188,11 +190,11 @@ export function ChartEditor({ chart, edits, onSave, onClose }: { chart: Chart; e
 
         {canNote(chart) && names.length > 0 && (
           <fieldset className="grid gap-2">
-            <legend className="mb-1 text-sm font-semibold">Notes on the chart</legend>
+            <legend className="mb-1 text-sm font-semibold">{t('Notes on the chart')}</legend>
             {form.notes.map((note, i) => (
               <div key={i} className="flex flex-wrap items-end gap-2">
                 <label className="grid gap-1 text-xs text-muted">
-                  At
+                  {t('At')}
                   <select value={note.at} onChange={(e) => set('notes', form.notes.map((n, k) => (k === i ? { ...n, at: e.target.value } : n)))} className={`${input} w-40`}>
                     {names.map((name) => (
                       <option key={name} value={name}>
@@ -202,32 +204,32 @@ export function ChartEditor({ chart, edits, onSave, onClose }: { chart: Chart; e
                   </select>
                 </label>
                 <label className="grid min-w-48 flex-1 gap-1 text-xs text-muted">
-                  Note
+                  {t('Note')}
                   <input value={note.text} maxLength={120} onChange={(e) => set('notes', form.notes.map((n, k) => (k === i ? { ...n, text: e.target.value } : n)))} className={input} />
                 </label>
                 <button type="button" className={small} onClick={() => set('notes', form.notes.filter((_, k) => k !== i))}>
                   <Icon name="trash" />
-                  <span className="sr-only">Remove note {i + 1}</span>
+                  <span className="sr-only">{t('Remove note {n}', { n: i + 1 })}</span>
                 </button>
               </div>
             ))}
             {form.notes.length < MOST_NOTES && (
               <Button onClick={() => set('notes', [...form.notes, { at: names[0]!, text: '' }])} className="justify-self-start">
-                Add a note
+                {t('Add a note')}
               </Button>
             )}
           </fieldset>
         )}
 
         <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-semibold">Made for</legend>
+          <legend className="mb-1 text-sm font-semibold">{t('Made for')}</legend>
           {(Object.keys(SIZES) as ChartSize[]).map((size) => (
             <label key={size} className="flex cursor-pointer items-start gap-2.5 text-sm">
               <input type="radio" name={`${id}-size`} checked={form.size === size} onChange={() => set('size', size)} className="mt-0.5 size-4 accent-(--color-accent)" />
               <span>
-                {SIZES[size].label}
+                {tr(SIZE_NAMES[size])}
                 <span className="block text-xs text-muted">
-                  {SIZES[size].frame ? `Saved pictures are ${SIZES[size].frame!.width} by ${SIZES[size].frame!.height} pixels.` : 'The width of a page; pictures at twice screen size.'}
+                  {SIZES[size].frame ? t('Saved pictures are {width} by {height} pixels.', { width: String(SIZES[size].frame!.width), height: String(SIZES[size].frame!.height) }) : t('The width of a page; pictures at twice screen size.')}
                 </span>
               </span>
             </label>

@@ -13,6 +13,12 @@ reaches a route (guard below). The person's files are their own folder
     PUT    /assistant                        switch it on or off, {"enabled": true}, and allow changes to data, {"changes": true}
     GET    /assistant/activity               what a connected assistant has asked for
     GET    /catalogue                        the analyses, their dialogs, the goals
+    GET    /plugins                          the plugins installed, and whether they are allowed here (plugins.py)
+    POST   /plugins/look                     what a plugin's file holds, before it is kept ({path} or {data: base64})
+    POST   /plugins                          keep it, naming the sha256 that look gave
+    DELETE /plugins/<id>
+    GET    /plugins/room                     the sealed room's page: the one address that needs no token, as a frame cannot send one
+    GET    /plugins/room/<part>              a file of the room's Python
     GET    /files                            the person's files
     POST   /files/open                       read a file on this computer, by its path, into a file of Tally's; a Fairfold
                                              snapshot answers 409 with its tables until one is named ({path, table, history})
@@ -36,6 +42,8 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/<id>/cautions              what to know before testing them together
     POST   /files/<id>/check-spec            the same for one analysis in Expert ({procedure, slots} -> {warnings})
     POST   /files/<id>/run                   run an analysis; kept in the output
+    POST   /files/<id>/plugin/prepare        check a plugin's analysis and give what the sealed room needs to run it
+    POST   /files/<id>/plugin/finish         the room's answer, checked and kept in the output
     POST   /run                              an analysis that needs no file
     GET    /files/<id>/output                the results run on the file
     POST   /files/<id>/output                a heading or a note of the person's own among the results
@@ -63,10 +71,10 @@ import traceback
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, chooser, export as exporting, memory, notes, project, quality, readers, replay, transforms
+from . import addons, assistant, chooser, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -77,6 +85,7 @@ from .theme import kept_theme, read_theme
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
 OUTPUT_LIMIT = 300
+ROOM = "/plugins/room"
 OWN_ITEMS = {"heading": 200, "note": 5000}       # what a person may add among the results, and its most characters
 
 
@@ -174,6 +183,9 @@ class Guard:
         headers = dict(scope.get("headers") or [])
         if self.hosts is not None and headers.get(b"host", b"").lower() not in self.hosts:
             return await JSONResponse({"error": "Misdirected request."}, status_code=421)(scope, receive, send)
+        # A frame's address cannot carry the token. The room's page is the same for everyone and holds nothing of anyone's.
+        if scope["method"] == "GET" and scope["path"] == ROOM:
+            return await self.app(scope, receive, send)
         if not secrets.compare_digest(headers.get(b"authorization", b""), self.token):
             return await JSONResponse({"error": "Not allowed."}, status_code=401)(scope, receive, send)
         return await self.app(scope, receive, send)
@@ -223,6 +235,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     store = store or create_store()
     store.delete_prefix("staging")      # uploads a closed or crashed run left half done
     the_files = Files(store)
+    the_plugins = plugins.Plugins(store)
     if token:
         app.add_middleware(Guard, token=token, port=port)
     app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "Content-Range"],
@@ -248,7 +261,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
-    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate|output/replay))?)$")
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate|output/replay|plugin/prepare))?)$")
 
     @app.middleware("http")
     async def tidy(request: Request, call_next):
@@ -315,6 +328,38 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             "functions": [{"name": a, "example": b, "about": c} for a, b, c in FUNCTION_HELP],
             "limits": {"upload_bytes": UPLOAD_LIMIT, "memory_bytes": memory.total(), "file_types": sorted(FILE_TYPES)},
         }
+
+    # ------------------------------------------------------------ plugins: their code never runs here (plugins.py)
+    @app.get("/plugins")
+    def list_plugins():
+        return the_plugins.to_dict()
+
+    @app.post("/plugins/look")
+    async def look_at_plugin(request: Request):
+        data = await body(request)
+        return await run_in_threadpool(lambda: the_plugins.look(plugins.file_given(data)))
+
+    @app.post("/plugins")
+    async def install_plugin(request: Request):
+        data = await body(request)
+        return await run_in_threadpool(lambda: the_plugins.install(plugins.file_given(data), str(data.get("sha256") or "")))
+
+    @app.get(ROOM)
+    def plugin_room():
+        html, headers = room.page()
+        return Response(html, media_type="text/html; charset=utf-8", headers=headers)
+
+    @app.get("/plugins/room/{name}")
+    def plugin_room_part(name: str):
+        where = room.folder()
+        path = where and room.part(name, where)
+        if not path:
+            raise Problem("The plugin download does not have that part. Download it again under Preferences.", 404)
+        return FileResponse(path, media_type="application/octet-stream")
+
+    @app.delete("/plugins/{plugin_id}")
+    def remove_plugin(plugin_id: str):
+        return the_plugins.remove(plugin_id)
 
     @app.get("/files")
     def list_files(request: Request):
@@ -774,6 +819,32 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             return out
         return await run_in_threadpool(work)
 
+    @app.post("/files/{file_id}/plugin/prepare")
+    async def prepare_plugin(file_id: str, request: Request):
+        """The first half of running a plugin's analysis. The page runs the
+        second in the sealed room and sends its answer to finish."""
+        files = files_for(request)
+        data = await body(request)
+        return await run_in_threadpool(lambda: the_plugins.prepare(str(data.get("procedure") or ""), data.get("spec") or {}, files, files.read_meta(file_id)))
+
+    @app.post("/files/{file_id}/plugin/finish")
+    async def finish_plugin(file_id: str, request: Request):
+        """answer: what the room gave, as text; seconds: how long it took."""
+        files = files_for(request)
+        data = await body(request)
+
+        def work():
+            meta = files.read_meta(file_id)
+            result = stamp(the_plugins.finish(str(data.get("run") or ""), data.get("answer"), file_id), meta["name"])
+            seconds = data.get("seconds")
+            result["seconds"] = round(float(seconds), 2) if isinstance(seconds, (int, float)) and 0 <= seconds < 1e6 else None
+            if data.get("keep", True):
+                items = files.read_output(file_id)
+                items.append(result)
+                files.write_output(file_id, items[-OUTPUT_LIMIT:])
+            return {"result": result}
+        return await run_in_threadpool(work)
+
     @app.post("/run")
     async def run_alone(request: Request):
         files_for(request)
@@ -959,6 +1030,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     made.append({**item, "id": secrets.token_hex(6), "at": iso()})
                     continue
                 title = item.get("title") or "Result"
+                if item.get("plugin"):
+                    skipped.append({"id": item.get("id"), "title": title, "reason": f"It came from the plugin {plugins.plain_words(item['plugin'].get('name'), 80)}. Run it again from Analyse."})
+                    continue
                 if not item.get("procedure") or not isinstance(item.get("spec"), dict):
                     skipped.append({"id": item.get("id"), "title": title, "reason": "This result does not say how it was made, so it cannot be run again."})
                     continue

@@ -20,18 +20,19 @@ import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { defaults, missing, RECORDED } from './spec.ts';
 import { SlotPicker } from './SlotPicker.tsx';
+import { ENGINE_LANGUAGE, fromEngine, locale, msg, t, tr } from '../i18n/index.ts';
 
 const STEPS: { id: GuideState['step']; label: string }[] = [
-  { id: 'goal', label: 'Question' },
-  { id: 'variables', label: 'Variables' },
-  { id: 'look', label: 'A look at them' },
-  { id: 'choose', label: 'The test' },
+  { id: 'goal', label: msg('Question') },
+  { id: 'variables', label: msg('Variables') },
+  { id: 'look', label: msg('A look at them') },
+  { id: 'choose', label: msg('The test') },
 ];
 
 const MEASURE_HELP: Record<Measure, string> = {
-  nominal: 'Categories with no order, such as region or yes and no.',
-  ordinal: 'Categories in order, such as “agree” to “disagree”.',
-  scale: 'Numbers you can average, such as age or income.',
+  nominal: msg('Categories with no order, such as region or yes and no.'),
+  ordinal: msg('Categories in order, such as “agree” to “disagree”.'),
+  scale: msg('Numbers you can average, such as age or income.'),
 };
 
 /** Any variable may go in a role; the chooser decides what fits. */
@@ -62,22 +63,22 @@ export function Guide() {
   const go = (step: GuideState['step']) => setGuide({ ...guide, step });
   const at = STEPS.findIndex((s) => s.id === guide.step);
   const title = {
-    goal: 'What do you want to find out?',
-    variables: goal?.label ?? 'Which variables?',
-    look: 'Check these variables first',
-    choose: 'The test that fits',
+    goal: t('What do you want to find out?'),
+    variables: (goal && tr(goal.label)) ?? t('Which variables?'),
+    look: t('Check these variables first'),
+    choose: t('The test that fits'),
   }[guide.step];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <WorkspaceHeader
-          eyebrow="Analyse"
+          eyebrow={t('Analyse')}
           title={title}
           headingRef={heading}
-          meta={<span>Tally walks you to the right test. To choose among all {catalogue.procedures.length} analyses yourself, switch to Expert in Preferences.</span>}
+          meta={<span>{t('Tally walks you to the right test. To choose among all {n} analyses yourself, switch to Expert in Preferences.', { n: catalogue.procedures.length })}</span>}
         >
-          <ol aria-label="Steps" className="flex flex-wrap gap-x-1 gap-y-2 pb-3">
+          <ol aria-label={t('Steps')} className="flex flex-wrap gap-x-1 gap-y-2 pb-3">
             {STEPS.map((s, i) => {
               const done = i < at;
               const reachable = i <= at;
@@ -96,7 +97,7 @@ export function Guide() {
                     <span className={cx('inline-flex size-5 items-center justify-center rounded-full text-xs font-semibold', i === at ? 'bg-on-accent/20' : 'bg-sunken')}>
                       {done ? <Icon name="check" className="size-3" /> : i + 1}
                     </span>
-                    {s.label}
+                    {tr(s.label)}
                   </button>
                   {i < STEPS.length - 1 && <span aria-hidden="true" className="h-px w-5 bg-divider" />}
                 </li>
@@ -132,8 +133,8 @@ function Goals() {
               guide.goal === g.id ? 'border-accent ring-1 ring-accent' : 'border-divider',
             )}
           >
-            <span className="font-semibold">{g.label}</span>
-            <span className="text-sm text-muted">{g.about}</span>
+            <span className="font-semibold">{tr(g.label)}</span>
+            <span className="text-sm text-muted">{tr(g.about)}</span>
           </button>
         </li>
       ))}
@@ -143,10 +144,10 @@ function Goals() {
 
 function Roles({ goal }: { goal: Goal }) {
   const { file, guide, setGuide } = useStore();
-  if (!file) return <Notice tone="info" title="Open a file first">Basic mode starts from the variables in a file.</Notice>;
+  if (!file) return <Notice tone="info" title={t('Open a file first')}>{t('Basic mode starts from the variables in a file.')}</Notice>;
   return (
     <div className="flex max-w-2xl flex-col gap-5">
-      <p className="text-muted">{goal.about}</p>
+      <p className="text-muted">{tr(goal.about)}</p>
       {goal.roles.map((role) => (
         <SlotPicker
           key={role.id}
@@ -186,12 +187,12 @@ function Look({ goal }: { goal: Goal }) {
   const variables = names.map((n) => file.variables.find((v) => v.name === n)).filter((v): v is Variable => Boolean(v));
   return (
     <div className="flex max-w-3xl flex-col gap-4">
-      <p className="text-muted">The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.</p>
+      <p className="text-muted">{t('The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.')}</p>
       <Cautions goal={goal} />
       {/* A series with no time order is read in the order of the cases (#193): say so before a test is chosen. */}
       {goal.id === 'series' && !(guide.slots['time'] ?? []).length && (
-        <Notice tone="info" title="Taken in file order">
-          No variable gives the time order, so the cases are read as periods in the order they are in the file. If your file is not already in time order, go back to Variables and add the one that gives it.
+        <Notice tone="info" title={t('Taken in file order')}>
+          {t('No variable gives the time order, so the cases are read as periods in the order they are in the file. If your file is not already in time order, go back to Variables and add the one that gives it.')}
         </Notice>
       )}
       <ul className="flex flex-col gap-3">
@@ -213,7 +214,7 @@ function Look({ goal }: { goal: Goal }) {
                     <MeasureIcon measure={v.measure} className="text-ink" />
                   </span>
                   <select
-                    aria-label={`How it is measured: ${v.label || v.name}`}
+                    aria-label={t('How it is measured: {name}', { name: v.label || v.name })}
                     value={v.measure}
                     onChange={(e) => void transform({ op: 'variable', name: v.name, measure: e.target.value })}
                     className="min-h-control rounded-md border border-edge bg-surface px-2 text-sm"
@@ -228,35 +229,35 @@ function Look({ goal }: { goal: Goal }) {
                   </select>
                 </div>
               </div>
-              <p className="text-sm text-muted">{MEASURE_HELP[v.measure]}</p>
+              <p className="text-sm text-muted">{tr(MEASURE_HELP[v.measure])}</p>
               <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
                 <div className="flex gap-1.5">
-                  <dt className="text-muted">Answers</dt>
-                  <dd className="font-semibold">{valid.toLocaleString('en-GB')}</dd>
+                  <dt className="text-muted">{t('Answers')}</dt>
+                  <dd className="font-semibold">{valid.toLocaleString(locale())}</dd>
                 </div>
                 <div className="flex gap-1.5">
-                  <dt className="text-muted">Missing</dt>
-                  <dd className="font-semibold">{gone.toLocaleString('en-GB')}</dd>
+                  <dt className="text-muted">{t('Missing')}</dt>
+                  <dd className="font-semibold">{gone.toLocaleString(locale())}</dd>
                 </div>
                 {v.stats?.distinct !== undefined && (
                   <div className="flex gap-1.5">
-                    <dt className="text-muted">Different values</dt>
-                    <dd className="font-semibold">{v.stats.distinct.toLocaleString('en-GB')}</dd>
+                    <dt className="text-muted">{t('Different values')}</dt>
+                    <dd className="font-semibold">{v.stats.distinct.toLocaleString(locale())}</dd>
                   </div>
                 )}
                 {labels > 0 && (
                   <div className="flex gap-1.5">
-                    <dt className="text-muted">Value labels</dt>
+                    <dt className="text-muted">{t('Value labels')}</dt>
                     <dd className="font-semibold">{labels}</dd>
                   </div>
                 )}
               </dl>
               {findings.map((f) => (
                 <Notice key={f.id} tone={f.level === 'fix' ? 'danger' : 'warning'} title={f.title}>
-                  <p>{f.vars.find((x) => x.name === v.name)?.note || f.detail}</p>
+                  <p lang={ENGINE_LANGUAGE}>{f.vars.find((x) => x.name === v.name)?.note || f.detail}</p>
                   {f.fix && (
                     <Button className="mt-2" onClick={() => void transform({ op: f.fix!.op, ...f.fix!.args })}>
-                      {f.fix.label}
+                      <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>
                     </Button>
                   )}
                 </Notice>
@@ -318,10 +319,10 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 const CAUTION_TITLES: Record<string, string> = {
-  long_ordered: 'A long list marked as ordered',
-  no_overlap: 'No case answers all of these',
-  constant: 'One of these does not vary here',
-  few_cases: 'Very few cases answer all of these',
+  long_ordered: msg('A long list marked as ordered'),
+  no_overlap: msg('No case answers all of these'),
+  constant: msg('One of these does not vary here'),
+  few_cases: msg('Very few cases answer all of these'),
 };
 
 /**
@@ -339,14 +340,14 @@ function Cautions({ goal }: { goal: Goal }) {
         <Notice
           key={`${c.kind}:${c.variable ?? ''}`}
           tone="warning"
-          title={CAUTION_TITLES[c.kind] ?? 'Worth checking'}
+          title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
             c.fix && c.fix_label ? (
-              <Button onClick={() => void transform(c.fix!)}>{c.fix_label}</Button>
+              <Button onClick={() => void transform(c.fix!)}><span {...fromEngine(c.fix_label)} /></Button>
             ) : undefined
           }
         >
-          {c.text} You can still go on.
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {t('You can still go on.')}
         </Notice>
       ))}
     </div>
@@ -361,13 +362,13 @@ function Choose({ goal }: { goal: Goal }) {
 
   const featured = useMemo(() => found?.find((s) => s.procedure === picked) ?? found?.find((s) => s.best) ?? found?.[0] ?? null, [found, picked]);
   if (!catalogue) return null;
-  if (found === null) return <p className="text-muted">Finding the test that fits…</p>;
+  if (found === null) return <p className="text-muted">{t('Finding the test that fits…')}</p>;
   if (!featured) {
     return (
       <div className="flex max-w-3xl flex-col gap-4">
         <Cautions goal={goal} />
-        <Notice tone="info" title="No test fits these variables yet">
-          Go back and change the variables, or press {modKey} K and choose an analysis by name.
+        <Notice tone="info" title={t('No test fits these variables yet')}>
+          {t('Go back and change the variables, or press {keys} and choose an analysis by name.', { keys: `${modKey} K` })}
         </Notice>
       </div>
     );
@@ -386,15 +387,15 @@ function Choose({ goal }: { goal: Goal }) {
     <div className="flex max-w-3xl flex-col gap-6">
       <Cautions goal={goal} />
       <section aria-labelledby="best" className="flex flex-col gap-3 rounded-xl border border-divider bg-surface p-5 shadow-(--shadow-raised)">
-        <p className="text-xs font-semibold tracking-wide text-muted uppercase">{featured.best && !picked ? 'Recommended' : 'Your choice'}</p>
+        <p className="text-xs font-semibold tracking-wide text-muted uppercase">{featured.best && !picked ? t('Recommended') : t('Your choice')}</p>
         <h2 id="best" className="text-xl font-semibold tracking-tight">
-          {featured.title}
+          {tr(featured.title)}
         </h2>
-        <p>{featured.why}</p>
-        <p className="text-sm text-muted">{procedure.question}</p>
+        <p {...fromEngine(featured.why)} />
+        <p className="text-sm text-muted">{tr(procedure.question)}</p>
         {cannotReplay && (
-          <Notice tone="info" title="Needs the engine">
-            The recorded answers cannot run this. In the desktop app it runs on this computer.
+          <Notice tone="info" title={t('Needs the engine')}>
+            {t('The recorded answers cannot run this. In the desktop app it runs on this computer.')}
           </Notice>
         )}
         <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -410,30 +411,30 @@ function Choose({ goal }: { goal: Goal }) {
               }}
             >
               <Icon name="run" />
-              {running ? 'Running…' : `Run ${featured.title}`}
+              {running ? t('Running…') : t('Run {analysis}', { analysis: tr(featured.title) })}
             </Button>
           ) : (
             <Button variant="primary" onClick={() => expert(featured)}>
-              Set it up
+              {t('Set it up')}
             </Button>
           )}
-          <Button onClick={() => expert(featured)}>Adjust its settings</Button>
+          <Button onClick={() => expert(featured)}>{t('Adjust its settings')}</Button>
           {needs && <span className="text-sm text-muted">{needs}</span>}
         </div>
       </section>
       {others.length > 0 && (
         <section aria-labelledby="others" className="flex flex-col gap-2">
           <h2 id="others" className="text-sm font-semibold">
-            Other tests that fit
+            {t('Other tests that fit')}
           </h2>
           <ul className="flex flex-col divide-y divide-divider rounded-lg border border-divider bg-surface">
             {others.map((s) => (
               <li key={s.procedure} className="flex flex-wrap items-start justify-between gap-3 p-4">
                 <div className="flex max-w-xl flex-col gap-1">
-                  <span className="font-semibold">{s.title}</span>
-                  <span className="text-sm text-muted">{s.why}</span>
+                  <span className="font-semibold">{tr(s.title)}</span>
+                  <span className="text-sm text-muted" {...fromEngine(s.why)} />
                 </div>
-                <Button onClick={() => setPicked(s.procedure)}>Use this instead</Button>
+                <Button onClick={() => setPicked(s.procedure)}>{t('Use this instead')}</Button>
               </li>
             ))}
           </ul>
@@ -448,20 +449,20 @@ function Footer({ goal }: { goal: Goal | null }) {
   const go = (step: GuideState['step']) => setGuide({ ...guide, step });
   const ready = goal !== null && goal.roles.every((r) => (guide.slots[r.id] ?? []).filter((n) => file?.variables.some((v) => v.name === n)).length >= r.min);
   const back = { goal: null, variables: 'goal', look: 'variables', choose: goal?.roles.length ? 'look' : 'goal' }[guide.step] as GuideState['step'] | null;
-  const next = guide.step === 'variables' ? ({ step: 'look', label: 'Look at these variables', ok: ready } as const) : guide.step === 'look' ? ({ step: 'choose', label: 'Find the right test', ok: ready } as const) : null;
+  const next = guide.step === 'variables' ? ({ step: 'look', label: t('Look at these variables'), ok: ready } as const) : guide.step === 'look' ? ({ step: 'choose', label: t('Find the right test'), ok: ready } as const) : null;
   if (!back && !next) return null;
   return (
     <footer data-toasts-clear className="flex items-center justify-between gap-3 border-t border-divider bg-surface px-7 py-3">
       {back ? (
         <Button onClick={() => go(back)}>
-          Back
+          {t('Back')}
         </Button>
       ) : (
         <span />
       )}
       {next && (
         <div className="flex items-center gap-3">
-          {!next.ok && goal && <span className="text-sm text-muted">{goal.roles.find((r) => (guide.slots[r.id] ?? []).length < r.min)?.label}: add a variable.</span>}
+          {!next.ok && goal && <span className="text-sm text-muted">{t('{role}: add a variable.', { role: tr(goal.roles.find((r) => (guide.slots[r.id] ?? []).length < r.min)?.label ?? '') })}</span>}
           <Button variant="primary" aria-disabled={!next.ok || undefined} onClick={() => next.ok && go(next.step)}>
             {next.label}
           </Button>

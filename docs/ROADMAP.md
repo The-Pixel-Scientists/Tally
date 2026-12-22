@@ -65,7 +65,8 @@ A LaTeX source export (#106) is built ahead of v1.3: the engine writes a zip of 
 
 ## Later
 
-Confirmatory factor analysis, Bayesian versions of the common tests,
-translations, a plugin system and a link to the Fairfold warehouse snapshot.
-These were parked until v1.0; on 22 December 2026 they were brought forward.
-Raking and post-stratification came first and are in.
+Raking and post-stratification, confirmatory factor analysis, Bayesian
+versions of the common tests, translations, a plugin system and a link to
+the Fairfold warehouse snapshot. Work on these began on 22 December 2026;
+raking and post-stratification, and the last two, are built
+([plugins](PLUGINS.md), [snapshots](guide/fairfold-snapshot.md)).

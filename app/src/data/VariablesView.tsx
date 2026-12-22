@@ -11,20 +11,21 @@ import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { VariableEditor } from './VariableEditor.tsx';
+import { locale, msg, t, tr } from '../i18n/index.ts';
 
-const typeWords = { number: 'Number', text: 'Text', date: 'Date' } as const;
+const typeWords = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
 const measureOrder = { nominal: 0, ordinal: 1, scale: 2 } as const;
 
 /** The columns; those with a value sort with a click on the heading (#154). File order is the default. */
 const COLUMNS: { key: string; label: string; end?: boolean; value?: (v: Variable) => unknown }[] = [
-  { key: 'name', label: 'Name', value: (v) => v.name },
-  { key: 'label', label: 'Label', value: (v) => v.label },
-  { key: 'type', label: 'Type', value: (v) => typeWords[v.type] },
-  { key: 'measure', label: 'Measure', value: (v) => measureOrder[v.measure] },
-  { key: 'labels', label: 'Value labels' },
-  { key: 'valid', label: 'Valid', end: true, value: (v) => v.stats.valid },
-  { key: 'distinct', label: 'Distinct', end: true, value: (v) => v.stats.distinct },
-  { key: 'range', label: 'Range' },
+  { key: 'name', label: msg('Name'), value: (v) => v.name },
+  { key: 'label', label: msg('Label'), value: (v) => v.label },
+  { key: 'type', label: msg('Type'), value: (v) => typeWords[v.type] },
+  { key: 'measure', label: msg('Measure'), value: (v) => measureOrder[v.measure] },
+  { key: 'labels', label: msg('Value labels') },
+  { key: 'valid', label: msg('Valid'), end: true, value: (v) => v.stats.valid },
+  { key: 'distinct', label: msg('Distinct'), end: true, value: (v) => v.stats.distinct },
+  { key: 'range', label: msg('Range') },
 ];
 
 export function VariablesView({ file }: { file: DataFile }) {
@@ -37,12 +38,12 @@ export function VariablesView({ file }: { file: DataFile }) {
   return (
     <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
       <table className="w-full border-separate border-spacing-0 text-sm">
-        <caption className="sr-only">Variables in {file.name}</caption>
+        <caption className="sr-only">{t('Variables in {file}', { file: file.name })}</caption>
         <thead>
           <tr className="text-left text-xs text-muted">
             {COLUMNS.map((c) => (
               <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold whitespace-nowrap first:pl-0', c.end && 'text-right')}>
-                {c.value ? <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={c.end} /> : c.label}
+                {c.value ? <SortButton label={tr(c.label)} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={c.end} /> : tr(c.label)}
               </th>
             ))}
           </tr>
@@ -61,7 +62,7 @@ export function VariablesView({ file }: { file: DataFile }) {
                     className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
                   >
                     {v.name}
-                    <span className="sr-only">, change its description</span>
+                    <span className="sr-only">{t(', change its description')}</span>
                   </button>
                 </th>
                 <td className="max-w-96 min-w-48 border-b border-divider px-3 py-2">
@@ -70,10 +71,10 @@ export function VariablesView({ file }: { file: DataFile }) {
                       {v.label}
                     </span>
                   ) : (
-                    <span className="text-muted">None</span>
+                    <span className="text-muted">{t('None')}</span>
                   )}
                 </td>
-                <td className="border-b border-divider px-3 py-2">{typeWords[v.type]}</td>
+                <td className="border-b border-divider px-3 py-2">{tr(typeWords[v.type])}</td>
                 <td className="border-b border-divider px-3 py-2">
                   <span className="inline-flex items-center gap-1.5">
                     <MeasureIcon measure={v.measure} className="text-ink" />
@@ -82,7 +83,7 @@ export function VariablesView({ file }: { file: DataFile }) {
                 </td>
                 <td className="max-w-72 border-b border-divider px-3 py-2">
                   {labels.length === 0 ? (
-                    <span className="text-muted">None</span>
+                    <span className="text-muted">{t('None')}</span>
                   ) : (
                     <span className="line-clamp-2">
                       {labels.map(([value, label], i) => (
@@ -94,10 +95,10 @@ export function VariablesView({ file }: { file: DataFile }) {
                     </span>
                   )}
                 </td>
-                <td className="border-b border-divider px-3 py-2 text-right">{v.stats.valid.toLocaleString('en-GB')}</td>
-                <td className="border-b border-divider px-3 py-2 text-right">{v.stats.distinct.toLocaleString('en-GB')}</td>
+                <td className="border-b border-divider px-3 py-2 text-right">{v.stats.valid.toLocaleString(locale())}</td>
+                <td className="border-b border-divider px-3 py-2 text-right">{v.stats.distinct.toLocaleString(locale())}</td>
                 <td className="border-b border-divider px-3 py-2 whitespace-nowrap text-muted">
-                  {v.stats.min !== undefined && v.stats.max !== undefined ? `${v.stats.min.toLocaleString('en-GB')} to ${v.stats.max.toLocaleString('en-GB')}` : ''}
+                  {v.stats.min !== undefined && v.stats.max !== undefined ? t('{low} to {high}', { low: v.stats.min, high: v.stats.max }) : ''}
                 </td>
               </tr>
             );

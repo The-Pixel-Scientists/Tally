@@ -1,6 +1,6 @@
 # Tally's analyses, family by family
 
-Tally has 56 analyses in eleven families, the same families as its Analyse
+Tally has 64 analyses in twelve families, the same families as its Analyse
 menu. Each page below says what the family is for and how Tally works its
 figures out. It then lists every analysis in the family: the question it
 answers, what goes in each box, its options, and what it does when the file
@@ -9,6 +9,7 @@ has a weight.
 New to Tally? Start with [Getting started](../GETTING-STARTED.md). To turn
 results into a report, see [Charts and reports](reports.md). To analyse a
 funder's grants, see [Open a Fairfold warehouse snapshot](fairfold-snapshot.md).
+To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
 
 | Family | What it is for |
 |---|---|
@@ -17,6 +18,7 @@ funder's grants, see [Open a Fairfold warehouse snapshot](fairfold-snapshot.md).
 | [Relationships](relationships.md) | Correlations, with and without allowing for other variables |
 | [Predict](predict.md) | Regression of every common kind, mixed models, GEE, mediation and moderation |
 | [Non-parametric tests](non-parametric-tests.md) | Tests on ranks, signs and counts |
+| [Bayesian tests](bayesian-tests.md) | How strong the evidence is, for a difference and for none, by Bayes factors |
 | [Scales and structure](scales-and-structure.md) | Reliability, factor analysis and correspondence analysis |
 | [Classify](classify.md) | Cluster analysis, discriminant analysis, decision trees and ROC curves |
 | [Time to event](time-to-event.md) | Kaplan-Meier curves, the log-rank test and Cox regression |

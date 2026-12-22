@@ -6,6 +6,7 @@
 import { cx } from '../fairfold/cx.ts';
 import { BlockView } from '../report/ResultCard.tsx';
 import type { Preview } from './usePreview.ts';
+import { t } from '../i18n/index.ts';
 
 export function PreviewPanel({ preview }: { preview: Preview }) {
   if (preview.state === 'off' && !preview.why) return null;
@@ -15,16 +16,16 @@ export function PreviewPanel({ preview }: { preview: Preview }) {
     preview.state === 'off'
       ? preview.why
       : preview.state === 'working'
-        ? 'Working out the preview…'
+        ? t('Working out the preview…')
         : preview.state === 'failed'
           ? preview.message
-          : 'Updates as you change your choices. Nothing is kept until you run it.';
+          : t('Updates as you change your choices. Nothing is kept until you run it.');
 
   return (
     <section aria-labelledby="preview-heading" className="flex flex-col gap-5 px-7 pb-8">
       <div className="flex flex-col gap-1 border-b border-divider pb-2">
         <h2 id="preview-heading" className="text-sm font-semibold tracking-wide text-muted uppercase">
-          Preview
+          {t('Preview')}
         </h2>
         <p role="status" className="text-sm text-muted">
           {status}

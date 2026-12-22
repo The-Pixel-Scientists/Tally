@@ -591,7 +591,7 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
 
 # ---------------------------------------------------------------- Excel
 
-EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num4": "0.0000", "n": "#,##0.#", "auto": "General"}
+EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num4": "0.0000", "bf": "[<0.001]0.00E+00;[<1000000]#,##0.000;0.00E+00", "n": "#,##0.#", "auto": "General"}
 
 
 def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
