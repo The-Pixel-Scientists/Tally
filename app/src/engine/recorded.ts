@@ -358,6 +358,12 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     reportBlocks: async () => {
       throw cannot('lay the output out as a PDF');
     },
+    groups: async () => {
+      throw cannot('make a report for each group');
+    },
+    groupOutput: async () => {
+      throw cannot('make a report for each group');
+    },
     openPath: async () => {
       throw cannot('open a file by its path');
     },

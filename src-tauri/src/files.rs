@@ -71,6 +71,8 @@ pub struct Files {
     /// Paths the save dialog returned, each usable once by
     /// `save_picked_file` within [`PICK_LIFETIME`].
     picked: Mutex<Vec<(PathBuf, Instant)>>,
+    /// Folders `pick_new_folder` made in this run, for a set of files.
+    made_folders: Mutex<Vec<PathBuf>>,
     /// The folder of the last file chosen in a file dialog this run.
     last_folder: Mutex<Option<PathBuf>>,
 }
@@ -98,6 +100,60 @@ impl Files {
                 true
             }
             None => false,
+        }
+    }
+
+    /// Whether the page may write to `path`: the save dialog just returned
+    /// it, or it is a file not there yet, directly inside a folder made for
+    /// a set of files.
+    pub(crate) fn may_write(&self, path: &Path) -> bool {
+        self.take_pick(path) || {
+            let folders = self.made_folders.lock().unwrap_or_else(|p| p.into_inner());
+            path.file_name().is_some()
+                && path
+                    .parent()
+                    .is_some_and(|parent| folders.iter().any(|f| f == parent))
+                && !path.exists()
+        }
+    }
+
+    fn remember_folder(&self, folder: PathBuf) {
+        self.made_folders
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(folder);
+    }
+}
+
+/// Makes a folder called `name` in `parent`, or `name (2)` and so on where
+/// there is one already, so nothing already there is written over. A name
+/// is one step: characters that no system, or only some, allow in a name
+/// become underscores.
+fn new_folder(parent: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let name: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .take(120)
+        .collect();
+    let name = match name.trim_matches(|c: char| c == '.' || c.is_whitespace()) {
+        "" => "Tally files",
+        name => name,
+    };
+    let mut n = 1;
+    loop {
+        let folder = parent.join(if n == 1 {
+            name.to_string()
+        } else {
+            format!("{name} ({n})")
+        });
+        match fs::create_dir(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            Err(e) => return Err(e),
         }
     }
 }
@@ -136,6 +192,7 @@ impl Files {
             recent: Mutex::new(recent),
             pending: Mutex::default(),
             picked: Mutex::default(),
+            made_folders: Mutex::default(),
             last_folder: Mutex::default(),
         }
     }
@@ -336,17 +393,57 @@ pub async fn pick_save_path<R: Runtime>(
     Some(path)
 }
 
+/// Asks where a set of files should go, and makes a new folder called
+/// `name` for them there. Returns the folder, or nothing if they cancelled.
+/// The engine writes most files itself; `export_pdf` and
+/// `save_picked_file` may write new files directly inside this folder.
+#[tauri::command]
+pub async fn pick_new_folder<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    name: String,
+) -> Result<Option<PathBuf>, String> {
+    let mut dialog = over(
+        app.dialog()
+            .file()
+            .set_title("Choose where to put the files"),
+        Some(&window),
+    );
+    if let Some(folder) = start_folder(&app) {
+        dialog = dialog.set_directory(folder);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    dialog.pick_folder(move |folder| {
+        let _ = tx.send(folder.and_then(|f| f.into_path().ok()));
+    });
+    let made = tauri::async_runtime::spawn_blocking(move || {
+        let Some(parent) = rx.recv().ok().flatten() else {
+            return Ok(None);
+        };
+        new_folder(&parent, &name)
+            .map(Some)
+            .map_err(|e| format!("Could not make a folder there: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if let Some(folder) = &made {
+        chose(&app, folder);
+        app.state::<Files>().remember_folder(folder.clone());
+    }
+    Ok(made)
+}
+
 /// Saves something the page made itself, such as a chart as SVG or PNG, to
-/// a path the save dialog returned in this run, once, within five minutes.
-/// `data` is base64. Refuses any other path, so this is never a general
-/// way to write files.
+/// a path the save dialog returned in this run, once, within five minutes,
+/// or to a new file in a folder [`pick_new_folder`] made. `data` is base64.
+/// Refuses any other path, so this is never a general way to write files.
 #[tauri::command]
 pub async fn save_picked_file<R: Runtime>(
     app: AppHandle<R>,
     path: PathBuf,
     data: String,
 ) -> Result<PathBuf, String> {
-    if !app.state::<Files>().take_pick(&path) {
+    if !app.state::<Files>().may_write(&path) {
         return Err("Tally can only save to a place you just chose in the save dialog.".into());
     }
     if data.len() > MAX_SAVE / 3 * 4 + 4 {
@@ -524,6 +621,32 @@ mod tests {
         assert!(!files.take_pick(Path::new("/out/other.svg")));
         assert!(files.take_pick(&path));
         assert!(!files.take_pick(&path), "a picked path works only once");
+    }
+
+    #[test]
+    fn a_folder_made_for_files_takes_new_ones_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("tally-folder-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let first = new_folder(&dir, "Survey by Region").unwrap();
+        assert_eq!(first, dir.join("Survey by Region"));
+        let second = new_folder(&dir, "Survey by Region").unwrap();
+        assert_eq!(second, dir.join("Survey by Region (2)"));
+        // A name cannot climb out of the folder chosen, or be one Windows refuses.
+        assert_eq!(new_folder(&dir, "../a:b?.").unwrap(), dir.join("_a_b_"));
+        assert_eq!(new_folder(&dir, " .. ").unwrap(), dir.join("Tally files"));
+
+        let files = Files::default();
+        let north = second.join("Survey, North.pdf");
+        assert!(!files.may_write(&north), "not until it is made for files");
+        files.remember_folder(second.clone());
+        assert!(files.may_write(&north) && files.may_write(&second.join("Survey, South.pdf")));
+        fs::write(&north, b"%PDF").unwrap();
+        assert!(!files.may_write(&north), "never over a file");
+        assert!(!files.may_write(&first.join("other.pdf")));
+        assert!(!files.may_write(&second.join("..").join("other.pdf")));
+        assert!(!files.may_write(&second.join("deeper").join("other.pdf")));
+        assert!(!files.may_write(&second));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

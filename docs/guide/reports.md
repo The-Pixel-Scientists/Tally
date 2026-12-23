@@ -67,7 +67,7 @@ report:
   findings for you.
 - **Repeat from** runs another open file's analyses, headings and notes on
   this file, so a report made for one wave of a survey can be made again for
-  the next.
+  the next. An item left out of that Report's downloads is left out here too.
 
 ## Themes
 
@@ -91,6 +91,33 @@ In the desktop app you choose where it is saved; in a browser it downloads.
 | Web page | One file that opens in any browser. Charts and colours follow the reader's light or dark setting, and print in light. |
 | Slide pictures | A zip of every chart as a 1920 by 1080 picture, numbered in the Report's order, with a text file of each picture's description to use as its alternative text. For a slide tool that does not open a deck. |
 | Python script | A script that works every result out again from the data, using Tally's engine. **Python script with the engine** packs the two together to run anywhere. |
+
+### One file for each group
+
+**Download**, then **One file for each group**, makes the whole Report again
+for each country, region or wave, and saves a file for each. Choose the
+variable, tick the groups, and choose the kind of file: Word, slides, web
+pages, Excel, or PDF in the desktop app. The desktop app puts them in a new
+folder where you choose; a browser downloads one zip. The open file and its
+Report stay as they are.
+
+- Every analysis is run again on the group's cases alone, within the cases
+  you have selected, with the file's weight and design. A group counts as a
+  part of the whole sample, so its standard errors are the ones a filter
+  would give.
+- An analysis a group cannot run, such as a comparison of the regions in a
+  report on one region, is left out of that file. You are told which at the
+  end. Results that came from plugins are left out too.
+- Your headings and notes go into every file as you wrote them. Check that
+  they are true of each group.
+- A figure quoted in a note becomes the group's own, and a figure whose
+  category nobody in the group chose is marked as no longer there.
+- Chart headlines and chart notes you typed are left out, because they were
+  written about everyone. Tally's own headline for the group takes their
+  place.
+- A variable can have up to 200 groups. You are told before you start if a
+  group has fewer than 30 cases: its figures are uncertain, and its answers
+  can point to a person.
 
 **Copy script** on a result copies the Python that works out that result
 alone.

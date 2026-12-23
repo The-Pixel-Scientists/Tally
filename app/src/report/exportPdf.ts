@@ -57,9 +57,10 @@ async function fontNotes(theme: ReportTheme): Promise<string[]> {
 /**
  * Lays the report out and saves it at a path the shell's save dialog returned.
  * Resolves with the path saved to, and what the person should know about it.
+ * made: a report run for one group, in place of the file's own.
  */
-export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string, look?: ExportLook): Promise<{ path: string; notes: string[] }> {
-  const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results) }), results, chartPicture, look?.light, look?.lightPaper);
+export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string, look?: ExportLook, made?: string): Promise<{ path: string; notes: string[] }> {
+  const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results), ...(made ? { made } : {}) }), results, chartPicture, look?.light, look?.lightPaper);
   const theme = look?.theme;
   const saved = await savePdf(theme ? { ...report, theme: pdfTheme(theme) } : report, path);
   return { path: saved, notes: theme ? await fontNotes(theme) : [] };

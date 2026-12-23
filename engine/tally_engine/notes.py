@@ -129,32 +129,108 @@ def figure_place(ref: str) -> tuple[str, int, int, str] | None:
     return parts[0], int(parts[1]), int(parts[2]), unquote(parts[3])
 
 
-def same_tables(before: dict, after: dict) -> dict[int, int]:
-    """Where each table of a result is in a new run of it: the same title,
-    else the same place among the tables if there are as many. An update to
-    Tally may have put a sentence or a chart in between."""
-    old, new = ([(i, b.get("title")) for i, b in enumerate(r.get("blocks") or []) if b.get("type") == "table"] for r in (before, after))
-    out, left = {}, list(new)
-    for i, title in old:
-        k = next((k for k, (_, other) in enumerate(left) if other == title), None)
-        if k is not None:
-            out[i] = left.pop(k)[0]
-    if len(old) == len(new):
-        for (i, _), (j, _) in zip(old, new):
-            if i not in out and j not in out.values():
-                out[i] = j
+def split_groups(result: dict) -> list[str | None]:
+    """The group of a split file each block of a result is about, as its
+    heading names it ("Wave = 1"); None for what is about every case. The
+    first heading of a split result is a group's, and the others begin as it
+    does: an analysis may put headings of its own in between."""
+    blocks = result.get("blocks") or []
+    group, begins, out = None, None, []
+    split = (result.get("context") or {}).get("split")
+    for b in blocks:
+        if split and b.get("type") == "heading":
+            text = str(b.get("text") or "")
+            begins = begins or text.split(" = ")[0] + " = "
+            if text.startswith(begins):
+                group = text
+        out.append(group)
     return out
 
 
-def moved_figures(text: str, runs: dict[str, tuple[str, dict[int, int]]]) -> str:
+def same_tables(before: dict, after: dict) -> dict[int, int]:
+    """Where each table of a result is in a new run of it: the same title,
+    else the same place among the tables if there are as many. An update to
+    Tally may have put a sentence or a chart in between. On a split file a
+    table is only ever the same group's: every group's have the same titles."""
+    def tables(result):
+        by_group: dict[str | None, list] = {}
+        for i, (b, group) in enumerate(zip(result.get("blocks") or [], split_groups(result))):
+            if b.get("type") == "table":
+                by_group.setdefault(group, []).append((i, b.get("title")))
+        return by_group
+    out, theirs = {}, tables(after)
+    for group, old in tables(before).items():
+        new = theirs.get(group, [])
+        left = list(new)
+        for i, title in old:
+            k = next((k for k, (_, other) in enumerate(left) if other == title), None)
+            if k is not None:
+                out[i] = left.pop(k)[0]
+        if len(old) == len(new):
+            for (i, _), (j, _) in zip(old, new):
+                if i not in out and j not in out.values():
+                    out[i] = j
+    return out
+
+
+def _rows(table: dict) -> list[tuple]:
+    """What each row of a table is about: its first cell and any words that
+    follow it, under which section, and which of the rows with those it is."""
+    opening = []
+    for i, c in enumerate(table.get("columns") or []):
+        if i and c.get("format") != "text":
+            break
+        opening.append(c["key"])
+    out, seen, section = [], {}, None
+    for row in table.get("rows") or []:
+        words = tuple(row.get(k) for k in opening)
+        if row.get("_section"):
+            section = words
+        seen[section, words] = seen.get((section, words), 0) + 1
+        out.append((section, words, seen[section, words]))
+    return out
+
+
+def _found(before: list, after: list, at: int) -> int | None:
+    """Where the thing at a place in one list is in another. One with a new
+    name, in a list as long, is taken to be renamed when neither name is in
+    the other list; anything else that is not there has gone."""
+    if before[at] in after:
+        return after.index(before[at])
+    if len(before) == len(after) and after[at] not in before:
+        return at
+    return None
+
+
+def same_cell(before: dict, after: dict, row: int, key: str) -> tuple[int, str] | None:
+    """Where a table's cell is in the table of a new run, by the names of
+    its row and column and not by counting: on other cases, a category with
+    nobody in it has no row, and the ones after it move up."""
+    keys = [c["key"] for c in before.get("columns") or []]
+    old, new = _rows(before), _rows(after)
+    if key not in keys or row >= len(old):
+        return None
+    labels = [[(c.get("label"), [d.get("label") for d in t["columns"][:i]].count(c.get("label"))) for i, c in enumerate(t["columns"])] for t in (before, after)]
+    r, c = _found(old, new, row), _found(labels[0], labels[1], keys.index(key))
+    return None if r is None or c is None else (r, after["columns"][c]["key"])
+
+
+def moved_figures(text: str, runs: dict[str, tuple[dict, dict]]) -> str:
     """The note with each figure pointing at the new result its old one became
-    when the Report was run again (#94): {old id: (new id, same_tables)}.
-    Figures of results that did not run, and of tables the new run does not
-    have, are left as they were, and read as gone."""
+    when the Report was run again (#94): {old id: (old result, new result)}.
+    Figures of results that did not run, and of tables, rows and columns the
+    new run does not have, are left as they were, and read as gone."""
+    from urllib.parse import quote
+
     def moved(m):
-        new, tables = runs.get(m.group(1), (None, {}))
-        _, block, rest = m.group(2).split("/", 2)
-        return f"{{{{figure:{new}/{tables[int(block)]}/{rest}}}}}" if new and int(block) in tables else m.group(0)
+        place = figure_place(m.group(1) + m.group(2))
+        if not place or m.group(1) not in runs:
+            return m.group(0)
+        old, new = runs[m.group(1)]
+        _, block, row, key = place
+        to = same_tables(old, new).get(block)
+        cell = None if to is None else same_cell(old["blocks"][block], new["blocks"][to], row, key)
+        return m.group(0) if cell is None else f"{{{{figure:{new['id']}/{to}/{cell[0]}/{quote(cell[1], safe='')}}}}}"
     return FIGURES.sub(moved, text or "")
 
 

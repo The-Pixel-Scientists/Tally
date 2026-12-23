@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -143,11 +143,15 @@ export interface Engine {
   restoreResult(id: string, resultId: string): Promise<OutputItem[]>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
-  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme | null; path?: string }): Promise<Blob | string>;
+  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme | null; path?: string; made?: string }): Promise<Blob | string>;
+  /** The groups of a variable among the cases selected, to make a report for each. */
+  groups(id: string, variable: string): Promise<{ title: string; groups: Group[] }>;
+  /** Runs the Report again on one group's cases. `made` names it for exportOutput and reportBlocks, null when nothing ran; the file's own Report stays as it is. */
+  groupOutput(id: string, variable: string, at: string): Promise<GroupOutput>;
   /** Keeps a theme as this file's report's own, saved in its project (#98); null is Fairfold. */
   setReportTheme(id: string, theme: EngineTheme | null): Promise<DataFile>;
   /** The kept results as a report's blocks, in the words the Word export uses, for the page to lay out as a PDF. */
-  reportBlocks(id: string, request: { only?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
+  reportBlocks(id: string, request: { only?: string; made?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
   /** `table` names the table of a Fairfold snapshot to open; without it the engine asks (tablesToChoose). */

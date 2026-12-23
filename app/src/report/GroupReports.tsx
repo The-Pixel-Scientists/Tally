@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// One file for each group: the finished Report made again on the cases of
+// one country, region or wave at a time. The engine runs it on a group, the
+// page draws that group's charts, and the file goes into a new folder (the
+// desktop app) or a zip (a browser). The open file and its Report stay as
+// they are.
+
+import { useEffect, useId, useRef, useState } from 'react';
+
+import { useStore } from '../app/store.tsx';
+import type { ExportFormat } from '../engine/client.ts';
+import { isResult } from '../engine/types.ts';
+import type { Group } from '../engine/types.ts';
+import { Button } from '../fairfold/Button.tsx';
+import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { inDesktop } from '../shell/desktop.ts';
+import { msg, plural, t, tr } from '../i18n/index.ts';
+import { makeReport } from './makeReport.ts';
+import { download, fileName, pickNewFolder } from './saveFile.ts';
+import { fileSafe } from './slidePictures.ts';
+import { exportLook, themesFor, useThemes } from './theme.ts';
+import { makeZip, type ZipEntry } from './zip.ts';
+
+type Kind = Extract<ExportFormat, 'docx' | 'pptx' | 'html' | 'xlsx'> | 'pdf';
+const KINDS: { format: Kind; label: string; desktop?: boolean }[] = [
+  { format: 'docx', label: msg('Word documents') },
+  { format: 'pdf', label: msg('PDFs'), desktop: true },
+  { format: 'pptx', label: msg('Slides') },
+  { format: 'html', label: msg('Web pages') },
+  { format: 'xlsx', label: msg('Excel workbooks') },
+];
+
+/** Below this a group's figures are uncertain, and its people easier to tell: the engine's SMALL_BASE. */
+const FEW = 30;
+const field = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm font-normal';
+
+/** What came of it, in the order it is told. */
+interface Told {
+  headline: string;
+  lines: string[];
+}
+
+/** A file's name for each group: its label, told apart where two come to the same. */
+export function groupFileNames(base: string, groups: readonly Group[], ext: string): string[] {
+  const taken = new Set<string>();
+  return groups.map((g) => {
+    const label = fileSafe(g.label);
+    for (let n = 1; ; n++) {
+      const name = `${base}, ${label}${n > 1 ? ` (${n})` : ''}.${ext}`;
+      if (taken.has(name.toLowerCase())) continue;
+      taken.add(name.toLowerCase());
+      return name;
+    }
+  });
+}
+
+export function GroupReports({ onClose }: { onClose: () => void }) {
+  const { engine, file, output } = useStore();
+  const { chosen } = themesFor(file, useThemes());
+  const [variable, setVariable] = useState('');
+  const [found, setFound] = useState<{ title: string; groups: Group[] } | null>(null);
+  const [problem, setProblem] = useState('');
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [format, setFormat] = useState<Kind>('docx');
+  const [doing, setDoing] = useState<{ n: number; of: number; label: string } | null>(null);
+  const [told, setTold] = useState<Told | null>(null);
+  const stop = useRef(false);
+  const id = useId();
+  useEffect(
+    () => () => {
+      stop.current = true;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!engine || !file || !variable) return;
+    let current = true;
+    engine.groups(file.id, variable).then(
+      (got) => {
+        if (!current) return;
+        setFound(got);
+        setPicked(new Set(got.groups.map((g) => g.at)));
+      },
+      (error: unknown) => current && setProblem(error instanceof Error ? error.message : String(error)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [engine, file, variable]);
+  if (!engine || !file) return null;
+
+  const variables = file.variables.filter((v) => v.type !== 'date' && v.measure !== 'scale');
+  const groups = found?.groups.filter((g) => picked.has(g.at)) ?? [];
+  const words = output.some((item) => !item.left_out && (!isResult(item) || item.note));
+
+  function choose(name: string) {
+    setVariable(name);
+    setFound(null);
+    setProblem('');
+  }
+
+  async function make() {
+    if (!engine || !file || !found || !groups.length || doing) return;
+    stop.current = false;
+    setProblem('');
+    const base = fileSafe(file.name);
+    const set = `${base} by ${fileSafe(found.title)}`;
+    let folder: string | null | undefined;
+    try {
+      folder = await pickNewFolder(set);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    if (folder === null) return;
+    if (!folder && format === 'pdf') {
+      setProblem(t('This version of Tally cannot make a folder of PDFs yet. Update it from Preferences.'));
+      return;
+    }
+    const names = groupFileNames(base, groups, format);
+    const look = exportLook(chosen);
+    const zip: ZipEntry[] = [];
+    const missed = new Map<string, string[]>();
+    const notes = new Set<string>();
+    let made = 0;
+    let failed = '';
+    for (const [i, group] of groups.entries()) {
+      if (stop.current) break;
+      setDoing({ n: i + 1, of: groups.length, label: group.label });
+      try {
+        const report = await engine.groupOutput(file.id, variable, group.at);
+        for (const s of report.skipped) {
+          const what = `${s.title}: ${s.reason}`;
+          missed.set(what, [...(missed.get(what) ?? []), group.label]);
+        }
+        if (!report.made) continue;
+        const path = folder ? `${folder}${folder.includes('\\') ? '\\' : '/'}${names[i]!}` : undefined;
+        const done = await makeReport(engine, file.id, report.results.filter(isResult), format, look, path, report.made);
+        if (done.file instanceof Blob) zip.push({ name: names[i]!, data: new Uint8Array(await done.file.arrayBuffer()) });
+        for (const note of done.notes) notes.add(note);
+        made += 1;
+      } catch (error) {
+        failed = t('It stopped at {group}: {reason}', { group: group.label, reason: error instanceof Error ? error.message : String(error) });
+        break;
+      }
+    }
+    if (zip.length) download(new Blob([makeZip(zip) as BlobPart], { type: 'application/zip' }), `${set}.zip`);
+    setDoing(null);
+    const where = folder ? fileName(folder) : `${set}.zip`;
+    setTold({
+      headline: made ? plural(made, 'Made {n} file, in {where}.', 'Made {n} files, in {where}.', { where }) : t('No files were made.'),
+      lines: [...(failed ? [failed] : stop.current ? [t('You stopped it there.')] : []), ...[...missed].map(([what, where]) => t('Left out for {groups}. {what}', { groups: where.join(', '), what })), ...notes],
+    });
+  }
+
+  if (told) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => !open && onClose()}
+        title={told.headline}
+        actions={
+          <Button variant="primary" data-autofocus onClick={onClose}>
+            {t('Close')}
+          </Button>
+        }
+      >
+        {told.lines.length > 0 && (
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {told.lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        )}
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && !doing && onClose()}
+      title={t('One file for each group')}
+      description={t('Makes this report again on the cases of one group at a time. Your file and this Report stay as they are.')}
+      wide
+      actions={
+        doing ? (
+          <Button data-autofocus onClick={() => (stop.current = true)}>
+            {t('Stop after this one')}
+          </Button>
+        ) : (
+          <>
+            <Button onClick={onClose}>{t('Cancel')}</Button>
+            <Button variant="primary" disabled={!groups.length} onClick={() => void make()}>
+              {groups.length ? plural(groups.length, 'Make {n} file', 'Make {n} files') : t('Make the files')}
+            </Button>
+          </>
+        )
+      }
+    >
+      <p role="status" className={doing ? 'text-sm' : 'sr-only'}>
+        {doing ? t('Making {n} of {of}: {label}', { n: doing.n, of: doing.of, label: doing.label }) : ''}
+      </p>
+      {doing ? (
+        <progress className="w-full accent-(--color-accent)" value={doing.n - 1} max={doing.of} aria-label={t('Files made')} />
+      ) : (
+        <>
+          <label className="grid gap-1 text-sm font-semibold">
+            {t('A file for each group of')}
+            <select value={variable} onChange={(e) => choose(e.target.value)} className={field} aria-describedby={problem ? `${id}-problem` : undefined}>
+              <option value="">{t('Choose a variable')}</option>
+              {variables.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name}
+                  {v.label ? ` (${v.label})` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {problem && (
+            <p id={`${id}-problem`} role="alert" className="text-sm text-danger">
+              {problem}
+            </p>
+          )}
+          {found && (
+            <fieldset className="grid gap-2">
+              <legend className="mb-1 text-sm font-semibold">{t('Groups')}</legend>
+              <div className="flex gap-2">
+                <Button onClick={() => setPicked(new Set(found.groups.map((g) => g.at)))}>{t('All')}</Button>
+                <Button onClick={() => setPicked(new Set())}>{t('None')}</Button>
+              </div>
+              <div className="grid max-h-60 grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-x-4 gap-y-0.5 overflow-y-auto">
+                {found.groups.map((g) => (
+                  <label key={g.at} className="flex min-h-target cursor-pointer items-start gap-2 py-0.5 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={picked.has(g.at)}
+                      onChange={(e) => {
+                        const next = new Set(picked);
+                        if (e.target.checked) next.add(g.at);
+                        else next.delete(g.at);
+                        setPicked(next);
+                      }}
+                      className="mt-0.5 size-4 shrink-0 accent-(--color-accent)"
+                    />
+                    <span>
+                      {g.label} <span className="text-muted">{plural(g.n, '{n} case', '{n} cases')}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {groups.some((g) => g.n < FEW) && (
+                <p className="text-sm text-muted">{t('Some groups have fewer than {few} cases. Their figures are uncertain, and a small group’s answers can point to a person.', { few: FEW })}</p>
+              )}
+            </fieldset>
+          )}
+          <label className="grid gap-1 text-sm font-semibold">
+            {t('Make them as')}
+            <select value={format} onChange={(e) => setFormat(e.target.value as Kind)} className={field}>
+              {KINDS.filter((k) => !k.desktop || inDesktop()).map((k) => (
+                <option key={k.format} value={k.format}>
+                  {tr(k.label)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {words && (
+            <p className="text-sm text-muted">
+              {t('Your headings and notes go into every file as you wrote them, so check they are true of each group. Figures quoted in notes become the group’s own, and chart headlines you typed are left out.')}
+            </p>
+          )}
+        </>
+      )}
+    </Dialog>
+  );
+}

@@ -352,11 +352,13 @@ def test_the_whole_output_runs_again_on_another_file_and_says_what_it_could_not(
     head = client.post(f"/files/{a['id']}/output", json={"kind": "heading", "text": "Wave one"}, headers=ME).json()["item"]
     client.patch(f"/files/{a['id']}/output", json={"order": [head["id"]] + [r["id"] for r in ran]}, headers=ME)
     client.patch(f"/files/{a['id']}/output/{ran[2]['id']}", json={"note": "Women score higher."}, headers=ME)
+    client.patch(f"/files/{a['id']}/output/{ran[2]['id']}", json={"left_out": True}, headers=ME)
     before = client.get(f"/files/{b['id']}", headers=ME).json()["file"]
     out = client.post(f"/files/{b['id']}/output/replay", json={"from": a["id"]}, headers=ME).json()
     assert [r.get("kind") or r["procedure"] for r in out["results"]] == ["heading", "frequencies", "ttest_independent"]
     assert out["skipped"] == [{"id": ran[1]["id"], "title": ran[1]["title"], "reason": out["skipped"][0]["reason"]}] and "income" in out["skipped"][0]["reason"]
     assert figures_only(out["results"][1]["blocks"], "source") == figures_only(ran[0]["blocks"], "source") and out["results"][2]["note"] == "Women score higher."
+    assert [bool(r.get("left_out")) for r in out["results"]] == [False, False, True], "what is left out of that report is left out of this one"
     assert out["results"][0]["id"] != head["id"] and out["results"][1]["id"] != ran[0]["id"], "each is a new item of this file's"
     assert client.get(f"/files/{b['id']}/output", headers=ME).json()["results"] == out["results"]
     after = client.get(f"/files/{b['id']}", headers=ME).json()["file"]
@@ -1504,6 +1506,13 @@ def test_a_new_run_keeps_the_changes_made_to_its_charts(client):
     renamed = {"blocks": [{"type": "chart", "chart": {"kind": "bar", "title": "region (wave 2)"}}]}
     carry_chart_edits({"blocks": [chart], "chart_edits": {"0": {"title": "Where"}}}, renamed)
     assert renamed["chart_edits"] == {"0": {"title": "Where"}} and len(renamed["blocks"]) == 1
+
+    # Every group of a split file has a chart of the same name: one group's changes never go to another's.
+    def waves(*names):
+        return {"context": {"split": ["wave"]}, "blocks": [b for n in names for b in ({"type": "heading", "text": f"Wave = {n}"}, {"type": "heading", "text": "region"}, chart)]}
+    second = waves("Second", "Third")
+    carry_chart_edits({**waves("First", "Second"), "chart_edits": {"2": {"headline": "The North led"}, "5": {"headline": "The South led"}}}, second)
+    assert second["chart_edits"] == {"2": {"headline": "The South led"}} and "“region” were not kept" in second["blocks"][-1]["text"]
 
 
 def test_a_web_page_has_each_chart_as_a_picture_in_both_colour_schemes(client):

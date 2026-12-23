@@ -19,6 +19,11 @@ from .theme import LOGO_H, apply_docx, apply_pptx, css_variables, logo_html, log
 TITLE = "Tally output"
 
 
+def title_of(meta: dict) -> str:
+    """A report's title: the group's, in one made for each group (bygroup.py)."""
+    return meta.get("titled") or TITLE
+
+
 def cell_text(row: dict, column: dict) -> str:
     fmt = column.get("format", "num")
     if fmt != "text" and row.get("_format"):
@@ -274,7 +279,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
                 if t:
                     table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
         blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
-    return {"title": TITLE, "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
+    return {"title": title_of(meta), "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
 
 
 # ---------------------------------------------------------------- Word
@@ -292,10 +297,10 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     for section in doc.sections:
         section.left_margin = section.right_margin = Cm(2)
         section.top_margin = section.bottom_margin = Cm(2)
-    readable_docx(doc)
+    readable_docx(doc, title_of(meta))
     if theme:
         apply_docx(doc, theme)
-    doc.add_heading(TITLE, level=0)
+    doc.add_heading(title_of(meta), level=0)
     doc.add_paragraph(f"File: {meta.get('name', '')}. {counted(items)}.")
     for result in items:
         if own(result) == "heading":
@@ -407,7 +412,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     return out.getvalue()
 
 
-def readable_docx(doc) -> None:
+def readable_docx(doc, title: str) -> None:
     """What a screen reader and Word's accessibility check look for (#97):
     the document's title, its language (UK English, so it is read out with
     the right voice), and captions that look like the text around them
@@ -417,7 +422,7 @@ def readable_docx(doc) -> None:
     from docx.oxml.ns import qn
     from docx.shared import Pt, RGBColor
 
-    doc.core_properties.title = TITLE
+    doc.core_properties.title = title
     doc.core_properties.language = "en-GB"
     rpr = doc.styles["Normal"].element.get_or_add_rPr()
     lang = rpr.find(qn("w:lang"))
@@ -791,8 +796,8 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
     import base64
 
     e = html.escape
-    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(TITLE)}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body><main>",
-           f"{logo_html(theme) if theme else ''}<h1>{e(TITLE)}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
+    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(title_of(meta))}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body><main>",
+           f"{logo_html(theme) if theme else ''}<h1>{e(title_of(meta))}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
     for result in items:
         if own(result) == "heading":
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")
