@@ -178,6 +178,40 @@ def test_saved_files_get_the_usual_mode_and_keep_one_they_had(client, tmp_path):
     assert stat.S_IMODE(os.stat(report).st_mode) == 0o664 and Path(report).read_bytes() == b"more words"
 
 
+def test_the_reports_theme_is_not_a_change_to_the_data(client, tmp_path):
+    """Undo leaves the theme as it is now, and a copy looks like what it was
+    copied from, whatever was last chosen for another file."""
+    from test_engine import ACME
+
+    fid, _ = worked_on(client)
+    url = f"/files/{fid}"
+    def theme(of=url):
+        report = client.get(of).json()["file"].get("report")
+        return (report["theme"] or {}).get("name") if report else "never chosen"
+    def change(name):
+        assert client.post(f"{url}/transform", json={"op": "compute", "target": name, "expr": "age * 2"}).status_code == 200
+
+    change("one")
+    client.put(f"{url}/report", json={"theme": ACME})
+    assert client.post(f"{url}/undo").status_code == 200
+    assert theme() == "Acme", "chosen after the change, and still the choice"
+    change("two")
+    client.put(f"{url}/report", json={"theme": None})
+    client.post(f"{url}/undo")
+    assert theme() is None, "Fairfold too"
+
+    copy = lambda: f"/files/{client.post(f'{url}/duplicate').json()['file']['id']}"
+    assert theme(copy()) is None
+    other = f"/files/{worked_on(client)[0]}"
+    assert theme(other) == "never chosen"
+    saved = client.post(f"{other}/save", json={"path": str(tmp_path / "Plain.tally")}).json()["file"]
+    assert saved["unsaved"] is False and "report" not in saved
+    client.put(f"{other}/report", json={"theme": None})
+    assert client.get(other).json()["file"]["unsaved"] is False, "a project with no theme is already in Fairfold"
+    url = other
+    assert theme(copy()) is None, "and so is its copy"
+
+
 def test_a_project_reopens_as_the_finished_report(client, tmp_path):
     """Issue #98: the report's order, headings, notes, chart changes, what
     is left out and its theme are all saved, each counts as an unsaved
@@ -215,7 +249,7 @@ def test_a_project_reopens_as_the_finished_report(client, tmp_path):
     assert "--accent:#0b5d1e" in page, "a download that sends no theme uses the report's"
     assert "#0b5d1e" not in client.post(f"/files/{opened['id']}/output/export", json={"format": "html", "theme": None}).text
 
-    assert client.put(f"/files/{opened['id']}/report", json={"theme": None}).json()["file"].get("report") is None
+    assert client.put(f"/files/{opened['id']}/report", json={"theme": None}).json()["file"]["report"] == {"theme": None}, "Fairfold is a choice too"
     faint = {**ACME, "light": {**ACME["light"], "ink": "#fefefe"}}
     assert client.put(f"/files/{opened['id']}/report", json={"theme": faint}).status_code == 400
 

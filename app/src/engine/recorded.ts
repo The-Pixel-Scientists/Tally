@@ -119,7 +119,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     },
     setReportTheme: async (id, theme) => {
       const file = find(id);
-      file.report = theme ? { theme: copy(theme) } : null;
+      file.report = { theme: theme ? copy(theme) : null };
       return copy(file);
     },
     assistant: async () => {

@@ -10,8 +10,9 @@ Themes are kept on the computer they were added on, and the Theme menu
 chooses between them. The choice belongs to the report that is open, and a
 new report starts in the last one chosen. A saved project carries its
 report's theme, so it opens in the same look on another computer, with no
-theme file to send. A theme changes only downloads; the app itself keeps
-Fairfold's look.
+theme file to send. If you already have a different theme of the same name,
+the project's is listed beside it as, for example, "Harbour (2)". A theme
+changes only downloads; the app itself keeps Fairfold's look.
 
 ## The file
 

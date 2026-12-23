@@ -327,15 +327,34 @@ export function keptTheme(file: DataFile | null): ReportTheme | undefined {
   return kept ? readTheme(JSON.stringify({ tally_theme: 1, ...kept })).theme : undefined;
 }
 
+const sameLook = (a: ReportTheme, b: ReportTheme) => JSON.stringify({ ...a, name: '' }) === JSON.stringify({ ...b, name: '' });
+
 /**
- * The themes to choose from for an open file, and the one its report has: its
- * own, else the last one chosen on this computer. A project saved with no
- * theme was saved in Fairfold, and stays in it.
+ * A report's own theme among those on this computer: the same one, or, where
+ * another of its name is here already, itself under a name of its own, such
+ * as "Harbour (2)", so neither takes the other's place.
+ */
+function besideKept(own: ReportTheme, themes: ReportTheme[]): ReportTheme {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? own.name : `${own.name.slice(0, 54)} (${n})`;
+    const there = themes.find((theme) => theme.name === name);
+    if (!there) return { ...own, name };
+    if (sameLook(there, own)) return there;
+  }
+}
+
+/**
+ * The themes to choose from for an open file, and the one its report has: the
+ * one chosen for it (Fairfold too), else the last one chosen on this computer.
+ * A project saved with no theme was saved in Fairfold, and stays in it.
  */
 export function themesFor(file: DataFile | null, { themes, chosen }: Themes): Themes {
   const own = keptTheme(file);
-  if (own) return { themes: [...themes.filter((t) => t.name !== own.name), own], chosen: own };
-  return { themes, chosen: file?.project ? undefined : chosen };
+  if (own) {
+    const mine = besideKept(own, themes);
+    return { themes: themes.includes(mine) ? themes : [...themes, mine], chosen: mine };
+  }
+  return { themes, chosen: file?.project || file?.report ? undefined : chosen };
 }
 
 export function useThemes(): Themes {
@@ -357,7 +376,7 @@ export function addTheme(theme: ReportTheme) {
   save({ chosen: theme.name, themes: [...themes, theme] });
 }
 
-/** Keeps a checked theme on this computer without choosing it, unless one of its name is here already. */
+/** Keeps a checked theme on this computer without choosing it, unless it is here already (themesFor gives it a name no other has). */
 export function keepTheme(theme: ReportTheme) {
   if (!(kept.themes ?? []).some((t) => t.name === theme.name)) save({ ...kept, themes: [...(kept.themes ?? []), theme] });
 }

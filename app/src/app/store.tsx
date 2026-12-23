@@ -535,7 +535,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       }
       try {
         // The first save records the theme the report has had so far, so it opens in it elsewhere (#98).
-        const theme = file.project || file.report?.theme ? undefined : chosenTheme();
+        const theme = file.project || file.report ? undefined : chosenTheme();
         if (theme) await engine.setReportTheme(file.id, await engineTheme(theme));
         const next = await engine.saveProject(file.id, path);
         showChanged(next);

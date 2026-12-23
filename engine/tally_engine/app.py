@@ -605,7 +605,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     async def set_report(file_id: str, request: Request):
         """{theme}: the report's theme, kept on the file and saved in its
         project (#98), checked as a download's is (theme.read_theme); null
-        goes back to Fairfold. A download that sends no theme uses it."""
+        is Fairfold, kept as a choice, so that it is told apart from a file
+        no theme was ever chosen for. A download that sends no theme uses it."""
         files = files_for(request)
         data = await body(request)
         files.read_meta(file_id)
@@ -616,10 +617,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         def work():
             with files.changing(file_id):
                 meta = files.read_meta(file_id)
-                if theme:
-                    meta["report"] = {"theme": kept_theme(theme)}
-                else:
-                    meta.pop("report", None)
+                meta["report"] = {"theme": kept_theme(theme) if theme else None}
                 files.write_meta(meta)
             return {"file": describe(files, meta)}
         return await run_in_threadpool(work)

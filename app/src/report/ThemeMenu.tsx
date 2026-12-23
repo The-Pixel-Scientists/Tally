@@ -52,6 +52,7 @@ export function ThemeMenu() {
       setTold({ title: t('{name} cannot be used', { name: file.name }), lines: check.problems });
       return;
     }
+    if (chosen) keepTheme(chosen);
     addTheme(check.theme);
     void setReportTheme(check.theme);
     if (check.warnings.length) setTold({ title: t('Added {name}, with a caution', { name: check.theme.name }), lines: check.warnings });

@@ -189,7 +189,7 @@ describe('Download', () => {
     await user.click(await screen.findByRole('menuitem', { name: /^Web page/ }));
     await waitFor(() => expect(made).toHaveBeenCalledTimes(2));
     expect(made.mock.calls[1]![1].theme).toBeNull();
-    expect((await engine.file(recording.file.id)).report).toBeNull();
+    expect((await engine.file(recording.file.id)).report).toEqual({ theme: null });
   });
 
   it('sends no pictures where the format has no charts, and says why a download failed', async () => {
