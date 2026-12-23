@@ -473,6 +473,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("hierarchical", "A tree of how the cases join up, when you do not know how many groups to expect.", {"vars": nums, "label": []})
         if len(cats) == 2:
             add("correspondence", "A map of which groups of the two go together.", {"row": cats[:1], "column": cats[1:2]})
+        answered = [n for n in vs if kind(n) in ("nominal", "ordinal") and variables[n]["type"] != "date"]
+        if len(answered) >= 3:
+            add("latent_class", "To find a few kinds of case from how they answered questions with a few answers each, such as yes or no: latent class analysis.", {"vars": answered})
     elif goal == "survival":
         t, e, by = got["time"], got["event"], got["by"]
         if not by:
@@ -591,7 +594,7 @@ ONE_AT_A_TIME = {
     "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
-KEEP_GAPS = {"frequencies", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
+KEEP_GAPS = {"latent_class", "frequencies", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
 MOST_SETS = 100
 
 

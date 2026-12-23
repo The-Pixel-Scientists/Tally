@@ -341,6 +341,16 @@ describe('charts', () => {
     expect(describeChart(charts[0]!)).not.toMatch(/interval/);
   });
 
+  it('gives a long heat map flatter rows and room for its names', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => `How safe you feel at work: answer ${i + 1}`);
+    const long = { kind: 'heat', title: 'Answers', rows, cols: ['Class 1', 'Class 2'], values: rows.map(() => [20, 80]), min: 0, max: 100, decimals: 0, scale: 'sequential' } as Chart;
+    const plot = build(long, palette, 600).plot;
+    expect(Number(plot!.getAttribute('height'))).toBeLessThan(700);
+    const said = [...plot!.querySelectorAll('[aria-label="y-axis tick label"] text')].map((t) => t.textContent);
+    expect(new Set(said).size).toBe(20);
+    expect(Number(build({ ...long, rows: rows.slice(0, 5) } as Chart, palette, 600).plot!.getAttribute('height'))).toBeGreaterThan(320);
+  });
+
   it('colours scatter groups in the fixed series order', () => {
     const legend = build(charts[7]!, palette, 600).legend;
     expect(legend.map((l) => l.colour)).toEqual([palette.series[0], palette.series[1]]);

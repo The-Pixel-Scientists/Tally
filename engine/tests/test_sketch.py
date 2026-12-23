@@ -68,6 +68,7 @@ RUNS = {
     "correspondence": {"row": ["region"], "column": ["transport"]},
     "kmeans": {"vars": SCORES},
     "hierarchical": {"vars": SCORES},
+    "latent_class": ({"vars": ITEMS}, {"how": "fixed", "k": 2}),
     "discriminant": {"group": ["region"], "vars": SCORES},
     "tree": {"dependent": ["satisfied"], "covariates": ["age"], "factors": ["region"]},
     "roc": ({"tests": ["score1", "age"], "state": ["satisfied"]}, {"event": "0"}),
@@ -250,6 +251,11 @@ def test_the_lines_follow_the_options(files, frame):
             out, said = printed(proc, options, **slots)
             tests = out.table("Tests against")["rows"][:-1]
             assert len(tests) == (1 if options.get("side") else 2) and all(says(said, r["t"]) and says(said, r["p"]) for r in tests), (proc, options)
+    # latent classes: the same top, weighted or not, whether or not cases with gaps count
+    for weight in (None, "wt"):
+        for gaps in ("use", "out"):
+            out = Study(files, frame, weight=weight).run("latent_class", {"how": "fixed", "k": 2, "most": 2, "gaps": gaps}, vars=ITEMS)
+            assert "Not in these lines" not in out.result["code"] and says(shown(out, frame)[0], out.table("How many")["rows"][-1]["ll"], 1e-6)
     # the category the others are compared with
     out = s.run("regression_multinomial", {"reference": "Bus"}, dependent=["transport"], covariates=["age"])
     said, space = shown(out, frame)

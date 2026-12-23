@@ -613,6 +613,27 @@
   "checked_by": "engine/tests/test_other_families.py::test_kruskal_wallis_and_dunn"
  },
  {
+  "procedure": "latent_class",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6"
+   ]
+  },
+  "options": {
+   "most": 4,
+   "left": true
+  },
+  "checked_by": "engine/tests/test_latent.py::test_questions_with_several_answers_some_skipped_match_r"
+ },
+ {
   "procedure": "mann_whitney",
   "file": "study.csv",
   "known": true,
