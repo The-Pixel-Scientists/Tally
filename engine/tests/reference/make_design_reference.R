@@ -148,6 +148,22 @@ ref$house_weighted_regions <- house(d$satisfied, d$region, d$wt, 2, 4)
 ref$house_plain <- house(d$satisfied, d$gender, rep(1, nrow(d)), 1, 2)
 pt <- prop.test(table(d$gender, d$satisfied)[, 2:1], correct = FALSE)
 ref$house_plain$prop_test <- list(chi = num(pt$statistic), p = pt$p.value)
+# Letters under a column's percentage name the columns it is higher than. The
+# p of every pair, by R's own pairwise tests without a weight (two proportions,
+# and Welch's t for means), and by the test above with one. Lower triangles,
+# group 2 against 1, 3 against 1 and so on, before any adjustment and after
+# Bonferroni's: the share answering 4 to q1 by answer to q2, and score1 by region.
+lower <- function(m) unname(m[lower.tri(m, diag = TRUE)])
+yes <- table(d$q2, d$q1 == 4)[, 2:1]
+quiet <- suppressWarnings
+ref$letters <- list(
+  share = num(yes[, 1] / rowSums(yes)),
+  plain = lower(quiet(pairwise.prop.test(yes, correct = FALSE, p.adjust.method = "none"))$p.value),
+  bonferroni = lower(quiet(pairwise.prop.test(yes, correct = FALSE, p.adjust.method = "bonferroni"))$p.value),
+  weighted = unlist(lapply(1:4, function(a) lapply((a + 1):5, function(b) house(as.numeric(d$q1 == 4), d$q2, d$wt, b, a)$p))),
+  means = num(tapply(d$score1, d$region, mean)),
+  welch = lower(pairwise.t.test(d$score1, d$region, pool.sd = FALSE, p.adjust.method = "none")$p.value),
+  welch_bonferroni = lower(pairwise.t.test(d$score1, d$region, pool.sd = FALSE, p.adjust.method = "bonferroni")$p.value))
 
 # ------------------------------------------------------------------ fixed effects
 # A dummy for every group, the plain way. Stats Studio takes the groups out
