@@ -7,6 +7,31 @@ import type { ShortcutGroup } from '../ui/ShortcutsDialog.tsx';
 import { isMac } from '../ui/icons.tsx';
 import { t } from '../i18n/index.ts';
 
+/**
+ * The menu items behind Ctrl and a key, by the shell's ids (WITH_KEYS in
+ * src-tauri/src/menu.rs). On macOS and Linux the native menu sees these keys
+ * first. On Windows WebView2 keeps a key typed in the page, so the page passes
+ * it on (#324).
+ */
+const menuKeys: Record<string, string> = {
+  o: 'open',
+  s: 'save',
+  'shift+s': 'save-as',
+  'shift+n': 'new-window',
+  w: 'close-window',
+  q: 'quit',
+  ',': 'preferences',
+  '/': 'shortcuts',
+};
+
+/** The menu item a key press stands for, if any. Ctrl with Alt is AltGr, which types a character. */
+export function menuItemFor(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>): string | undefined {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return undefined;
+  const key = e.key.toLowerCase();
+  // A letter needs Shift to match; on some keyboards a comma or a slash is typed with it.
+  return menuKeys[e.shiftKey && /^[a-z]$/.test(key) ? `shift+${key}` : key];
+}
+
 export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
   const mod = isMac ? '⌘' : 'Ctrl';
   return [

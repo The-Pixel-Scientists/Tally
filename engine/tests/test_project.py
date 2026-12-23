@@ -236,3 +236,63 @@ def test_a_report_too_large_to_open_again_is_not_saved(client, tmp_path, monkeyp
     monkeypatch.setattr("tally_engine.project.MOST_JSON", 1000)
     r = client.post(f"/files/{fid}/save", json={"path": str(path)})
     assert r.status_code == 400 and "too large to save" in r.text and path.read_bytes() == before
+
+
+def test_a_project_keeps_the_changes_made_to_its_data(client, tmp_path):
+    """Steps are the record of how the data came to be as they are (#331). They are listed when the project is opened, though Undo has nothing to go back to."""
+    fid, _ = worked_on(client)
+    url = f"/files/{fid}"
+    for i in range(22):                              # more than Undo keeps
+        assert client.post(f"{url}/transform", json={"op": "compute", "target": f"n{i}", "expr": f"age + {i}"}).status_code == 200
+    now = client.get(url).json()["file"]
+    assert len(now["steps"]) == 20 and len(now["earlier"]) == 5
+    made = [s["say"] for s in now["earlier"] + now["steps"]]
+    assert "n0" in made[3] and "n21" in made[-1]
+    back = client.post(f"{url}/undo", json={"to": now["steps"][5]["id"]}).json()["file"]
+    assert [s["say"] for s in back["earlier"] + back["steps"]] == made[:10], "Undo takes changes off the record, and no others"
+    copy = client.post(f"{url}/duplicate", json={}).json()["file"]
+    copy = client.get(f"/files/{copy['id']}").json()["file"]
+    assert copy["steps"] == [] and [s["say"] for s in copy["earlier"]] == made[:10]
+
+    path = tmp_path / "Clinic.tally"
+    client.post(f"{url}/save", json={"path": str(path)})
+    client.delete(url)
+    opened = client.get(f"/files/{client.post('/files/open', json={'path': str(path)}).json()['file']['id']}").json()["file"]
+    assert opened["steps"] == [] and [s["say"] for s in opened["earlier"]] == made[:10] and not opened["can_undo"] and opened["unsaved"] is False
+    assert [s["at"] for s in opened["earlier"]] == [s["at"] for s in back["earlier"] + back["steps"]]
+    # Changed and saved again, it holds the old changes and the new one, in order.
+    url = f"/files/{opened['id']}"
+    client.post(f"{url}/transform", json={"op": "compute", "target": "again", "expr": "age"})
+    client.post(f"{url}/save", json={})
+    with zipfile.ZipFile(path) as z:
+        steps = json.loads(z.read("meta.json"))["steps"]
+    assert [s["say"] for s in steps[:-1]] == made[:10] and "again" in steps[-1]["say"]
+    assert client.post(f"{url}/undo", json={}).json()["file"]["steps"] == []
+    assert client.post(f"{url}/undo", json={}).status_code == 400
+
+
+def test_the_changes_in_a_project_are_checked_on_the_way_in(client, tmp_path):
+    fid, _ = worked_on(client)
+    path = tmp_path / "Clinic.tally"
+    client.post(f"/files/{fid}/save", json={"path": str(path)})
+    with zipfile.ZipFile(path) as z:
+        members = {n: z.read(n) for n in z.namelist()}
+
+    def opened(steps):
+        meta = json.loads(members["meta.json"])
+        meta["steps"] = steps
+        bad = tmp_path / "Given.tally"
+        with zipfile.ZipFile(bad, "w") as z:
+            for n, b in {**members, "meta.json": json.dumps(meta).encode()}.items():
+                z.writestr(n, b)
+        r = client.post("/files/open", json={"path": str(bad)})
+        assert r.status_code == 200, r.text
+        got = client.get(f"/files/{r.json()['file']['id']}").json()["file"]
+        client.delete(f"/files/{got['id']}")
+        return got["earlier"]
+
+    assert opened(None) == [] and opened("no") == [] and opened([1, None, {}, {"say": 3}, {"say": " "}]) == []
+    (one,) = opened([{"id": "../../x", "op": ["a"], "say": "S" * 5000, "at": {"a": 1}, "by": "someone", "more": "x" * 9}])
+    assert set(one) == {"id", "op", "say", "at"} and one["id"] != "../../x" and len(one["say"]) == 2000 and one["at"] == ""
+    assert opened([{"say": "Made x.", "by": "assistant"}])[0]["by"] == "assistant"
+    assert len(opened([{"say": f"Step {i}"} for i in range(1200)])) == 1000

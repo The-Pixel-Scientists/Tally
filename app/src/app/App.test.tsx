@@ -2,7 +2,7 @@
 //
 // The window as a person meets it, on the recorded answers.
 
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -310,6 +310,104 @@ describe('Tally', () => {
     expect(distinguish(a, [a, b])).toBe('from survey.csv');
     expect(distinguish(b, [a, b, c])).toMatch(/^opened 20 Dec/);
     expect(distinguish(other, [a, other])).toBeNull();
+    // Opened in the same minute, they need the seconds; opened today, not the day.
+    const at = (id: string, created_at: string) => ({ ...(c as object), id, created_at }) as never;
+    const [x, y] = [at('x', '2026-12-20T10:30:05Z'), at('y', '2026-12-20T10:30:48Z')];
+    expect([distinguish(x, [x, y]), distinguish(y, [x, y])]).toEqual([expect.stringMatching(/:05$/), expect.stringMatching(/:48$/)]);
+    const now = at('now', new Date().toISOString());
+    expect(distinguish(now, [now, x])).toMatch(/^opened \d\d:\d\d$/);
+    const long = (type: string) => ({ ...(base as object), id: type, name: 'x', created_at: '', source: { kind: 'upload', file_name: `clinic_survey_of_patients_final_2026.${type}` } }) as never;
+    expect(distinguish(long('csv'), [long('csv'), long('xlsx')])).toBe('from clinic_survey…2026.csv');
+  });
+
+  it('says what differs first beside files of the same name, where the narrow column shows it', async () => {
+    const engine = recordedEngine(recording as unknown as Recording);
+    const [one] = await engine.files();
+    vi.spyOn(engine, 'files').mockResolvedValue([
+      { ...one!, name: 'survey', source: { kind: 'upload', file_name: 'survey.csv', format: 'CSV' } },
+      { ...one!, id: 'other', name: 'survey', source: { kind: 'upload', file_name: 'survey.xlsx', format: 'Excel' } },
+    ]);
+    render(<App engine={engine} />);
+    const rows = await screen.findAllByRole('button', { name: /^survey/ });
+    expect(rows.map((r) => r.lastElementChild!.textContent)).toEqual([expect.stringMatching(/^from survey\.csv · /), expect.stringMatching(/^from survey\.xlsx · /)]);
+  });
+
+  describe('in the desktop app', () => {
+    const shell = globalThis as unknown as { __TAURI_INTERNALS__?: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__?: unknown };
+    const inShell = async (system: string, engine = recordedEngine(recording as unknown as Recording)) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`Mozilla/5.0 (${system}) AppleWebKit/537.36`);
+      const asked: [string, unknown][] = [];
+      shell.__TAURI_INTERNALS__ = {
+        transformCallback: () => 1,
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        invoke: async (cmd: string, args: unknown) => (asked.push([cmd, args]), cmd === 'pick_data_file_command' ? '/home/me/Clinic.tally' : null),
+      };
+      shell.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
+      localStorage.setItem('tally.mode', 'expert');
+      render(<App engine={engine} />);
+      await screen.findByRole('grid');
+      return () => asked.filter(([cmd]) => cmd === 'choose_menu_item').map(([, args]) => (args as { id: string }).id);
+    };
+    afterEach(() => {
+      cleanup(); // the page lets go of the shell's events before the shell goes
+      delete shell.__TAURI_INTERNALS__;
+      vi.restoreAllMocks();
+    });
+
+    it('opens a saved project with its Report and the record of its changes', async () => {
+      const user = userEvent.setup();
+      const engine = recordedEngine(recording as unknown as Recording);
+      const [one] = await engine.files();
+      const kept = (await engine.output(one!.id)).slice(0, 2);
+      const whole = await engine.file(one!.id);
+      vi.spyOn(engine, 'openPath').mockResolvedValue({
+        ...whole,
+        id: 'project',
+        name: 'Clinic',
+        source: { kind: 'project', file_name: 'Clinic.tally' },
+        project: { path: '/home/me/Clinic.tally' },
+        steps: [],
+        earlier: [{ id: 's1', op: 'compute', say: 'Made twice from age * 2.', at: '2026-12-01T09:30:00Z' }],
+      } as never);
+      const output = engine.output.bind(engine);
+      vi.spyOn(engine, 'output').mockImplementation((id) => (id === 'project' ? Promise.resolve(kept) : output(id)));
+      await inShell('Windows NT 10.0; Win64; x64', engine);
+      await user.click(screen.getByRole('button', { name: /^Open a file/ }));
+      await screen.findByRole('heading', { name: 'Clinic' });
+      expect(screen.getByRole('button', { name: /^Report ?2 results/ })).toBeTruthy();
+      // A project has no file type of its own, and leaves no gap where one would be.
+      expect(document.querySelector('header')!.textContent).not.toMatch(/·\s*·/);
+      await user.click(screen.getByRole('tab', { name: 'Steps (1)' }));
+      const step = await screen.findByText('Made twice from age * 2.');
+      expect(within(step.closest('li')!).getByText(/1 Dec 2026/)).toBeTruthy();
+      expect(within(step.closest('li')!).queryByRole('button')).toBeNull();
+      expect(screen.getByText(/can no longer be undone/)).toBeTruthy();
+    });
+
+    it('passes the menu shortcuts on in Windows, where the menu never sees them (#324)', async () => {
+      const chosen = await inShell('Windows NT 10.0; Win64; x64');
+      const press = (key: string, more: KeyboardEventInit = {}) => {
+        const e = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true, ...more });
+        document.activeElement!.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      const keys: [string, KeyboardEventInit?][] = [['o'], ['s'], ['S', { shiftKey: true }], ['N', { shiftKey: true }], ['w'], ['q'], [','], ['/']];
+      expect(keys.map(([k, more]) => press(k, more))).toEqual(keys.map(() => true));
+      await waitFor(() => expect(chosen()).toEqual(['open', 'save', 'save-as', 'new-window', 'close-window', 'quit', 'preferences', 'shortcuts']));
+      // A key held down does its work once, and AltGr types a character.
+      expect(press('o', { repeat: true })).toBe(true);
+      expect(press('q', { altKey: true })).toBe(false);
+      expect(press('n')).toBe(false);
+      expect(chosen()).toHaveLength(8);
+    });
+
+    it('leaves them to the menu on macOS and Linux, so that nothing happens twice', async () => {
+      const chosen = await inShell('X11; Linux x86_64');
+      const e = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
+      document.activeElement!.dispatchEvent(e);
+      expect(e.defaultPrevented).toBe(false);
+      expect(chosen()).toEqual([]);
+    });
   });
 
   it('makes a file from a table pasted from a spreadsheet, but leaves a paste into a text field alone', async () => {

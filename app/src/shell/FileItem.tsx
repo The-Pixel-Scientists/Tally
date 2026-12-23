@@ -10,20 +10,27 @@ import { useEffect, useRef, useState } from 'react';
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import type { FileSummary } from '../engine/types.ts';
+import { cutApart } from '../ui/cutApart.ts';
 import { Icon } from '../ui/icons.tsx';
 import { locale, plural, t } from '../i18n/index.ts';
 
-const time = (iso: string) => {
+/** When a file was opened: the day only if it was not today, since the column is narrow, and the seconds when asked. */
+const time = (iso: string, seconds = false) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  if (Number.isNaN(d.getTime())) return '';
+  const day: Intl.DateTimeFormatOptions = d.toDateString() === new Date().toDateString() ? {} : { day: 'numeric', month: 'short' };
+  return d.toLocaleString(locale(), { ...day, hour: '2-digit', minute: '2-digit', ...(seconds && { second: '2-digit' }) });
 };
 
 /** What tells this file apart from others with the same name. */
 export function distinguish(f: FileSummary, all: FileSummary[]): string | null {
   const twins = all.filter((x) => x.id !== f.id && x.name === f.name);
   if (twins.length === 0) return null;
-  if (twins.every((t) => t.source.file_name !== f.source.file_name) && f.source.file_name) return t('from {file}', { file: f.source.file_name });
-  return t('opened {time}', { time: time(f.created_at) });
+  const from = f.source.file_name;
+  // The column is narrow, so a long name keeps the part that differs.
+  if (from && twins.every((t) => t.source.file_name !== from)) return t('from {file}', { file: cutApart(from, twins.map((t) => t.source.file_name ?? ''), 24) });
+  const sameMinute = twins.some((x) => time(x.created_at) === time(f.created_at));
+  return t('opened {time}', { time: time(f.created_at, sameMinute) });
 }
 
 const item = 'flex cursor-default items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
@@ -102,9 +109,10 @@ export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
           )}
         >
           <span className={cx('truncate text-sm', current ? 'font-semibold' : 'text-ink')}>{f.name}</span>
+          {/* What tells it from a file of the same name comes first, since the end of the line may not fit (#329). */}
           <span className="truncate text-xs text-muted">
+            {tell && `${tell} · `}
             {plural(f.rows, '{n} case', '{n} cases')} · {plural(f.variables, '{n} variable', '{n} variables')}
-            {tell && ` · ${tell}`}
           </span>
         </button>
       )}

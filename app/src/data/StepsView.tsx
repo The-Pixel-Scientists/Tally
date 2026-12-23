@@ -12,15 +12,19 @@ import { locale, plural, t } from '../i18n/index.ts';
 
 const time = (iso: string) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+  if (Number.isNaN(d.getTime())) return '';
+  const day: Intl.DateTimeFormatOptions = d.toDateString() === new Date().toDateString() ? {} : { day: 'numeric', month: 'short', year: 'numeric' };
+  return d.toLocaleString(locale(), { ...day, hour: '2-digit', minute: '2-digit' });
 };
 
 export function StepsView({ file }: { file: DataFile }) {
   const { steps, undoChange } = useStore();
   // The engine's own history lets any step be gone back to; this session's list only the newest.
   const anyStep = file.steps !== undefined;
+  // Made before the project was opened, or more changes ago than are kept: on record, with no way back.
+  const earlier = file.earlier ?? [];
 
-  if (steps.length === 0)
+  if (steps.length + earlier.length === 0)
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
         <Icon name="check" className="size-8 text-muted" />
@@ -32,11 +36,12 @@ export function StepsView({ file }: { file: DataFile }) {
   return (
     <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
       <ol aria-label={t('Changes to {name}', { name: file.name })} className="flex max-w-3xl flex-col">
-        {steps.map((st, i) => {
+        {[...earlier, ...steps].map((st, at) => {
+          const i = at - earlier.length;
           const newest = i === steps.length - 1;
           return (
             <li key={st.id} className="flex items-center gap-4 border-b border-divider py-2.5">
-              <span className="w-8 shrink-0 text-right text-xs text-muted tabular-nums">{i + 1}</span>
+              <span className="w-8 shrink-0 text-right text-xs text-muted tabular-nums">{at + 1}</span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm">{st.say}</span>
                 <span className="text-xs text-muted">
@@ -44,7 +49,7 @@ export function StepsView({ file }: { file: DataFile }) {
                   {st.by === 'assistant' && ` · ${t('by your assistant')}`}
                 </span>
               </span>
-              {newest ? (
+              {i < 0 ? null : newest ? (
                 <Button onClick={() => void undoChange()}>{t('Undo')}</Button>
               ) : (
                 anyStep && (
@@ -58,6 +63,13 @@ export function StepsView({ file }: { file: DataFile }) {
           );
         })}
       </ol>
+      {earlier.length > 0 && (
+        <p className="mt-3 max-w-3xl text-sm text-muted">
+          {steps.length === 0
+            ? t('These changes are kept as a record and can no longer be undone. Undo starts afresh when a project is opened, and goes back 20 changes.')
+            : plural(earlier.length, 'The first change is kept as a record and can no longer be undone. Undo starts afresh when a project is opened, and goes back 20 changes.', 'The first {n} changes are kept as a record and can no longer be undone. Undo starts afresh when a project is opened, and goes back 20 changes.')}
+        </p>
+      )}
       {!anyStep && steps.length > 1 && <p className="mt-3 max-w-3xl text-sm text-muted">{t('Only the newest change can be taken back for now.')}</p>}
     </div>
   );

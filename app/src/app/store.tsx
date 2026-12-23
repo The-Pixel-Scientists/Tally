@@ -465,8 +465,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         if (got.alreadyOpen && (await finishRemoving(got.id))) got = await engine.openPath(path, { anyway, ...pick });
         const { alreadyOpen, ...next } = got;
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
-        // The copy already open keeps its results (#189); the file and its Report change together.
-        const [list, kept] = await Promise.all([listFiles(engine), alreadyOpen ? engine.output(next.id) : Promise.resolve([])]);
+        // A project opens with the results saved in it (#330), and the copy already open keeps its own (#189); the file and its Report change together.
+        const [list, kept] = await Promise.all([listFiles(engine), engine.output(next.id)]);
         setFiles(list);
         if (mine !== choice.current) return;
         setFile(next);

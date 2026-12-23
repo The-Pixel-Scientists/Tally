@@ -117,6 +117,7 @@ export function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
+export const isWindows = () => typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent);
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const modKey = isMac ? '⌘' : 'Ctrl';
 

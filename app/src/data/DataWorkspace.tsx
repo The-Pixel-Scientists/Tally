@@ -39,13 +39,16 @@ function OpenFile({ file }: { file: DataFile }) {
   const [tab, setTab] = useState('cases');
   const { check, error } = useCheck(file);
   const count = checkCount(check);
+  const made = steps.length + (file.earlier?.length ?? 0);
+  // A copy, or a project opened again, came from no one kind of data file.
+  const from = file.source.kind === 'pasted' ? t('Pasted') : file.source.format;
   const fixes = check?.counts.fix ?? 0;
 
   const tabs: { id: string; label: string; icon: IconName }[] = [
     { id: 'cases', label: t('Cases'), icon: 'data' },
     { id: 'variables', label: t('Variables'), icon: 'table' },
     { id: 'check', label: t('Data check'), icon: 'check' },
-    { id: 'steps', label: steps.length ? `${t('Steps')} (${steps.length})` : t('Steps'), icon: 'steps' },
+    { id: 'steps', label: made ? `${t('Steps')} (${made})` : t('Steps'), icon: 'steps' },
   ];
 
   return (
@@ -58,8 +61,12 @@ function OpenFile({ file }: { file: DataFile }) {
             <span>{plural(file.rows, '{n} case', '{n} cases')}</span>
             <span aria-hidden="true">·</span>
             <span>{plural(file.variables.length, '{n} variable', '{n} variables')}</span>
-            <span aria-hidden="true">·</span>
-            <span>{file.source.kind === 'pasted' ? t('Pasted') : file.source.format}</span>
+            {from && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{from}</span>
+              </>
+            )}
             {file.project && (
               <>
                 <span aria-hidden="true">·</span>

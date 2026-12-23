@@ -623,6 +623,19 @@ class Paths:
         return f"{self.base}/order-{tag if tag and TAG_RE.match(tag) else '0'}-{h}-{'d' if desc else 'a'}.npy"
 
 
+MOST_EARLIER = 1000                 # changes still listed that Undo can no longer take back
+
+
+def undoable(meta: dict, n: int) -> None:
+    """Keep the newest n changes in meta's steps, which Undo can take back.
+    Those before them stay on record in meta["earlier"] (#331)."""
+    steps = list(meta.get("steps") or [])
+    past = steps[:max(0, len(steps) - n)]
+    meta["steps"] = steps[len(past):]
+    if past:
+        meta["earlier"] = [*(meta.get("earlier") or []), *past][-MOST_EARLIER:]
+
+
 def add_step(meta: dict, step: dict | None) -> None:
     """A change, as the file's list of steps shows it: newest last, as many
     as Undo can take back."""
@@ -630,7 +643,8 @@ def add_step(meta: dict, step: dict | None) -> None:
     meta["steps"] = (list(meta.get("steps") or []) + [{
         "id": new_id()[:12], "op": str(step.get("op") or "change"), "say": str(step.get("say") or "Data changed."), "at": iso(),
         **({"by": str(step["by"])} if step.get("by") else {}),     # "assistant": a change a connected assistant made (assistant.py)
-    }])[-UNDO_LEVELS:]
+    }])
+    undoable(meta, UNDO_LEVELS)
 
 
 def write_parquet(df: pd.DataFrame, path: str) -> None:
@@ -1113,7 +1127,7 @@ class Files:
         never more than the changes Undo can take back."""
         self.snapshot(meta["id"])
         add_step(meta, step)
-        meta["steps"] = meta["steps"][-len(self._snapshots(meta["id"])):]
+        undoable(meta, len(self._snapshots(meta["id"])))
 
     def undo(self, file_id: str, to: str | None = None) -> dict:
         """Take back the newest change; with to (a step's id), that step and
@@ -1144,7 +1158,7 @@ class Files:
         if self.store.size(self.data_key(meta)) is None:
             raise Problem("The data from before that change is no longer there, so it cannot be undone.")
         left = len(kept) - levels
-        meta["steps"] = (meta.get("steps") or [])[-left:] if left else []    # the steps the changes still kept can undo
+        undoable(meta, left)        # the steps the changes still kept can undo
         self.write_meta(meta)
         for key in kept[-levels:]:
             self.store.delete_prefix(key)
@@ -1184,7 +1198,7 @@ class Files:
         new["created_at"] = new["opened_at"] = new["changed_at"] = iso()
         new["source"] = {"kind": "copy", "of": meta["name"]}
         new.pop("project", None)      # a copy is not the project it came from
-        new["steps"] = []             # nor has it anything to undo
+        undoable(new, 0)              # nor has it anything to undo, though the changes behind it stay on record
         new["base"] = base_of_file(meta)
         src, dst = self.paths(file_id), self.paths(new["id"])
         if not self.store.keep_copy(self.data_key(meta), dst.data_for(new.get("tag"))):

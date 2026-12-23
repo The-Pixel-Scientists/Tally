@@ -86,6 +86,7 @@ files itself.
 | Event `engine://status` | The same object as `engine_info`, at every change |
 | `invoke("pick_data_file_command")` | The path picked in the system's Open dialog, or `null` |
 | `invoke("new_window_command")` | Nothing. Opens another window on the same engine |
+| `invoke("choose_menu_item", { id })` | Nothing. Does what the menu item does, for the window that asks. Only items with a keyboard shortcut: `open`, `new-window`, `save`, `save-as`, `close-window`, `quit`, `preferences` and `shortcuts` |
 | Event `file://open` | `{ path }`, to the front window, after File > Open (Ctrl+O) |
 | Event `menu` | `{ action }`, to the front window: `workspace-data`, `workspace-analyse`, `workspace-report`, `find`, `shortcuts`, `save` or `preferences` |
 | Event `file://save-as` | `{ path }`, to the front window, after File > Save As (Ctrl+Shift+S); the path ends `.tally` |
@@ -106,7 +107,9 @@ files itself.
 | `invoke("add_recent_file", { path })` | Nothing. Adds a file the interface opened or saved to File > Open Recent |
 
 The shell owns Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Shift+N, Ctrl+W, Ctrl+/, Ctrl+,
-(Cmd on a Mac) and Quit, so the interface should not bind those in the page. The View menu
+(Cmd on a Mac) and Quit, so the interface should not bind those in the page on macOS or Linux.
+On Windows a key typed in the page goes to WebView2 and never reaches the menu (#324), so the
+page catches those keys there and calls `choose_menu_item`. The View menu
 items carry no shortcut, so the page's own Ctrl+1 to 3 and Ctrl+K fire once.
 
 `state` is one of `starting`, `ready`, `restarting`, `failed` and `stopped`.

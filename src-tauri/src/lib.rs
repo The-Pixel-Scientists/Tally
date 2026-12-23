@@ -119,6 +119,7 @@ pub fn run() {
             engine_restart,
             menu::pick_data_file_command,
             menu::new_window_command,
+            menu::choose_menu_item,
             files::recent_files,
             files::add_recent_file,
             files::take_pending_opens,

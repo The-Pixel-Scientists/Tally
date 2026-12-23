@@ -236,16 +236,27 @@ fn plain(error: &tauri_plugin_updater::Error) -> String {
     }
 }
 
+/// Puts a message over the Tally window in front, not wherever the system likes (#325).
+fn over_front<R: Runtime>(
+    app: &AppHandle<R>,
+    dialog: tauri_plugin_dialog::MessageDialogBuilder<R>,
+) -> tauri_plugin_dialog::MessageDialogBuilder<R> {
+    match crate::menu::front_window(app) {
+        #[cfg(any(windows, target_os = "macos"))]
+        Some(window) => dialog.parent(&window),
+        _ => dialog,
+    }
+}
+
 /// Asks, in a native dialog, whether to install `info` now.
 pub fn offer<R: Runtime>(app: &AppHandle<R>, info: &UpdateInfo) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     let current = app.package_info().version.to_string();
     let handle = app.clone();
-    app.dialog()
-        .message(format!(
+    over_front(app, app.dialog().message(format!(
             "Tally {} is available. You have {current}.\n\nInstalling it restarts Tally. Save your work first.",
             info.version
-        ))
+        )))
         .title("Update available")
         .kind(MessageDialogKind::Info)
         .buttons(MessageDialogButtons::OkCancelCustom(
@@ -266,8 +277,7 @@ pub fn offer<R: Runtime>(app: &AppHandle<R>, info: &UpdateInfo) {
 
 fn tell<R: Runtime>(app: &AppHandle<R>, title: &str, text: &str) {
     use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-    app.dialog()
-        .message(text)
+    over_front(app, app.dialog().message(text))
         .title(title)
         .kind(MessageDialogKind::Info)
         .show(|_| {});

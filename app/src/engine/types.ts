@@ -163,6 +163,8 @@ export interface DataFile {
   changed_at: string;
   /** The changes made since the file was opened, oldest first (engine, #14). */
   steps?: Step[];
+  /** Changes before those, oldest first, which Undo can no longer take back: made before the project was opened, or too long ago. */
+  earlier?: Step[];
   /** Whether the engine can take back the newest change. */
   can_undo?: boolean;
   /** Where the file was last saved as a .tally project, if it was. */

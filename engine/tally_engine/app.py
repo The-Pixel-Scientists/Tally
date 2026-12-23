@@ -565,7 +565,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     # ------------------------------------------------------------ one file
     def describe(files: Files, meta: dict) -> dict:
-        return {**meta, "base": base_of_file(meta), "steps": meta.get("steps") or [], "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
+        return {**meta, "base": base_of_file(meta), "steps": meta.get("steps") or [], "earlier": meta.get("earlier") or [], "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
 
     @app.post("/files/{file_id}/save")
     async def save_project(file_id: str, request: Request):

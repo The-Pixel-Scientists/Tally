@@ -12,8 +12,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 /// How many recent files the File menu lists.
 pub const RECENT_LIMIT: usize = 10;
@@ -255,12 +255,25 @@ pub fn open_from_system<R: Runtime>(app: &AppHandle<R>, paths: Vec<PathBuf>) {
     }
 }
 
-/// Shows the Save As dialog for a project and sends the path to `label`.
-pub fn save_as<R: Runtime>(app: &AppHandle<R>, label: String) {
+/// Gives a file dialog the window that asked for it. Without an owner,
+/// Windows puts the dialog where it likes, such as on another monitor
+/// (#325), and leaves the window behind it in use.
+pub fn over<R: Runtime>(
+    dialog: FileDialogBuilder<R>,
+    owner: Option<&WebviewWindow<R>>,
+) -> FileDialogBuilder<R> {
+    match owner {
+        #[cfg(any(windows, target_os = "macos"))]
+        Some(window) => dialog.set_parent(window),
+        _ => dialog,
+    }
+}
+
+/// Shows the Save As dialog for a project over `window` and sends it the path.
+pub fn save_as<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     let handle = app.clone();
-    let mut dialog = app
-        .dialog()
-        .file()
+    let label = window.label().to_string();
+    let mut dialog = over(app.dialog().file(), Some(window))
         .set_title("Save project")
         .add_filter("Tally projects", &["tally"])
         .set_file_name("Untitled.tally");
@@ -292,11 +305,12 @@ pub struct Filter {
 #[tauri::command]
 pub async fn pick_save_path<R: Runtime>(
     app: AppHandle<R>,
+    window: WebviewWindow<R>,
     name: Option<String>,
     filters: Option<Vec<Filter>>,
 ) -> Option<PathBuf> {
     let filters = filters.unwrap_or_default();
-    let mut dialog = app.dialog().file().set_title("Save");
+    let mut dialog = over(app.dialog().file().set_title("Save"), Some(&window));
     if let Some(folder) = start_folder(&app) {
         dialog = dialog.set_directory(folder);
     }

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay, factorLayout, twoLines } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay, factorLayout, twoLines, onLines, under } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -52,6 +52,27 @@ describe('charts', () => {
     const built = build(chart, palette, 600);
     expect(built.plot).not.toBeNull();
     expect(built.plot?.querySelector('g')).not.toBeNull();
+  });
+
+  it('gives every label under an axis room of its own (#326)', () => {
+    const names = ['confidence before the course', 'confidence after the course'];
+    const { tickFormat, tickRotate, room } = under(names, 115);
+    expect([tickRotate, tickFormat(names[0]!)]).toEqual([0, 'confidence\nbefore the\ncourse']);
+    expect(room).toBeGreaterThan(20);
+    expect(under(['a', 'b'], 115)).toMatchObject({ tickRotate: 0, room: 0 });
+    // Too many for words to be read level: leant over, and cut in the middle, since names that begin alike differ at the end.
+    const many = under(Array.from({ length: 20 }, (_, i) => `How satisfied were you with day ${i + 1}`), 28);
+    expect(many.tickRotate).toBe(-60);
+    expect(many.tickFormat('How satisfied were you with day 7')).toBe('How satisfi…with day 7');
+    // More than can be named even so: every other one, not all of them on top of each other.
+    const crowd = Array.from({ length: 60 }, (_, i) => `Item ${i}`);
+    expect(crowd.map(under(crowd, 9).tickFormat).filter(Boolean)).toHaveLength(30);
+    expect(onLines('Supercalifragilistic', 8, 3)).toBe('Supercal\nifragili\nstic');
+    expect(onLines('one two three four five six seven', 7, 2).split('\n')).toHaveLength(2);
+
+    const drawn = build({ kind: 'bar', title: '', x_label: '', y_label: '', categories: names, series: [{ name: 'Mean', values: [1, 2] }], stacked: false, horizontal: false, suffix: '', decimals: 1 }, palette, 680).plot!;
+    const said = [...drawn.querySelectorAll('text')].map((x) => [...x.querySelectorAll('tspan')].map((l) => l.textContent));
+    expect(said).toContainEqual(['confidence before', 'the course']);
   });
 
   it('centres a rating scale on its middle answer, and names every answer in the legend', () => {
