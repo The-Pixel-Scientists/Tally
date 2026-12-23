@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import io
+import re
 
 from .datasets import Problem, formulas_as_text
 from .notes import figure_place, note_docx, note_html, plain_lines
@@ -20,7 +21,7 @@ TITLE = "Tally output"
 
 
 def title_of(meta: dict) -> str:
-    """A report's title: the group's, in one made for each group (bygroup.py)."""
+    """A report's title: the group's, in one made for each group (bygroup.py), or a codebook's."""
     return meta.get("titled") or TITLE
 
 
@@ -69,6 +70,11 @@ def own(item: dict) -> str | None:
 def counted(items: list[dict]) -> str:
     n = sum(1 for r in items if not own(r))
     return f"{n} result{'s' if n != 1 else ''}"
+
+
+def about_words(meta: dict, items: list[dict]) -> str:
+    """The line under a report's title: its file and how much it holds."""
+    return meta.get("about") or f"File: {meta.get('name', '')}. {counted(items)}."
 
 
 def within_reason(sent: dict) -> dict:
@@ -150,6 +156,21 @@ def figures_of(items: list[dict]):
     return figure
 
 
+# What a Word or Excel file cannot hold (XML has no way to write it): one such character in an answer stopped the whole download.
+NOT_IN_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]+")
+
+
+def printable(v):
+    """The same words and figures, with a space for characters that a file cannot hold."""
+    if isinstance(v, str):
+        return NOT_IN_XML.sub(" ", v)
+    if isinstance(v, dict):
+        return {k: printable(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [printable(x) for x in v]
+    return v
+
+
 def edited(items: list[dict]) -> list[dict]:
     """The results with the headline and title a person gave each chart
     (#87), so every export names a chart as the page does. The rest of a
@@ -203,6 +224,9 @@ def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | N
     images = images or {}
     charts = charts or {}
     items = edited(items)
+    if fmt in ("docx", "xlsx", "pptx", "html"):
+        items, charts = printable(items), printable(charts)
+        figures_from = None if figures_from is None else printable(figures_from)
     figure = figures_of(figures_from if figures_from is not None else items)
     if fmt == "docx":
         return to_docx(items, meta, images, charts, figure, theme), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
@@ -279,7 +303,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
                 if t:
                     table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
         blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
-    return {"title": title_of(meta), "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
+    return {"title": title_of(meta), "subtitle": about_words(meta, items), "blocks": blocks}
 
 
 # ---------------------------------------------------------------- Word
@@ -301,7 +325,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     if theme:
         apply_docx(doc, theme)
     doc.add_heading(title_of(meta), level=0)
-    doc.add_paragraph(f"File: {meta.get('name', '')}. {counted(items)}.")
+    doc.add_paragraph(about_words(meta, items))
     for result in items:
         if own(result) == "heading":
             doc.add_heading(result["text"], level=1)
@@ -797,7 +821,7 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
 
     e = html.escape
     out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(title_of(meta))}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body><main>",
-           f"{logo_html(theme) if theme else ''}<h1>{e(title_of(meta))}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
+           f"{logo_html(theme) if theme else ''}<h1>{e(title_of(meta))}</h1><p class=\"meta\">{e(about_words(meta, items))}</p>"]
     for result in items:
         if own(result) == "heading":
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")

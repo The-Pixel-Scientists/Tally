@@ -170,6 +170,11 @@ export function httpEngine(info: () => EngineInfo): Engine {
       return download(`${f(id)}/output/export`, request);
     },
     reportBlocks: (id, request) => call<ReportBlocks>('POST', `${f(id)}/output/export`, { format: 'blocks', ...request }),
+    codebook: async (id, request) => {
+      if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/codebook`, request)).saved;
+      return download(`${f(id)}/codebook`, request);
+    },
+    codebookBlocks: (id) => call<ReportBlocks>('POST', `${f(id)}/codebook`, { format: 'blocks' }),
     deleteResult: async (id, resultId) => {
       await call('DELETE', `${f(id)}/output/${resultId}`);
     },

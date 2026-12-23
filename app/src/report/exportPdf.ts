@@ -61,7 +61,11 @@ async function fontNotes(theme: ReportTheme): Promise<string[]> {
  */
 export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string, look?: ExportLook, made?: string): Promise<{ path: string; notes: string[] }> {
   const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results), ...(made ? { made } : {}) }), results, chartPicture, look?.light, look?.lightPaper);
-  const theme = look?.theme;
+  return themedPdf(report, look?.theme, path);
+}
+
+/** Lays blocks out in a theme's look. Resolves with the path saved to, and why any typeface is not in it. */
+export async function themedPdf(report: ReportBlocks, theme: ReportTheme | undefined, path: string): Promise<{ path: string; notes: string[] }> {
   const saved = await savePdf(theme ? { ...report, theme: pdfTheme(theme) } : report, path);
   return { path: saved, notes: theme ? await fontNotes(theme) : [] };
 }
