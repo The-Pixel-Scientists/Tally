@@ -27,6 +27,8 @@ RUNS = {
     "ttest_one": ({"vars": ["score1"]}, {"value": 60}),
     "ttest_independent": {"vars": ["score1"], "by": ["gender"]},
     "ttest_paired": {"first": ["score1"], "second": ["score2"]},
+    "equivalence_independent": {"vars": ["score1"], "by": ["gender"]},
+    "equivalence_paired": {"first": ["score1"], "second": ["score2"]},
     "anova_oneway": ({"vars": ["score1"], "by": ["region"]}, {"posthoc": "games_howell"}),
     "anova_factorial": {"dependent": ["score1"], "factors": ["region", "gender"], "covariates": ["age"]},
     "anova_repeated": {"measures": SCORES},
@@ -242,6 +244,12 @@ def test_the_lines_follow_the_options(files, frame):
         out = s.run(proc, options, **slots)
         return out, shown(out, frame)[0]
 
+    # an equivalence test: the margin in either unit, and one side or both
+    for proc, slots in (("equivalence_independent", {"vars": ["score1"], "by": ["gender"]}), ("equivalence_paired", {"first": ["score1"], "second": ["score2"]})):
+        for options in ({}, {"margin": 2, "units": "raw"}, {"side": "lower"}, {"side": "higher"}):
+            out, said = printed(proc, options, **slots)
+            tests = out.table("Tests against")["rows"][:-1]
+            assert len(tests) == (1 if options.get("side") else 2) and all(says(said, r["t"]) and says(said, r["p"]) for r in tests), (proc, options)
     # the category the others are compared with
     out = s.run("regression_multinomial", {"reference": "Bus"}, dependent=["transport"], covariates=["age"])
     said, space = shown(out, frame)

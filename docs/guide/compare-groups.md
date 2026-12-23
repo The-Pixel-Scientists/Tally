@@ -7,6 +7,8 @@ The rest of this guide is in the [index](README.md).
 ## Method notes
 
 - Every t-test gives a confidence interval for the difference. The independent-samples test gives both Welch's version and Student's, with Levene's test (centred on the mean, as SPSS does) to say which to read, plus Cohen's d and Hedges' g. These are checked against R's `t.test`, `car::leveneTest` and the effectsize package.
+- An equivalence test shows that two means are close enough to count as the same. A t-test that finds no difference does not show that: it may only have had too few cases. You say how big a difference would still count as the same (the margin), and two one-sided t-tests ask whether the real difference is inside it (TOST). They count as the same when both tests give p below .05, which is when the 90% interval for the difference lies inside the margin. Asking one side only shows that the first is not lower, or not higher, than the second by more than the margin (non-inferiority). The tests are Welch's for two groups, checked against R's one-sided `t.test`, and design-based with a weight on, checked against the survey package.
+- Choose the margin before you look at the result, from what would matter in practice. The dialog starts at half a standard deviation, which is a wide margin and only a starting point. A margin in standard deviations uses the pooled standard deviation of the two groups, or the standard deviation of the differences for pairs, so it is measured on the same scale as the Cohen's d beside it. It moves a little with the sample, so a margin in the measure's own units is better when you have one.
 - One-way ANOVA gives F, eta squared, omega squared and Welch's F. For which groups differ, "Choose for me" uses Games-Howell when Levene's test finds unequal spreads (p < .05) and Tukey's HSD otherwise. Bonferroni pairs are also offered. These are checked against `aov`, `oneway.test`, `TukeyHSD`, `rstatix::games_howell_test` and `pairwise.t.test`.
 - Factorial ANOVA and ANCOVA use Type III sums of squares with sum-to-zero contrasts, which is what SPSS uses. Estimated marginal means and their Bonferroni pairs are checked against `car::Anova(type = 3)` and emmeans.
 - Repeated-measures ANOVA gives Mauchly's test of sphericity, with the Greenhouse-Geisser and Huynh-Feldt corrections. Adding a grouping factor makes it a mixed design. Both are checked against `car::Anova` with a within-subjects design.
@@ -164,6 +166,50 @@ Its options:
 - **Chart of each group's means, in standard deviations so the measures can share an axis**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Equivalence test, two groups
+
+*Are two groups close enough to count as the same?*
+
+Shows that two groups are alike, which a t-test that finds no difference does not. You say how big a difference would still count as the same, and it tests whether the real difference is smaller than that.
+
+What goes in its boxes:
+
+- **What you measured** (one or more): ordinal or scale measures, numbers only.
+- **Groups to compare** (one): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **First group (leave empty if there are only two)**: text.
+- **Second group**: text.
+- **How big a difference still counts as the same**: a number; 0.5 to start with. The margin. Choose it from what would matter in practice, before you look at the result.
+- **That is in**: “Standard deviations” (to start with) or “The measure's own units”.
+- **What to look for**: “The two are the same: neither higher nor lower by more than that” (to start with), “The first is not lower than the second by more than that” or “The first is not higher than the second by more than that”.
+- **Chance of a wrong yes**: “5% (a 90% interval)” (to start with) or “2.5% (a 95% interval), usual in medical trials”. How often two means that differ by the whole margin would still be called the same.
+- **Chart of the difference and its interval, against the margin**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Equivalence test, paired
+
+*Are two measures of the same people close enough to count as the same?*
+
+Shows that two occasions or two measures are alike for the same people, which a paired t-test that finds no difference does not. You say how big a difference would still count as the same.
+
+What goes in its boxes:
+
+- **First measure** (one): ordinal or scale measures, numbers only.
+- **Second measure** (one): ordinal or scale measures, numbers only.
+
+Its options:
+
+- **How big a difference still counts as the same**: a number; 0.5 to start with. The margin. Choose it from what would matter in practice, before you look at the result.
+- **That is in**: “Standard deviations” (to start with) or “The measure's own units”.
+- **What to look for**: “The two are the same: neither higher nor lower by more than that” (to start with), “The first is not lower than the second by more than that” or “The first is not higher than the second by more than that”.
+- **Chance of a wrong yes**: “5% (a 90% interval)” (to start with) or “2.5% (a 95% interval), usual in medical trials”. How often two means that differ by the whole margin would still be called the same.
+- **Chart of the difference and its interval, against the margin**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
 <!-- End of the analyses. -->
 

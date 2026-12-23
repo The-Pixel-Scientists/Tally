@@ -24,6 +24,9 @@ The figures every analysis is checked against, and the R script that worked them
 - `make_effects_reference.R` and `effects_reference.json`: what each regression predicts across a
   measure, with its band (effects), and ranked distributions (`ecdf`), which `../test_every_chart.py`
   reads. Run on its own, like the design script.
+- `make_equivalence_reference.R` and `equivalence_reference.json`: the equivalence tests (base R's
+  one-sided `t.test`, and survey with a weight on), which `../test_equivalence.py` reads. Run on its
+  own, like the design script.
 
 R is needed only to run the script again. The tests themselves, on GitHub and on your computer, read
 `reference.json` and need no R.

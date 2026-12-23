@@ -760,15 +760,25 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
   const names = new Map(rows.map((r) => [r.key, r.label]));
   const left = beside(rows.map((r) => r.label));
   const fmt = (v: number) => fixed(v, c.decimals);
+  // A band with an open end runs to the edge of the chart, so the chart's own ends are settled first.
+  const reach = c.band ? [...rows.flatMap((r) => [r.lo, r.hi]), ...[c.band.lo, c.band.hi, c.ref?.value].filter((v) => v != null)] : [];
+  const room = (Math.max(...reach) - Math.min(...reach)) * 0.08 || 1;
+  const ends: [number, number] | undefined = c.band && [Math.min(...reach) - room, Math.max(...reach) + room];
   const plot = render({
     width,
     height: Math.max(120, rows.length * 30 + 56),
     marginLeft: left.margin,
     style: { color: p.muted, background: 'transparent' },
-    x: { label: axisLabel(c.x_label), nice: true },
+    x: { label: axisLabel(c.x_label), ...(ends ? { domain: ends } : { nice: true }) },
     y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => left.label(names.get(k) ?? ''), label: null, tickSize: 0, padding: 0.4 },
     marks: [
       Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      ...(c.band && ends
+        ? [
+            Plot.rectX([c.band], { x1: (b: { lo: number | null }) => b.lo ?? ends[0], x2: (b: { hi: number | null }) => b.hi ?? ends[1], fill: p.series[0], fillOpacity: BAND_OPACITY }),
+            Plot.ruleX([c.band.lo, c.band.hi].filter((v) => v !== null), { stroke: p.series[0], strokeWidth: 1.5 }),
+          ]
+        : []),
       c.ref ? Plot.ruleX([c.ref.value], { stroke: p.muted, strokeWidth: 1.5, strokeDasharray: '4 4' }) : null,
       Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 2 }),
       Plot.dot(rows, {
@@ -783,7 +793,8 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
       }),
     ],
   });
-  const legend: LegendEntry[] = [{ name: c.credible ? '95% credible interval' : '95% confidence interval', colour: p.ink, line: 'solid' }];
+  const legend: LegendEntry[] = [{ name: `${c.level ?? 95}% ${c.credible ? 'credible' : 'confidence'} interval`, colour: p.ink, line: 'solid' }];
+  if (c.band) legend.push({ name: c.band.label, colour: p.series[0]!, opacity: BAND_OPACITY });
   if (c.ref) legend.push({ name: c.ref.label, colour: p.muted, line: 'dashed' });
   return { plot, legend };
 }

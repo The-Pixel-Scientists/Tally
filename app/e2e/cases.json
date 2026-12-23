@@ -398,6 +398,44 @@
   "checked_by": "engine/tests/test_other_families.py::test_discriminant"
  },
  {
+  "procedure": "equivalence_independent",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "score1"
+   ],
+   "by": [
+    "gender"
+   ]
+  },
+  "options": {
+   "margin": 3,
+   "units": "raw"
+  },
+  "checked_by": "engine/tests/test_equivalence.py::test_two_groups_and_pairs_match_r"
+ },
+ {
+  "procedure": "equivalence_paired",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "first": [
+    "score1"
+   ],
+   "second": [
+    "score2"
+   ]
+  },
+  "options": {
+   "margin": 2,
+   "units": "raw"
+  },
+  "checked_by": "engine/tests/test_equivalence.py::test_two_groups_and_pairs_match_r"
+ },
+ {
   "procedure": "explore",
   "file": "study.csv",
   "known": true,
