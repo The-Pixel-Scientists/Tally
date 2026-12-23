@@ -25,9 +25,12 @@ const menuKeys: Record<string, string> = {
 };
 
 /** The menu item a key press stands for, if any. Ctrl with Alt is AltGr, which types a character. */
-export function menuItemFor(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>): string | undefined {
+export function menuItemFor(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>): string | undefined {
   if (!e.ctrlKey || e.altKey || e.metaKey) return undefined;
-  const key = e.key.toLowerCase();
+  let key = e.key.toLowerCase();
+  // A Greek, Cyrillic or Arabic keyboard types no Latin letters, so there the key's place says which letter is meant.
+  // Only there: on a Dvorak or French one the place of a letter holds some other character.
+  if (key.length === 1 && key > '\u024f') key = /^Key([A-Z])$/.exec(e.code)?.[1]!.toLowerCase() ?? (e.code === 'Comma' ? ',' : key);
   // A letter needs Shift to match; on some keyboards a comma or a slash is typed with it.
   return menuKeys[e.shiftKey && /^[a-z]$/.test(key) ? `shift+${key}` : key];
 }

@@ -399,6 +399,10 @@ describe('Tally', () => {
       expect(press('q', { altKey: true })).toBe(false);
       expect(press('n')).toBe(false);
       expect(chosen()).toHaveLength(8);
+      // A keyboard with no Latin letters goes by the key's place, and one with them never does.
+      expect([press('ы', { code: 'KeyS' }), press('Т', { code: 'KeyN', shiftKey: true }), press('б', { code: 'Comma' })]).toEqual([true, true, true]);
+      expect([press("'", { code: 'KeyQ' }), press('é', { code: 'KeyW' })]).toEqual([false, false]);
+      await waitFor(() => expect(chosen().slice(8)).toEqual(['save', 'new-window', 'preferences']));
     });
 
     it('leaves them to the menu on macOS and Linux, so that nothing happens twice', async () => {

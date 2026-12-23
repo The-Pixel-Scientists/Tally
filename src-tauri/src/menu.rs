@@ -397,16 +397,18 @@ pub async fn pick_data_file_command<R: Runtime>(
         .flatten()
 }
 
-/// Opens another window, for the interface's own New Window control.
-#[tauri::command]
+/// Opens another window, for the interface's own New Window control. Off the
+/// main thread, because on Windows a window made inside a page's call would
+/// wait on that same page for ever.
+#[tauri::command(async)]
 pub fn new_window_command<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     new_window(&app).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Chooses a menu item for the page, which on Windows is the only one to see
 /// the menu's keyboard shortcuts (#324). Only items with a shortcut can be
-/// chosen this way.
-#[tauri::command]
+/// chosen this way. Off the main thread, as `new_window_command` is.
+#[tauri::command(async)]
 pub fn choose_menu_item<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
@@ -468,6 +470,22 @@ mod tests {
             );
         }
         assert_eq!(keys.matches(": '").count(), WITH_KEYS.len());
+    }
+
+    /// A window made inside a page's call stops Tally for good on Windows, so
+    /// every command that can make one leaves the main thread first.
+    #[test]
+    fn commands_that_open_a_window_leave_the_main_thread() {
+        let source = include_str!("menu.rs");
+        for name in ["new_window_command", "choose_menu_item"] {
+            let at = source.find(&format!("pub fn {name}<")).unwrap();
+            assert!(
+                source[..at]
+                    .trim_end()
+                    .ends_with("#[tauri::command(async)]"),
+                "{name} runs on the main thread"
+            );
+        }
     }
 
     #[test]

@@ -52,7 +52,9 @@ function axisLabel(text: string) {
 const LETTER = 6.4;
 /** Labels narrower than this many letters are leant over instead of wrapped. */
 const NARROWEST = 7;
-const LEANT = 22;
+/** How far labels are leant, in degrees, and how long they may be: steep and short enough that the first stays in the picture. */
+const LEAN = 65;
+const LEANT = 20;
 
 /** Words on lines of at most this many letters; a word too long for a line is broken. */
 function wrap(name: string, most: number): string[] {
@@ -72,10 +74,49 @@ function middleOut(name: string, most: number): string {
   return `${name.slice(0, most - 1 - tail).trimEnd()}…${name.slice(-tail).trimStart()}`;
 }
 
-/** A name on at most so many lines, losing its middle only if it needs more. */
-export function onLines(name: string, most: number, lines: number): string {
+/** A name cut so that the letter at `at` stays, with its word where that fits, after a little of the beginning. */
+function around(name: string, most: number, at: number): string {
+  if (name.length <= most) return name;
+  const head = Math.floor(most / 4);
+  const rest = most - head - 2;
+  const start = Math.max(name.lastIndexOf(' ', at - 1) + 1, at - Math.floor(rest / 2));
+  if (start <= head + 1) return `${name.slice(0, most - 1).trimEnd()}…`;
+  const tail = name.slice(start);
+  if (tail.length <= rest + 1) return `${name.slice(0, most - 1 - tail.length).trimEnd()}…${tail}`;
+  return `${name.slice(0, head).trimEnd()}…${tail.slice(0, rest).trimEnd()}…`;
+}
+
+/**
+ * What each name is shortened to, no two alike: names that lose the part that
+ * tells them apart are cut again around the place where they part. shorten is
+ * given that place, or null at first.
+ */
+function apart(names: readonly string[], shorten: (name: string, at: number | null) => string): Map<string, string> {
+  const parts = new Map<string, number | null>(names.map((n) => [n, null]));
+  for (;;) {
+    const said = new Map([...parts].map(([n, at]) => [n, shorten(n, at)]));
+    const alike = new Map<string, string[]>();
+    for (const [n, label] of said) alike.set(label, [...(alike.get(label) ?? []), n]);
+    // Each turn moves a place further along its name, so this comes to an end.
+    let moved = false;
+    for (const same of alike.values()) {
+      if (same.length < 2) continue;
+      let part = 0;
+      while (same.every((n) => n[part] === same[0]![part])) part += 1;
+      for (const n of same)
+        if (part > (parts.get(n) ?? -1)) {
+          parts.set(n, part);
+          moved = true;
+        }
+    }
+    if (!moved) return said;
+  }
+}
+
+/** A name on at most so many lines, losing its middle only if it needs more, or what is not around `at`. */
+export function onLines(name: string, most: number, lines: number, at: number | null = null): string {
   for (let keep = name.length; ; keep -= 1) {
-    const got = wrap(middleOut(name, keep), most);
+    const got = wrap(at === null ? middleOut(name, keep) : around(name, keep, at), most);
     if (got.length <= lines || keep <= most) return got.slice(0, lines).join('\n');
   }
 }
@@ -83,27 +124,35 @@ export function onLines(name: string, most: number, lines: number): string {
 /**
  * Labels under an axis that never run into each other (#326): on several
  * lines within the room each has, or leant over where that room is too
- * narrow to read a word in. step: the pixels from one label to the next.
- * Gives the axis options, and how far below the chart they reach.
+ * narrow to read a word in. step: the pixels from one label to the next, the
+ * least there is; places: where each is and how much it matters, for labels
+ * that are not evenly spaced. Gives the axis options, and how far below the
+ * chart they reach.
  */
-export function under(names: readonly string[], step: number): { tickFormat: (name: string) => string; tickRotate: number; room: number } {
+export function under(names: readonly string[], step: number, places?: readonly { x: number; size: number }[]): { tickFormat: (name: string) => string; tickRotate: number; room: number } {
   const most = Math.floor((step - 8) / LETTER);
   const longest = Math.max(0, ...names.map((n) => n.length));
   if (longest <= most) return { tickFormat: (n) => n, tickRotate: 0, room: 0 };
   if (most >= NARROWEST) {
-    const said = new Map(names.map((n) => [n, onLines(n, most, 5)]));
+    const said = apart(names, (n, at) => onLines(n, most, 5, at));
     return { tickFormat: (n) => said.get(n) ?? n, tickRotate: 0, room: (Math.max(...[...said.values()].map((x) => x.split('\n').length)) - 1) * 11 };
   }
   // Leant labels need about 13 pixels each; with less, only every so many are named.
+  // Where they are not evenly spaced, only one too close to a bigger one goes without.
   const every = Math.ceil(13 / Math.max(step, 1));
-  const shown = new Set(names.filter((_, i) => i % every === 0));
-  return { tickFormat: (n) => (shown.has(n) ? middleOut(n, LEANT) : ''), tickRotate: -60, room: Math.min(longest, LEANT) * LETTER * 0.87 };
+  const taken: number[] = [];
+  const order = places && names.map((_, i) => i).sort((a, b) => places[b]!.size - places[a]!.size);
+  for (const i of order ?? []) if (taken.every((j) => Math.abs(places![j]!.x - places![i]!.x) >= 13)) taken.push(i);
+  const shown = new Set(places ? taken.map((i) => names[i]!) : names.filter((_, i) => i % every === 0));
+  const said = apart(names, (n, at) => (at === null ? middleOut(n, LEANT) : around(n, LEANT, at)));
+  return { tickFormat: (n) => (shown.has(n) ? (said.get(n) ?? n) : ''), tickRotate: -LEAN, room: Math.min(longest, LEANT) * LETTER * Math.sin((LEAN * Math.PI) / 180) };
 }
 
 /** Labels beside the rows of a chart: the margin they need, and each on as many lines as a row has room for. */
 export function beside(names: readonly string[], lines = 2): { margin: number; label: (name: string) => string } {
   const most = Math.min(Math.max(4, ...names.map((n) => n.length)), 31);
-  return { margin: 16 + most * 6.5, label: (n) => onLines(n, most, lines) };
+  const said = apart(names, (n, at) => onLines(n, most, lines, at));
+  return { margin: 16 + most * 6.5, label: (n) => said.get(n) ?? n };
 }
 
 function bar(c: BarChart, p: ChartTheme, width: number): Built {
@@ -1314,7 +1363,9 @@ function mosaic(c: MosaicChart, p: ChartTheme, width: number): Built {
   const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
   const shown = centres.filter(Number.isFinite);
   const nearest = Math.min(end, ...shown.slice(1).map((x, i) => x - shown[i]!));
-  const { room, ...named } = under(c.cols, ((width - 72) * nearest) / (end || 1));
+  const scale = (width - 72) / (end || 1);
+  // A column with nobody in it has no place, and no label.
+  const { room, ...named } = under(c.cols, nearest * scale, centres.map((x, j) => ({ x: x * scale, size: c.widths[j] ?? 0 })));
   const plot = render({
     width,
     height: 320 + room,
