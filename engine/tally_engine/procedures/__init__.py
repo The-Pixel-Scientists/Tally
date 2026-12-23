@@ -138,6 +138,7 @@ class Opt:
     # (and of a groups option, which sorts that slot's variables into named groups, clean_groups)
     crossed_when: dict | None = None
     start_from: str = ""
+    required: str = ""                  # for a number the person has to decide on: what to say when its box is emptied, where others go back to the default
 
     def to_dict(self):
         more = {"of": self.of, "crossed_when": {k: [v] for k, v in (self.crossed_when or {}).items()}, "start_from": self.start_from} if self.type == "targets" else {"of": self.of} if self.type == "groups" else {}
@@ -754,6 +755,8 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
             v = bool(v)
         elif o.type == "number":
             if v in ("", None):
+                if o.required:
+                    raise Problem(o.required)
                 v = o.default
             if v is not None:
                 try:

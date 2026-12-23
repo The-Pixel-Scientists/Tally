@@ -21,8 +21,9 @@ from . import Opt, Slot, plain_code, procedure
 from .compare import CAT, MEASURE, cohens_d, group_table, two_groups
 from .describe import describe_numbers, weights_note
 
+NO_MARGIN = "Say how big a difference would still count as the same: a number above zero."
 SETTINGS = [
-    Opt("margin", "How big a difference still counts as the same", "number", 0.5, hint="The margin. Choose it from what would matter in practice, before you look at the result."),
+    Opt("margin", "How big a difference still counts as the same", "number", 0.5, required=NO_MARGIN, hint="The margin. Choose it from what would matter in practice, before you look at the result."),
     Opt("units", "That is in", "select", "sd", (("sd", "Standard deviations"), ("raw", "The measure's own units"))),
     Opt("side", "What to look for", "select", "both", (("both", "The two are the same: neither higher nor lower by more than that"), ("lower", "The first is not lower than the second by more than that"),
                                                       ("higher", "The first is not higher than the second by more than that"))),
@@ -42,19 +43,30 @@ class Judged:
         self.est, self.se, self.df, self.kind = float(est), float(se), float(df), kind
         self.side, self.alpha = o["side"], float(o["level"])
         self.m = given * sd if o["units"] == "sd" else given
-        self.places = 2 if self.m >= 0.1 else min(8, 1 - math.floor(math.log10(self.m)))      # a margin of 0.002 is not "0.00"
-        self.margin = f"{given:g} standard deviations ({self.num(self.m)})" if o["units"] == "sd" else self.num(self.m)
         self.t_low, self.t_high, self.t = (self.est + self.m) / self.se, (self.est - self.m) / self.se, self.est / self.se
         self.p_low, self.p_high = float(stats.t.sf(self.t_low, self.df)), float(stats.t.cdf(self.t_high, self.df))
         self.p_any = float(2 * stats.t.sf(abs(self.t), self.df))
         half = float(stats.t.ppf(1 - self.alpha, self.df)) * self.se
         self.lo, self.hi = self.est - half, self.est + half
+        self.places = self.enough_places(exact=o["units"] == "raw")
+        self.margin = f"{given:.10g} standard deviations ({self.num(self.m)})" if o["units"] == "sd" else self.num(self.m)
         self.percent = f"{100 * (1 - 2 * self.alpha):g}%"
         # The test to report is the one that came nearer to failing.
         low = self.side == "lower" or (self.side == "both" and self.p_low >= self.p_high)
         self.t_main, self.p_main = (self.t_low, self.p_low) if low else (self.t_high, self.p_high)
         self.shown = significant(self.p_main, self.alpha)
         self.beyond = (self.side != "lower" and self.lo > self.m) or (self.side != "higher" and self.hi < -self.m)
+
+    def enough_places(self, exact: bool) -> int:
+        """Decimal places for the words, the tables and the chart: two, or as
+        many more as it takes to write the margin as it was typed (exact) and
+        to tell it from an end of the interval. A gap that "could be as big
+        as 0.50" is no answer to a margin of 0.50."""
+        places = 2 if self.m >= 0.1 else min(8, 1 - math.floor(math.log10(self.m)))      # a margin of 0.002 is not "0.00"
+        while places < 8 and (exact and round(self.m, places) != self.m
+                              or any(end != self.m and fmt_num(end, places) == fmt_num(self.m, places) for end in (abs(self.lo), abs(self.hi)))):
+            places += 1
+        return places
 
     def num(self, v: float) -> str:
         return fmt_num(v, self.places)
@@ -124,7 +136,7 @@ class Judged:
 
 def asked(o: dict) -> None:
     if not o["margin"] or o["margin"] <= 0:
-        raise Problem("Say how big a difference would still count as the same: a number above zero.")
+        raise Problem(NO_MARGIN)
 
 
 def code_tests(o: dict, tests: tuple[str, str]) -> str:

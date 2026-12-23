@@ -83,8 +83,19 @@ def test_a_small_margin_is_not_written_as_nought(study):
     assert "the 0.0020 you allowed" in out.plain()[0] and out.charts()[0]["decimals"] == 4
 
 
+def test_the_margin_is_written_as_typed_and_never_like_the_end_it_is_judged_by(s):
+    out = s.run("equivalence_independent", {"margin": 4.125, "units": "raw"}, **GROUPS)
+    assert "the 4.125 you allowed" in out.plain()[0] and "margin of 4.125" in out.sentences()[0] and out.charts()[0]["band"]["label"] == "Margin: −4.125 to 4.125"
+    far = -out.table("Difference and margin")["rows"][0]["lo"]
+    for units, size in (("raw", 1), ("sd", out.table("Difference and margin")["rows"][0]["d"] / out.table("Difference and margin")["rows"][0]["diff"])):
+        out = s.run("equivalence_independent", {"margin": (far - 0.002) * size, "units": units}, **GROUPS)
+        said = out.plain()[0]
+        reached, rest = said.split("as big as ")[1].split(", and you allowed ")
+        assert reached not in rest and float(reached) > out.table("Difference and margin")["rows"][0]["margin"]
+
+
 def test_what_cannot_be_tested_is_said(study, s):
-    for bad in (0, -1):
+    for bad in (0, -1, None, ""):
         with pytest.raises(Problem, match="a number above zero"):
             s.run("equivalence_paired", {"margin": bad}, **PAIR)
     with pytest.raises(Problem, match="two different variables"):
