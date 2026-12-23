@@ -9,7 +9,7 @@ import { EngineError, isPlugin } from './client.ts';
 import { runInRoom } from '../plugins/room.ts';
 import type { RoomWork } from '../plugins/room.ts';
 import type { Engine, PluginFile, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Plugin, Plugins } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, SyntaxLook, Plugin, Plugins } from './types.ts';
 
 import type { EngineState } from './client.ts';
 import { t } from '../i18n/index.ts';
@@ -166,6 +166,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
     },
     shares: async (id, request) => (await call<{ margins: Margin[] }>('POST', `${f(id)}/shares`, request)).margins,
     transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>('POST', `${f(id)}/transform`, body),
+    lookAtSyntax: (id, text) => call<SyntaxLook>('POST', `${f(id)}/syntax`, { text }),
     undo: (id, to) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`, to ? { to } : undefined),
     exportOutput: async (id, request) => {
       if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/output/export`, request)).saved;

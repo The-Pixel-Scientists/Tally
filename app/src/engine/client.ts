@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, SyntaxLook, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -134,6 +134,8 @@ export interface Engine {
   checkSpec(id: string, procedure: string, slots: Record<string, string[]>): Promise<SpecWarning[]>;
   /** Changes a file. Merge, aggregate and restructure make a new file instead, named in `new_file`. */
   /** suggest "duckdb": the step ran in pandas on a very large file, and the DuckDB add-on would take less memory (#137). */
+  /** What SPSS syntax would do to the file, line by line. Changes nothing: transform with op "syntax" does it. */
+  lookAtSyntax(id: string, text: string): Promise<SyntaxLook>;
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>;
   /** Takes back the newest change to the file, or, given a step, goes back to just before it. */
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;

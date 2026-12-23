@@ -59,7 +59,8 @@ desktop app. [The data itself](guide/reports.md#the-data-itself) and
 The **Change** menu holds the rest: compute a variable, recode values, cut into
 bands, select or sort cases, weight cases (with a survey design if you have
 one), split the output by group, merge files, summarise by group and
-restructure.
+restructure. It can also
+[use SPSS syntax](guide/from-spss.md#spss-syntax) that labels a data file.
 
 ## The Analyse workspace (Ctrl+2)
 

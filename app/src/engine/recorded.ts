@@ -295,6 +295,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       find(id);
       return [];
     },
+    lookAtSyntax: async () => {
+      throw cannot('read SPSS syntax');
+    },
     transform: async (id, body) => {
       const file = find(id);
       const op = body['op'];

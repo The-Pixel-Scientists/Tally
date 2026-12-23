@@ -16,7 +16,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import duck, survey
+from . import duck, survey, syntax
 from .datasets import BASES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
@@ -873,7 +873,7 @@ OPS = {
     "variable": edit_variable, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text,
-    "base": base_for_percentages,
+    "base": base_for_percentages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base"}
 
@@ -946,7 +946,10 @@ def apply(files, file_id: str, op: str, o: dict, by: str | None = None) -> dict:
 def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     meta = files.read_meta(file_id)
     o = o if isinstance(o, dict) else {}
-    needs_data = op not in META_ONLY and not (op == "variable" and not o.get("rename") and "type" not in o) and not (op == "select" and o.get("mode") == "all")
+    if op == "syntax":
+        needs_data = syntax.needs_data(syntax.read(o.get("text")))
+    else:
+        needs_data = op not in META_ONLY and not (op == "variable" and not o.get("rename") and "type" not in o) and not (op == "select" and o.get("mode") == "all")
     if op in COLUMN_OPS:
         narrow = narrow_change(files, meta, op, o, by)
         if narrow is not None:
