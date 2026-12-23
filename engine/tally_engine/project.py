@@ -6,8 +6,9 @@ A .tally file is a zip with four members and nothing else:
                  "engine": <engine version>, "saved_at": <time>}
   meta.json      the file's description, as datasets.py keeps it: its name,
                  variables with their labels and missing codes, weight,
-                 sampling design, filter, split, sets and base, and the
-                 report's theme (#98)
+                 sampling design, filter, split, sets and base, the
+                 report's theme (#98), and the changes made to the data,
+                 oldest first (#331)
   data.parquet   the data
   output.json    the results kept on it, each with what it was given and
                  the script that repeats it, in the report's order, with the
@@ -23,8 +24,9 @@ the interface can tell an unsaved change (unsaved()).
 A project may come from someone else, so opening one trusts nothing in it:
 the members are read with size limits, only the parts of the description
 Tally knows are kept, the variables are described again from the data, and
-the results must be a list of objects. The data check's answer and the
-undo copy are not saved; both are worked out again.
+the results must be a list of objects. The data check's answer is not
+saved but worked out again. Nor are the copies Undo goes back to, so the
+changes in a project are listed when it is opened, and cannot be undone.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ import zipfile
 import pandas as pd
 
 from . import __version__
-from .datasets import BASES, UPLOAD_LIMIT, Files, Problem, clean_name, iso
+from .datasets import BASES, MOST_EARLIER, UPLOAD_LIMIT, Files, Problem, clean_name, iso, new_id
 from .storage import give_mode
 from .theme import kept_theme, read_theme
 
@@ -49,6 +51,7 @@ EXTENSION = ".tally"
 MEMBERS = ("tally.json", "meta.json", "data.parquet", "output.json")
 MOST_JSON = 256 * 1024 * 1024         # meta.json or output.json, unpacked: a full Report of big charts and tables
 MOST_RESULTS = 1000
+MOST_SAID = 2000                      # characters of one change's description
 KEPT = ("name", "variables", "weight", "design", "filter", "split", "sets", "base", "report")
 
 
@@ -81,6 +84,7 @@ def _save(files: Files, file_id: str, path: str | None) -> dict:
     saved_at = iso()
     output = files.read_output(file_id)
     described = {k: meta.get(k) for k in KEPT if k in meta}
+    described["steps"] = [*(meta.get("earlier") or []), *(meta.get("steps") or [])]
     results = json.dumps(output, ensure_ascii=False).encode("utf-8")
     if len(results) > MOST_JSON:        # it would save, and then not open
         raise Problem(f"This Report is too large to save in a project ({len(results) // 2 ** 20:,} MB of results; the most is {MOST_JSON // 2 ** 20:,} MB). Remove some results with large charts or tables first.")
@@ -133,6 +137,17 @@ def _json(z: zipfile.ZipFile, name: str):
         raise Problem(f"That project's {name} cannot be read. It may be damaged.") from None
 
 
+def read_steps(given) -> list[dict]:
+    """The changes listed in a project, with only what Tally shows of each kept."""
+    steps = []
+    for s in given if isinstance(given, list) else []:
+        if isinstance(s, dict) and isinstance(s.get("say"), str) and s["say"].strip():
+            at = s.get("at")
+            steps.append({"id": new_id()[:12], "op": str(s.get("op") or "change")[:40], "say": s["say"][:MOST_SAID], "at": at if isinstance(at, str) and len(at) <= 40 else "",
+                          **({"by": "assistant"} if s.get("by") == "assistant" else {})})
+    return steps[-MOST_EARLIER:]
+
+
 def open_project(files: Files, path: str) -> dict:
     """A project read into a new file of Tally's."""
     try:
@@ -170,6 +185,8 @@ def open_project(files: Files, path: str) -> dict:
         extra["sets"] = [s for s in given["sets"] if isinstance(s, dict) and isinstance(s.get("vars"), list)]
     if given.get("base") in BASES:
         extra["base"] = given["base"]
+    if steps := read_steps(given.get("steps")):
+        extra["earlier"] = steps
     report = given.get("report")
     if isinstance(report, dict) and report.get("theme") is not None:
         try:                                        # checked as if sent: a project may come from anyone

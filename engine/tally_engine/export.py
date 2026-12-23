@@ -309,6 +309,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
         stamp = (result.get("at") or "")[:16].replace("T", " ")
         if note or stamp:
             para = doc.add_paragraph()
+            para.paragraph_format.keep_with_next = True
             run = para.add_run("; ".join(x for x in (stamp, note) if x))
             run.italic = True
             run.font.size = Pt(9)
@@ -326,6 +327,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 cap = doc.add_paragraph(style="Caption")
                 cap.add_run(block["title"]).bold = True
                 cap.paragraph_format.space_after = Pt(2)
+                cap.paragraph_format.keep_with_next = True        # a title never ends a page without what it names (#327)
                 cols = block["columns"]
                 body = table_cells(block)
                 table = doc.add_table(rows=1 + len(body), cols=len(cols))
@@ -363,8 +365,11 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     cap = doc.add_paragraph(style="Caption")
                     cap.add_run(chart["headline"]).bold = True
                     cap.paragraph_format.space_after = Pt(0)
+                    cap.paragraph_format.keep_with_next = True
                 if chart.get("subtitle"):
-                    run = doc.add_paragraph().add_run(chart["subtitle"])
+                    sub = doc.add_paragraph()
+                    sub.paragraph_format.keep_with_next = True
+                    run = sub.add_run(chart["subtitle"])
                     run.font.size = Pt(9)
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
                 if not (said and said["description"]) and chart.get("description"):
@@ -406,7 +411,8 @@ def readable_docx(doc) -> None:
     """What a screen reader and Word's accessibility check look for (#97):
     the document's title, its language (UK English, so it is read out with
     the right voice), and captions that look like the text around them
-    rather than the template's blue."""
+    rather than the template's blue. The file is also marked as current
+    Word's own kind, or Word opens it in Compatibility Mode (#327)."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Pt, RGBColor
@@ -419,6 +425,9 @@ def readable_docx(doc) -> None:
         lang = OxmlElement("w:lang")
         rpr.append(lang)
     lang.set(qn("w:val"), "en-GB")
+    for setting in doc.settings.element.iter(qn("w:compatSetting")):
+        if setting.get(qn("w:name")) == "compatibilityMode":
+            setting.set(qn("w:val"), "15")
     caption = doc.styles["Caption"].font
     caption.color.rgb = RGBColor(0x22, 0x22, 0x22)
     caption.italic = False
@@ -444,6 +453,7 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
         run.bold = True
         run.font.size = Pt(8.5)
         cap.paragraph_format.space_after = Pt(2)
+        cap.paragraph_format.keep_with_next = True
     cols = table["columns"]
     if cols:
         grid = doc.add_table(rows=1 + len(table["rows"]), cols=len(cols))

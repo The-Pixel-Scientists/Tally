@@ -7,6 +7,12 @@
 //! the interface does the work. The interface keeps its own in-page shortcuts
 //! (Ctrl+1 to 3, Ctrl+K), so those menu items carry no accelerator here and a
 //! key press never fires twice.
+//!
+//! On Windows the menu never sees a key typed in the page: it goes straight
+//! to WebView2's own process, and Tauri looks for accelerators only among
+//! the messages of its own (#324). There the page catches the menu's keys
+//! and chooses the item with [`choose_menu_item`]. A press reaches either
+//! the page or the menu, so nothing fires twice.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -51,6 +57,19 @@ const CLOSE_WINDOW: &str = "close-window";
 const QUIT: &str = "quit";
 const RECENT_PREFIX: &str = "recent:";
 
+/// The menu items with a keyboard shortcut, which the page may choose. Keep
+/// it in step with `menuKeys` in app/src/shell/shortcuts.ts.
+const WITH_KEYS: &[&str] = &[
+    OPEN,
+    NEW_WINDOW,
+    "save",
+    SAVE_AS,
+    CLOSE_WINDOW,
+    QUIT,
+    "preferences",
+    "shortcuts",
+];
+
 #[derive(Clone, Debug, Serialize)]
 pub struct MenuAction {
     pub action: String,
@@ -62,7 +81,31 @@ pub struct OpenFile {
 }
 
 /// File types the Open dialog offers, as (name, extensions).
-pub const DATA_FILTERS: &[(&str, &[&str])] = &[
+/// The first is what the dialog starts on, so it lists everything Tally
+/// opens, projects included (#328).
+pub const OPEN_FILTERS: &[(&str, &[&str])] = &[
+    (
+        "Everything Tally opens",
+        &[
+            "csv",
+            "tsv",
+            "txt",
+            "xlsx",
+            "xls",
+            "ods",
+            "sav",
+            "zsav",
+            "por",
+            "dta",
+            "sas7bdat",
+            "xpt",
+            "parquet",
+            "json",
+            "sql",
+            "tally",
+            "tallyplugin",
+        ],
+    ),
     (
         "Data files",
         &[
@@ -216,19 +259,27 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     menu.build()
 }
 
-/// Handles a chosen menu item.
+/// Handles a menu item chosen from the menu bar, for the window in front.
 pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
-    let front = front_window(app);
+    choose(app, id, front_window(app));
+}
+
+fn choose<R: Runtime>(app: &AppHandle<R>, id: &str, front: Option<WebviewWindow<R>>) {
     match id {
+        // On a thread of its own: on Windows a window made by the thread that
+        // handles events can wait on itself for ever.
         NEW_WINDOW => {
-            if let Err(e) = new_window(app) {
-                crate::log::shell(format!("could not open a window: {e}"));
-            }
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = new_window(&app) {
+                    crate::log::shell(format!("could not open a window: {e}"));
+                }
+            });
         }
         OPEN => {
             let handle = app.clone();
-            let target = front.map(|w| w.label().to_string());
-            pick_data_file(app, move |path| {
+            let target = front.as_ref().map(|w| w.label().to_string());
+            pick_data_file(app, front.as_ref(), move |path| {
                 if let (Some(path), Some(label)) = (path, target) {
                     crate::files::add_recent(&handle, path.clone());
                     let _ = handle.emit_to(label.as_str(), OPEN_EVENT, OpenFile { path });
@@ -237,7 +288,7 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         }
         SAVE_AS => {
             if let Some(window) = front {
-                crate::files::save_as(app, window.label().to_string());
+                crate::files::save_as(app, &window);
             }
         }
         // A close goes through CloseRequested, so unsaved work is asked
@@ -311,16 +362,17 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow
 }
 
 /// Shows the system's Open dialog for data files and calls `done` with the
-/// path picked, or `None` if the user cancelled.
+/// path picked, or `None` if the user cancelled. It opens over `owner`.
 pub fn pick_data_file<R: Runtime>(
     app: &AppHandle<R>,
+    owner: Option<&WebviewWindow<R>>,
     done: impl FnOnce(Option<PathBuf>) + Send + 'static,
 ) {
-    let mut dialog = app.dialog().file().set_title("Open data");
+    let mut dialog = crate::files::over(app.dialog().file().set_title("Open"), owner);
     if let Some(folder) = crate::files::start_folder(app) {
         dialog = dialog.set_directory(folder);
     }
-    for (name, extensions) in DATA_FILTERS {
+    for (name, extensions) in OPEN_FILTERS {
         dialog = dialog.add_filter(*name, extensions);
     }
     let handle = app.clone();
@@ -336,9 +388,12 @@ pub fn pick_data_file<R: Runtime>(
 /// Shows the Open dialog for the interface, such as from the plus beside
 /// Files. Returns the path picked, or nothing if the user cancelled.
 #[tauri::command]
-pub async fn pick_data_file_command<R: Runtime>(app: AppHandle<R>) -> Option<PathBuf> {
+pub async fn pick_data_file_command<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+) -> Option<PathBuf> {
     let (tx, rx) = std::sync::mpsc::channel();
-    pick_data_file(&app, move |path| {
+    pick_data_file(&app, Some(&window), move |path| {
         let _ = tx.send(path);
     });
     tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
@@ -347,10 +402,28 @@ pub async fn pick_data_file_command<R: Runtime>(app: AppHandle<R>) -> Option<Pat
         .flatten()
 }
 
-/// Opens another window, for the interface's own New Window control.
-#[tauri::command]
+/// Opens another window, for the interface's own New Window control. Off the
+/// main thread, because on Windows a window made inside a page's call would
+/// wait on that same page for ever.
+#[tauri::command(async)]
 pub fn new_window_command<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     new_window(&app).map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Chooses a menu item for the page, which on Windows is the only one to see
+/// the menu's keyboard shortcuts (#324). Only items with a shortcut can be
+/// chosen this way. Off the main thread, as `new_window_command` is.
+#[tauri::command(async)]
+pub fn choose_menu_item<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    id: String,
+) -> Result<(), String> {
+    if !WITH_KEYS.contains(&id.as_str()) {
+        return Err(format!("{id} is not a menu item with a shortcut."));
+    }
+    choose(&app, &id, Some(window));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -359,10 +432,8 @@ mod tests {
 
     #[test]
     fn the_open_dialog_offers_every_format_the_plan_names() {
-        let all: Vec<&str> = DATA_FILTERS
-            .iter()
-            .flat_map(|(_, e)| e.iter().copied())
-            .collect();
+        // The filter the dialog starts on, so a saved project is listed from the start (#328).
+        let all = OPEN_FILTERS[0].1;
         for ext in [
             "csv",
             "xlsx",
@@ -377,6 +448,48 @@ mod tests {
             "tallyplugin",
         ] {
             assert!(all.contains(&ext), "{ext} missing from the Open dialog");
+        }
+        for (name, extensions) in OPEN_FILTERS {
+            for ext in *extensions {
+                assert!(all.contains(ext), "{ext} is only under {name}");
+            }
+        }
+    }
+
+    /// Every accelerator in the menus above belongs to an item the page can
+    /// choose, and the page's own list (menuKeys) names the same items.
+    #[test]
+    fn every_menu_shortcut_reaches_the_page_on_windows() {
+        let source = include_str!("menu.rs");
+        let menus = &source[..source.find("/// Handles a menu item chosen").unwrap()];
+        let shortcuts = menus.matches("Some(\"CmdOrCtrl+").count();
+        // Preferences is in the app menu on macOS and in Edit elsewhere.
+        assert_eq!(shortcuts, WITH_KEYS.len() + 1);
+        let page = include_str!("../../app/src/shell/shortcuts.ts");
+        let keys = &page[page.find("menuKeys").unwrap()..];
+        let keys = &keys[..keys.find("};").unwrap()];
+        for id in WITH_KEYS {
+            assert!(
+                keys.contains(&format!("'{id}'")),
+                "{id} is missing from menuKeys"
+            );
+        }
+        assert_eq!(keys.matches(": '").count(), WITH_KEYS.len());
+    }
+
+    /// A window made inside a page's call stops Tally for good on Windows, so
+    /// every command that can make one leaves the main thread first.
+    #[test]
+    fn commands_that_open_a_window_leave_the_main_thread() {
+        let source = include_str!("menu.rs");
+        for name in ["new_window_command", "choose_menu_item"] {
+            let at = source.find(&format!("pub fn {name}<")).unwrap();
+            assert!(
+                source[..at]
+                    .trim_end()
+                    .ends_with("#[tauri::command(async)]"),
+                "{name} runs on the main thread"
+            );
         }
     }
 

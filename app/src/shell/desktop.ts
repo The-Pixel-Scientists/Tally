@@ -36,6 +36,12 @@ export async function addRecentFile(path: string): Promise<void> {
   await invoke('add_recent_file', { path });
 }
 
+/** Does what a menu item with a shortcut does, for this window (menuKeys in shortcuts.ts). */
+export async function chooseMenuItem(id: string): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('choose_menu_item', { id });
+}
+
 export async function newWindow(): Promise<void> {
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke('new_window_command');

@@ -6,6 +6,7 @@ import { TableChoiceDialog } from '../shell/TableChoiceDialog.tsx';
 import { PluginDialog } from '../plugins/PluginDialog.tsx';
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
+import { isWindows } from '../ui/icons.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 
 import { AnalyseWorkspace } from '../analyse/AnalyseWorkspace.tsx';
@@ -15,8 +16,8 @@ import { CommandPalette } from '../shell/CommandPalette.tsx';
 import { DropAndPaste } from '../shell/DropAndPaste.tsx';
 import { MAIN_ID, Shell } from '../shell/Shell.tsx';
 import { Toasts } from '../shell/Toasts.tsx';
-import { closeWindow, inDesktop, listenToShell, pickDataFile, setWindowUnsaved, takePendingOpens } from '../shell/desktop.ts';
-import { shortcutGroups } from '../shell/shortcuts.ts';
+import { chooseMenuItem, closeWindow, inDesktop, listenToShell, pickDataFile, setWindowUnsaved, takePendingOpens } from '../shell/desktop.ts';
+import { menuItemFor, shortcutGroups } from '../shell/shortcuts.ts';
 import { StoreProvider, useStore } from './store.tsx';
 import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
@@ -110,6 +111,20 @@ function Window() {
     if (!desktop) return;
     void setWindowUnsaved(unsaved === true).catch(() => undefined);
   }, [desktop, unsaved]);
+
+  // On Windows the menu never sees a key typed in the page, so the page passes its shortcuts on (#324).
+  useEffect(() => {
+    if (!desktop || !isWindows()) return;
+    const onKey = (e: KeyboardEvent) => {
+      const item = menuItemFor(e);
+      if (!item) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) void chooseMenuItem(item).catch((error: unknown) => say(error instanceof Error ? error.message : String(error), 'danger'));
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [desktop, say]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

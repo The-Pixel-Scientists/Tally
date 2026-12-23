@@ -1380,6 +1380,33 @@ def test_the_word_file_is_built_to_be_read_out(client):
     assert picture._inline.docPr.get("descr") == "A bar chart: North has the most."
 
 
+def test_a_word_report_keeps_titles_with_what_they_name(client):  # noqa: F811
+    """No title is left at the foot of a page with its chart or table on the next, and Word does not open the file in Compatibility Mode (#327)."""
+    import base64
+
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    f = upload(client, data("study"), "study.csv")
+    url = f"/files/{f['id']}"
+    result = client.post(f"{url}/run", json={"procedure": "anova_oneway", "spec": {"slots": {"vars": ["score1"], "by": ["region"]}, "options": {"chart": True}}}).json()["result"]
+    at = next(i for i, b in enumerate(result["blocks"]) if b["type"] == "chart")
+    key = f"{result['id']}/{at}"
+    png = base64.b64encode(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")).decode()
+    charts = {key: {"description": "Averages by region.", "table": {"caption": "The averages", "columns": ["Region", "Mean"], "rows": [["North", "1"]], "note": None}}}
+    doc = Document(io.BytesIO(client.post(f"{url}/output/export", json={"format": "docx", "images": {key: "data:image/png;base64," + png}, "charts": charts}).content))
+    body = list(doc.element.body)
+    names = {p._p: p for p in doc.paragraphs}
+    before_tables = [names[body[i - 1]] for i, x in enumerate(body) if x.tag == qn("w:tbl")]
+    assert len(before_tables) >= 2 and all(p.paragraph_format.keep_with_next for p in before_tables), [p.text for p in before_tables]
+    (picture,) = [i for i, p in enumerate(doc.paragraphs) if p._p.findall(".//" + qn("wp:inline"))]
+    chart = result["blocks"][at]["chart"]
+    above = [p for p in doc.paragraphs[:picture] if p.text in (chart["headline"], chart.get("subtitle"))]
+    assert above and above[-1]._p.getnext() is doc.paragraphs[picture]._p and all(p.paragraph_format.keep_with_next for p in above)
+    modes = [x.get(qn("w:val")) for x in doc.settings.element.iter(qn("w:compatSetting")) if x.get(qn("w:name")) == "compatibilityMode"]
+    assert modes == ["15"]
+
+
 def test_the_column_that_names_the_rows_lines_up_at_the_start_in_every_export(client):
     """Issue #271: the first column names each row ("a", "Total valid"), so
     it lines up at the start as on the page, whatever its format; the

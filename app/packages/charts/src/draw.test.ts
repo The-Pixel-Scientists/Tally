@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Chart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
-import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay, factorLayout, twoLines } from './draw.ts';
+import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay, factorLayout, twoLines, onLines, under, beside } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
 
 const palette: ChartTheme = {
@@ -52,6 +52,46 @@ describe('charts', () => {
     const built = build(chart, palette, 600);
     expect(built.plot).not.toBeNull();
     expect(built.plot?.querySelector('g')).not.toBeNull();
+  });
+
+  it('gives every label under an axis room of its own (#326)', () => {
+    const names = ['confidence before the course', 'confidence after the course'];
+    const { tickFormat, tickRotate, room } = under(names, 115);
+    expect([tickRotate, tickFormat(names[0]!)]).toEqual([0, 'confidence\nbefore the\ncourse']);
+    expect(room).toBeGreaterThan(20);
+    expect(under(['a', 'b'], 115)).toMatchObject({ tickRotate: 0, room: 0 });
+    // Too many for words to be read level: leant over, and cut in the middle, since names that begin alike differ at the end.
+    const many = under(Array.from({ length: 20 }, (_, i) => `How satisfied were you with day ${i + 1}`), 28);
+    expect(many.tickRotate).toBe(-65);
+    expect(many.tickFormat('How satisfied were you with day 7')).toBe('How satisf…ith day 7');
+    // More than can be named even so: every other one, not all of them on top of each other.
+    const crowd = Array.from({ length: 60 }, (_, i) => `Item ${i}`);
+    expect(crowd.map(under(crowd, 9).tickFormat).filter(Boolean)).toHaveLength(30);
+    expect(onLines('Supercalifragilistic', 8, 3)).toBe('Supercal\nifragili\nstic');
+    expect(onLines('one two three four five six seven', 7, 2).split('\n')).toHaveLength(2);
+
+    // Alike at both ends: the part that differs is what stays, leant, wrapped or beside a row.
+    const subjects = ['teaching', 'catering', 'counselling', 'computing'].map((x) => `Satisfaction with ${x} at school`);
+    expect(subjects.map(under(subjects, 30).tickFormat)).toEqual(['Satis…teaching at s…', 'Satis…catering at s…', 'Satis…counselling a…', 'Satis…computing at…']);
+    const wordy = ['before', 'after', 'during'].map((x) => `Thinking about the last twelve months at your place of work, how safe did you feel ${x} the change to the new shift pattern in the yard`);
+    expect(new Set(wordy.map(under(wordy, 60).tickFormat)).size).toBe(3);
+    expect(wordy.map(beside(wordy).label).map((x) => /before|after|during/.exec(x)?.[0])).toEqual(['before', 'after', 'during']);
+    // Alike in two places, as the days are here for each of three things rated.
+    const twice = Array.from({ length: 24 }, (_, i) => `How satisfied were you with the ${['room', 'speaker', 'food'][i % 3]} on day ${i + 1} overall?`);
+    expect(new Set(twice.map(under(twice, 26).tickFormat)).size).toBe(24);
+    const codes = ['A', 'B', 'C'].map((x) => `${'0'.repeat(30)}${x}${'0'.repeat(30)}`);
+    expect(new Set(codes.map(under(codes, 30).tickFormat)).size).toBe(3);
+
+    const drawn = build({ kind: 'bar', title: '', x_label: '', y_label: '', categories: names, series: [{ name: 'Mean', values: [1, 2] }], stacked: false, horizontal: false, suffix: '', decimals: 1 }, palette, 680).plot!;
+    const said = [...drawn.querySelectorAll('text')].map((x) => [...x.querySelectorAll('tspan')].map((l) => l.textContent));
+    expect(said).toContainEqual(['confidence before', 'the course']);
+  });
+
+  it('names every wide column of a mosaic, and leaves out only what has no room (#326)', () => {
+    const cols = ['North', 'East', 'Rare one', 'Rare two', 'South'];
+    const chart = { kind: 'mosaic', title: '', x_label: '', y_label: '', cols, rows: ['No', 'Yes'], widths: [30, 38, 1.2, 0.8, 30], heights: cols.map(() => [40, 60]), decimals: 1 } as never;
+    const said = [...build(chart, palette, 680).plot!.querySelectorAll('text')].map((x) => x.textContent);
+    expect(cols.filter((c) => said.includes(c))).toEqual(['North', 'East', 'Rare one', 'South']);
   });
 
   it('centres a rating scale on its middle answer, and names every answer in the legend', () => {

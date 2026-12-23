@@ -90,6 +90,10 @@ and charts.
 project (.tally). **Save As** (Ctrl+Shift+S) saves a copy somewhere new. If you
 close Tally with unsaved changes, it asks first.
 
+Open the project again and its Report and the list of its steps are as you left
+them. The steps are kept as a record: undo starts afresh each time a project is
+opened.
+
 ## Make Tally fit you
 
 In Preferences (Ctrl+,):

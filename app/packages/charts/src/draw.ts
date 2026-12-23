@@ -48,6 +48,113 @@ function axisLabel(text: string) {
   return text || null;
 }
 
+/** About how wide a letter of an axis label is, in pixels: on the generous side, since the font is the page's. */
+const LETTER = 6.4;
+/** Labels narrower than this many letters are leant over instead of wrapped. */
+const NARROWEST = 7;
+/** How far labels are leant, in degrees, and how long they may be: steep and short enough that the first stays in the picture. */
+const LEAN = 65;
+const LEANT = 20;
+
+/** Words on lines of at most this many letters; a word too long for a line is broken. */
+function wrap(name: string, most: number): string[] {
+  const lines = [''];
+  for (const word of name.split(' ').flatMap((w) => w.match(new RegExp(`.{1,${most}}`, 'gu')) ?? [])) {
+    const last = lines.at(-1)!;
+    if (last && last.length + 1 + word.length > most) lines.push(word);
+    else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+  }
+  return lines;
+}
+
+/** A name without its middle, since names that begin alike tend to differ at the end. */
+function middleOut(name: string, most: number): string {
+  if (name.length <= most) return name;
+  const tail = Math.floor((most - 1) / 2);
+  return `${name.slice(0, most - 1 - tail).trimEnd()}…${name.slice(-tail).trimStart()}`;
+}
+
+/** A name cut so that the letter at `at` stays, with its word where that fits, after a little of the beginning. */
+function around(name: string, most: number, at: number): string {
+  if (name.length <= most) return name;
+  const head = Math.floor(most / 4);
+  const rest = most - head - 2;
+  const start = Math.max(name.lastIndexOf(' ', at - 1) + 1, at - Math.floor(rest / 2));
+  if (start <= head + 1) return `${name.slice(0, most - 1).trimEnd()}…`;
+  const tail = name.slice(start);
+  if (tail.length <= rest + 1) return `${name.slice(0, most - 1 - tail.length).trimEnd()}…${tail}`;
+  return `${name.slice(0, head).trimEnd()}…${tail.slice(0, rest).trimEnd()}…`;
+}
+
+/**
+ * What each name is shortened to, no two alike: names that lose the part that
+ * tells them apart are cut again around the place where they part. shorten is
+ * given that place, or null at first.
+ */
+function apart(names: readonly string[], shorten: (name: string, at: number | null) => string): Map<string, string> {
+  const parts = new Map<string, number | null>(names.map((n) => [n, null]));
+  for (;;) {
+    const said = new Map([...parts].map(([n, at]) => [n, shorten(n, at)]));
+    const alike = new Map<string, string[]>();
+    for (const [n, label] of said) alike.set(label, [...(alike.get(label) ?? []), n]);
+    // Each turn moves a place further along its name, so this comes to an end.
+    let moved = false;
+    for (const same of alike.values()) {
+      if (same.length < 2) continue;
+      let part = 0;
+      while (same.every((n) => n[part] === same[0]![part])) part += 1;
+      for (const n of same)
+        if (part > (parts.get(n) ?? -1)) {
+          parts.set(n, part);
+          moved = true;
+        }
+    }
+    if (!moved) return said;
+  }
+}
+
+/** A name on at most so many lines, losing its middle only if it needs more, or what is not around `at`. */
+export function onLines(name: string, most: number, lines: number, at: number | null = null): string {
+  for (let keep = name.length; ; keep -= 1) {
+    const got = wrap(at === null ? middleOut(name, keep) : around(name, keep, at), most);
+    if (got.length <= lines || keep <= most) return got.slice(0, lines).join('\n');
+  }
+}
+
+/**
+ * Labels under an axis that never run into each other (#326): on several
+ * lines within the room each has, or leant over where that room is too
+ * narrow to read a word in. step: the pixels from one label to the next, the
+ * least there is; places: where each is and how much it matters, for labels
+ * that are not evenly spaced. Gives the axis options, and how far below the
+ * chart they reach.
+ */
+export function under(names: readonly string[], step: number, places?: readonly { x: number; size: number }[]): { tickFormat: (name: string) => string; tickRotate: number; room: number } {
+  const most = Math.floor((step - 8) / LETTER);
+  const longest = Math.max(0, ...names.map((n) => n.length));
+  if (longest <= most) return { tickFormat: (n) => n, tickRotate: 0, room: 0 };
+  if (most >= NARROWEST) {
+    const said = apart(names, (n, at) => onLines(n, most, 5, at));
+    return { tickFormat: (n) => said.get(n) ?? n, tickRotate: 0, room: (Math.max(...[...said.values()].map((x) => x.split('\n').length)) - 1) * 11 };
+  }
+  // Leant labels need about 13 pixels each; with less, only every so many are named.
+  // Where they are not evenly spaced, only one too close to a bigger one goes without.
+  const every = Math.ceil(13 / Math.max(step, 1));
+  const taken: number[] = [];
+  const order = places && names.map((_, i) => i).sort((a, b) => places[b]!.size - places[a]!.size);
+  for (const i of order ?? []) if (taken.every((j) => Math.abs(places![j]!.x - places![i]!.x) >= 13)) taken.push(i);
+  const shown = new Set(places ? taken.map((i) => names[i]!) : names.filter((_, i) => i % every === 0));
+  const said = apart(names, (n, at) => (at === null ? middleOut(n, LEANT) : around(n, LEANT, at)));
+  return { tickFormat: (n) => (shown.has(n) ? (said.get(n) ?? n) : ''), tickRotate: -LEAN, room: Math.min(longest, LEANT) * LETTER * Math.sin((LEAN * Math.PI) / 180) };
+}
+
+/** Labels beside the rows of a chart: the margin they need, and each on as many lines as a row has room for. */
+export function beside(names: readonly string[], lines = 2): { margin: number; label: (name: string) => string } {
+  const most = Math.min(Math.max(4, ...names.map((n) => n.length)), 31);
+  const said = apart(names, (n, at) => onLines(n, most, lines, at));
+  return { margin: 16 + most * 6.5, label: (n) => said.get(n) ?? n };
+}
+
 function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const many = c.series.length > 1;
   const series = c.series.slice(0, MAX_SERIES);
@@ -98,19 +205,26 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
     );
   }
   if (c.bounds?.length) marks.push(horizontal ? Plot.ruleX(c.bounds, { stroke: p.muted, strokeDasharray: '4 4', strokeWidth: 1.25 }) : Plot.ruleY(c.bounds, { stroke: p.muted, strokeDasharray: '4 4', strokeWidth: 1.25 }));
+  // Bars keep a slim width, and make room for the names of a few when those are long.
+  const longest = Math.max(0, ...c.categories.map((n) => n.length));
+  const each = many ? 56 : Math.min(180, Math.max(110, (longest / 2 + 4) * LETTER));
+  const wide = horizontal ? width : Math.min(width, 140 + rows.length * each);
+  const below = under(c.categories, (wide - 72) / (c.categories.length + (many ? 0.18 : slim ? 0.5 : 0.3)));
+  const left = beside(c.categories);
+  const named = { tickFormat: below.tickFormat, tickRotate: below.tickRotate };
   const plot = render({
-    width: horizontal ? width : Math.min(width, 140 + rows.length * (many ? 56 : 110)),
-    height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300,
-    marginLeft: horizontal ? 120 : 52,
+    width: wide,
+    height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300 + below.room,
+    marginLeft: horizontal ? Math.max(120, left.margin) : 52,
     marginTop: !horizontal && c.notes?.length ? (c.letters?.length ? 64 : 50) : !horizontal && !many && c.letters?.length ? 40 : undefined,
     marginRight: horizontal && c.notes?.length ? 140 : undefined,
-    marginBottom: many ? 36 : 40,
+    marginBottom: horizontal ? 40 : (many ? 36 : 40) + below.room,
     style: { color: p.muted, background: 'transparent' },
     // The engine's order, never sorted: categories often run low to high.
-    x: horizontal ? { label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}${c.suffix}` } : many ? { axis: null, domain: names, padding: 0.08 } : { label: axisLabel(c.x_label), domain: c.categories, padding: slim ? 0.5 : 0.3 },
-    y: horizontal ? (many ? { axis: null, domain: names, padding: 0.1 } : { label: null, domain: c.categories, padding: 0.3 }) : { label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}${c.suffix}`, nice: true, grid: false },
-    fx: many && !horizontal ? { label: axisLabel(c.x_label), domain: c.categories, padding: 0.18 } : undefined,
-    fy: many && horizontal ? { label: null, domain: c.categories, padding: 0.15 } : undefined,
+    x: horizontal ? { label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}${c.suffix}` } : many ? { axis: null, domain: names, padding: 0.08 } : { label: axisLabel(c.x_label), domain: c.categories, padding: slim ? 0.5 : 0.3, ...named },
+    y: horizontal ? (many ? { axis: null, domain: names, padding: 0.1 } : { label: null, domain: c.categories, padding: 0.3, tickFormat: left.label }) : { label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}${c.suffix}`, nice: true, grid: false },
+    fx: many && !horizontal ? { label: axisLabel(c.x_label), domain: c.categories, padding: 0.18, ...named } : undefined,
+    fy: many && horizontal ? { label: null, domain: c.categories, padding: 0.15, tickFormat: left.label } : undefined,
     marks,
   });
   // The interval lines are named in the legend, so they are never read as part of the bars.
@@ -123,12 +237,15 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
 function box(c: BoxChart, p: ChartTheme, width: number): Built {
   const g = c.groups;
   const outliers = g.flatMap((d) => d.outliers.map((v) => ({ name: d.name, v })));
+  const wide = Math.min(width, 160 + g.length * 140);
+  const { room, ...named } = under(g.map((d) => d.name), (wide - 84) / (g.length + 0.55));
   const plot = render({
-    width: Math.min(width, 160 + g.length * 140),
-    height: 300,
+    width: wide,
+    height: 300 + room,
     marginLeft: 64,
+    marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
-    x: { label: axisLabel(c.x_label), domain: g.map((d) => d.name), padding: 0.55 },
+    x: { label: axisLabel(c.x_label), domain: g.map((d) => d.name), padding: 0.55, ...named },
     y: { label: axisLabel(c.y_label), nice: true },
     marks: [
       Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
@@ -229,7 +346,10 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   // run of them (periods of a time series) reads as a line with a band, and
   // labels only every so often.
   const spaced = category && c.x.length <= 24;
-  const every = category ? Math.max(1, Math.ceil(c.x.length / Math.max(4, Math.floor(width / 110)))) : 1;
+  const every = category && !spaced ? Math.max(1, Math.ceil(c.x.length / Math.max(4, Math.floor(width / 110)))) : 1;
+  const step = (width - 72) / (c.x.length - 1 + (spaced ? 0.6 : 0.2));
+  // The last label is centred under a point near the edge, so it has less room than the gap between two.
+  const { room, ...named } = category ? under(c.x.map(String), Math.min(step * every, (spaced ? 0.6 : 0.2) * step + 40)) : { room: 0 };
   const rows = series.flatMap((s) =>
     c.x.map((x, i) => ({ x, y: s.values[i] ?? null, lo: s.lo?.[i] ?? null, hi: s.hi?.[i] ?? null, lo2: s.lo2?.[i] ?? null, hi2: s.hi2?.[i] ?? null, series: s.name })),
   );
@@ -273,10 +393,11 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   );
   const plot = render({
     width,
-    height: 300,
+    height: 300 + room,
     marginLeft: 52,
+    marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
-    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...(every > 1 ? { ticks: c.x.map(String).filter((_, i) => i % every === 0) } : {}) } : { label: axisLabel(c.x_label) },
+    x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 ? { ticks: c.x.map(String).filter((_, i) => i % every === 0) } : {}) } : { label: axisLabel(c.x_label) },
     y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => `${v}${c.suffix}` },
     marks,
   });
@@ -516,16 +637,16 @@ function forest(c: ForestChart, p: ChartTheme, width: number): Built {
     );
   }
   const label = new Map(rows.map((r) => [r.key, r.label]));
-  const longest = Math.max(...rows.map((r) => r.label.length), 4);
+  const left = beside(rows.map((r) => r.label), rows.length > 24 ? 1 : 2);
   const plot = render({
     width,
     height: Math.max(140, rows.length * (rows.length > 24 ? 16 : 26) + 56),
-    marginLeft: Math.min(220, 16 + longest * 6.5),
+    marginLeft: left.margin,
     marginRight: sum > 0 ? 64 : undefined,
     marginTop: sum > 0 ? 28 : undefined,
     style: { color: p.muted, background: 'transparent' },
     x: { type: c.log ? 'log' : 'linear', label: axisLabel(c.x_label), nice: !c.log, tickFormat: c.log ? '~g' : undefined, ticks },
-    y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => label.get(k) ?? '', label: null, tickSize: 0, padding: 0.4 },
+    y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => left.label(label.get(k) ?? ''), label: null, tickSize: 0, padding: 0.4 },
     marks,
   });
   return { plot, legend: pooled.length > 0 ? [{ name: pooled[0]!.label, colour: p.series[0]! }] : [] };
@@ -555,17 +676,17 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
   const strong = (i: number) => Math.abs(i - (k - 1) / 2) / ((k - 1) / 2 || 1) > 0.6;
   const reach = Math.max(10, ...segs.map((s) => Math.max(-s.x1, s.x2)));
   const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
-  const longest = Math.max(...c.items.map((i) => i.name.length), 4);
+  const left = beside(c.items.map((i) => i.name));
   const keys = c.items.map((_, i) => String(i));
   const names = new Map(c.items.map((item, i) => [String(i), item.name]));
   const rows = segs.map((s) => ({ ...s, key: String(s.row), mid: (s.x1 + s.x2) / 2 }));
   const plot = render({
     width,
     height: Math.max(120, c.items.length * 34 + 56),
-    marginLeft: Math.min(220, 16 + longest * 6.5),
+    marginLeft: left.margin,
     style: { color: p.muted, background: 'transparent' },
     x: { label: axisLabel(c.x_label), domain: [-reach, reach], nice: true, tickFormat: (v: number) => `${Math.abs(v)}%` },
-    y: { domain: keys, tickFormat: (key: string) => names.get(key) ?? '', label: null, tickSize: 0, padding: 0.25 },
+    y: { domain: keys, tickFormat: (key: string) => left.label(names.get(key) ?? ''), label: null, tickSize: 0, padding: 0.25 },
     marks: [
       Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
       Plot.barX(rows, {
@@ -603,15 +724,15 @@ function rain(c: RainChart, p: ChartTheme, width: number): Built {
   const cloud = g.flatMap((x, i) => x.density.map(([v, d]) => ({ v, y1: i, y2: i - 0.55 * (d / top), name: x.name })));
   const rainDrops = g.flatMap((x, i) => x.points.map((v, k) => ({ v, y: i + 0.14 + 0.26 * jitter(k + 1), name: x.name })));
   const names = new Map(g.map((x, i) => [i, x.name]));
-  const longest = Math.max(...g.map((x) => x.name.length), 4);
+  const left = beside(g.map((x) => x.name), 3);
   const plot = render({
     width,
     height: Math.max(160, g.length * 120 + 50),
-    marginLeft: g.length > 1 ? Math.min(220, 16 + longest * 6.5) : 16,
+    marginLeft: g.length > 1 ? left.margin : 16,
     marginRight: 28,
     style: { color: p.muted, background: 'transparent' },
     x: { label: axisLabel(c.x_label), nice: true },
-    y: { domain: [g.length - 0.5, -0.65], label: g.length > 1 ? axisLabel(c.y_label) : null, ticks: g.length > 1 ? g.map((_, i) => i) : [], tickFormat: (i: number) => names.get(i) ?? '', tickSize: 0 },
+    y: { domain: [g.length - 0.5, -0.65], label: g.length > 1 ? axisLabel(c.y_label) : null, ticks: g.length > 1 ? g.map((_, i) => i) : [], tickFormat: (i: number) => left.label(names.get(i) ?? ''), tickSize: 0 },
     marks: [
       Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
       ...g.map((x) => Plot.areaY(cloud.filter((d) => d.name === x.name), { x: 'v', y1: 'y1', y2: 'y2', fill: p.mark, fillOpacity: 0.3, stroke: p.mark, strokeWidth: 1.5, curve: 'basis' })),
@@ -637,15 +758,15 @@ function rain(c: RainChart, p: ChartTheme, width: number): Built {
 function dots(c: DotChart, p: ChartTheme, width: number): Built {
   const rows = c.rows.map((r, i) => ({ ...r, key: String(i) }));
   const names = new Map(rows.map((r) => [r.key, r.label]));
-  const longest = Math.max(...rows.map((r) => r.label.length), 4);
+  const left = beside(rows.map((r) => r.label));
   const fmt = (v: number) => fixed(v, c.decimals);
   const plot = render({
     width,
     height: Math.max(120, rows.length * 30 + 56),
-    marginLeft: Math.min(220, 16 + longest * 6.5),
+    marginLeft: left.margin,
     style: { color: p.muted, background: 'transparent' },
     x: { label: axisLabel(c.x_label), nice: true },
-    y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => names.get(k) ?? '', label: null, tickSize: 0, padding: 0.4 },
+    y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => left.label(names.get(k) ?? ''), label: null, tickSize: 0, padding: 0.4 },
     marks: [
       Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
       Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 2 }),
@@ -702,14 +823,15 @@ function estimation(c: EstimationChart, p: ChartTheme, width: number): Built {
   const means = groups.map((g, i) => ({ x: i + 0.3, mean: g.mean, lo: g.lo ?? g.mean, hi: g.hi ?? g.mean, name: g.name, n: g.n ?? undefined }));
   const diff = [{ x: L.at.diff, y: L.base + d.est, y1: L.base + d.lo, y2: L.base + d.hi, est: d.est, lo: d.lo, hi: d.hi, label: d.label }];
   const names = new Map<number, string>([[0, groups[0]?.name ?? ''], [1, groups[1]?.name ?? ''], [L.at.diff, 'Difference']]);
+  const { room, ...named } = under([...names.values()], (Math.min(width, 560) - 116) / (L.at.diff + 1));
   const plot = render({
     width: Math.min(width, 560),
-    height: 340,
+    height: 340 + room,
     marginLeft: 56,
     marginRight: 60,
-    marginBottom: 40,
+    marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
-    x: { domain: [-0.5, L.at.diff + 0.5], ticks: [0, 1, L.at.diff], tickFormat: (x: number) => names.get(x) ?? '', tickSize: 0, label: null },
+    x: { domain: [-0.5, L.at.diff + 0.5], ticks: [0, 1, L.at.diff], tickFormat: (x: number) => named.tickFormat(names.get(x) ?? ''), tickRotate: named.tickRotate, tickSize: 0, label: null },
     y: { domain: L.span, nice: true },
     marks: [
       Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
@@ -764,14 +886,17 @@ function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
   const fmt = (v: number) => fixed(v, c.decimals);
   const centre = c.centre === 'median' ? 'Median' : 'Mean';
   const means = c.means.slice(0, 2).map((m, i) => ({ x: i === 0 ? -0.12 : 1.12, mean: m.mean, lo: m.lo ?? m.mean, hi: m.hi ?? m.mean, name: c.labels[i] }));
+  const wide = Math.min(width, 440);
+  // The labels are centred under the two measures, so the right-hand edge is nearer than the other label.
+  const { room, ...named } = under([first, second], ((wide - 80) / 1.6) * 0.6 + 48);
   const plot = render({
-    width: Math.min(width, 440),
-    height: 340,
+    width: wide,
+    height: 340 + room,
     marginLeft: 56,
     marginRight: 24,
-    marginBottom: 40,
+    marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
-    x: { domain: [-0.3, 1.3], ticks: [0, 1], tickFormat: (x: number) => (x === 0 ? first : second), tickSize: 0, label: null },
+    x: { domain: [-0.3, 1.3], ticks: [0, 1], tickFormat: (x: number) => named.tickFormat(x === 0 ? first : second), tickRotate: named.tickRotate, tickSize: 0, label: null },
     y: { nice: true, label: axisLabel(c.y_label) },
     marks: [
       Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }),
@@ -1236,13 +1361,18 @@ function mosaic(c: MosaicChart, p: ChartTheme, width: number): Built {
   });
   const names = new Map(centres.map((x, j) => [x, c.cols[j]!]));
   const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
+  const shown = centres.filter(Number.isFinite);
+  const nearest = Math.min(end, ...shown.slice(1).map((x, i) => x - shown[i]!));
+  const scale = (width - 72) / (end || 1);
+  // A column with nobody in it has no place, and no label.
+  const { room, ...named } = under(c.cols, nearest * scale, centres.map((x, j) => ({ x: x * scale, size: c.widths[j] ?? 0 })));
   const plot = render({
     width,
-    height: 320,
+    height: 320 + room,
     marginLeft: 52,
-    marginBottom: c.cols.some((x) => x.length > 10) && c.cols.length > 4 ? 64 : 40,
+    marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
-    x: { domain: [0, end], label: axisLabel(c.x_label), ticks: centres.filter(Number.isFinite), tickFormat: (x: number) => names.get(x) ?? '', tickSize: 0, tickRotate: c.cols.some((x) => x.length > 10) && c.cols.length > 4 ? -30 : 0 },
+    x: { domain: [0, end], label: axisLabel(c.x_label), ticks: shown, tickFormat: (x: number) => named.tickFormat(names.get(x) ?? ''), tickSize: 0, tickRotate: named.tickRotate },
     y: { domain: [0, 100], label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}%` },
     marks: [
       Plot.rect(tiles, {
