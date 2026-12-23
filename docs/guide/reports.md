@@ -145,10 +145,10 @@ you first opened is never written over unless you choose its name and place.
 ### A codebook
 
 The lower half of the same menu makes a description of the data, to send with
-a file or keep beside it. It opens with a table of every variable: its name, label, type and measure, how many cases have a value, how many are
-set as missing or blank, and the codes that mean missing. Then each variable
-has its own section, with its values, their labels, and the count and share
-of each.
+a file or keep beside it. It opens with a table of every variable: its name,
+label, type and measure, how many cases have a value, how many are set as
+missing or blank, and the codes that mean missing. Then each variable has its
+own section, with its values, their labels, and the count and share of each.
 
 - Counts are of every case in the file, with no weight and no filter, because
   a codebook describes the data and not an analysis of it. The share leaves
