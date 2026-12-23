@@ -24,8 +24,8 @@ stands. [The guide to the analyses](docs/guide/README.md) covers each of the
 
 ## What it does
 
-- **Open your data.** CSV, Excel, ODS, SPSS, Stata, SAS, JSON and Parquet
-  files, with variable labels, value labels and missing-value codes kept.
+- **Open your data.** CSV, Excel, ODS, SPSS, jamovi, Stata, SAS, JSON and
+  Parquet files, with variable labels, value labels and missing-value codes kept.
 - **Check it.** A data check flags the faults that most often spoil an
   analysis, and fixes many of them in one click.
 - **Help you choose.** Say what you want to find out and Tally suggests the

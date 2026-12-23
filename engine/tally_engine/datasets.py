@@ -54,8 +54,8 @@ UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memo
 # thousand.
 ROW_GROUP = 20_000
 MAX_VARIABLES = 5000
-OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), Stata (.dta), SAS (.sas7bdat, .xpt), "
-         "Parquet and JSON files, and Fairfold's warehouse snapshot (.sql).")
+OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), jamovi (.omv), Stata (.dta), "
+         "SAS (.sas7bdat, .xpt), Parquet and JSON files, and Fairfold's warehouse snapshot (.sql).")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 UNDO_RE = re.compile(r"^\d{6}\.json$")
@@ -65,7 +65,7 @@ NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 MEASURES = ("nominal", "ordinal", "scale")
 FILE_TYPES = {
     "csv": "CSV", "tsv": "tab-separated text", "txt": "text", "xlsx": "Excel", "xlsm": "Excel",
-    "sav": "SPSS", "zsav": "SPSS", "por": "SPSS portable", "dta": "Stata",
+    "sav": "SPSS", "zsav": "SPSS", "por": "SPSS portable", "omv": "jamovi", "dta": "Stata",
     "sas7bdat": "SAS", "xpt": "SAS transport", "parquet": "Parquet",
     "ods": "OpenDocument spreadsheet", "json": "JSON", "jsonl": "JSON Lines", "ndjson": "JSON Lines",
     "sql": "Fairfold snapshot",
@@ -526,6 +526,9 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             details.update(more)
         elif ext in ("json", "jsonl", "ndjson"):
             df = readers.read_json(path, lines=ext != "json")
+        elif ext == "omv":
+            df, known, more = readers.read_jamovi(path)
+            details.update(more)
         elif ext == "sql":
             from . import snapshot              # only here: a downloaded script's engine never opens one, so does not carry it
 

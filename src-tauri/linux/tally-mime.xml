@@ -10,6 +10,11 @@
     <generic-icon name="x-office-spreadsheet"/>
     <glob pattern="*.tally" weight="80"/>
   </mime-type>
+  <mime-type type="application/x-jamovi">
+    <comment>jamovi file</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.omv" weight="80"/>
+  </mime-type>
   <mime-type type="application/x-stata-dta">
     <comment>Stata data</comment>
     <glob pattern="*.dta"/>

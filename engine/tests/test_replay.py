@@ -103,7 +103,7 @@ def test_the_script_runs_on_its_own(client, tmp_path):
     assert lost.returncode != 0 and "engine was not found" in lost.stderr
     (tmp_path / "Clinic survey 2026.parquet").unlink()
     bare = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, cwd=str(tmp_path), env={**env, "TALLY_ENGINE": ENGINE}, timeout=120)
-    assert bare.returncode != 0 and "Download data and Parquet" in bare.stderr
+    assert bare.returncode != 0 and "choose Download and then Parquet" in bare.stderr
 
 
 def test_the_zip_runs_away_from_the_repository(client, tmp_path):

@@ -111,7 +111,7 @@ def manifests(version: str, repo: str, sums: str) -> dict[str, str]:
             "Scope": "user",
             "UpgradeBehavior": "install",
             "FileExtensions": ["tally", "csv", "tsv", "xlsx", "xls", "ods", "sav", "zsav",
-                               "por", "dta", "sas7bdat", "xpt", "parquet"],
+                               "por", "omv", "dta", "sas7bdat", "xpt", "parquet"],
             "Installers": [{
                 "Architecture": "x64",
                 "InstallerUrl": f"https://github.com/{repo}/releases/download/{tag}/{name}",

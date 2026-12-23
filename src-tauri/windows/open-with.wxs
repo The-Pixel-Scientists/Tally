@@ -22,6 +22,7 @@
                 <RegistryValue Root="HKMU" Key="Software\Classes\.sav\OpenWithProgids" Name="Tally.DataFile" Type="string" Value="" />
                 <RegistryValue Root="HKMU" Key="Software\Classes\.zsav\OpenWithProgids" Name="Tally.DataFile" Type="string" Value="" />
                 <RegistryValue Root="HKMU" Key="Software\Classes\.por\OpenWithProgids" Name="Tally.DataFile" Type="string" Value="" />
+                <RegistryValue Root="HKMU" Key="Software\Classes\.omv\OpenWithProgids" Name="Tally.DataFile" Type="string" Value="" />
                 <RegistryValue Root="HKMU" Key="Software\Classes\.dta\OpenWithProgids" Name="Tally.DataFile" Type="string" Value="" />
                 <RegistryValue Root="HKMU" Key="Software\Classes\.sas7bdat\OpenWithProgids" Name="Tally.DataFile" Type="string" Value="" />
                 <RegistryValue Root="HKMU" Key="Software\Classes\.xpt\OpenWithProgids" Name="Tally.DataFile" Type="string" Value="" />

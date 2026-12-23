@@ -14,7 +14,7 @@ So the figures match by construction, for every analysis, and stay matched
 when an analysis changes: the script is not a second copy of the method.
 
 What the script does not hold is the data. The person downloads that from
-the page (Download data, Parquet: an exact copy) and keeps it beside the
+the page (Download, Parquet: an exact copy) and keeps it beside the
 script. A CSV works too, but CSV cannot tell text from a number, so a code
 such as "007" comes back as 7.
 
@@ -73,7 +73,7 @@ def load(data, reading: dict) -> tuple[pd.DataFrame, dict]:
     """The data file as the service held it: (the data, its description)."""
     path = Path(data)
     if not path.is_file():
-        raise SystemExit(f"The data file is not here: {path}\nIn Tally, open the file, choose Download data and Parquet, and save it there.")
+        raise SystemExit(f"The data file is not here: {path}\nIn Tally, open the file, choose Download and then Parquet on the Data page, and save it there.")
     try:
         raw, known, _ = read_upload(str(path), path.name)
     except Problem as e:
@@ -264,7 +264,7 @@ def script(results: list[dict], file_name: str | None, bundled: bool = False) ->
         run_it = ("With uv (https://docs.astral.sh/uv/): uv run \"this script\".\n"
                   "     Or install the engine (pip install ./engine) and run it with Python 3.12.")
     if needs_data:
-        steps.append(f"In Tally, open the file, choose Download data and then Parquet,\n     and save it beside this script as \"{data}\".")
+        steps.append(f"In Tally, open the file, choose Download and then Parquet on the Data page,\n     and save it beside this script as \"{data}\".")
     steps.append(run_it)
     head = inline_metadata(bundled, built) + [f'"""Tally: {title}', "",
             f"Written by Tally on {_day(results[-1].get('at'))}. It works the result{'s' if len(results) > 1 else ''} out again with the same code",
@@ -368,7 +368,7 @@ def bundle(results: list[dict], file_name: str | None, name: str) -> bytes:
             "To run it"]
     step = 1
     if needs_data:
-        note += [f"  1. In Tally, open the file, choose Download data and then Parquet, and save it in",
+        note += [f"  1. In Tally, open the file, choose Download and then Parquet on the Data page, and save it in",
                  f"     this folder as \"{data_name(file_name)}\"."]
         step = 2
     note += [f"  {step}. With uv (https://docs.astral.sh/uv/), in this folder: uv run \"{folder}.py\"",

@@ -1,6 +1,6 @@
 """Readers for the formats pandas and pyreadstat do not cover with a library
-Tally may ship: OpenDocument spreadsheets (.ods), JSON, and a table pasted
-from the clipboard.
+Tally may ship: OpenDocument spreadsheets (.ods), jamovi files (.omv), JSON,
+and a table pasted from the clipboard.
 
 The usual library for .ods, odfpy, is LGPL, and the engine takes permissive
 libraries only (licence-policy.json), so an .ods file is read here with the
@@ -12,10 +12,15 @@ from __future__ import annotations
 
 import io
 import json
+import math
+import re
 import zipfile
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import pandas as pd
+
+from . import memory
 
 MOST_XML = 512 * 1024 * 1024      # content.xml unpacked; the data file's own limit is checked before
 MOST_CELLS = 50_000_000            # cells in one sheet, empties included
@@ -120,6 +125,133 @@ def read_ods(path: str, sheet: str | None) -> tuple[pd.DataFrame, dict]:
         if s.map(lambda v: v is None or isinstance(v, (int, float)) and not isinstance(v, bool)).all():
             df[col] = pd.to_numeric(s)
     return df, {"sheets": names, "sheet": use}
+
+
+# ---------------------------------------------------------------- jamovi files
+
+# From jamovi's own description of the format:
+# https://docs.jamovi.org/_pages/info_file-format.html
+NO_ANSWER = -2147483648             # an empty cell of a column of whole numbers
+WIDTH = {"integer": np.dtype("<i4"), "number": np.dtype("<f8"), "string": np.dtype("<i4")}
+JAMOVI_MEASURES = {"Nominal": "nominal", "NominalText": "nominal", "ID": "nominal", "Ordinal": "ordinal", "Continuous": "scale"}
+CONDITION = re.compile(r"""^\s*(==|!=|<=|>=|<|>)\s*(?:'(.*)'|"(.*)"|(.*?))\s*$""", re.S)
+
+
+def _code(value) -> str:
+    """A code as value labels are keyed: 1 rather than 1.0."""
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+
+
+def _jamovi_missing(conditions: list, s: pd.Series) -> dict:
+    """What jamovi counts as missing (== 99, < 0, == 'N/A') as Tally says it:
+    single codes and one range. A condition that is neither, such as != 1,
+    becomes the values in the column that meet it."""
+    number = pd.api.types.is_numeric_dtype(s)
+    codes: list = []
+    ends = {}
+    for told in conditions:
+        m = CONDITION.match(str(told))
+        if not m:
+            continue
+        sign, value = m[1], next(x for x in m.groups()[1:] if x is not None)
+        if number:
+            try:
+                value = float(value)
+            except ValueError:
+                continue
+            if not math.isfinite(value):
+                continue
+        if sign == "==":
+            codes.append(value)
+        elif number and sign in ("<", "<=") and not ends:
+            ends = {"missing_range": [None, value if sign == "<=" else float(np.nextafter(value, -np.inf))]}
+        elif number and sign in (">", ">=") and not ends:
+            ends = {"missing_range": [value if sign == ">=" else float(np.nextafter(value, np.inf)), None]}
+        else:
+            held = pd.Series(s.dropna().unique())
+            meets = {"!=": held.ne, "<": held.lt, "<=": held.le, ">": held.gt, ">=": held.ge}[sign](value)
+            codes += [float(x) if number else x for x in held[meets]]
+    return {**({"missing": list(dict.fromkeys(codes))} if codes else {}), **ends}
+
+
+def _jamovi_words(z: zipfile.ZipFile, rows: int, columns: int) -> list[str]:
+    """The answers of the columns that keep their text whole (an ID), one
+    column after another, each ended by a zero byte."""
+    try:
+        words = z.read("strings.bin").split(b"\0")[:-1]
+    except KeyError:
+        words = []
+    if len(words) != rows * columns:
+        raise ReadError("Tally could not read the text in that jamovi file. In jamovi, export it as CSV or SPSS (.sav) and open that.")
+    return [w.decode("utf-8", "replace") for w in words]
+
+
+def read_jamovi(path: str) -> tuple[pd.DataFrame, dict[str, dict], dict]:
+    """A jamovi file: (data, what it says of each variable, details). The
+    data and its description come across; the analyses in it do not.
+    details["filter_columns"]: where the filters switched on stand among the
+    columns. A case is used when each of them is 1."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            for name, most in (("metadata.json", MOST_XML), ("xdata.json", MOST_XML), ("strings.bin", memory.upload_limit()), ("data.bin", memory.upload_limit())):
+                if name in z.namelist() and z.getinfo(name).file_size > most:
+                    raise ReadError("That jamovi file is larger than Tally can open.")
+            told = json.loads(z.read("metadata.json").decode("utf-8"))["dataSet"]
+            labelled = json.loads(z.read("xdata.json").decode("utf-8")) if "xdata.json" in z.namelist() else {}
+            fields, rows = told["fields"], int(told["rowCount"])
+            if rows < 0 or any(f.get("type") not in WIDTH for f in fields) or z.getinfo("data.bin").file_size != rows * sum(WIDTH[f["type"]].itemsize for f in fields):
+                raise ReadError("That jamovi file is damaged, or from a version of jamovi Tally does not know. In jamovi, export it as CSV or SPSS (.sav) and open that.")
+            whole = [f for f in fields if f["type"] == "string"]
+            words = _jamovi_words(z, rows, len(whole)) if whole else []
+            columns, known, filters, asked = [], {}, [], []       # asked: which columns hold data, not a filter
+            with z.open("data.bin") as data:
+                for f in fields:
+                    kind = WIDTH[f["type"]]
+                    raw = np.frombuffer(data.read(rows * kind.itemsize), dtype=kind)
+                    name = str(f.get("name") or f.get("importName") or f"Column {len(columns) + 1}")
+                    if f["type"] == "string":
+                        s = pd.Series([w or None for w in words[:rows]], dtype=object)
+                        del words[:rows]
+                    else:
+                        s, values = _jamovi_column(f, raw, (labelled.get(name) or {}).get("labels") or [])
+                    if f.get("columnType") == "None" or (not f.get("name") and s.isna().all()):
+                        continue                    # a column of the sheet nobody has used
+                    if f.get("columnType") != "Filter":
+                        asked.append(len(columns))
+                    elif f.get("active"):
+                        filters.append(len(columns))
+                    about = {"label": str(f.get("description") or ""), "measure": JAMOVI_MEASURES.get(f.get("measureType")), **_jamovi_missing(f.get("missingValues") or [], s)}
+                    if f["type"] != "string" and values:
+                        about["values"] = values
+                    known[name] = about
+                    columns.append((name, s))
+    except (zipfile.BadZipFile, KeyError, TypeError, ValueError, AttributeError, OSError) as e:
+        if isinstance(e, ReadError):
+            raise
+        raise ReadError("That jamovi file is damaged, or is not a jamovi file.")
+    df = pd.DataFrame(dict(columns)) if len(known) == len(columns) else pd.concat([s.rename(n) for n, s in columns], axis=1)
+    # A row of the sheet with nothing in it is not a case, whatever a filter says of it.
+    df = df[df.iloc[:, asked].notna().any(axis=1).to_numpy()].reset_index(drop=True)
+    return df, known, {"filter_columns": filters} if filters else {}
+
+
+def _jamovi_column(f: dict, raw: np.ndarray, labels: list) -> tuple[pd.Series, dict]:
+    """A column's values and their labels. Text is held as codes, whose
+    labels are the answers; a number's labels are kept only where they say
+    more than the number."""
+    if f.get("dataType") == "Text":
+        # Each label is [code, label, the answer as it was typed or imported].
+        answers = {int(e[0]): str(e[2]) if len(e) > 2 and e[2] not in (None, "") else str(e[1]) for e in labels}
+        if len(set(answers.values())) != len(answers):
+            answers = {int(e[0]): str(e[1]) for e in labels}
+        for code in set(np.unique(raw).tolist()) - set(answers) - {NO_ANSWER}:      # never lost without a word
+            answers[code] = str(code)
+        s = pd.Series(raw).map(answers).astype(object)
+        return s.where(s.notna(), None), {answers[int(e[0])]: str(e[1]) for e in labels if str(e[1]) not in ("", answers[int(e[0])])}
+    s = pd.Series(raw.astype("float64"))
+    if f["type"] == "integer":
+        s = s.mask(raw == NO_ANSWER)
+    return s, {_code(float(e[0])): str(e[1]) for e in labels if str(e[1]) not in ("", _code(float(e[0])))}
 
 
 # ---------------------------------------------------------------- JSON

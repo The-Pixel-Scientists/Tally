@@ -77,6 +77,15 @@
       },
       {
         "ext": [
+          "omv"
+        ],
+        "name": "jamovi file",
+        "description": "jamovi file",
+        "role": "Viewer",
+        "mimeType": "application/x-jamovi"
+      },
+      {
+        "ext": [
           "dta"
         ],
         "name": "Stata data",

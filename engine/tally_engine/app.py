@@ -487,7 +487,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if details.get("table") and not data.get("name"):      # one table of many: Awards (northfield)
             funder = re.sub(r"[-_ ]*warehouse[-_ ]*snapshot", "", title) or title
             title = clean_name(f"{details['table_label']}{', every version' if details['history'] else ''} ({funder})")
-        return files.adopt(title, df, known, {"kind": "upload", "file_name": name, **details}, dates=details["format"] in TYPELESS)
+        filters = details.pop("filter_columns", [])
+        meta = files.adopt(title, df, known, {"kind": "upload", "file_name": name, **details}, dates=details["format"] in TYPELESS)
+        if filters:                         # the cases a jamovi file has set aside stay set aside
+            meta["filter"] = {"expr": " and ".join(f"{meta['variables'][i]['name']} = 1" for i in filters)}
+            files.write_meta(meta)
+        return meta
 
     @app.post("/files/open")
     async def open_path(request: Request):
