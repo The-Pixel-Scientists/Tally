@@ -197,7 +197,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const showOutput = useCallback((id: string, items: OutputItem[]) => {
     if (shownFile.current === id) setResults(items);
   }, []);
-  const showChanged = useCallback((changed: DataFile) => setFile((open) => (open?.id === changed.id ? changed : open)), []);
+  const showChanged = useCallback((changed: DataFile) => {
+    setFile((open) => (open?.id === changed.id ? changed : open));
+    // The Files list says how big each file is, so a change that adds a variable or drops cases shows there too.
+    setFiles((all) => all.map((f) => (f.id === changed.id ? { ...f, rows: changed.rows, variables: changed.variables.length } : f)));
+  }, []);
   const results = useMemo(() => output.filter(isResult), [output]);
   const [workspace, setWorkspace] = useState<Workspace>('data');
   const [procedureId, setProcedureId] = useState<string | null>(null);
@@ -810,13 +814,13 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           const at = to ? list.findIndex((st) => st.id === to) : list.length - 1;
           return { ...all, [id]: at < 0 ? list : list.slice(0, at) };
         });
-        setFile((open) => (open?.id === id ? back : open));
+        showChanged(back);
         say(words, 'success');
       } catch (error) {
         fail(error);
       }
     },
-    [engine, file, fail, say],
+    [engine, file, fail, say, showChanged],
   );
 
   // Once a session at most: the engine did a step on a very large file the

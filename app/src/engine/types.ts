@@ -366,3 +366,9 @@ export interface SpecWarning extends Caution {
   /** The slot the warning is about, where it is about one. */
   slot?: string;
 }
+
+/** What SPSS syntax would do to a file: the commands Tally reads, and what it leaves out and why, each by its line. */
+export interface SyntaxLook {
+  done: { line: number; command: string; say: string }[];
+  left: { line: number; command: string; why: string }[];
+}

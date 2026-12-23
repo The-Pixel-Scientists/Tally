@@ -37,6 +37,7 @@ reaches a route (guard below). The person's files are their own folder
     GET    /files/<id>/download              as CSV, Excel, SPSS or Parquet
     POST   /files/<id>/download              the same, written to a path on this computer ({format, labels, path})
     POST   /files/<id>/transform             Compute, Recode, Select cases ...
+    POST   /files/<id>/syntax                what SPSS syntax would do, line by line; the change "syntax" does it
     POST   /files/<id>/undo                  take back the last change, or {"to": a step's id} and all after it
     POST   /files/<id>/suggest               which analysis fits these variables
     POST   /files/<id>/cautions              what to know before testing them together
@@ -78,7 +79,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, transforms
+from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, syntax, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -380,6 +381,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
         if not name:
             raise Problem("Choose a file.")
+        if ext == "sps":
+            raise Problem("That is SPSS syntax, which goes with a data file. Open the data first, then choose Change, Use SPSS syntax.")
         if ext not in FILE_TYPES:
             raise Problem(OPENS)
         if not isinstance(size, int) or size < 1:
@@ -786,6 +789,18 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             out = transforms.apply(files, file_id, str(data.get("op") or ""), data)
             out["file"] = describe(files, out.pop("meta"))
             return out
+        return await run_in_threadpool(work)
+
+    @app.post("/files/{file_id}/syntax")
+    async def read_syntax(file_id: str, request: Request):
+        """What SPSS syntax would do to the file, line by line ({text} ->
+        {done, left}). Nothing is changed: the change "syntax" does it."""
+        files = files_for(request)
+        data = await body(request)
+
+        def work():
+            meta = files.read_meta(file_id)
+            return syntax.look(meta, lambda: files.read_window(meta, [v["name"] for v in meta["variables"]], 0, syntax.FIRST), data)
         return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/undo")
