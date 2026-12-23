@@ -2,10 +2,9 @@
 the cases of one group at a time, held for its download."""
 
 import io
-import math
 import zipfile
 
-from conftest import data
+from conftest import data, same_figures
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
 
 
@@ -27,18 +26,6 @@ def ran(client, url, procedure, options=None, **slots):
 
 def tables(result):
     return [b for b in result["blocks"] if b["type"] == "table"]
-
-
-def same(a, b):
-    """The same words and counts, and the same figures but for the last
-    digits a float holds, which differ from one processor to another."""
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(map(same, a, b))
-    if isinstance(a, float) and isinstance(b, float):
-        return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
-    return a == b
 
 
 def test_the_groups_a_report_can_be_made_for(client):
@@ -69,7 +56,7 @@ def test_a_report_for_one_group_has_that_groups_figures(client):
     filtered = report_on(client, design, {"op": "select", "expr": "age >= 30 and region = 2"})
     for (procedure, options, slots), mine in zip(asked, south["results"]):
         theirs = ran(client, filtered, procedure, options, **slots)
-        assert same([t["rows"] for t in tables(mine)], [t["rows"] for t in tables(theirs)]), procedure
+        assert same_figures([t["rows"] for t in tables(mine)], [t["rows"] for t in tables(theirs)], procedure) is None
         assert mine["context"]["within"] == "Region: South"
     assert "== 2]  # one group: Region: South" in south["results"][0]["code"]
 
