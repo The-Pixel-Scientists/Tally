@@ -1134,7 +1134,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         table: {caption, columns, rows, note?} | null}}). A web page takes
         the charts as SVG in both colour schemes instead (pictures:
         {"<result id>/<block>": {light, dark}}, #95). A theme (#102, see
-        theme.py) sets the colours, type and logo of Word and the web page."""
+        theme.py) sets the colours, type and logo of Word, slides and the web
+        page."""
         files = files_for(request)
         data = await body(request)
         path = data.get("path")

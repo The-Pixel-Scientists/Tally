@@ -184,6 +184,8 @@ def test_a_project_reopens_as_the_finished_report(client, tmp_path):
     change, and the theme is checked again when a project is opened."""
     from test_engine import ACME
 
+    series = ["#1f5fa8", "#b8430b", "#2f7d32", "#7b3fa0", "#9c6b00", "#00727a", "#a3214b", "#4c5a6b"]
+
     fid, result = worked_on(client)
     url = f"/files/{fid}"
     heading = client.post(f"{url}/output", json={"kind": "heading", "text": "Who answered"}).json()["item"]
@@ -194,7 +196,7 @@ def test_a_project_reopens_as_the_finished_report(client, tmp_path):
     chart = next(i for i, b in enumerate(result["blocks"]) if b["type"] == "chart")
     for change in (lambda: client.patch(f"{url}/output/{result['id']}", json={"chart": chart, "edits": {"headline": "Most are in the North"}}),
                    lambda: client.patch(f"{url}/output/{result['id']}", json={"left_out": True}),
-                   lambda: client.put(f"{url}/report", json={"theme": ACME})):
+                   lambda: client.put(f"{url}/report", json={"theme": {**ACME, "light": {**ACME["light"], "series": series, "mark": "teal"}}})):
         assert change().status_code == 200
         assert client.get(url).json()["file"]["unsaved"] is True, "every part of the report counts as a change"
         assert client.post(f"{url}/save", json={}).json()["file"]["unsaved"] is False
@@ -203,6 +205,8 @@ def test_a_project_reopens_as_the_finished_report(client, tmp_path):
     opened = client.post("/files/open", json={"path": path}).json()["file"]
     opened = client.get(f"/files/{opened['id']}").json()["file"]
     assert opened["report"]["theme"]["name"] == "Acme" and opened["report"]["theme"]["logo"]["png"].startswith("data:image/png;base64,")
+    light = opened["report"]["theme"]["light"]
+    assert light["series"] == series and "mark" not in light, "the charts' colours are kept too, those that are colours"
     out = client.get(f"/files/{opened['id']}/output").json()["results"]
     assert [r.get("text") or r.get("title") for r in out] == ["Who answered", result["title"]]
     assert out[1]["chart_edits"] == {str(chart): {"headline": "Most are in the North"}} and out[1]["left_out"] is True

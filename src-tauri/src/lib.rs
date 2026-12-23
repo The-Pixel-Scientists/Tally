@@ -127,6 +127,7 @@ pub fn run() {
             files::save_picked_file,
             picture::svg_to_png,
             report::export_pdf,
+            report::check_fonts,
             log::log_folder,
             log::open_log_folder,
             guard::set_unsaved,

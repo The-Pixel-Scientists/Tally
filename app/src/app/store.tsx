@@ -11,6 +11,8 @@ import { isPlugin, tablesToChoose, tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
 import { movedSection } from '../report/sections.ts';
+import { chosenTheme, engineTheme } from '../report/theme.ts';
+import type { ReportTheme } from '../report/theme.ts';
 import { isPluginFile, usePlugins } from '../plugins/usePlugins.ts';
 import type { PluginStore } from '../plugins/usePlugins.ts';
 import type { Engine } from '../engine/index.ts';
@@ -149,6 +151,8 @@ interface Store {
   opening: string | null;
   /** Saves the open file as a .tally project (#22). */
   saveProject: (how?: { as?: boolean; path?: string }) => Promise<boolean>;
+  /** Gives the open file's report a theme of its own, kept in its project; undefined is Fairfold. */
+  setReportTheme: (theme: ReportTheme | undefined) => Promise<void>;
   /** Whether the open file changed since it was saved as a project; null when it never was. */
   unsaved: boolean | null;
   /** Asks the engine for the catalogue and files again, after they failed to load. */
@@ -530,6 +534,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         path = picked;
       }
       try {
+        // The first save records the theme the report has had so far, so it opens in it elsewhere (#98).
+        const theme = file.project || file.report?.theme ? undefined : chosenTheme();
+        if (theme) await engine.setReportTheme(file.id, await engineTheme(theme));
         const next = await engine.saveProject(file.id, path);
         showChanged(next);
         setFiles(await listFiles(engine));
@@ -542,6 +549,18 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       }
     },
     [engine, file, fail, say, listFiles, showChanged],
+  );
+
+  const setReportTheme = useCallback(
+    async (theme: ReportTheme | undefined) => {
+      if (!engine || !file) return;
+      try {
+        showChanged(await engine.setReportTheme(file.id, theme ? await engineTheme(theme) : null));
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, file, fail, showChanged],
   );
 
   const openSample = useCallback(async () => {
@@ -894,8 +913,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

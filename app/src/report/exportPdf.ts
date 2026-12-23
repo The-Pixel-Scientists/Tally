@@ -12,7 +12,8 @@ import type { Chart, ChartTheme } from '@tally/charts';
 import type { Engine, ReportBlocks } from '../engine/client.ts';
 import type { Result } from '../engine/types.ts';
 import { chartPicture, chartTexts, lightTheme, shownChart } from './exportImages.ts';
-import type { ExportLook } from './theme.ts';
+import { pdfTheme } from './theme.ts';
+import type { ExportLook, PdfTheme, ReportTheme } from './theme.ts';
 import { t } from '../i18n/index.ts';
 
 /**
@@ -40,11 +41,28 @@ export function withCharts(report: ReportBlocks, results: Result[], draw = chart
   return { ...report, blocks };
 }
 
-/** Lays the report out and saves it at a path the shell's save dialog returned. Resolves with the path saved to. */
-export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string, look?: ExportLook): Promise<string> {
-  // The PDF's words keep Fairfold's look for now: the shell lays them out. Its charts take the theme's colours.
+/** Why each typeface a theme names is not in the PDF, in words. A PDF holds its fonts, so they come from this computer. */
+async function fontNotes(theme: ReportTheme): Promise<string[]> {
+  const names = [...new Set([theme.type?.body, theme.type?.headings].filter((n) => n !== undefined))];
+  if (!names.length) return [];
+  const { invoke } = await import('@tauri-apps/api/core');
+  const troubles = await invoke<{ name: string; problem: 'missing' | 'locked' }[]>('check_fonts', { names }).catch(() => []);
+  return troubles.map(({ name, problem }) =>
+    problem === 'locked'
+      ? t('{name} does not allow itself to be put in a PDF, so Atkinson Hyperlegible is used for it.', { name })
+      : t('{name} is not on this computer, so Atkinson Hyperlegible is used for it.', { name }),
+  );
+}
+
+/**
+ * Lays the report out and saves it at a path the shell's save dialog returned.
+ * Resolves with the path saved to, and what the person should know about it.
+ */
+export async function exportPdf(engine: Engine, fileId: string, results: Result[], path: string, look?: ExportLook): Promise<{ path: string; notes: string[] }> {
   const report = withCharts(await engine.reportBlocks(fileId, { charts: chartTexts(results) }), results, chartPicture, look?.light, look?.lightPaper);
-  return savePdf(report, path);
+  const theme = look?.theme;
+  const saved = await savePdf(theme ? { ...report, theme: pdfTheme(theme) } : report, path);
+  return { path: saved, notes: theme ? await fontNotes(theme) : [] };
 }
 
 /** One chart as a PDF page (#25): its headline as the title, the chart, its description and source. Desktop only. */
@@ -58,7 +76,7 @@ export function chartReport(chart: Chart, svg: string): ReportBlocks {
 }
 
 /** Lays out a report the page made and saves it where the save dialog chose. */
-export async function savePdf(report: ReportBlocks, path: string): Promise<string> {
+export async function savePdf(report: ReportBlocks & { theme?: PdfTheme }, path: string): Promise<string> {
   const { invoke } = await import('@tauri-apps/api/core');
   try {
     return await invoke<string>('export_pdf', { path, report, standard: 'tagged' });

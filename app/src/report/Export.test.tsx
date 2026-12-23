@@ -82,7 +82,7 @@ describe('Download', () => {
     // PDFs are laid out by the desktop app's Typst, so a browser does not offer one.
     expect(screen.queryByRole('menuitem', { name: /^PDF/ })).toBeNull();
     await user.click(word);
-    await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'docx', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object) }));
+    await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'docx', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object), theme: null }));
     // Each chart goes with the description and data table the app shows under it (#80).
     const charts = Object.values(made.mock.calls[0]![1].charts!);
     expect(charts).toHaveLength(8);
@@ -107,7 +107,7 @@ describe('Download', () => {
     await user.keyboard('{Control>}3{/Control}');
     await user.click(await screen.findByRole('button', { name: /^Download/ }));
     await user.click(await screen.findByRole('menuitem', { name: /^Slides/ }));
-    await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'pptx', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object) }));
+    await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'pptx', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object), theme: null }));
     await waitFor(() => expect(clicked).toHaveBeenCalledWith('Sample survey output.pptx'));
   });
 
@@ -180,13 +180,16 @@ describe('Download', () => {
     const pictures = Object.values(sent.pictures!);
     expect(pictures.every((p) => p.light.includes('#fffdf7') && p.dark.includes('#10141c'))).toBe(true);
     expect(pictures.some((p) => p.light.includes('#0b5d1e') || p.light.includes('#1f5fa8'))).toBe(true);
-    // Back to Fairfold: nothing is sent.
+    // The report keeps the theme as its own, charts' colours too, for its project (#98).
+    expect((await engine.file(recording.file.id)).report?.theme).toMatchObject({ name: 'Acme', light: { series: SERIES } });
+    // Back to Fairfold: said outright, so a theme the engine holds is not used.
     await user.click(screen.getByRole('button', { name: /^Theme: Acme/ }));
     await user.click(await screen.findByRole('menuitemradio', { name: /^Fairfold/ }));
     await user.click(screen.getByRole('button', { name: /^Download/ }));
     await user.click(await screen.findByRole('menuitem', { name: /^Web page/ }));
     await waitFor(() => expect(made).toHaveBeenCalledTimes(2));
-    expect(made.mock.calls[1]![1].theme).toBeUndefined();
+    expect(made.mock.calls[1]![1].theme).toBeNull();
+    expect((await engine.file(recording.file.id)).report).toBeNull();
   });
 
   it('sends no pictures where the format has no charts, and says why a download failed', async () => {

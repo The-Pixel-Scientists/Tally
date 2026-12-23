@@ -10,6 +10,8 @@ The end-to-end gate (#21): every analysis, run from the interface against the re
   is on the page cell for cell, with every chart drawn.
 - `report.spec.ts`: runs every analysis of the made-up survey into one report, downloads it as a web
   page and checks that page with axe-core, light and dark, wide and narrow (#99).
+- `theme.spec.ts`: gives a report a theme, downloads it as slides, and opens its project where the theme was
+  never added (#98, #335).
 
 Run from `app/`: `pnpm e2e`. It starts the engine (needs `uv`) and Vite itself. Playwright needs its
 Chromium: `pnpm exec playwright install chromium`, or point `PW_CHROMIUM` at one already installed.

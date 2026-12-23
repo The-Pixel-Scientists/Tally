@@ -363,6 +363,9 @@ jobs:
           (cd "$lib" && for jar in *.jar; do
             grep -E "^[0-9a-f]{64}  ${jar//./\\.}\$" "$sums" || { echo "::error::$jar is not pinned in tool-checksums.sha256"; exit 1; }
           done | sha256sum --strict --check --quiet)
-          out=$(java -cp "$lib/*" org.verapdf.apps.GreenfieldCliWrapper --flavour ua1 --format text "$SAMPLES/sample-ua1.pdf")
-          echo "$out"
-          grep -q '^PASS ' <<<"$out"
+          # One in Fairfold's look and one in a report theme's (#335).
+          for sample in sample-ua1.pdf themed-ua1.pdf; do
+            out=$(java -cp "$lib/*" org.verapdf.apps.GreenfieldCliWrapper --flavour ua1 --format text "$SAMPLES/$sample")
+            echo "$out"
+            grep -q '^PASS ' <<<"$out"
+          done

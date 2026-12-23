@@ -8,12 +8,16 @@
 //
 // The chosen theme colours every chart picture an export draws and goes to
 // the engine with the download, which sets the words' colours, type and logo
-// in Word and the web page.
+// in Word, slides and the web page; the shell sets them in the PDF (#335).
+//
+// A file's report keeps the theme chosen for it, and its project carries it,
+// so it opens in the same theme on another computer (#98).
 
 import { useSyncExternalStore } from 'react';
 import type { ChartTheme } from '@tally/charts';
 
 import type { EngineTheme } from '../engine/client.ts';
+import type { DataFile } from '../engine/types.ts';
 import { schemeTheme, svgToPng } from './exportImages.ts';
 
 export interface ThemeScheme {
@@ -231,14 +235,30 @@ async function logoPng(svg: string): Promise<string | undefined> {
   }
 }
 
-/** The theme as a download sends it to the engine. */
+/** What the PDF takes of a theme: its light colours, type and logo, as the shell's export_pdf reads them. */
+export interface PdfTheme {
+  ink: string;
+  muted: string;
+  grid: string;
+  paper: string;
+  accent: string;
+  body?: string;
+  headings?: string;
+  logo?: { svg: string; alt: string };
+}
+
+export function pdfTheme(theme: ReportTheme): PdfTheme {
+  const { ink, muted, grid, paper, accent } = theme.light;
+  return { ink, muted, grid, paper, accent, ...theme.type, ...(theme.logo ? { logo: { svg: theme.logo.light, alt: theme.logo.alt } } : {}) };
+}
+
+/** The theme as a download, or a file to keep it, sends it to the engine. */
 export async function engineTheme(theme: ReportTheme): Promise<EngineTheme> {
-  const words = ({ ink, muted, grid, paper, accent }: ThemeScheme) => ({ ink, muted, grid, paper, accent });
   const png = theme.logo ? await logoPng(theme.logo.light) : undefined;
   return {
     name: theme.name,
-    light: words(theme.light),
-    dark: words(theme.dark),
+    light: theme.light,
+    dark: theme.dark,
     ...(theme.type ? { type: theme.type } : {}),
     ...(theme.logo ? { logo: { ...theme.logo, ...(png ? { png } : {}) } } : {}),
   };
@@ -301,6 +321,23 @@ function current(): Themes {
   return snapshot;
 }
 
+/** The theme a file's report keeps, checked again as a theme file is; undefined when it has none or it fails. */
+export function keptTheme(file: DataFile | null): ReportTheme | undefined {
+  const kept = file?.report?.theme;
+  return kept ? readTheme(JSON.stringify({ tally_theme: 1, ...kept })).theme : undefined;
+}
+
+/**
+ * The themes to choose from for an open file, and the one its report has: its
+ * own, else the last one chosen on this computer. A project saved with no
+ * theme was saved in Fairfold, and stays in it.
+ */
+export function themesFor(file: DataFile | null, { themes, chosen }: Themes): Themes {
+  const own = keptTheme(file);
+  if (own) return { themes: [...themes.filter((t) => t.name !== own.name), own], chosen: own };
+  return { themes, chosen: file?.project ? undefined : chosen };
+}
+
 export function useThemes(): Themes {
   return useSyncExternalStore(
     (listener) => {
@@ -318,6 +355,11 @@ export const chosenTheme = (): ReportTheme | undefined => current().chosen;
 export function addTheme(theme: ReportTheme) {
   const themes = (kept.themes ?? []).filter((t) => t.name !== theme.name);
   save({ chosen: theme.name, themes: [...themes, theme] });
+}
+
+/** Keeps a checked theme on this computer without choosing it, unless one of its name is here already. */
+export function keepTheme(theme: ReportTheme) {
+  if (!(kept.themes ?? []).some((t) => t.name === theme.name)) save({ ...kept, themes: [...(kept.themes ?? []), theme] });
 }
 
 export function chooseTheme(name: string | undefined) {

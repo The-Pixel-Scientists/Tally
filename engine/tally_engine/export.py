@@ -14,7 +14,7 @@ import io
 from .datasets import Problem, formulas_as_text
 from .notes import figure_place, note_docx, note_html, plain_lines
 from .results import COUNT_WHOLE_FROM, context_words, format_value
-from .theme import apply_docx, css_variables, logo_html
+from .theme import LOGO_H, apply_docx, apply_pptx, css_variables, logo_html, logo_pptx, table_pptx
 
 TITLE = "Tally output"
 
@@ -206,7 +206,7 @@ def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | N
     if fmt == "html":
         return to_html(items, meta, images, charts, pictures, figure, theme).encode("utf-8"), "text/html; charset=utf-8", "html"
     if fmt == "pptx":
-        return to_pptx(items, meta, images, charts, figure), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"
+        return to_pptx(items, meta, images, charts, figure, theme), "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"
     if fmt == "tex":                    # LaTeX source with its figures, for the person's own LaTeX (#106)
         from .latex import to_latex
         return to_latex(to_blocks(items, meta, charts, figure=figure), images), "application/zip", "zip"
@@ -481,7 +481,7 @@ SLIDE_TABLE_SLIDES = 3                         # a table carries on over at most
 SLIDE_CHARS = 900                              # words on one slide before they carry on
 
 
-def to_pptx(items, meta, images, charts, figure=None) -> bytes:
+def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     """The output as slides (#100), made from the same blocks as the PDF so
     it says the same words. Each chart has a slide of its own: its headline
     as the slide title, the picture the page drew, with the description as
@@ -491,14 +491,20 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
     it is long (a longer one stops there and says where the rest is), and the words of a result go on a slide before its charts. Only
     the default layouts, plain text boxes, pictures and tables are used, so
     the deck opens the same in PowerPoint, Keynote, Google Slides and
-    LibreOffice. A chart with no picture is named on its slide instead."""
+    LibreOffice. A chart with no picture is named on its slide instead.
+    theme: a checked report theme, set as the deck's own (theme.apply_pptx),
+    so slides added later in PowerPoint follow it too."""
     from pptx import Presentation
+    from pptx.dml.color import RGBColor
     from pptx.enum.text import PP_ALIGN
     from pptx.util import Emu, Pt
 
     report = to_blocks(items, meta, charts, figure=figure)
     deck = Presentation()
     deck.slide_width, deck.slide_height = Emu(SLIDE_W), Emu(SLIDE_H)
+    if theme:
+        apply_pptx(deck, theme)
+    quiet = RGBColor.from_string(theme["light"]["muted"][1:].upper()) if theme else None        # sources and notes
     margin, top = Emu(457_200), Emu(1_371_600)
     width = Emu(SLIDE_W - 2 * margin)
 
@@ -521,6 +527,8 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
             run = p.add_run()
             run.text = words
             run.font.size, run.font.italic = Pt(size), italic
+            if quiet is not None and (italic or size == 12):
+                run.font.color.rgb = quiet
             p.space_after = Pt(6)
         return box
 
@@ -530,6 +538,8 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
 
     title = slide(report["title"])
     text_box(title, [(report["subtitle"], 20, False)], Emu(2_743_200), Emu(1_371_600))
+    if theme:
+        logo_pptx(title, theme, margin, Emu(SLIDE_H - margin - LOGO_H))
 
     heading, pending = report["title"], []
 
@@ -600,6 +610,8 @@ def to_pptx(items, meta, images, charts, figure=None) -> bytes:
                             p.alignment = PP_ALIGN.LEFT if align[c] == "start" else PP_ALIGN.RIGHT
                             for run in p.runs:
                                 run.font.size, run.font.bold = Pt(size), r == 0
+                if theme:
+                    table_pptx(shape, theme)
                 if note and start + SLIDE_ROWS >= len(rows):
                     text_box(s, [(note, 12, True)], Emu(low), Emu(457_200))
     flush()

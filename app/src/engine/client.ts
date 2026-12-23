@@ -48,13 +48,25 @@ export const isPlugin = (procedure: string) => procedure.startsWith('plugin:');
 export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'tex' | 'py' | 'pyzip';
 
 /** The output as the blocks of a laid-out report, for the shell's PDF export (#96). A chart block comes with its key and an empty svg for the page to fill. */
+/** One scheme of a theme. The charts' colours go too, for a project to keep and for charts added to the slides later. */
+interface EngineScheme {
+  ink: string;
+  muted: string;
+  grid: string;
+  paper: string;
+  accent: string;
+  mark?: string;
+  series?: string[];
+  diverge?: string[];
+}
+
 /** A report theme as a download carries it (#102): the words' colours, type and logo. */
 export interface EngineTheme {
   name: string;
-  light: { ink: string; muted: string; grid: string; paper: string; accent: string };
-  dark: { ink: string; muted: string; grid: string; paper: string; accent: string };
+  light: EngineScheme;
+  dark: EngineScheme;
   type?: { body?: string; headings?: string };
-  /** SVG for the web page, and a PNG data URL for Word. */
+  /** SVG for the web page and the PDF, and a PNG data URL for Word and slides. */
   logo?: { light: string; dark?: string; png?: string; alt: string };
 }
 
@@ -131,7 +143,9 @@ export interface Engine {
   restoreResult(id: string, resultId: string): Promise<OutputItem[]>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
-  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme; path?: string }): Promise<Blob | string>;
+  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme | null; path?: string }): Promise<Blob | string>;
+  /** Keeps a theme as this file's report's own, saved in its project (#98); null is Fairfold. */
+  setReportTheme(id: string, theme: EngineTheme | null): Promise<DataFile>;
   /** The kept results as a report's blocks, in the words the Word export uses, for the page to lay out as a PDF. */
   reportBlocks(id: string, request: { only?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */

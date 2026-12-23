@@ -1,13 +1,16 @@
 # Report themes
 
-A theme sets the colours, type and logo of every download from the
-Report: the Word document, the web page, slide pictures and the charts in a
-PDF. Fairfold is the theme Tally ships with. An organisation's brand is
+A theme sets the colours, type and logo of the downloads from the Report:
+the Word document, the PDF, slides, the web page and every chart's picture.
+Fairfold is the theme Tally ships with. An organisation's brand is
 added as a theme file, without code: in the Report, choose **Theme** and then
 **Add a theme file**.
 
 Themes are kept on the computer they were added on, and the Theme menu
-chooses between them. A theme changes only downloads; the app itself keeps
+chooses between them. The choice belongs to the report that is open, and a
+new report starts in the last one chosen. A saved project carries its
+report's theme, so it opens in the same look on another computer, with no
+theme file to send. A theme changes only downloads; the app itself keeps
 Fairfold's look.
 
 ## The file
@@ -50,8 +53,11 @@ fails, saying why. The engine makes the same checks before it writes a file.
 - The logo must be a plain SVG picture under 200 kB: no scripts, no event
   attributes and nothing loaded from elsewhere. Pictures inside it must be
   embedded as `data:image/...`.
-- Fonts are named, not embedded. A reader without the font sees the
-  system's own.
+- Fonts are named, not carried in the file. In Word, slides and the web page
+  a reader without the font sees their system's own. A PDF holds its fonts,
+  so they are taken from the computer that makes it; if one is not there, or
+  does not allow itself to be put in a document, Atkinson Hyperlegible is
+  used and Tally says so.
 
 ## Where each part goes
 
@@ -59,5 +65,11 @@ fails, saying why. The engine makes the same checks before it writes a file.
 | --- | --- | --- | --- |
 | Web page | Words and charts, light and dark | Yes | Top of the page, light and dark |
 | Word | Headings and charts, light scheme | Yes | Page header |
+| PDF | Words, paper and charts, light scheme | Yes, embedded | Top of the first page |
+| Slides | Words, paper, tables and charts, light scheme | Yes | Foot of the first slide |
 | Slide pictures | Charts, light scheme | No | No |
-| PDF | Charts, light scheme | Not yet | Not yet |
+| LaTeX source | Charts, light scheme | No | No |
+| Excel | No | No | No |
+
+The slides hold the theme as the deck's own, so a slide or chart added later
+in PowerPoint takes its colours and fonts.

@@ -4,12 +4,14 @@ they always have.
 
 The page reads a theme file and checks it before it sends one; the checks
 are made again here, because a download must never come out with text a
-reader cannot see. Charts are drawn by the page in the theme's colours, so
-only the colours of the words reach the engine:
+reader cannot see. Charts are drawn by the page in the theme's colours; the
+colours of the words do the rest. The charts' own colours come too, for a
+project to keep (#98) and for the charts a person adds to the slides:
 
     {"name": "Acme",
-     "light": {"ink", "muted", "grid", "paper", "accent"},   # "#rrggbb"
-     "dark":  {"ink", "muted", "grid", "paper", "accent"},
+     "light": {"ink", "muted", "grid", "paper", "accent",    # "#rrggbb"
+               "mark"?, "series"?: [8], "diverge"?: [3]},
+     "dark":  {the same},
      "type":  {"body"?, "headings"?},                        # font family names
      "logo":  {"light": SVG, "dark"?: SVG, "png": PNG data URL, "alt"}?}
 """
@@ -27,6 +29,7 @@ HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 FONT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 \-]{0,59}$")
 COLOURS = ("ink", "muted", "grid", "paper", "accent")
 TEXT_COLOURS = {"ink": "Text", "muted": "Quieter text", "accent": "Links and headings"}
+CHART_COLOURS = {"mark": 1, "series": 8, "diverge": 3}       # how many of each
 LOGO_SVG = 200_000
 LOGO_PNG = 2_000_000
 
@@ -91,6 +94,11 @@ def read_theme(sent) -> dict | None:
             ratio = contrast(colours[key], colours["paper"])
             if ratio < 4.5:
                 problems.append(f"{said} in the {scheme} colours have a contrast of {ratio:.1f} to 1 with the paper; words need at least 4.5 to 1.")
+        for key, many in CHART_COLOURS.items():
+            value = given.get(key)
+            listed = [value] if many == 1 else value if isinstance(value, list) else []
+            if len(listed) == many and all(isinstance(v, str) and HEX.match(v) for v in listed):
+                colours[key] = value.lower() if many == 1 else [v.lower() for v in value]
         out[scheme] = colours
     if problems:
         raise Problem(f"The theme {name} cannot be used: " + " ".join(problems))
@@ -192,3 +200,79 @@ def apply_docx(doc, theme: dict) -> None:
             para = doc.sections[0].header.paragraphs[0]
             shape = para.add_run().add_picture(io.BytesIO(logo["png"]), height=Cm(1.2))
             shape._inline.docPr.set("descr", logo["alt"])
+
+
+LOGO_H = 432_000            # a slide's logo is 1.2 cm high, as Word's is, in EMU
+
+
+def apply_pptx(deck, theme: dict) -> None:
+    """The deck's own theme (its colours and fonts, in ppt/theme/theme1.xml)
+    from a report theme's light colours, so the slides here and any added
+    later take them, and PowerPoint's Design tab shows them. Titles are in
+    the accent."""
+    from lxml import etree
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+
+    light, fonts = theme["light"], theme.get("type", {})
+    master = deck.slide_master
+    part = master.part.part_related_by(RT.THEME)
+    root = etree.fromstring(part.blob)
+    root.set("name", theme["name"])
+    # Words, paper, quieter words, a tint of the paper; then the accent, and links.
+    slots = {"dk1": light["ink"], "lt1": light["paper"], "dk2": light["muted"], "lt2": blend(light["paper"], light["ink"], 0.05),
+             "accent1": light["accent"], "hlink": light["accent"], "folHlink": light["muted"],
+             **{f"accent{n}": colour for n, colour in enumerate(light.get("series", [])[:5], 2)}}
+    for slot, colour in slots.items():
+        node = root.find(f".//{qn('a:clrScheme')}/{qn('a:' + slot)}")
+        for child in list(node):
+            node.remove(child)
+        etree.SubElement(node, qn("a:srgbClr")).set("val", colour[1:].upper())
+    for which, name in (("major", fonts.get("headings") or fonts.get("body")), ("minor", fonts.get("body"))):
+        if name:
+            root.find(f".//{qn('a:' + which + 'Font')}/{qn('a:latin')}").set("typeface", name)
+    part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    for style in master._element.iter(qn("p:titleStyle")):
+        for fill in style.iter(qn("a:schemeClr")):
+            fill.set("val", "accent1")
+
+
+def logo_pptx(slide, theme: dict, left, top) -> None:
+    """The logo at the foot of a slide, with its alternative text."""
+    import io
+    from contextlib import suppress
+
+    logo = theme.get("logo")
+    if logo and logo.get("png"):
+        with suppress(ValueError, OSError):         # a picture PowerPoint cannot take leaves the slide plain
+            shape = slide.shapes.add_picture(io.BytesIO(logo["png"]), left, top, height=LOGO_H)
+            shape.name = "Logo"
+            shape._element.nvPicPr.cNvPr.set("descr", logo["alt"])
+
+
+def table_pptx(shape, theme: dict) -> None:
+    """A slide's table in a theme: the headings on the accent, plain rows
+    with a rule under each. Set on the cells, as a built-in style's tints
+    of the accent are not checked for contrast."""
+    from lxml import etree
+    from pptx.dml.color import RGBColor
+    from pptx.oxml.ns import qn
+
+    light = {k: RGBColor.from_string(theme["light"][k][1:].upper()) for k in COLOURS}
+    table = shape.table
+    table.horz_banding = False
+    for r, row in enumerate(table.rows):
+        for cell in row.cells:
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = light["accent"] if r == 0 else light["paper"]
+            for p in cell.text_frame.paragraphs:
+                for run in p.runs:
+                    run.font.color.rgb = light["paper"] if r == 0 else light["ink"]
+            props = cell._tc.get_or_add_tcPr()
+            for at, side in enumerate(("lnL", "lnR", "lnT", "lnB")):                     # in this order, before the fill, as the schema has them
+                line = etree.Element(qn("a:" + side), w="9525")
+                if side in ("lnL", "lnR"):
+                    etree.SubElement(line, qn("a:noFill"))
+                else:
+                    etree.SubElement(etree.SubElement(line, qn("a:solidFill")), qn("a:srgbClr")).set("val", str(light["grid"]))
+                props.insert(at, line)
