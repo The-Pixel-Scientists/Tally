@@ -819,14 +819,14 @@ class Files:
     def write_csv_to(self, meta: dict, labels: bool, out) -> None:
         """The file as CSV (write_csv) into out, read from disk a batch at a
         time: the same bytes as the whole file at once, in a fraction of the
-        memory. Whole-number columns are found first, a column at a time."""
+        memory. How each column is written is found first, a column at a time."""
         labelled = {v["name"]: v for v in meta["variables"]} if labels else {}
         names = [v["name"] for v in meta["variables"]]
-        whole = {}
+        types = {}
         for v in meta["variables"]:
-            if v["type"] == "number" and not (labelled.get(v["name"]) or {}).get("values"):
-                whole[v["name"]] = whole_numbers(self.read_frame(meta, [v["name"]])[v["name"]])
-        write_csv(out, names, self.batches(meta, names, CSV_BATCH), whole, labelled)
+            if v["type"] in ("number", "date") and not (labelled.get(v["name"]) or {}).get("values"):
+                types[v["name"]] = csv_type(self.read_frame(meta, [v["name"]])[v["name"]])
+        write_csv(out, names, self.batches(meta, names, CSV_BATCH), types, labelled)
 
     def read_window(self, meta: dict, columns: list[str], offset: int, limit: int) -> pd.DataFrame:
         """`limit` cases from `offset`, for these variables only, reading
@@ -1358,11 +1358,14 @@ def with_labels(s: pd.Series, values: dict, as_text: bool = False) -> pd.Series:
     """Each code replaced by its label, looked up once a distinct value
     rather than once a case. A code with no label stays as it is, or, with
     as_text, is written as the number it is (3, not 3.0)."""
+    dates = pd.api.types.is_datetime64_any_dtype(s)     # a date's key is the date as the page shows it
+    key = json_value if dates else code_key
+
     def keep(v):
         if not as_text:
             return v
-        return code_key(v) if isinstance(v, (float, np.floating, int, np.integer)) else str(v)
-    lookup = {v: values.get(code_key(v), keep(v)) for v in s.dropna().unique()}
+        return key(v) if dates or isinstance(v, (float, np.floating, int, np.integer)) else str(v)
+    lookup = {v: values.get(key(v), keep(v)) for v in s.dropna().unique()}
     out = s.map(lookup)
     return out.astype(object).where(s.notna(), None) if as_text else out
 
@@ -1380,12 +1383,29 @@ def whole_numbers(s: pd.Series) -> bool:
     return bool(len(ok)) and bool(np.all(np.isfinite(ok))) and bool(np.all(ok == np.floor(ok))) and bool(np.all(np.abs(ok) < 2**53))
 
 
-def write_csv(out, columns: list[str], batches, whole: dict, labelled: dict) -> None:
+def csv_type(s: pd.Series):
+    """What a column is written to a CSV as, decided over all its cases so
+    that every batch is written alike: whole numbers, days, or a date and
+    time to as fine a part of a second as it holds. None: as it is."""
+    import pyarrow as pa
+
+    if whole_numbers(s):
+        return pa.int64()
+    if not pd.api.types.is_datetime64_any_dtype(s):
+        return None
+    held = s.dropna().dt.tz_localize(None)
+    if (held == held.dt.normalize()).all():
+        return pa.date32()
+    return pa.timestamp(next((unit for unit in ("s", "ms", "us") if (held == held.dt.floor(unit)).all()), "ns"))
+
+
+def write_csv(out, columns: list[str], batches, types: dict, labelled: dict) -> None:
     """The data as CSV into out (a binary file), from batches of cases (data
     frames), with a byte order mark so Excel reads it as UTF-8. pyarrow
     writes each batch, several times faster than pandas: text is always
-    quoted, a missing value is left empty, a date is written as 2026-12-20
-    and a whole number with no ".0" (whole: such columns). Numbers are
+    quoted, a missing value is left empty, a date is written as 2026-12-20,
+    with its time only where the column has times, and a whole number with
+    no ".0" (types: csv_type of each column, over all its cases). Numbers are
     written in full, so a column of identifiers stays readable."""
     import pyarrow.csv as pacsv
 
@@ -1405,7 +1425,7 @@ def write_csv(out, columns: list[str], batches, whole: dict, labelled: dict) -> 
     ahead = max(1, min(4, os.cpu_count() or 1))
     pending: deque = deque()
     with ThreadPoolExecutor(max_workers=ahead) as pool:
-        for table in _csv_tables(batches, columns, whole, labelled):
+        for table in _csv_tables(batches, columns, types, labelled):
             pending.append(pool.submit(text, table))
             if len(pending) > ahead:
                 out.write(pending.popleft().result())
@@ -1413,7 +1433,7 @@ def write_csv(out, columns: list[str], batches, whole: dict, labelled: dict) -> 
             out.write(pending.popleft().result())
 
 
-def _csv_tables(batches, columns: list[str], whole: dict, labelled: dict):
+def _csv_tables(batches, columns: list[str], types: dict, labelled: dict):
     """Each batch of cases as the Arrow table write_csv writes."""
     import pyarrow as pa
 
@@ -1427,8 +1447,8 @@ def _csv_tables(batches, columns: list[str], whole: dict, labelled: dict):
             if values:
                 arrays.append(pa.array(with_labels(s, values, as_text=True), type=pa.string()))
             elif pd.api.types.is_datetime64_any_dtype(s):
-                arrays.append(pa.array(s.dt.tz_localize(None) if s.dt.tz is not None else s).cast(pa.date32(), safe=False))
-            elif whole.get(col):
+                arrays.append(pa.array(s.dt.tz_localize(None) if s.dt.tz is not None else s).cast(types[col], safe=False))
+            elif types.get(col):
                 arrays.append(pa.array(s.astype("Int64"), type=pa.int64()))
             elif pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
                 arrays.append(pa.array(s))
@@ -1442,9 +1462,9 @@ def _csv_tables(batches, columns: list[str], whole: dict, labelled: dict):
 
 def csv_bytes(df: pd.DataFrame, labelled: dict) -> bytes:
     """A data frame as CSV (write_csv), a batch of cases at a time."""
-    whole = {col: whole_numbers(df[col]) for col in df.columns if not (labelled.get(col) or {}).get("values")}
+    types = {col: csv_type(df[col]) for col in df.columns if not (labelled.get(col) or {}).get("values")}
     out = io.BytesIO()
-    write_csv(out, list(df.columns), (df.iloc[i:i + CSV_BATCH] for i in range(0, max(len(df), 1), CSV_BATCH)), whole, labelled)
+    write_csv(out, list(df.columns), (df.iloc[i:i + CSV_BATCH] for i in range(0, max(len(df), 1), CSV_BATCH)), types, labelled)
     return out.getvalue()
 
 
@@ -1453,11 +1473,15 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
     by_name = {v["name"]: v for v in meta["variables"]}
     if fmt == "parquet":
         labels = False
-    if fmt == "xlsx" and labels:
+    if fmt == "xlsx":
+        from .export import NOT_IN_XML
+
         df = df.copy()
         for col in df.columns:
             values = by_name[col].get("values") or {}
-            if values:
+            if by_name[col]["type"] == "text":      # a character Excel cannot hold would stop the whole file
+                df[col] = df[col].map(lambda x: NOT_IN_XML.sub(" ", x) if isinstance(x, str) else x)
+            if labels and values:
                 df[col] = with_labels(df[col], values)
     if fmt == "parquet":
         # An exact copy: every number, and which columns are text and which are dates. What a script that
@@ -1471,10 +1495,6 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
         if len(df.columns) > 16_384:
             raise Problem("That file has more variables than an Excel sheet can hold. Download it as CSV or SPSS.")
         from .codebook import missing_words
-        from .export import NOT_IN_XML
-        texts = [col for col in df.columns if by_name[col]["type"] == "text"]
-        if texts:                               # a character Excel cannot hold would stop the whole file
-            df = df.assign(**{col: df[col].str.replace(NOT_IN_XML, " ", regex=True) for col in texts})
         buf = io.BytesIO()
         with pd.ExcelWriter(buf, engine="openpyxl") as w:
             df.to_excel(w, index=False, sheet_name="Data")

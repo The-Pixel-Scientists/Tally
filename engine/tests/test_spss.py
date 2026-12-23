@@ -88,8 +88,27 @@ def test_the_excel_file_says_every_missing_code_and_takes_any_character(labels):
     import io
 
     from openpyxl import load_workbook
-    df = pd.DataFrame({"a": [1.0, 95.0], "t": ["one\x0btwo", None], "none": pd.Series([None, None], dtype=object)})
-    meta = {"variables": [variable("a", values={"1": "Yes"}, missing=[-1.0], missing_range=[90, None]), variable("t", "text"), variable("none", "text")]}
+    df = pd.DataFrame({"a": [1.0, 95.0], "t": ["one\x0btwo", None], "none": pd.Series([None, None], dtype=object), "self": ["x", "y"]})
+    meta = {"variables": [variable("a", values={"1": "Yes"}, missing=[-1.0], missing_range=[90, None]), variable("t", "text"), variable("none", "text", values={"x": "Ex"}), variable("self", "text")]}
     book = load_workbook(io.BytesIO(export_frame(df, meta, "xlsx", labels)[0]))
-    assert [c.value for c in book["Data"][2]] == ["Yes" if labels else 1, "one two", None]
+    assert [c.value for c in book["Data"][2]] == ["Yes" if labels else 1, "one two", None, "x"]
     assert labels or book["Variables"]["E2"].value == "-1 and 90 and above"
+
+
+def test_a_csv_keeps_the_time_of_day_and_the_labels_on_dates(client, tmp_path):
+    from tally_engine import datasets
+
+    at = pd.to_datetime(["2024-03-01 00:00:00", "2024-03-02 10:30:00", None])
+    df = pd.DataFrame({"at": at, "fine": at + pd.to_timedelta([0, 250, 0], unit="ms"), "day": at.normalize(), "none": pd.Series([pd.NaT] * 3)})
+    plain = ["at,fine,day,none", "2024-03-01 00:00:00,2024-03-01 00:00:00.000,2024-03-01,", "2024-03-02 10:30:00,2024-03-02 10:30:00.250,2024-03-02,", ",,,"]
+    lines = lambda raw: raw.decode("utf-8-sig").replace('"', "").splitlines()     # noqa: E731
+    assert lines(datasets.csv_bytes(df, {})) == plain
+    small, datasets.CSV_BATCH = datasets.CSV_BATCH, 1       # a batch holding only midnights is written like the rest
+    try:
+        assert lines(datasets.csv_bytes(df, {})) == plain
+    finally:
+        datasets.CSV_BATCH = small
+    named = datasets.csv_bytes(df, {"day": {"values": {"2024-03-01": "Start"}}})
+    assert [line.split(",")[2] for line in lines(named)] == ["day", "Start", "2024-03-02", ""]
+    url = f"/files/{upload(client, df, 'times.csv')['id']}"
+    assert lines(client.get(f"{url}/download?format=csv").content)[2].startswith("2024-03-02 10:30:00,"), "and read from disk, as the download is"

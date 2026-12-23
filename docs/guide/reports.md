@@ -130,7 +130,7 @@ you first opened is never written over unless you choose its name and place.
 | SPSS file | Codes, with labels, measures, decimals and missing codes |
 | Excel workbook | Codes, and a second sheet that says what they mean |
 | Excel workbook with labels, CSV with labels | Labels in place of codes |
-| CSV | Codes alone, for any program |
+| CSV | Codes alone, for any program, with the time of day where a date has one |
 | Parquet | Codes alone, for Python or R, with numbers and dates kept as they are |
 
 - Every case is in the file, whatever filter is on. To send only some of them,
