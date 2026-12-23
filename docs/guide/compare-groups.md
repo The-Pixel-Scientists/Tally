@@ -47,6 +47,7 @@ What goes in its boxes:
 Its options:
 
 - **Compare with**: a number; 0 to start with. The value the mean is tested against.
+- **Chart of each mean with its 95% interval, beside that value**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -160,6 +161,7 @@ Its options:
 
 - **Interactions between factors**: on to start with.
 - **Follow-up ANOVA for each measure**: on to start with.
+- **Chart of each group's means, in standard deviations so the measures can share an axis**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

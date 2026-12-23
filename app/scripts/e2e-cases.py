@@ -86,6 +86,10 @@ EXTRA = [
 ]
 
 
+# Read last: this file holds charts to their tables, and a case should name a test that holds the figures to R.
+NOT_R = {"test_every_chart.py"}
+
+
 def raises(expr: ast.expr) -> bool:
     """Whether a with item is pytest.raises(...)."""
     return isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and expr.func.attr == "raises"
@@ -94,7 +98,7 @@ def raises(expr: ast.expr) -> bool:
 def cases(every: bool = False) -> list[dict]:
     """The first plain run of each analysis, or every different one (engine/bench/analyses.py times those)."""
     found: dict[str, dict] = {}
-    for path in sorted(TESTS.glob("test_*.py")):
+    for path in sorted(TESTS.glob("test_*.py"), key=lambda p: (p.name in NOT_R, p.name)):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         shared = fixtures(tree)
         known = constants(tree)

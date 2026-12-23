@@ -14,7 +14,7 @@ from scipy.special import expit
 from .. import survey
 from ..datasets import Problem
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, literal, target, terms
 from .describe import weights_note
@@ -250,12 +250,16 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None) -> str:
 
 # ---------------------------------------------------------------- linear
 
+PREDICTED_HINT = "For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band."
+
+
 @procedure(
     "regression_linear", "predict", "Linear regression", "Which things predict a measure, and by how much?",
     slots=[Slot("dependent", "Outcome (a measure)", measures=NUM)] + PREDICTORS + MODEL_EXTRAS,
     options=[Opt("robust", "Robust standard errors (HC3)", "check", False, hint="For errors more spread out in some cases than others, as in a model of countries with one row each"),
              Opt("diagnostics", "Checks: collinearity (VIF), Durbin-Watson, unusual cases", "check", True), Opt("chart", "Residual charts", "check", True),
-             Opt("coefficients", "Coefficient plot with 95% intervals", "check", False, hint="Each predictor's standardised coefficient (Beta) with its interval, against a line at zero, so predictors in different units can be compared. With fixed effects it draws B instead.")],
+             Opt("coefficients", "Coefficient plot with 95% intervals", "check", False, hint="Each predictor's standardised coefficient (Beta) with its interval, against a line at zero, so predictors in different units can be compared. With fixed effects it draws B instead."),
+             Opt("predicted", "Predicted values across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects.")],
     about="Ordinary least squares with standardised coefficients, confidence intervals and the usual checks. With a weight on it is the survey-weighted regression with standard errors that allow for the weighting. "
           "It also takes a cluster for the standard errors, fixed effects, and robust (HC3) standard errors.",
     one_of=ONE_PREDICTOR,
@@ -341,18 +345,8 @@ def regression_linear(ctx, slots, o):
                      + (f", a {size_word(f.r2, R2_CUTS)} effect. " if significant(pF) else ". ") + effects_sentence(d, rows))
         res.plain(f"Together, these account for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d))
     if o["coefficients"]:
-        shown = [r for r in rows if r["term"] != "(Intercept)"]
-        if shown:
-            clear = [r for r in shown if r["lo"] > 0 or r["hi"] < 0]
-            k, lo_, hi_ = ("beta", "beta_lo", "beta_hi") if beta_ci else ("b", "lo", "hi")
-            what = (f"Beta, the change in {ctx.short(y_name)} in standard deviations for one standard deviation more of it" if beta_ci
-                    else f"B, the change in {ctx.short(y_name)} for one more unit of it")
-            res.chart(told(forest_chart("Coefficients with 95% confidence intervals", [{"label": r["term"], "est": r[k], "lo": r[lo_], "hi": r[hi_]} for r in shown],
-                                        x_label="Beta (standard deviations)" if beta_ci else f"B (change in {ctx.short(y_name, 30)})", ref=0.0),
-                           headline=(f"{len(clear)} of the {len(shown)} coefficients were clear of zero" if clear else "No coefficient was clearly away from zero"),
-                           description=(f"Each predictor's {what}, with the others held steady, as a dot with its 95% confidence interval, against a line at zero. "
-                                        + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_num(r[k])} ({fmt_num(r[lo_])} to {fmt_num(r[hi_])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),
-                           n=int(f.n)))
+        if any(r["term"] != "(Intercept)" for r in rows):
+            res.chart(coefficient_chart(rows, ctx.short(y_name), int(f.n), beta=beta_ci))
     if o["diagnostics"] and not ctx.weighted and not fixed:
         h = np.einsum("ij,jk,ik->i", d.X, f.xtx_inv, d.X)
         sres = f.resid / np.sqrt(f.sigma2 * np.clip(1 - h, 1e-12, None))
@@ -385,6 +379,9 @@ def regression_linear(ctx, slots, o):
             res.chart(told(hres, headline=f"How far the model of {ctx.short(y_name)} was out",
                            description=f"A histogram of the {fmt_n(len(f.resid))} residuals (observed minus predicted {ctx.short(y_name)}). A model that fits leaves them centred on zero and roughly bell-shaped.",
                            n=len(f.resid)))
+    if o["predicted"] and not fixed:
+        for c in covs[:3]:
+            res.chart(predicted_line(ctx, d, f, df, w, c, lambda e: e, int(n), what=f"predicted {ctx.short(y_name, 40)}", outcome=f"The model's average {ctx.short(y_name, 40)}", uses_t=True))
     used = [y_name] + covs + factors + fixed + ([cluster] if cluster else [])
     errors = clustered(cluster) + ", use_t=True" if cluster else "cov_type='HC1', use_t=True" if ctx.weighted else "cov_type='HC3', use_t=True" if robust else ""
     res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nmodel = smf.{'wls' if ctx.weighted else 'ols'}('{y_name} ~ {terms(covs, factors + fixed)}', data=d{', weights=w[d.index]' if ctx.weighted else ''}).fit({errors})\n"
@@ -409,32 +406,67 @@ def hosmer_lemeshow(y, p, groups: int = 10) -> tuple[float, int, float]:
     return float(chi), dfree, float(stats.chi2.sf(chi, dfree))
 
 
-def predicted_chances(ctx, d, f, df, w, c, y_name, yes, n):
-    """The model's chance of the event across one measure, the other columns
-    held at their (weighted) averages, with a 95% band from the fit's own
-    covariance (design-based with a weight, clustered with a cluster),
-    worked on the log-odds scale and turned into chances."""
+def across(d, df, w, c: str):
+    """The model's columns across the range of one measure, 61 steps from its
+    lowest value to its highest, the others held at their (weighted) average:
+    (the steps, a row of the design for each)."""
     v = df[c].to_numpy(dtype="float64")
     j = next(k for k in range(d.p) if np.allclose(d.X[:, k], v))
-    base = np.average(d.X, axis=0, weights=w)
     grid = np.linspace(float(v.min()), float(v.max()), 61)
-    z = stats.t.ppf(0.975, f.df_resid) if f.weighted else stats.norm.ppf(0.975)
-    vals, lo, hi = [], [], []
-    for g in grid:
-        L = base.copy()
-        L[j] = g
-        eta, se = float(L @ f.beta), float(math.sqrt(max(L @ f.cov @ L, 0.0)))
-        vals.append(100 * float(expit(eta)))
-        lo.append(100 * float(expit(eta - z * se)))
-        hi.append(100 * float(expit(eta + z * se)))
-    rise = vals[-1] - vals[0]
-    return told(line_chart(f"Chance of “{yes}” across {ctx.short(c, 40)}", [float(g) for g in grid],
-                           [{"name": f"Chance of “{yes}”", "values": vals, "lo": lo, "hi": hi}],
-                           x_label=ctx.short(c), y_label=f"Chance of “{yes}”", numeric_x=True, studio=False, suffix="%", decimals=1, y_min=0, y_max=100),
-                headline=(f"The chance of “{yes}” went from {vals[0]:.0f}% to {vals[-1]:.0f}% across the range of {ctx.short(c, 40)}" if abs(rise) >= 1
-                          else f"The chance of “{yes}” hardly changed across the range of {ctx.short(c, 40)}"),
-                description=(f"The model's chance that {ctx.short(y_name, 40)} is “{yes}”, from {fmt_num(grid[0])} to {fmt_num(grid[-1])} of {ctx.short(c, 40)}, "
-                             f"with every other predictor held at its average and a shaded 95% confidence band. It runs from {vals[0]:.1f}% to {vals[-1]:.1f}%."),
+    L = np.tile(np.average(d.X, axis=0, weights=w), (61, 1))
+    L[:, j] = grid
+    return grid, L
+
+
+def predicted_line(ctx, d, f, df, w, c, inverse, n, *, what: str, outcome: str, share: bool = False, uses_t: bool = False) -> dict:
+    """What a model with one line of prediction says across one measure, with
+    a 95% band from the fit's own covariance (design-based with a weight,
+    clustered with a cluster), worked on the model's own scale and turned
+    into the outcome's by `inverse`. what: the figure, as the chart names
+    it; share: it is a chance, drawn from 0% to 100%."""
+    grid, L = across(d, df, w, c)
+    q = L.shape[1]
+    eta = L @ f.beta[:q]
+    half = (stats.t.ppf(0.975, f.df_resid) if uses_t else stats.norm.ppf(0.975)) * np.sqrt(np.clip(np.einsum("ij,jk,ik->i", L, f.cov[:q, :q], L), 0.0, None))
+    vals, lo, hi = ((100 if share else 1) * inverse(e) for e in (eta, eta - half, eta + half))
+    first, last = float(vals[0]), float(vals[-1])
+    said = (lambda v: f"{v:.0f}%") if share else fmt_num
+    moved = said(first) != said(last) and (abs(last - first) >= 1 if share else True)
+    chart = line_chart(f"{what[0].upper()}{what[1:]} across {ctx.short(c, 40)}", [float(g) for g in grid],
+                       [{"name": f"{what[0].upper()}{what[1:]}", "values": vals.tolist(), "lo": lo.tolist(), "hi": hi.tolist()}],
+                       x_label=ctx.short(c), y_label=f"{what[0].upper()}{what[1:]}", numeric_x=True, studio=False, **({"suffix": "%", "decimals": 1, "y_min": 0, "y_max": 100} if share else {}))
+    return told(chart,
+                headline=(f"The {what} went from {said(first)} to {said(last)} across the range of {ctx.short(c, 40)}" if moved else f"The {what} hardly changed across the range of {ctx.short(c, 40)}"),
+                description=(f"{outcome}, from {format_value(grid[0], 'auto')} to {format_value(grid[-1], 'auto')} of {ctx.short(c, 40)}, "
+                             f"with every other predictor held at its average and a shaded 95% confidence band. It runs from {f'{first:.1f}%' if share else fmt_num(first)} to {f'{last:.1f}%' if share else fmt_num(last)}."),
+                n=n)
+
+
+def predicted_shares(ctx, d, f, df, w, c, y_name, names: list[str], chances, n) -> dict:
+    """The chance of each category of the outcome across one measure, from a
+    multinomial or ordinal model. chances: a row of the design to (every
+    category's chance, and how each moves with every coefficient). The
+    bands are worked on the log-odds of each chance, as R's effects package
+    does, so they stay between 0% and 100%."""
+    grid, L = across(d, df, w, c)
+    z = stats.t.ppf(0.975, f.df_resid) if f.uses_t else stats.norm.ppf(0.975)
+    est, half = np.empty((len(grid), len(names))), np.empty((len(grid), len(names)))
+    for i, row in enumerate(L):
+        pr, G = chances(row)
+        pr = np.clip(pr, 1e-12, 1 - 1e-12)
+        est[i] = np.log(pr / (1 - pr))
+        half[i] = z * np.sqrt(np.clip(np.einsum("ij,jk,ik->i", G, f.cov, G), 0.0, None)) / (pr * (1 - pr))
+    vals, lo, hi = (100 * expit(e) for e in (est, est - half, est + half))
+    moves = vals[-1] - vals[0]
+    k = int(np.argmax(np.abs(moves)))
+    chart = line_chart(f"Chance of each answer to {ctx.short(y_name, 40)} across {ctx.short(c, 40)}", [float(g) for g in grid],
+                       [{"name": nm, "values": vals[:, j].tolist(), "lo": lo[:, j].tolist(), "hi": hi[:, j].tolist()} for j, nm in enumerate(names)],
+                       x_label=ctx.short(c), y_label="Chance", numeric_x=True, studio=False, suffix="%", decimals=1, y_min=0, y_max=100)
+    return told(chart,
+                headline=(f"The chance of “{names[k]}” went from {vals[0, k]:.0f}% to {vals[-1, k]:.0f}% across the range of {ctx.short(c, 40)}" if abs(moves[k]) >= 1
+                          else f"The chance of each answer hardly changed across the range of {ctx.short(c, 40)}"),
+                description=(f"A line for the model's chance of each of the {len(names)} categories of {ctx.short(y_name, 40)}, from {format_value(grid[0], 'auto')} to {format_value(grid[-1], 'auto')} of {ctx.short(c, 40)}, "
+                             "with every other predictor held at its average and shaded 95% confidence bands. " + ", ".join(f"“{nm}” goes from {vals[0, j]:.0f}% to {vals[-1, j]:.0f}%" for j, nm in enumerate(names)) + "."),
                 n=n)
 
 
@@ -442,7 +474,7 @@ def predicted_chances(ctx, d, f, df, w, c, y_name, yes, n):
     "regression_logistic", "predict", "Binary logistic regression", "Which things predict a yes-or-no outcome?",
     slots=[Slot("dependent", "Outcome (two categories)", measures=("nominal", "ordinal", "scale"), types=("number", "text"))] + PREDICTORS + MODEL_EXTRAS,
     options=[Opt("event", "Category to predict (empty: the higher one)", "text", "", levels_of="dependent"), Opt("chart", "Charts: odds ratios and ROC curve", "check", True),
-             Opt("predicted", "Predicted chances across each measure, with 95% bands", "check", False, hint="For up to three predictors that are measures: the model's chance of the outcome across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.")],
+             Opt("predicted", "Predicted chances across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects.")],
     about="Odds ratios with confidence intervals, model fit, a classification table, the Hosmer-Lemeshow test and the area under the ROC curve. It also takes a cluster for the standard errors, and fixed effects.",
     one_of=ONE_PREDICTOR,
 )
@@ -514,7 +546,7 @@ def regression_logistic(ctx, slots, o):
                        n=int(n)))
     if o["predicted"] and not fixed:
         for c in covs[:3]:
-            res.chart(predicted_chances(ctx, d, f, df, w, c, y_name, yes, int(n)))
+            res.chart(predicted_line(ctx, d, f, df, w, c, expit, int(n), what=f"chance of “{yes}”", outcome=f"The model's chance that {ctx.short(y_name, 40)} is “{yes}”", share=True, uses_t=f.weighted))
     used = [y_name] + covs + factors + fixed + ([cluster] if cluster else [])
     res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nd['outcome'] = (d[{y_name!r}] == {target(df[y_name], y == 1)}).astype(int)\n" + (without_flat_groups("outcome", fixed, "logit") if left_out else "")
                                        + f"model = smf.logit('outcome ~ {terms(covs, factors + fixed)}', data=d).fit({clustered(cluster)})\nprint(model.summary())\nprint(np.exp(model.params))  # odds ratios\n")
@@ -528,7 +560,8 @@ def regression_logistic(ctx, slots, o):
     slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("exposure", "Exposure (optional, for counts)", measures=("scale",), min=0, hint="Such as population or time at risk; rates are modelled")] + MODEL_EXTRAS,
     options=[Opt("family", "Kind of outcome", "select", "poisson", (("poisson", "A count (Poisson)"), ("negbin", "A count with extra spread (negative binomial)"), ("gamma", "A positive, skewed amount (gamma)"),
                                                                    ("logit", "Yes or no, coded 0 and 1 (logit)"), ("probit", "Yes or no, coded 0 and 1 (probit)"), ("gaussian", "An ordinary measure (normal)"))),
-             Opt("chart", "Chart of the ratios", "check", True)],
+             Opt("chart", "Chart of the ratios or coefficients", "check", True),
+             Opt("predicted", "Predicted values across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects.")],
     about="Poisson, negative binomial, gamma, logit, probit and normal models, with rate or odds ratios where they apply. Each also takes a cluster for the standard errors, and fixed effects.",
     one_of=ONE_PREDICTOR,
 )
@@ -628,6 +661,14 @@ def glm(ctx, slots, o):
     if o["chart"] and ratio and p <= 40:
         res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
                        **ratio_words(rows, ratio_name, ctx.short(y_name), int(n))))
+    elif o["chart"] and p <= 40:
+        res.chart(coefficient_chart(rows, ctx.short(y_name), int(n), unit="the probit index" if fam == "probit" else ""))
+    if o["predicted"] and not fixed:
+        event = f"chance that {ctx.short(y_name, 40)} is 1"
+        what = event if fam in ("logit", "probit") else f"predicted rate of {ctx.short(y_name, 40)}" if exposure else f"predicted {ctx.short(y_name, 40)}"
+        for c in covs[:3]:
+            res.chart(predicted_line(ctx, d, f, df, w, c, {"logit": expit, "probit": stats.norm.cdf, "gaussian": lambda e: e}.get(fam, np.exp), int(n), what=what, uses_t=f.uses_t, share=fam in ("logit", "probit"),
+                                     outcome=(f"The model's chance that {ctx.short(y_name, 40)} is 1" if fam in ("logit", "probit") else f"The model's average {ctx.short(y_name, 40)}" + (f" for each unit of {ctx.short(exposure, 40)}" if exposure else ""))))
     sm_family = {"poisson": "Poisson()", "gamma": "Gamma(sm.families.links.Log())", "logit": "Binomial()", "probit": "Binomial(sm.families.links.Probit())", "gaussian": "Gaussian()"}.get(fam)
     used = [y_name] + covs + factors + fixed + ([exposure] if exposure else []) + ([cluster] if cluster else [])
     exposed = f", exposure=d[{exposure!r}]" if exposure else ""
@@ -645,7 +686,8 @@ FEW_CLUSTERS = "The sample has too few clusters to test a model with this many c
 @procedure(
     "regression_multinomial", "predict", "Multinomial logistic regression", "Which things predict an outcome with three or more unordered categories?",
     slots=[Slot("dependent", "Outcome (categories)", measures=CAT, types=("number", "text"), most=12)] + PREDICTORS,
-    options=[Opt("reference", "Reference category (empty: the first)", "text", "", levels_of="dependent")],
+    options=[Opt("reference", "Reference category (empty: the first)", "text", "", levels_of="dependent"), Opt("chart", "Chart of the relative risk ratios", "check", True),
+             Opt("predicted", "Predicted chance of each category across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " For an outcome of up to eight categories.")],
     about="Each outcome category is compared with a reference category; the ratios are relative risk ratios. With a survey weight the standard errors allow for the weighting and the file's strata and clusters.",
     one_of=ONE_PREDICTOR,
 )
@@ -707,6 +749,27 @@ def regression_multinomial(ctx, slots, o):
             rows.append(row)
     res.table("Coefficients", [col("outcome", ctx.short(y_name, 30), "text", merge=True), col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p"), col("exp", "Relative risk ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
               [f"Each category is compared with “{ctx.vlabel(y_name, refl)}”.", reference_note(d)])
+    if o["chart"] and dfm <= 40:
+        base = ctx.vlabel(y_name, refl)
+        shown = sorted((r for r in rows if "exp" in r and r["exp_hi"] < 1e6), key=lambda r: d.names.index(r["term"]))      # each term's categories side by side
+        clear = [r for r in shown if r["exp_lo"] > 1 or r["exp_hi"] < 1]
+        if shown:
+            res.chart(told(forest_chart("Relative risk ratios with 95% confidence intervals", [{"label": f"{r['term']}: “{r['outcome']}”", "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in shown],
+                                    x_label="Relative risk ratio (log scale)", ref=1.0, log=True),
+                       headline=(f"{len(clear)} of the {len(shown)} ratios against “{base}” {'was' if len(clear) == 1 else 'were'} clear of 1" if clear else f"No ratio against “{base}” was clearly away from 1"),
+                       description=f"A forest plot of the relative risk ratio of each category of {ctx.short(y_name)} against “{base}”, for each term in the model, with 95% confidence intervals on a log scale and a line at 1, where a term makes no difference. "
+                                   + ("Clear of 1: " + ", ".join(f"{r['term']} for “{r['outcome']}” {fmt_num(r['exp'])} ({fmt_num(r['exp_lo'])} to {fmt_num(r['exp_hi'])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + "." if clear else "Every interval crosses 1."),
+                       n=n))
+    if o["predicted"] and m < 8:
+        def chances(row):
+            eta = np.r_[0.0, f.beta.reshape(m, d.p) @ row]
+            pr = np.exp(eta - eta.max())
+            pr /= pr.sum()
+            moves = pr[:, None] * (np.eye(m + 1)[:, 1:] - pr[None, 1:])           # each chance by each category's own line
+            return pr, np.einsum("ik,j->ikj", moves, row).reshape(m + 1, -1)
+
+        for c in covs[:3]:
+            res.chart(predicted_shares(ctx, d, f, df, w, c, y_name, [ctx.vlabel(y_name, l) for l in order], chances, n))
     hit = f.mu.argmax(axis=1) == codes
     right = float(np.average(hit, weights=None if w is None else np.asarray(w)) * 100)
     sig = [f"{x['term']} for “{x['outcome']}” (ratio {fmt_num(x['exp'])}, {fmt_p(x['p'])})" for x in rows if "exp" in x and significant(x["p"])]
@@ -721,7 +784,8 @@ def regression_multinomial(ctx, slots, o):
 @procedure(
     "regression_ordinal", "predict", "Ordinal regression", "Which things predict an outcome whose categories are in order?",
     slots=[Slot("dependent", "Outcome (ordered categories)", measures=("ordinal", "nominal", "scale"), types=("number",))] + PREDICTORS,
-    options=[Opt("link", "Link", "select", "logit", (("logit", "Logit (proportional odds)"), ("probit", "Probit")))],
+    options=[Opt("link", "Link", "select", "logit", (("logit", "Logit (proportional odds)"), ("probit", "Probit"))), Opt("chart", "Chart of the odds ratios or coefficients", "check", True),
+             Opt("predicted", "Predicted chance of each category across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " For an outcome of up to eight categories.")],
     about="The proportional odds model: one set of odds ratios for being in a higher category, whichever cut-point is taken. With a survey weight the standard errors allow for the weighting and the file's strata and clusters.",
     one_of=ONE_PREDICTOR,
 )
@@ -772,6 +836,25 @@ def regression_ordinal(ctx, slots, o):
         rows.append(row)
     ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p")] + ([col("exp", "Odds ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if o["link"] == "logit" else [col("lo", "95% CI from"), col("hi", "to")])
     res.table("Coefficients", ccols, rows, ["An odds ratio above 1 means higher categories become more likely as the predictor rises." if o["link"] == "logit" else "A positive B means higher categories become more likely as the predictor rises.", reference_note(d)])
+    if o["chart"] and p <= 40:
+        if o["link"] == "logit":
+            res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio for a higher category (log scale)", ref=1.0, log=True),
+                           **ratio_words(rows, "Odds ratio", f"the odds of a higher {ctx.short(y_name)}", n)))
+        else:
+            res.chart(coefficient_chart(rows, ctx.short(y_name), n, unit="the probit index"))
+    if o["predicted"] and K <= 8:
+        whole, slope_at = (expit, lambda v: expit(v) * expit(-v)) if o["link"] == "logit" else (stats.norm.cdf, stats.norm.pdf)
+
+        def chances(row):
+            at = f.beta[p:] - row @ f.beta[:p]                                    # each threshold, less the case's own line
+            below, steep = np.r_[0.0, whole(at), 1.0], slope_at(at)
+            G = np.zeros((K + 1, p + K - 1))                                      # how the chance of being at or below each category moves
+            G[1:K, :p] = -steep[:, None] * row
+            G[np.arange(1, K), p + np.arange(K - 1)] = steep
+            return np.diff(below), np.diff(G, axis=0)
+
+        for c in covs[:3]:
+            res.chart(predicted_shares(ctx, d, f, df, w, c, y_name, [ctx.vlabel(y_name, l) for l in levels], chances, n))
     res.table("Thresholds", [col("cut", "Between", "text"), col("b", "Estimate"), col("se", "Std. error")], [{"cut": f"{ctx.vlabel(y_name, levels[k])} | {ctx.vlabel(y_name, levels[k + 1])}", "b": f.beta[p + k], "se": se[p + k]} for k in range(K - 1)])
     res.sentence(fit_text + effects_sentence(d, rows, exp=o["link"] == "logit").replace("Significant predictors:", "Significant predictors of a higher category:" if o["link"] != "logit" else "Significant predictors of a higher category (change in the odds):"))
     res.code = ctx.code_intro([y_name] + covs + factors) + (
@@ -787,7 +870,7 @@ def regression_ordinal(ctx, slots, o):
     "mixed", "predict", "Linear mixed model", "Which things predict a measure when cases come in clusters, such as pupils in schools or repeat visits?",
     slots=[Slot("dependent", "Outcome (a measure)", measures=NUM)] + PREDICTORS + [Slot("cluster", "Cluster (what the cases are grouped in)", measures=("nominal", "ordinal", "scale"), types=("number", "text")),
                                                                                    Slot("slope", "Predictor whose effect varies between clusters (optional)", measures=NUM, min=0)],
-    options=[Opt("reml", "Estimate by REML (the usual choice)", "check", True)],
+    options=[Opt("reml", "Estimate by REML (the usual choice)", "check", True), Opt("chart", "Chart of the fixed effects", "check", True)],
     weights="ignored",
     about="A multilevel model with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, variance components and the intraclass correlation.",
 )
@@ -841,6 +924,8 @@ def mixed(ctx, slots, o):
         lr = max(0.0, 2 * (f.llf - ll0))
         res.blocks[-1]["footnotes"].append(f"Against a model with no clusters: likelihood-ratio chi-square(1) = {lr:.2f}, {fmt_p(0.5 * float(stats.chi2.sf(lr, 1)))} (halved, as a variance cannot be negative).")
     res.sentence(f"With {int(n_groups)} clusters of {ctx.short(cluster, 30)} allowed for" + (f" (intraclass correlation = {fmt_num(icc, 3)})" if not slope else "") + ", " + effects_sentence(d, rows)[0].lower() + effects_sentence(d, rows)[1:])
+    if o["chart"] and 1 < d.p <= 41:        # a model with no predictors has no effect to draw
+        res.chart(coefficient_chart(rows, ctx.short(y_name), n))
     shape = terms(covs, factors) or "1"
     res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r})\nmodel = smf.mixedlm('{y_name} ~ {shape}', data=d, groups=d[{cluster!r}]{', re_formula=' + repr('~' + slope) if slope else ''}).fit(reml={o['reml']}{", method=['powell', 'lbfgs']" if slope else ", method='bfgs', gtol=1e-8"})\nprint(model.summary())  # Tally's standard errors are lme4's, a little different from these\n" + (
         f"# With an effect that varies, statsmodels can stop short of the answer. In R, lme4 gives Tally's figures:\n#   lmer({y_name} ~ {shape.replace('C(', 'factor(')} + ({slope} | {cluster}), data = df, REML = {str(o['reml']).upper()})\n" if slope else "")
@@ -853,7 +938,8 @@ def mixed(ctx, slots, o):
     "gee", "predict", "Generalised estimating equations", "Which things predict an outcome measured several times on the same people or within clusters, on average across the population?",
     slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("cluster", "Person or cluster", measures=("nominal", "ordinal", "scale"), types=("number", "text"))],
     options=[Opt("family", "Kind of outcome", "select", "gaussian", (("gaussian", "An ordinary measure"), ("logit", "Yes or no, coded 0 and 1"), ("poisson", "A count"))),
-             Opt("structure", "How a cluster's cases relate", "select", "exchangeable", (("exchangeable", "All equally alike (exchangeable)"), ("independence", "Unrelated (independence)"), ("ar1", "Nearer in order, more alike (AR 1)")))],
+             Opt("structure", "How a cluster's cases relate", "select", "exchangeable", (("exchangeable", "All equally alike (exchangeable)"), ("independence", "Unrelated (independence)"), ("ar1", "Nearer in order, more alike (AR 1)"))),
+             Opt("chart", "Chart of the coefficients or ratios", "check", True)],
     weights="ignored",
     about="Population-averaged models with robust standard errors that allow for cases in the same cluster being alike.",
     one_of=ONE_PREDICTOR,
@@ -907,6 +993,12 @@ def gee(ctx, slots, o):
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Robust std. error"), col("stat", "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")]), rows,
               [reference_note(d), "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
     res.sentence(f"Allowing for cases in the same cluster of {ctx.short(cluster, 30)} being alike, " + effects_sentence(d, rows, exp=ratio)[0].lower() + effects_sentence(d, rows, exp=ratio)[1:])
+    if o["chart"] and d.p <= 41:
+        if ratio:
+            res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
+                           **ratio_words(rows, ratio_name, ctx.short(y_name), len(df))))
+        else:
+            res.chart(coefficient_chart(rows, ctx.short(y_name), len(df)))
     res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
     return res
 
@@ -1108,6 +1200,22 @@ def moderation(ctx, slots, o):
                        n=n))
     res.code = ctx.code_intro([x, mod, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, mod, y] + covs!r}].dropna()\nd['xc'] = d[{x!r}] - d[{x!r}].mean()\nd['wc'] = d[{mod!r}] - d[{mod!r}].mean()\nprint(smf.ols('{y} ~ xc * wc{''.join(' + ' + c for c in covs)}', d).fit().summary())\n")
     return res
+
+
+def coefficient_chart(rows: list[dict], outcome: str, n: int, *, beta: bool = False, unit: str = "") -> dict:
+    """A model's coefficients as a forest plot against zero, in the table's
+    own figures: B, or with beta the standardised ones. unit: what B is a
+    change in, when it is not the outcome itself."""
+    shown = [r for r in rows if r["term"] != "(Intercept)"]
+    k, lo, hi = ("beta", "beta_lo", "beta_hi") if beta else ("b", "lo", "hi")
+    clear = [r for r in shown if r[lo] > 0 or r[hi] < 0]
+    what = f"Beta, the change in {outcome} in standard deviations for one standard deviation more of it" if beta else f"B, the change in {unit or outcome} for one more unit of it"
+    return told(forest_chart("Coefficients with 95% confidence intervals", [{"label": r["term"], "est": r[k], "lo": r[lo], "hi": r[hi]} for r in shown],
+                             x_label="Beta (standard deviations)" if beta else f"B (change in {unit or outcome[:30]})", ref=0.0),
+                headline=(f"{len(clear)} of the {len(shown)} coefficients {'was' if len(clear) == 1 else 'were'} clear of zero" if clear else "No coefficient was clearly away from zero"),
+                description=(f"Each predictor's {what}, with the others held steady, as a dot with its 95% confidence interval, against a line at zero. "
+                             + (("Clear of zero: " + ", ".join(f"{r['term']} {fmt_num(r[k])} ({fmt_num(r[lo])} to {fmt_num(r[hi])})" for r in clear[:6]) + (" and more" if len(clear) > 6 else "") + ".") if clear else "Every interval crosses zero.")),
+                n=n)
 
 
 def ratio_words(rows: list[dict], ratio_name: str, what: str, n: int) -> dict:

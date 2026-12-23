@@ -177,7 +177,8 @@ def correlations(ctx, slots, o):
 @procedure(
     "partial_correlation", "relate", "Partial correlations", "Do two measures still go together once you allow for something else?",
     slots=[Slot("vars", "Measures", measures=("scale", "ordinal"), min=2, max=20), Slot("controls", "Allowing for", measures=("scale", "ordinal"), max=10)],
-    options=[Opt("zero", "Also show the plain correlations", "check", True)],
+    options=[Opt("zero", "Also show the plain correlations", "check", True),
+             Opt("chart", "Chart: a scatter plot for two measures, a grid of the correlations for more", "check", True)],
     weights="ignored",
     about="The correlation between each pair of measures with the control variables' straight-line influence removed from both.",
 )
@@ -225,6 +226,27 @@ def partial_correlation(ctx, slots, o):
         change = "about the same as" if abs(abs(c["r"]) - abs(z["r"])) < 0.05 else "weaker than" if abs(c["r"]) < abs(z["r"]) else "stronger than"
         res.sentence(f"Allowing for {ctl}, {ctx.short(a, 40)} and {ctx.short(b, 40)} were {'significantly' if significant(c['p']) else 'not significantly'} related, partial r({dfree}) = {fmt_num(c['r'])}, {fmt_p(c['p'])}; "
                      f"that is {change} the plain correlation (r = {fmt_num(z['r'])}).")
+    if o["chart"] and len(names) == 2:
+        a, b = names
+        short = [ctx.short(v, 30) for v in controls]
+        told_by = short[0] + " predicts" if k == 1 else ", ".join(short[:-1]) + f" and {short[-1]} predict"
+        c, z = cells[(a, b)], plain[(a, b)]
+        line = fit_band(resid[a], resid[b])
+        res.chart(told(scatter_chart(f"{labels[b]} against {labels[a]}, allowing for {ctl}", resid[a], resid[b], x_label=f"{ctx.short(a)}, less what {told_by}", y_label=f"{ctx.short(b)}, less what {told_by}",
+                                     lines=[{"name": "Line of best fit", "points": [p_[:2] for p_ in (line["points"][0], line["points"][-1])]}] if line else None),
+                       headline=(f"{ctx.short(b)} tended to {'rise' if c['r'] > 0 else 'fall'} as {ctx.short(a)} rose, allowing for {ctl}" if significant(c["p"])
+                                 else f"No clear relationship between {ctx.short(a)} and {ctx.short(b)}, allowing for {ctl}"),
+                       description=f"A scatter plot of what is left of {ctx.short(b)} against what is left of {ctx.short(a)} for {fmt_n(n)} cases, once the part {told_by} is taken from each, with a line of best fit. "
+                                   f"Their correlation is the partial one, {fmt_num(c['r'])} ({fmt_p(c['p'])}); before, it was {fmt_num(z['r'])}.",
+                       n=n))
+    elif o["chart"]:
+        found = sorted(((cells[pair]["r"], *pair, cells[pair]["p"]) for pair in itertools.combinations(names, 2) if cells[pair]["r"] == cells[pair]["r"]), key=lambda t: -abs(t[0]))
+        sig = [t for t in found if significant(t[3])]
+        res.chart(told(heat_chart(f"Partial correlations, allowing for {ctl}", [labels[v] for v in names], [labels[v] for v in names], [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names]) | {"marks": "circles"},
+                       headline=(f"{ctx.short(sig[0][1], 40)} and {ctx.short(sig[0][2], 40)} were the most closely related, allowing for {ctl}" if sig else f"No pair was clearly related, allowing for {ctl}"),
+                       description=f"A grid of the partial correlation between each pair of {len(names)} measures, from −1 to 1, allowing for {ctl}. "
+                                   + (f"{len(sig)} of the {len(found)} pairs were significantly related; the strongest, between {ctx.short(found[0][1], 40)} and {ctx.short(found[0][2], 40)}, was {fmt_num(found[0][0])}." if found else ""),
+                       n=n))
     res.code = ctx.code_intro(names + controls) + (f"import statsmodels.api as sm\nd = df[{names + controls!r}].dropna()\nZ = sm.add_constant(d[{controls!r}])\n"
                                                     f"ra = sm.OLS(d[{names[0]!r}], Z).fit().resid\nrb = sm.OLS(d[{names[1]!r}], Z).fit().resid\nprint(np.corrcoef(ra, rb)[0, 1])\n")
     return res

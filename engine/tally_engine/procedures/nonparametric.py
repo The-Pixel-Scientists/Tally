@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -61,6 +61,30 @@ def medians_chart(ctx, name, by, rows, *, p, pairs_note=""):
                              + ", ".join(f"“{r['group']}” {fmt_num(r['median'])} ({fmt_num(r['median_lo'])} to {fmt_num(r['median_hi'])})" for r in shown[:6]) + (" and more" if len(shown) > 6 else "")
                              + f" ({fmt_p(p)})." + (f" {left} group{'s' if left != 1 else ''} with fewer than six cases {'have' if left != 1 else 'has'} no interval and {'are' if left != 1 else 'is'} left out." if left else "") + pairs_note),
                 n=sum(r["n"] for r in rows))
+
+
+RANKED = Opt("ranked", "Ranked distributions: the share of each group at or below each value", "check", False,
+             hint="Every case in order, a stepped line for each group. A line that stays below the others is a group whose values tend to be higher, which is what this test looks for. For up to eight groups.")
+
+
+def ranked_chart(ctx, name, by, labels, groups, *, p):
+    """Each group's cases in order: the share at or below each value (R's
+    ecdf), as a stepped line. The gap between two lines is what a test on
+    ranks weighs up. With very many different values, 300 of them spread
+    evenly through the cases are drawn."""
+    if len(groups) > 8:
+        return None
+    every = np.unique(np.concatenate(groups))
+    if len(every) > 300:
+        every = np.unique(np.quantile(np.concatenate(groups), np.linspace(0, 1, 300), method="inverted_cdf"))
+    share = [[100 * float(v) for v in np.searchsorted(np.sort(g), every, side="right") / len(g)] for g in groups]
+    middle = [float(np.median(g)) for g in groups]
+    return told(line_chart(f"{ctx.short(name)} by {ctx.short(by)}, ranked", [float(v) for v in every], [{"name": lb, "values": s, "step": True} for lb, s in zip(labels, share)],
+                           x_label=ctx.short(name), y_label="% of group at or below", numeric_x=True, studio=False, suffix="%", decimals=1, y_min=0, y_max=100),
+                headline=(f"Values of {ctx.short(name)} tended to be higher in some groups of {ctx.short(by)} than others" if significant(p) else f"The groups of {ctx.short(by)} were ranked much alike on {ctx.short(name)}"),
+                description=f"A stepped line for each group of {ctx.short(by)}: the share of its cases at or below each value of {ctx.short(name)}, from 0% to 100%. A line further right is a group with higher values. "
+                            "Half of each group is at or below: " + ", ".join(f"“{lb}” {fmt_num(m)}" for lb, m in zip(labels, middle)) + ".",
+                n=sum(len(g) for g in groups))
 
 
 def parse_numbers(text: str) -> list[float]:
@@ -131,7 +155,8 @@ def chisquare_gof(ctx, slots, o):
 @procedure(
     "binomial_test", "nonparametric", "Binomial test", "Is the share in one of two categories different from a share you name?",
     slots=[Slot("vars", "Variable with two categories", **ANY_CAT, max=None)],
-    options=[Opt("proportion", "Expected share (0 to 1)", "number", 0.5, min=0.0001, max=0.9999), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars")],
+    options=[Opt("proportion", "Expected share (0 to 1)", "number", 0.5, min=0.0001, max=0.9999), Opt("category", "Category to count (empty: the first)", "text", "", levels_of="vars"),
+             Opt("chart", "Chart of the share with its 95% interval, beside the expected one", "check", True)],
     weights="ignored",
 )
 def binomial_test(ctx, slots, o):
@@ -157,15 +182,29 @@ def binomial_test(ctx, slots, o):
         res.plain(f"{k:,} of {n:,} cases ({100 * k / n:.0f}%) answered “{ctx.vlabel(name, target)}” for {ctx.short(name)}, against the {100 * o['proportion']:g}% you named. {chance(float(t.pvalue))}")
     res.blocks.insert(0, Result("").table("Test", [col("variable", "", "text"), col("cat", "Category", "text"), col("k", "Count", "int"), col("n", "N", "int"), col("obs", "Observed %", "pct"), col("test", "Test %", "pct"), col("p", "Exact p (two-sided)", "p"), col("lo", "95% CI from", "pct"), col("hi", "to", "pct")], rows,
                                           ["The interval is the exact (Clopper-Pearson) one."]).blocks[0])
+    if o["chart"]:
+        named, apart = 100 * o["proportion"], [r for r in rows if significant(r["p"])]
+        one = f"The share of “{rows[0]['cat']}” on {rows[0]['variable']} was"
+        res.chart(told(dot_chart(f"Share{'s' if len(rows) > 1 else ''} against {named:g}%", [{"label": f"{r['variable']}: {r['cat']}", "est": r["obs"], "lo": r["lo"], "hi": r["hi"], "n": r["n"]} for r in rows],
+                                 x_label="% of cases", decimals=1, ref={"value": named, "label": f"{named:g}%, the share tested against"}),
+                       headline=(f"{one} {'above' if rows[0]['obs'] > named else 'below'} {named:g}%" if len(rows) == 1 and apart else f"{one} not clearly different from {named:g}%" if len(rows) == 1
+                                 else f"{len(apart)} of the {len(rows)} shares {'was' if len(apart) == 1 else 'were'} clearly different from {named:g}%" if apart else f"No share was clearly different from {named:g}%"),
+                       description=f"Each share as a dot with its exact 95% confidence interval, beside a dashed line at {named:g}%: "
+                                   + ", ".join(f"“{r['cat']}” on {r['variable']} {r['obs']:.1f}% ({r['lo']:.1f}% to {r['hi']:.1f}%)" for r in rows[:6]) + (" and more" if len(rows) > 6 else "") + ".",
+                       n=rows[0]["n"] if len(rows) == 1 else None))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nx = df[{n0!r}].dropna()\nprint(stats.binomtest(int((x == {plain_code(counted)!r}).sum()), len(x), {o['proportion']!r}))\n"
     return res
 
 
+RUN_DRAWN = 200         # a runs chart shows this many cases: more, and a run is too narrow to see
+
+
 @procedure(
     "runs_test", "nonparametric", "Runs test", "Is the order of the values random?",
     slots=[Slot("vars", "Variable, in the order the cases were collected", measures=MEASURE, max=None)],
-    options=[Opt("cut", "Cut point", "select", "median", (("median", "Median"), ("mean", "Mean")))],
+    options=[Opt("cut", "Cut point", "select", "median", (("median", "Median"), ("mean", "Mean"))),
+             Opt("chart", "Chart of the values in order, with the cut point", "check", True, hint=f"The first {RUN_DRAWN} cases, in a longer file.")],
     weights="ignored", split=True,
 )
 def runs_test(ctx, slots, o):
@@ -186,6 +225,17 @@ def runs_test(ctx, slots, o):
         rows.append({"variable": ctx.short(name), "cut": cut, "below": n2, "above": n1, "runs": runs, "expected": mean, "z": z, "p": p})
         res.sentence(f"The order of {ctx.short(name)} {'was not random' if significant(p) else 'showed no departure from randomness'}: {runs:,} runs against {mean:,.1f} expected, z = {fmt_num(z)}, {fmt_p(p)}."
                      + (f" There were {'fewer' if runs < mean else 'more'} runs than chance gives, so values {'cluster' if runs < mean else 'alternate'} in sequence." if significant(p) else ""))
+        if o["chart"]:
+            shown = x[:RUN_DRAWN]
+            part = f" (the first {len(shown)} of {fmt_n(len(x))} cases)" if len(x) > len(shown) else ""
+            res.chart(told(line_chart(f"{ctx.short(name)} in order{part}", list(range(1, len(shown) + 1)),
+                                      [{"name": ctx.short(name), "values": [float(v) for v in shown]}, {"name": f"Cut point: {o['cut']}", "values": [cut] * len(shown), "dashed": True}],
+                                      x_label="Case, in the file's order", y_label=ctx.short(name, 40), numeric_x=True, studio=False),
+                           headline=(f"{ctx.short(name)} {'stayed on one side of' if runs < mean else 'crossed'} its {o['cut']} {'for longer' if runs < mean else 'more often'} than chance would give" if significant(p)
+                                     else f"{ctx.short(name)} crossed its {o['cut']} about as often as chance would give"),
+                           description=f"The values of {ctx.short(name)} joined by a line in the order of the cases{part}, with a dashed line at the {o['cut']}, {fmt_num(cut)}. "
+                                       f"All {fmt_n(len(x))} cases make {runs:,} runs above or below it, where {mean:,.1f} would be expected by chance.",
+                           n=len(x)))
     res.blocks.insert(0, Result("").table("Runs test", [col("variable", "", "text"), col("cut", f"Cut point ({o['cut']})"), col("below", "Cases below", "int"), col("above", "Cases at or above", "int"), col("runs", "Runs", "int"), col("expected", "Expected runs", "num1"), col("z", "z"), col("p", "p (two-sided)", "p")], rows,
                                           ["The cases are taken in the file's current order."]).blocks[0])
     res.code = ctx.code_intro(slots["vars"]) + f"from statsmodels.sandbox.stats.runs import runstest_1samp\nprint(runstest_1samp(df[{slots['vars'][0]!r}].dropna(), cutoff={o['cut']!r}, correction=False))\n"
@@ -239,7 +289,8 @@ def normality(ctx, slots, o):
     "mann_whitney", "nonparametric", "Mann-Whitney U test", "Do two groups differ, for answers in order or numbers that bunch at one end?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
     options=[Opt("group1", "First group (leave empty if there are only two)", "text", "", levels_of="by"), Opt("group2", "Second group", "text", "", levels_of="by"), Opt("chart", "Box plot", "check", True),
-             Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals.")],
+             Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals."),
+             RANKED],
     weights="ignored",
 )
 def mann_whitney(ctx, slots, o):
@@ -286,6 +337,8 @@ def mann_whitney(ctx, slots, o):
                            n=n1 + n2))
         if o["medians"] and (c := medians_chart(ctx, name, by, group_rows, p=float(t.pvalue))):
             res.chart(c)
+        if o["ranked"]:
+            res.chart(ranked_chart(ctx, name, by, [la, lb], [x1, x2], p=float(t.pvalue)))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [df.loc[df[{by!r}] == g, {n0!r}].dropna() for g in {pair!r}]\nprint(stats.mannwhitneyu(groups[0], groups[1], alternative='two-sided'))\n"
     return res
@@ -314,7 +367,8 @@ def dunn(groups: list[np.ndarray]) -> list[dict]:
     "kruskal_wallis", "nonparametric", "Kruskal-Wallis test", "Do three or more groups differ, for answers in order or numbers that bunch at one end?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT, most=50)],
     options=[Opt("posthoc", "Which groups differ (Dunn's test, Bonferroni)", "check", True), Opt("chart", "Box plot", "check", True),
-             Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals, naming the pairs Dunn's test finds different.")],
+             Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals, naming the pairs Dunn's test finds different."),
+             RANKED],
     weights="ignored",
 )
 def kruskal_wallis(ctx, slots, o):
@@ -366,6 +420,8 @@ def kruskal_wallis(ctx, slots, o):
                     else " Dunn's test finds no single pair different." if pairs else "")
             if c := medians_chart(ctx, name, by, group_rows, p=p, pairs_note=note):
                 res.chart(c)
+        if o["ranked"] and (c := ranked_chart(ctx, name, by, labels, groups, p=p)):
+            res.chart(c)
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.kruskal(*groups))\n"
     return res
@@ -374,6 +430,7 @@ def kruskal_wallis(ctx, slots, o):
 @procedure(
     "median_test", "nonparametric", "Median test", "Do groups have the same median?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups to compare", **ANY_CAT)],
+    options=[Opt("chart", "Chart of the share of each group above the overall median", "check", True)],
     weights="ignored",
 )
 def median_test(ctx, slots, o):
@@ -396,6 +453,17 @@ def median_test(ctx, slots, o):
                   [{"group": labels[i], "n": len(g), "median": float(np.median(g)), "above": above[i], "below": below[i]} for i, g in enumerate(groups)], [f"Overall median = {grand:g}."])
         res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")], [{"chi": float(chi), "df": int(dfree), "p": float(p)}])
         res.sentence(f"The medians of {ctx.short(name)} {'differed' if significant(p) else 'did not differ significantly'} between the groups of {ctx.short(by)}, χ²({int(dfree)}) = {fmt_num(float(chi))}, {fmt_p(float(p))}.")
+        if o["chart"]:
+            over = [100 * float(a / (a + b)) for a, b in zip(above, below)]
+            top, low = int(np.argmax(over)), int(np.argmin(over))
+            res.chart(told(bar_chart(f"{ctx.short(name)}: share of each group above the overall median", labels,
+                                     [{"name": f"Above {grand:g}", "values": over}],
+                                     x_label="" if len(labels) > 6 else ctx.short(by), y_label=f"% above {grand:g}", suffix="%", horizontal=len(labels) > 6),
+                           headline=(f"“{labels[top]}” had the most cases above the overall median of {ctx.short(name)}" if significant(float(p))
+                                     else f"The groups of {ctx.short(by)} had similar shares above the overall median of {ctx.short(name)}"),
+                           description=f"A bar for each group of {ctx.short(by)}: the share of its cases above the overall median of {ctx.short(name)}, {grand:g}. "
+                                       f"It runs from {over[low]:.1f}% (“{labels[low]}”) to {over[top]:.1f}% (“{labels[top]}”).",
+                           n=int(above.sum() + below.sum())))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"] + [by]) + f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.median_test(*groups, correction=False))\n"
     return res
@@ -407,7 +475,7 @@ def median_test(ctx, slots, o):
     "wilcoxon", "nonparametric", "Wilcoxon signed-rank test", "Did the same people score differently on two occasions, for answers in order or numbers that bunch at one end?",
     slots=[Slot("first", "First measure", measures=MEASURE), Slot("second", "Second measure", measures=MEASURE)],
     options=[Opt("sign", "Also run the sign test", "check", True),
-             Opt("slope", "Slope chart: each case's two values joined by a line", "check", False,
+             Opt("slope", "Slope chart: each case's two values joined by a line", "check", True,
                  hint="Shows how each case moved from the first measure to the second (a random 200 in a larger file), coloured by whether it went up or down, with the two medians and their distribution-free intervals.")],
     weights="ignored",
 )
@@ -464,7 +532,7 @@ def wilcoxon(ctx, slots, o):
     "friedman", "nonparametric", "Friedman test", "Did the same people's scores change across three or more occasions, for answers in order or numbers that bunch at one end?",
     slots=[Slot("measures", "The repeated measures", measures=MEASURE, min=3, max=None)],
     options=[Opt("posthoc", "Compare each pair (Wilcoxon, Bonferroni)", "check", True),
-             Opt("medians", "Medians with 95% intervals", "check", False, hint="Adds a distribution-free interval for each measure's median to the table, and draws the medians with their intervals in order.")],
+             Opt("medians", "Medians with 95% intervals", "check", True, hint="Adds a distribution-free interval for each measure's median to the table, and draws the medians with their intervals in order.")],
     weights="ignored",
 )
 def friedman(ctx, slots, o):
@@ -527,6 +595,7 @@ def binary_matrix(ctx, names):
 @procedure(
     "cochran_q", "nonparametric", "Cochran's Q test", "Did the share saying yes change across three or more occasions or questions, for the same people?",
     slots=[Slot("measures", "Yes-or-no variables", **ANY_CAT, min=3, max=None)],
+    options=[Opt("chart", "Bar chart of the shares", "check", True)],
     weights="ignored",
 )
 def cochran_q(ctx, slots, o):
@@ -546,6 +615,15 @@ def cochran_q(ctx, slots, o):
     j_hi, j_lo = int(np.argmax(colsum)), int(np.argmin(colsum))
     res.plain(f"For the same {fmt_n(n)} cases, the share was highest for {ctx.short(names[j_hi], 40)} ({100 * colsum[j_hi] / n:.0f}% “{said[j_hi]}”) "
               f"and lowest for {ctx.short(names[j_lo], 40)} ({100 * colsum[j_lo] / n:.0f}% “{said[j_lo]}”). {chance(p)}")
+    if o["chart"]:
+        shares = [100 * float(c) / n for c in colsum]
+        counts = said[0] if len(set(said)) == 1 else None
+        res.chart(told(bar_chart(f"% “{counts}” for each variable" if counts else "Share for each variable", [ctx.short(v, 40) + ("" if counts else f": {said[j]}") for j, v in enumerate(names)],
+                                 [{"name": f"% “{counts}”" if counts else "%", "values": shares}], y_label="% of cases", suffix="%", horizontal=k > 6),
+                       headline=(f"The share was highest for {ctx.short(names[j_hi], 40)} and lowest for {ctx.short(names[j_lo], 40)}" if significant(p) else f"The share was much the same across the {k} variables"),
+                       description=f"A bar for each of {k} variables: the share of the same {fmt_n(n)} cases counted on it, in the order they were given: "
+                                   + listed([(ctx.short(v, 40), s) for v, s in zip(names, shares)], most=8) + ".",
+                       n=n))
     res.code = ctx.code_intro(names) + f"from statsmodels.stats.contingency_tables import cochrans_q\nd = df[{names!r}].dropna()\nprint(cochrans_q((d == d.max()).astype(int)))\n"
     return res
 
@@ -553,6 +631,7 @@ def cochran_q(ctx, slots, o):
 @procedure(
     "mcnemar", "nonparametric", "McNemar test", "Did the share saying yes change between two occasions, for the same people?",
     slots=[Slot("first", "First yes-or-no variable", **ANY_CAT), Slot("second", "Second yes-or-no variable", **ANY_CAT)],
+    options=[Opt("chart", "Bar chart of the two shares", "check", True)],
     weights="ignored",
 )
 def mcnemar(ctx, slots, o):
@@ -577,5 +656,13 @@ def mcnemar(ctx, slots, o):
     p = p_exact if disc < 25 else p_chi
     res.plain(f"Of the {fmt_n(n)} cases, {fmt_n(n01)} changed to “{said[1]}” and {fmt_n(n10)} changed away from it, so the share went from {pa:.0f}% to {pb:.0f}%. {chance(p, 'change')}")
     res.sentence(f"The share went from {pa:.1f}% ({ctx.short(a, 40)}) to {pb:.1f}% ({ctx.short(b, 40)}), a change that was {'significant' if significant(p) else 'not significant'}, McNemar {'exact ' if disc < 25 else f'χ²(1) = {fmt_num(chi)}, '}{fmt_p(p)}.")
+    if o["chart"]:
+        same = said[0] == said[1]
+        res.chart(told(bar_chart(f"% “{said[1]}” on each occasion" if same else "The two shares", [ctx.short(a, 40) + ("" if same else f": {said[0]}"), ctx.short(b, 40) + ("" if same else f": {said[1]}")],
+                                 [{"name": f"% “{said[1]}”" if same else "%", "values": [pa, pb]}], y_label="% of cases", suffix="%"),
+                       headline=(f"The share {'rose' if pb > pa else 'fell'} from {pa:.0f}% to {pb:.0f}%" if significant(p) else f"No clear change in the share, from {pa:.0f}% to {pb:.0f}%"),
+                       description=f"Two bars for the same {fmt_n(n)} cases: {pa:.1f}% were “{said[0]}” on {ctx.short(a, 40)} and {pb:.1f}% were “{said[1]}” on {ctx.short(b, 40)}. "
+                                   f"{fmt_n(n01)} changed to it and {fmt_n(n10)} changed away from it.",
+                       n=n))
     res.code = ctx.code_intro([a, b]) + f"from statsmodels.stats.contingency_tables import mcnemar\nd = df[[{a!r}, {b!r}]].dropna()\nprint(mcnemar(pd.crosstab(d[{a!r}], d[{b!r}]), exact=False, correction=True))\n"
     return res

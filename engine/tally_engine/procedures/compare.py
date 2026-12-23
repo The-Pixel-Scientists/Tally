@@ -12,7 +12,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import build_design, emm, fit_ols, pairwise
-from ..results import Result, bar_chart, chance, col, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, col, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, small_base_notice, weights_note
 
@@ -117,7 +117,8 @@ def means(ctx, slots, o):
 @procedure(
     "ttest_one", "compare", "One-sample t-test", "Is the average different from a value you name?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None)],
-    options=[Opt("value", "Compare with", "number", 0.0, hint="The value the mean is tested against")],
+    options=[Opt("value", "Compare with", "number", 0.0, hint="The value the mean is tested against"),
+             Opt("chart", "Chart of each mean with its 95% interval, beside that value", "check", True)],
 )
 def ttest_one(ctx, slots, o):
     res = Result("One-sample t-test")
@@ -143,6 +144,17 @@ def ttest_one(ctx, slots, o):
     res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, 0) if ctx.weighted else ""]).table(
         f"Test against {mu:g}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d", "num3")], tests,
         ["With a weight on, the mean and its standard error are the survey estimates." if ctx.weighted else ""]).blocks
+    if o["chart"] and tests:
+        shown = [{"label": r["variable"], "est": r["mean"], "lo": mu + t["lo"], "hi": mu + t["hi"], "n": r["n"]} for r, t in zip(rows, tests)]
+        apart = [(r, t) for r, t in zip(rows, tests) if significant(t["p"])]
+        res.chart(told(dot_chart(f"Mean{'s' if len(shown) > 1 else ''} against {mu:g}", shown, x_label="Mean", ref={"value": mu, "label": f"{mu:g}, the value tested against"}),
+                       headline=(f"The mean of {rows[0]['variable']} was {direction(rows[0]['mean'], mu)} {mu:g}" if len(shown) == 1 and apart
+                                 else f"The mean of {rows[0]['variable']} was not clearly different from {mu:g}" if len(shown) == 1
+                                 else f"{len(apart)} of the {len(shown)} means {'was' if len(apart) == 1 else 'were'} clearly different from {mu:g}" if apart
+                                 else f"No mean was clearly different from {mu:g}"),
+                       description=f"Each mean as a dot with its 95% confidence interval, beside a dashed line at {mu:g}: "
+                                   + ", ".join(f"{r['label']} {fmt_num(r['est'])} ({fmt_num(r['lo'])} to {fmt_num(r['hi'])})" for r in shown[:6]) + (" and more" if len(shown) > 6 else "") + ".",
+                       n=rows[0]["n"] if len(shown) == 1 else None))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nprint(stats.ttest_1samp(df[{n0!r}].dropna(), {mu!r}))\n"
     return res
@@ -734,7 +746,8 @@ def anova_repeated(ctx, slots, o):
     "manova", "compare", "MANOVA", "Do groups differ on several measures taken together?",
     slots=[Slot("dependents", "What you measured", measures=MEASURE, min=2, max=None), Slot("factors", "Factors (groups)", measures=CAT, types=("number", "text"), max=3, most=50),
            Slot("covariates", "Covariates (optional)", measures=("scale", "ordinal"), min=0, max=None)],
-    options=[Opt("interactions", "Interactions between factors", "check", True), Opt("univariate", "Follow-up ANOVA for each measure", "check", True)],
+    options=[Opt("interactions", "Interactions between factors", "check", True), Opt("univariate", "Follow-up ANOVA for each measure", "check", True),
+             Opt("chart", "Chart of each group's means, in standard deviations so the measures can share an axis", "check", True)],
     weights="ignored",
     about="Multivariate analysis of variance: Pillai's trace, Wilks' lambda, Hotelling's trace and Roy's largest root for each effect.",
 )
@@ -800,6 +813,23 @@ def manova(ctx, slots, o):
                 ss = F * q * f.sigma2
                 urows.append({"dep": ctx.short(dep), "source": t.label, "ss": ss, "df": q, "F": F, "p": p, "eta": ss / (ss + f.sse)})
         res.table("Follow-up: tests of between-subjects effects for each measure", [col("dep", "Measure", "text", merge=True), col("source", "Effect", "text"), col("ss", "Sum of squares"), col("df", "df", "int"), col("F", "F"), col("p", "p", "p"), col("eta", "Partial eta squared", "num3")], urows, ["Type III tests, not adjusted for the number of measures."])
+    if o["chart"]:
+        Z = (Y - Y.mean(axis=0)) / Y.std(axis=0, ddof=1)
+        for factor in factors:
+            levels = ctx.levels(factor, df[factor])
+            if len(levels) > 8:                  # a chart takes eight series at most
+                continue
+            names = ctx.level_labels(factor, levels)
+            means = [[float(Z[(df[factor] == lv).to_numpy(), j].mean()) for j in range(pdim)] for lv in levels]
+            gap = [max(m[j] for m in means) - min(m[j] for m in means) for j in range(pdim)]
+            most = int(np.argmax(gap))
+            top, low = (pick(range(len(levels)), key=lambda i: means[i][most]) for pick in (max, min))
+            res.chart(told(bar_chart(f"Means of the {pdim} measures by {ctx.short(factor)}", [ctx.short(v, 24) for v in deps], [{"name": nm, "values": m} for nm, m in zip(names, means)],
+                                     y_label="Standard deviations from the overall mean", decimals=2, horizontal=pdim > 6),
+                           headline=f"The groups of {ctx.short(factor)} were furthest apart on {ctx.short(deps[most])}",
+                           description=f"Bars for the mean of each of {pdim} measures in each group of {ctx.short(factor)}, as standard deviations above or below the mean of all {fmt_n(n)} cases. "
+                                       f"The widest gap is on {ctx.short(deps[most])}: “{names[top]}” {fmt_num(means[top][most])} and “{names[low]}” {fmt_num(means[low][most])}.",
+                           n=n))
     formula = " * ".join(f"C({x}, Sum)" for x in factors) if o["interactions"] else " + ".join(f"C({x}, Sum)" for x in factors)
     res.code = ctx.code_intro(deps + factors + covs) + f"from statsmodels.multivariate.manova import MANOVA\nprint(MANOVA.from_formula('{' + '.join(deps)} ~ {formula}{''.join(' + ' + c for c in covs)}', data=df).mv_test())\n"
     return res

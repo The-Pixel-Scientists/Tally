@@ -117,6 +117,7 @@ Its options:
 
 - **Show**: any of “Count”, “Column %”, “Row %”, “Mean”, “Median”, “Std. deviation”, “Minimum”, “Maximum”, “Sum” and “Valid N”; to start with, “Count” and “Column %”.
 - **Totals**: on to start with.
+- **Bar chart of the table**: off to start with. One for each row variable. It draws the average when there is something to summarise, or else the percentages; with neither ticked above, the first figure that is.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

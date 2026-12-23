@@ -769,6 +769,7 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
     y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => left.label(names.get(k) ?? ''), label: null, tickSize: 0, padding: 0.4 },
     marks: [
       Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      c.ref ? Plot.ruleX([c.ref.value], { stroke: p.muted, strokeWidth: 1.5, strokeDasharray: '4 4' }) : null,
       Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 2 }),
       Plot.dot(rows, {
         y: 'key',
@@ -782,7 +783,9 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
       }),
     ],
   });
-  return { plot, legend: [{ name: c.credible ? '95% credible interval' : '95% confidence interval', colour: p.ink, line: 'solid' }] };
+  const legend: LegendEntry[] = [{ name: c.credible ? '95% credible interval' : '95% confidence interval', colour: p.ink, line: 'solid' }];
+  if (c.ref) legend.push({ name: c.ref.label, colour: p.muted, line: 'dashed' });
+  return { plot, legend };
 }
 
 /**

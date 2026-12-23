@@ -58,8 +58,11 @@ decorator.
   function does, options included; for one it cannot show, add a few words to `res.unsaid`. `sketch.py` adds
   the note of what the lines leave out: those words, and any weight, sampling design or variable they do
   not use. `../../tests/test_sketch.py` runs every sketch, so a new analysis needs a line there.
-- A chart is one of eight kinds the page can draw (bar, hist, box, scatter, line, heat, forest,
-  segments). A ninth kind needs a drawing function in the interface and its test.
+- Every analysis has at least one chart, on or behind an option (`../../tests/test_every_chart.py`
+  fails for one that has none). A chart draws figures the analysis has worked out, and says what it
+  shows (`told`: a headline, the chart in words, and the cases behind it). The kinds the page can draw
+  are in `../../../app/packages/charts/src/types.ts`; a new kind needs a drawing function there, its
+  words and data table, and a test.
 - An analysis that would take minutes or a great deal of memory says so and stops (a `Problem`), as
   hierarchical clustering does past what this computer's memory allows (up to 10,000 cases, `memory.most_clustered`). A request has five minutes at most.
 - Raise `Problem("...")` with words for the person when their choices cannot be run. Anything else

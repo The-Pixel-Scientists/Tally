@@ -626,7 +626,7 @@ def bayes_proportion(ctx, slots, o):
 @procedure(
     "bayes_regression", "bayes", "Bayesian linear regression", "How strong is the evidence that each thing helps to predict a measure, or that it does not?",
     slots=[Slot("dependent", "What you want to predict", measures=MEASURE), Slot("covariates", "Predictors", measures=MEASURE, max=20)],
-    options=[PRIOR, ROBUST],
+    options=[PRIOR, ROBUST, Opt("chart", "Chart of the estimates with their 95% intervals", "check", True)],
     weights="ignored",
     about="The Bayesian form of linear regression with measures as predictors. Each predictor's Bayes factor compares the model with it and without it.",
 )
@@ -679,5 +679,14 @@ def bayes_regression(ctx, slots, o):
     if o["robust"]:
         table = [{"term": "All the predictors", **{w: factor(models[w].log_bf) for w in SLOPE_WIDTHS}}] + ([{"term": ctx.short(x), **{w: factor(without[w][j]) for w in SLOPE_WIDTHS}} for j, x in enumerate(xs)] if k > 1 else [])
         res.table("Does the prior matter?", [col("term", "", "text")] + [col(w, f"{WIDTHS[w]} prior: BF10", "bf") for w in SLOPE_WIDTHS], table)
+    if o["chart"]:
+        clear = [r for r in rows if r["lo"] > 0 or r["hi"] < 0]
+        res.chart(told(dot_chart("Estimates with 95% credible intervals", [{"label": r["term"], "est": r["mid"], "lo": r["lo"], "hi": r["hi"]} for r in rows],
+                                 x_label=f"B (change in {ctx.short(y, 30)})", decimals=3, ref={"value": 0.0, "label": "Zero: no change"}) | {"credible": True},
+                       headline=(f"{len(clear)} of the {k} intervals {'was' if len(clear) == 1 else 'were'} clear of zero" if clear and k > 1 else f"The interval for {rows[0]['term']} was {'' if clear else 'not '}clear of zero" if k == 1
+                                 else "Every interval took in zero"),
+                       description=f"Each predictor's B, the change in {ly} for one more unit of it with the others held steady, as a dot with its 95% credible interval, beside a line at zero: "
+                                   + ", ".join(f"{r['term']} {fmt_num(r['mid'])} ({fmt_num(r['lo'])} to {fmt_num(r['hi'])})" for r in rows[:6]) + (" and more" if k > 6 else "") + ".",
+                       n=n))
     res.code = ctx.code_intro([y] + xs) + f"# The same Bayes factor in R:\n#   library(BayesFactor)\n#   lmBF({y} ~ {' + '.join(xs)}, data = df, rscaleCont = {SLOPE_WIDTHS[o['prior']]:.6g})\nimport statsmodels.api as sm\nd = df[{[y] + xs!r}].dropna()\nprint(sm.OLS(d[{y!r}], sm.add_constant(d[{xs!r}])).fit().summary())\n"
     return res
