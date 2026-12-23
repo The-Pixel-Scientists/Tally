@@ -9,6 +9,7 @@ The rest of this guide is in the [index](README.md).
 - Tally works the figures out with its own code, built on NumPy, SciPy and statsmodels. Its tests compare them with the same figures from R, to many decimal places.
 - Percentiles use the definition SPSS uses (R's `quantile(type = 6)`). Skewness and kurtosis are the sample-adjusted forms SPSS reports (`psych::describe(type = 2)`). The normality test is Shapiro-Wilk.
 - In Crosstabs, the chi-square test is Pearson's, without a continuity correction. A 2 by 2 table also gives Yates's corrected chi-square and Fisher's exact test. The likelihood ratio and Cramér's V are checked against R as well.
+- Crosstabs, Tables and Multiple response can give each group a letter and list, under a figure, the letters of the groups it is higher than, as SPSS's custom tables do. Percentages are compared with a two-proportion z-test and means with Welch's t test, two-sided at the 5% level, with or without Bonferroni's adjustment for the pairs of groups on each line. With a weight on, each group counts for its effective sample size. The p values are checked against R's `pairwise.prop.test` and `pairwise.t.test`. SPSS leaves out a group in which nobody, or everybody, gave the answer; Tally compares it like any other.
 - With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
 - Confidence intervals for percentages use Wilson's method without a weight, and design-based intervals on the logit scale with one.
 
@@ -95,6 +96,7 @@ Its options:
 - **Order of the rows**: “As they are coded” (to start with) or “By their share of the first column, largest first”.
 - **Cases and effective sample size (effective n) of each group, on a weighted file**: on to start with.
 - **Compare the groups' percentages, pair by pair**: off to start with. A two-proportion z-test on each answer, for up to six groups. On a weighted file it uses the groups' effective sample sizes, as many survey reports do.
+- **Letters showing which groups are higher**: “None” (to start with), “Adjusted for the number of pairs (Bonferroni)” or “With no adjustment”. Each group is given a letter. Under each percentage are the letters of the groups it is higher than, by more than chance would explain (5% level).
 - **95% confidence intervals for the column percentages**: off to start with. Each column is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method.
 - **Clustered bar chart**: on to start with.
 - **Mosaic plot**: off to start with. Each group is a column as wide as its share of the cases, split by the share giving each answer within it. For up to 8 answers and 12 groups.
@@ -117,6 +119,7 @@ Its options:
 
 - **Show**: any of “Count”, “Column %”, “Row %”, “Mean”, “Median”, “Std. deviation”, “Minimum”, “Maximum”, “Sum” and “Valid N”; to start with, “Count” and “Column %”.
 - **Totals**: on to start with.
+- **Letters showing which groups are higher**: “None” (to start with), “Adjusted for the number of pairs (Bonferroni)” or “With no adjustment”. Each group is given a letter. Under each column percentage and mean are the letters of the groups it is higher than, by more than chance would explain (5% level).
 - **Bar chart of the table**: off to start with. One for each row variable. It draws the average when there is something to summarise, or else the percentages; with neither ticked above, the first figure that is.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
@@ -136,6 +139,7 @@ Its options:
 
 - **The variables are**: “One per option, ticked or not” (to start with) or “First, second, third choice: each holds an option's code”.
 - **The value that means ticked**: text; “1” to start with.
+- **Letters showing which groups are higher**: “None” (to start with), “Adjusted for the number of pairs (Bonferroni)” or “With no adjustment”. Each group is given a letter. Under each group's percentage are the letters of the groups it is higher than, by more than chance would explain (5% level).
 - **Bar chart**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.

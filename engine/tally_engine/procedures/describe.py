@@ -523,6 +523,61 @@ def cramers_v(pearson: float, n: float, shape: tuple[int, int]) -> float:
     return math.sqrt(pearson / (n * k)) if n > 0 and k > 0 else float("nan")
 
 
+MOST_LETTERED = 26              # a letter to a group, and 325 pairs of them
+
+
+def letters_option(what: str) -> Opt:
+    return Opt("letters", "Letters showing which groups are higher", "select", "none",
+               (("none", "None"), ("bonferroni", "Adjusted for the number of pairs (Bonferroni)"), ("plain", "With no adjustment")),
+               hint=f"Each group is given a letter. Under each {what} are the letters of the groups it is higher than, by more than chance would explain (5% level)")
+
+
+def shares_p(share, size) -> np.ndarray:
+    """The two-sided p of the two-proportion z-test (two_shares_z) for every pair of groups: share[g] among size[g]."""
+    share, size = np.asarray(share, dtype="float64"), np.asarray(size, dtype="float64")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pooled = (share * size + (share * size)[:, None]) / (size + size[:, None])
+        se = np.sqrt(pooled * (1 - pooled) * (1 / size + 1 / size[:, None]))
+        return np.where(se > 0, 2 * stats.norm.sf(np.abs((share[:, None] - share) / se)), np.nan)
+
+
+def means_p(mean, var, size) -> np.ndarray:
+    """The two-sided p of Welch's t test for every pair of groups."""
+    mean, size = np.asarray(mean, dtype="float64"), np.asarray(size, dtype="float64")
+    with np.errstate(divide="ignore", invalid="ignore"):
+        se2 = np.asarray(var, dtype="float64") / size
+        both = se2 + se2[:, None]
+        part = se2 ** 2 / (size - 1)
+        df = both ** 2 / (part + part[:, None])
+        return np.where(both > 0, 2 * stats.t.sf(np.abs((mean[:, None] - mean) / np.sqrt(both)), df), np.nan)
+
+
+def letters_higher(values, p: np.ndarray, adjust: str) -> list[str]:
+    """For each group, the letters of the groups whose figure it is higher than, as SPSS's custom tables mark
+    columns. With Bonferroni, p is multiplied by the number of pairs."""
+    pairs = len(values) * (len(values) - 1) / 2 if adjust == "bonferroni" else 1
+    return [", ".join(chr(65 + h) for h in range(len(values)) if h != g and significant(float(p[g, h]) * pairs) and values[g] > values[h]) for g in range(len(values))]
+
+
+def lettered(res, ctx, by: str, labels: list[str]) -> bool:
+    """Whether a table's groups can be given letters; says so when there are too many."""
+    if len(labels) > MOST_LETTERED:
+        res.notice(f"The groups were not given letters: {ctx.short(by)} has {len(labels)} groups, and there are {MOST_LETTERED} letters. Select the cases of the groups to compare, or recode them into fewer.")
+    return 2 <= len(labels) <= MOST_LETTERED
+
+
+HIGHER = "Higher than"
+
+
+def letters_note(ctx, groups: int, adjust: str, means: bool = False, shares: bool = True) -> str:
+    pairs = groups * (groups - 1) // 2
+    test = " and ".join((["a two-proportion z-test on percentages"] if shares else []) + (["Welch's t test on means"] if means else []))
+    return (f"“{HIGHER}” gives the letters of the groups with a lower figure on the same line, by more than chance would explain at the 5% level ({test}). "
+            + ("" if pairs == 1 else f"The test is adjusted for the {pairs} pairs of groups on each line (Bonferroni)." if adjust == "bonferroni"
+               else f"No adjustment is made for the {pairs} pairs of groups on each line: about one in twenty would be marked by chance alone.")
+            + (" Each group counts for its effective sample size, so the weights are allowed for; strata and clusters are not." if ctx.weighted else "")).strip()
+
+
 @procedure(
     "crosstabs", "describe", "Crosstabs", "Do the answers to one question differ between groups?",
     slots=[Slot("rows", "Rows", measures=CAT, types=("number", "text"), max=None, hint="Usually the answer you are interested in"),
@@ -539,6 +594,7 @@ def cramers_v(pearson: float, n: float, shape: tuple[int, int]) -> float:
         Opt("bases", "Cases and effective sample size (effective n) of each group, on a weighted file", "check", True),
         Opt("compare", "Compare the groups' percentages, pair by pair", "check", False,
             hint="A two-proportion z-test on each answer, for up to six groups. On a weighted file it uses the groups' effective sample sizes, as many survey reports do"),
+        letters_option("percentage"),
         Opt("ci", "95% confidence intervals for the column percentages", "check", False,
             hint="Each column is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method"),
         Opt("chart", "Clustered bar chart", "check", True),
@@ -643,14 +699,31 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     if not lines:
         lines.append(("Count", "n", table, rt, ct, tot))
     within_rows = "row" in o["percentages"] and "col" not in o["percentages"]     # the groups compared run down the side
-    cols = [col("row", ctx.short(rname), "text", merge=True), col("stat", "", "text")] + [col(f"c{j}", cl[j], "auto") for j in range(C)] + [col("total", "Total", "auto")]
+    by, answers, group_of = (rname, table.T, ri) if within_rows else (cname, table, ci)
+    letters = o.get("letters", "none") != "none"
+    if letters and not {"row", "col"} & set(o["percentages"]):          # none on show to put them under
+        letters = False
+        res.notice("Letters go with row or column percentages. Tick one of them under Percentages.")
+    given = letters and R > 1 and C > 1 and lettered(res, ctx, by, rl if within_rows else cl)
+    heads, sides = cl, rl
+    if given:
+        sums = answers.sum(axis=0)
+        size = sums ** 2 / np.bincount(group_of, weights=np.asarray(w, dtype="float64") ** 2, minlength=len(sums))      # without a weight, the group's cases
+        marks = np.array([letters_higher(line / sums, shares_p(line / sums, size), o["letters"]) for line in answers], dtype=object)
+        named = [f"{l} ({chr(65 + g)})" for g, l in enumerate(rl if within_rows else cl)]
+        heads, sides = (cl, named) if within_rows else (named, rl)
+        blank_r, blank_c = np.full(R, None, dtype=object), np.full(C, None, dtype=object)
+        compared = [f"% within {ctx.short(n, WHOLE_LABEL)}" for n, kind in ((rname, "row"), (cname, "col")) if kind in o["percentages"]][-1]   # with both, the columns'
+        shown = max(k for k, line in enumerate(lines) if line[0] == compared)
+        lines.insert(shown + 1, (HIGHER, "text", marks.T if within_rows else marks, blank_r, blank_c, None))
+    cols = [col("row", ctx.short(rname), "text", merge=True), col("stat", "", "text")] + [col(f"c{j}", heads[j], "auto") for j in range(C)] + [col("total", "Total", "auto")]
     rows, starts = [], []
     for i in range(R + 1):
         starts.append(len(rows))
         for label, fmt, cells, rtot, ctot, grand in lines:
-            if i == R and label in ("95% CI from", "to"):
-                continue                # the Total row's column percentages are all 100: nothing to put an interval on
-            row = {"row": rl[i] if i < R else "Total", "stat": label, "_format": fmt, "_total": i == R}
+            if i == R and label in ("95% CI from", "to", HIGHER):
+                continue                # the Total row's column percentages are all 100: nothing to put an interval on, or to compare
+            row = {"row": sides[i] if i < R else "Total", "stat": label, "_format": fmt, "_total": i == R}
             for j in range(C):
                 row[f"c{j}"] = cells[i, j] if i < R else ctot[j]
             row["total"] = rtot[i] if i < R else grand
@@ -679,6 +752,8 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     if o.get("ci"):
         notes.append(f"Intervals are for the % within {ctx.short(cname, WHOLE_LABEL)}, each group of it a part of the sample (the Total column: all the cases in the table): "
                      + ("made on the logit scale from linearised standard errors, with each group's own design degrees of freedom." if ctx.weighted else "Wilson's method."))
+    if given:
+        notes.append(letters_note(ctx, len(size), o["letters"]))
     res.table(title, cols, rows, notes, spanner=ctx.short(cname))
     if within_rows:
         small_base_notice(res, ctx, rname, rl, counts.sum(axis=1))
@@ -929,6 +1004,7 @@ TABLE_STATS = (("count", "Count"), ("colpct", "Column %"), ("rowpct", "Row %"), 
            Slot("summary", "Summarise (optional)", measures=("scale", "ordinal"), min=0, hint="Leave empty for counts and percentages")],
     options=[Opt("stats", "Show", "checks", ["count", "colpct"], TABLE_STATS),
              Opt("total", "Totals", "check", True),
+             letters_option("column percentage and mean"),
              Opt("chart", "Bar chart of the table", "check", False, hint="One for each row variable. It draws the average when there is something to summarise, or else the percentages; with neither ticked above, the first figure that is.")],
     about="A report table: counts, percentages or the mean of a measure, by rows and columns you choose.",
 )
@@ -953,7 +1029,29 @@ def tables(ctx, slots, o):
         raise Problem(f"{cname} has {len(clev)} groups; a table takes up to 30 columns.")
     ckeys = [f"c{j}" for j in range(len(clev))] + (["total"] if o["total"] and cname else [])
     clabels = (ctx.level_labels(cname, clev) if cname else ["All cases"]) + (["Total"] if o["total"] and cname else [])
-    cols = [col("row", "", "text", merge=True), col("stat", "", "text")] + [col(k, l, "auto") for k, l in zip(ckeys, clabels)]
+    marked = [s for s in chosen if s in ("colpct", "mean")] if o.get("letters", "none") != "none" and cname else []
+    if marked and not lettered(res, ctx, cname, clabels[:len(clev)]):
+        marked = []
+    elif o.get("letters", "none") != "none" and not marked:
+        res.notice("Letters go with column percentages and means, set against each other across the columns. Choose a variable for the columns, and tick Column % or Mean.")
+    heads = [f"{l} ({chr(65 + j)})" if marked and j < len(clev) else l for j, l in enumerate(clabels)]
+    cols = [col("row", "", "text", merge=True), col("stat", "", "text")] + [col(k, l, "auto") for k, l in zip(ckeys, heads)]
+
+    def marks(rpart, stat, col_parts):
+        """The letters under one line of the table: which of its columns' figures each is higher than."""
+        if stat == "colpct":
+            each = [(float(ctx.w(rpart.loc[rpart.index.intersection(cp.index)]).sum()) / float(ctx.w(cp).sum()), survey.kish_n(ctx.w(cp))) if len(cp) else (math.nan, 0.0) for cp in col_parts]
+            values = [v for v, _ in each]
+            p = shares_p(values, [n for _, n in each])
+        else:
+            each = []
+            for cp in col_parts:
+                x = rpart.loc[rpart.index.intersection(cp.index)].dropna(subset=[sname])
+                xv, xw = x[sname].to_numpy(dtype="float64"), ctx.w(x)
+                each.append((survey.wmean(xv, xw), survey.wvar(xv, xw), survey.kish_n(xw)) if len(xv) > 1 else (math.nan, math.nan, 0.0))
+            values = [v for v, _, _ in each]
+            p = means_p(values, [v for _, v, _ in each], [n for _, _, n in each])
+        return dict(zip(ckeys, letters_higher(values, p, o["letters"])))
 
     def cell(part, stat, col_total, row_total):
         w = ctx.w(part)
@@ -990,6 +1088,7 @@ def tables(ctx, slots, o):
         col_totals = [float(p[W].sum()) for p in col_parts]
         blocks = [(ctx.vlabel(rname, r), df[df[rname] == r]) for r in rlev] + ([("Total", df)] if o["total"] else [])
         rows.append({"row": ctx.short(rname), "stat": "", "_section": True})
+        first = len(rows)
         for rlabel, rpart in blocks:
             row_total = float(rpart[W].sum())
             for stat in chosen:
@@ -998,8 +1097,10 @@ def tables(ctx, slots, o):
                     idx = rpart.index.intersection(cp.index)
                     row[k] = cell(rpart.loc[idx], stat, ct_, row_total)
                 rows.append(row)
+                if stat in marked and not (stat == "colpct" and rpart is df):       # the Total row's column percentages are all 100
+                    rows.append({"row": rlabel, "stat": HIGHER, "_format": "text", "_total": rpart is df, **marks(rpart, stat, col_parts[:len(clev)])})
         if o["chart"]:
-            mine = [r for r in rows[-len(blocks) * len(chosen):] if r["stat"] == labels[drawn] and not r["_total"]]
+            mine = [r for r in rows[first:] if r["stat"] == labels[drawn] and not r["_total"]]
             if len(clev) > 8 or len(mine) > 40:
                 res.notice(f"{ctx.short(rname)} has no chart: a chart takes up to 8 columns and 40 rows, and this table has {len(clev)} and {len(mine)}.", "info")
             else:
@@ -1016,7 +1117,8 @@ def tables(ctx, slots, o):
                                                    + f". The highest is {fmt_num(top[2], 1 if share else 2)}{'%' if share else ''}, for {where}.",
                                        n=int(df[sname].notna().sum()) if sname and drawn not in ("count", "colpct", "rowpct") else len(df)))
     title = (f"{ctx.short(sname)} by " if sname else "") + ", ".join(ctx.short(r, 30) for r in slots["rows"]) + (f" and {ctx.short(cname, 30)}" if cname else "")
-    res.table(title, cols, rows, [weights_note(ctx, len(base)), ctx.base_note(groups_)], spanner=ctx.short(cname) if cname else "")
+    res.table(title, cols, rows, [weights_note(ctx, len(base)), ctx.base_note(groups_)] + ([letters_note(ctx, len(clev), o["letters"], "mean" in marked, "colpct" in marked)] if marked else []),
+              spanner=ctx.short(cname) if cname else "")
     for c in charts:
         res.chart(c)
     res.code = ctx.code_intro(need, ctx.counted_codes(groups_)) + (f"print(df.pivot_table(index={slots['rows']!r}, columns={cname!r}, values={sname!r}, aggfunc='mean', margins=True))\n" if sname else f"print(pd.crosstab([df[r] for r in {slots['rows']!r}], df[{cname!r}] if {cname!r} else 'All', margins=True))\n")
@@ -1031,6 +1133,7 @@ def tables(ctx, slots, o):
            Slot("by", "Compare groups (optional)", measures=CAT, types=("number", "text"), min=0, most=20)],
     options=[Opt("kind", "The variables are", "select", "dichotomy", (("dichotomy", "One per option, ticked or not"), ("category", "First, second, third choice: each holds an option's code"))),
              Opt("counted", "The value that means ticked", "text", "1", show_if={"option": "kind", "equals": "dichotomy"}),
+             letters_option("group's percentage"),
              Opt("chart", "Bar chart", "check", True)],
     about="Counts and percentages for a question answered with several variables, by responses and by cases.",
 )
@@ -1069,15 +1172,22 @@ def multiple_response(ctx, slots, o):
         blev = ctx.levels(by, df[by])
         if len(blev) > 20:
             raise Problem(f"{by} has {len(blev)} groups; this table takes up to 20.")
-        cols = [col("option", "", "text")] + [col(f"g{j}", ctx.vlabel(by, b), "pct") for j, b in enumerate(blev)]
-        g_rows = []
+        bl = [ctx.vlabel(by, b) for b in blev]
+        parts = [(df[by] == b).to_numpy() & any_answer for b in blev]
+        marked = o.get("letters", "none") != "none" and lettered(res, ctx, by, bl)
+        size = [survey.kish_n(w[g]) if w[g].sum() > 0 else 0.0 for g in parts]
+        cols = ([col("option", "", "text", merge=True), col("stat", "", "text")] if marked else [col("option", "", "text")]) + [col(f"g{j}", f"{l} ({chr(65 + j)})" if marked else l, "pct") for j, l in enumerate(bl)]
+        g_rows, lines = [], []
         for label, m in options:
             row = {"option": label}
-            for j, b in enumerate(blev):
-                g = (df[by] == b).to_numpy() & any_answer
+            for j, g in enumerate(parts):
                 row[f"g{j}"] = 100 * float(w[g & m].sum()) / float(w[g].sum()) if w[g].sum() > 0 else None
             g_rows.append(row)
-        res.table(f"% of cases choosing each option, by {ctx.short(by)}", cols, g_rows, spanner=ctx.short(by))
+            lines.append({**row, "stat": "% of cases"} if marked else row)
+            if marked:
+                share = [math.nan if row[f"g{j}"] is None else row[f"g{j}"] / 100 for j in range(len(blev))]
+                lines.append({"option": label, "stat": HIGHER, "_format": "text", **{f"g{j}": m_ for j, m_ in enumerate(letters_higher(share, shares_p(share, size), o["letters"]))}})
+        res.table(f"% of cases choosing each option, by {ctx.short(by)}", cols, lines, [letters_note(ctx, len(blev), o["letters"])] if marked else [], spanner=ctx.short(by))
         if o["chart"] and len(options) <= 15 and len(blev) <= 6:
             res.chart(told(bar_chart(f"% of cases choosing each option, by {ctx.short(by)}", [l for l, _ in options], [{"name": ctx.vlabel(by, b), "values": [r[f"g{j}"] for r in g_rows]} for j, b in enumerate(blev)], y_label="% of cases", suffix="%", horizontal=True),
                            headline=f"“{top['option']}” was chosen most often",

@@ -454,6 +454,83 @@ def test_two_groups_compared_on_effective_sample_sizes(s, sw):
     assert any("not compared pair by pair" in n and "30 groups" in n for n in many.notices())
 
 
+def higher_by(values, ps, factor=1):
+    """The letters R's figures give: ps holds each pair's p, group 2 against 1, 3 against 1 and so on."""
+    from itertools import combinations
+
+    found = [set() for _ in values]
+    for (a, b), p in zip(combinations(range(len(values)), 2), ps):
+        if p * factor < 0.05:
+            hi, lo = (a, b) if values[a] > values[b] else (b, a)
+            found[hi].add("ABCDE"[lo])
+    return [", ".join(sorted(f)) for f in found]
+
+
+def test_letters_name_the_columns_a_figure_is_higher_than(s, sw):
+    """As SPSS's custom tables mark columns, held to R's pairwise.prop.test and pairwise.t.test."""
+    from tally_engine.procedures.describe import shares_p
+
+    r = R["letters"]
+    def letters(out, title, row, stat="Higher than"):
+        table = out.table(title)
+        line = next(x for x in table["rows"] if str(x.get("row", x.get("option"))) == row and x["stat"] == stat)
+        return [line[c["key"]] for c in table["columns"] if c["key"][1:].isdigit()]
+    plain, adjusted = higher_by(r["share"], r["plain"]), higher_by(r["share"], r["bonferroni"])
+    assert plain == ["", "", "A, B", "A, B, C", "A, B, C"] and adjusted == ["", "", "", "A, B", "A, B, C"], "the figures tell the two apart"
+
+    slots = {"rows": ["q1"], "cols": ["q2"]}
+    out = s.run("crosstabs", {"letters": "plain"}, **slots)
+    assert letters(out, "q1 by q2", "4") == plain
+    table = out.table("q1 by q2")
+    assert [c["label"] for c in table["columns"]][2:] == ["1 (A)", "2 (B)", "3 (C)", "4 (D)", "5 (E)", "Total"]
+    assert not [x for x in table["rows"] if x["row"] == "Total" and x["stat"] == "Higher than"]
+    assert any("No adjustment is made for the 10 pairs" in f for f in table["footnotes"])
+    out = s.run("crosstabs", {"letters": "bonferroni"}, **slots)
+    assert letters(out, "q1 by q2", "4") == adjusted
+    assert any("adjusted for the 10 pairs" in f for f in out.table("q1 by q2")["footnotes"])
+    # The groups are the rows when the percentages run within rows, and so are the letters.
+    turned = s.run("crosstabs", {"letters": "bonferroni", "percentages": ["row"]}, rows=["q2"], cols=["q1"]).table("q2 by q1")
+    marked = [x for x in turned["rows"] if x["stat"] == "Higher than"]
+    assert [x["row"] for x in marked] == ["1 (A)", "2 (B)", "3 (C)", "4 (D)", "5 (E)"] and [x["c3"] for x in marked] == adjusted
+    # They sit under the percentages they compare: with both kinds on show, the columns'.
+    both = s.run("crosstabs", {"letters": "bonferroni", "percentages": ["row", "col", "total"], "residuals": True, "ci": True}, **slots)
+    assert letters(both, "q1 by q2", "4") == adjusted
+    assert [x["stat"] for x in both.table("q1 by q2")["rows"] if x["row"] == "4"][:5] == ["Count", "% within q1", "% within q2", "Higher than", "% of total"]
+    for kinds in ([], ["total"]):
+        neither = s.run("crosstabs", {"letters": "bonferroni", "percentages": kinds}, **slots)
+        assert not [x for x in neither.table("q1 by q2")["rows"] if x["stat"] == "Higher than"] and any("Tick one of them" in n for n in neither.notices())
+    # With a weight on, each group counts for its effective sample size.
+    out = sw.run("crosstabs", {"letters": "bonferroni"}, **slots)
+    line = next(x for x in out.table("q1 by q2")["rows"] if x["row"] == "4" and x["stat"].startswith("% within"))
+    share = [line[f"c{j}"] / 100 for j in range(5)]
+    size = [next(x for x in out.table("q1 by q2")["rows"] if x["stat"] == "Effective n")[f"c{j}"] for j in range(5)]
+    p = shares_p(share, size)
+    for (a, b), want in zip([(a, b) for a in range(5) for b in range(a + 1, 5)], r["weighted"]):
+        close(p[a, b], want); close(p[b, a], want)
+    assert letters(out, "q1 by q2", "4") == higher_by(share, r["weighted"], 10)
+    assert any("effective sample size" in f and "strata and clusters are not" in f for f in out.table("q1 by q2")["footnotes"])
+
+    # Tables: the same letters under column percentages, and Welch's t under means, all the cases together included.
+    out = s.run("tables", {"letters": "bonferroni", "stats": ["count", "colpct"]}, rows=["q1"], cols=["q2"])
+    assert letters(out, "q1 and q2", "4") == adjusted
+    assert not [x for x in out.table("q1 and q2")["rows"] if x["row"] == "Total" and x["stat"] == "Higher than"]
+    for how, ps in (("plain", r["welch"]), ("bonferroni", r["welch_bonferroni"])):
+        out = s.run("tables", {"letters": how, "stats": ["mean"], "chart": True}, rows=["gender"], cols=["region"], summary=["score1"])
+        assert letters(out, "score1 by", "Total") == higher_by(r["means"], ps)
+        assert len(out.charts()) == 1 and "Welch" in " ".join(out.table("score1 by")["footnotes"])
+    assert any("tick Column % or Mean" in n for n in s.run("tables", {"letters": "plain", "stats": ["count"]}, rows=["q1"], cols=["q2"]).notices())
+
+    # A question with several answers: the share of each group choosing each option.
+    out = s.run("multiple_response", {"letters": "plain", "counted": "4"}, vars=["q1", "q4", "q5"], by=["gender"])
+    table = out.table("% of cases choosing each option, by")
+    assert [c["label"] for c in table["columns"]][2:] == ["Women (A)", "Men (B)"] and [x["stat"] for x in table["rows"]] == ["% of cases", "Higher than"] * 3
+    # More groups than letters.
+    many = s.run("crosstabs", {"letters": "plain"}, rows=["satisfied"], cols=["clinic"])
+    assert any("30 groups" in n and "26 letters" in n for n in many.notices())
+    assert not [x for x in many.tables()[0]["rows"] if x["stat"] == "Higher than"]
+    assert not [x for x in s.run("crosstabs", **slots).tables()[0]["rows"] if x["stat"] == "Higher than"], "only when asked for"
+
+
 def test_a_weight_with_the_models_own_cluster(sw):
     """The file has a weight alone; the model names its clusters. That is
     svyglm on svydesign(ids = ~clinic, weights = ~wt)."""
