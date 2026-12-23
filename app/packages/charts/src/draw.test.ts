@@ -55,6 +55,15 @@ describe('charts', () => {
     expect(built.plot?.querySelector('g')).not.toBeNull();
   });
 
+  it('draws no bar for a group with nothing to show, rather than one at nought', () => {
+    const chart: Chart = { kind: 'bar', title: 'Mean income', x_label: '', y_label: '', categories: ['a', 'b', 'c'], series: [{ name: 'Mean', values: [1, null, 2] }], stacked: false, horizontal: false, suffix: '', decimals: 1, letters: ['x', 'y', 'z'] };
+    const words = [...build(chart, palette, 600).plot!.querySelectorAll('text')].map((t) => t.textContent);
+    expect(words).toContain('1.0');
+    expect(words).not.toContain('0.0');
+    expect(words.filter((w) => ['x', 'y', 'z'].includes(w!))).toEqual(['x', 'z']);
+    expect(chartTable(chart)!.rows.map((r) => r[1])).toEqual(['1.0', '', '2.0']);
+  });
+
   it('gives every label under an axis room of its own (#326)', () => {
     const names = ['confidence before the course', 'confidence after the course'];
     const { tickFormat, tickRotate, room } = under(names, 115);

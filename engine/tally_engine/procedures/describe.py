@@ -1014,7 +1014,7 @@ def tables(ctx, slots, o):
                                        headline=f"{name} was highest for {where}",
                                        description=f"Bars for the {name[0].lower() + name[1:]} of each group of {ctx.short(rname)}" + (f", side by side for each group of {ctx.short(cname)}" if cname else "")
                                                    + f". The highest is {fmt_num(top[2], 1 if share else 2)}{'%' if share else ''}, for {where}.",
-                                       n=len(df)))
+                                       n=int(df[sname].notna().sum()) if sname and drawn not in ("count", "colpct", "rowpct") else len(df)))
     title = (f"{ctx.short(sname)} by " if sname else "") + ", ".join(ctx.short(r, 30) for r in slots["rows"]) + (f" and {ctx.short(cname, 30)}" if cname else "")
     res.table(title, cols, rows, [weights_note(ctx, len(base)), ctx.base_note(groups_)], spanner=ctx.short(cname) if cname else "")
     for c in charts:

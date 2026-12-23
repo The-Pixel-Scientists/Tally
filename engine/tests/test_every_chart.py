@@ -6,9 +6,11 @@ The charts added for the gate (#333) are then held to their own tables: a
 chart draws figures the analysis has already worked out, and no others."""
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 from conftest import Study, data
 from test_compare import KNOWN
@@ -133,6 +135,9 @@ def ends(series: dict) -> dict:
 @pytest.mark.parametrize("name, procedure, options, slots", [
     ("linear", "regression_linear", {}, {"dependent": ["score1"], "covariates": ["age", "income"]}),
     ("poisson", "glm", {"family": "poisson"}, {"dependent": ["visits"], "covariates": ["age"]}),
+    ("poisson_exposure", "glm", {"family": "poisson"}, {"dependent": ["visits"], "covariates": ["age"], "exposure": ["score1"]}),
+    ("negbin", "glm", {"family": "negbin"}, {"dependent": ["visits"], "covariates": ["age"]}),
+    ("gamma", "glm", {"family": "gamma"}, {"dependent": ["income"], "covariates": ["age"]}),
     ("probit", "glm", {"family": "probit"}, {"dependent": ["satisfied"], "covariates": ["age"]}),
     ("linear_weighted", "regression_linear", {}, {"dependent": ["score1"], "covariates": ["age"]})])
 def test_predicted_values_match_r(study, name, procedure, options, slots):
@@ -142,17 +147,42 @@ def test_predicted_values_match_r(study, name, procedure, options, slots):
     share = charts[0]["suffix"] == "%"
     assert share is (name == "probit")
     for k, got in ends(charts[0]["series"][0]).items():
-        assert got == pytest.approx([(100 if share else 1) * v for v in EFFECTS[name][k]], rel=1e-5), k
+        assert got == pytest.approx([(100 if share else 1) * v for v in EFFECTS[name][k]], rel=1e-3 if name == "negbin" and k != "fit" else 1e-5), k       # glm.nb takes its spread as known
 
 
-@pytest.mark.parametrize("name, outcome", [("multinomial", "transport"), ("ordinal", "worry")])
-def test_predicted_chances_of_each_category_match_r(s, name, outcome):
-    c = [c for c in s.run(f"regression_{name}", {"predicted": True}, dependent=[outcome], covariates=["age"], factors=["gender"]).charts() if c["kind"] == "line"]
+@pytest.mark.parametrize("name, outcome", [("multinomial", "transport"), ("ordinal", "worry"), ("ordinal_probit", "worry"), ("multinomial_weighted", "transport"), ("ordinal_weighted", "worry")])
+def test_predicted_chances_of_each_category_match_r(study, name, outcome):
+    kind, _, how = name.partition("_")
+    s = study(data("study"), known=KNOWN, weight="wt" if how == "weighted" else None)
+    c = [c for c in s.run(f"regression_{kind}", {"predicted": True} | ({"link": how} if how == "probit" else {}), dependent=[outcome], covariates=["age"], factors=["gender"]).charts() if c["kind"] == "line"]
     assert len(c) == 1 and {x["name"] for x in c[0]["series"]} == set(EFFECTS[name])
     for x in c[0]["series"]:
         for k, got in ends(x).items():
             assert got == pytest.approx([100 * v for v in EFFECTS[name][x["name"]][k]], rel=1e-4), (x["name"], k)
     assert [sum(v) for v in zip(*(x["values"] for x in c[0]["series"]))] == pytest.approx([100] * 61)
+
+
+def test_small_predicted_values_keep_their_figures(study):
+    """A rate for each person is a small number, and one that grows twentyfold has changed."""
+    rng = np.random.default_rng(4)
+    d = pd.DataFrame({"x": np.linspace(0, 3, 300), "people": rng.integers(50_000, 200_000, 300)})
+    d["cases"] = rng.poisson(d["people"] * 0.0002 * np.exp(d["x"]))
+    c = [c for c in study(d).run("glm", {"family": "poisson", "predicted": True}, dependent=["cases"], covariates=["x"], exposure=["people"]).charts() if " across " in c["title"]][0]
+    assert c["decimals"] == 5 and re.search(r"went from 0\.0002\d to 0\.00[34]\d\d", c["headline"]) and re.search(r"from 0\.0002\d to 0\.00[34]\d\d", c["description"])
+    d["rare"] = 0
+    d.loc[[5, 250, 290], "rare"] = 1
+    c = [c for c in study(d).run("regression_logistic", {"predicted": True}, dependent=["rare"], covariates=["x"]).charts() if " across " in c["title"]][0]
+    assert "went from 0." in c["headline"]
+
+
+def test_two_close_measures_each_move_their_own_line(study):
+    """Two columns of large, close numbers (dates) are still two columns."""
+    rng = np.random.default_rng(5)
+    d = pd.DataFrame({"started": 20260100.0 + rng.integers(1, 28, 200), "ended": 20260100.0 + rng.integers(1, 28, 200)})
+    d["y"] = 2 * (d["started"] - 20260100) + rng.normal(0, 1, 200)
+    first, second = [c for c in study(d).run("regression_linear", {"predicted": True}, dependent=["y"], covariates=["started", "ended"]).charts() if " across " in c["title"]]
+    change = [abs(c["series"][0]["values"][-1] - c["series"][0]["values"][0]) for c in (first, second)]
+    assert change[0] > 45 and change[1] < 5
 
 
 def test_a_model_with_fixed_effects_predicts_no_values(s):
@@ -185,6 +215,9 @@ def test_a_table_can_be_drawn(s):
     assert c["suffix"] == "%" and [x["name"] for x in c["series"]] == ["Women", "Men"]
     means = drawn(s.run("tables", {"chart": True}, rows=["region"], summary=["score1"]), "bar")
     assert means["series"][0]["name"] == "Mean of score1" and not means["suffix"]
+    assert means["footer"]["n"] == data("study")[["region", "score1"]].dropna().shape[0]
+    income = drawn(s.run("tables", {"chart": True}, rows=["region"], summary=["income"]), "bar")
+    assert income["footer"]["n"] == data("study")[["region", "income"]].dropna().shape[0] < len(data("study"))
     both = s.run("tables", {"chart": True}, rows=["region", "gender"])
     assert len(both.charts()) == 2
 

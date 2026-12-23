@@ -411,11 +411,18 @@ def across(d, df, w, c: str):
     lowest value to its highest, the others held at their (weighted) average:
     (the steps, a row of the design for each)."""
     v = df[c].to_numpy(dtype="float64")
-    j = next(k for k in range(d.p) if np.allclose(d.X[:, k], v))
+    j = next(t.cols[0] for t in d.terms if t.kind == "covariate" and t.vars == (c,))
     grid = np.linspace(float(v.min()), float(v.max()), 61)
     L = np.tile(np.average(d.X, axis=0, weights=w), (61, 1))
     L[:, j] = grid
     return grid, L
+
+
+def places(values, least: int = 2) -> int:
+    """Decimal places that keep three figures of the largest of some values,
+    so a rate of 0.004 for each person is not written as 0.00."""
+    top = float(np.max(np.abs(values)))
+    return least if not 0 < top < 1 else min(max(least, 2 - math.floor(math.log10(top))), 10)
 
 
 def predicted_line(ctx, d, f, df, w, c, inverse, n, *, what: str, outcome: str, share: bool = False, uses_t: bool = False) -> dict:
@@ -430,15 +437,17 @@ def predicted_line(ctx, d, f, df, w, c, inverse, n, *, what: str, outcome: str, 
     half = (stats.t.ppf(0.975, f.df_resid) if uses_t else stats.norm.ppf(0.975)) * np.sqrt(np.clip(np.einsum("ij,jk,ik->i", L, f.cov[:q, :q], L), 0.0, None))
     vals, lo, hi = ((100 if share else 1) * inverse(e) for e in (eta, eta - half, eta + half))
     first, last = float(vals[0]), float(vals[-1])
-    said = (lambda v: f"{v:.0f}%") if share else fmt_num
-    moved = said(first) != said(last) and (abs(last - first) >= 1 if share else True)
+    rare = share and max(first, last) < 10             # a chance of a few in a hundred, or fewer, needs its decimals
+    keep = places(vals, 1) if share else places(vals)
+    said = (lambda v: f"{v:.{keep if rare else 0}f}%") if share else (lambda v: fmt_num(v, keep))
+    moved = said(first) != said(last) and (not share or abs(last - first) >= 1 or (rare and max(first, last) >= 1.5 * min(first, last)))
     chart = line_chart(f"{what[0].upper()}{what[1:]} across {ctx.short(c, 40)}", [float(g) for g in grid],
                        [{"name": f"{what[0].upper()}{what[1:]}", "values": vals.tolist(), "lo": lo.tolist(), "hi": hi.tolist()}],
-                       x_label=ctx.short(c), y_label=f"{what[0].upper()}{what[1:]}", numeric_x=True, studio=False, **({"suffix": "%", "decimals": 1, "y_min": 0, "y_max": 100} if share else {}))
+                       x_label=ctx.short(c), y_label=f"{what[0].upper()}{what[1:]}", numeric_x=True, studio=False, decimals=keep, **({"suffix": "%", "y_min": 0, "y_max": 100} if share else {}))
     return told(chart,
                 headline=(f"The {what} went from {said(first)} to {said(last)} across the range of {ctx.short(c, 40)}" if moved else f"The {what} hardly changed across the range of {ctx.short(c, 40)}"),
                 description=(f"{outcome}, from {format_value(grid[0], 'auto')} to {format_value(grid[-1], 'auto')} of {ctx.short(c, 40)}, "
-                             f"with every other predictor held at its average and a shaded 95% confidence band. It runs from {f'{first:.1f}%' if share else fmt_num(first)} to {f'{last:.1f}%' if share else fmt_num(last)}."),
+                             f"with every other predictor held at its average and a shaded 95% confidence band. It runs from {fmt_num(first, keep)}{'%' if share else ''} to {fmt_num(last, keep)}{'%' if share else ''}."),
                 n=n)
 
 

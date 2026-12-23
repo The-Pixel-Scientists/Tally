@@ -10,7 +10,8 @@ export interface BarChart {
   x_label: string;
   y_label: string;
   categories: string[];
-  series: { name: string; values: number[] }[];
+  /** A value of null is a group with nothing to show: no bar, and a blank in the table. */
+  series: { name: string; values: (number | null)[] }[];
   stacked: boolean;
   horizontal: boolean;
   suffix: string;

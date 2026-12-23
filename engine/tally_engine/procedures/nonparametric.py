@@ -81,7 +81,7 @@ def ranked_chart(ctx, name, by, labels, groups, *, p):
     middle = [float(np.median(g)) for g in groups]
     return told(line_chart(f"{ctx.short(name)} by {ctx.short(by)}, ranked", [float(v) for v in every], [{"name": lb, "values": s, "step": True} for lb, s in zip(labels, share)],
                            x_label=ctx.short(name), y_label="% of group at or below", numeric_x=True, studio=False, suffix="%", decimals=1, y_min=0, y_max=100),
-                headline=(f"Values of {ctx.short(name)} tended to be higher in some groups of {ctx.short(by)} than others" if significant(p) else f"The groups of {ctx.short(by)} were ranked much alike on {ctx.short(name)}"),
+                headline=(f"Values of {ctx.short(name)} tended to be higher in some groups of {ctx.short(by)} than others" if significant(p) else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
                 description=f"A stepped line for each group of {ctx.short(by)}: the share of its cases at or below each value of {ctx.short(name)}, from 0% to 100%. A line further right is a group with higher values. "
                             "Half of each group is at or below: " + ", ".join(f"“{lb}” {fmt_num(m)}" for lb, m in zip(labels, middle)) + ".",
                 n=sum(len(g) for g in groups))
@@ -459,8 +459,8 @@ def median_test(ctx, slots, o):
             res.chart(told(bar_chart(f"{ctx.short(name)}: share of each group above the overall median", labels,
                                      [{"name": f"Above {grand:g}", "values": over}],
                                      x_label="" if len(labels) > 6 else ctx.short(by), y_label=f"% above {grand:g}", suffix="%", horizontal=len(labels) > 6),
-                           headline=(f"“{labels[top]}” had the most cases above the overall median of {ctx.short(name)}" if significant(float(p))
-                                     else f"The groups of {ctx.short(by)} had similar shares above the overall median of {ctx.short(name)}"),
+                           headline=(f"“{labels[top]}” had the largest share of cases above the overall median of {ctx.short(name)}" if significant(float(p))
+                                     else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
                            description=f"A bar for each group of {ctx.short(by)}: the share of its cases above the overall median of {ctx.short(name)}, {grand:g}. "
                                        f"It runs from {over[low]:.1f}% (“{labels[low]}”) to {over[top]:.1f}% (“{labels[top]}”).",
                            n=int(above.sum() + below.sum())))
@@ -519,7 +519,7 @@ def wilcoxon(ctx, slots, o):
         c = slope_chart(f"{ctx.short(a)} and {ctx.short(b)}, case by case", [sa, sb], x, y, centres, y_label="Value")
         c["centre"] = "median"
         k = c["counts"]
-        res.chart(told(c, headline=(f"{ctx.short(b)} was {'higher' if pos > neg else 'lower'} than {ctx.short(a)} for more cases than not" if significant(p)
+        res.chart(told(c, headline=(f"{ctx.short(b)} tended to be {'higher' if pos > neg else 'lower'} than {ctx.short(a)}" if significant(p)
                                     else f"{ctx.short(a)} to {ctx.short(b)}: {fmt_n(k['up'])} cases went up and {fmt_n(k['down'])} went down"),
                        description=(f"Each case as a line from its {sa} to its {sb}: {fmt_n(k['up'])} went up, {fmt_n(k['down'])} went down and {fmt_n(k['same'])} stayed the same. "
                                     f"The medians are {fmt_num(ma)} and {fmt_num(mb)}, each with a distribution-free 95% interval ({fmt_p(p)})."),
@@ -620,7 +620,7 @@ def cochran_q(ctx, slots, o):
         counts = said[0] if len(set(said)) == 1 else None
         res.chart(told(bar_chart(f"% “{counts}” for each variable" if counts else "Share for each variable", [ctx.short(v, 40) + ("" if counts else f": {said[j]}") for j, v in enumerate(names)],
                                  [{"name": f"% “{counts}”" if counts else "%", "values": shares}], y_label="% of cases", suffix="%", horizontal=k > 6),
-                       headline=(f"The share was highest for {ctx.short(names[j_hi], 40)} and lowest for {ctx.short(names[j_lo], 40)}" if significant(p) else f"The share was much the same across the {k} variables"),
+                       headline=(f"The share was highest for {ctx.short(names[j_hi], 40)} and lowest for {ctx.short(names[j_lo], 40)}" if significant(p) else f"No clear change in the share across the {k} variables"),
                        description=f"A bar for each of {k} variables: the share of the same {fmt_n(n)} cases counted on it, in the order they were given: "
                                    + listed([(ctx.short(v, 40), s) for v, s in zip(names, shares)], most=8) + ".",
                        n=n))

@@ -160,12 +160,12 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const series = c.series.slice(0, MAX_SERIES);
   const rows = series.flatMap((s, si) =>
     c.categories.map((cat, ci) => {
-      const value = s.values[ci] ?? 0;
+      const value = s.values[ci] ?? null;
       const lo = c.errors?.[si]?.[ci]?.[0];
       const hi = c.errors?.[si]?.[ci]?.[1];
-      return { category: cat, series: s.name, value, lo, hi, top: Math.max(value, hi ?? value) };
+      return { at: ci, category: cat, series: s.name, value: value ?? 0, lo, hi, top: Math.max(value ?? 0, hi ?? value ?? 0), empty: value === null };
     }),
-  );
+  ).filter((r) => !r.empty); // a group with nothing to show has no bar, which is not a bar of nought
   const names = series.map((s) => s.name);
   // Few bars stay slim rather than fill the width.
   const slim = c.categories.length * series.length <= 4;
@@ -196,7 +196,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
     );
   }
   if (!many && c.letters?.length) {
-    const lettered = rows.map((r, i) => ({ ...r, letters: c.letters![i] ?? '' }));
+    const lettered = rows.map((r) => ({ ...r, letters: c.letters![r.at] ?? '' }));
     // Above the figure over each bar, or past the end of a horizontal one; in the muted ink, as a note on the bar.
     marks.push(
       horizontal

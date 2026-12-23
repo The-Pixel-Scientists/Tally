@@ -53,7 +53,7 @@ function cap(rows: string[][], what: string): { rows: string[][]; note?: string 
 export function chartTable(chart: Chart): ChartTable | null {
   switch (chart.kind) {
     case 'bar': {
-      const v = (x: number | undefined) => (x === undefined ? '' : `${fixed(x, chart.decimals)}${chart.suffix}`);
+      const v = (x: number | null | undefined) => (x === undefined || x === null ? '' : `${fixed(x, chart.decimals)}${chart.suffix}`);
       const rows = chart.categories.map((cat, ci) => [
         cat,
         ...chart.series.map((s, si) => {

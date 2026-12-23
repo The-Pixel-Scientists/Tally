@@ -25,7 +25,6 @@ import itertools
 import json
 import re
 import threading
-import time
 from collections import OrderedDict
 
 from .datasets import Problem
@@ -168,7 +167,7 @@ TRY_CASES = 5000        # the largest file on which each suggestion is tried bef
 TRY_SECONDS = 2.5       # the guide waits this long for the trials, and offers the rest untried
 NOT_TRIED = ("multiple_imputation", "mediation")        # they fill or draw the sample many times over: seconds of work, and never the first suggestion
 _tried: OrderedDict[str, list[dict]] = OrderedDict()
-_trials: dict[str, tuple[threading.Thread, list[dict]]] = {}
+_trials: dict[str, tuple[threading.Thread, list[dict], threading.Event]] = {}
 _trying = threading.Lock()
 
 
@@ -202,25 +201,27 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
             return ranked(found)
-        trial = threading.Thread(target=_try_each, args=(key, found, files, meta), name="tally-trial", daemon=True), found
+        enough = threading.Event()
+        trial = threading.Thread(target=_try_each, args=(key, found, files, meta, enough), name="tally-trial", daemon=True), found, enough
         with _trying:
             if len(_trials) >= 2:
                 return ranked(found)
             _trials[key] = trial
         trial[0].start()
     trial[0].join(TRY_SECONDS)
+    trial[2].set()              # said outright, as two threads' clocks need not agree on when the time is up
     with _trying:
         return [dict(s) for s in _tried.get(key) or ranked([dict(s) for s in trial[1]])]
 
 
-def _try_each(key: str, found: list[dict], files, meta: dict) -> None:
-    procs, started = load_all(), time.monotonic()
+def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.Event) -> None:
+    procs = load_all()
     try:
         for s in found:
             p = procs[s["procedure"]]
             if "refused" in s or p.id in NOT_TRIED or any(o.type == "targets" for o in p.options):
                 continue                # known already, slow, or it waits for figures only the person has
-            if time.monotonic() - started > TRY_SECONDS:
+            if enough.is_set():
                 break
             try:
                 run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
