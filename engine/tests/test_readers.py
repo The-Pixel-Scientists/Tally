@@ -119,6 +119,28 @@ def test_a_jamovi_files_filter_stays_on(client, tmp_path):
     assert kept["How_happy"]["label"] == "How happy?" and kept["How_happy"]["missing_range"] == [98, None] and kept["sex"]["values"] == {"1": "Female", "2": "Male"}
 
 
+def test_answers_in_words_keep_the_order_jamovi_gives_them(client, tmp_path):
+    path = omv(tmp_path / "o.omv", [([0, 1, 2, 3, None, 0], "integer", {"name": "risk", "dataType": "Text", "measureType": "Ordinal", "missingValues": ["== 'N/A'"]}),
+                                    ([0, 0, 1, 1, 1, 0], "integer", {"name": "x"})], 6,
+               {"risk": [[0, "Low", "Low"], [1, "Middling", "Medium"], [2, "High", "High"], [3, "N/A", "N/A"]]})
+    df, known, _ = read_upload(path, "o.omv")
+    assert df["risk"].fillna(0).tolist() == [1, 2, 3, 4, 0, 1] and known["risk"]["measure"] == "ordinal" and known["risk"]["missing"] == [4.0]
+    assert known["risk"]["values"] == {"1": "Low", "2": "Middling", "3": "High", "4": "N/A"}
+
+
+def test_many_missing_values_stay_missing_when_the_variable_is_edited(client, tmp_path):
+    n = 60
+    path = omv(tmp_path / "m.omv", [([float(i) for i in range(n)], "number", {"name": "a", "dataType": "Decimal", "measureType": "Continuous", "missingValues": ["< 5", ">= 20"]})], n)
+    file = client.post("/files/open", json={"path": path}).json()["file"]
+    url = f"/files/{file['id']}"
+    assert file["variables"] == 1 and client.post(f"{url}/transform", json={"op": "variable", "name": "a", "label": "Again", "missing": client.get(url).json()["file"]["variables"][0]["missing"]}).status_code == 200
+    a = client.get(url).json()["file"]["variables"][0]
+    assert a["label"] == "Again" and len(a["missing"]) == 40 and a["missing_range"][0] is None
+    many = readers.MOST_MISSING + 10
+    df, known, _ = read_upload(omv(tmp_path / "b.omv", [([float(i) for i in range(many)], "number", {"name": "a", "dataType": "Decimal", "missingValues": ["!= 1"]})], many), "b.omv")
+    assert "missing" not in known["a"] and df["a"].dropna().tolist() == [1.0] and len(df) == many, "more than Tally lists as codes: blank"
+
+
 @pytest.mark.parametrize("told, number, expect", [
     (["== 'N/A'", "!= 'x'"], False, {"missing": ["N/A", "y"]}), (["== 9", "== '8'", "nonsense", "== nan"], True, {"missing": [9.0, 8.0]}),
     (["<= 0"], True, {"missing_range": [None, 0.0]}), (["< 0", "> 90"], True, {"missing": [95.0], "missing_range": [None, -5e-324]}), ([], True, {})])

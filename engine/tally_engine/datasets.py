@@ -54,6 +54,7 @@ UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memo
 # thousand.
 ROW_GROUP = 20_000
 MAX_VARIABLES = 5000
+MOST_MISSING = readers.MOST_MISSING     # codes a variable can have for "missing"
 OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), jamovi (.omv), Stata (.dta), "
          "SAS (.sas7bdat, .xpt), Parquet and JSON files, and Fairfold's warehouse snapshot (.sql).")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")

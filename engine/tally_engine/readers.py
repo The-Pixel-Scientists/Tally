@@ -24,6 +24,7 @@ from . import memory
 
 MOST_XML = 512 * 1024 * 1024      # content.xml unpacked; the data file's own limit is checked before
 MOST_CELLS = 50_000_000            # cells in one sheet, empties included
+MOST_MISSING = 1000                # codes a variable can have for "missing", past which their values are made blank instead
 TRAILING = 10_000                  # repeated empty rows or columns stood for, at most, before content resumes
 
 T = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
@@ -203,7 +204,8 @@ def read_jamovi(path: str) -> tuple[pd.DataFrame, dict[str, dict], dict]:
                 raise ReadError("That jamovi file is damaged, or from a version of jamovi Tally does not know. In jamovi, export it as CSV or SPSS (.sav) and open that.")
             whole = [f for f in fields if f["type"] == "string"]
             words = _jamovi_words(z, rows, len(whole)) if whole else []
-            columns, known, filters, asked = [], {}, [], []       # asked: which columns hold data, not a filter
+            columns, known, filters = [], {}, []
+            cases = np.zeros(rows, dtype=bool)      # the rows with something in them, whatever a filter says of them
             with z.open("data.bin") as data:
                 for f in fields:
                     kind = WIDTH[f["type"]]
@@ -217,10 +219,14 @@ def read_jamovi(path: str) -> tuple[pd.DataFrame, dict[str, dict], dict]:
                     if f.get("columnType") == "None" or (not f.get("name") and s.isna().all()):
                         continue                    # a column of the sheet nobody has used
                     if f.get("columnType") != "Filter":
-                        asked.append(len(columns))
+                        cases |= s.notna().to_numpy()
                     elif f.get("active"):
                         filters.append(len(columns))
                     about = {"label": str(f.get("description") or ""), "measure": JAMOVI_MEASURES.get(f.get("measureType")), **_jamovi_missing(f.get("missingValues") or [], s)}
+                    if len(about.get("missing") or []) > MOST_MISSING:
+                        s = s.mask(s.isin(about.pop("missing")), None)
+                    if f["type"] != "string" and f.get("dataType") == "Text" and about["measure"] == "ordinal":
+                        s, values, about = _in_order(s, values, about, [_answer(e) for e in (labelled.get(name) or {}).get("labels") or []])
                     if f["type"] != "string" and values:
                         about["values"] = values
                     known[name] = about
@@ -230,9 +236,23 @@ def read_jamovi(path: str) -> tuple[pd.DataFrame, dict[str, dict], dict]:
             raise
         raise ReadError("That jamovi file is damaged, or is not a jamovi file.")
     df = pd.DataFrame(dict(columns)) if len(known) == len(columns) else pd.concat([s.rename(n) for n, s in columns], axis=1)
-    # A row of the sheet with nothing in it is not a case, whatever a filter says of it.
-    df = df[df.iloc[:, asked].notna().any(axis=1).to_numpy()].reset_index(drop=True)
-    return df, known, {"filter_columns": filters} if filters else {}
+    return df[cases].reset_index(drop=True), known, {"filter_columns": filters} if filters else {}
+
+
+def _answer(label: list) -> str:
+    """The answer a label of a text column stands for. Each is
+    [code, label, the answer as it was typed or imported]."""
+    return str(label[2]) if len(label) > 2 and label[2] not in (None, "") else str(label[1])
+
+
+def _in_order(s: pd.Series, values: dict, about: dict, answers: list[str]) -> tuple[pd.Series, dict, dict]:
+    """Answers in words that have an order (Low, Medium, High) as the codes
+    1, 2, 3 in that order, with the words as their labels. Text has no order
+    in Tally but the alphabet's, which would turn a rank correlation round."""
+    order = {a: float(i + 1) for i, a in enumerate(dict.fromkeys([*answers, *s.dropna().unique()]))}
+    if "missing" in about:
+        about = {**about, "missing": [order[a] for a in about["missing"] if a in order]}
+    return s.map(order).astype("float64"), {_code(n): values.get(a, a) for a, n in order.items()}, about
 
 
 def _jamovi_column(f: dict, raw: np.ndarray, labels: list) -> tuple[pd.Series, dict]:
@@ -240,8 +260,7 @@ def _jamovi_column(f: dict, raw: np.ndarray, labels: list) -> tuple[pd.Series, d
     labels are the answers; a number's labels are kept only where they say
     more than the number."""
     if f.get("dataType") == "Text":
-        # Each label is [code, label, the answer as it was typed or imported].
-        answers = {int(e[0]): str(e[2]) if len(e) > 2 and e[2] not in (None, "") else str(e[1]) for e in labels}
+        answers = {int(e[0]): _answer(e) for e in labels}
         if len(set(answers.values())) != len(answers):
             answers = {int(e[0]): str(e[1]) for e in labels}
         for code in set(np.unique(raw).tolist()) - set(answers) - {NO_ANSWER}:      # never lost without a word
