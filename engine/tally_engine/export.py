@@ -20,7 +20,7 @@ TITLE = "Tally output"
 
 
 def title_of(meta: dict) -> str:
-    """A report's title: the group's, in one made for each group (bygroup.py)."""
+    """A report's title: the group's, in one made for each group (bygroup.py), or a codebook's."""
     return meta.get("titled") or TITLE
 
 
@@ -69,6 +69,11 @@ def own(item: dict) -> str | None:
 def counted(items: list[dict]) -> str:
     n = sum(1 for r in items if not own(r))
     return f"{n} result{'s' if n != 1 else ''}"
+
+
+def about_words(meta: dict, items: list[dict]) -> str:
+    """The line under a report's title: its file and how much it holds."""
+    return meta.get("about") or f"File: {meta.get('name', '')}. {counted(items)}."
 
 
 def within_reason(sent: dict) -> dict:
@@ -279,7 +284,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
                 if t:
                     table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
         blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
-    return {"title": title_of(meta), "subtitle": f"File: {meta.get('name', '')}. {counted(items)}.", "blocks": blocks}
+    return {"title": title_of(meta), "subtitle": about_words(meta, items), "blocks": blocks}
 
 
 # ---------------------------------------------------------------- Word
@@ -301,7 +306,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     if theme:
         apply_docx(doc, theme)
     doc.add_heading(title_of(meta), level=0)
-    doc.add_paragraph(f"File: {meta.get('name', '')}. {counted(items)}.")
+    doc.add_paragraph(about_words(meta, items))
     for result in items:
         if own(result) == "heading":
             doc.add_heading(result["text"], level=1)
@@ -797,7 +802,7 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
 
     e = html.escape
     out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(title_of(meta))}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body><main>",
-           f"{logo_html(theme) if theme else ''}<h1>{e(title_of(meta))}</h1><p class=\"meta\">File: {e(meta.get('name', ''))}. {counted(items)}.</p>"]
+           f"{logo_html(theme) if theme else ''}<h1>{e(title_of(meta))}</h1><p class=\"meta\">{e(about_words(meta, items))}</p>"]
     for result in items:
         if own(result) == "heading":
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")

@@ -51,6 +51,7 @@ reaches a route (guard below). The person's files are their own folder
     PATCH  /files/<id>/output/<item>         retype a heading or note, or set the note under a result
     DELETE /files/<id>/output[/<result>]
     POST   /files/<id>/output/replay         run another file's analyses on this one
+    POST   /files/<id>/codebook              every variable with its labels, missing codes and counts
     POST   /files/<id>/groups                the groups of a variable, to make a report for each
     POST   /files/<id>/output/group          the report run again on one group's cases, held for its download
     POST   /files/<id>/output/export         as Word, Excel, slides, a web page, LaTeX source (a zip, #106), or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
@@ -76,7 +77,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, chooser, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, transforms
+from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -267,7 +268,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
-    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|codebook|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
 
     @app.middleware("http")
     async def tidy(request: Request, call_next):
@@ -735,6 +736,29 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if not isinstance(data.get("path"), str):
             raise Problem("Give the whole path of the place to save to.")
         return await run_in_threadpool(download_data, files, file_id, str(data.get("format") or "csv"), bool(data.get("labels")), data["path"])
+
+    @app.post("/files/{file_id}/codebook")
+    async def file_codebook(file_id: str, request: Request):
+        """{format, path?, theme?}: every variable with its labels, missing
+        codes and counts (codebook.py), as Word, a web page or an Excel
+        workbook, or as the blocks the page lays out as a PDF ("blocks").
+        With no theme sent it takes the report's."""
+        files = files_for(request)
+        data = await body(request)
+
+        def work():
+            meta = codebook.about(files.read_meta(file_id))
+            fmt = str(data.get("format") or "docx")
+            if fmt not in ("docx", "html", "xlsx", "blocks"):
+                raise Problem("A codebook downloads as Word (docx), a web page (html) or Excel (xlsx).")
+            items = codebook.results(files, meta, sheets=fmt == "xlsx")
+            if fmt == "blocks":
+                return exporting.to_blocks(items, meta, {})
+            theme = read_theme(data["theme"] if "theme" in data else (meta.get("report") or {}).get("theme"))
+            out, ctype, ext = exporting.export(items, meta, fmt, theme=theme)
+            name = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", meta["name"]).strip() or "data"
+            return send(files, out, ctype, f"{name} codebook.{ext}", data.get("path"))
+        return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/transform")
     async def transform(file_id: str, request: Request):

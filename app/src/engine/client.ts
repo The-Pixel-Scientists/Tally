@@ -152,6 +152,10 @@ export interface Engine {
   setReportTheme(id: string, theme: EngineTheme | null): Promise<DataFile>;
   /** The kept results as a report's blocks, in the words the Word export uses, for the page to lay out as a PDF. */
   reportBlocks(id: string, request: { only?: string; made?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
+  /** The codebook: every variable with its labels, missing codes and counts. With a path, the engine writes it there and answers with where. */
+  codebook(id: string, request: { format: 'docx' | 'xlsx' | 'html'; theme?: EngineTheme | null; path?: string }): Promise<Blob | string>;
+  /** The codebook as blocks, for the page to lay out as a PDF. */
+  codebookBlocks(id: string): Promise<ReportBlocks>;
   /** Opens a file on this computer by its path, as picked in the shell's file dialog. */
   /** `anyway` opens a file the engine warned may not fit in memory. */
   /** `table` names the table of a Fairfold snapshot to open; without it the engine asks (tablesToChoose). */

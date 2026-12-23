@@ -358,6 +358,12 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     reportBlocks: async () => {
       throw cannot('lay the output out as a PDF');
     },
+    codebook: async () => {
+      throw cannot('make a codebook');
+    },
+    codebookBlocks: async () => {
+      throw cannot('make a codebook');
+    },
     groups: async () => {
       throw cannot('make a report for each group');
     },

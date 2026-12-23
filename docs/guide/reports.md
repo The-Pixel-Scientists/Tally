@@ -119,6 +119,33 @@ Report stay as they are.
   group has fewer than 30 cases: its figures are uncertain, and its answers
   can point to a person.
 
+### A codebook
+
+**Codebook** on the Data page downloads a description of the data itself, to
+send with a file or keep beside it. It opens with a table of every variable:
+its name, label, type and measure, how many cases have a value, how many are
+set as missing or blank, and the codes that mean missing. Then each variable
+has its own section, with its values, their labels, and the count and share
+of each.
+
+- Counts are of every case in the file, with no weight and no filter, because
+  a codebook describes the data and not an analysis of it. The share leaves
+  out missing codes and blanks.
+- A label nobody chose is listed with a count of 0, and a value with no label
+  is listed without one, so gaps in the labelling show.
+- A measure such as age has its lowest and highest value, mean and standard
+  deviation in place of a list. A short rating with some of its points
+  labelled has both.
+- What people typed is listed only where answers repeat, as the names of
+  regions do: at least five cases to each different answer on average, and no
+  more than 100 answers. Otherwise only the number of different answers is
+  given, so that comments and names stay out. Read the list for any typed
+  variable it does show before you share the file.
+- The Excel workbook has two sheets, one of the variables and one of every
+  value, ready to filter.
+
+Word, the PDF and the web page take the Report's theme.
+
 **Copy script** on a result copies the Python that works out that result
 alone.
 
