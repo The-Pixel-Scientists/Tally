@@ -700,7 +700,11 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         lines.append(("Count", "n", table, rt, ct, tot))
     within_rows = "row" in o["percentages"] and "col" not in o["percentages"]     # the groups compared run down the side
     by, answers, group_of = (rname, table.T, ri) if within_rows else (cname, table, ci)
-    given = o.get("letters", "none") != "none" and R > 1 and C > 1 and lettered(res, ctx, by, rl if within_rows else cl)
+    letters = o.get("letters", "none") != "none"
+    if letters and not {"row", "col"} & set(o["percentages"]):          # none on show to put them under
+        letters = False
+        res.notice("Letters go with row or column percentages. Tick one of them under Percentages.")
+    given = letters and R > 1 and C > 1 and lettered(res, ctx, by, rl if within_rows else cl)
     heads, sides = cl, rl
     if given:
         sums = answers.sum(axis=0)
@@ -709,7 +713,8 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         named = [f"{l} ({chr(65 + g)})" for g, l in enumerate(rl if within_rows else cl)]
         heads, sides = (cl, named) if within_rows else (named, rl)
         blank_r, blank_c = np.full(R, None, dtype=object), np.full(C, None, dtype=object)
-        shown = next((k for k, line in enumerate(lines) if line[0].startswith("% within")), len(lines) - 1)
+        compared = [f"% within {ctx.short(n, WHOLE_LABEL)}" for n, kind in ((rname, "row"), (cname, "col")) if kind in o["percentages"]][-1]   # with both, the columns'
+        shown = max(k for k, line in enumerate(lines) if line[0] == compared)
         lines.insert(shown + 1, (HIGHER, "text", marks.T if within_rows else marks, blank_r, blank_c, None))
     cols = [col("row", ctx.short(rname), "text", merge=True), col("stat", "", "text")] + [col(f"c{j}", heads[j], "auto") for j in range(C)] + [col("total", "Total", "auto")]
     rows, starts = [], []

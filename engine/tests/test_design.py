@@ -492,6 +492,13 @@ def test_letters_name_the_columns_a_figure_is_higher_than(s, sw):
     turned = s.run("crosstabs", {"letters": "bonferroni", "percentages": ["row"]}, rows=["q2"], cols=["q1"]).table("q2 by q1")
     marked = [x for x in turned["rows"] if x["stat"] == "Higher than"]
     assert [x["row"] for x in marked] == ["1 (A)", "2 (B)", "3 (C)", "4 (D)", "5 (E)"] and [x["c3"] for x in marked] == adjusted
+    # They sit under the percentages they compare: with both kinds on show, the columns'.
+    both = s.run("crosstabs", {"letters": "bonferroni", "percentages": ["row", "col", "total"], "residuals": True, "ci": True}, **slots)
+    assert letters(both, "q1 by q2", "4") == adjusted
+    assert [x["stat"] for x in both.table("q1 by q2")["rows"] if x["row"] == "4"][:5] == ["Count", "% within q1", "% within q2", "Higher than", "% of total"]
+    for kinds in ([], ["total"]):
+        neither = s.run("crosstabs", {"letters": "bonferroni", "percentages": kinds}, **slots)
+        assert not [x for x in neither.table("q1 by q2")["rows"] if x["stat"] == "Higher than"] and any("Tick one of them" in n for n in neither.notices())
     # With a weight on, each group counts for its effective sample size.
     out = sw.run("crosstabs", {"letters": "bonferroni"}, **slots)
     line = next(x for x in out.table("q1 by q2")["rows"] if x["row"] == "4" and x["stat"].startswith("% within"))
