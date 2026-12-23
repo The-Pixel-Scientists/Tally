@@ -8,6 +8,7 @@ from test_engine import client, upload  # noqa: F401  (client is a fixture)
 
 from tally_engine import syntax
 from tally_engine.datasets import Problem, build_variables
+from tally_engine.expressions import mask as formula_mask
 
 
 def study():
@@ -139,7 +140,53 @@ def test_syntax_for_another_file_stops_there():
 def test_which_cases():
     w = used("SELECT IF (q1 >= 2).\nSELECT IF sex = 2 OR sex = 1.")
     assert w.meta["filter"]["expr"] == "(q1 >= 2) and (sex = 2 or sex = 1)" and len(w.df) == 6
-    assert used("SELECT IF (q1 >= 2).\nUSE ALL.").meta["filter"] is None
+    for back in ("USE ALL.", "FILTER OFF."):         # as in SPSS, what SELECT IF dropped stays dropped
+        assert used("FILTER BY sex.\nSELECT IF (q1 >= 2).\n" + back).meta["filter"]["expr"] == "q1 >= 2"
+        assert used("FILTER BY sex.\n" + back).meta["filter"] is None
+    assert used("SELECT IF (q1 >= 2).\nUSE ALL.\nFILTER BY sex.").meta["filter"]["expr"] == "(sex != 0) and (q1 >= 2)"
+    assert used("SELECT IF (town = 'L').\nRENAME VARIABLES (town = L).").meta["filter"]["expr"] == 'L = "L"'
+    assert used("SELECT IF (q1 >= 2).\nRENAME VARIABLES (q1 q2 = q2 q1).").meta["filter"]["expr"] == "q2 >= 2"
+
+
+@pytest.mark.parametrize("later", ["RECODE q1 (1 THRU 3=1) (4 THRU HI=0).", "COMPUTE q1 = 0.", "MISSING VALUES q1 (4, 5).", "IF (sex = 1) q1 = 0."])
+def test_a_condition_holds_for_the_answers_as_they_were(later):
+    """SPSS drops the cases there and then, so what happens to the variable afterwards cannot bring them back."""
+    first = used("SELECT IF (q1 >= 2).")
+    kept = [bool(x) for x in formula_mask("q1 >= 2", first.data(["q1"]))]
+    w = used(f"SELECT IF (q1 >= 2).\n{later}")
+    assert w.meta["filter"]["expr"] == "selected = 1" and [x == 1 for x in column(w, "selected")] == kept
+    assert "kept in a new variable, selected" in w.done[0]["say"] and told(w, "selected")["values"] == {"1": "Kept", "0": "Set aside"}
+    both = used(f"SELECT IF (q1 >= 2).\n{later}\nSELECT IF (sex = 1).")
+    assert both.meta["filter"]["expr"] == "(sex = 1) and (selected = 1)"
+
+
+def test_a_scratch_variable_is_never_a_real_one():
+    w = used("COMPUTE #q1 = q1 * 10.\nCOMPUTE q3 = #q1.\nCOMPUTE #half = 1.\nCOMPUTE half = 5.\nCOMPUTE t = #q9.")
+    before = used("VAR LAB id 'x'.")
+    assert column(w, "q1") == column(before, "q1") and column(w, "half") == [5.0] * len(w.df)
+    assert set(w.variables) == {*before.variables, "half"} and list(w.df.columns) == [v["name"] for v in w.meta["variables"]]
+    assert [x["why"] for x in w.left] == ["There is no #q9 in this file."] and w.done[0]["say"] == "#q1 made."
+    w = used("COMPUTE #ok = (q1 >= 2).\nSELECT IF (#ok = 1).\nFILTER BY #ok.")
+    assert w.meta["filter"]["expr"] == "selected = 1" and w.done[1]["say"].startswith("Only cases where #ok = 1 are used.")
+    assert "gone when the syntax ends" in w.left[0]["why"]
+
+
+def test_blocks_inside_blocks_and_macros_on_one_line():
+    w = used("DO IF (q1 = 1).\nDO IF (q2 = 1).\nCOMPUTE x = 1.\nEND IF.\nCOMPUTE y = 2.\nEND IF.\nCOMPUTE z = 3.")
+    assert "z" in w.variables and not {"x", "y"} & set(w.variables)
+    assert "z" in used("DEFINE !path () 'C:\\data' !ENDDEFINE.\nCOMPUTE z = 3.").variables
+    assert "z" in used("DEFINE !two ()\nCOMPUTE x = 1.\nCOMPUTE y = 1. !ENDDEFINE.\nCOMPUTE z = 3.").variables
+    for never in ("DO IF (q1 = 1).\nCOMPUTE x = 1.", "DEFINE !m ()\nCOMPUTE x = 1."):
+        w = used("VAR LAB q1 'One'.\n" + never)
+        assert "everything after it is left out" in w.left[-1]["why"] and w.left[-1]["line"] == 2 and "x" not in w.variables
+
+
+def test_a_variable_made_in_steps_is_described_by_what_it_ends_as():
+    w = used("NUMERIC score.\nCOMPUTE score = 0.\nCOMPUTE score = id * 2.5 + q2.\nNUMERIC r.\nRECODE q1 (1=0.5) (ELSE=1.25) INTO r.\nCOMPUTE said = 0.\nVARIABLE LEVEL said (ORDINAL).\nFORMATS said (F8.3).\nCOMPUTE said = id * 2.5.")
+    plain = used("COMPUTE score = id * 2.5 + q2.\nRECODE q1 (1=0.5) (ELSE=1.25) INTO r.")
+    for n in ("score", "r"):
+        assert (told(w, n)["measure"], told(w, n)["decimals"]) == (told(plain, n)["measure"], told(plain, n)["decimals"])
+    assert told(w, "r")["decimals"] == 2 and (told(w, "said")["measure"], told(w, "said")["decimals"]) == ("ordinal", 3)
 
 
 def test_names_change_places_and_new_ones_are_made():

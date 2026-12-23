@@ -26,8 +26,9 @@ from .expressions import mask as formula_mask
 MOST_TEXT = 4 * 1024 * 1024
 MOST_LISTED = 5             # variables named in a sentence before the rest are counted
 
+MACRO = "!ENDDEFINE"
 # Commands that end only at a word of their own, whatever is inside. (first words, last words, what to say)
-RAW = [("BEGIN DATA", "END DATA"), ("BEGIN PROGRAM", "END PROGRAM"), ("BEGIN GPL", "END GPL"), ("DEFINE", "!ENDDEFINE")]
+RAW = [("BEGIN DATA", "END DATA"), ("BEGIN PROGRAM", "END PROGRAM"), ("BEGIN GPL", "END GPL"), ("DEFINE", MACRO)]
 BLOCKS = {"DO IF": "END IF", "DO REPEAT": "END REPEAT", "LOOP": "END LOOP", "INPUT PROGRAM": "END INPUT PROGRAM", "MATRIX": "END MATRIX"}
 READS = ("VARIABLE LABELS", "VALUE LABELS", "ADD VALUE LABELS", "MISSING VALUES", "VARIABLE LEVEL", "RENAME VARIABLES", "FORMATS", "PRINT FORMATS",
          "RECODE", "COMPUTE", "IF", "SELECT IF", "FILTER", "USE ALL", "NUMERIC", "STRING")
@@ -122,7 +123,8 @@ def read(text) -> list[dict]:
 
     for n, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):
         if until:
-            if raw.strip().upper().rstrip(". ").startswith(until):
+            # !ENDDEFINE can end the last line of the macro it closes; the others stand on a line of their own.
+            if until in raw.upper() if until == MACRO else raw.strip().upper().startswith(until):
                 until = None
             continue
         note = bool(re.match(r"\s*(\*|COMMENT\b)", held[0] if held else raw, re.I))
@@ -138,12 +140,15 @@ def read(text) -> list[dict]:
         for first, last in RAW:
             if len(held) == 1 and not note and re.match(first.replace(" ", r"\s+") + r"\b", line.strip(), re.I):
                 close()
-                until = last
+                out[-1]["open"] = False
+                until = None if last == MACRO and last in raw.upper() else last
                 break
         else:
             if ends:
                 close()
     close()
+    if until:                   # nothing ended it, so it took in all that followed
+        next(c for c in reversed(out) if "open" in c)["open"] = True
     return out
 
 
@@ -256,7 +261,11 @@ class Work:
         self.meta, self.df = meta, df
         self.made: dict[str, str] = {}          # names given here that Tally spells another way
         self.empty: set[str] = set()            # variables NUMERIC or STRING has only named
-        self.scratch: list[str] = []            # SPSS's #names, gone when the syntax ends
+        self.scratch: dict[str, str] = {}       # SPSS's #names, gone when the syntax ends: the name each has here, and its own
+        self.mine: set[str] = set()             # variables this syntax made, whose measure and decimals follow their values ...
+        self.said: set[tuple[str, str]] = set() # ... unless it has said what they are: (variable, "measure" or "decimals")
+        self.by = (meta.get("filter") or {}).get("expr")        # the filter FILTER BY sets and FILTER OFF clears
+        self.kept: list[dict] = []              # what SELECT IF has kept, which nothing brings back
         self.done: list[dict] = []
         self.left: list[dict] = []
 
@@ -268,8 +277,11 @@ class Work:
 
     def find(self, name: str) -> str | None:
         """The variable of this file that a name in the syntax means: SPSS
-        does not mind capitals, and Tally may have had to respell it."""
-        lower = {v.lower(): v for v in self.variables}
+        does not mind capitals, and Tally may have had to respell it. A
+        #name and a name without the # are never each other."""
+        if name.startswith("#"):
+            return self.made.get(name.lower())
+        lower = {v.lower(): v for v in self.variables if v not in self.scratch}
         for wanted in (self.made.get(name.lower(), ""), name, safe_var_name(name, set())):
             if wanted.lower() in lower:
                 return lower[wanted.lower()]
@@ -277,7 +289,7 @@ class Work:
 
     def expand(self, names: list[str]) -> tuple[list[str], list[str]]:
         """(the variables a list means, the names that are not in the file). "a TO c" is every variable from a to c."""
-        order, found, absent = list(self.variables), [], []
+        order, found, absent = [v for v in self.variables if v not in self.scratch], [], []
         i = 0
         while i < len(names):
             if names[i].upper() == "ALL" and len(names) == 1:
@@ -285,7 +297,7 @@ class Work:
             first = self.find(names[i])
             if i + 2 < len(names) and names[i + 1].upper() == "TO":
                 last = self.find(names[i + 2])
-                if first and last and order.index(first) <= order.index(last):
+                if first in order and last in order and order.index(first) <= order.index(last):
                     found += order[order.index(first):order.index(last) + 1]
                 else:
                     absent.append(f"{names[i]} TO {names[i + 2]}")
@@ -310,38 +322,82 @@ class Work:
     def new_name(self, name: str) -> str:
         """The name a new variable gets: its own, or the nearest Tally takes."""
         taken = {v.lower() for v in self.variables}
-        plain = name.lstrip("#")
-        given = plain if NAME_RE.match(plain) and plain.lower() not in taken else ""
-        given = given if given and safe_var_name(given, set()).lower() == given.lower() else safe_var_name(plain, taken)
-        self.made[name.lower()] = given
         if name.startswith("#"):
-            self.scratch.append(given)
+            given = safe_var_name(f"tally_scratch_{len(self.scratch) + 1}", taken)
+            self.scratch[given] = name
+        else:
+            given = name if NAME_RE.match(name) and name.lower() not in taken else ""
+            given = given if given and safe_var_name(given, set()).lower() == given.lower() else safe_var_name(name, taken)
+        self.made[name.lower()] = given
+        self.mine.add(given)
         return given
 
-    def put(self, name: str, values: pd.Series, **about) -> None:
+    def shown(self, words: str) -> str:
+        """Words for the person, with each #name as the syntax has it."""
+        return re.sub(r"\btally_scratch_\d+\b", lambda m: self.scratch.get(m[0], m[0]), words)
+
+    def put(self, name: str, data: pd.Series, **about) -> None:
         """A variable's data, new or changed, described again."""
         old = self.variables.get(name)
-        frame = pd.DataFrame({name: values.reset_index(drop=True)})
-        described = build_variables(frame, {name: {**(old or {}), **about}})[0]
-        self.df[name] = values
+        frame = pd.DataFrame({name: data.reset_index(drop=True)})
+        said = {k: v for k, v in (old or {}).items() if (name, k) in self.said}
+        held = {k: v for k, v in (old or {}).items() if name not in self.mine or k not in ("measure", "decimals")}
+        described = build_variables(frame, {name: {**held, **about, **said}})[0]
+        self.touched(name)
+        self.df[name] = data
         if old:
             self.meta["variables"] = [described if v["name"] == name else v for v in self.meta["variables"]]
         else:
             self.meta["variables"].append(described)
         self.empty.discard(name)
 
+    def touched(self, name: str) -> None:
+        """This variable's answers are about to read differently, so what
+        SELECT IF found from them has to be kept as it was."""
+        for k in self.kept:
+            k["hold"] = k["hold"] or name in k["used"]
+
+    def narrow(self) -> None:
+        """The file's filter: FILTER's and every SELECT IF's together."""
+        parts = [*([self.by] if self.by else []), *(k["expr"] for k in self.kept)]
+        self.meta["filter"] = {"expr": parts[0] if len(parts) == 1 else " and ".join(f"({p})" for p in parts)} if parts else None
+
+    def finish(self) -> None:
+        """What only the whole of the syntax can settle."""
+        held = [k for k in self.kept if k["hold"] or any(u in self.scratch for u in k["used"])]
+        if held:
+            stays = pd.concat([k["mask"] for k in held], axis=1).all(axis=1)
+            self.made.pop("selected", None)
+            name = self.new_name("selected")
+            self.put(name, stays.astype("float64"), label="Cases kept by SELECT IF", measure="nominal", values={"1": "Kept", "0": "Set aside"})
+            self.kept = [k for k in self.kept if k not in held] + [{"expr": f"{name} = 1", "used": [name], "hold": False}]
+            self.narrow()
+            for d in self.done:
+                if any(d["line"] == k["line"] and d["command"] == "SELECT IF" for k in held):
+                    d["say"] += f" Which they are is kept in a new variable, {name}, because what the condition reads changes later."
+        if self.scratch:
+            self.df = self.df.drop(columns=list(self.scratch))
+            self.meta["variables"] = [v for v in self.meta["variables"] if v["name"] not in self.scratch]
+
     # -- the commands
 
     def run(self, commands: list[dict]) -> None:
-        opened, block, briefly, dataset = False, None, False, None
+        self.each(commands)
+        self.finish()
+
+    def each(self, commands: list[dict]) -> None:
+        opened, block, depth, briefly, dataset = False, None, 0, False, None
         for c in commands:
             name = c["name"]
             if block:
-                if name == BLOCKS[block]:
-                    block = None
+                depth += (name == block["name"]) - (name == BLOCKS[block["name"]])
+                block = block if depth else None
                 continue
+            if c.get("open"):
+                self.leave(c, f"Nothing says where it ends ({dict(RAW)[name]}), so everything after it is left out.")
+                return
             if name in BLOCKS and name not in OPENS:
-                block = name
+                block, depth = c, 1
                 self.leave(c, f"Commands between {name} and {BLOCKS[name]} are not read, so nothing inside is done.")
                 continue
             if name in QUIET:
@@ -353,7 +409,7 @@ class Work:
                     continue
             if name in OPENS or name in MOVES or name == "DATASET ACTIVATE":
                 if name == "INPUT PROGRAM":
-                    block = name
+                    block, depth = c, 1
                 if name in OPENS and not opened and not self.done:
                     continue                    # the file this syntax opens is the one open here
                 self.leave(c, "From here the syntax works on another file, so the rest is left out.")
@@ -378,11 +434,11 @@ class Work:
                     self.leave(c, str(e))
             else:
                 self.leave(c, "Tally does not read this command.")
-        self.df = self.df.drop(columns=self.scratch) if self.scratch else self.df
-        self.meta["variables"] = [v for v in self.meta["variables"] if v["name"] not in self.scratch]
+        if block:
+            self.leave(block, f"Nothing says where it ends ({BLOCKS[block['name']]}), so everything after it is left out.")
 
     def leave(self, c: dict, why: str) -> None:
-        self.left.append({"line": c["line"], "command": c["name"], "why": why})
+        self.left.append({"line": c["line"], "command": c["name"], "why": self.shown(why)})
 
     def some(self, c: dict, names: list[str]) -> list[dict]:
         """The variables of a list that are in the file, for a command that
@@ -462,6 +518,7 @@ class Work:
                 if v["type"] == "date" or (v["type"] == "text" and span):
                     self.leave(c, f"{v['name']} is {'a date' if v['type'] == 'date' else 'text'}, so it cannot have {'missing codes' if v['type'] == 'date' else 'a range of them'} here.")
                     continue
+                self.touched(v["name"])
                 v["missing"], v["missing_range"] = list(codes), span
                 count_answers(v)
                 n += 1
@@ -485,6 +542,7 @@ class Work:
                     self.leave(c, f"{v['name']} is text, which cannot be a scale.")
                     continue
                 v["measure"] = level
+                self.said.add((v["name"], "measure"))
                 n += 1
         return n and f"Measure set for {several(n)}."
 
@@ -504,6 +562,7 @@ class Work:
             for v in self.some(c, names):
                 if v["type"] == "number":
                     v["decimals"] = min(10, int(m[2] or 0))
+                    self.said.add((v["name"], "decimals"))
                     n += 1
         return n and f"Decimals set for {several(n)}."
 
@@ -524,6 +583,8 @@ class Work:
             if len(new) != len(old):
                 raise NotRead("The two lists of names are not the same length.")
             pairs += zip(old, new)
+        if not pairs:
+            raise NotRead("It names no variable.")
         going = [a for a, _ in pairs]
         names = {}
         kept = {v.lower() for v in self.variables if v not in going}
@@ -535,6 +596,13 @@ class Work:
             self.made[b.lower()] = names[a]
         self.df = self.df.rename(columns=names)
         rename(self.meta, names)
+        self.mine, self.empty = {names.get(n, n) for n in self.mine}, {names.get(n, n) for n in self.empty}
+        self.said = {(names.get(n, n), what) for n, what in self.said}
+        whole = re.compile(rf"""'[^']*'|"[^"]*"|\b(?:{'|'.join(map(re.escape, names))})\b""")      # a text in quotes is an answer, not a name
+        for k in self.kept:
+            k["expr"], k["used"] = whole.sub(lambda m: names.get(m[0], m[0]), k["expr"]), [names.get(n, n) for n in k["used"]]
+        self.by = whole.sub(lambda m: names.get(m[0], m[0]), self.by) if self.by else None
+        self.narrow()
         return f"{several(len(pairs))} renamed."
 
     def do_numeric(self, c, text=False):
@@ -673,7 +741,7 @@ class Work:
         if condition:
             value = value.where(formula_mask(condition[0], self.data(condition[1])), self.df[into] if into else np.nan)
         self.put(into or self.new_name(str(target)), value, decimals=None)
-        return f"{into or self.made[str(target).lower()]} {'changed' if was else 'made'}{' where the condition holds' if condition else ''}."
+        return f"{self.shown(into or self.made[str(target).lower()])} {'changed' if was else 'made'}{' where the condition holds' if condition else ''}."
 
     def do_if(self, c):
         r = Reader(c["rest"])
@@ -688,29 +756,32 @@ class Work:
         words, used = self.formula(r)
         if r:
             raise NotRead("The condition could not be read. Check its brackets.")
-        formula_mask(words, self.data(used))
-        held = (self.meta.get("filter") or {}).get("expr")
+        mask = formula_mask(words, self.data(used))
         words = words[2:-2] if re.fullmatch(r"\( [^()]* \)", words) else words
-        self.meta["filter"] = {"expr": f"({held}) and ({words})" if held else words}
-        return f"Only cases where {words} are used. The others are set aside, not deleted."
+        self.kept.append({"expr": words, "used": used, "mask": mask, "hold": False, "line": c["line"]})
+        self.narrow()
+        return f"Only cases where {self.shown(words)} are used. The others are set aside, not deleted."
 
     def do_filter(self, c):
         r = Reader(c["rest"])
         if r.word("OFF"):
-            self.meta["filter"] = None
-            return "The filter is off."
+            return self.do_use_all(c) or "There was no filter to switch off."
         r.word("BY")
         v = self.every([str(r.take()[1])])[0]
         if self.variables[v]["type"] != "number":
             raise NotRead(f"{v} is not a number.")
-        self.meta["filter"] = {"expr": f"{v} != 0"}
+        if v in self.scratch:
+            raise NotRead(f"{self.scratch[v]} is gone when the syntax ends, so it cannot be the filter.")
+        self.by = f"{v} != 0"
+        self.narrow()
         return f"Only cases where {v} is not 0 are used."
 
     def do_use_all(self, c):
-        if not self.meta.get("filter"):
+        if not self.by:
             return None
-        self.meta["filter"] = None
-        return "The filter is off."
+        self.by = None
+        self.narrow()
+        return "The filter is off." + (" What SELECT IF set aside stays aside." if self.kept else "")
 
     # -- recode
 

@@ -29,7 +29,8 @@ all back.
 | `RENAME VARIABLES` | Renames variables, two that swap names included |
 | `RECODE` | Recodes into the same variables or new ones |
 | `COMPUTE`, `IF` | Makes or changes a variable |
-| `SELECT IF`, `FILTER BY`, `USE ALL` | Sets the file's filter. No case is deleted |
+| `SELECT IF` | Sets the file's filter. No case is deleted, and as in SPSS no later command brings one back |
+| `FILTER BY`, `FILTER OFF`, `USE ALL` | Sets or clears the rest of the filter |
 | `NUMERIC`, `STRING` | Makes empty variables for a later `RECODE` or `IF` |
 
 Commands can be cut short as SPSS allows (`VAR LAB`), and `q1 TO q5` works. A
@@ -40,6 +41,11 @@ Formulas can use arithmetic, comparisons, `AND`, `OR` and `NOT`, and these
 functions: `ABS`, `SQRT`, `EXP`, `LN`, `LG10`, `RND`, `TRUNC`, `MOD`, `MEAN`,
 `SUM`, `SD`, `MEDIAN`, `MIN` and `MAX` (with a least number of answers, as in
 `MEAN.3`), `NVALID`, `NMISS`, `MISSING`, `SYSMIS`, `ANY` and `RANGE`.
+
+`SELECT IF` goes by the answers as they were at that point. If a later command
+changes a variable in its condition, Tally keeps which cases were chosen in a
+new variable, `selected`, and filters on that. Variables that begin with `#` are
+used and then dropped, as in SPSS.
 
 ### What it leaves out
 
