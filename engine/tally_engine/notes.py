@@ -129,20 +129,47 @@ def figure_place(ref: str) -> tuple[str, int, int, str] | None:
     return parts[0], int(parts[1]), int(parts[2]), unquote(parts[3])
 
 
+def split_groups(result: dict) -> list[str | None]:
+    """The group of a split file each block of a result is about, as its
+    heading names it ("Wave = 1"); None for what is about every case. The
+    first heading of a split result is a group's, and the others begin as it
+    does: an analysis may put headings of its own in between."""
+    blocks = result.get("blocks") or []
+    group, begins, out = None, None, []
+    split = (result.get("context") or {}).get("split")
+    for b in blocks:
+        if split and b.get("type") == "heading":
+            text = str(b.get("text") or "")
+            begins = begins or text.split(" = ")[0] + " = "
+            if text.startswith(begins):
+                group = text
+        out.append(group)
+    return out
+
+
 def same_tables(before: dict, after: dict) -> dict[int, int]:
     """Where each table of a result is in a new run of it: the same title,
     else the same place among the tables if there are as many. An update to
-    Tally may have put a sentence or a chart in between."""
-    old, new = ([(i, b.get("title")) for i, b in enumerate(r.get("blocks") or []) if b.get("type") == "table"] for r in (before, after))
-    out, left = {}, list(new)
-    for i, title in old:
-        k = next((k for k, (_, other) in enumerate(left) if other == title), None)
-        if k is not None:
-            out[i] = left.pop(k)[0]
-    if len(old) == len(new):
-        for (i, _), (j, _) in zip(old, new):
-            if i not in out and j not in out.values():
-                out[i] = j
+    Tally may have put a sentence or a chart in between. On a split file a
+    table is only ever the same group's: every group's have the same titles."""
+    def tables(result):
+        by_group: dict[str | None, list] = {}
+        for i, (b, group) in enumerate(zip(result.get("blocks") or [], split_groups(result))):
+            if b.get("type") == "table":
+                by_group.setdefault(group, []).append((i, b.get("title")))
+        return by_group
+    out, theirs = {}, tables(after)
+    for group, old in tables(before).items():
+        new = theirs.get(group, [])
+        left = list(new)
+        for i, title in old:
+            k = next((k for k, (_, other) in enumerate(left) if other == title), None)
+            if k is not None:
+                out[i] = left.pop(k)[0]
+        if len(old) == len(new):
+            for (i, _), (j, _) in zip(old, new):
+                if i not in out and j not in out.values():
+                    out[i] = j
     return out
 
 

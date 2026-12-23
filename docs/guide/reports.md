@@ -67,7 +67,7 @@ report:
   findings for you.
 - **Repeat from** runs another open file's analyses, headings and notes on
   this file, so a report made for one wave of a survey can be made again for
-  the next.
+  the next. An item left out of that Report's downloads is left out here too.
 
 ## Themes
 

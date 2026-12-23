@@ -72,6 +72,19 @@ def test_a_split_file_is_split_within_each_group(client):
         assert t["rows"][0]["n"] == len(part) and abs(t["rows"][0]["mean"] - part.mean()) < 1e-9
 
 
+def test_a_note_never_quotes_another_group_of_a_split_file(client):
+    # Nobody in the West is a woman, so the men's table is the first there.
+    url = report_on(client, {"op": "select", "expr": "not (region = 4 and gender = 1)"}, {"op": "split", "vars": ["gender"]})
+    result = ran(client, url, "descriptives", vars=["score1"])
+    women, men = (i for i, b in enumerate(result["blocks"]) if b["type"] == "table")
+    client.patch(f"{url}/output/{result['id']}", json={"note": f"Women: {{{{figure:{result['id']}/{women}/0/n}}}}. Men: {{{{figure:{result['id']}/{men}/0/n}}}}."})
+    d = data("study")
+    counts = {(r, g): int(d[(d.region == r) & (d.gender == g)].score1.notna().sum()) for r in (3, 4) for g in (1, 2)}
+    for at, said in (("3", f"Women: {counts[3, 1]}. Men: {counts[3, 2]}."), ("4", f"Women: [figure no longer in the output]. Men: {counts[4, 2]}.")):
+        made = client.post(f"{url}/output/group", json={"var": "region", "at": at}).json()["made"]
+        assert said in client.post(f"{url}/output/export", json={"format": "html", "made": made}).text
+
+
 def test_words_figures_and_charts_come_along_only_where_they_are_true(client):
     # Nobody in the North drives, so the rows after the car move up there.
     url = report_on(client, {"op": "select", "expr": "not (region = 1 and transport = 'Car')"})
@@ -118,6 +131,12 @@ def test_what_a_group_cannot_run_is_said_and_the_rest_is_made(client):
     page = client.post(f"{url}/output/export", json={"format": "html", "made": out["made"]}).text
     assert f"Of {int((data('study').region == 3).sum())} people." in page and "Crosstabs" not in page
     assert client.post(f"{url}/output/group", json={"var": "region", "at": "9"}).status_code == 404
+    # What a note quotes is not a report by itself: with the one result shown not run, there is no file to make.
+    anova = ran(client, url, "anova_oneway", vars=["score1"], by=["region"])
+    client.patch(f"{url}/output/{anova['id']}", json={"note": f"{{{{figure:{first['id']}/{block}/0/total}}}}"})
+    client.patch(f"{url}/output/{shown['id']}", json={"left_out": True})
+    out = client.post(f"{url}/output/group", json={"var": "region", "at": "3"}).json()
+    assert out["made"] is None and out["results"] == [] and [k["title"] for k in out["skipped"]] == [anova["title"]]
 
 
 def test_only_the_newest_reports_for_a_group_are_held(client):

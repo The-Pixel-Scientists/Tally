@@ -198,24 +198,25 @@ def carry_chart_edits(before: dict, after: dict) -> None:
     """A person's changes to a result's charts, moved to the same charts
     of a new run of it (#88). A chart is the same one when it is of the
     same kind with the same title, else the same kind in the same place
-    among charts of that kind. Changes with no such chart are not
-    dropped quietly: a notice under the result names them."""
+    among charts of that kind, and on a split file of the same group.
+    Changes with no such chart are not dropped quietly: a notice under
+    the result names them."""
     edits = before.get("chart_edits")
     if not isinstance(edits, dict) or not edits:
         return
     def charts(result):
-        return [(i, b["chart"]) for i, b in enumerate(result.get("blocks") or []) if b.get("type") == "chart" and isinstance(b.get("chart"), dict)]
+        return [(i, b["chart"], group) for i, (b, group) in enumerate(zip(result.get("blocks") or [], notes.split_groups(result))) if b.get("type") == "chart" and isinstance(b.get("chart"), dict)]
     old, new = charts(before), charts(after)
     taken: set[int] = set()
     kept, lost = {}, []
-    for i, chart in old:
+    for i, chart, group in old:
         if str(i) not in edits:
             continue
         kind, title = chart.get("kind"), chart.get("title")
-        same = [j for j, c in new if j not in taken and c.get("kind") == kind and c.get("title") == title]
+        same = [j for j, c, g in new if j not in taken and g == group and c.get("kind") == kind and c.get("title") == title]
         if not same:
-            rank = [k for k, c in old if c.get("kind") == kind].index(i)
-            of_kind = [j for j, c in new if c.get("kind") == kind]
+            rank = [k for k, c, g in old if g == group and c.get("kind") == kind].index(i)
+            of_kind = [j for j, c, g in new if g == group and c.get("kind") == kind]
             same = [of_kind[rank]] if rank < len(of_kind) and of_kind[rank] not in taken else []
         if same:
             taken.add(same[0])
@@ -1110,7 +1111,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     async def replay_output(file_id: str, request: Request):
         """Run another file's analyses on this one, the same analyses with
         the same variables and options, and keep them here with that file's
-        headings and notes. Each is tried on its own: one this file cannot
+        headings and notes, one left out of its downloads still left out. Each is tried on its own: one this file cannot
         run (a variable it lacks, say) is listed in skipped with the reason,
         and the rest still run. It never saves variables or makes files, so
         the data stays as it is."""
@@ -1157,6 +1158,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if not any(i.get("kind") not in OWN_ITEMS and not i.get("left_out") for i in items):
                 raise Problem("There are no results in the report to make again.")
             made, skipped = run_again(files, meta, [bygroup.told_of_everyone(i) for i in items])
+            if not any(i.get("kind") not in OWN_ITEMS and not i.get("left_out") for i in made):
+                made = []                       # only what a note quotes ran, which is no report
             return {"made": for_groups.keep(file_id, meta, made) if made else None, "title": meta["titled"],
                     "results": [r for r in made if not r.get("left_out")], "skipped": skipped}
         return await run_in_threadpool(work)
