@@ -117,6 +117,11 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       file.name = name.trim();
       return copy(file);
     },
+    setReportTheme: async (id, theme) => {
+      const file = find(id);
+      file.report = { theme: theme ? copy(theme) : null };
+      return copy(file);
+    },
     assistant: async () => {
       throw cannot('connect an assistant');
     },

@@ -5,9 +5,20 @@
 // goes in as strings, never as markup, so nothing in it is run as Typst.
 
 #let doc = json("/report.json")
-#let ink = rgb("#1f2328")
-#let muted = rgb("#57606a")
-#let rule = rgb("#d0d7de")
+// A report theme (#102) sets the colours, the type and a logo; with none,
+// the report has Fairfold's look. src/report.rs names only fonts it found.
+#let theme = doc.at("theme", default: none)
+#let themed(key, otherwise) = if theme == none { otherwise } else { theme.at(key, default: otherwise) }
+#let ink = rgb(themed("ink", "#1f2328"))
+#let muted = rgb(themed("muted", "#57606a"))
+#let rule = rgb(themed("grid", "#d0d7de"))
+#let accent = rgb(themed("accent", "#1f2328"))
+#let paper = rgb(themed("paper", "#ffffff"))
+#let soft = if theme == none { rgb("#f6f8fa") } else { color.mix((paper, 95%), (ink, 5%)) }
+#let named(key) = { let name = themed(key, none); if name == none { () } else { (name,) } }
+// Atkinson Hyperlegible covers Latin only; Noto Sans and Noto Sans Math
+// carry Greek letters, Cyrillic, arrows and maths signs.
+#let shipped = ("Atkinson Hyperlegible Next", "Noto Sans", "Noto Sans Math")
 
 #set document(title: doc.title, author: "Tally")
 #set page(
@@ -15,13 +26,13 @@
   margin: (x: 2cm, top: 2cm, bottom: 2.4cm),
   numbering: "1 of 1",
   number-align: right,
+  ..if paper != white { (fill: paper) },
 )
-// Atkinson Hyperlegible covers Latin only; Noto Sans and Noto Sans Math
-// carry Greek letters, Cyrillic, arrows and maths signs.
-#set text(font: ("Atkinson Hyperlegible Next", "Noto Sans", "Noto Sans Math"), size: 10.5pt, fill: ink, lang: doc.lang)
+#set text(font: named("body") + shipped, size: 10.5pt, fill: ink, lang: doc.lang)
 #show raw: set text(font: ("Atkinson Hyperlegible Mono", "Noto Sans", "Noto Sans Math"))
 #set par(leading: 0.7em, spacing: 1.1em)
-#show heading: set text(weight: 700)
+#show heading: set text(font: named("headings") + shipped, weight: 700, fill: accent)
+#show title: set text(font: named("headings") + shipped, fill: accent)
 #show heading: set block(above: 1.6em, below: 0.8em)
 #show heading.where(level: 1): set text(size: 15pt)
 #show heading.where(level: 2): set text(size: 12.5pt)
@@ -47,6 +58,17 @@
   align(center, image(bytes(b.svg), format: "svg", width: width, alt: b.description))
 })
 
+// The logo, in the same place and about the size the web page gives it.
+#let logo = themed("logo", none)
+#if logo != none {
+  let drawn(..size) = image(bytes(logo.svg), format: "svg", alt: logo.alt, ..size)
+  block(below: 0.8cm, context {
+    let natural = measure(drawn())
+    // At most 1.4cm high and 6cm wide, whichever is reached first.
+    if natural.height > 0pt and natural.width / natural.height > 6 / 1.4 { drawn(width: 6cm) } else { drawn(height: 1.4cm) }
+  })
+}
+
 #title()
 #if doc.at("subtitle", default: none) != none {
   block(below: 1.4em, text(fill: muted, doc.subtitle))
@@ -65,7 +87,7 @@
   } else if b.kind == "note" {
     small(emph(b.text), sticky: sticky)
   } else if b.kind == "code" {
-    block(fill: rgb("#f6f8fa"), inset: 8pt, radius: 3pt, width: 100%, raw(b.text, block: true))
+    block(fill: soft, inset: 8pt, radius: 3pt, width: 100%, raw(b.text, block: true))
   } else if b.kind == "table" {
     let n = b.columns.len()
     let aligns = b.at("align", default: none)

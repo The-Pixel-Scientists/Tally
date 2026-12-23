@@ -1,6 +1,6 @@
 # Report and chart studio
 
-What Tally's Report workspace grows into after v1.0: a chart built for each
+What Tally's Report workspace grows into: a chart built for each
 test, an editor to finish it, and reports that export cleanly. The
 [roadmap](ROADMAP.md) says when.
 

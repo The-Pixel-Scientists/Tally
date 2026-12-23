@@ -12,7 +12,7 @@ import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { useStore } from '../app/store.tsx';
 import { useFocusBack } from '../ui/focusBack.ts';
 import { Icon } from '../ui/icons.tsx';
-import { addTheme, chooseTheme, FAIRFOLD, readTheme, removeTheme, useThemes, type ReportTheme } from './theme.ts';
+import { addTheme, chooseTheme, FAIRFOLD, keepTheme, readTheme, removeTheme, themesFor, useThemes, type ReportTheme } from './theme.ts';
 import { t } from '../i18n/index.ts';
 
 const item = 'flex cursor-default items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
@@ -30,12 +30,21 @@ function Swatches({ theme }: { theme?: ReportTheme }) {
 }
 
 export function ThemeMenu() {
-  const { say } = useStore();
-  const { themes, chosen } = useThemes();
+  const { say, file, setReportTheme } = useStore();
+  const { themes, chosen } = themesFor(file, useThemes());
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [told, setTold] = useState<{ title: string; lines: string[] } | null>(null);
   useFocusBack(told !== null, button);
+
+  // The choice is this report's, and what the next new report starts with.
+  function choose(theme: ReportTheme | undefined) {
+    // A theme that came with a project stays on the list when another is chosen.
+    if (chosen) keepTheme(chosen);
+    if (theme) keepTheme(theme);
+    chooseTheme(theme?.name);
+    void setReportTheme(theme);
+  }
 
   async function add(file: File) {
     const check = readTheme(await file.text());
@@ -43,7 +52,9 @@ export function ThemeMenu() {
       setTold({ title: t('{name} cannot be used', { name: file.name }), lines: check.problems });
       return;
     }
+    if (chosen) keepTheme(chosen);
     addTheme(check.theme);
+    void setReportTheme(check.theme);
     if (check.warnings.length) setTold({ title: t('Added {name}, with a caution', { name: check.theme.name }), lines: check.warnings });
     else say(t('Added the theme {name}. Downloads use it.', { name: check.theme.name }), 'success');
   }
@@ -58,7 +69,7 @@ export function ThemeMenu() {
         <DropdownMenu.Portal>
           <DropdownMenu.Content align="end" sideOffset={4} className="z-50 w-72 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
             <DropdownMenu.Label className="px-2.5 py-1 text-xs text-muted">{t('Colours, type and logo of every download')}</DropdownMenu.Label>
-            <DropdownMenu.RadioGroup value={chosen?.name ?? FAIRFOLD} onValueChange={(name) => chooseTheme(name === FAIRFOLD ? undefined : name)}>
+            <DropdownMenu.RadioGroup value={chosen?.name ?? FAIRFOLD} onValueChange={(name) => choose(themes.find((theme) => theme.name === name))}>
               {[undefined, ...themes].map((theme) => (
                 <DropdownMenu.RadioItem key={theme?.name ?? FAIRFOLD} value={theme?.name ?? FAIRFOLD} className={item}>
                   <span className="w-3 text-center">
@@ -80,6 +91,7 @@ export function ThemeMenu() {
                 className={item}
                 onSelect={() => {
                   removeTheme(chosen.name);
+                  void setReportTheme(undefined);
                   say(t('Removed the theme {name}. Downloads use Fairfold.', { name: chosen.name }), 'neutral');
                 }}
               >

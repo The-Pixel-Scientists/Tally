@@ -7,7 +7,8 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { addTheme, apart, chosenTheme, chooseTheme, contrast, engineTheme, readTheme, reloadThemes, removeTheme, safeSvg } from './theme.ts';
+import { addTheme, apart, chosenTheme, chooseTheme, contrast, engineTheme, keepTheme, keptTheme, pdfTheme, readTheme, reloadThemes, removeTheme, safeSvg, themesFor, type ReportTheme } from './theme.ts';
+import type { DataFile } from '../engine/types.ts';
 
 const scheme = (paper: string, ink: string, series: string[]) => ({
   ink,
@@ -95,9 +96,49 @@ describe('theme files', () => {
     expect(chosenTheme()).toBeUndefined();
   });
 
-  it('sends the engine only the words colours, the type and the logo', async () => {
-    const sent = await engineTheme(readTheme(JSON.stringify(ACME)).theme!);
-    expect(sent.light).toEqual({ ink: '#14213d', muted: '#14213d', grid: '#cccccc', paper: '#ffffff', accent: '#14213d' });
+  it('gives a report its own theme before the one chosen on this computer (#98)', () => {
+    const acme = readTheme(JSON.stringify(ACME)).theme!;
+    const mine = { ...acme, name: 'Mine' };
+    const here = { themes: [mine], chosen: mine };
+    const file = (more: object) => ({ id: 'f', name: 'study', ...more }) as unknown as DataFile;
+    const { name, light, dark, type, logo } = acme;
+    // One opened from a project that carries a theme this computer has never seen.
+    const came = themesFor(file({ project: { path: 'a.tally' }, report: { theme: { name, light, dark, type, logo } } }), here);
+    expect(came.chosen?.name).toBe('Acme');
+    expect(came.themes.map((t) => t.name)).toEqual(['Mine', 'Acme']);
+    // A new file starts in the last one chosen; a project saved with none stays in Fairfold.
+    expect(themesFor(file({}), here).chosen?.name).toBe('Mine');
+    expect(themesFor(file({ project: { path: 'a.tally' } }), here).chosen).toBeUndefined();
+    // Fairfold chosen for a new file is a choice, whatever is chosen for another later.
+    expect(themesFor(file({ report: { theme: null } }), here).chosen).toBeUndefined();
+    // One that no longer passes the checks is not used.
+    expect(keptTheme(file({ report: { theme: { name, light: { ...light, ink: '#eeeeee' }, dark } } }))).toBeUndefined();
+  });
+
+  it("keeps a project's theme beside a different one of the same name on this computer", () => {
+    const local = readTheme(JSON.stringify(ACME)).theme!;
+    const newer: ReportTheme = { ...local, light: { ...local.light, accent: '#5b1d7a' } };
+    const file = { id: 'f', project: { path: 'a.tally' }, report: { theme: newer } } as unknown as DataFile;
+    addTheme(local);
+    const came = themesFor(file, { themes: [local] });
+    expect(came.themes.map((t) => [t.name, t.light.accent])).toEqual([['Acme', '#14213d'], ['Acme (2)', '#5b1d7a']]);
+    expect(came.chosen?.name).toBe('Acme (2)');
+    // Kept when another is chosen, once, and recognised the next time the project is opened.
+    keepTheme(came.chosen!);
+    keepTheme(came.chosen!);
+    reloadThemes();
+    const next = themesFor(file, { themes: JSON.parse(localStorage.getItem('tally.themes')!).themes });
+    expect(next.themes.map((t) => t.name)).toEqual(['Acme', 'Acme (2)']);
+    expect(next.chosen?.light.accent).toBe('#5b1d7a');
+    // The same theme is one theme.
+    expect(themesFor({ ...file, report: { theme: local } } as DataFile, { themes: [local] }).themes).toEqual([local]);
+  });
+
+  it('sends the engine both schemes, the type and the logo, and the PDF the light one', async () => {
+    const theme = readTheme(JSON.stringify(ACME)).theme!;
+    const sent = await engineTheme(theme);
+    expect(sent.light).toEqual({ ink: '#14213d', muted: '#14213d', grid: '#cccccc', paper: '#ffffff', accent: '#14213d', mark: '#14213d', series: LIGHT, diverge: [LIGHT[0], '#888888', LIGHT[1]] });
+    expect(pdfTheme(theme)).toEqual({ ink: '#14213d', muted: '#14213d', grid: '#cccccc', paper: '#ffffff', accent: '#14213d', body: 'Source Sans 3', logo: { svg: ACME.logo.light, alt: 'Acme Ltd' } });
     expect(sent.logo?.alt).toBe('Acme Ltd');
     expect(sent.type).toEqual({ body: 'Source Sans 3' });
   });

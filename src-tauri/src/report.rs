@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! PDF reports (#96): the page sends the report as plain blocks, and the
 //! shell lays it out with Typst, as a tagged PDF by default and PDF/UA-1 on
-//! request, with Atkinson Hyperlegible embedded.
+//! request, with Atkinson Hyperlegible embedded, or in a report theme's
+//! colours and type with its logo (#335).
 //!
 //! Nothing in the report is read as Typst markup: the blocks go to
 //! report/report.typ as JSON, which places each string as text. The Typst
@@ -30,7 +31,49 @@ pub struct Report {
     /// "a4" or "us-letter"; "a4" if left out.
     #[serde(default = "a4")]
     pub paper: String,
+    /// A report theme's look; Fairfold's if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
     pub blocks: Vec<Block>,
+}
+
+/// What a report theme (#102) gives a PDF: its light colours, as "#rrggbb",
+/// its type and its logo. The page has checked that the words can be read
+/// on the paper.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Theme {
+    pub ink: String,
+    pub muted: String,
+    pub grid: String,
+    pub paper: String,
+    pub accent: String,
+    /// Names of fonts on this computer. One that is not here, or that does
+    /// not allow embedding, gives way to Atkinson Hyperlegible: ask
+    /// `check_fonts` which.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headings: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<Logo>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Logo {
+    pub svg: String,
+    pub alt: String,
+}
+
+/// Why a font a theme names is not used in a PDF.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FontProblem {
+    /// Not on this computer.
+    Missing,
+    /// Its licence bits do not allow a part of it to be put in a document.
+    Locked,
 }
 
 fn english() -> String {
@@ -118,6 +161,30 @@ pub fn check(report: &Report) -> Result<(), String> {
     if report.blocks.len() > MAX_BLOCKS {
         return Err("That report is longer than Tally can make into one PDF.".into());
     }
+    if let Some(theme) = &report.theme {
+        for colour in [
+            &theme.ink,
+            &theme.muted,
+            &theme.grid,
+            &theme.paper,
+            &theme.accent,
+        ] {
+            let digits = colour.strip_prefix('#').unwrap_or_default();
+            if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!(
+                    "The theme's colour \"{colour}\" must be written as #rrggbb."
+                ));
+            }
+        }
+        if let Some(logo) = &theme.logo {
+            if logo.alt.trim().is_empty() {
+                return Err("The theme's logo needs alternative text.".into());
+            }
+            if logo.svg.len() > MAX_SVG {
+                return Err("The theme's logo is too large to draw.".into());
+            }
+        }
+    }
     let mut charts = 0;
     for block in &report.blocks {
         match block {
@@ -180,6 +247,7 @@ pub fn check(report: &Report) -> Result<(), String> {
 
 #[cfg(feature = "pdf")]
 mod layout {
+    use std::collections::HashMap;
     use std::sync::LazyLock;
 
     use typst::diag::{FileError, FileResult};
@@ -191,7 +259,7 @@ mod layout {
     use typst_layout::PagedDocument;
     use typst_pdf::{PdfOptions, PdfStandard, PdfStandards};
 
-    use super::Standard;
+    use super::{FontProblem, Standard};
 
     const TEMPLATE: &str = include_str!("../report/report.typ");
 
@@ -243,6 +311,58 @@ mod layout {
         }
     });
 
+    /// The computer's own fonts, by name, read once when a theme first asks.
+    static SYSTEM: LazyLock<fontdb::Database> = LazyLock::new(|| {
+        let mut fonts = fontdb::Database::new();
+        fonts.load_system_fonts();
+        fonts
+    });
+
+    /// Every face of the font family `name` on this computer, or why it
+    /// cannot be used. A font says whether it may be embedded, and in part.
+    pub(super) fn installed(name: &str) -> Result<Vec<Font>, FontProblem> {
+        let mut files: HashMap<std::path::PathBuf, Bytes> = HashMap::new();
+        let mut faces = Vec::new();
+        let mut locked = false;
+        let wanted = SYSTEM
+            .faces()
+            .filter(|f| f.families.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)));
+        for face in wanted {
+            let fontdb::Source::File(path) = &face.source else {
+                continue;
+            };
+            let data = match files.get(path) {
+                Some(data) => data.clone(),
+                None => {
+                    let Ok(read) = std::fs::read(path) else {
+                        continue;
+                    };
+                    let data = Bytes::new(read);
+                    files.insert(path.clone(), data.clone());
+                    data
+                }
+            };
+            let allowed = ttf_parser::Face::parse(&data, face.index).map(|f| {
+                f.permissions() != Some(ttf_parser::Permissions::Restricted)
+                    && f.is_subsetting_allowed()
+                    && f.is_outline_embedding_allowed()
+            });
+            let Some(font) = Font::new(data, face.index) else {
+                continue;
+            };
+            if allowed != Ok(true) {
+                locked = true;
+            } else {
+                faces.push(font);
+            }
+        }
+        match (faces.is_empty(), locked) {
+            (false, _) => Ok(faces),
+            (true, true) => Err(FontProblem::Locked),
+            (true, false) => Err(FontProblem::Missing),
+        }
+    }
+
     fn id(name: &str) -> FileId {
         FileId::new(RootedPath::new(
             VirtualRoot::Project,
@@ -255,6 +375,24 @@ mod layout {
         data: FileId,
         report: Bytes,
         today: Option<(i32, u8, u8)>,
+        /// A theme's own fonts, after the shipped ones.
+        extra: Vec<Font>,
+        book: Option<LazyHash<FontBook>>,
+    }
+
+    impl Sheet {
+        fn new(report_json: Vec<u8>, extra: Vec<Font>) -> Self {
+            Sheet {
+                main: id("report.typ"),
+                data: id("report.json"),
+                report: Bytes::new(report_json),
+                today: today(),
+                book: (!extra.is_empty()).then(|| {
+                    LazyHash::new(FontBook::from_fonts(SHARED.fonts.iter().chain(&extra)))
+                }),
+                extra,
+            }
+        }
     }
 
     impl World for Sheet {
@@ -262,7 +400,7 @@ mod layout {
             &SHARED.library
         }
         fn book(&self) -> &LazyHash<FontBook> {
-            &SHARED.book
+            self.book.as_ref().unwrap_or(&SHARED.book)
         }
         fn main(&self) -> FileId {
             self.main
@@ -282,7 +420,10 @@ mod layout {
             }
         }
         fn font(&self, index: usize) -> Option<Font> {
-            SHARED.fonts.get(index).cloned()
+            match index.checked_sub(SHARED.fonts.len()) {
+                None => SHARED.fonts.get(index).cloned(),
+                Some(extra) => self.extra.get(extra).cloned(),
+            }
         }
         fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
             let (y, m, d) = self.today?;
@@ -316,12 +457,7 @@ mod layout {
                 }
             }
         }
-        let sheet = Sheet {
-            main: id("report.typ"),
-            data: id("report.json"),
-            report: Bytes::new(report_json),
-            today: today(),
-        };
+        let sheet = Sheet::new(report_json, Vec::new());
         let document: PagedDocument = typst::compile(&sheet).output.expect("lays out");
         document
             .pages()
@@ -334,13 +470,12 @@ mod layout {
             .collect()
     }
 
-    pub(super) fn pdf(report_json: Vec<u8>, standard: Standard) -> Result<Vec<u8>, String> {
-        let sheet = Sheet {
-            main: id("report.typ"),
-            data: id("report.json"),
-            report: Bytes::new(report_json),
-            today: today(),
-        };
+    pub(super) fn pdf(
+        report_json: Vec<u8>,
+        extra: Vec<Font>,
+        standard: Standard,
+    ) -> Result<Vec<u8>, String> {
+        let sheet = Sheet::new(report_json, extra);
         let document: PagedDocument = typst::compile(&sheet).output.map_err(|errors| {
             let first = errors
                 .first()
@@ -368,15 +503,81 @@ mod layout {
 /// Lays out `report` and returns the PDF's bytes.
 pub fn render(report: &Report, standard: Standard) -> Result<Vec<u8>, String> {
     check(report)?;
-    let json = serde_json::to_vec(report).map_err(|e| e.to_string())?;
     #[cfg(feature = "pdf")]
     {
-        layout::pdf(json, standard)
+        let mut json = serde_json::to_value(report).map_err(|e| e.to_string())?;
+        let mut fonts = Vec::new();
+        if let (Some(theme), Some(sent)) = (&report.theme, json.get_mut("theme")) {
+            // Headings take the body's typeface where they have none of their own.
+            for (key, name) in [
+                ("body", &theme.body),
+                (
+                    "headings",
+                    theme
+                        .headings
+                        .as_ref()
+                        .map_or(&theme.body, |_| &theme.headings),
+                ),
+            ] {
+                // The template names a font as Typst's own list has it.
+                let found = name.as_deref().and_then(|n| layout::installed(n).ok());
+                sent[key] = found
+                    .as_ref()
+                    .map(|faces| faces[0].info().family.clone())
+                    .into();
+                fonts.extend(found.into_iter().flatten());
+            }
+            // A logo that cannot be drawn is left out rather than losing the report.
+            let small = crate::picture::Target::Fit {
+                width: 8,
+                height: 8,
+            };
+            if let Some(logo) = &theme.logo {
+                if let Err(why) = crate::picture::render_to(&logo.svg, small) {
+                    crate::log::shell(format!("the theme's logo was left out of a PDF: {why}"));
+                    sent["logo"] = serde_json::Value::Null;
+                }
+            }
+        }
+        let json = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
+        layout::pdf(json, fonts, standard)
     }
     #[cfg(not(feature = "pdf"))]
     {
-        let _ = (json, standard);
+        let _ = standard;
         Err("This build of Tally cannot make PDFs.".into())
+    }
+}
+
+/// A font a theme names that a PDF cannot use, and why.
+#[derive(Debug, Serialize)]
+pub struct FontTrouble {
+    pub name: String,
+    pub problem: FontProblem,
+}
+
+/// Which of these fonts a PDF cannot use, for the page to say so.
+#[tauri::command]
+pub async fn check_fonts(names: Vec<String>) -> Result<Vec<FontTrouble>, String> {
+    #[cfg(feature = "pdf")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            names
+                .into_iter()
+                .take(8)
+                .filter_map(|name| {
+                    let problem = layout::installed(&name).err()?;
+                    Some(FontTrouble { name, problem })
+                })
+                .collect()
+        })
+        .await
+        .map_err(|e| e.to_string())
+    }
+    #[cfg(not(feature = "pdf"))]
+    {
+        let _ = names;
+        Ok(Vec::new())
     }
 }
 
@@ -454,6 +655,70 @@ mod tests {
     fn makes_pdf_ua_1_on_request() {
         let pdf = render(&sample("Two bars: North 640, South 564."), Standard::Ua1).unwrap();
         assert!(text_of(&pdf).contains("pdfuaid"), "claims PDF/UA");
+    }
+
+    const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32"><rect width="32" height="32" rx="6" fill="#0b5d6b"/></svg>"##;
+
+    fn themed(body: Option<&str>) -> Report {
+        let mut report = sample("Two bars: North 640, South 564.");
+        report.theme = Some(Theme {
+            ink: "#14213d".into(),
+            muted: "#4a5568".into(),
+            grid: "#e2e8f0".into(),
+            paper: "#fffaf0".into(),
+            accent: "#0b5d6b".into(),
+            body: body.map(Into::into),
+            headings: None,
+            logo: Some(Logo {
+                svg: LOGO.into(),
+                alt: "Harbour".into(),
+            }),
+        });
+        report
+    }
+
+    #[test]
+    fn a_theme_sets_the_colours_and_logo_and_is_still_pdf_ua() {
+        let plain = render(&sample("Two bars."), Standard::Ua1).unwrap();
+        let pdf = text_of(&render(&themed(None), Standard::Ua1).unwrap());
+        assert!(pdf.contains("pdfuaid") && pdf.contains("AtkinsonHyperlegibleNext"));
+        let figures =
+            |pdf: &str| pdf.matches("/S/Figure").count() + pdf.matches("/S /Figure").count();
+        assert_eq!(figures(&pdf), figures(&text_of(&plain)) + 1, "the logo");
+        assert!(
+            pdf.contains("Harbour"),
+            "the logo is named to a screen reader"
+        );
+    }
+
+    #[test]
+    fn a_theme_uses_a_font_of_this_computer_or_says_why_not() {
+        assert_eq!(
+            layout::installed("No Such Typeface").err(),
+            Some(FontProblem::Missing)
+        );
+        let pdf = render(&themed(Some("No Such Typeface")), Standard::Tagged).unwrap();
+        assert!(text_of(&pdf).contains("AtkinsonHyperlegibleNext"));
+        // Whichever of these the computer has; one with none of them has nothing to check.
+        for name in ["dejavu sans", "Liberation Sans", "Arial", "Helvetica"] {
+            if layout::installed(name).is_ok() {
+                let pdf = text_of(&render(&themed(Some(name)), Standard::Tagged).unwrap());
+                assert!(!pdf.contains("AtkinsonHyperlegibleNext"), "{name} is used");
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn a_theme_that_cannot_be_drawn_is_caught() {
+        let mut report = themed(None);
+        report.theme.as_mut().unwrap().accent = "teal".into();
+        assert!(check(&report).unwrap_err().contains("#rrggbb"));
+        let mut report = themed(None);
+        report.theme.as_mut().unwrap().logo.as_mut().unwrap().svg = "<svg".into();
+        render(&report, Standard::Tagged).unwrap();
+        report.theme.as_mut().unwrap().logo.as_mut().unwrap().alt = " ".into();
+        assert!(check(&report).is_err());
     }
 
     #[test]
@@ -616,6 +881,11 @@ mod tests {
         std::fs::write(
             dir.join("sample-ua1.pdf"),
             render(&report, Standard::Ua1).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("themed-ua1.pdf"),
+            render(&themed(None), Standard::Ua1).unwrap(),
         )
         .unwrap();
         std::fs::write(

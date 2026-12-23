@@ -155,6 +155,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
       return [...activity].reverse();
     },
     saveProject: async (id, path) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, path ? { path } : {})).file,
+    setReportTheme: async (id, theme) => (await call<{ file: DataFile }>('PUT', `${f(id)}/report`, { theme })).file,
     duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
     deleteFile: async (id) => {
       await call('DELETE', f(id));

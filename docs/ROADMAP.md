@@ -7,18 +7,38 @@ every planned piece of work is an
 each phase. This page is the summary. These are plans, and dates can move.
 When one does, the milestone changes first and this page follows.
 
-Last updated 20 December 2026.
+Last updated 23 December 2026.
 
 ## In one minute
 
-- **Done:** the [plan](PLAN.md), the repository, the engine as a package of
-  its own, the Tauri shell and most of the Interface phase.
-- **Now:** finishing Interface (8 January 2027) and Foundations (22 January),
-  and building Desktop depth.
+- **Done:** nearly all of the software, well ahead of the dates below: the
+  Interface and Desktop depth phases, the [studio](STUDIO.md) planned for
+  v1.1 to v1.3, and everything once listed as "later". The
+  latest test version is v0.1.1, from 21 December 2026.
+- **Now:** testing by hand on Windows, macOS and Linux, and fixing what
+  that finds.
+- **Left before v1.0:** what a program cannot do for itself. See
+  [What is left](#what-is-left).
 - **Public beta:** 12 February 2027, with v0.9.
 - **v1.0:** 19 March 2027.
-- **After v1.0:** the [report and chart studio](STUDIO.md), as v1.1 to
-  v1.3, by 2 July 2027.
+- **After v1.0:** the studio's releases, v1.1 to v1.3, by 2 July 2027. The
+  work is built and ships in the test versions now; the dates are for
+  finishing it on what people say of the beta.
+
+## What is left
+
+| What | Issue | Waits on |
+| --- | --- | --- |
+| Signing certificates for Windows and macOS | [#10](https://github.com/The-Pixel-Scientists/Tally/issues/10) | Identity checks |
+| The name: trademarks and domains | [#3](https://github.com/The-Pixel-Scientists/Tally/issues/3) | A search |
+| Updates, tried from end to end | [#27](https://github.com/The-Pixel-Scientists/Tally/issues/27) | The next two releases |
+| Independent accessibility test | [#29](https://github.com/The-Pixel-Scientists/Tally/issues/29) | A tester, during the beta |
+| Independent security test | [#30](https://github.com/The-Pixel-Scientists/Tally/issues/30) | A tester, during the beta |
+| Speed and memory on modest laptops | [#32](https://github.com/The-Pixel-Scientists/Tally/issues/32), [#108](https://github.com/The-Pixel-Scientists/Tally/issues/108) | Real low-spec machines |
+| Linux with real graphics hardware | [#12](https://github.com/The-Pixel-Scientists/Tally/issues/12) | A real Linux machine with an NVIDIA card |
+| Plugins in the desktop app on Windows and macOS | [#304](https://github.com/The-Pixel-Scientists/Tally/issues/304) | The next release |
+| Decks opened in PowerPoint, Keynote and Google Slides | [#104](https://github.com/The-Pixel-Scientists/Tally/issues/104) | Someone with each program |
+| Store listings | [#33](https://github.com/The-Pixel-Scientists/Tally/issues/33) | The certificates and v1.0 |
 
 ## Phases
 
@@ -30,7 +50,7 @@ the trademark check and testing on real Linux graphics hardware.
 | Phase | Dates | What it delivers | Release | Gate |
 | --- | --- | --- | --- | --- |
 | Foundations | 20 December 2026 to 22 January 2027 | The engine as a package of its own with local storage, the Tauri shell, the runtime locked with uv, and signed installers that open a file and show it in a grid | v0.0, internal | Installs clean on all three systems |
-| Interface | 20 December 2026 to 8 January 2027 | The Data, Analyse and Report workspaces in the Fairfold style: variables, data changes, data check, test chooser, dialogs drawn from the engine, results and charts | v0.5, internal | All 55 analyses run and match R |
+| Interface | 20 December 2026 to 8 January 2027 | The Data, Analyse and Report workspaces in the Fairfold style: variables, data changes, data check, test chooser, dialogs drawn from the engine, results and charts | v0.5, internal | All the analyses run and match R (55 when this was set, 65 now) |
 | Desktop depth | 20 December 2026 to 12 February 2027 | Project files, files larger than memory, more formats, chart and PDF export, several windows, native menus, the updater, scripts that run with `uv run` | v0.9, public beta | Large files stay responsive |
 | Polish and release | 15 February to 19 March 2027 | Independent accessibility and security testing, performance, user guides and sample data, store listings | v1.0 | Accessibility and security audits pass |
 
@@ -55,13 +75,12 @@ at a gate as the ones above do.
 | Reports | 26 April to 28 May 2027 | The report builder, figures in the text that follow their result, and export to a web page, tagged PDF and Word | v1.2 | Web page and PDF exports pass the accessibility checks |
 | Slides and themes | 31 May to 2 July 2027 | Slides with charts as pictures, theme files and report templates | v1.3 | Decks open clean in PowerPoint, Keynote and LibreOffice |
 
-Only the groundwork happens before v1.0, inside the Interface and Desktop
-depth phases: a second version of the chart description, the chart code
-split into a package of its own, and a text description for every chart. It
-settles where the chart code lives so that v1.0's own chart and PDF export
-work is not redone.
-
-A LaTeX source export (#106) is built ahead of v1.3: the engine writes a zip of report.tex and its figures.
+The plan was for only the groundwork to come before v1.0. All three were
+built in December 2026 instead: a chart for each of the 65 analyses, which a
+test now holds every new one to; the editor; the report builder; and exports
+to a web page, tagged PDF, Word, slides and LaTeX, with
+[themes](THEMES.md) and templates. What is left of the gates is opening the
+decks in each program (#104).
 
 ## Later
 

@@ -40,11 +40,15 @@ getrandom = "0.3"
 typst = { version = "0.15.1", optional = true }
 typst-layout = { version = "0.15.1", optional = true }
 typst-pdf = { version = "0.15.1", optional = true }
+# A report theme's typeface (#335), found among the computer's fonts and
+# embedded only where the font allows it: the crates resvg and Typst use.
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "fontconfig"], optional = true }
+ttf-parser = { version = "0.25", optional = true }
 
 [features]
 default = ["pdf"]
 # Leave out with --no-default-features for a quicker build without PDF export.
-pdf = ["dep:typst", "dep:typst-layout", "dep:typst-pdf"]
+pdf = ["dep:typst", "dep:typst-layout", "dep:typst-pdf", "dep:fontdb", "dep:ttf-parser"]
 
 [dev-dependencies]
 minisign = "0.11"

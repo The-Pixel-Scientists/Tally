@@ -169,6 +169,8 @@ export interface DataFile {
   can_undo?: boolean;
   /** Where the file was last saved as a .tally project, if it was. */
   project?: { path: string; saved_at?: string | null } | null;
+  /** The report's own theme, as its project keeps it (#98). Checked again before it is used. */
+  report?: { theme?: unknown } | null;
   /** Changed since it was last saved as a project; null when it never was. */
   unsaved?: boolean | null;
 }

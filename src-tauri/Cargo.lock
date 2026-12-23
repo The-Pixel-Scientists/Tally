@@ -4928,6 +4928,7 @@ version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "flate2",
+ "fontdb 0.24.0",
  "getrandom 0.3.4",
  "minisign",
  "minisign-verify",
@@ -4944,6 +4945,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "ttf-parser",
  "typst",
  "typst-layout",
  "typst-pdf",

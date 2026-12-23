@@ -1131,8 +1131,8 @@ class Files:
 
     def undo(self, file_id: str, to: str | None = None) -> dict:
         """Take back the newest change; with to (a step's id), that step and
-        every one after it. A rename, and saving as a project, are not
-        changes, and stay."""
+        every one after it. A rename, saving as a project and the report's
+        theme are not changes to the data, and stay."""
         with self.changing(file_id):
             return self._undo(file_id, to)
 
@@ -1153,6 +1153,9 @@ class Files:
         meta["name"] = current.get("name") or meta["name"]
         if current.get("project"):
             meta["project"] = current["project"]
+        meta.pop("report", None)
+        if "report" in current:
+            meta["report"] = current["report"]
         meta["changed_at"] = iso()
         meta["opened_at"] = iso()
         if self.store.size(self.data_key(meta)) is None:
@@ -1197,7 +1200,8 @@ class Files:
         new["name"] = clean_name(name or f"{meta['name']} (copy)")
         new["created_at"] = new["opened_at"] = new["changed_at"] = iso()
         new["source"] = {"kind": "copy", "of": meta["name"]}
-        new.pop("project", None)      # a copy is not the project it came from
+        if new.pop("project", None):  # a copy is not the project it came from, but its report looks the same
+            new.setdefault("report", {"theme": None})
         undoable(new, 0)              # nor has it anything to undo, though the changes behind it stay on record
         new["base"] = base_of_file(meta)
         src, dst = self.paths(file_id), self.paths(new["id"])

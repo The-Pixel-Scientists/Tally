@@ -16,7 +16,7 @@ import { chartImages, chartSvgs, chartTexts } from './exportImages.ts';
 import { exportPdf } from './exportPdf.ts';
 import { download, fileName, pickSavePath, saveMade } from './saveFile.ts';
 import { slidePictures } from './slidePictures.ts';
-import { engineTheme, exportLook, useThemes } from './theme.ts';
+import { engineTheme, exportLook, themesFor, useThemes } from './theme.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 
 export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string; ext: string; kind: string; about: string; charts: boolean; desktop?: boolean }[] = [
@@ -33,7 +33,7 @@ export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string
 
 export function ExportMenu() {
   const { engine, file, results, say } = useStore();
-  const { chosen } = useThemes();
+  const { chosen } = themesFor(file, useThemes());
   const [busy, setBusy] = useState<(typeof FORMATS)[number]['format'] | null>(null);
   if (!engine || !file) return null;
 
@@ -50,22 +50,24 @@ export function ExportMenu() {
         return;
       }
       const name = `${base} output.${choice.ext}`;
-      // The chosen theme colours the charts here and the words in the engine (#102); Fairfold sends none.
+      // The chosen theme colours the charts here and the words in the engine (#102); Fairfold is said outright, as null.
       const look = exportLook(chosen);
       const path = await pickSavePath(name, { name: tr(choice.kind), extensions: [choice.ext] });
       if (path === null) return;
       if (choice.format === 'pdf') {
         if (!path) throw new Error(t('PDFs are made in the desktop app.'));
-        say(t('Saved {name}.', { name: fileName(await exportPdf(engine, file.id, results, path, look)) }), 'success');
+        const made = await exportPdf(engine, file.id, results, path, look);
+        const told = t('Saved {name}.', { name: fileName(made.path) });
+        say([told, ...made.notes].join(' '), made.notes.length ? 'neutral' : 'success');
         return;
       }
       // A web page takes the charts as SVG in both colour schemes (#95); Word takes PNG pictures.
       const pictures = choice.format === 'html' ? chartSvgs(results, look) : undefined;
       const images = choice.charts && !pictures ? await chartImages(results, look.light, look.lightPaper) : undefined;
-      const theme = look.theme && (choice.format === 'html' || choice.format === 'docx') ? await engineTheme(look.theme) : undefined;
+      const theme = choice.format === 'html' || choice.format === 'docx' || choice.format === 'pptx' ? (look.theme ? await engineTheme(look.theme) : null) : undefined;
       // Every document export carries each chart's description and data, picture or not.
       const charts = choice.format === 'py' || choice.format === 'pyzip' ? undefined : chartTexts(results);
-      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(pictures ? { pictures } : {}), ...(charts ? { charts } : {}), ...(theme ? { theme } : {}), ...(path ? { path } : {}) });
+      const made = await engine.exportOutput(file.id, { format: choice.format, ...(images ? { images } : {}), ...(pictures ? { pictures } : {}), ...(charts ? { charts } : {}), ...(theme === undefined ? {} : { theme }), ...(path ? { path } : {}) });
       if (typeof made === 'string') say(t('Saved {name}.', { name: fileName(made) }), 'success');
       else {
         download(made, name);

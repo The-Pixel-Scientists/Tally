@@ -4,6 +4,7 @@ downloads."""
 
 import datetime as dt
 import io
+import re
 import json
 from pathlib import Path
 
@@ -1646,6 +1647,35 @@ def test_a_theme_sets_the_colours_type_and_logo_of_word_and_the_web_page(client)
     assert "Source Sans 3" in styles and "0B5D1E" in styles
     header = next(n for n in word.namelist() if n.startswith("word/header"))
     assert 'descr="Acme Ltd"' in word.read(header).decode() and any(n.startswith("word/media/") for n in word.namelist())
+
+
+def test_a_theme_is_the_slides_own(client):
+    """Issue #335: the deck's own theme takes the report theme's colours and
+    fonts, so a slide added in PowerPoint matches; the logo is on the first
+    slide, named; a table's words are drawn on colours checked for contrast."""
+    import zipfile
+
+    from pptx import Presentation
+
+    f = upload(client, data("study"))
+    client.post(f"/files/{f['id']}/run", json={"procedure": "frequencies", "spec": {"slots": {"vars": ["region"]}}}, headers=ME)
+    url = f"/files/{f['id']}/output/export"
+    series = ["#1f5fa8", "#b8430b", "#2f7d32", "#7b3fa0", "#9c6b00", "#00727a", "#a3214b", "#4c5a6b"]
+    theme = {**ACME, "light": {**ACME["light"], "paper": "#fffaf0", "series": series}}
+    made = client.post(url, json={"format": "pptx", "theme": theme}, headers=ME).content
+    drawn = zipfile.ZipFile(io.BytesIO(made)).read("ppt/theme/theme1.xml").decode()
+    for slot, colour in (("dk1", "14213D"), ("lt1", "FFFAF0"), ("accent1", "0B5D1E"), ("accent2", "1F5FA8"), ("accent6", "9C6B00")):
+        assert re.search(rf"<a:{slot}>\s*<a:srgbClr val=\"{colour}\"/>\s*</a:{slot}>", drawn), slot
+    assert drawn.count('typeface="Source Sans 3"') == 2 and 'name="Acme"' in drawn
+    deck = Presentation(io.BytesIO(made))
+    first = deck.slides[0].shapes
+    assert [s._element.nvPicPr.cNvPr.get("descr") for s in first if s.shape_type == 13] == ["Acme Ltd"]
+    table = next(s.table for sl in deck.slides for s in sl.shapes if s.has_table)
+    head, body = table.cell(0, 0), table.cell(1, 0)
+    assert str(head.fill.fore_color.rgb) == "0B5D1E" and str(head.text_frame.paragraphs[0].runs[0].font.color.rgb) == "FFFAF0"
+    assert str(body.fill.fore_color.rgb) == "FFFAF0" and str(body.text_frame.paragraphs[0].runs[0].font.color.rgb) == "14213D"
+    plain = zipfile.ZipFile(io.BytesIO(client.post(url, json={"format": "pptx"}, headers=ME).content)).read("ppt/theme/theme1.xml").decode()
+    assert "0B5D1E" not in plain
 
 
 def test_a_theme_with_text_too_faint_to_read_or_a_logo_that_runs_is_refused(client):
