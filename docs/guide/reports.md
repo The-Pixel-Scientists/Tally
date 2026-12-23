@@ -136,13 +136,14 @@ of each.
 - A measure such as age has its lowest and highest value, mean and standard
   deviation in place of a list. A short rating with some of its points
   labelled has both.
-- What people typed is listed only where answers repeat, as the names of
-  regions do: at least five cases to each different answer on average, and no
-  more than 100 answers. Otherwise only the number of different answers is
-  given, so that comments and names stay out. Read the list for any typed
-  variable it does show before you share the file.
-- The Excel workbook has two sheets, one of the variables and one of every
-  value, ready to filter.
+- An answer people typed is listed only when at least five cases gave the
+  same one, as with the names of regions. The rest are only counted, so that
+  comments and names stay out. An answer you have given a label is always
+  listed. Read the list for any typed variable before you share the file.
+- A variable with more than 100 values that have no label lists only the
+  labelled ones, and says how many it leaves out.
+- The Excel workbook has two sheets, one of the variables and one of their
+  values, ready to filter.
 
 Word, the PDF and the web page take the Report's theme.
 

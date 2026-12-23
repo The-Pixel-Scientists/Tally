@@ -389,6 +389,9 @@ def _stats_reader(ext: str):
     return reader, kwargs
 
 
+NO_END = 1.79e308       # an end of a range this far out is SPSS's "lowest" or "highest"
+
+
 def _described(m) -> dict[str, dict]:
     """What an SPSS, Stata or SAS file says of each variable: its label,
     value labels, measure and missing codes, by its own name."""
@@ -409,7 +412,8 @@ def _described(m) -> dict[str, dict]:
             if lo == hi:
                 discrete.append(lo)
             else:
-                span = [lo, hi]
+                # "99 and above" has no end: SPSS writes the largest number there is, or infinity, which JSON cannot hold.
+                span = [None if isinstance(x, float) and abs(x) >= NO_END else x for x in (lo, hi)]
         if discrete:
             k["missing"] = discrete
         if span:
@@ -735,7 +739,7 @@ class Files:
         raw = self.store.read(self.paths(file_id).meta)
         if raw is None:
             raise Problem("That file is not here.", 404)
-        return json.loads(raw)
+        return json.loads(raw, parse_constant=lambda _: None)       # an open end was once kept as Infinity, which no answer can carry
 
     def write_meta(self, meta: dict) -> None:
         self.store.write(self.paths(meta["id"]).meta, json.dumps(meta, ensure_ascii=False).encode("utf-8"), "application/json")
@@ -1299,16 +1303,25 @@ def base_of_file(meta: dict | None) -> str:
     return "valid"
 
 
+def missing_codes(var: dict) -> list:
+    """A variable's own "missing" codes as its column holds them. A code
+    typed for a text variable may have been read as a number, so 99 is
+    looked for as the text "99" and not only as "99.0"."""
+    codes = var.get("missing") or []
+    if var["type"] == "number":
+        return [float(c) for c in codes if isinstance(c, (int, float)) or re.fullmatch(r"-?\d+(\.\d+)?", str(c))]
+    if var["type"] == "date":
+        days = (pd.to_datetime(c, errors="coerce") for c in codes if isinstance(c, str))
+        return [d for d in days if not pd.isna(d)]
+    return list(dict.fromkeys(t for c in codes for t in (code_key(c), str(c))))
+
+
 def missing_mask(series: pd.Series, var: dict) -> pd.Series:
     """True where a value is one of the variable's own "missing" codes."""
     mask = pd.Series(False, index=series.index)
-    codes = var.get("missing") or []
+    codes = missing_codes(var)
     if codes:
-        if var["type"] == "number":
-            nums = [float(c) for c in codes if isinstance(c, (int, float)) or re.fullmatch(r"-?\d+(\.\d+)?", str(c))]
-            mask |= series.isin(nums)
-        else:
-            mask |= series.isin([str(c) for c in codes])
+        mask |= series.isin(codes)
     span = var.get("missing_range")
     if span and var["type"] == "number":
         lo = -np.inf if span[0] is None else float(span[0])
@@ -1478,7 +1491,7 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
             rs = [m for m in v.get("missing") or []][:3]
             if v.get("missing_range") and v["type"] == "number":
                 lo, hi = v["missing_range"]
-                rs = [{"lo": lo, "hi": hi}] + rs[:1]
+                rs = [{"lo": -math.inf if lo is None else lo, "hi": math.inf if hi is None else hi}] + rs[:1]
             if rs:
                 ranges[v["name"]] = rs
             measures[v["name"]] = v["measure"]

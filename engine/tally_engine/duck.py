@@ -24,12 +24,11 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import re
 
 import pandas as pd
 
 from . import memory
-from .datasets import Problem, clean_name
+from .datasets import Problem, clean_name, missing_codes
 
 # Aggregate's summaries, as DuckDB works them out: the same figures as
 # transforms.AGG. "first" and "last" are the first and last valid values in
@@ -104,15 +103,10 @@ def cleaned(var: dict, params: list) -> str:
     sets them aside (datasets.missing_mask)."""
     c = quote(var["name"])
     tests = []
-    codes = var.get("missing") or []
+    codes = missing_codes(var)
     if codes:
-        if var["type"] == "number":
-            vals = [float(code) for code in codes if isinstance(code, (int, float)) or re.fullmatch(r"-?\d+(\.\d+)?", str(code))]
-        else:
-            vals = [str(code) for code in codes]
-        if vals:
-            tests.append(f"{c} IN ({', '.join('?' for _ in vals)})")
-            params.extend(vals)
+        tests.append(f"{c} IN ({', '.join('?' for _ in codes)})")
+        params.extend(codes)
     span = var.get("missing_range")
     if span and var["type"] == "number":
         tests.append(f"({c} >= ? AND {c} <= ?)")

@@ -21,7 +21,7 @@ import { msg, t, tr } from '../i18n/index.ts';
 const FORMATS: { format: 'docx' | 'pdf' | 'xlsx' | 'html'; label: string; kind: string; about: string; desktop?: boolean }[] = [
   { format: 'docx', label: msg('Word document'), kind: msg('Word document'), about: msg('A table of the variables, then each one with its values.') },
   { format: 'pdf', label: msg('PDF'), kind: msg('PDF document'), about: msg('The same, laid out to print or share.'), desktop: true },
-  { format: 'xlsx', label: msg('Excel workbook'), kind: msg('Excel workbook'), about: msg('A sheet of the variables and a sheet of every value.') },
+  { format: 'xlsx', label: msg('Excel workbook'), kind: msg('Excel workbook'), about: msg('A sheet of the variables and a sheet of their values.') },
   { format: 'html', label: msg('Web page'), kind: msg('Web page'), about: msg('One file for any browser.') },
 ];
 

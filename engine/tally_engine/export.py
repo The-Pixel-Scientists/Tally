@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import io
+import re
 
 from .datasets import Problem, formulas_as_text
 from .notes import figure_place, note_docx, note_html, plain_lines
@@ -155,6 +156,21 @@ def figures_of(items: list[dict]):
     return figure
 
 
+# What a Word or Excel file cannot hold (XML has no way to write it): one such character in an answer stopped the whole download.
+NOT_IN_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]+")
+
+
+def printable(v):
+    """The same words and figures, with a space for characters that a file cannot hold."""
+    if isinstance(v, str):
+        return NOT_IN_XML.sub(" ", v)
+    if isinstance(v, dict):
+        return {k: printable(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [printable(x) for x in v]
+    return v
+
+
 def edited(items: list[dict]) -> list[dict]:
     """The results with the headline and title a person gave each chart
     (#87), so every export names a chart as the page does. The rest of a
@@ -208,6 +224,9 @@ def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | N
     images = images or {}
     charts = charts or {}
     items = edited(items)
+    if fmt in ("docx", "xlsx", "pptx", "html"):
+        items, charts = printable(items), printable(charts)
+        figures_from = None if figures_from is None else printable(figures_from)
     figure = figures_of(figures_from if figures_from is not None else items)
     if fmt == "docx":
         return to_docx(items, meta, images, charts, figure, theme), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"

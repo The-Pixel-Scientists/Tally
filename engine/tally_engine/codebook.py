@@ -7,11 +7,13 @@ Excel workbook, which has a sheet of variables and a sheet of values in
 place of a section for each variable.
 
 The counts are of every case in the file, with no weight and no filter: a
-codebook describes the data, not an analysis of it. What people typed is
-never listed when most answers are one person's own.
+codebook describes the data, not an analysis of it. An answer somebody
+typed is listed only when enough others typed the same.
 """
 
 from __future__ import annotations
+
+import math
 
 import pandas as pd
 
@@ -19,9 +21,9 @@ from .datasets import code_key, json_value, missing_mask
 from .procedures import plain_code
 from .results import Result, col, fmt_n, fmt_num
 
-MOST_LISTED = 100                   # different values shown one by one
+MOST_LISTED = 100                   # different values with no label shown one by one
 SHORT_SCALE = 25                    # a rating with some of its points labelled, such as 0 to 10, is listed whole
-TYPED_REPEATS = 5                   # typed answers are listed where each has at least this many cases on average
+TYPED_REPEATS = 5                   # a typed answer fewer cases gave than this may be about one person, so it is only counted
 BATCH = 50                          # columns read at a time
 KINDS = {"number": "Number", "text": "Text", "date": "Date"}
 
@@ -51,39 +53,50 @@ def one(v: dict, series: pd.Series) -> dict:
     blank = series.isna()
     valid = series[~marked & ~blank]
     n, labels = len(valid), v.get("values") or {}
-    counts = {code_key(k): int(c) for k, c in valid.value_counts().items()} if v["type"] != "date" else {}
-    set_aside = {code_key(k): int(c) for k, c in series[marked & ~blank].value_counts().items()}
+    dates = v["type"] == "date"
+    def tally(cases):
+        return {json_value(k) if dates else code_key(k): int(c) for k, c in cases.value_counts().items()}
+    counts = tally(valid) if labels or not dates else {}
+    set_aside = tally(series[marked & ~blank])
     numbers, measured = v["type"] == "number", v["type"] == "number" and v["measure"] == "scale"
-    # What people typed is listed only where answers repeat, as a region's name does and a comment does not.
-    typed = 0 if numbers else sum(k not in labels for k in counts)
-    few = len(counts) <= MOST_LISTED and TYPED_REPEATS * typed <= n
     # A code with a label is part of the codebook whether or not anyone has it.
     codes = {code_key(plain_code(c) if isinstance(c, (int, float)) else c) for c in v.get("missing") or []}
-    lo, hi = v.get("missing_range") or (None, None)
+    least, most = v.get("missing_range") or (None, None)
     def aside(key):
         if key in codes or key in set_aside:
             return True
         try:
-            return v.get("missing_range") is not None and (lo is None or float(key) >= lo) and (hi is None or float(key) <= hi)
+            return v.get("missing_range") is not None and (least is None or float(key) >= least) and (most is None or float(key) <= most)
         except ValueError:
             return False
     named = [k for k in labels if not aside(k)]
-    listed = few and v["type"] != "date" and (not measured or (bool(named) and len(counts) <= SHORT_SCALE))
+    unnamed = [k for k in counts if k not in labels]
+    # What people typed is listed only where answers repeat, as a region's name does and a comment does not.
+    shown = unnamed if numbers else [k for k in unnamed if counts[k] >= TYPED_REPEATS]
+    most_typed = len(shown) > MOST_LISTED
+    if dates or most_typed or (measured and not (named and len(counts) <= SHORT_SCALE)):
+        shown = []
+    hidden = len(unnamed) - len(shown)
     rows = [{"value": k, "label": labels.get(k, ""), "n": counts.get(k, 0), "pct": 100 * counts.get(k, 0) / n if n else None}
-            for k in _in_order({*named, *(counts if listed else ())}, numbers)]
+            for k in _in_order({*named, *shown}, numbers)]
     gone = _in_order({*set_aside, *codes, *(k for k in labels if aside(k))}, numbers)
     if len(gone) > MOST_LISTED:                     # a long range of codes: the ones with a label, and the rest by their count
         gone = [k for k in gone if k in labels]
     rows += [{"value": k, "label": labels.get(k, ""), "n": set_aside.get(k, 0), "pct": None, "missing": True} for k in gone]
     said = ""
-    if n and numbers and (measured or not listed):
+    if n and measured:
         whole = bool((valid % 1 == 0).all())
-        ends = [fmt_n(x) if whole else fmt_num(x) for x in (float(valid.min()), float(valid.max()))]
-        said = f"From {ends[0]} to {ends[1]}, mean {fmt_num(float(valid.mean()))}" + (f", standard deviation {fmt_num(float(valid.std()))}" if n > 1 else "") + "."
-    elif n and v["type"] == "date":
+        lo, hi, mean, sd = (float(x) for x in (valid.min(), valid.max(), valid.mean(), valid.std() if n > 1 else 0))
+        size = sd or max(abs(lo), abs(hi))
+        places = min(10, max(2, 2 - math.floor(math.log10(size)))) if size else 2      # a measure of small amounts keeps its figures
+        ends = [fmt_n(x) if whole else fmt_num(x, places) for x in (lo, hi)]
+        said = f"From {ends[0]} to {ends[1]}, mean {fmt_num(mean, places)}" + (f", standard deviation {fmt_num(sd, places)}" if n > 1 else "") + "."
+    elif n and dates:
         said = f"From {str(json_value(valid.min()))[:10]} to {str(json_value(valid.max()))[:10]}."
-    elif n and not listed:
-        said = f"{fmt_n(len(counts))} different {'answer' if len(counts) == 1 else 'answers'}, not listed here."
+    elif hidden:
+        what = ("value" if numbers else "answer") + ("" if hidden == 1 else "s") + (" with no label" if numbers else "")
+        why = f"there are more than {MOST_LISTED} of them" if hidden > MOST_LISTED and not shown and (numbers or most_typed) else f"fewer than {TYPED_REPEATS} cases gave {'it' if hidden == 1 else 'each'}"
+        said = f"{fmt_n(hidden)} {'other ' if shown else ''}{what} {'is' if hidden == 1 else 'are'} not listed, as {why}."
     return {"rows": rows, "said": said, "valid": n, "marked": int((marked & ~blank).sum()), "blank": int(blank.sum()), "different": int(valid.nunique())}
 
 
@@ -105,15 +118,15 @@ def results(files, meta: dict, sheets: bool = False) -> list[dict]:
     entries = read(files, meta)
     every = Result("Variables")
     every.table("Every variable in the file", [col("name", "Name", "text"), col("label", "Label", "text"), col("kind", "Type", "text"), col("measure", "Measure", "text"),
-                              col("valid", "Cases with a value", "int"), col("marked", "Set as missing", "int"), col("blank", "Blank", "int"), col("codes", "Missing codes", "text")],
+                              col("valid", "Cases with a value", "int"), col("marked", "Set as missing", "int"), col("blank", "Blank", "int"), col("codes", "Missing codes", "text"), *([col("said", "In short", "text")] if sheets else [])],
                 [{"name": v["name"], "label": v.get("label") or "", "kind": KINDS[v["type"]], "measure": v["measure"].capitalize(),
-                  "valid": e["valid"], "marked": e["marked"], "blank": e["blank"], "codes": missing_words(v)} for v, e in entries],
+                  "valid": e["valid"], "marked": e["marked"], "blank": e["blank"], "codes": missing_words(v), **({"said": e["said"]} if sheets else {})} for v, e in entries],
                 ["Counts are of every case in the file, with no weight and no filter."])
     if sheets:
         values = Result("Values")
         values.table("Values", [col("name", "Variable", "text"), col("about", "Variable label", "text"), *VALUES[:2], col("missing", "Missing", "text"), *VALUES[2:]],
                      [{"name": v["name"], "about": v.get("label") or "", **row, "missing": "Yes" if row.get("missing") else ""} for v, e in entries for row in e["rows"]],
-                     ["Valid % leaves out the codes set as missing and the blanks. Measures, dates and typed answers have no list of values."])
+                     ["Valid % leaves out the codes set as missing and the blanks. What is not listed is described on the sheet of variables."])
         return [every.to_dict(), values.to_dict()]
     each = Result("Each variable")
     for v, e in entries:
