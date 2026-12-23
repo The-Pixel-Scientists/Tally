@@ -928,7 +928,8 @@ TABLE_STATS = (("count", "Count"), ("colpct", "Column %"), ("rowpct", "Row %"), 
            Slot("cols", "Columns (optional)", measures=CAT, types=("number", "text"), min=0, most=30),
            Slot("summary", "Summarise (optional)", measures=("scale", "ordinal"), min=0, hint="Leave empty for counts and percentages")],
     options=[Opt("stats", "Show", "checks", ["count", "colpct"], TABLE_STATS),
-             Opt("total", "Totals", "check", True)],
+             Opt("total", "Totals", "check", True),
+             Opt("chart", "Bar chart of the table", "check", False, hint="One for each row variable. It draws the average when there is something to summarise, or else the percentages; with neither ticked above, the first figure that is.")],
     about="A report table: counts, percentages or the mean of a measure, by rows and columns you choose.",
 )
 def tables(ctx, slots, o):
@@ -978,7 +979,8 @@ def tables(ctx, slots, o):
             return float(np.sum(xv * xw))
         return float(xv.min()) if stat == "min" else float(xv.max())
 
-    rows = []
+    drawn = next((s for s in ("mean", "median", "colpct", "rowpct") if s in chosen), chosen[0])        # the figure a chart of the table shows
+    rows, charts = [], []
     for rname in slots["rows"]:
         df = base.dropna(subset=[rname])
         rlev = ctx.levels(rname, df[rname])
@@ -996,8 +998,27 @@ def tables(ctx, slots, o):
                     idx = rpart.index.intersection(cp.index)
                     row[k] = cell(rpart.loc[idx], stat, ct_, row_total)
                 rows.append(row)
+        if o["chart"]:
+            mine = [r for r in rows[-len(blocks) * len(chosen):] if r["stat"] == labels[drawn] and not r["_total"]]
+            if len(clev) > 8 or len(mine) > 40:
+                res.notice(f"{ctx.short(rname)} has no chart: a chart takes up to 8 columns and 40 rows, and this table has {len(clev)} and {len(mine)}.", "info")
+            else:
+                share, name = drawn in ("colpct", "rowpct"), f"{labels[drawn]} of {ctx.short(sname)}" if sname and drawn not in ("count", "colpct", "rowpct") else labels[drawn]
+                series = [{"name": l if cname else name, "values": [r[k] for r in mine]} for k, l in zip(ckeys, clabels) if k != "total"]
+                found = [(r["row"], s["name"], v) for s in series for r, v in zip(mine, s["values"]) if v is not None and v == v]
+                if found:
+                    top = max(found, key=lambda t: t[2])
+                    where = f"“{top[0]}”" + (f" in “{top[1]}”" if cname else "")
+                    charts.append(told(bar_chart(f"{name} by {ctx.short(rname, 30)}" + (f" and {ctx.short(cname, 30)}" if cname else ""), [r["row"] for r in mine], series, x_label="" if len(mine) > 6 else ctx.short(rname), y_label=name,
+                                                 suffix="%" if share else "", decimals=1 if share else 0 if drawn in ("count", "validn") else 2, horizontal=len(mine) > 6),
+                                       headline=f"{name} was highest for {where}",
+                                       description=f"Bars for the {name[0].lower() + name[1:]} of each group of {ctx.short(rname)}" + (f", side by side for each group of {ctx.short(cname)}" if cname else "")
+                                                   + f". The highest is {fmt_num(top[2], 1 if share else 2)}{'%' if share else ''}, for {where}.",
+                                       n=int(df[sname].notna().sum()) if sname and drawn not in ("count", "colpct", "rowpct") else len(df)))
     title = (f"{ctx.short(sname)} by " if sname else "") + ", ".join(ctx.short(r, 30) for r in slots["rows"]) + (f" and {ctx.short(cname, 30)}" if cname else "")
     res.table(title, cols, rows, [weights_note(ctx, len(base)), ctx.base_note(groups_)], spanner=ctx.short(cname) if cname else "")
+    for c in charts:
+        res.chart(c)
     res.code = ctx.code_intro(need, ctx.counted_codes(groups_)) + (f"print(df.pivot_table(index={slots['rows']!r}, columns={cname!r}, values={sname!r}, aggfunc='mean', margins=True))\n" if sname else f"print(pd.crosstab([df[r] for r in {slots['rows']!r}], df[{cname!r}] if {cname!r} else 'All', margins=True))\n")
     return res
 

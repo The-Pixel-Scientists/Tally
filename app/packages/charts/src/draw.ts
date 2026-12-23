@@ -160,12 +160,12 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const series = c.series.slice(0, MAX_SERIES);
   const rows = series.flatMap((s, si) =>
     c.categories.map((cat, ci) => {
-      const value = s.values[ci] ?? 0;
+      const value = s.values[ci] ?? null;
       const lo = c.errors?.[si]?.[ci]?.[0];
       const hi = c.errors?.[si]?.[ci]?.[1];
-      return { category: cat, series: s.name, value, lo, hi, top: Math.max(value, hi ?? value) };
+      return { at: ci, category: cat, series: s.name, value: value ?? 0, lo, hi, top: Math.max(value ?? 0, hi ?? value ?? 0), empty: value === null };
     }),
-  );
+  ).filter((r) => !r.empty); // a group with nothing to show has no bar, which is not a bar of nought
   const names = series.map((s) => s.name);
   // Few bars stay slim rather than fill the width.
   const slim = c.categories.length * series.length <= 4;
@@ -196,7 +196,7 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
     );
   }
   if (!many && c.letters?.length) {
-    const lettered = rows.map((r, i) => ({ ...r, letters: c.letters![i] ?? '' }));
+    const lettered = rows.map((r) => ({ ...r, letters: c.letters![r.at] ?? '' }));
     // Above the figure over each bar, or past the end of a horizontal one; in the muted ink, as a note on the bar.
     marks.push(
       horizontal
@@ -769,6 +769,7 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
     y: { domain: rows.map((r) => r.key), tickFormat: (k: string) => left.label(names.get(k) ?? ''), label: null, tickSize: 0, padding: 0.4 },
     marks: [
       Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }),
+      c.ref ? Plot.ruleX([c.ref.value], { stroke: p.muted, strokeWidth: 1.5, strokeDasharray: '4 4' }) : null,
       Plot.ruleY(rows, { y: 'key', x1: 'lo', x2: 'hi', stroke: p.ink, strokeWidth: 2 }),
       Plot.dot(rows, {
         y: 'key',
@@ -782,7 +783,9 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
       }),
     ],
   });
-  return { plot, legend: [{ name: c.credible ? '95% credible interval' : '95% confidence interval', colour: p.ink, line: 'solid' }] };
+  const legend: LegendEntry[] = [{ name: c.credible ? '95% credible interval' : '95% confidence interval', colour: p.ink, line: 'solid' }];
+  if (c.ref) legend.push({ name: c.ref.label, colour: p.muted, line: 'dashed' });
+  return { plot, legend };
 }
 
 /**

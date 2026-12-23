@@ -21,6 +21,9 @@ The figures every analysis is checked against, and the R script that worked them
   `../test_known.py` reads. Run on its own, like the design script.
 - `make_cfa_reference.R` and `cfa_reference.json`: confirmatory factor analysis (lavaan, and survey
   for strata and clusters), which `../test_confirm.py` reads. Run on its own, like the design script.
+- `make_effects_reference.R` and `effects_reference.json`: what each regression predicts across a
+  measure, with its band (effects), and ranked distributions (`ecdf`), which `../test_every_chart.py`
+  reads. Run on its own, like the design script.
 
 R is needed only to run the script again. The tests themselves, on GitHub and on your computer, read
 `reference.json` and need no R.

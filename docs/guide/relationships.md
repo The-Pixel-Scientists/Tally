@@ -48,6 +48,7 @@ What goes in its boxes:
 Its options:
 
 - **Also show the plain correlations**: on to start with.
+- **Chart: a scatter plot for two measures, a grid of the correlations for more**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

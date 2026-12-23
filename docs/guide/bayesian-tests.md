@@ -186,6 +186,7 @@ Its options:
 
 - **Sizes expected beforehand (the prior)**: “Medium (the usual choice)” (to start with), “Wide” or “Very wide”. How large an effect you thought likely before seeing the data. A wider prior expects larger effects, and so counts a small one as weaker evidence.
 - **Show how the answer changes with the prior**: on to start with.
+- **Chart of the estimates with their 95% intervals**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

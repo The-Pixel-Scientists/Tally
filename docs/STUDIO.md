@@ -4,7 +4,7 @@ What Tally's Report workspace grows into after v1.0: a chart built for each
 test, an editor to finish it, and reports that export cleanly. The
 [roadmap](ROADMAP.md) says when.
 
-Last updated 20 December 2026.
+Last updated 23 December 2026.
 
 ## Where it lives
 
@@ -35,10 +35,10 @@ Tally's charts can use it unchanged.
 
 ## The chart for each family
 
-The engine draws eight kinds of chart today: bar, histogram, box, scatter,
-line, heat map, forest and line segments. The studio adds about a dozen
-more. A chart only draws figures the engine has already worked out and
-checked against R.
+The engine began with eight kinds of chart: bar, histogram, box, scatter,
+line, heat map, forest and line segments. The studio added fourteen more.
+Every analysis has at least one, and a test keeps it so. A chart only draws
+figures the engine has already worked out and checked against R.
 
 | Family | What the studio draws |
 | --- | --- |

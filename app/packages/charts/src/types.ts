@@ -10,7 +10,8 @@ export interface BarChart {
   x_label: string;
   y_label: string;
   categories: string[];
-  series: { name: string; values: number[] }[];
+  /** A value of null is a group with nothing to show: no bar, and a blank in the table. */
+  series: { name: string; values: (number | null)[] }[];
   stacked: boolean;
   horizontal: boolean;
   suffix: string;
@@ -340,6 +341,8 @@ export interface DotChart {
   x_label: string;
   rows: { label: string; est: number; lo: number; hi: number; n?: number }[];
   decimals: number;
+  /** The figure the estimates are read against, such as the value a mean is tested against: a dashed line. */
+  ref?: { value: number; label: string };
 }
 
 /**

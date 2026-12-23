@@ -589,10 +589,11 @@ def mosaic_chart(title, rows, cols, widths, heights, *, x_label="", y_label="", 
             "widths": widths, "heights": heights, "decimals": decimals}
 
 
-def dot_chart(title, rows, *, x_label="", decimals=2):
+def dot_chart(title, rows, *, x_label="", decimals=2, ref=None):
     """Estimates as dots with their 95% intervals as lines, one row each:
-    rows: [{"label", "est", "lo", "hi", "n"?}]."""
-    return {"kind": "dots", "title": title, "x_label": x_label, "rows": rows, "decimals": decimals}
+    rows: [{"label", "est", "lo", "hi", "n"?}]. ref: {"value", "label"}, a
+    dashed line at the figure they are read against, such as a test value."""
+    return {"kind": "dots", "title": title, "x_label": x_label, "rows": rows, "decimals": decimals, **({"ref": ref} if ref else {})}
 
 
 def estimation_chart(title, groups, difference, *, y_label="", decimals=2, limit=300, seed=1):

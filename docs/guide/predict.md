@@ -11,6 +11,7 @@ The rest of this guide is in the [index](README.md).
 - Generalised linear models cover Poisson, negative binomial (with theta estimated, as `MASS::glm.nb` does), Gamma with a log link, and probit models.
 - Multinomial regression is checked against `nnet::multinom`. Ordinal regression is the proportional odds model, checked against `MASS::polr` and `ordinal::clm`.
 - The unit a predictor is in does not change a result. An income in pounds and the same income in thousands give the same test. A model with odds or rate ratios asks for a larger unit when a ratio for one whole unit would be too large to write down. Some of the code under **The method in Python** fits a model in a way that can stop short with large numbers, and says so when a predictor has them.
+- **Predicted values** hold every other predictor at its average, groups at their share of the cases. The bands are for the average outcome, not for one new case. They match R's `effects` package. With a weight on they are design-based.
 - Mixed models are fitted by REML unless you turn it off. They take a random intercept and optionally a random slope, and give the intraclass correlation. They are checked against `lme4::lmer`. GEE offers exchangeable, independent and AR(1) working correlations. The first two are checked against geepack.
 - Mediation gives the indirect effect a × b with a percentile bootstrap interval (seeded, so it repeats exactly) and the Sobel test. Moderation centres both predictors and gives simple slopes at the mean and one standard deviation either side, checked against `emmeans::emtrends`.
 - With a weight on, linear, logistic, count, ordinal and multinomial models are survey-weighted, with design-based standard errors (`svyglm`, quasi-binomial and quasi-Poisson). Mixed models, GEE and mediation run unweighted and say so.
@@ -39,6 +40,7 @@ Its options:
 - **Checks: collinearity (VIF), Durbin-Watson, unusual cases**: on to start with.
 - **Residual charts**: on to start with.
 - **Coefficient plot with 95% intervals**: off to start with. Each predictor's standardised coefficient (Beta) with its interval, against a line at zero, so predictors in different units can be compared. With fixed effects it draws B instead.
+- **Predicted values across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -60,7 +62,7 @@ Its options:
 
 - **Category to predict (empty: the higher one)**: text.
 - **Charts: odds ratios and ROC curve**: on to start with.
-- **Predicted chances across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: the model's chance of the outcome across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.
+- **Predicted chances across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -82,7 +84,8 @@ What goes in its boxes:
 Its options:
 
 - **Kind of outcome**: “A count (Poisson)” (to start with), “A count with extra spread (negative binomial)”, “A positive, skewed amount (gamma)”, “Yes or no, coded 0 and 1 (logit)”, “Yes or no, coded 0 and 1 (probit)” or “An ordinary measure (normal)”.
-- **Chart of the ratios**: on to start with.
+- **Chart of the ratios or coefficients**: on to start with.
+- **Predicted values across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -101,6 +104,8 @@ What goes in its boxes:
 Its options:
 
 - **Reference category (empty: the first)**: text.
+- **Chart of the relative risk ratios**: on to start with.
+- **Predicted chance of each category across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. For an outcome of up to eight categories.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -119,6 +124,8 @@ What goes in its boxes:
 Its options:
 
 - **Link**: “Logit (proportional odds)” (to start with) or “Probit”.
+- **Chart of the odds ratios or coefficients**: on to start with.
+- **Predicted chance of each category across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. For an outcome of up to eight categories.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -139,6 +146,7 @@ What goes in its boxes:
 Its options:
 
 - **Estimate by REML (the usual choice)**: on to start with.
+- **Chart of the fixed effects**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -159,6 +167,7 @@ Its options:
 
 - **Kind of outcome**: “An ordinary measure” (to start with), “Yes or no, coded 0 and 1” or “A count”.
 - **How a cluster's cases relate**: “All equally alike (exchangeable)” (to start with), “Unrelated (independence)” or “Nearer in order, more alike (AR 1)”.
+- **Chart of the coefficients or ratios**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

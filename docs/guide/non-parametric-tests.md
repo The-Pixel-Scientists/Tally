@@ -43,6 +43,7 @@ Its options:
 
 - **Expected share (0 to 1)**: a number from 0.0001 to 0.9999; 0.5 to start with.
 - **Category to count (empty: the first)**: text.
+- **Chart of the share with its 95% interval, beside the expected one**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -57,6 +58,7 @@ What goes in its boxes:
 Its options:
 
 - **Cut point**: “Median” (to start with) or “Mean”.
+- **Chart of the values in order, with the cut point**: on to start with. The first 200 cases, in a longer file.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -91,6 +93,7 @@ Its options:
 - **Second group**: text.
 - **Box plot**: on to start with.
 - **Medians with 95% intervals**: off to start with. Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals.
+- **Ranked distributions: the share of each group at or below each value**: off to start with. Every case in order, a stepped line for each group. A line that stays below the others is a group whose values tend to be higher, which is what this test looks for. For up to eight groups.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -108,6 +111,7 @@ Its options:
 - **Which groups differ (Dunn's test, Bonferroni)**: on to start with.
 - **Box plot**: on to start with.
 - **Medians with 95% intervals**: off to start with. Adds a distribution-free interval for each group's median to the table, and draws the medians with their intervals, naming the pairs Dunn's test finds different.
+- **Ranked distributions: the share of each group at or below each value**: off to start with. Every case in order, a stepped line for each group. A line that stays below the others is a group whose values tend to be higher, which is what this test looks for. For up to eight groups.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -119,6 +123,10 @@ What goes in its boxes:
 
 - **What you measured** (one or more): ordinal or scale measures, numbers only.
 - **Groups to compare** (one): any measure, numbers or text.
+
+Its options:
+
+- **Chart of the share of each group above the overall median**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -134,7 +142,7 @@ What goes in its boxes:
 Its options:
 
 - **Also run the sign test**: on to start with.
-- **Slope chart: each case's two values joined by a line**: off to start with. Shows how each case moved from the first measure to the second (a random 200 in a larger file), coloured by whether it went up or down, with the two medians and their distribution-free intervals.
+- **Slope chart: each case's two values joined by a line**: on to start with. Shows how each case moved from the first measure to the second (a random 200 in a larger file), coloured by whether it went up or down, with the two medians and their distribution-free intervals.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -149,7 +157,7 @@ What goes in its boxes:
 Its options:
 
 - **Compare each pair (Wilcoxon, Bonferroni)**: on to start with.
-- **Medians with 95% intervals**: off to start with. Adds a distribution-free interval for each measure's median to the table, and draws the medians with their intervals in order.
+- **Medians with 95% intervals**: on to start with. Adds a distribution-free interval for each measure's median to the table, and draws the medians with their intervals in order.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
@@ -161,6 +169,10 @@ What goes in its boxes:
 
 - **Yes-or-no variables** (three or more): any measure, numbers or text.
 
+Its options:
+
+- **Bar chart of the shares**: on to start with.
+
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 
 ### McNemar test
@@ -171,6 +183,10 @@ What goes in its boxes:
 
 - **First yes-or-no variable** (one): any measure, numbers or text.
 - **Second yes-or-no variable** (one): any measure, numbers or text.
+
+Its options:
+
+- **Bar chart of the two shares**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

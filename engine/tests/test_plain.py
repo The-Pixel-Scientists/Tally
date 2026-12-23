@@ -52,7 +52,7 @@ def test_suggestions_say_what_the_test_does_and_come_with_a_chart(study):
     s = study(data("study"), known={**KNOWN, "q1": {"measure": "ordinal"}, "q2": {"measure": "ordinal"}})
     got = {x["procedure"]: x for x in chooser.suggest(s.meta, "repeated", {"measures": ["q1", "q2"]})}
     assert "went up or down" in got["wilcoxon"]["why"] and "Wilcoxon" not in got["wilcoxon"]["why"]
-    assert got["wilcoxon"]["options"].get("slope") is True
+    assert [c["kind"] for c in s.run("wilcoxon", got["wilcoxon"]["options"], **got["wilcoxon"]["slots"]).charts()] == ["slope"]
     described = chooser.suggest(s.meta, "describe", {"vars": ["score1"]})
     assert described[0]["procedure"] == "descriptives" and described[0]["options"].get("chart") is True
     assert "numbers" in described[0]["why"]

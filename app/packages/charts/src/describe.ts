@@ -53,7 +53,7 @@ function cap(rows: string[][], what: string): { rows: string[][]; note?: string 
 export function chartTable(chart: Chart): ChartTable | null {
   switch (chart.kind) {
     case 'bar': {
-      const v = (x: number | undefined) => (x === undefined ? '' : `${fixed(x, chart.decimals)}${chart.suffix}`);
+      const v = (x: number | null | undefined) => (x === undefined || x === null ? '' : `${fixed(x, chart.decimals)}${chart.suffix}`);
       const rows = chart.categories.map((cat, ci) => [
         cat,
         ...chart.series.map((s, si) => {
@@ -286,7 +286,7 @@ export function describeChart(chart: Chart): string {
     case 'rain':
       return `Raincloud plot of ${chart.x_label || 'values'}${chart.groups.length > 1 ? ` for ${plural(chart.groups.length, 'group')}` : ''}: for each, a curve for the shape of the spread, a box for the middle half of the cases with a line at the median (${list(chart.groups.map((g) => `${g.name}, ${auto(g.median)}`))}), and the cases as points.${chart.note ? ` ${chart.note}` : ''}`;
     case 'dots':
-      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its 95% ${chart.credible ? 'credible' : 'confidence'} interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.`;
+      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its 95% ${chart.credible ? 'credible' : 'confidence'} interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.${chart.ref ? ` A dashed line marks ${chart.ref.label}.` : ''}`;
     case 'estimation': {
       const d = chart.difference;
       const zero = d.lo > 0 || d.hi < 0 ? 'does not include zero' : 'includes zero';
