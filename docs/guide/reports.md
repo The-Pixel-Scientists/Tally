@@ -119,11 +119,33 @@ Report stay as they are.
   group has fewer than 30 cases: its figures are uncertain, and its answers
   can point to a person.
 
+### The data itself
+
+**Download** on the Data page saves the open file with every change you have
+made to it: computed variables, recodes, labels and missing codes. The file
+you first opened is never written over unless you choose its name and place.
+
+| Download | What you get |
+|---|---|
+| SPSS file | Codes, with labels, measures, decimals and missing codes |
+| Excel workbook | Codes, and a second sheet that says what they mean |
+| Excel workbook with labels, CSV with labels | Labels in place of codes |
+| CSV | Codes alone, for any program |
+| Parquet | Codes alone, for Python or R, with numbers and dates kept as they are |
+
+- Every case is in the file, whatever filter is on. To send only some of them,
+  use **Select cases** to delete the rest first, then undo that afterwards.
+- A weight goes as an ordinary variable. SPSS does not switch it on by itself:
+  choose **Weight Cases** there.
+- SPSS holds less than Tally in a few places. It takes three missing codes for
+  a variable, or a range and one more; it keeps no labels or missing codes on
+  dates; and it refuses a few names, such as `to` and `by`. Tally fits what it
+  can, writes the file, and says what changed.
+
 ### A codebook
 
-**Codebook** on the Data page downloads a description of the data itself, to
-send with a file or keep beside it. It opens with a table of every variable:
-its name, label, type and measure, how many cases have a value, how many are
+The lower half of the same menu makes a description of the data, to send with
+a file or keep beside it. It opens with a table of every variable: its name, label, type and measure, how many cases have a value, how many are
 set as missing or blank, and the codes that mean missing. Then each variable
 has its own section, with its values, their labels, and the count and share
 of each.

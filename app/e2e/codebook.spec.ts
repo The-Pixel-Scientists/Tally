@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The codebook with the real engine, downloaded as a web page from the Data
-// workspace: every variable, with its labels, missing codes and counts.
+// Downloads from the Data workspace with the real engine: the codebook as a
+// web page, with every variable, its labels, missing codes and counts, and the
+// data as an SPSS file, opened again in Tally.
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -33,7 +34,7 @@ test('the codebook has every variable, its labels and its missing codes', async 
   await own.click();
   await expect(own).toHaveAttribute('aria-current', 'true');
 
-  await page.getByRole('button', { name: 'Codebook', exact: true }).click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
   await expect(page.getByRole('menu')).toBeVisible();
   expect((await new AxeBuilder({ page }).include('[role=menu]').analyze()).violations).toEqual([]);
   const saved = page.waitForEvent('download');
@@ -42,6 +43,22 @@ test('the codebook has every variable, its labels and its missing codes', async 
   expect(book.suggestedFilename()).toBe('e2e codebook codebook.html');
   const path = info.outputPath('codebook.html');
   await book.saveAs(path);
+
+  // An SPSS name cannot be "to", so the file is made with another and says so.
+  await engine('POST', `/files/${file.id}/transform`, { op: 'variable', name: 'gender', rename: 'to' });
+  await page.reload();
+  await own.click();
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  const data = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: /^SPSS file/ }).click();
+  const sav = await data;
+  expect(sav.suggestedFilename()).toBe('e2e codebook.sav');
+  await expect(page.getByText('Downloaded e2e codebook.sav. SPSS does not take some of the names, so to is to_.')).toBeVisible();
+  const savPath = info.outputPath('data.sav');
+  await sav.saveAs(savPath);
+  const opened = await engine<{ file: { id: string } }>('POST', '/files/open', { path: savPath, name: 'e2e codebook from SPSS' });
+  const { file: again } = await engine<{ file: { variables: { name: string }[] } }>('GET', `/files/${opened.file.id}`);
+  expect(again.variables.find((v) => v.name === 'region')).toMatchObject({ label: 'Region', values: { 1: 'North', 2: 'South', 3: 'East', 4: 'West' }, missing: [4] });
 
   await page.setContent(readFileSync(path, 'utf-8'));
   await expect(page.getByRole('heading', { level: 1, name: 'Codebook' })).toBeVisible();

@@ -1468,6 +1468,13 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
     if fmt == "xlsx":
         if len(df) > 1_048_575:
             raise Problem("That file has more rows than an Excel sheet can hold. Download it as CSV or SPSS.")
+        if len(df.columns) > 16_384:
+            raise Problem("That file has more variables than an Excel sheet can hold. Download it as CSV or SPSS.")
+        from .codebook import missing_words
+        from .export import NOT_IN_XML
+        texts = [col for col in df.columns if by_name[col]["type"] == "text"]
+        if texts:                               # a character Excel cannot hold would stop the whole file
+            df = df.assign(**{col: df[col].str.replace(NOT_IN_XML, " ", regex=True) for col in texts})
         buf = io.BytesIO()
         with pd.ExcelWriter(buf, engine="openpyxl") as w:
             df.to_excel(w, index=False, sheet_name="Data")
@@ -1475,33 +1482,11 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
                 book = pd.DataFrame(
                     [{"Variable": v["name"], "Label": v["label"], "Measure": v["measure"],
                       "Value labels": "; ".join(f"{a} = {b}" for a, b in (v.get("values") or {}).items()),
-                      "Missing": ", ".join(str(m) for m in v.get("missing") or [])} for v in meta["variables"]])
+                      "Missing": missing_words(v)} for v in meta["variables"]])
                 book.to_excel(w, index=False, sheet_name="Variables")
             formulas_as_text(w.book)
         return buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
     if fmt == "sav":
-        import pyreadstat
-
-        value_labels, ranges, measures = {}, {}, {}
-        for v in meta["variables"]:
-            if v.get("values") and v["type"] == "number":
-                value_labels[v["name"]] = {float(a): b for a, b in v["values"].items() if re.fullmatch(r"-?\d+(\.\d+)?", a)}
-            elif v.get("values"):
-                value_labels[v["name"]] = dict(v["values"])
-            rs = [m for m in v.get("missing") or []][:3]
-            if v.get("missing_range") and v["type"] == "number":
-                lo, hi = v["missing_range"]
-                rs = [{"lo": -math.inf if lo is None else lo, "hi": math.inf if hi is None else hi}] + rs[:1]
-            if rs:
-                ranges[v["name"]] = rs
-            measures[v["name"]] = v["measure"]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "data.sav")
-            out = df.copy()
-            for col in out.columns:
-                if by_name[col]["type"] == "text":
-                    out[col] = out[col].fillna("")
-            pyreadstat.write_sav(out, path, column_labels={v["name"]: v["label"] for v in meta["variables"]},
-                                 variable_value_labels=value_labels, missing_ranges=ranges, variable_measure=measures)
-            return Path(path).read_bytes(), "application/octet-stream", "sav"
+        from .spss import to_sav
+        return to_sav(df, meta)[0], "application/octet-stream", "sav"
     raise Problem("Choose CSV, Excel, SPSS or Parquet.")

@@ -71,6 +71,7 @@ import tempfile
 import time
 import sys
 import traceback
+from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -246,7 +247,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     if token:
         app.add_middleware(Guard, token=token, port=port)
     app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "Content-Range"],
-                       expose_headers=["Content-Disposition", "X-File-Bytes", "Range"])
+                       expose_headers=["Content-Disposition", "X-File-Bytes", "X-Notes", "Range"])
 
     def files_for(_request: Request) -> Files:
         return the_files
@@ -696,11 +697,17 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         """The folder Tally keeps its own files in, never a place to save to."""
         return str(files.store.dir) if getattr(files.store, "dir", None) else None
 
-    def send(files, data: bytes, ctype: str, file_name: str, path):
-        """The download to the browser, or with path written there."""
+    def send(files, data: bytes, ctype: str, file_name: str, path, notes=()):
+        """The download to the browser, or with path written there. notes:
+        what a person should know about the file, in words: beside where it
+        was saved, or in a header of the download."""
         if path is None:
-            return attachment(data, ctype, file_name)
-        return {"saved": write_to(path, file_name.rsplit(".", 1)[-1], lambda f: f.write(data), keep_out(files))}
+            sent = attachment(data, ctype, file_name)
+            if notes:
+                sent.headers["X-Notes"] = quote(json.dumps(list(notes), ensure_ascii=False))
+            return sent
+        saved = write_to(path, file_name.rsplit(".", 1)[-1], lambda f: f.write(data), keep_out(files))
+        return {"saved": saved, **({"notes": list(notes)} if notes else {})}
 
     def download_data(files, file_id: str, format: str, labels: bool, path=None):
         from .datasets import export_frame
@@ -720,6 +727,11 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             except BaseException:
                 os.unlink(out.name)
                 raise
+        if format == "sav":
+            from .spss import to_sav
+
+            data, notes = to_sav(files.read_frame(meta), meta)
+            return send(files, data, "application/octet-stream", f"{name}.sav", path, notes)
         data, ctype, ext = export_frame(files.read_frame(meta), meta, format, bool(labels))
         return send(files, data, ctype, f"{name}.{ext}", path)
 
