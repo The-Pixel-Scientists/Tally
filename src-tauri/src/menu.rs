@@ -266,10 +266,15 @@ pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
 
 fn choose<R: Runtime>(app: &AppHandle<R>, id: &str, front: Option<WebviewWindow<R>>) {
     match id {
+        // On a thread of its own: on Windows a window made by the thread that
+        // handles events can wait on itself for ever.
         NEW_WINDOW => {
-            if let Err(e) = new_window(app) {
-                crate::log::shell(format!("could not open a window: {e}"));
-            }
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = new_window(&app) {
+                    crate::log::shell(format!("could not open a window: {e}"));
+                }
+            });
         }
         OPEN => {
             let handle = app.clone();

@@ -122,7 +122,8 @@ jobs:
     needs: [ready, plugin-room]
     if: needs.ready.outputs.ready == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # The Intel Mac takes about an hour when it makes the full installers too.
+    timeout-minutes: 100
     env:
       # The Windows runners have python but no python3.
       PY: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
