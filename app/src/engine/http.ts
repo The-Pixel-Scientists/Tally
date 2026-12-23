@@ -50,12 +50,14 @@ export function httpEngine(info: () => EngineInfo): Engine {
   const f = (id: string) => `/files/${encodeURIComponent(id)}`;
 
   /** A route that answers with a file rather than JSON. */
-  async function download(path: string, body: unknown): Promise<Blob> {
+  const download = async (path: string, body: unknown): Promise<Blob> => (await sent(path, { method: 'POST', body: JSON.stringify(body) })).blob();
+
+  async function sent(path: string, request: { method: string; body?: string }): Promise<Response> {
     const { state, baseUrl, token } = info();
     if (state !== 'ready') throw new EngineError(t('The engine is starting. Try again in a moment.'), 503);
     let response: Response;
     try {
-      response = await fetch(baseUrl + path, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      response = await fetch(baseUrl + path, { ...request, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
     } catch {
       throw new EngineError(t('The engine stopped before it answered. It restarts by itself.'), 0);
     }
@@ -63,7 +65,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       throw new EngineError(data.error ?? t('The engine answered {status}.', { status: String(response.status) }), response.status, data);
     }
-    return response.blob();
+    return response;
   }
 
   async function part(name: string): Promise<ArrayBuffer> {
@@ -170,6 +172,15 @@ export function httpEngine(info: () => EngineInfo): Engine {
       return download(`${f(id)}/output/export`, request);
     },
     reportBlocks: (id, request) => call<ReportBlocks>('POST', `${f(id)}/output/export`, { format: 'blocks', ...request }),
+    downloadData: async (id, request) => {
+      if (request.path) {
+        const { saved, notes } = await call<{ saved: string; notes?: string[] }>('POST', `${f(id)}/download`, request);
+        return { file: saved, notes: notes ?? [] };
+      }
+      const response = await sent(`${f(id)}/download?format=${request.format}&labels=${Number(request.labels)}`, { method: 'GET' });
+      const notes = response.headers.get('X-Notes');
+      return { file: await response.blob(), notes: notes ? (JSON.parse(decodeURIComponent(notes)) as string[]) : [] };
+    },
     codebook: async (id, request) => {
       if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/codebook`, request)).saved;
       return download(`${f(id)}/codebook`, request);

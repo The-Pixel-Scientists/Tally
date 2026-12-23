@@ -45,9 +45,11 @@ reading it, and you choose whether to go ahead.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step.
 
-The **Codebook** menu downloads a description of the file for whoever uses the
-data next: Word, Excel, a web page, or a PDF in the desktop app.
-[A codebook](guide/reports.md#a-codebook) says what is in it.
+The **Download** menu saves the data itself, for SPSS, Excel, R, Python or
+anything that reads CSV. It also makes a codebook, a description of the file
+for whoever uses the data next: Word, Excel, a web page, or a PDF in the
+desktop app. [The data itself](guide/reports.md#the-data-itself) and
+[A codebook](guide/reports.md#a-codebook) say what is in each.
 
 The **Change** menu holds the rest: compute a variable, recode values, cut into
 bands, select or sort cases, weight cases (with a survey design if you have

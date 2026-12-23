@@ -12,7 +12,7 @@ import type { DataFile } from '../engine/types.ts';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ChangeMenu } from './ChangeMenu.tsx';
 import { CheckView, checkCount, useCheck } from './CheckView.tsx';
-import { CodebookMenu } from './CodebookMenu.tsx';
+import { DownloadMenu } from './DownloadMenu.tsx';
 import { DataGrid } from './DataGrid.tsx';
 import { StepsView } from './StepsView.tsx';
 import { VariablesView } from './VariablesView.tsx';
@@ -88,7 +88,7 @@ function OpenFile({ file }: { file: DataFile }) {
                 {t('Show value labels')}
               </label>
             )}
-            <CodebookMenu file={file} />
+            <DownloadMenu file={file} />
             <ChangeMenu file={file} />
           </div>
         }

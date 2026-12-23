@@ -152,6 +152,8 @@ export interface Engine {
   setReportTheme(id: string, theme: EngineTheme | null): Promise<DataFile>;
   /** The kept results as a report's blocks, in the words the Word export uses, for the page to lay out as a PDF. */
   reportBlocks(id: string, request: { only?: string; made?: string; charts: Record<string, { description: string; table: ChartTable | null }> }): Promise<ReportBlocks>;
+  /** The data itself, every case of it. notes: what the format could not hold as it is, in words. With a path, the engine writes it there and file says where. */
+  downloadData(id: string, request: { format: 'sav' | 'xlsx' | 'csv' | 'parquet'; labels: boolean; path?: string }): Promise<{ file: Blob | string; notes: string[] }>;
   /** The codebook: every variable with its labels, missing codes and counts. With a path, the engine writes it there and answers with where. */
   codebook(id: string, request: { format: 'docx' | 'xlsx' | 'html'; theme?: EngineTheme | null; path?: string }): Promise<Blob | string>;
   /** The codebook as blocks, for the page to lay out as a PDF. */
