@@ -10,7 +10,7 @@ belonged to running a shared web service has been taken out.
 
 ## What it does
 
-- **Opens a data file** (CSV, Excel, OpenDocument, SPSS, Stata, SAS, Parquet, JSON) or a pasted table and keeps it as Parquet with a note of
+- **Opens a data file** (CSV, Excel, OpenDocument, SPSS, jamovi, Stata, SAS, Parquet, JSON) or a pasted table and keeps it as Parquet with a note of
   what each variable is: its label, measure, value labels and missing codes.
 - **Changes it** through the Data menu (Compute, Recode, Select cases, Weight cases, Split, Aggregate,
   Merge and the rest), each change kept as a step and undoable,

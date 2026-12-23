@@ -46,7 +46,8 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
       measure: type === 'text' && measure === 'scale' ? 'nominal' : measure,
       ...(type !== variable.type ? { type } : {}),
       values: Object.fromEntries(values.filter(([k, l]) => k.trim() && l.trim()).map(([k, l]) => [k.trim(), l.trim()])),
-      missing: parseCodes(missing, numeric),
+      // Sent only when it was typed in: a long list, or a code with a comma in it, would not come back the same.
+      ...(missing !== variable.missing.join(', ') ? { missing: parseCodes(missing, numeric) } : {}),
     });
     setSaving(false);
     if (ok) onClose();

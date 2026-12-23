@@ -96,6 +96,7 @@ pub const OPEN_FILTERS: &[(&str, &[&str])] = &[
             "sav",
             "zsav",
             "por",
+            "omv",
             "dta",
             "sas7bdat",
             "xpt",
@@ -109,8 +110,8 @@ pub const OPEN_FILTERS: &[(&str, &[&str])] = &[
     (
         "Data files",
         &[
-            "csv", "tsv", "txt", "xlsx", "xls", "ods", "sav", "zsav", "por", "dta", "sas7bdat",
-            "xpt", "parquet", "json", "sql",
+            "csv", "tsv", "txt", "xlsx", "xls", "ods", "sav", "zsav", "por", "omv", "dta",
+            "sas7bdat", "xpt", "parquet", "json", "sql",
         ],
     ),
     ("Tally projects", &["tally"]),
@@ -438,6 +439,7 @@ mod tests {
             "csv",
             "xlsx",
             "sav",
+            "omv",
             "dta",
             "sas7bdat",
             "parquet",

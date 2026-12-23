@@ -161,7 +161,7 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
       <input
         ref={picker}
         type="file"
-        accept=".csv,.tsv,.txt,.xlsx,.xlsm,.ods,.sav,.zsav,.por,.dta,.sas7bdat,.xpt,.parquet,.json,.jsonl,.ndjson,.sql,.tallyplugin"
+        accept=".csv,.tsv,.txt,.xlsx,.xlsm,.ods,.sav,.zsav,.por,.omv,.dta,.sas7bdat,.xpt,.parquet,.json,.jsonl,.ndjson,.sql,.tallyplugin"
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"

@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import duck, survey
-from .datasets import BASES, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
+from .datasets import BASES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
@@ -432,7 +432,7 @@ def edit_variable(meta, df, o):
     if "values" in o and isinstance(o["values"], dict):
         var["values"] = {code_key(_value(k)): clean_name(v, 200) for k, v in o["values"].items() if str(k).strip() != "" and clean_name(v, 200)}
     if "missing" in o:
-        var["missing"] = [m for m in (_value(x) for x in (o["missing"] or [])) if m is not None][:20]
+        var["missing"] = [m for m in (_value(x) for x in (o["missing"] or [])) if m is not None][:MOST_MISSING]
     if "missing_range" in o:
         r = o["missing_range"]
         var["missing_range"] = None if not r or (r[0] in (None, "") and r[1] in (None, "")) else [None if r[0] in (None, "") else float(r[0]), None if r[1] in (None, "") else float(r[1])]
@@ -798,7 +798,7 @@ def missing_codes(meta, df, o):
             if code is not None and code != "" and code not in have and not (var["type"] == "number" and not isinstance(code, float)):
                 have.append(code)
         if have != list(var.get("missing") or []):
-            var["missing"] = have[:20]
+            var["missing"] = have[:MOST_MISSING]
             done += 1
     if not done:
         raise Problem("There is nothing to mark as missing.")

@@ -23,9 +23,14 @@ You can change this at any time in Preferences (Ctrl+,).
 
 Choose **Open a file…** (Ctrl+O), drop a file on the window, or paste a table
 copied from a spreadsheet. Tally reads CSV and other text files, Excel,
-OpenDocument, SPSS, Stata, SAS, Parquet and JSON, and Fairfold's
+OpenDocument, SPSS, jamovi, Stata, SAS, Parquet and JSON, and Fairfold's
 [warehouse snapshot](guide/fairfold-snapshot.md). Variable and value labels come
-across from SPSS and Stata files, and missing-value codes from SPSS.
+across from SPSS, jamovi and Stata files, and missing-value codes from SPSS and
+jamovi.
+
+A jamovi file (.omv) brings its data, with computed variables as they stood and
+any filter still on. Its analyses stay behind, so run those again in Tally. If
+the file has a weight, switch it on again under **Change**, **Weight cases**.
 
 To try Tally before using your own data, choose **Try the sample survey**. It is
 600 made-up respondents to a clinic survey, with labels on every question.

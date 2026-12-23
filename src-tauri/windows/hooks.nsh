@@ -43,6 +43,7 @@
   !insertmacro ${MACRO} "sav"
   !insertmacro ${MACRO} "zsav"
   !insertmacro ${MACRO} "por"
+  !insertmacro ${MACRO} "omv"
   !insertmacro ${MACRO} "dta"
   !insertmacro ${MACRO} "sas7bdat"
   !insertmacro ${MACRO} "xpt"

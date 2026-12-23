@@ -156,7 +156,7 @@ function EmptyData({ onOpenFile }: { onOpenFile: () => void }) {
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
       <Icon name="open" className="size-8 text-muted" />
       <h1 className="text-xl font-semibold">{t('Open a file to begin')}</h1>
-      <p className="max-w-sm text-muted">{t('CSV, SPSS, Stata, SAS, Excel, OpenDocument, JSON and Parquet files open here. Use the plus beside Files, drop a file on this window, or paste a table copied from a spreadsheet.')}</p>
+      <p className="max-w-sm text-muted">{t('CSV, SPSS, jamovi, Stata, SAS, Excel, OpenDocument, JSON and Parquet files open here. Use the plus beside Files, drop a file on this window, or paste a table copied from a spreadsheet.')}</p>
       <div className="mt-3 flex flex-wrap justify-center gap-2">
         <Button variant="primary" onClick={onOpenFile} aria-keyshortcuts="Control+O Meta+O">
           {t('Open a file…')}

@@ -1,5 +1,5 @@
-"""More ways in (readers.py): OpenDocument spreadsheets, JSON and JSON
-Lines, and a table pasted from the clipboard."""
+"""More ways in (readers.py): OpenDocument spreadsheets, jamovi files, JSON
+and JSON Lines, and a table pasted from the clipboard."""
 
 import json
 import zipfile
@@ -64,6 +64,99 @@ def test_an_ods_sheet_arrives_with_its_kinds(tmp_path):
     assert df["town"].tolist() == ["Leeds", "Hull & York", "Leeds"] and pd.Timestamp(df["seen"][0]) == pd.Timestamp("2026-03-01")
     first, _, told = read_upload(path, "s.ods", None)
     assert told["sheet"] == "Notes" and list(first.columns) == ["read me"]
+
+
+def omv(path, columns, rows, labels=None, words=None, **changes):
+    """A jamovi file as jamovi's own page describes the format. columns: (values as
+    stored, type, and whatever else its field says)."""
+    import struct
+
+    pack = {"integer": lambda v: struct.pack("<i", -2147483648 if v is None else v), "number": lambda v: struct.pack("<d", float("nan") if v is None else v),
+            "string": lambda v: struct.pack("<i", v)}
+    told = [{"id": i + 1, "columnType": "Data", "dataType": "Integer", "measureType": "Nominal", "missingValues": [], "description": "", **about, "type": kind}
+            for i, (values, kind, about) in enumerate(columns)]
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nData-Archive-Version: 1.0.2\njamovi-Archive-Version: 11.0\nCreated-By: a test\n")
+        z.writestr("metadata.json", json.dumps({"dataSet": {"rowCount": rows, "columnCount": len(told), "removedRows": [], "addedRows": [], "fields": told, "transforms": [], **changes}}))
+        z.writestr("xdata.json", json.dumps({k: {"labels": v} for k, v in (labels or {}).items()}))
+        z.writestr("data.bin", b"".join(pack[kind](v) for values, kind, _ in columns for v in values))
+        if words is not None:
+            z.writestr("strings.bin", b"".join(w.encode() + b"\0" for w in words))
+    return str(path)
+
+
+def jamovi_study(path):
+    return omv(path, [
+        ([0, 3, 6, 7, 10], "string", {"name": "ref", "dataType": "Text", "measureType": "ID"}),
+        ([1, 2, 1, None, None], "integer", {"name": "sex", "description": "Sex of respondent"}),
+        ([0, 1, 2, 0, None], "integer", {"name": "town", "dataType": "Text"}),
+        ([1, 5, 99, 98, None], "integer", {"name": "How happy?", "measureType": "Ordinal", "missingValues": ["== 99", ">= '98'"]}),
+        ([1.5, None, -9.0, 2.25, None], "number", {"name": "score", "dataType": "Decimal", "measureType": "Continuous", "columnType": "Computed", "formula": "x / 2", "missingValues": ["< 0"]}),
+        ([1, 0, 1, 1, 0], "integer", {"name": "Filter 1", "columnType": "Filter", "filterNo": 0, "active": True}),
+        ([0, 0, 1, 1, 0], "integer", {"name": "Filter 2", "columnType": "Filter", "filterNo": 1, "active": False}),
+        ([None] * 5, "integer", {"name": "", "columnType": "None", "measureType": "None"}),
+    ], 5, {"sex": [[1, "Female", "1"], [2, "Male", "2"]], "town": [[0, "Leeds", "Leeds"], [1, "Not said", "N/A"], [2, "Zürich", "Zürich"]],
+           "How happy?": [[1, "1", "1"], [5, "Very", "5"], [98, "98", "98"], [99, "99", "99"]]}, ["r1", "r2", "", "r4", ""])
+
+
+def test_a_jamovi_file_brings_its_data_and_what_it_says_of_it(tmp_path):
+    df, known, details = read_upload(jamovi_study(tmp_path / "s.omv"), "s.omv")
+    assert details == {"format": "jamovi", "filter_columns": [5]}
+    assert list(df.columns) == ["ref", "sex", "town", "How happy?", "score", "Filter 1", "Filter 2"] and len(df) == 4, "the empty row and the unused column are not data"
+    assert df["ref"].tolist() == ["r1", "r2", None, "r4"] and df["town"].tolist() == ["Leeds", "N/A", "Zürich", "Leeds"]
+    assert df["sex"].tolist()[:3] == [1, 2, 1] and pd.isna(df["sex"][3]) and df["score"].fillna(0).tolist() == [1.5, 0, -9, 2.25]
+    assert known["sex"] == {"label": "Sex of respondent", "measure": "nominal", "values": {"1": "Female", "2": "Male"}}
+    assert known["town"]["values"] == {"N/A": "Not said"}
+    assert known["How happy?"] == {"label": "", "measure": "ordinal", "values": {"5": "Very"}, "missing": [99.0], "missing_range": [98.0, None]}
+    assert known["score"]["measure"] == "scale" and known["score"]["missing_range"][0] is None and -1e-300 < known["score"]["missing_range"][1] < 0
+
+
+def test_a_jamovi_files_filter_stays_on(client, tmp_path):
+    url = f"/files/{client.post('/files/open', json={'path': jamovi_study(tmp_path / 's.omv')}).json()['file']['id']}"
+    file = client.get(url).json()["file"]
+    assert file["filter"]["expr"] == "Filter_1 = 1" and "filter_columns" not in file["source"] and file["rows"] == 4
+    kept = {v["name"]: v for v in file["variables"]}
+    assert kept["How_happy"]["label"] == "How happy?" and kept["How_happy"]["missing_range"] == [98, None] and kept["sex"]["values"] == {"1": "Female", "2": "Male"}
+
+
+def test_answers_in_words_keep_the_order_jamovi_gives_them(client, tmp_path):
+    path = omv(tmp_path / "o.omv", [([0, 1, 2, 3, None, 0], "integer", {"name": "risk", "dataType": "Text", "measureType": "Ordinal", "missingValues": ["== 'N/A'"]}),
+                                    ([0, 0, 1, 1, 1, 0], "integer", {"name": "x"})], 6,
+               {"risk": [[0, "Low", "Low"], [1, "Middling", "Medium"], [2, "High", "High"], [3, "N/A", "N/A"]]})
+    df, known, _ = read_upload(path, "o.omv")
+    assert df["risk"].fillna(0).tolist() == [1, 2, 3, 4, 0, 1] and known["risk"]["measure"] == "ordinal" and known["risk"]["missing"] == [4.0]
+    assert known["risk"]["values"] == {"1": "Low", "2": "Middling", "3": "High", "4": "N/A"}
+
+
+def test_many_missing_values_stay_missing_when_the_variable_is_edited(client, tmp_path):
+    n = 60
+    path = omv(tmp_path / "m.omv", [([float(i) for i in range(n)], "number", {"name": "a", "dataType": "Decimal", "measureType": "Continuous", "missingValues": ["< 5", ">= 20"]})], n)
+    file = client.post("/files/open", json={"path": path}).json()["file"]
+    url = f"/files/{file['id']}"
+    assert file["variables"] == 1 and client.post(f"{url}/transform", json={"op": "variable", "name": "a", "label": "Again", "missing": client.get(url).json()["file"]["variables"][0]["missing"]}).status_code == 200
+    a = client.get(url).json()["file"]["variables"][0]
+    assert a["label"] == "Again" and len(a["missing"]) == 40 and a["missing_range"][0] is None
+    many = readers.MOST_MISSING + 10
+    df, known, _ = read_upload(omv(tmp_path / "b.omv", [([float(i) for i in range(many)], "number", {"name": "a", "dataType": "Decimal", "missingValues": ["!= 1"]})], many), "b.omv")
+    assert "missing" not in known["a"] and df["a"].dropna().tolist() == [1.0] and len(df) == many, "more than Tally lists as codes: blank"
+
+
+@pytest.mark.parametrize("told, number, expect", [
+    (["== 'N/A'", "!= 'x'"], False, {"missing": ["N/A", "y"]}), (["== 9", "== '8'", "nonsense", "== nan"], True, {"missing": [9.0, 8.0]}),
+    (["<= 0"], True, {"missing_range": [None, 0.0]}), (["< 0", "> 90"], True, {"missing": [95.0], "missing_range": [None, -5e-324]}), ([], True, {})])
+def test_what_jamovi_counts_as_missing(told, number, expect):
+    assert readers._jamovi_missing(told, pd.Series([1.0, 95.0, None] if number else ["x", "y", None])) == expect
+
+
+def test_a_jamovi_file_that_does_not_add_up_is_refused_in_words(tmp_path):
+    column = [([1, 2], "integer", {"name": "a"})]
+    for bad, says in ((omv(tmp_path / "a.omv", column, 3), "damaged, or from a version"), (omv(tmp_path / "b.omv", [([0, 1], "string", {"name": "a"})], 2, words=["only one"]), "could not read the text"),
+                      (omv(tmp_path / "c.omv", [], 2, fields=[{"name": "a", "type": "complex"}]), "damaged, or from a version")):
+        with pytest.raises(Problem, match=says):
+            read_upload(bad, "x.omv")
+    (tmp_path / "d.omv").write_bytes(b"not a zip")
+    with pytest.raises(Problem, match="not a jamovi file"):
+        read_upload(str(tmp_path / "d.omv"), "d.omv")
 
 
 def test_repeated_rows_and_an_empty_row_inside_the_table_are_kept(tmp_path):

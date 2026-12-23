@@ -171,6 +171,17 @@ describe('Describing a variable', () => {
     expect(screen.getByText('Age, years')).toBeTruthy();
   });
 
+  it('sends no missing codes when they were not touched, so a long list stays as it is', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    await user.click(screen.getByRole('button', { name: /^age, change its description/ }));
+    await user.type(await screen.findByRole('textbox', { name: 'Label' }), ' now');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(transform.mock.calls.at(-1)![1]).not.toHaveProperty('missing');
+  });
+
   it('reads missing codes as numbers for number variables and as words for text', () => {
     expect(parseCodes('8, 9 -1', true)).toEqual([8, 9, -1]);
     expect(parseCodes('refused; don’t know, n/a', false)).toEqual(['refused', 'don’t know', 'n/a']);
