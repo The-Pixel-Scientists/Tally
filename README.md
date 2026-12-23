@@ -12,18 +12,20 @@ your data never leaves your computer.
 
 ## Status
 
-Tally is in development. There is nothing to install yet. The
-[plan](docs/PLAN.md) says what it will be and the [roadmap](docs/ROADMAP.md)
-says when, with a public beta planned for 12 February 2027 and v1.0 for
-19 March 2027.
+Tally is in development. There is an early test version on the
+[releases page](https://github.com/The-Pixel-Scientists/Tally/releases), not
+yet signed for Windows or macOS, so both systems warn before they open it.
+The [plan](docs/PLAN.md) says what Tally is and the
+[roadmap](docs/ROADMAP.md) says when, with a public beta planned for
+12 February 2027 and v1.0 for 19 March 2027.
 [Getting started](docs/GETTING-STARTED.md) walks through the app as it
 stands. [The guide to the analyses](docs/guide/README.md) covers each of the
-63, family by family.
+65, family by family.
 
-## What it will do
+## What it does
 
-- **Open your data.** CSV, Excel, SPSS, Stata, SAS and Parquet files, with
-  variable labels, value labels and missing-value codes kept.
+- **Open your data.** CSV, Excel, ODS, SPSS, Stata, SAS, JSON and Parquet
+  files, with variable labels, value labels and missing-value codes kept.
 - **Check it.** A data check flags the faults that most often spoil an
   analysis, and fixes many of them in one click.
 - **Help you choose.** Say what you want to find out and Tally suggests the
@@ -34,14 +36,16 @@ stands. [The guide to the analyses](docs/guide/README.md) covers each of the
 - **Trust it.** Every analysis is checked against R before each release.
 - **Repeat it.** Every result comes with a Python script that produces the
   same figures again.
-- **Report it.** Tables and charts ready for publication, exported to Word,
-  Excel, PDF or a web page.
+- **Draw it.** Every analysis has a chart made for it, with a description
+  for screen readers, and an editor to finish it.
+- **Report it.** Tables, charts and your own notes, exported to Word, PDF,
+  slides, a web page, Excel or LaTeX, in your organisation's
+  [theme](docs/THEMES.md) if it has one.
 
 Tally has no AI built in, no accounts and no telemetry. The only network
 call it makes is a check for updates, which you can switch off. If you want
-an assistant, an optional MCP server is planned
-([#128](https://github.com/The-Pixel-Scientists/Tally/issues/128)) so you can
-bring your own: it is off until you switch it on, and it shares results and
+an assistant, you can connect your own through an optional MCP server: it is
+off until you switch it on in Preferences, and it shares results and
 summaries, never raw rows.
 
 ## How it is built
