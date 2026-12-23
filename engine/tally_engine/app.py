@@ -51,6 +51,8 @@ reaches a route (guard below). The person's files are their own folder
     PATCH  /files/<id>/output/<item>         retype a heading or note, or set the note under a result
     DELETE /files/<id>/output[/<result>]
     POST   /files/<id>/output/replay         run another file's analyses on this one
+    POST   /files/<id>/groups                the groups of a variable, to make a report for each
+    POST   /files/<id>/output/group          the report run again on one group's cases, held for its download
     POST   /files/<id>/output/export         as Word, Excel, slides, a web page, LaTeX source (a zip, #106), or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
 """
 
@@ -74,7 +76,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, chooser, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, transforms
+from . import addons, assistant, bygroup, chooser, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -238,6 +240,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     store.clear_parts()
     the_files = Files(store)
     the_plugins = plugins.Plugins(store)
+    for_groups = bygroup.Held()
     if token:
         app.add_middleware(Guard, token=token, port=port)
     app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "Content-Range"],
@@ -263,7 +266,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
-    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate|output/replay|plugin/prepare))?)$")
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|undo|check|download|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
 
     @app.middleware("http")
     async def tidy(request: Request, call_next):
@@ -821,6 +824,46 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             room_for(items, len(new))
             files.write_output(file_id, items + new)
 
+    def run_again(files: Files, meta: dict, items: list[dict]) -> tuple[list[dict], list[dict]]:
+        """A Report's items made afresh on a file: each analysis run with its
+        own variables and options, each tried on its own. Answers what was
+        made, in order with the headings and notes, and what was skipped
+        with the reason. Empty when no analysis ran."""
+        made, skipped, ran = [], [], []
+        for item in items:
+            if item.get("kind") in OWN_ITEMS:
+                made.append({**item, "id": secrets.token_hex(6), "at": iso()})
+                continue
+            title = item.get("title") or "Result"
+            if item.get("plugin"):
+                skipped.append({"id": item.get("id"), "title": title, "reason": f"It came from the plugin {plugins.plain_words(item['plugin'].get('name'), 80)}. Run it again from Analyse."})
+                continue
+            if not item.get("procedure") or not isinstance(item.get("spec"), dict):
+                skipped.append({"id": item.get("id"), "title": title, "reason": "This result does not say how it was made, so it cannot be run again."})
+                continue
+            try:
+                started = time.monotonic()
+                result = stamp(run_procedure(item["procedure"], item["spec"], files, meta, keep=False), meta["name"])
+                result["seconds"] = round(time.monotonic() - started, 2)
+            except Problem as e:
+                skipped.append({"id": item.get("id"), "title": title, "reason": str(e)})
+                continue
+            for key in ("note", "left_out"):
+                if item.get(key):
+                    result[key] = item[key]
+            carry_chart_edits(item, result)
+            made.append(result)
+            ran.append((item, result))
+        if not ran and skipped:
+            made = []                           # nothing ran: headings alone are no report
+        # Figures quoted in the notes follow their results to the new run (#94).
+        runs = {old.get("id"): (old, new) for old, new in ran}
+        for item in made:
+            for key in ("text", "note") if item.get("kind") == "note" else ("note",):
+                if item.get(key):
+                    item[key] = notes.moved_figures(item[key], runs)
+        return made, skipped
+
     def room_for(items: list[dict], more: int = 1) -> None:
         """Refuse what the Report has no room for. The oldest results are
         never dropped to make some: a person may not see that they went."""
@@ -1085,40 +1128,37 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if wanted is not None:
                 theirs = [r for r in theirs if r.get("id") in set(wanted)]
             room_for(files.read_output(file_id), len(theirs))
-            made, skipped, ran = [], [], []
-            for item in theirs:
-                if item.get("kind") in OWN_ITEMS:
-                    made.append({**item, "id": secrets.token_hex(6), "at": iso()})
-                    continue
-                title = item.get("title") or "Result"
-                if item.get("plugin"):
-                    skipped.append({"id": item.get("id"), "title": title, "reason": f"It came from the plugin {plugins.plain_words(item['plugin'].get('name'), 80)}. Run it again from Analyse."})
-                    continue
-                if not item.get("procedure") or not isinstance(item.get("spec"), dict):
-                    skipped.append({"id": item.get("id"), "title": title, "reason": "This result does not say how it was made, so it cannot be run again."})
-                    continue
-                try:
-                    started = time.monotonic()
-                    result = stamp(run_procedure(item["procedure"], item["spec"], files, meta, keep=False), meta["name"])
-                    result["seconds"] = round(time.monotonic() - started, 2)
-                except Problem as e:
-                    skipped.append({"id": item.get("id"), "title": title, "reason": str(e)})
-                    continue
-                if item.get("note"):
-                    result["note"] = item["note"]
-                carry_chart_edits(item, result)
-                made.append(result)
-                ran.append((item, result))
-            if not any(r.get("kind") not in OWN_ITEMS for r in made) and skipped:
-                made = []                           # nothing ran: leave the output as it was
-            # Figures quoted in the notes follow their results to the new run (#94).
-            runs = {old.get("id"): (new["id"], notes.same_tables(old, new)) for old, new in ran}
-            for item in made:
-                for key in ("text", "note") if item.get("kind") == "note" else ("note",):
-                    if item.get(key):
-                        item[key] = notes.moved_figures(item[key], runs)
+            made, skipped = run_again(files, meta, theirs)
             add_results(files, file_id, made)
             return {"results": made, "skipped": skipped}
+        return await run_in_threadpool(work)
+
+    @app.post("/files/{file_id}/groups")
+    async def file_groups(file_id: str, request: Request):
+        """{var}: the groups of a variable among the cases selected, with how
+        many cases each has (bygroup.groups)."""
+        files = files_for(request)
+        data = await body(request)
+        meta = files.read_meta(file_id)
+        return await run_in_threadpool(bygroup.groups, files, meta, str(data.get("var") or ""))
+
+    @app.post("/files/{file_id}/output/group")
+    async def group_output(file_id: str, request: Request):
+        """{var, at}: this file's own Report run again on the cases of one
+        group (bygroup.py). Answers {made, title, results, skipped}: made
+        names it for output/export, which takes the charts the page draws
+        from results. The file's own output and data stay as they are."""
+        files = files_for(request)
+        data = await body(request)
+
+        def work():
+            meta = bygroup.only(files, files.read_meta(file_id), str(data.get("var") or ""), str(data.get("at") or ""))
+            items = bygroup.in_report(files.read_output(file_id))
+            if not any(i.get("kind") not in OWN_ITEMS and not i.get("left_out") for i in items):
+                raise Problem("There are no results in the report to make again.")
+            made, skipped = run_again(files, meta, [bygroup.told_of_everyone(i) for i in items])
+            return {"made": for_groups.keep(file_id, meta, made) if made else None, "title": meta["titled"],
+                    "results": [r for r in made if not r.get("left_out")], "skipped": skipped}
         return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/output/export")
@@ -1133,7 +1173,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         the charts as SVG in both colour schemes instead (pictures:
         {"<result id>/<block>": {light, dark}}, #95). A theme (#102, see
         theme.py) sets the colours, type and logo of Word, slides and the web
-        page."""
+        page. made: a report run for one group (output/group), in place of
+        the file's own."""
         files = files_for(request)
         data = await body(request)
         path = data.get("path")
@@ -1142,7 +1183,11 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
         def work():
             meta = files.read_meta(file_id)
-            items = everything = files.read_output(file_id)
+            if data.get("made") is not None:
+                meta, items = for_groups.get(file_id, str(data["made"]))
+            else:
+                items = files.read_output(file_id)
+            everything = items
             only = data.get("only")
             if only:
                 items = [r for r in items if r.get("id") == only]

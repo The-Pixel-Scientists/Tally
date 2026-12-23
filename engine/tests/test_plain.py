@@ -151,10 +151,36 @@ def test_a_frequency_weight_is_never_said_to_be_ignored(study):
 def test_a_figure_quoted_before_an_update_follows_its_table():
     from tally_engine.notes import moved_figures, same_tables
 
-    before = {"blocks": [{"type": "sentence"}, {"type": "table", "title": "Paired statistics"}, {"type": "table", "title": "Paired differences"}]}
-    after = {"blocks": [{"type": "sentence", "plain": True}, *before["blocks"]]}
-    runs = {"old": ("new", same_tables(before, after))}
+    def table(title, columns, rows):
+        return {"type": "table", "title": title, "columns": [{"key": k, "label": l, "format": f} for k, l, f in columns], "rows": rows}
+    paired = [("pair", "", "text"), ("mean", "Mean", "num")]
+    before = {"id": "old", "blocks": [{"type": "sentence"}, table("Paired statistics", paired, [{"pair": "a", "mean": 1}]), table("Paired differences", paired, [{"pair": "a", "mean": 2}])]}
+    after = {"id": "new", "blocks": [{"type": "sentence", "plain": True}, *before["blocks"]]}
+    runs = {"old": (before, after)}
     assert moved_figures("It rose by {{figure:old/2/0/mean}}, {{figure:old/9/0/mean}}, {{figure:other/2/0/mean}}.", runs) == \
         "It rose by {{figure:new/3/0/mean}}, {{figure:old/9/0/mean}}, {{figure:other/2/0/mean}}."
     renamed = {"blocks": [{"type": "table", "title": "score2 by group"}]}
     assert same_tables({"blocks": [{"type": "text"}, {"type": "table", "title": "score1 by group"}]}, renamed) == {1: 0}
+
+
+def test_a_quoted_figure_keeps_to_its_own_row_and_column():
+    """A category with nobody in it has no row, and the ones after it move
+    up: a figure must not become its neighbour's."""
+    from tally_engine.notes import same_cell
+
+    def table(answers, groups, stats=("Count", "%")):
+        return {"columns": [{"key": "row", "label": "Answer", "format": "text"}, {"key": "stat", "label": "", "format": "text"}] + [{"key": f"c{j}", "label": g, "format": "auto"} for j, g in enumerate(groups)],
+                "rows": [{"row": a, "stat": s} for a in answers for s in stats]}
+    everyone = table(["Yes", "No", "Not sure"], ["North", "South", "East"])
+    some = table(["Yes", "Not sure"], ["North", "East"])
+    assert same_cell(everyone, some, 5, "c2") == (3, "c1"), "the % not sure in the East"
+    assert same_cell(everyone, some, 3, "c0") is None and same_cell(everyone, some, 0, "c1") is None, "nobody there"
+    assert same_cell(everyone, everyone, 4, "c1") == (4, "c1")
+    assert same_cell(everyone, table(["Yes", "No", "Don't know"], ["North", "South", "East"]), 4, "c1") == (4, "c1"), "the same answer, renamed"
+    # The same words under two headings, as Tables stacks its rows.
+    def stacked(*sections):
+        rows = []
+        for name, answers in sections:
+            rows += [{"row": name, "_section": True}, *({"row": a} for a in answers)]
+        return {"columns": [{"key": "row", "label": "", "format": "text"}, {"key": "n", "label": "n", "format": "n"}], "rows": rows}
+    assert same_cell(stacked(("Q1", ["Yes", "Total"]), ("Q2", ["Yes", "Total"])), stacked(("Q1", ["Total"]), ("Q2", ["Yes", "Total"])), 5, "n") == (4, "n")

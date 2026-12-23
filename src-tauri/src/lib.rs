@@ -124,6 +124,7 @@ pub fn run() {
             files::add_recent_file,
             files::take_pending_opens,
             files::pick_save_path,
+            files::pick_new_folder,
             files::save_picked_file,
             picture::svg_to_png,
             report::export_pdf,

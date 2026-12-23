@@ -9,7 +9,7 @@ import { EngineError, isPlugin } from './client.ts';
 import { runInRoom } from '../plugins/room.ts';
 import type { RoomWork } from '../plugins/room.ts';
 import type { Engine, PluginFile, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Plugin, Plugins } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, Plugin, Plugins } from './types.ts';
 
 import type { EngineState } from './client.ts';
 import { t } from '../i18n/index.ts';
@@ -133,6 +133,8 @@ export function httpEngine(info: () => EngineInfo): Engine {
     reorderOutput: async (id, order) => (await call<{ results: OutputItem[] }>('PATCH', `${f(id)}/output`, { order })).results,
     editOutputItem: async (id, itemId, change) => (await call<{ item: OutputItem }>('PATCH', `${f(id)}/output/${itemId}`, change)).item,
     replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[] }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
+    groups: (id, variable) => call<{ title: string; groups: Group[] }>('POST', `${f(id)}/groups`, { var: variable }),
+    groupOutput: (id, variable, at) => call<GroupOutput>('POST', `${f(id)}/output/group`, { var: variable, at }),
     // The engine takes the dialog's answers as a spec: { slots, options }.
     run: async (id, request: RunRequest) => {
       if (isPlugin(request.procedure)) return runPlugin(id, request);

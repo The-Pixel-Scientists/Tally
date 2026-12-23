@@ -305,6 +305,22 @@ export interface Skipped {
   reason: string;
 }
 
+/** One group of a variable: its value as text, its label and its cases. */
+export interface Group {
+  at: string;
+  label: string;
+  n: number;
+}
+
+/** The Report run again on one group's cases, held by the engine for its download. */
+export interface GroupOutput {
+  made: string | null;
+  /** The group as the report is titled: "Region: North". */
+  title: string;
+  results: OutputItem[];
+  skipped: Skipped[];
+}
+
 export interface Suggestion {
   procedure: string;
   title: string;

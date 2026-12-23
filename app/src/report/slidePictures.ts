@@ -12,7 +12,8 @@ import { chartPicture, lightTheme, shownChart, svgToPng } from './exportImages.t
 import { makeZip, type ZipEntry } from './zip.ts';
 import { t } from '../i18n/index.ts';
 
-const fileSafe = (s: string) => s.replace(/["'“”‘’]/g, '').replace(/[^\p{L}\p{N} ._()-]+/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 60) || 'chart';
+/** Words as part of a file's name. */
+export const fileSafe = (s: string) => s.replace(/["'“”‘’]/g, '').replace(/[^\p{L}\p{N} ._()-]+/gu, '_').replace(/\s+/g, ' ').trim().slice(0, 60) || 'chart';
 
 function dataUrlBytes(url: string): Uint8Array {
   const binary = atob(url.slice(url.indexOf(',') + 1));

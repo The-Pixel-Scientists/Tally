@@ -270,6 +270,9 @@ class Ctx:
         self.kind = design["kind"]                    # survey, or frequency (counts of identical cases)
         self.strata, self.cluster = design["strata"], design["cluster"]
         self.filter = (meta.get("filter") or {}).get("expr") if meta else None
+        # {"var", "value"}: the one group a report is being made for (bygroup.py), whose cases are the only ones analysed.
+        # It is read from meta, as the filter is, so that every context an analysis makes for itself has it too.
+        self.within = meta.get("within") if meta else None
         self.base = base_of_file(meta)               # valid (cases with an answer) or asked (marked codes count)
         self._extra = extra_mask
         self.group_note = group_note
@@ -516,6 +519,8 @@ class Ctx:
                 extra += [n for n in names_used(self.filter) if n in self.vars and n not in need and n not in extra]
             except FormulaError:
                 pass
+        if self.within and self.within["var"] not in need + extra:
+            extra.append(self.within["var"])
         self.used.update(need + extra)
         key = (tuple(need + extra), codes)
         if codes:
@@ -529,6 +534,8 @@ class Ctx:
                     keep &= formula_mask(self.filter, df)
                 except FormulaError as e:
                     raise Problem(f"The filter on this file no longer works ({e}). Change it or turn it off under Data, Select cases.")
+            if self.within:
+                keep &= df[self.within["var"]] == self.within["value"]
             if self._extra is not None:
                 keep &= self._extra.reindex(df.index, fill_value=False)
             if self.weight:
@@ -604,6 +611,8 @@ class Ctx:
                 lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({lo!r}, {hi!r}))  # its missing range")
         if self.filter:
             lines.append(f"# Select cases first, which these lines do not do: {' '.join(str(self.filter).split())}")
+        if self.within:
+            lines.append(f"df = df[df[{self.within['var']!r}] == {literal(self.within['value'])}]  # one group: {within_words(self)}")
         for n, k in (self.group or {}).items():
             lines.append(f"df = df[df[{n!r}] == {literal(k)}]  # the first group; the file is split by {n}")
         lines += weight_lines(self)
@@ -653,6 +662,11 @@ def reading_of(meta: dict, used: set, named: set | None = None) -> dict:
     if design["weight"] and (design["kind"] != "survey" or design["strata"] or design["cluster"]):
         out["design"] = {"kind": design["kind"], "strata": design["strata"], "cluster": design["cluster"]}
     return out
+
+
+def within_words(ctx: Ctx) -> str:
+    """The one group a report is being made for, as a reader sees it: "Region: North"."""
+    return f"{ctx.short(ctx.within['var'])}: {ctx.vlabel(ctx.within['var'], ctx.within['value'])}"
 
 
 # ---------------------------------------------------------------- running one
@@ -916,6 +930,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             out["context"].update({k: v for k, v in (("strata", ctx.strata), ("cluster", ctx.cluster)) if v})
         if shared.get("codes_counted"):
             out["context"]["base"] = "asked"
+        if ctx.within:
+            out["context"]["within"] = within_words(ctx)
         out["reading"] = reading
     stamp_charts(out["blocks"], out.get("context"), meta.get("name") if meta is not None else None)
     return out

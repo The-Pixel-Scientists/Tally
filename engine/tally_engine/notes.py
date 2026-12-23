@@ -146,15 +146,64 @@ def same_tables(before: dict, after: dict) -> dict[int, int]:
     return out
 
 
-def moved_figures(text: str, runs: dict[str, tuple[str, dict[int, int]]]) -> str:
+def _rows(table: dict) -> list[tuple]:
+    """What each row of a table is about: its first cell and any words that
+    follow it, under which section, and which of the rows with those it is."""
+    opening = []
+    for i, c in enumerate(table.get("columns") or []):
+        if i and c.get("format") != "text":
+            break
+        opening.append(c["key"])
+    out, seen, section = [], {}, None
+    for row in table.get("rows") or []:
+        words = tuple(row.get(k) for k in opening)
+        if row.get("_section"):
+            section = words
+        seen[section, words] = seen.get((section, words), 0) + 1
+        out.append((section, words, seen[section, words]))
+    return out
+
+
+def _found(before: list, after: list, at: int) -> int | None:
+    """Where the thing at a place in one list is in another. One with a new
+    name, in a list as long, is taken to be renamed when neither name is in
+    the other list; anything else that is not there has gone."""
+    if before[at] in after:
+        return after.index(before[at])
+    if len(before) == len(after) and after[at] not in before:
+        return at
+    return None
+
+
+def same_cell(before: dict, after: dict, row: int, key: str) -> tuple[int, str] | None:
+    """Where a table's cell is in the table of a new run, by the names of
+    its row and column and not by counting: on other cases, a category with
+    nobody in it has no row, and the ones after it move up."""
+    keys = [c["key"] for c in before.get("columns") or []]
+    old, new = _rows(before), _rows(after)
+    if key not in keys or row >= len(old):
+        return None
+    labels = [[(c.get("label"), [d.get("label") for d in t["columns"][:i]].count(c.get("label"))) for i, c in enumerate(t["columns"])] for t in (before, after)]
+    r, c = _found(old, new, row), _found(labels[0], labels[1], keys.index(key))
+    return None if r is None or c is None else (r, after["columns"][c]["key"])
+
+
+def moved_figures(text: str, runs: dict[str, tuple[dict, dict]]) -> str:
     """The note with each figure pointing at the new result its old one became
-    when the Report was run again (#94): {old id: (new id, same_tables)}.
-    Figures of results that did not run, and of tables the new run does not
-    have, are left as they were, and read as gone."""
+    when the Report was run again (#94): {old id: (old result, new result)}.
+    Figures of results that did not run, and of tables, rows and columns the
+    new run does not have, are left as they were, and read as gone."""
+    from urllib.parse import quote
+
     def moved(m):
-        new, tables = runs.get(m.group(1), (None, {}))
-        _, block, rest = m.group(2).split("/", 2)
-        return f"{{{{figure:{new}/{tables[int(block)]}/{rest}}}}}" if new and int(block) in tables else m.group(0)
+        place = figure_place(m.group(1) + m.group(2))
+        if not place or m.group(1) not in runs:
+            return m.group(0)
+        old, new = runs[m.group(1)]
+        _, block, row, key = place
+        to = same_tables(old, new).get(block)
+        cell = None if to is None else same_cell(old["blocks"][block], new["blocks"][to], row, key)
+        return m.group(0) if cell is None else f"{{{{figure:{new['id']}/{to}/{cell[0]}/{quote(cell[1], safe='')}}}}}"
     return FIGURES.sub(moved, text or "")
 
 

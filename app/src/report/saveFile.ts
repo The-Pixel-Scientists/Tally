@@ -27,6 +27,22 @@ export async function pickSavePath(name: string, kind: FileKind): Promise<string
   }
 }
 
+/**
+ * In the desktop app, a new folder for a set of files, made inside the one the
+ * person chose; null when they cancelled. Undefined in a browser, or with a
+ * shell too old to offer it: then the files download together as a zip.
+ */
+export async function pickNewFolder(name: string): Promise<string | null | undefined> {
+  if (!inDesktop()) return undefined;
+  const { invoke } = await import('@tauri-apps/api/core');
+  try {
+    return await invoke<string | null>('pick_new_folder', { name });
+  } catch (error) {
+    if (String(error).includes('pick_new_folder')) return undefined;
+    throw error instanceof Error ? error : new Error(String(error));
+  }
+}
+
 /** Downloads a file in the browser. */
 export function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);

@@ -582,7 +582,8 @@ pub async fn check_fonts(names: Vec<String>) -> Result<Vec<FontTrouble>, String>
 }
 
 /// Makes the report a PDF and saves it where the person just chose in the
-/// save dialog (`pick_save_path`), as `save_picked_file` does.
+/// save dialog (`pick_save_path`), or in the folder just made for a set of
+/// files (`pick_new_folder`), as `save_picked_file` does.
 #[tauri::command]
 pub async fn export_pdf<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -591,7 +592,7 @@ pub async fn export_pdf<R: tauri::Runtime>(
     standard: Option<Standard>,
 ) -> Result<std::path::PathBuf, String> {
     use tauri::Manager;
-    if !app.state::<crate::files::Files>().take_pick(&path) {
+    if !app.state::<crate::files::Files>().may_write(&path) {
         return Err("Tally can only save to a place you just chose in the save dialog.".into());
     }
     let target = path.clone();
