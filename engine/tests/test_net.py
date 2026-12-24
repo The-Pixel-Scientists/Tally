@@ -14,6 +14,7 @@ from test_grid import AGREE, agreed, chart
 from tally_engine import chooser
 from tally_engine.datasets import Problem
 from tally_engine.models import holm
+from tally_engine.ratings import ends_in_words
 
 R = json.loads((HERE / "reference" / "net_reference.json").read_text())
 ITEMS = ["q1", "q2", "q3", "q4"]
@@ -112,11 +113,35 @@ def test_a_filter_or_a_group_does_not_shorten_the_scale(study):
     assert json.dumps(split.result, ensure_ascii=False).count("less the % answering “0 to 6”") == 2, "every group is counted alike"
 
 
+@pytest.mark.parametrize("words, ends", [
+    ("How likely are you to recommend us? (0-10)", (0, 10)), ("From 1 to 7, how easy was it?", (1, 7)), ("Rate it on a scale of 0 to 10", (0, 10)), ("Pain, 0\u201310 scale", (0, 10)),
+    ("Children aged 0 to 10", None), ("Score (10-1)", None), ("Pages (3-9)", None), ("", None)])
+def test_a_question_that_names_its_own_scale(words, ends):
+    assert ends_in_words(words) == ends
+
+
+def test_a_scale_in_the_questions_own_words_counts_though_nobody_gave_its_lowest(study):
+    d = pd.DataFrame({"rec": [10, 9, 9, 6, 6, 5, 8, 7, 1, 2] * 4})
+    s = study(d, known={"rec": {"label": "How likely are you to recommend us? (0-10)", "measure": "scale"}})
+    out = s.run("net_score", vars=["rec"])
+    row = out.table("Net scores")["rows"][0]
+    assert (round(row["good"]), round(row["bad"])) == (30, 50) and not any("no label" in n for n in out.notices())
+    assert "net_score" in [x["procedure"] for x in chooser.suggest(s.meta, "describe", {"vars": ["rec"], "by": []})]
+
+
 def test_what_a_filter_on_the_question_leaves_out_is_not_on_the_scale(study):
     d = pd.DataFrame({"q": [1, 2, 3, 4, 5, 8] * 5})
     out = study(d, known={"q": {"measure": "ordinal"}}, filter={"expr": "q < 6"}).run("net_score", vars=["q"])
     row = out.table("Net scores")["rows"][0]
     assert (row["good"], row["bad"]) == (40, 40)
+
+
+def test_a_handful_of_people_is_no_headline(study):
+    d = pd.DataFrame({"q": [5, 5, 5, 5, 3] + [5, 5, 4, 1] * 20 + [1, 1, 2, 5] * 20, "g": [1] * 5 + [2] * 80 + [3] * 80})
+    out = study(d, known={"q": {"measure": "ordinal", "values": AGREE}, "g": {"measure": "nominal", "values": {"1": "Islands", "2": "North", "3": "South"}}}).run("net_score", vars=["q"], by=["g"])
+    plain = next(b["text"] for b in out.result["blocks"] if b.get("plain"))
+    assert plain.startswith("Of the groups with at least 30 cases, the net score of “q” was highest among “North”")
+    assert "Islands" in json.dumps(out.table("Net scores by"))
 
 
 def test_groups_nobody_can_test_are_named_and_not_tested(study):

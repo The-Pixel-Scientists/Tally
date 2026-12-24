@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from . import cells, duck, opentext, survey, syntax, textfiles, waves
-from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, safe_var_name, plain_letters
+from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
@@ -483,7 +483,9 @@ def bins(meta, df, o):
     if var["type"] != "number":
         raise Problem("Only a number can be cut into bands.")
     x = df[n].mask(missing_mask(df[n], var))
-    method = o.get("method") or "quantiles"
+    method = o.get("method") or ("cutpoints" if o.get("cuts") else "quantiles")
+    if method not in ("cutpoints", "equal_width", "quantiles"):
+        raise Problem("Bands are of equal size, of equal width, or cut where you say.")
     said = ""
     if method == "cutpoints":
         cuts = sorted({_number(c, f"“{c}” is not a number, so it cannot be a cut point.") for c in (o.get("cuts") or []) if str(c).strip() != ""})
@@ -767,8 +769,9 @@ def scale(meta, df, o):
         say.append("The questions do not all have the same range of answers, so those with the most count for more. A score from 0 to 100 gives each the same say.")
     if against:
         say.append(f"{_listed(against, 'and')} {'runs' if len(against) == 1 else 'run'} against the rest. {'Is it' if len(against) == 1 else 'Are they'} worded the other way round" + (", or turned round by mistake?" if set(against) & set(turned) else "?"))
-    kind = {"mean": "Mean", "sum": "Total", "percent": "Score from 0 to 100"}[how]
-    label = clean_name(o.get("label") or f"{kind} of {', '.join(names)}", 400)
+    # Its own name comes first: a table or a chart shows the label, and often only the start of it.
+    made = {"mean": f"mean of {k} questions", "sum": f"total of {k} questions", "percent": f"0 to 100, from {k} questions"}[how]
+    label = clean_name(o.get("label") or f"{' '.join(str(o.get('into') or name).split())} ({made})", 400)
     return {"df": out, "known": {name: {"label": label, "measure": "scale", "decimals": 0 if how == "sum" and not part and not np.any(score.dropna() % 1) else 2}}, "say": " ".join(say)}
 
 
@@ -995,6 +998,11 @@ def edit_variable(meta, df, o):
         count_answers(var)
     if "decimals" in o and var["type"] == "number":
         var["decimals"] = max(0, min(10, int(_number(o["decimals"], "Decimals are a whole number from 0 to 10."))))
+    if "folder" in o:
+        folder = clean_folder(o["folder"])
+        var.pop("folder", None)
+        if folder:
+            var["folder"] = folder
     new_name = o.get("rename")
     if new_name and new_name != n:
         new_name = _name(new_name, set(df.columns) - {n})
@@ -1053,9 +1061,9 @@ def _unfit(var, o, like) -> str | None:
 
 
 def edit_variables(meta, df, o):
-    """The same measure, value labels or missing codes for several variables
-    in one step (#402). Only what is given is written. like: another variable,
-    whose value labels and missing codes are copied. A variable that cannot
+    """The same measure, value labels, missing codes or folder for several
+    variables in one step (#402). Only what is given is written. like: another
+    variable, whose value labels and missing codes are copied. A variable that cannot
     take all of it is left as it was, and named."""
     info = _vars(meta)
     like = info[_one(meta, o["like"])] if o.get("like") else None
@@ -1066,7 +1074,7 @@ def edit_variables(meta, df, o):
         raise Problem("A variable's measure is nominal, ordinal or scale.")
     if "values" in o and not isinstance(o["values"], dict):
         raise Problem("Value labels are a word or two for each value.")
-    asked = {k: o[k] for k in ("measure", "values", "missing", "missing_range") if k in o and not (k == "measure" and o[k] is None)}
+    asked = {k: o[k] for k in ("measure", "values", "missing", "missing_range", "folder") if k in o and not (k == "measure" and o[k] is None)}
     if like is not None:
         asked.setdefault("values", like["values"])
         if "missing" not in asked and "missing_range" not in asked:
@@ -1092,7 +1100,13 @@ def edit_variables(meta, df, o):
     what = [w for k, w in (("measure", "measure"), ("values", "value labels"), ("missing", "missing codes")) if k in asked]
     if "missing_range" in asked and "missing" not in asked:
         what.append("missing codes")
-    say = f"The {_listed(what, 'and')} of {_plural(done, 'variable')} {'is' if what == ['measure'] else 'are'} now set{f", with {like['name']}'s labels" if like is not None else ''}."
+    if "folder" in asked:
+        folder = clean_folder(asked["folder"])
+        if not what:
+            where = f"in the folder {folder}" if folder else "in no folder"
+            return {"say": f"{_plural(done, 'variable')} {'is' if done == 1 else 'are'} now {where}."}
+        what.append("folder")
+    say = f"The {_listed(what, 'and')} of {_plural(done, 'variable')} {'is' if len(what) == 1 and what[0] in ('measure', 'folder') else 'are'} now set{f", with {like['name']}'s labels" if like is not None else ''}."
     if changed < done:
         say += f" {_plural(done - changed, 'variable')} had {'it' if what == ['measure'] else 'them'} already."
     return {"say": f"{say} {reasons}".strip()}

@@ -1,0 +1,124 @@
+"""A chart made directly: the kind that suits, and figures that are those of
+Means, Crosstabs and Frequencies."""
+
+import numpy as np
+import pandas as pd
+import pytest
+from conftest import data, run_shown
+from test_compare import KNOWN
+
+from tally_engine import transforms
+from tally_engine.datasets import Problem
+
+
+@pytest.fixture(params=[None, "wt"])
+def s(study, request):
+    return study(data("study"), known={**KNOWN, "q1": {"values": {"1": "Never", "5": "Always"}, "measure": "ordinal"}}, weight=request.param)
+
+
+def only(out) -> dict:
+    (c,) = out.charts()
+    return c
+
+
+@pytest.mark.parametrize("slots, kind", [
+    ({"show": ["score1"]}, "hist"),
+    ({"show": ["score1"], "colour": ["gender"]}, "box"),
+    ({"show": ["score1"], "along": ["age"]}, "scatter"),
+    ({"show": ["score1"], "along": ["age"], "colour": ["gender"]}, "scatter"),
+    ({"show": ["score1"], "along": ["region"]}, "bar"),
+    ({"show": ["q1"]}, "bar"),
+    ({"show": ["q1"], "along": ["region"]}, "bar"),
+])
+def test_the_kind_that_suits_is_picked(s, slots, kind):
+    c = only(s.run("chart", **slots))
+    assert c["kind"] == kind and c["headline"] and c["description"]
+
+
+def test_averages_are_those_of_means(s):
+    c = only(s.run("chart", {"ci": True}, show=["score1"], along=["region"]))
+    m = next(c for c in s.run("means", vars=["score1"], by=["region"]).charts())
+    assert c["categories"] == m["categories"]
+    assert c["series"][0]["values"] == pytest.approx(m["series"][0]["values"]) and np.allclose(c["errors"], m["errors"])
+    two = only(s.run("chart", show=["score1"], along=["region"], colour=["gender"]))
+    assert [x["name"] for x in two["series"]] == ["Women", "Men"] and len(two["series"][0]["values"]) == 4
+
+
+def test_percentages_are_those_of_a_crosstab(s):
+    out = s.run("crosstabs", {"ci": True}, rows=["q1"], cols=["region"])
+    c = only(s.run("chart", {"ci": True}, show=["q1"], along=["region"]))
+    shares = np.array([x["values"] for x in c["series"]])
+    assert shares.sum(axis=0) == pytest.approx([100] * 4)                      # each region's answers make a whole
+    one = only(s.run("chart", {"ci": True, "answer": "always"}, show=["q1"], along=["region"]))
+    assert one["series"][0]["values"] == pytest.approx(shares[-1]) and np.allclose(one["errors"][0], c["errors"][-1])
+    said = [v for t in out.tables() for r in t["rows"] for v in r.values() if isinstance(v, float)]
+    for v in [*shares[-1], *np.array(c["errors"][-1]).ravel()]:
+        assert np.min(np.abs(np.array(said) - v)) < 1e-9
+    # the same turned round: the regions in colour, and the answers along the bottom
+    turned = only(s.run("chart", show=["q1"], colour=["region"]))
+    assert np.array([x["values"] for x in turned["series"]]) == pytest.approx(shares.T)
+
+
+def test_intervals_follow_the_sample_design(study):
+    s = study(data("study"), known=KNOWN, weight="wt")
+    s.meta = transforms.apply(s.files, s.meta["id"], "weight", {"var": "wt", "strata": "region", "cluster": "clinic"})["meta"]
+    out = s.run("chart", {"ci": True, "figure": "percent"}, show=["q1"], colour=["gender"])
+    assert any("follow the sampling design" in n for n in out.notices()) and not any("sampling design" in n for n in s.run("chart", show=["q1"]).notices())
+    c = only(out)
+    rows = s.run("crosstabs", {"ci": True}, rows=["q1"], cols=["gender"]).tables()
+    said = np.array([v for t in rows for r in t["rows"] for v in r.values() if isinstance(v, float)])
+    assert max(np.min(np.abs(said - v)) for v in np.array(c["errors"]).ravel()) < 1e-9
+
+
+def test_one_question_is_as_frequencies_has_it(s):
+    c = only(s.run("chart", {"ci": True}, show=["q1"]))
+    f = only(s.run("frequencies", {"ci": True}, vars=["q1"]))
+    assert c["categories"] == f["categories"] and c["series"][0]["values"] == pytest.approx(f["series"][0]["values"]) and np.allclose(c["errors"], f["errors"])
+    counts = only(s.run("chart", {"figure": "count"}, show=["q1"]))
+    assert sum(counts["series"][0]["values"]) == pytest.approx(s.files.read_frame(s.meta)["wt"].sum() if s.meta["weight"] else 600)
+
+
+def test_dates_are_drawn_by_the_day_the_month_or_the_year(study):
+    n = 400
+    days = pd.date_range("2020-01-01", "2026-06-01", periods=n)
+    df = pd.DataFrame({"x": np.arange(n, dtype=float), "ok": ["Yes" if i % 3 else "No" for i in range(n)], "seen": days, "week": pd.Timestamp("2026-01-05") + pd.to_timedelta(np.arange(n) % 7, unit="D")})
+    s = study(df)
+    c = only(s.run("chart", show=["x"], along=["seen"]))
+    assert c["kind"] == "line" and c["x"] == [str(y) for y in range(2020, 2027)] and c["x_label"] == "seen (year)"
+    assert c["series"][0]["values"][0] == pytest.approx(df.x[days.year == 2020].mean())
+    c = only(s.run("chart", {"answer": "Yes"}, show=["ok"], along=["week"]))
+    assert c["x"] == [f"2026-01-{d:02d}" for d in range(5, 12)] and c["y_label"] == "% who answered “Yes”"
+
+
+@pytest.mark.parametrize("slots, options, why", [
+    ({"show": ["score1"], "along": ["score1"]}, {}, "in two places"),
+    ({"show": ["q1"], "along": ["region"], "colour": ["gender"]}, {}, "room for one answer"),
+    ({"show": ["q1"], "along": ["age"]}, {}, "different values"),
+    ({"show": ["score1"]}, {"kind": "scatter"}, "two measures"),
+    ({"show": ["q1"]}, {"answer": "Sometimes"}, "Its answers are “Never”, “2”, “3”, “4”, “Always”."),
+    ({"show": ["score1"]}, {"kind": "line"}, "two places"),
+    ({"show": ["score1"], "along": ["age"]}, {"kind": "box"}, "Choose Points"),
+])
+def test_what_cannot_be_drawn_is_said(study, slots, options, why):
+    s = study(data("study"), known={**KNOWN, "q1": {"values": {"1": "Never", "5": "Always"}, "measure": "ordinal"}})
+    with pytest.raises(Problem, match=why):
+        s.run("chart", options, **slots)
+
+
+@pytest.mark.parametrize("slots, options", [
+    ({"show": ["score1"], "along": ["region"], "colour": ["gender"]}, {}), ({"show": ["q1"], "along": ["region"]}, {}), ({"show": ["q1"]}, {}), ({"show": ["q1"]}, {"figure": "count"}),
+    ({"show": ["q1"], "along": ["region"], "colour": ["gender"]}, {"answer": "Always"}),
+])
+def test_the_lines_shown_give_the_same_figures(s, slots, options):
+    out = s.run("chart", options, **slots)
+    figures = run_shown(out.result["code"], s.files.read_frame(s.meta))["figures"]
+    drawn = [v for x in only(out)["series"] for v in x["values"]]
+    assert sorted(figures.to_numpy()) == pytest.approx(sorted(drawn))
+
+
+def test_a_table_of_the_figures_is_there_for_the_asking(study):
+    s = study(data("study"), known=KNOWN, weight="wt")
+    out = s.run("chart", {"ci": True, "table": True}, show=["score1"], along=["region"], colour=["gender"])
+    rows = out.table("average")["rows"]
+    assert [r["v"] for r in rows] == [v for x in only(out)["series"] for v in x["values"]] and len(rows) == 8
+    assert not s.run("chart", show=["score1"]).tables()

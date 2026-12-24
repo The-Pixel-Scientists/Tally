@@ -87,3 +87,31 @@ it('says what is still to be chosen, and sends typed labels, codes and measure t
     expect(transform).toHaveBeenCalledWith(expect.any(String), { op: 'variables', vars: ['q1', 'q2'], measure: 'ordinal', values: { 1: 'Never' }, missing: [8], missing_range: [90, null] }),
   );
 });
+
+it('puts what is ticked in a folder, which closes, and is found by its name', async () => {
+  const { user, transform } = await start();
+  for (const name of ['q1', 'q3']) await user.click(tick(name));
+  await user.click(screen.getByRole('button', { name: 'Put in a folder…' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Put 2 variables in a folder' });
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(within(dialog).getByRole('alert').textContent).toBe('Type a name for the folder first.');
+  await user.type(within(dialog).getByRole('combobox', { name: 'Folder' }), 'Safety{Enter}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(transform.mock.calls.at(-1)![1]).toEqual({ op: 'variables', vars: ['q1', 'q3'], folder: 'Safety' });
+  const heading = await screen.findByRole('button', { name: 'Safety 2' });
+  expect(screen.getByRole('button', { name: /^In no folder/ })).toBeTruthy();
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Tick every variable in Safety' }).checked).toBe(true);
+  await user.click(heading);
+  expect(heading.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('checkbox', { name: 'Tick q1' })).toBeNull();
+  expect(tick('q2')).toBeTruthy();
+  await user.keyboard('{Control>}f{/Control}');
+  await user.type(await screen.findByRole('textbox', { name: 'Show the variables whose name or label has' }), 'safe');
+  expect(screen.getAllByRole('checkbox', { name: /^Tick q/ })).toHaveLength(2);
+
+  await user.click(screen.getByRole('button', { name: 'Put in a folder…' }));
+  const again = await screen.findByRole('dialog', { name: 'Put 2 variables in a folder' });
+  await user.clear(within(again).getByRole('combobox', { name: 'Folder' }));
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(screen.queryByText('In no folder')).toBeNull());
+});

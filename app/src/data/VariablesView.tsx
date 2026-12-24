@@ -2,7 +2,8 @@
 //
 // The variables, one row each: what they hold and how the engine treats them.
 // A name opens the variable's description to change. Those ticked are
-// described together, from a bar that is there only while any is (#402).
+// described together or put in a folder, from a bar that is there only while
+// any is (#402).
 
 import { useRef, useState } from 'react';
 
@@ -15,6 +16,8 @@ import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
+import { FolderDialog } from './FolderDialog.tsx';
+import { folderNames, inFolders } from './folders.ts';
 import { SeveralEditor } from './SeveralEditor.tsx';
 import type { LabelsFrom } from './SeveralEditor.tsx';
 import { VariableEditor } from './VariableEditor.tsx';
@@ -43,11 +46,16 @@ export function VariablesView({ file }: { file: DataFile }) {
   const variable = file.variables.find((v) => v.name === editing);
   const [sort, setSort] = useState<Sort | null>(null);
   const column = COLUMNS.find((c) => c.key === sort?.key);
-  const { finding, setFinding } = useStore();
+  const { finding, setFinding, mode } = useStore();
   const [query, setQuery] = useState('');
   const words = finding ? query.trim().toLowerCase() : '';
   const listed = sort && column ? sortPositions(file.variables.length, (i) => column.value?.(file.variables[i]!), sort.dir).map((i) => file.variables[i]!) : file.variables;
-  const shown = words ? listed.filter((v) => v.name.toLowerCase().includes(words) || v.label.toLowerCase().includes(words)) : listed;
+  const shown = words ? listed.filter((v) => v.name.toLowerCase().includes(words) || v.label.toLowerCase().includes(words) || v.folder?.toLowerCase().includes(words)) : listed;
+  const folders = inFolders(shown);
+  const foldered = folders.some((f) => f.name !== null);
+  // The folders closed here. What is searched for shows wherever it is.
+  const [shut, setShut] = useState<{ file: string; names: Set<string | null> }>({ file: file.id, names: new Set() });
+  const closed = foldered && !words && shut.file === file.id ? shut.names : new Set<string | null>();
   const names = file.variables.map((v) => v.name);
 
   const [ticks, setTicks] = useState<{ file: string; names: Set<string> }>({ file: file.id, names: new Set() });
@@ -60,6 +68,7 @@ export function VariablesView({ file }: { file: DataFile }) {
   const lastTicked = useRef<string | null>(null);
   const all = useRef<HTMLInputElement>(null);
   const [several, setSeveral] = useState<LabelsFrom | null>(null);
+  const [filing, setFiling] = useState(false);
   const close = () => {
     setFinding(false);
     setQuery('');
@@ -67,6 +76,78 @@ export function VariablesView({ file }: { file: DataFile }) {
   };
   const every = shown.length > 0 && shown.every((v) => ticked.includes(v));
   const box = 'size-4 cursor-pointer accent-(--color-accent)';
+
+  const row = (v: Variable) => {
+    const labels = Object.entries(v.values);
+    return (
+      <tr key={v.name} className={cx('align-top', ticked.includes(v) ? 'bg-accent-soft' : 'hover:bg-canvas')}>
+        <td className="border-b border-divider py-2">
+          <input
+            type="checkbox"
+            aria-label={t('Tick {name}', { name: v.name })}
+            checked={ticked.includes(v)}
+            onChange={(e) => {
+              // With Shift, all from the last one ticked to this one, as they are listed.
+              const list = folders.flatMap((f) => (closed.has(f.name) ? [] : f.variables.map((x) => x.name)));
+              const from = (e.nativeEvent as MouseEvent).shiftKey && lastTicked.current ? list.indexOf(lastTicked.current) : -1;
+              const at = list.indexOf(v.name);
+              tick(from < 0 ? [v.name] : list.slice(Math.min(from, at), Math.max(from, at) + 1), e.target.checked);
+              lastTicked.current = v.name;
+            }}
+            className={cx(box, 'mt-0.5 block')}
+          />
+        </td>
+        <th scope="row" className="border-b border-divider py-2 pr-3 text-left font-semibold">
+          <button
+            type="button"
+            onClick={() => setEditing(v.name)}
+            title={v.name.length > 32 ? v.name : undefined}
+            // A long name (up to 60 characters) is cut short here, so it cannot push the other columns off the page.
+            className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+          >
+            <span aria-hidden={v.name.length > 32 || undefined}>{cutApart(v.name, names, 32)}</span>
+            {v.name.length > 32 && <span className="sr-only">{v.name}</span>}
+            <span className="sr-only">{t(', change its description')}</span>
+          </button>
+        </th>
+        <td className="max-w-96 min-w-48 border-b border-divider px-3 py-2">
+          {v.label ? (
+            <span className="line-clamp-3" title={v.label.length > 120 ? v.label : undefined}>
+              {v.label}
+            </span>
+          ) : (
+            <span className="text-muted">{t('None')}</span>
+          )}
+        </td>
+        <td className="border-b border-divider px-3 py-2">{tr(typeWords[v.type])}</td>
+        <td className="border-b border-divider px-3 py-2">
+          <span className="inline-flex items-center gap-1.5">
+            <MeasureIcon measure={v.measure} className="text-ink" />
+            <span aria-hidden="true">{measureWords[v.measure]}</span>
+          </span>
+        </td>
+        <td className="max-w-72 border-b border-divider px-3 py-2">
+          {labels.length === 0 ? (
+            <span className="text-muted">{t('None')}</span>
+          ) : (
+            <span className="line-clamp-2">
+              {labels.map(([value, label], i) => (
+                <span key={value}>
+                  <span className="text-muted">{value}</span> {label}
+                  {i < labels.length - 1 && ', '}
+                </span>
+              ))}
+            </span>
+          )}
+        </td>
+        <td className="border-b border-divider px-3 py-2 text-right">{counted(v).valid.toLocaleString(locale())}</td>
+        <td className="border-b border-divider px-3 py-2 text-right">{counted(v).distinct.toLocaleString(locale())}</td>
+        <td className="border-b border-divider px-3 py-2 whitespace-nowrap text-muted">
+          {rangeWords(v)}
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <>
@@ -122,82 +203,55 @@ export function VariablesView({ file }: { file: DataFile }) {
               ))}
             </tr>
           </thead>
-          <tbody>
-            {shown.map((v) => {
-              const labels = Object.entries(v.values);
-              return (
-                <tr key={v.name} className={cx('align-top', ticked.includes(v) ? 'bg-accent-soft' : 'hover:bg-canvas')}>
-                  <td className="border-b border-divider py-2">
-                    <input
-                      type="checkbox"
-                      aria-label={t('Tick {name}', { name: v.name })}
-                      checked={ticked.includes(v)}
-                      onChange={(e) => {
-                        // With Shift, all from the last one ticked to this one, as they are listed.
-                        const list = shown.map((x) => x.name);
-                        const from = (e.nativeEvent as MouseEvent).shiftKey && lastTicked.current ? list.indexOf(lastTicked.current) : -1;
-                        const at = list.indexOf(v.name);
-                        tick(from < 0 ? [v.name] : list.slice(Math.min(from, at), Math.max(from, at) + 1), e.target.checked);
-                        lastTicked.current = v.name;
-                      }}
-                      className={cx(box, 'mt-0.5 block')}
-                    />
-                  </td>
-                  <th scope="row" className="border-b border-divider py-2 pr-3 text-left font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => setEditing(v.name)}
-                      title={v.name.length > 32 ? v.name : undefined}
-                      // A long name (up to 60 characters) is cut short here, so it cannot push the other columns off the page.
-                      className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-                    >
-                      <span aria-hidden={v.name.length > 32 || undefined}>{cutApart(v.name, names, 32)}</span>
-                      {v.name.length > 32 && <span className="sr-only">{v.name}</span>}
-                      <span className="sr-only">{t(', change its description')}</span>
-                    </button>
-                  </th>
-                  <td className="max-w-96 min-w-48 border-b border-divider px-3 py-2">
-                    {v.label ? (
-                      <span className="line-clamp-3" title={v.label.length > 120 ? v.label : undefined}>
-                        {v.label}
-                      </span>
-                    ) : (
-                      <span className="text-muted">{t('None')}</span>
-                    )}
-                  </td>
-                  <td className="border-b border-divider px-3 py-2">{tr(typeWords[v.type])}</td>
-                  <td className="border-b border-divider px-3 py-2">
-                    <span className="inline-flex items-center gap-1.5">
-                      <MeasureIcon measure={v.measure} className="text-ink" />
-                      <span aria-hidden="true">{measureWords[v.measure]}</span>
-                    </span>
-                  </td>
-                  <td className="max-w-72 border-b border-divider px-3 py-2">
-                    {labels.length === 0 ? (
-                      <span className="text-muted">{t('None')}</span>
-                    ) : (
-                      <span className="line-clamp-2">
-                        {labels.map(([value, label], i) => (
-                          <span key={value}>
-                            <span className="text-muted">{value}</span> {label}
-                            {i < labels.length - 1 && ', '}
-                          </span>
-                        ))}
-                      </span>
-                    )}
-                  </td>
-                  <td className="border-b border-divider px-3 py-2 text-right">{counted(v).valid.toLocaleString(locale())}</td>
-                  <td className="border-b border-divider px-3 py-2 text-right">{counted(v).distinct.toLocaleString(locale())}</td>
-                  <td className="border-b border-divider px-3 py-2 whitespace-nowrap text-muted">
-                    {rangeWords(v)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
+          {folders.map((folder) => {
+            const shut = closed.has(folder.name);
+            const inIt = folder.variables.filter((v) => ticked.includes(v)).length;
+            const title = folder.name ?? t('In no folder');
+            return (
+              <tbody key={folder.name ?? ''}>
+                {foldered && (
+                  <tr>
+                    <td className="border-b border-divider bg-canvas py-2">
+                      <input
+                        ref={(el) => {
+                          if (el) el.indeterminate = inIt > 0 && inIt < folder.variables.length;
+                        }}
+                        type="checkbox"
+                        aria-label={folder.name === null ? t('Tick every variable in no folder') : t('Tick every variable in {folder}', { folder: folder.name })}
+                        checked={inIt === folder.variables.length}
+                        onChange={(e) => tick(folder.variables.map((v) => v.name), e.target.checked)}
+                        className={cx(box, 'block')}
+                      />
+                    </td>
+                    <th scope="rowgroup" colSpan={COLUMNS.length} className="border-b border-divider bg-canvas py-1 text-left font-semibold">
+                      {words ? (
+                        <span className="px-1">{title}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-expanded={!shut}
+                          onClick={() => {
+                            const next = new Set(closed);
+                            if (shut) next.delete(folder.name); else next.add(folder.name);
+                            setShut({ file: file.id, names: next });
+                          }}
+                          className="-mx-1 inline-flex min-h-8 items-center gap-2 rounded-sm px-1 hover:bg-sunken"
+                        >
+                          <Icon name="chevron" className={cx('size-3.5 text-muted transition-transform', !shut && 'rotate-90')} />
+                          {title} <span className="font-normal text-muted">{folder.variables.length.toLocaleString(locale())}</span>
+                        </button>
+                      )}
+                    </th>
+                  </tr>
+                )}
+                {!shut && folder.variables.map(row)}
+              </tbody>
+            );
+          })}
         </table>
         {variable && <VariableEditor key={variable.name} variable={variable} onClose={() => setEditing(null)} />}
         {several && ticked.length > 0 && <SeveralEditor file={file} variables={ticked} start={several} onClose={() => setSeveral(null)} />}
+        {filing && ticked.length > 0 && <FolderDialog file={file} variables={ticked} onClose={() => setFiling(false)} />}
       </div>
       {ticked.length > 0 && (
         <div data-toasts-clear role="group" aria-label={t('The variables ticked')} className="flex flex-wrap items-center gap-2 border-t border-divider bg-surface px-7 py-3">
@@ -211,6 +265,7 @@ export function VariablesView({ file }: { file: DataFile }) {
           >
             {t('Untick all')}
           </Button>
+          {(mode === 'expert' || folderNames(file.variables).length > 0) && <Button onClick={() => setFiling(true)}>{t('Put in a folder…')}</Button>}
           <Button onClick={() => setSeveral('like')}>{t('Use the labels of…')}</Button>
           <Button variant="primary" onClick={() => setSeveral('keep')}>
             {t('Describe them…')}

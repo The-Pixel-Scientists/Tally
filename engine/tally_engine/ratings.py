@@ -242,3 +242,18 @@ def sort_words(words: list) -> list:
     last, and in the order of the alphabet where the words do not say."""
     found = in_order(tuple(words))
     return sorted(words) if found is None else [*found.steps, *found.beside, *(w for w in words if not w.strip())]
+
+
+SCALE_SAID = re.compile(r"[(\[]\s*(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s*[)\]]|\b(?:from|scale of)\s+(\d{1,2})\s+to\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s+scale\b", re.IGNORECASE)
+
+
+def ends_in_words(question: str) -> tuple[float, float] | None:
+    """The ends of a scale that a question names itself, such as "How likely
+    are you to recommend us? (0-10)" or "on a scale of 1 to 7". Only a range
+    in brackets, after "from" or beside "scale" is taken: "Children aged 0
+    to 10" is not one."""
+    found = SCALE_SAID.search(question or "")
+    if not found:
+        return None
+    low, high = (float(x) for x in found.groups() if x is not None)
+    return (low, high) if low in (0, 1) and 2 <= high - low <= 10 else None

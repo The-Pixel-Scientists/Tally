@@ -10,6 +10,7 @@ cells. Each reader returns (data, details) for datasets.read_upload.
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import re
@@ -77,7 +78,8 @@ def _rows(table: ET.Element):
         yield values, int(row.get(f"{{{T}}}number-rows-repeated") or 1)
 
 
-def read_ods(path: str, sheet: str | None) -> tuple[pd.DataFrame, dict]:
+def ods_tables(path: str) -> list[ET.Element]:
+    """The sheets of an OpenDocument spreadsheet, as they stand in it."""
     try:
         with zipfile.ZipFile(path) as z:
             if z.read("mimetype").strip() != b"application/vnd.oasis.opendocument.spreadsheet":
@@ -100,7 +102,25 @@ def read_ods(path: str, sheet: str | None) -> tuple[pd.DataFrame, dict]:
     tables = list(root.iter(f"{{{T}}}table"))
     if not tables:
         raise ReadError("That spreadsheet has no sheets.")
-    names = [t.get(f"{{{T}}}name") or f"Sheet{i + 1}" for i, t in enumerate(tables)]
+    return tables
+
+
+def _ods_name(table: ET.Element, i: int) -> str:
+    return table.get(f"{{{T}}}name") or f"Sheet{i + 1}"
+
+
+def ods_tops(tables: list[ET.Element]) -> list[tuple[str, list[list]]]:
+    """Each sheet with something in it, by name, and its first rows."""
+    out = []
+    for i, table in enumerate(tables):
+        rows = [values for values, _ in itertools.islice(_rows(table), 60) if values][:50]
+        if rows:
+            out.append((_ods_name(table, i), rows))
+    return out
+
+
+def read_ods(tables: list[ET.Element], sheet: str | None) -> tuple[pd.DataFrame, dict]:
+    names = [_ods_name(t, i) for i, t in enumerate(tables)]
     use = sheet if sheet in names else names[0]
     table = tables[names.index(use)]
     rows: list[list] = []

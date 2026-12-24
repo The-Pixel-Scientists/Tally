@@ -18,8 +18,11 @@ sys.path.insert(0, str(HERE.parent))
 
 from tally_engine import replay  # noqa: E402
 from tally_engine.datasets import Files, adopt_frame, export_frame  # noqa: E402
+from tally_engine.procedures import rsketch  # noqa: E402
 from tally_engine.procedures import run as run_procedure  # noqa: E402
 from tally_engine.storage import LocalStore  # noqa: E402
+
+rsketch.strict = True
 
 DATA = HERE / "data"
 REFERENCE = json.loads((HERE / "reference" / "reference.json").read_text()) if (HERE / "reference" / "reference.json").is_file() else {}

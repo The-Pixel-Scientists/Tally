@@ -154,6 +154,25 @@ describe('Changing the file', () => {
     expect(undo).toHaveBeenCalledTimes(2);
   });
 
+  it('asks before Ctrl+Z takes back a change to the data from the Report, where it cannot be seen', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    const id = (await engine.files())[0]!.id;
+    const plain = engine.file.bind(engine);
+    vi.spyOn(engine, 'file').mockImplementation(async (wanted) => ({ ...(await plain(wanted)), steps: [{ id: 's1', op: 'compute', say: 'pride made.', at: '2026-12-24T12:00:00Z' }] }));
+    const undo = vi.spyOn(engine, 'undo').mockImplementation(async (wanted) => ({ file: { ...(await plain(wanted)), steps: [] }, say: 'Undone: pride made.' }));
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}3{/Control}');
+    await user.keyboard('{Control>}z{/Control}');
+    await user.keyboard('{Control>}z{/Control}');
+    expect(await screen.findAllByText('The last change was to the data. pride made.')).toHaveLength(1);
+    expect(undo).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Undo it' }));
+    expect(await screen.findByText('Undone: pride made.')).toBeTruthy();
+    expect(undo).toHaveBeenCalledExactlyOnceWith(id, undefined);
+  });
+
   it('computes a variable from the Change menu, lists the step, and undoes it', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);

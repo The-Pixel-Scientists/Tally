@@ -3,7 +3,7 @@
 // A result says how it was worked out: the weight, base, selection and split
 // it used (#18), and every notice, heading and text the engine sent with it.
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { StoreProvider } from '../app/store.tsx';
@@ -59,6 +59,33 @@ describe('How a result was worked out', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'By region' })).toBeTruthy();
     expect(screen.getByText('Each region in turn.')).toBeTruthy();
     expect(screen.getByText('Cases with no answer are left out.')).toBeTruthy();
+  });
+
+  it('gives the method in R beside the Python, and keeps to the language chosen', () => {
+    const show = (id: string, r?: string) => (
+      <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+        <ResultCard result={{ ...base, id, code: `python_${id}`, r, blocks: [] }} highlight={false} onDelete={() => {}} />
+      </StoreProvider>
+    );
+    render(
+      <>
+        {show('one', 'r_one')}
+        {show('two', 'r_two')}
+        {show('three')}
+      </>,
+    );
+    expect(screen.getByText('python_one')).toBeTruthy();
+    expect(screen.getAllByText('The method in Python or R')).toHaveLength(2);
+    expect(screen.getAllByText('The method in Python')).toHaveLength(1);
+    const r = screen.getAllByRole('button', { name: 'R', hidden: true });
+    expect(r).toHaveLength(2);
+    fireEvent.click(r[0]!);
+    expect(r[1]!.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('r_one')).toBeTruthy();
+    expect(screen.getByText('r_two')).toBeTruthy();
+    expect(screen.getByText('python_three')).toBeTruthy(); // no R for this one yet
+    fireEvent.click(screen.getAllByRole('button', { name: 'Python', hidden: true })[1]!);
+    expect(screen.getByText('python_one')).toBeTruthy();
   });
 
   it('puts a version 2 chart under its headline and subtitle, with its source under it', () => {

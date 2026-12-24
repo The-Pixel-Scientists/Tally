@@ -59,7 +59,7 @@ def mean_test(ctx, df, name: str, by: str, groups: int) -> float:
 @procedure(
     "question_grid", "describe", "Question grid", "How did people answer a set of questions that share the same answers?",
     slots=[Slot("vars", "Questions with the same answers", max=60, hint="Such as statements rated from “Strongly disagree” to “Strongly agree”"),
-           Slot("by", "Compare groups (optional)", measures=CAT, types=("number", "text"), min=0, most=MOST_GROUPS)],
+           Slot("by", "Compare groups", measures=CAT, types=("number", "text"), min=0, most=MOST_GROUPS)],
     options=[
         Opt("nets", "Add up", "select", "middle", (("middle", "The answers above the middle, and those below it"), ("one", "The highest answer and the lowest"), ("two", "The highest two and the lowest two"),
                                                    ("three", "The highest three and the lowest three"))),

@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 73 analyses, with every setting in view.
+- **Expert** lists all 74 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -24,10 +24,17 @@ You can change this at any time in Preferences (Ctrl+,).
 
 Choose **Open a file…** (Ctrl+O), drop a file on the window, or paste a table
 copied from a spreadsheet. Tally reads CSV and other text files, Excel,
-OpenDocument, SPSS, jamovi, Stata, SAS, Parquet and JSON, and Fairfold's
+OpenDocument, SPSS, jamovi, Stata, SAS, R, Parquet and JSON, and Fairfold's
 [warehouse snapshot](guide/fairfold-snapshot.md). Variable and value labels come
 across from SPSS, jamovi and Stata files, and missing-value codes from SPSS and
 jamovi.
+
+A workbook with several sheets of data asks which to open. Each sheet opens as a
+file of its own, so open the workbook again for another.
+
+An R file (.rds, or .RData with several data frames to choose from) brings its
+data frames. A factor's answers keep their order, and labels and missing codes
+from the haven package come across. Tally never runs anything in the file.
 
 A jamovi file (.omv) brings its data, with computed variables as they stood and
 any filter still on. Its analyses stay behind, so run those again in Tally. If
@@ -67,6 +74,9 @@ reading it, and you choose whether to go ahead.
   To describe several at once, tick them (Shift takes a run): **Use the labels
   of…** copies one variable's labels and missing codes to the rest, and
   **Describe them…** sets what you choose and leaves the rest alone.
+- With a long list, tick those that belong together and choose **Put in a
+  folder…** (Expert). Folders close, and wherever you choose variables their name
+  adds all that is in them. The data itself stays as it is.
 - **Data check** lists what is worth a look before you analyse, such as codes
   that look like missing values or a variable read as text. It knows the names
   large surveys give their weights, strata and clusters, and says so when they

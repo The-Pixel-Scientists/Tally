@@ -106,7 +106,7 @@ def kmeans(ctx, slots, o):
 
 @procedure(
     "hierarchical", "classify", "Hierarchical cluster analysis", "How do the cases join up into groups, step by step?",
-    slots=[Slot("vars", "Variables to cluster on", measures=NUM, min=1, max=100), Slot("label", "Label for each case (optional)", measures=("nominal", "ordinal", "scale"), types=("number", "text", "date"), min=0)],
+    slots=[Slot("vars", "Variables to cluster on", measures=NUM, min=1, max=100), Slot("label", "Label for each case", measures=("nominal", "ordinal", "scale"), types=("number", "text", "date"), min=0)],
     options=[Opt("method", "How clusters are joined", "select", "ward", (("ward", "Ward's method"), ("average", "Average linkage"), ("complete", "Complete linkage (furthest neighbour)"), ("single", "Single linkage (nearest neighbour)"))),
              Opt("k", "Number of clusters to cut into", "number", 3, min=2, max=20), Opt("standardise", "Standardise the variables first", "check", True),
              Opt("save", "Save each case's cluster as a new variable", "check", False), Opt("chart", "Dendrogram", "check", True)],

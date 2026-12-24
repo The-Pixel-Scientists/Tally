@@ -80,7 +80,7 @@ What goes in its boxes:
 - **Outcome** (one): any measure, numbers only.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
 - **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
-- **Exposure (optional, for counts)** (optional): scale measure, numbers only. Such as population or time at risk; rates are modelled.
+- **Exposure (for counts)** (optional): scale measure, numbers only. Such as population or time at risk; rates are modelled.
 - **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
 - **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
 
@@ -133,15 +133,15 @@ Its options:
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
-### Linear mixed model
+### Mixed models
 
-*Which things predict a measure when cases come in clusters, such as pupils in schools or repeat visits?*
+*Which things predict an outcome when cases come in clusters, such as pupils in schools or repeat visits?*
 
-A multilevel model with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, variance components and the intraclass correlation.
+A multilevel model (linear, logistic, Poisson or negative binomial) with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, with odds or rate ratios where they apply, how much the clusters differ, and the intraclass correlation.
 
 What goes in its boxes:
 
-- **Outcome (a measure)** (one): ordinal or scale measures, numbers only.
+- **Outcome** (one): any measure, numbers or text. A measure, a yes-or-no answer or a count.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
 - **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
 - **Cluster (what the cases are grouped in)** (one): any measure, numbers or text.
@@ -149,7 +149,9 @@ What goes in its boxes:
 
 Its options:
 
-- **Estimate by REML (the usual choice)**: on to start with.
+- **Kind of outcome**: “What suits it” (to start with), “An ordinary measure”, “Yes or no”, “A count (Poisson)” or “A count with extra spread (negative binomial)”. What suits it is yes or no for groups, and an ordinary measure for numbers.
+- **Category to predict (empty: the higher one)**: text.
+- **Estimate by REML (the usual choice)**: on to start with. For an ordinary measure.
 - **Chart of the fixed effects**: on to start with.
 - **Save predicted values and residuals as new variables**: off to start with. Two variables at the end of the file, for a chart, a check or another analysis: what the model says of each case, and the outcome less that. The predicted value takes in how the case's cluster differs from the average one.
 

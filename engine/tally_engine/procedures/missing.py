@@ -179,7 +179,7 @@ def rubin(q: np.ndarray, u: np.ndarray, dfcom: float = math.inf) -> dict:
 @procedure(
     "multiple_imputation", "missing", "Multiple imputation", "Can the gaps be filled in a way that keeps the uncertainty honest?",
     slots=[Slot("vars", "Variables to fill and to fill from", measures=NUM, min=2, max=60, hint="Include anything that helps predict the gaps"),
-           Slot("dependent", "Outcome for a pooled regression on the others (optional)", measures=NUM, min=0)],
+           Slot("dependent", "Outcome for a pooled regression on the others", measures=NUM, min=0)],
     options=[Opt("m", "Number of imputed data sets", "number", 20, min=2, max=100), Opt("seed", "Random seed", "number", 1, min=0, max=999999),
              Opt("save", "Make a new file holding the imputed data sets, stacked", "check", False),
              Opt("chart", "Charts of observed against imputed values", "check", True, hint="For up to four variables with gaps: the observed values beside the values imputed for the gaps, from every imputed data set, to see whether the filling looks plausible.")],

@@ -55,3 +55,41 @@ it('keeps focus in the slot when picking fills it and its button goes', async ()
   await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove score' }));
 });
+
+const filed = (name: string, folder?: string): Variable => ({ ...variable(name), ...(folder ? { folder } : {}) });
+const inFolder = [filed('age', 'About you'), filed('q1', 'Safety'), filed('weight'), filed('q2', 'Safety'), filed('income', 'About you'), filed('q3', 'Safety')];
+function Filed({ max }: { max: number | null }) {
+  const [chosen, setChosen] = useState<string[]>([]);
+  return (
+    <>
+      <SlotPicker slot={slot(max)} variables={inFolder} chosen={chosen} onChange={setChosen} />
+      <output>{chosen.join(' ')}</output>
+    </>
+  );
+}
+
+it('lists the variables by folder, and adds a whole folder at once', async () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  const user = userEvent.setup();
+  render(<Filed max={null} />);
+  await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
+  const places = () => screen.getAllByRole('option').map((o) => o.textContent!.replace(/^Scale| label.*/g, ''));
+  expect(places()).toEqual(['About you Add all 2', 'age', 'income', 'Safety Add all 3', 'q1', 'q2', 'q3', 'weight']);
+  expect(screen.getByRole('group', { name: 'In no folder' })).toBeTruthy();
+  // Enter takes the first variable, never a whole folder that nobody asked for.
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('status').textContent).toBe('age');
+  await user.type(screen.getByRole('combobox'), 'safe');
+  expect(places()).toEqual(['Safety Add all 3', 'q1', 'q2', 'q3']);
+  await user.keyboard('{ArrowUp}');
+  expect(screen.getByRole('option', { selected: true }).textContent).toBe('Safety Add all 3');
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('status').textContent).toBe('age q1 q2 q3');
+});
+
+it('does not offer more of a folder than the slot has room for', async () => {
+  const user = userEvent.setup();
+  render(<Filed max={2} />);
+  await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
+  expect(screen.getAllByText(/^Add all/).map((e) => e.textContent)).toEqual(['Add all 2']);
+});

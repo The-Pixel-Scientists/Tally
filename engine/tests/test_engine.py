@@ -758,6 +758,7 @@ def test_chooser_follows_the_textbook(files):
     assert first("predict", outcome=["worry"], predictors=["age"]) == "regression_ordinal"
     assert first("predict", outcome=["transport"], predictors=["age"]) == "regression_multinomial"
     assert first("predict", outcome=["score1"], predictors=["age"], cluster=["clinic"]) == "mixed"
+    assert first("predict", outcome=["satisfied"], predictors=["age"], cluster=["clinic"]) == "mixed"
     assert first("survival", time=["time"], event=["event"], by=["gender"]) == "kaplan_meier"
     assert first("survival", time=["time"], event=["event"], by=["gender", "age"]) == "cox"
     assert first("scale", items=["q1", "q2", "q3"]) == "reliability"

@@ -226,11 +226,12 @@ kmo <- psych::KMO(R6); bart <- psych::cortest.bartlett(R6, n = nrow(items))
 vmax <- function(L) suppressWarnings(unclass(GPArotation::Varimax(L, normalize = TRUE, eps = 1e-10, maxit = 20000)$loadings))
 pc0 <- psych::principal(items, nfactors = 2, rotate = "none"); pa0 <- psych::fa(items, nfactors = 2, fm = "pa", rotate = "none", max.iter = 1000, min.err = 1e-10, SMC = TRUE)
 pc <- list(loadings = vmax(unclass(pc0$loadings)[, 1:2]), communality = pc0$communality); pa <- list(loadings = vmax(unclass(pa0$loadings)[, 1:2]), communality = pa0$communality)
-ob <- psych::principal(items, nfactors = 2, rotate = "oblimin")
+# With Kaiser's normalisation, as SPSS and Tally have it; each factor is turned so that its loadings add up to more than nothing.
+ob <- GPArotation::oblimin(unclass(pc0$loadings)[, 1:2], normalize = TRUE, eps = 1e-10, maxit = 20000); up <- sign(colSums(ob$loadings))
 ref$scale <- list(n = nrow(items), alpha = al$total$raw_alpha, std_alpha = al$total$std.alpha, r_drop = num(al$item.stats$r.drop), alpha_drop = num(al$alpha.drop$raw_alpha),
   kmo = kmo$MSA, bartlett = bart$chisq, bartlett_df = bart$df, eigen = num(eigen(R6)$values),
   pca_loadings = abs(unclass(pc$loadings)[, 1:2]), pca_h2 = num(pc$communality), pca_ss = sort(num(colSums(unclass(pc$loadings)^2)), decreasing = TRUE),
-  paf_h2 = num(pa$communality), paf_loadings = abs(unclass(pa$loadings)[, 1:2]), oblimin_phi = abs(ob$r.scores[1, 2]), oblimin_phi2 = abs(ob$Phi[1, 2]), oblimin_loadings = abs(unclass(ob$loadings)[, 1:2]))
+  paf_h2 = num(pa$communality), paf_loadings = abs(unclass(pa$loadings)[, 1:2]), oblimin_phi = ob$Phi[1, 2] * up[1] * up[2], oblimin_loadings = unclass(ob$loadings) %*% diag(up))
 cat <- ca::ca(table(d$region, d$transport))
 ref$correspondence <- list(sv = num(cat$sv), row1 = abs(num(cat$rowcoord[, 1] * cat$sv[1])), col1 = abs(num(cat$colcoord[, 1] * cat$sv[1])), mass = num(cat$rowmass))
 

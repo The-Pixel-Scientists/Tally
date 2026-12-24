@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { fileVersion } from '../app/fileVersion.ts';
 import { isPlugin } from '../engine/client.ts';
 import type { Engine } from '../engine/client.ts';
 import type { DataFile, OptionValue, Result } from '../engine/types.ts';
@@ -49,6 +50,7 @@ export function usePreview(args: {
   const shown = useRef<Result | null>(null);
 
   const choices = JSON.stringify({ slots, options });
+  const version = fileVersion(file);
   const saves = options['save'] === true;
   const why = !file
     ? null
@@ -96,7 +98,7 @@ export function usePreview(args: {
     }, PREVIEW_WAIT);
     return () => clearTimeout(timer);
     // The file's identity and its last change decide whether the data moved under the preview.
-  }, [off, why, engine, file?.id, file?.changed_at, procedure, choices, turn]);
+  }, [off, why, engine, file?.id, version, procedure, choices, turn]);
 
   return preview;
 }

@@ -16,6 +16,10 @@ The figures every analysis is checked against, and the R script that worked them
   (`Rscript make_bayes_reference.R`; `r-cran-bayesfactor` on Ubuntu or Debian).
 - `make_weighting_reference.R` and `weighting_reference.json`: raking, post-stratification and capped
   weights (survey), which `../test_weighting.py` reads. Run on its own, like the design script.
+- `make_clustered_reference.R` and `clustered_reference.json`: mixed models of yes-or-no answers and
+  counts (lme4, glmmTMB, and a likelihood written out for an effect that varies), which
+  `../test_multilevel.py` reads. It also makes `../data/clustered.csv`. About four minutes.
+- `make_r_files.R`: the files R saved that `../test_rfiles.py` opens (haven, bit64).
 - `make_known_reference.R` and `known_reference.json`: standard errors when a weight was matched to
   figures that are known for certain (survey's `calibrate`, `rake` and `postStratify`), which
   `../test_known.py` reads. Run on its own, like the design script.
@@ -37,6 +41,9 @@ The figures every analysis is checked against, and the R script that worked them
 - `make_classes_reference.R` and `classes_reference.json`: latent class analysis (flexmix, and the
   likelihood written out and climbed with `optim` where flexmix has no form for it), which
   `../test_latent.py` reads. Run on its own, like the design script. It takes about three minutes.
+- `make_r_sketches.py` and `r_sketches.json`: the R that Tally shows under a result, and what R printed
+  when it ran it, which `../test_rsketch.py` holds to Tally's figures. Run with Python and the names of the
+  analyses changed; needs R with the packages the lines name (survey, car, rstatix, lme4, psych and others).
 - `make_syntax_reference.py` and `syntax_reference.json`: what PSPP, a free program that also reads
   SPSS syntax, makes of the same commands on the same made-up answers, which `../test_syntax.py`
   reads. Run with Python; needs `pspp` 2.0 (Ubuntu and Debian have it).

@@ -12,6 +12,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem, code_key, missing_mask
+from ..ratings import ends_in_words
 from ..results import (Result, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
@@ -180,6 +181,9 @@ def shared_answers(ctx, given: dict[str, list]) -> tuple[list[float], list[str]]
             whole = ctx.whole_scale(name)
             if whole and all(c.is_integer() for c in whole) and whole[-1] - whole[0] < MOST_ANSWERS:
                 seen.update(whole)
+                worded = ends_in_words(ctx.label(name))
+                if worded and worded[0] <= whole[0] and whole[-1] <= worded[1]:         # nobody need have given its lowest answer
+                    seen.update(float(c) for c in range(int(worded[0]), int(worded[1]) + 1))
     seen = sorted(seen)
     codes = sorted({*seen, *said})
     if any(c not in said for c in seen) and all(c.is_integer() for c in codes):
@@ -468,7 +472,7 @@ def descriptives(ctx, slots, o):
 @procedure(
     "explore", "describe", "Explore", "What does the distribution of a measure look like, overall or in each group?",
     slots=[Slot("vars", "What you measured", measures=("scale", "ordinal"), max=None),
-           Slot("by", "Groups (optional)", measures=CAT, types=("number", "text"), min=0, most=30)],
+           Slot("by", "Groups", measures=CAT, types=("number", "text"), min=0, most=30)],
     options=[
         Opt("normality", "Tests of normality", "check", True),
         Opt("plots", "Plots", "checks", ["box", "hist"], (("box", "Boxplot"), ("rain", "Raincloud plot"), ("hist", "Histogram"), ("qq", "Normal Q-Q plot"))),
@@ -691,7 +695,7 @@ def letters_note(ctx, groups: int, adjust: str, means: bool = False, shares: boo
     "crosstabs", "describe", "Crosstabs", "Do the answers to one question differ between groups?",
     slots=[Slot("rows", "Rows", measures=CAT, types=("number", "text"), max=None, hint="Usually the answer you are interested in"),
            Slot("cols", "Columns", measures=CAT, types=("number", "text"), max=None, hint="Usually the groups to compare"),
-           Slot("layer", "Separate tables for each value of (optional)", measures=CAT, types=("number", "text"), min=0)],
+           Slot("layer", "Separate tables for each value of", measures=CAT, types=("number", "text"), min=0)],
     options=[
         Opt("percentages", "Percentages", "checks", ["col"], (("row", "Row"), ("col", "Column"), ("total", "Total"))),
         Opt("counts", "Counts", "check", True),
@@ -1208,8 +1212,8 @@ def banner_letters(ctx, groups: list[int], adjust: str, means: bool, shares: boo
 @procedure(
     "tables", "describe", "Tables", "What do the counts, percentages or means look like for every combination of groups?",
     slots=[Slot("rows", "Rows", measures=CAT, types=("number", "text"), max=MOST_QUESTIONS, hint="Stacked down the side, one block each"),
-           Slot("cols", "Columns (optional)", measures=CAT, types=("number", "text"), min=0, max=MOST_BANNER, most=30, hint="More than one are set side by side as a banner, after a column for everyone"),
-           Slot("summary", "Summarise (optional)", measures=("scale", "ordinal"), min=0, hint="Leave empty for counts and percentages")],
+           Slot("cols", "Columns", measures=CAT, types=("number", "text"), min=0, max=MOST_BANNER, most=30, hint="More than one are set side by side as a banner, after a column for everyone"),
+           Slot("summary", "Summarise", measures=("scale", "ordinal"), min=0, hint="Leave empty for counts and percentages")],
     options=[Opt("stats", "Show", "checks", ["count", "colpct"], TABLE_STATS),
              Opt("total", "Totals", "check", True),
              letters_option("column percentage and mean"),
@@ -1437,7 +1441,7 @@ def tables(ctx, slots, o):
 @procedure(
     "multiple_response", "describe", "Multiple response", "For a tick-all-that-apply question, how many chose each option?",
     slots=[Slot("vars", "The question's variables", types=("number", "text"), min=2, max=None, hint="One per option, or first / second / third choice"),
-           Slot("by", "Compare groups (optional)", measures=CAT, types=("number", "text"), min=0, most=20)],
+           Slot("by", "Compare groups", measures=CAT, types=("number", "text"), min=0, most=20)],
     options=[Opt("kind", "The variables are", "select", "dichotomy", (("dichotomy", "One per option, ticked or not"), ("category", "First, second, third choice: each holds an option's code"))),
              Opt("counted", "The value that means ticked", "text", "1", show_if={"option": "kind", "equals": "dichotomy"}),
              letters_option("group's percentage"),

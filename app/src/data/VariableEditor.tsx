@@ -80,7 +80,7 @@ return (
             {t('Name')}
             <input value={name} onChange={(e) => setName(e.target.value)} className={field} spellCheck={false} aria-describedby={`${id}-name`} />
             <span id={`${id}-name`} className="text-xs font-normal text-muted">
-              {t('Starts with a letter. Letters, digits, dots and underscores.')}
+              {t('Starts with a letter. Letters, digits and underscores.')}
             </span>
           </label>
           <label className="grid content-start gap-1 text-sm font-semibold">

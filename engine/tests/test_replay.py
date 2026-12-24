@@ -232,6 +232,19 @@ def test_a_csv_will_do_where_every_variable_is_a_number(client, tmp_path):
     assert titles and all(isinstance(frame, pd.DataFrame) and len(frame) for _, frame in again.tables())
 
 
+def test_a_workbook_will_do_though_it_has_other_sheets(client, tmp_path):
+    fid = prepared(client)
+    result = client.post(f"/files/{fid}/run", json={"procedure": "anova_oneway", "spec": {"slots": {"vars": ["score1"], "by": ["region"]}}}, headers=ME).json()["result"]
+    book = keep_data(client, fid, tmp_path, "xlsx")
+    assert pd.ExcelFile(book).sheet_names == ["Data", "Variables"]
+    assert same(replay.replay(book, result["reading"], result["procedure"], result["spec"]).result["blocks"], result["blocks"])
+    data = pd.read_excel(book, sheet_name="Data")
+    with pd.ExcelWriter(book) as w:
+        pd.DataFrame({"town": ["A", "B"], "people": [1, 2]}).to_excel(w, index=False, sheet_name="Towns")
+        data.to_excel(w, index=False, sheet_name="Survey")
+    assert same(replay.replay(book, result["reading"], result["procedure"], result["spec"]).result["blocks"], result["blocks"])
+
+
 def test_text_that_looks_like_numbers_is_read_as_the_page_read_it(tmp_path):
     """From a CSV, "007" comes back as 7. The script says what kind each
     variable was, so it is put back; a Parquet copy never loses it."""

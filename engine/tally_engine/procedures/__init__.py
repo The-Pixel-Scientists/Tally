@@ -37,6 +37,8 @@ never meets a "don't know" code.
 from __future__ import annotations
 
 import importlib
+import logging
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -64,7 +66,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "grid", "net", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm"]
+MODULES = ["describe", "chart", "grid", "net", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
@@ -570,7 +572,7 @@ class Ctx:
         self.used.update(need + extra)
         key = (tuple(need + extra), codes)
         if codes:
-            self.shared["codes_counted"] = True
+            self.shared.setdefault("codes_counted", set()).update(codes)
         if key not in self._cache:
             raw = self.files.read_frame(self.meta, need + extra)
             df = apply_missing(raw, self.meta)
@@ -661,7 +663,7 @@ class Ctx:
                 lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].isin({list(v['missing'])!r}))  # its missing codes")
             if v.get("missing_range"):
                 lo, hi = v["missing_range"]
-                lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({lo!r}, {hi!r}))  # its missing range")
+                lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({'-np.inf' if lo is None else repr(lo)}, {'np.inf' if hi is None else repr(hi)}))  # its missing range")
             if (respelt or {}).get(n):
                 lines += ["# One spelling for each answer", f"df[{n!r}] = df[{n!r}].replace({dict(sorted(respelt[n].items()))!r})"]
             if n in self.worded:
@@ -904,10 +906,12 @@ def weight_warning(ctx: Ctx, lost_only: bool = False) -> list[str]:
     return out
 
 
-def few_warning(ctx: Ctx) -> list[str]:
-    """The groups of a model with too few cases to say much of (models._few)."""
+def few_warning(ctx: Ctx, blocks: list[dict]) -> list[str]:
+    """The groups of a model with too few cases to say much of (models._few),
+    unless the result says so already (describe.small_base_notice)."""
+    said = [b["text"] for b in blocks if b["type"] == "notice"]
     return [f"{ctx.short(name)} has fewer than 10 cases in {', '.join(few[:5])}{f' and {len(few) - 5} more' if len(few) > 5 else ''}. What the model says of {'that group' if len(few) == 1 else 'those groups'} is too uncertain to rely on, however small its p."
-            for name, few in (ctx.shared.get("few") or {}).items()]
+            for name, few in (ctx.shared.get("few") or {}).items() if not any(re.match(rf"\d+ groups? of {re.escape(ctx.short(name))} ha(s|ve) fewer than", t) for t in said)]
 
 
 def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:
@@ -916,6 +920,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     another under a heading each. keep: also save the new variables or the
     new file the analysis offers (never with a split on). offers: a list
     that is given what the analysis had to save, when keep is off."""
+    from . import rsketch
     from .sketch import finish
 
     procs = load_all()
@@ -939,8 +944,15 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
             r = proc.fn(c, spec["slots"], spec["options"])
+            warned = [] if c is None else [*few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]
+            try:
+                r.r = rsketch.write(proc, c, spec["slots"], spec["options"])
+            except Exception:                       # a result is worth more than the lines beside it
+                if rsketch.strict:
+                    raise
+                logging.getLogger(__name__).exception("the R for %s could not be written", proc.id)
             if c is not None:                       # first, before any figure they bear on
-                r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in [*few_warning(c), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]]
+                r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in warned]
             return r
         except Problem:
             raise
@@ -976,7 +988,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             if result is None:
                 result = Result(r.title, proc.id)
             if not result.code:             # the first group there is a result for
-                result.code, result.unsaid = r.code, r.unsaid
+                result.code, result.unsaid, result.r = r.code, r.unsaid, r.r
             for block in r.blocks:
                 if block.get("type") == "chart":
                     block["chart"]["group"] = note           # for its subtitle (results.stamp_charts)
@@ -1011,11 +1023,12 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
                 result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
     if ctx is not None and proc.weights == "ignored" and ctx.weighted:
         result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"This analysis has no weighted form, so the weight ({ctx.weight}) was not used here" + (", nor the strata and clusters." if ctx.complex else ".")})
+    margins = proc.margins and not shared.get("no_margins")       # an analysis that gives them only when asked says when it gave none
     if counts and proc.needs_file:
         result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
-    elif ctx is not None and ctx.complex and proc.weights == "survey" and proc.margins and not shared.get("said_design"):
+    elif ctx is not None and ctx.complex and proc.weights == "survey" and margins and not shared.get("said_design"):
         result.notice(ctx.design_note())
-    if ctx is not None and ctx.matched and proc.weights == "survey" and proc.margins:
+    if ctx is not None and ctx.matched and proc.weights == "survey" and margins:
         result.notice(ctx.known_note())
     out = result.to_dict()
     out["spec"] = spec

@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { Tag } from '../fairfold/layout/Tag.tsx';
+import { fileVersion } from '../app/fileVersion.ts';
 import { useStore } from '../app/store.tsx';
 import type { Check, DataFile } from '../engine/types.ts';
 import { ENGINE_LANGUAGE, msg, plural, t, tr } from '../i18n/index.ts';
@@ -26,6 +27,7 @@ export function useCheck(file: DataFile): { check: Check | null; error: string |
   const { engine } = useStore();
   const [check, setCheck] = useState<Check | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const version = fileVersion(file);
 
   useEffect(() => {
     if (!engine) return;
@@ -38,7 +40,9 @@ export function useCheck(file: DataFile): { check: Check | null; error: string |
     return () => {
       live = false;
     };
-  }, [engine, file.id, file.changed_at, file.weight]);
+    // The count and the list stay as they were until the new answer comes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, file.id, version]);
   return { check, error };
 }
 

@@ -86,6 +86,10 @@ def alpha_se(X: np.ndarray, w) -> float:
     return float(k / (k - 1) * math.sqrt(max(survey.total_cov(moved[:, None], w)[0, 0], 0.0)))
 
 
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def alpha_word(a: float) -> str:
     return "excellent" if a >= 0.9 else "good" if a >= 0.8 else "acceptable" if a >= 0.7 else "questionable" if a >= 0.6 else "poor" if a >= 0.5 else "unacceptable"
 
@@ -144,15 +148,21 @@ def reliability(ctx, slots, o):
         rows.append({"item": ctx.short(name, 50), "mean": float(means[j]), "sd": float(sds[j]), "r": r_it, "alpha": a_del})
         if a_del is not None and a_del > alpha + 0.005:
             worse.append((a_del, name))
-    for j in against(S, n):
+    turn = against(S, n)
+    for j in turn:
         res.notice(f"{names[j]} runs against the rest of the scale: cases high on it are low on the others. If it is worded the other way round, reverse-score it under Options.", "warn")
     res.table("What each item adds", [col("item", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("r", "Correlation with the rest", "num3"), col("alpha", "Alpha if item deleted")], rows, ["An item whose correlation with the rest is below about 0.3 adds little to the scale."])
     text = f"The {k} items formed a scale of {alpha_word(alpha)} reliability, Cronbach's α = {fmt_num(alpha)}, 95% CI [{fmt_num(lo)}, {fmt_num(hi)}]."
     if worse:
         best = max(worse)
         text += f" Leaving out {ctx.short(best[1], 40)} would raise it to {fmt_num(best[0])}."
-    res.plain(f"The {k} items " + ("hang together well enough to add up into one score" if alpha >= 0.7 else "do not hang together well enough to add up into one score")
-              + (f"; leaving out {ctx.short(max(worse)[1], 40)} would help." if worse else "."))
+    if turn:                            # a question worded the other way round is one to turn, not to throw away
+        them = [ctx.short(names[j], 40) for j in turn]
+        text += f" {_and(them)} {'runs' if len(turn) == 1 else 'run'} against the rest: if worded the other way round, reverse {'it' if len(turn) == 1 else 'them'} first and look again."
+        res.plain(f"{_and(them)} {'runs' if len(turn) == 1 else 'run'} against the other questions. Reverse {'it' if len(turn) == 1 else 'them'} first if {'it is' if len(turn) == 1 else 'they are'} worded the other way round, and then see how well the {k} items hang together.")
+    else:
+        res.plain(f"The {k} items " + ("hang together well enough to add up into one score" if alpha >= 0.7 else "do not hang together well enough to add up into one score")
+                  + (f"; leaving out {ctx.short(max(worse)[1], 40)} would help." if worse else "."))
     res.sentence(text)
     if alpha > 0.995:
         res.notice("The items are all but copies of one another. Check that the same question is not here more than once.", "warn")
@@ -223,8 +233,7 @@ def rotate(L: np.ndarray, method: str):
         return Lr * h[:, None], None
     if method == "oblimin":
         Lr, T = rotate_factors(Ln, "oblimin", 0, "oblique")
-        Ti = np.linalg.inv(T)
-        return Lr * h[:, None], Ti @ Ti.T
+        return Lr * h[:, None], T.T @ T             # the loadings are Ln @ inv(T).T
     if method == "promax":
         V, T = rotate_factors(Ln, "varimax")
         target = np.abs(V) ** 3 * V                        # power 4, keeping signs

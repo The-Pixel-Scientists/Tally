@@ -148,8 +148,16 @@ def test_principal_axis_factoring(s):
 def test_oblique_rotation(s):
     r = ref("scale")
     out = s.run("factor", {"rotation": "oblimin", "hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
-    same_up_to_order(loadings(out, "Pattern matrix", ITEMS), r["oblimin_loadings"], 5e-3)
-    near(abs(out.table("Correlations between")["rows"][0]["f1"]), r["oblimin_phi2"], 5e-3)
+    same_up_to_order(loadings(out, "Pattern matrix", ITEMS), np.abs(r["oblimin_loadings"]), 1e-4)
+    near(out.table("Correlations between")["rows"][0]["f1"], r["oblimin_phi"], 1e-4)        # its sign too
+    for rotation in ("oblimin", "promax"):
+        # A factor correlates 1 with itself, and the loadings with the correlations give back what the variables share.
+        out = s.run("factor", {"rotation": rotation, "hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
+        related = np.array([[row["f0"], row["f1"]] for row in out.table("Correlations between")["rows"]])
+        assert np.abs(np.diag(related) - 1).max() < 1e-9, related
+        rows = out.table("Pattern matrix")["rows"]
+        L = np.array([[row["f0"], row["f1"]] for row in rows])
+        assert np.abs(np.diag(L @ related @ L.T) - [row["h2"] for row in rows]).max() < 1e-9
     promax = s.run("factor", {"rotation": "promax", "hide": 0, "count": "fixed", "n": 2}, vars=ITEMS)
     assert 0.05 < abs(promax.table("Correlations between")["rows"][0]["f1"]) < 0.6
 

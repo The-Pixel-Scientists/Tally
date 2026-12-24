@@ -33,6 +33,47 @@ def clustered(cluster: str | None) -> str:
     return f"cov_type='cluster', cov_kwds={{'groups': pd.factorize(d[{cluster!r}])[0]}}" if cluster else ""
 
 
+def clustered_sketch(y: str, event: str | None, covs: list[str], factors: list[str], cluster: str, slope: str | None, family: str) -> str:
+    """A mixed model of a yes-or-no answer or a count, which statsmodels has
+    not got by maximum likelihood: the likelihood written out, averaged over
+    a grid of what the clusters' own effects might be. In R it is one line."""
+    each = {"logit": "y * eta - np.logaddexp(0, eta)", "poisson": "y * eta - np.exp(eta) - gammaln(y + 1)",
+            "negbin": "gammaln(y + size) - gammaln(size) - gammaln(y + 1) + size * np.log(size) + y * eta - (y + size) * np.logaddexp(eta, np.log(size))"}[family]
+    shape = terms(covs, factors) or "1"
+    left = f"({y} == {event})" if event is not None else y
+    r = f"{left} ~ {shape.replace('C(', 'factor(')} + ({slope or 1} | {cluster}), data = df, "
+    r = f"glmmTMB::glmmTMB({r}family = nbinom2)" if family == "negbin" else f"lme4::glmer({r}family = {'binomial' if family == 'logit' else 'poisson'}{'' if slope else ', nAGQ = 25'})"
+    return f"""# In R: {r}
+import patsy
+from scipy import optimize
+from scipy.special import gammaln, logsumexp
+d = df.dropna(subset={[y] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')
+X = patsy.dmatrix({shape!r}, d)
+y = {f"(d[{y!r}] == {event})" if event is not None else f"d[{y!r}]"}.to_numpy(dtype=float)[:, None]
+starts = np.flatnonzero(~d[{cluster!r}].duplicated())
+Q, R = np.linalg.qr(np.asarray(X) / np.sqrt(len(d)))  # the predictors made comparable, for the search
+Q = Q * np.sqrt(len(d))
+x, w = np.polynomial.hermite_e.hermegauss({30 if slope else 80})  # what a cluster's own effect might be, and how likely
+""" + (f"""z = d[{slope!r}].to_numpy(dtype=float)
+middle, spread = z.mean(), z.std()
+z = ((z - middle) / spread)[:, None]
+a, b = (g.ravel() for g in np.meshgrid(x, x))
+w = np.outer(w, w).ravel()
+""" if slope else "") + f"""k = Q.shape[1]
+def minus(t):
+""" + ("    size = np.exp(t[-1])\n" if family == "negbin" else "") + f"""    eta = Q @ t[:k, None] + {'(t[k] * a + z * (t[k + 1] * a + t[k + 2] * b))' if slope else 't[k] * x'}
+    each = np.add.reduceat({each}, starts, axis=0)
+    return -np.sum(logsumexp(each + np.log(w / w.sum()), axis=1))
+fit = optimize.minimize(minus, np.r_[np.zeros(k), {'0.5, 0, 0.5' if slope else '0.5'}{', 0' if family == 'negbin' else ''}], method='BFGS')
+B = np.linalg.solve(R, fit.x[:k])
+se = np.sqrt(np.diag(np.linalg.inv(R) @ fit.hess_inv[:k, :k] @ np.linalg.inv(R).T))  # roughly: the search's own estimate
+print(pd.DataFrame({{'B': B, 'std. error': se, 'ratio': np.exp(B)}}, index=X.design_info.column_names))
+""" + (f"""intercept, effect, own = fit.x[k:k + 3]
+print('Std. deviation between clusters of the effect:', np.hypot(effect, own) / spread)
+""" if slope else "print('Std. deviation between clusters:', abs(fit.x[k]))\n") + ("print('Theta:', np.exp(fit.x[-1]))\n" if family == "negbin" else "") + """print('Log likelihood:', -fit.fun)
+"""
+
+
 def weight_lines(ctx) -> list[str]:
     """The weight, as every analysis reads it: cases without one are set
     aside, and a frequency weight repeats a case."""

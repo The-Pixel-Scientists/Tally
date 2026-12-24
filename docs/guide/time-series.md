@@ -24,7 +24,7 @@ The rest of this guide is in the [index](README.md).
 What goes in its boxes:
 
 - **The series (one value for each period)** (one): ordinal or scale measures, numbers only.
-- **Time order (optional: a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
+- **Time order (a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
 
 Its options:
 
@@ -42,7 +42,7 @@ Classical decomposition by moving averages into trend, season and what is left o
 What goes in its boxes:
 
 - **The series (one value for each period)** (one): ordinal or scale measures, numbers only.
-- **Time order (optional: a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
+- **Time order (a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
 
 Its options:
 
@@ -58,7 +58,7 @@ It has no accepted weighted form, so with a weight on it runs unweighted and say
 What goes in its boxes:
 
 - **The series (one value for each period)** (one): ordinal or scale measures, numbers only.
-- **Time order (optional: a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
+- **Time order (a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
 
 Its options:
 
@@ -77,7 +77,7 @@ An ARIMA(p, d, q) model, with a seasonal part if you ask, fitted by maximum like
 What goes in its boxes:
 
 - **The series (one value for each period)** (one): ordinal or scale measures, numbers only.
-- **Time order (optional: a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
+- **Time order (a date or a period number)** (optional): any measure. Left empty, the file's current order is used.
 
 Its options:
 

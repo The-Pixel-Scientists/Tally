@@ -551,7 +551,7 @@ def anova_oneway(ctx, slots, o):
 @procedure(
     "anova_factorial", "compare", "Factorial ANOVA and ANCOVA", "How do two or more grouping factors, and their combination, affect a measure?",
     slots=[Slot("dependent", "What you measured", measures=MEASURE), Slot("factors", "Factors (groups)", measures=CAT, types=("number", "text"), max=4, most=50),
-           Slot("covariates", "Covariates to allow for (optional)", measures=("scale", "ordinal"), min=0, max=None, hint="Adding one makes it an ANCOVA")],
+           Slot("covariates", "Covariates to allow for", measures=("scale", "ordinal"), min=0, max=None, hint="Adding one makes it an ANCOVA")],
     options=[Opt("interactions", "Interactions between factors", "check", True), Opt("emm", "Estimated means for each factor", "check", True),
              Opt("posthoc", "Compare each factor's groups (Bonferroni)", "check", True), Opt("chart", "Chart of means", "check", True)],
     about="The univariate general linear model: Type III tests of each factor, their interactions and any covariates, with partial eta squared and estimated marginal means.",
@@ -703,7 +703,7 @@ def _type3_between(means: np.ndarray, ns: np.ndarray) -> float:
 @procedure(
     "anova_repeated", "compare", "Repeated-measures ANOVA", "Did the same people's scores change across three or more occasions or conditions?",
     slots=[Slot("measures", "The repeated measures, in order", measures=MEASURE, min=2, max=None, hint="One variable for each occasion"),
-           Slot("between", "Groups of people to compare (optional)", measures=CAT, types=("number", "text"), min=0)],
+           Slot("between", "Groups of people to compare", measures=CAT, types=("number", "text"), min=0)],
     options=[Opt("factor", "What the occasions are called", "text", "Time"), Opt("posthoc", "Compare each pair of occasions (Bonferroni)", "check", True), Opt("chart", "Chart of means", "check", True)],
     weights="ignored",
     about="Within-subjects ANOVA with Mauchly's test of sphericity and the Greenhouse-Geisser and Huynh-Feldt corrections; with a grouping factor it is a mixed design.",
@@ -803,7 +803,7 @@ def anova_repeated(ctx, slots, o):
 @procedure(
     "manova", "compare", "MANOVA", "Do groups differ on several measures taken together?",
     slots=[Slot("dependents", "What you measured", measures=MEASURE, min=2, max=None), Slot("factors", "Factors (groups)", measures=CAT, types=("number", "text"), max=3, most=50),
-           Slot("covariates", "Covariates (optional)", measures=("scale", "ordinal"), min=0, max=None)],
+           Slot("covariates", "Covariates", measures=("scale", "ordinal"), min=0, max=None)],
     options=[Opt("interactions", "Interactions between factors", "check", True), Opt("univariate", "Follow-up ANOVA for each measure", "check", True),
              Opt("chart", "Chart of each group's means, in standard deviations so the measures can share an axis", "check", True)],
     weights="ignored",

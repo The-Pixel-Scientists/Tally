@@ -39,7 +39,8 @@ a sentence in plain English.
    the functions in `../survey.py` or the fits in `../models.py`, so that it follows the file's strata
    and clusters without more code (`../README.md`, "Weights and the sampling design"). Add it to the
    list in `../../tests/test_design.py`, which runs each one with a design on. One that gives no margins
-   of error says `margins=False`, or its result would describe some. A frequency weight
+   of error says `margins=False`, or its result would describe some; one that gives them only when asked
+   sets `ctx.shared["no_margins"]`. A frequency weight
    needs nothing from an analysis: the file arrives with its rows already written out.
 3. Give it a sentence. It is written by a template here, from the figures: no AI writes results.
 4. Check it against R: add the same analysis to `../../tests/reference/make_reference.R`, run it, and
@@ -59,6 +60,10 @@ decorator.
   function does, options included; for one it cannot show, add a few words to `res.unsaid`. `sketch.py` adds
   the note of what the lines leave out: those words, and any weight, sampling design or variable they do
   not use. `../../tests/test_sketch.py` runs every sketch, so a new analysis needs a line there.
+- `rsketch.py` writes the same in R for the analyses it has a maker for. A new maker, or a change to one,
+  is run in R with `../../tests/reference/make_r_sketches.py`, which says which of Tally's figures R printed
+  and which it did not: read both lists. `../../tests/rsketch_cases.py` holds the results it is run on, and
+  `../../tests/test_rsketch.py` keeps the two together where there is no R.
 - Every analysis has at least one chart, on or behind an option (`../../tests/test_every_chart.py`
   fails for one that has none). A chart draws figures the analysis has worked out, and says what it
   shows (`told`: a headline, the chart in words, and the cases behind it). The kinds the page can draw

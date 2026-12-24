@@ -8,6 +8,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { fileVersion } from '../app/fileVersion.ts';
 import { useStore } from '../app/store.tsx';
 import type { Margin, OptionValue, ProcedureOption, Targets } from '../engine/types.ts';
 import { locale, plural, t, tr } from '../i18n/index.ts';
@@ -45,7 +46,7 @@ export function TargetsField({
   const given = targetsOf(value);
   for (const t of given) for (const c of t.cells) if (c.share !== null) typed.current.set(key(t.vars, c.at), c.share);
 
-  const asked = JSON.stringify({ vars, crossed, start, file: file?.id, at: file?.changed_at });
+  const asked = JSON.stringify({ vars, crossed, start, file: file?.id, at: fileVersion(file) });
   useEffect(() => {
     if (!engine || !file || vars.length === 0) {
       setMargins(null);

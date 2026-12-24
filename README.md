@@ -21,11 +21,11 @@ The [plan](docs/PLAN.md) says what Tally is and the
 12 February 2027 and v1.0 for 19 March 2027.
 [Getting started](docs/GETTING-STARTED.md) walks through the app as it
 stands. [The guide to the analyses](docs/guide/README.md) covers each of the
-73, family by family.
+74, family by family.
 
 ## What it does
 
-- **Open your data.** CSV, Excel, ODS, SPSS, jamovi, Stata, SAS, JSON and
+- **Open your data.** CSV, Excel, ODS, SPSS, jamovi, Stata, SAS, R, JSON and
   Parquet files, with variable labels, value labels and missing-value codes kept.
 - **Check it.** A data check flags the faults that most often spoil an
   analysis, and fixes many of them in one click. Careless answers finds people
@@ -37,7 +37,7 @@ stands. [The guide to the analyses](docs/guide/README.md) covers each of the
   the other way round turned round first.
 - **Help you choose.** Say what you want to find out and Tally suggests the
   analysis.
-- **Run it.** 73 analyses in 12 families, from frequencies and crosstabs to
+- **Run it.** 74 analyses in 12 families, from frequencies and crosstabs to
   regression, mixed models, survival and factor analysis. Survey weights,
   strata and clusters are followed throughout.
 - **Trust it.** Every analysis is checked against R before each release.

@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import transforms
+from tally_engine import fresh, project, transforms
 from tally_engine.datasets import Problem
 
 AGREE = {"1": "Disagree", "2": "Neither", "3": "Agree"}
@@ -77,3 +77,26 @@ def test_what_cannot_be_done_is_said_and_changes_nothing(items, o, words):
     with pytest.raises(Problem, match=words):
         change(items, **o)
     assert items.files.read_meta(items.meta["id"])["steps"] == []
+
+
+def test_variables_are_put_in_a_folder_and_taken_out(items, tmp_path):
+    done = change(items, vars=["q1", "q2", "seen"], folder="  About\nyou ")
+    assert done["say"] == "3 variables are now in the folder About you."
+    assert [v.get("folder") for v in done["meta"]["variables"]] == ["About you", "About you", None, None, None, None, None, "About you"]
+    assert change(items, vars=["q3"], folder="About you", measure="ordinal")["say"] == "The measure and folder of 1 variable are now set."
+    # A change to the data, a new name and a saved project all keep it.
+    done = transforms.apply(items.files, items.meta["id"], "compute", {"target": "twice", "expr": "q1 * 2"})
+    done = transforms.apply(items.files, items.meta["id"], "variable", {"name": "q1", "rename": "first"})
+    assert of(done, "first")["folder"] == "About you" and "folder" not in of(done, "twice")
+    project.save(items.files, items.meta["id"], str(tmp_path / "p.tally"))
+    opened = items.files.read_meta(project.open_project(items.files, str(tmp_path / "p.tally"))["id"])
+    assert [v.get("folder") for v in opened["variables"]] == [v.get("folder") for v in done["meta"]["variables"]]
+    assert change(items, vars=["first"], folder="")["say"] == "1 variable is now in no folder."
+    assert "folder" not in items.files.read_meta(items.meta["id"])["variables"][0]
+
+
+def test_a_folder_does_not_put_a_result_out_of_date(items):
+    result = items.run("frequencies", vars=["q1"])
+    change(items, vars=["q1"], folder="Views")
+    meta = items.files.read_meta(items.meta["id"])
+    assert fresh.out_of_date(items.files, meta, [result.result]) == {}

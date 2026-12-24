@@ -12,6 +12,7 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import type { Block, Result, ResultContext } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { ResultNote } from './ReportItems.tsx';
+import { MethodCode } from './MethodCode.tsx';
 import { ResultChart } from './ResultChart.tsx';
 import type { ChartEditing } from './ResultChart.tsx';
 import { useStore } from '../app/store.tsx';
@@ -194,14 +195,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
 
       <ResultNote id={result.id} title={result.title} note={result.note} />
 
-      <details className="group rounded-md border border-divider bg-canvas">
-        <summary className="flex min-h-control cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-muted hover:text-ink">
-          <Icon name="chevron" className="transition-transform duration-(--motion-fast) group-open:rotate-90" />
-          <Icon name="code" />
-          {t('The method in Python')}
-        </summary>
-        <pre className="tally-code max-h-96 overflow-auto border-t border-divider px-4 py-3 text-ink">{result.code}</pre>
-      </details>
+      <MethodCode result={result} />
     </article>
   );
 });

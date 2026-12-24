@@ -149,6 +149,8 @@ export interface Variable {
   /** Null at an end that is open, as in "99 and above". */
   missing_range: [number | null, number | null] | null;
   decimals: number;
+  /** The folder it is listed in, when it is in one. */
+  folder?: string;
   stats: { valid: number; distinct: number; /** The different values less those that stand for no answer; only where there are few. */ answers?: number; min?: number; max?: number; /** The same less every case whose value is set as missing; only for a variable that has such codes. */ said?: { valid: number; distinct: number; min?: number; max?: number } };
 }
 
@@ -284,6 +286,8 @@ export interface Result {
   blocks: Block[];
   /** The method in a few lines of Python, with a note of what they leave out. */
   code: string;
+  /** The same in R, for the analyses that have it. */
+  r?: string;
   /** A full script that repeats the result exactly. */
   script: string;
   spec: { slots: Record<string, string[]>; options: Record<string, OptionValue> };
