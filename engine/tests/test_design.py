@@ -642,7 +642,7 @@ def test_letters_name_the_columns_a_figure_is_higher_than(s, sw):
     # A question with several answers: the share of each group choosing each option.
     out = s.run("multiple_response", {"letters": "plain", "counted": "4"}, vars=["q1", "q4", "q5"], by=["gender"])
     table = out.table("% of cases choosing each option, by")
-    assert [c["label"] for c in table["columns"]][2:] == ["Women (A)", "Men (B)"] and [x["stat"] for x in table["rows"]] == ["% of cases", "Higher than"] * 3
+    assert [c["label"] for c in table["columns"]][1:] == ["Women", "Men"] and "No group has a higher figure" in " ".join(table["footnotes"]), "with nothing to mark there are no letters"
     # More groups than letters.
     many = s.run("crosstabs", {"letters": "plain"}, rows=["satisfied"], cols=["clinic"])
     assert any("30 groups" in n and "26 letters" in n for n in many.notices())

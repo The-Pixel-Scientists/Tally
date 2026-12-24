@@ -161,6 +161,14 @@ export interface Variable {
   stats: { valid: number; distinct: number; /** The different values less those that stand for no answer; only where there are few. */ answers?: number; /** The different values themselves, in order: a number's, only where there are few. */ few?: number[]; min?: number; max?: number; /** The same less every case whose value is set as missing; only for a variable that has such codes. */ said?: { valid: number; distinct: number; min?: number; max?: number } };
 }
 
+export interface ResponseSet {
+  name: string;
+  label: string;
+  kind: 'dichotomy' | 'category';
+  vars: string[];
+  counted?: string | number | null;
+}
+
 export interface DataFile {
   id: string;
   name: string;
@@ -173,6 +181,8 @@ export interface DataFile {
   base?: 'valid' | 'asked';
   filter: { expr: string } | null;
   split: string[];
+  /** Questions answered with several variables, a tick for each answer: made by splitting or sorting answers. */
+  sets?: ResponseSet[];
   rows: number;
   changed_at: string;
   /** The changes made since the file was opened, oldest first (engine, #14). */

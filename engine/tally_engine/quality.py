@@ -29,15 +29,16 @@ import re
 import numpy as np
 import pandas as pd
 
-from .datasets import apply_missing, code_key, json_value, text_key
+from .datasets import apply_missing, clean_name, code_key, json_value, text_key
 from .expressions import FormulaError, names_used
 from .ratings import in_order
 from .survey import kish_n
 from .textfiles import could_be_swapped, short_codes
+from .ticks import columns_of_ticks, parts_of, separator_in
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 5
+RULES = 6
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -451,7 +452,10 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated = [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together = [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
+    full: set[str] = set()                      # the variables every case has a value for
+    ticked = {s.get("label") for s in meta.get("sets") or []}                 # the questions already made into ticks
     # words that the filter or a set of tick boxes goes by cannot be numbered in place
     going_by = (meta.get("filter") or {}).get("expr")
     try:
@@ -469,8 +473,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         have = len(s)
         if have == 0:
             empty.append({"name": name, "note": "no values"})
+            only[name] = None
             continue
         distinct = _distinct(v, s) if kind == "number" else int(s.nunique())
+        if have == n:
+            full.add(name)
+        if distinct == 1:
+            only[name] = json_value(s.iloc[0])
         if distinct == 1 and n > 1:
             constant.append({"name": name, "note": f"always {_show(json_value(s.iloc[0]))}"})
         if n and have / n < 1 - MOSTLY_MISSING:
@@ -522,7 +531,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
-            if real and ok / real >= 0.9 and ok >= 3 and not coded:
+            between = separator_in([spell[i] for i in real_at], [cases[i] for i in real_at]) if len(real_at) > 2 else None
+            if between:
+                if clean_name(v.get("label") or name, 200) not in ticked:
+                    most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
+                    together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
+            elif real and ok / real >= 0.9 and ok >= 3 and not coded:
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 as_text.append({"name": name, "note": "every value is a number" if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
@@ -561,6 +575,23 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "no_answer_codes", "fix", "Codes for “no answer” counted as real answers",
             f"{_n(len(codes), 'variable')} {'holds' if len(codes) == 1 else 'hold'} a number that looks like a code for “don’t know”, “refused” or “not applicable”, and it is not marked as missing. Left as it is, it goes into every average and percentage as if it were an answer.",
             codes, fix={"label": "Mark these codes as missing", "op": "missing_codes", "args": {"items": code_fix}}))
+    if together:
+        one = len(together) == 1
+        out.append(_finding(
+            "several_answers", "fix", "Several answers in one cell",
+            f"{_n(len(together), 'question')} let people choose more than one answer, and {'holds' if one else 'hold'} everything each person chose in one cell, as Microsoft Forms and Google Forms write it. Every mix of answers counts as an answer of its own, so no table can say how many chose each.",
+            together, fix={"label": "Make a tick for each answer", "op": "split_answers", "args": {"vars": [i["name"] for i in together]}}))
+    boxes = [(q, g) for q, g in columns_of_ticks(variables, only, full) if g[0] not in spoken_for]
+    if boxes:
+        inside = {x for _, g in boxes for x in g}
+        empty, constant, mostly = ([i for i in found if i["name"] not in inside] for found in (empty, constant, mostly))
+        named = [(q, g) for q, g in boxes if clean_name(q, 200) not in ticked]
+        if named:
+            one = len(named) == 1
+            out.append(_finding(
+                "ticks_as_words", "fix", "Tick boxes held as words",
+                f"{_n(len(named), 'question')} let people choose more than one answer, and {'has' if one else 'have'} a column for each answer that holds its words, or nothing, as SurveyMonkey writes it. Nothing in it says who was asked and did not choose an answer, so its percentages would be out of the wrong number of people.",
+                [{"name": g[0], "note": f"{q}: {_n(len(g), 'answer')}"} for q, g in named], fix={"label": "Make a tick for each answer", "op": "split_answers", "args": {"groups": [g for _, g in named]}}))
     if blanks:
         blanks.sort(key=lambda i: -i["_cases"])
         out.append(_finding(

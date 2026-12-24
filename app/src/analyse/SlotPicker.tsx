@@ -6,14 +6,15 @@
 // out and why.
 
 import { Popover } from 'radix-ui';
-import { memo, useId, useMemo, useRef, useState } from 'react';
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
-import type { Slot, Variable } from '../engine/types.ts';
+import type { ResponseSet, Slot, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
 import { useSteady } from '../ui/useSteady.ts';
 import { inFolders } from '../data/folders.ts';
+import type { Folder } from '../data/folders.ts';
 import { fits, slotLimit } from './spec.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 
@@ -58,7 +59,9 @@ const Option = memo(function Option({ v, at, id, active, onReach, onAdd }: Optio
   );
 });
 
-export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; variables: Variable[]; chosen: string[]; onChange: (names: string[]) => void }) {
+const NO_SETS: ResponseSet[] = [];
+
+export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], chosen, onChange }: { slot: Slot; variables: Variable[]; /** The file's questions with a variable for each answer. */ sets?: ResponseSet[]; /** What the other slots hold. A question or folder that is all in use there is listed last. */ elsewhere?: string[]; chosen: string[]; onChange: (names: string[]) => void }) {
   const measureWords = useMeasureWords();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -76,11 +79,15 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
   const left = variables.length - eligible.length;
   const q = query.trim().toLowerCase();
   const taken = new Set(chosen);
-  const offered = eligible.filter((v) => !taken.has(v.name) && (!q || v.name.toLowerCase().includes(q) || v.label.toLowerCase().includes(q) || v.folder?.toLowerCase().includes(q)));
+  const asked = new Map(sets.flatMap((s) => s.vars.map((v) => [v, s.label.toLowerCase()] as const)));
+  const offered = eligible.filter((v) => !taken.has(v.name) && (!q || v.name.toLowerCase().includes(q) || v.label.toLowerCase().includes(q) || v.folder?.toLowerCase().includes(q) || asked.get(v.name)?.includes(q)));
   // Folder by folder where the file has any. A folder's name adds all of it, where the slot has room.
   const room = slot.max === null ? Infinity : slot.max === 1 ? 0 : slot.max - chosen.length;
   const places: string[][] = [];      // what each place in the list adds
-  const folders = inFolders(offered).map((f) => {
+  const used = new Set(elsewhere);
+  const inUse = (f: Folder) => f.name !== null && f.variables.every((v) => used.has(v.name));
+  const grouped = inFolders(offered, sets);
+  const folders = [...grouped.filter((f) => !inUse(f)), ...grouped.filter(inUse)].map((f) => {
     const names = f.variables.map((v) => v.name);
     const whole = f.name !== null && names.length > 1 && names.length <= room ? places.push(names) - 1 : null;
     const from = places.length;
@@ -88,6 +95,8 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
     return { ...f, whole, from };
   });
   const foldered = folders.some((f) => f.name !== null);
+  // A file can have questions under a heading and no folder at all, and then none is worth a mention.
+  const loose = variables.some((v) => v.folder) ? t('In no folder') : t('Everything else');
   const active = reached ?? folders[0]!.from;
   const place = (i: number) => `${listId}-${i}`;
   const moveTo = (i: number) => {
@@ -109,6 +118,23 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
     return new Map(chosen.map((name) => [name, cutApart(byName.get(name)?.label ?? '', labels, 34)]));
   }, [chosen, variables, byName]);
 
+  // A question chosen with all of its answers is one thing to read and to remove, until it is taken apart.
+  const [apart, setApart] = useState<string[]>([]);
+  const whole = sets.filter((s) => s.vars.length > 1 && !apart.includes(s.name) && s.vars.every((v) => taken.has(v)));
+  const chips = [...new Set(chosen.map((name) => whole.find((s) => s.vars.includes(name)) ?? name))];
+  // The chip that had the keyboard has gone: it goes to the one now in its place, or to the button that adds.
+  const refocus = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (refocus.current === null) return;
+    const left = [...(box.current?.querySelectorAll<HTMLButtonElement>('button[data-remove]') ?? [])];
+    (left[Math.min(refocus.current, left.length - 1)] ?? trigger.current)?.focus();
+    refocus.current = null;
+  }, [chosen, apart]);
+  const remove = (at: number, names: string[]) => {
+    refocus.current = at;
+    onChange(chosen.filter((n) => !names.includes(n)));
+  };
+
   const onAdd = useSteady((name: string) => add(name));
   const option = (v: Variable, i: number) => <Option key={v.name} v={v} at={i} id={place(i)} active={i === active} onReach={setActive} onAdd={onAdd} />;
 
@@ -120,14 +146,38 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
       </legend>
       {slot.hint && <p className="-mt-1 text-sm text-muted">{tr(slot.hint)}</p>}
       <div className={cx('flex min-h-12 flex-wrap items-center gap-1.5 rounded-md border border-dashed p-1.5', chosen.length ? 'border-divider bg-canvas' : 'border-edge/60 bg-canvas/50')}>
-        {chosen.map((name) => {
+        {chips.map((name, at) => {
+          if (typeof name !== 'string') {
+            const question = name.label || name.name;
+            return (
+              <span key={`question ${name.name}`} className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-divider bg-surface py-1 pr-1 pl-2 text-sm shadow-(--shadow-raised)">
+                <Icon name="check" className="text-muted" />
+                <span className="min-w-0 font-medium">{question}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    refocus.current = at;
+                    setApart([...apart, name.name]);
+                  }}
+                  title={t('Show each answer, to leave some out')}
+                  className="min-h-6 shrink-0 rounded-sm px-1 text-muted underline decoration-dotted underline-offset-2 hover:bg-sunken hover:text-ink"
+                >
+                  {t('{n} answers', { n: name.vars.length })}
+                </button>
+                <button type="button" data-remove onClick={() => remove(at, name.vars)} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
+                  <Icon name="close" className="size-3.5" />
+                  <span className="sr-only">{t('Remove {name}', { name: question })}</span>
+                </button>
+              </span>
+            );
+          }
           const v = byName.get(name);
           return (
             <span key={name} className="inline-flex items-center gap-1.5 rounded-md border border-divider bg-surface py-1 pr-1 pl-2 text-sm shadow-(--shadow-raised)">
               {v && <MeasureIcon measure={v.measure} />}
               <span className="font-medium">{name}</span>
               {v?.label && <span className="max-w-64 truncate text-muted" title={v.label}>{shortLabel.get(name)}</span>}
-              <button type="button" data-remove onClick={() => onChange(chosen.filter((n) => n !== name))} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
+              <button type="button" data-remove onClick={() => remove(at, [name])} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
                 <Icon name="close" className="size-3.5" />
                 <span className="sr-only">{t('Remove {name}', { name })}</span>
               </button>
@@ -220,7 +270,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
               <ul id={listId} role="listbox" aria-label={t('Variables for {slot}', { slot: tr(slot.label) })} className="max-h-72 overflow-y-auto p-1">
                 {folders.map((f) =>
                   foldered ? (
-                    <li key={f.name ?? ''} role="group" aria-label={f.name ?? t('In no folder')}>
+                    <li key={f.name ?? ''} role="group" aria-label={f.name ?? loose}>
                       <ul role="none">
                         {f.whole !== null ? (
                           <li
@@ -231,12 +281,12 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                             onClick={() => add(...places[f.whole!]!)}
                             className={cx('flex cursor-pointer items-baseline justify-between gap-2.5 rounded-md px-2.5 pt-2.5 pb-1 text-xs', f.whole === active && 'bg-accent-soft')}
                           >
-                            <span className="min-w-0 truncate font-semibold">{f.name}</span>{' '}
+                            <span className="line-clamp-2 min-w-0 font-semibold">{f.name}</span>{' '}
                             <span className="shrink-0 font-medium text-accent">{t('Add all {n}', { n: f.variables.length })}</span>
                           </li>
                         ) : (
                           <li aria-hidden="true" className="truncate px-2.5 pt-2.5 pb-1 text-xs font-semibold">
-                            {f.name ?? t('In no folder')}
+                            {f.name ?? loose}
                           </li>
                         )}
                         {f.variables.map((v, i) => option(v, f.from + i))}

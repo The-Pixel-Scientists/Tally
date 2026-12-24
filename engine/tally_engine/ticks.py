@@ -1,0 +1,281 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Questions where people choose all that apply, made into a tick for each
+answer: the form Multiple response, Tables and every other analysis can use.
+
+Survey tools write such a question in two other ways. Microsoft Forms and
+Google Forms put everything one person chose in one cell ("Email;Phone;" or
+"Email, Phone"), so each mix of answers looks like an answer of its own.
+SurveyMonkey gives each answer a column that holds its words, or nothing.
+Either way the result here is a variable for each answer, 1 where the person
+chose it and 0 where they answered and did not, and a multiple response set
+of them. Someone who left the whole question blank is missing in all: nothing
+says whether they saw it. The variables it came from stay as they were.
+"""
+
+from __future__ import annotations
+
+import collections
+import json
+import os
+import re
+
+import pandas as pd
+
+from .datasets import Problem, clean_name, missing_mask, safe_var_name, text_key
+
+SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas"}
+MOST = 60                       # answers to one question
+ENOUGH = 2_000                  # different cells looked at to see whether they hold several answers
+REST = "Another answer"
+BETWEEN = (": ", " - ")         # what stands between a question and one of its answers in a label
+_WHOLE = re.compile(r"^\d+$")
+
+
+def parts_of(cell: str, sep: str) -> list[str]:
+    """The answers in one cell, each once and in their order. A separator
+    inside brackets belongs to the answer: "Other (bus, tram)" is one."""
+    text = str(cell).strip()
+    if text[:2] == '["' and text[-1:] == "]":           # as Power Automate passes on a form's answers
+        try:
+            found = [str(x) for x in json.loads(text)]
+        except ValueError:
+            found = [text]
+    elif "(" not in text or text.count("(") != text.count(")"):
+        found = text.split(sep)
+    else:
+        found, start, deep = [], 0, 0
+        for at, c in enumerate(text):
+            if c in "()":
+                deep += 1 if c == "(" else -1
+            elif c == sep and deep <= 0:
+                found.append(text[start:at])
+                start = at + 1
+        found.append(text[start:])
+    out: dict[str, str] = {}
+    for x in found:
+        x = " ".join(x.split())
+        if x:
+            out.setdefault(text_key(x), x)
+    return list(out.values())
+
+
+def split_cells(cells: list[str], sep: str) -> list[list[str]]:
+    """Every cell's answers. Google Forms does not mark a comma that is part
+    of an answer, so where one piece starts with a small letter and is never
+    seen but straight after the same other piece, which is never seen
+    without such a piece after it, the two are one answer: "Yes, often" and
+    "Yes, sometimes"."""
+    rows = [parts_of(c, sep) for c in cells]
+    if sep != ",":
+        return rows
+    while True:
+        after, before, seen = {}, {}, collections.Counter()
+        for r in rows:
+            keys = [text_key(x) for x in r]
+            seen.update(keys)
+            for i, k in enumerate(keys):
+                after.setdefault(k, set()).add(keys[i + 1] if i + 1 < len(keys) else None)
+                before.setdefault(k, set()).add(keys[i - 1] if i else None)
+        small = {text_key(x) for r in rows for x in r if x[:1].islower()}
+        big = any(x[:1].isupper() for r in rows for x in r)
+        pairs = {a: to for a, to in after.items() if to <= small and all(before[b] == {a} for b in to)} if big else {}
+        pairs = {a: to for a, to in pairs.items() if not to & set(pairs)}       # the last two of three first, then the first with them
+        if not pairs:
+            return rows
+        joined = []
+        for r in rows:
+            out: list[str] = []
+            for x in r:
+                if out and text_key(x) in pairs.get(text_key(out[-1]), ()):
+                    out[-1] = f"{out[-1]}, {x}"
+                else:
+                    out.append(x)
+            joined.append(out)
+        rows = joined
+
+
+def separator_in(cells: list[str], times: list[int]) -> str | None:
+    """What stands between the answers when these cells hold several each, or
+    None when they do not. cells: the different ones; times: how many cases
+    gave each. Several answers are told from a sentence, a list of places or
+    a date by this: a few answers come again and again, in different mixes."""
+    if not cells or not any(s in c for c in cells for s in SEPARATORS):
+        return None
+    if len(cells) > ENOUGH:
+        best = sorted(range(len(cells)), key=lambda i: -times[i])[:ENOUGH]
+        cells, times = [cells[i] for i in best], [times[i] for i in best]
+    total = sum(times)
+    for sep in SEPARATORS:
+        rows = split_cells(cells, sep)
+        several = [(r, n) for r, n in zip(rows, times) if len(r) > 1]
+        if sum(n for _, n in several) < max(3, 0.1 * total):
+            continue
+        mixes, uses, words = collections.Counter(), collections.Counter(), {}
+        for r, n in zip(rows, times):
+            for x in r:
+                k = text_key(x)
+                mixes[k] += 1                                # the different cells it is in
+                uses[k] += n
+                words[k] = x
+        common = [k for k in mixes if mixes[k] > 1]
+        if not 2 <= len(common) <= MOST or sum(uses[k] for k in common) < 0.8 * sum(uses.values()):
+            continue
+        if len({frozenset(text_key(x) for x in r) for r, _ in several}) < 3 or sum(len(words[k]) for k in common) > 80 * len(common):
+            continue
+        if sep == "," and all(_WHOLE.match(words[k]) for k in mixes):
+            # Codes, such as 1,3,4, and not 1,250 or 3,5 for three and a half.
+            if not any(len(r) > 2 and any(len(x) < 3 for x in r[1:]) for r in rows):
+                continue
+        return sep
+    return None
+
+
+def columns_of_ticks(variables: list[dict], only: dict[str, object], full: set[str]) -> list[tuple[str, list[str]]]:
+    """Runs of variables that are the answers to one question, a column
+    each, with the question: they stand together, are labelled "Question:
+    answer" (or "Question - answer", as Qualtrics has it), and each holds
+    nothing but its own answer, or one code. A last one may hold what people
+    typed for "Other". only: the one value of each variable that has just
+    one, None for a variable with none. full: the variables every case has a
+    value for, which boxes to tick are not."""
+    def question(v: dict) -> str | None:
+        label, value = v.get("label") or "", only.get(v["name"])
+        for mark in BETWEEN:
+            if isinstance(value, str):
+                tail = f"{mark}{value}"
+                if len(label) > len(tail) and text_key(label).endswith(text_key(tail)):
+                    return label[: label.rstrip().casefold().rindex(mark + " ".join(value.split()[:1]).casefold())]
+            elif mark in label:
+                return label.rsplit(mark, 1)[0]
+        return None
+
+    out, at = [], 0
+    while at < len(variables):
+        asked, run = question(variables[at]) if variables[at]["name"] in only else None, []
+        for v in variables[at:] if asked else []:
+            if not any((v.get("label") or "").startswith(asked + mark) for mark in BETWEEN):
+                break
+            if v["name"] in only and (only[v["name"]] is None or question(v) == asked):
+                run.append(v)
+                continue
+            if v["type"] == "text":                          # the words typed for Other, at the end
+                run.append(v)
+            break
+        names = [v["name"] for v in run]
+        if sum(only.get(n) is not None for n in names) > 1 and not full.issuperset(names):
+            out.append((asked, names))
+        at += max(1, len(run) if out and out[-1][1] == names else 1)
+    return out
+
+
+def _in_order(rows: list[list[str]], times: list[int], uses: collections.Counter) -> list[str]:
+    """The answers in the order of the question, which most survey tools
+    keep within a cell; the commonest first where cells do not agree."""
+    ahead: collections.Counter = collections.Counter()
+    for keys, n in zip(rows, times):
+        for i, a in enumerate(keys):
+            for b in keys[i + 1:]:
+                ahead[(a, b)] += n
+    commonest = [k for k, _ in sorted(uses.items(), key=lambda x: (-x[1], x[0]))]
+    against = sum(min(n, ahead[(b, a)]) for (a, b), n in ahead.items()) / 2
+    if against > 0.05 * sum(ahead.values()):
+        return commonest
+    left, out = list(commonest), []
+    while left:
+        nxt = next((k for k in left if not any(ahead[(o, k)] > ahead[(k, o)] for o in left if o != k)), left[0])
+        left.remove(nxt)
+        out.append(nxt)
+    return out
+
+
+def _short(text: str, most: int) -> str:
+    """The first words of a question, to begin its answers' names with."""
+    words = re.sub(r"[^A-Za-z0-9]+", " ", str(text)).split()
+    out = ""
+    for w in words:
+        if out and len(out) + 1 + len(w) > most:
+            break
+        out = f"{out}_{w}" if out else w[:most]
+    return out or str(text)[:most]
+
+
+def split_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
+    """Make the ticks. o: vars, text variables with several answers in a
+    cell, and sep, what stands between them (worked out when not said);
+    or groups, lists of variables that are the answers to one question each;
+    and rare, false to give an answer only one person gave a variable of its
+    own rather than putting all of those together."""
+    info = {v["name"]: v for v in meta["variables"]}
+
+    def there(names) -> list[str]:
+        names = [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+        gone = next((n for n in names if n not in info or n not in df.columns), None)
+        if gone:
+            raise Problem(f"There is no variable called {gone}.")
+        return list(dict.fromkeys(names))
+    jobs = [(g, None) for g in (there(g) for g in (o.get("groups") if isinstance(o.get("groups"), list) else [])) if g]
+    jobs += [([n], n) for n in there(o.get("vars"))]
+    if not jobs:
+        raise Problem("Choose a question where people could choose several answers.")
+    sep = o.get("sep") if o.get("sep") in SEPARATORS else None
+    out, known, sets, said = df.copy(), {}, list(meta.get("sets") or []), []
+    taken = {n.lower() for n in info} | {s["name"].lower() for s in sets}
+    for names, cell in jobs:
+        if cell:
+            v = info[cell]
+            if v["type"] != "text":
+                raise Problem(f"{cell} does not hold text, so there is no more than one answer in a cell.")
+            text = df[cell].mask(missing_mask(df[cell], v)).map(lambda x: str(x).strip(), na_action="ignore")
+            text = text.where(text != "")
+            counts = text.value_counts()
+            cells, times = list(counts.index), [int(n) for n in counts]
+            by = sep or separator_in(cells, times)
+            if by is None and any(c[:2] == '["' for c in cells):
+                by = ","
+            if by is None:
+                raise Problem(f"The answers to {cell} do not look like several in one cell. If they are, say what stands between them.")
+            rows = split_cells(cells, by)
+            if not any(len(r) > 1 for r in rows):
+                raise Problem(f"No answer to {cell} has {SEPARATORS[by]} in it.")
+            question, base = v.get("label") or cell, cell
+            spelt: dict[str, collections.Counter] = {}
+            for r, n in zip(rows, times):
+                for x in r:
+                    spelt.setdefault(text_key(x), collections.Counter())[x] += n
+            uses = collections.Counter({k: sum(c.values()) for k, c in spelt.items()})
+            keyed = [[text_key(x) for x in r] for r in rows]
+            once = {k for k, n in uses.items() if n == 1}
+            put_together = once if o.get("rare") is not False and len(once) > 1 and len(once) < len(uses) else set()
+            order = [k for k in _in_order(keyed, times, uses) if k not in put_together]
+            if len(order) > MOST:
+                raise Problem(f"{cell} holds {len(order):,} different answers, and a tick is made for up to {MOST}. If people typed their own words, sort them into categories instead (Data, Change, Sort answers).")
+            has = {c: set(k) for c, k in zip(cells, keyed)}
+            answered = text.map({c: bool(k) for c, k in has.items()}).eq(True)
+            ticks = [(spelt[k].most_common(1)[0][0], text.map({c: k in s for c, s in has.items()}).eq(True)) for k in order]
+            if put_together:
+                ticks.append((REST, text.map({c: bool(s & put_together) for c, s in has.items()}).eq(True)))
+        else:
+            columns = {n: (s := df[n].mask(missing_mask(df[n], info[n]))).notna() & (s.map(lambda x: str(x).strip(), na_action="ignore") != "") for n in names}
+            labels = [info[n].get("label") or n for n in names]
+            start = os.path.commonprefix(labels) if len(labels) > 1 else ""
+            mark = max(BETWEEN, key=start.rfind)
+            question = start[: start.rfind(mark)] if mark in start else ""
+            answered = pd.concat(columns, axis=1).any(axis=1)
+            ticks = [(label[len(question) + len(mark):] if question else label, columns[n]) for n, label in zip(names, labels)]
+            base, put_together = question or names[0], set()
+            question = question or names[0]
+        short = _short(base, 32)
+        made = []
+        for at, (label, ticked) in enumerate(ticks):
+            name = safe_var_name(f"{short}_{_short(label, 26)}" if cell else f"{names[at][:52]}_tick", taken)
+            out[name] = ticked.astype("float64").where(answered)
+            known[name] = {"label": clean_name(label, 400), "values": {"0": "Not chosen", "1": "Chosen"}, "measure": "nominal"}
+            made.append(name)
+        if len(made) > 1:
+            sets.append({"name": safe_var_name(f"{short}_ticks", taken), "label": clean_name(question, 200), "kind": "dichotomy", "vars": made, "counted": 1})
+        blank = int((~answered).sum())
+        said.append(f"“{clean_name(question, 80)}” now has a tick for each of {len(made):,} answers, ready for Multiple response."
+                    + (f" {len(put_together):,} answers that one person each gave are together as “{REST}”." if put_together else "")
+                    + (f" {blank:,} {'case' if blank == 1 else 'cases'} with no answer {'is' if blank == 1 else 'are'} missing in all of them." if blank else ""))
+    meta["sets"] = sets
+    return {"df": out, "known": known, "say": " ".join(said)}

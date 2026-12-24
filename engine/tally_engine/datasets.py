@@ -539,6 +539,13 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
         known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
         return _settled(pd.read_excel(book, skiprows=[1, 2], **how)), known, [textfiles.QUALTRICS]
+    if len(df) > 1 and any(NO_HEADING.match(str(c)) or str(df.iat[0, i]).strip().casefold() in textfiles.ONE_ANSWER for i, c in enumerate(df.columns)):
+        top = [None if NO_HEADING.match(str(c)) else c for c in df.columns]
+        both = textfiles.two_rows([top, *df.iloc[:textfiles.LOOK].to_numpy(dtype=object).tolist()])
+        if both:
+            df = pd.read_excel(book, skiprows=[1], **how)
+            df.columns = [name for name, _ in both]
+            return _settled(df), {name: {"label": label} for name, label in both if label != name}, [textfiles.TWO_ROWS]
     return _settled(df), {}, []
 
 

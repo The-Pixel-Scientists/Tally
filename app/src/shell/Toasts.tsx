@@ -41,7 +41,7 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
       )}
     >
       <Icon name={toast.tone === 'danger' ? 'close' : 'check'} className={cx('mt-0.5', toast.tone === 'danger' ? 'text-danger' : toast.tone === 'success' ? 'text-success' : 'text-muted')} />
-      <p className="flex-1">{toast.text}</p>
+      <p className="min-w-0 flex-1 wrap-anywhere">{toast.text}</p>
       {toast.action && (
         <button
           type="button"
@@ -52,7 +52,7 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
           {toast.action.label}
         </button>
       )}
-      <button type="button" onClick={onDone} className="-m-1 inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
+      <button type="button" onClick={onDone} className="-m-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
         <Icon name="close" className="size-3.5" />
         <span className="sr-only">{t('Dismiss')}</span>
       </button>

@@ -318,7 +318,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         return (variables[n].get("stats") or {}).get("distinct", 0)
 
     def label(n):
-        return variables[n].get("label") or n
+        said = variables[n].get("label") or n
+        return f"“{said}”" if "?" in said else said         # a question in the middle of a sentence
 
     out = []
 
@@ -338,6 +339,19 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if refused:
             out[-1]["refused"] = refused
 
+    def one_question(names):
+        """The question that these are the answers to, where people could choose several and the file knows it."""
+        return next((s for s in (meta or {}).get("sets") or [] if len(names) > 1 and set(names) <= set(s.get("vars") or [])), None)
+
+    def counted_as(one):               # what Multiple response has to be told of such a question
+        return {"kind": one["kind"], **({"counted": str(one["counted"])} if one["kind"] == "dichotomy" and one.get("counted") is not None else {})}
+
+    def by_group(vs, g):
+        one = one_question(vs)
+        if one and g not in one["vars"] and levels(g) <= 20:
+            add("multiple_response", f"These are the answers to one question where people could choose several, “{one.get('label') or one.get('name')}”, so one table shows the share of each group of {label(g)} that chose each, and marks where the groups differ by more than chance would explain.",
+                {"vars": vs, "by": [g]}, {**counted_as(one), "letters": "bonferroni"})
+
     def few(n):                        # few enough answers to read as shares in a table
         return 2 <= levels(n) <= 7
 
@@ -345,6 +359,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         vs, by = got["vars"], got["by"]
         cat = [n for n in vs if kind(n) != "scale"]
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
+        # The answers to one question, where people could choose several, are counted together first of all.
+        one = one_question(vs)
+        if one:
+            add("multiple_response", f"These are the answers to one question where people could choose several, “{one.get('label') or one.get('name')}”, so one table says how many chose each" + (f", for each group of {label(by[0])} too." if by else "."),
+                {"vars": vs, "by": by}, counted_as(one))
         # Questions with the same labels on the same answers were asked as a set.
         rated = [n for n in vs if variables[n]["type"] == "number" and kind(n) == "ordinal"]
         same = {json.dumps(sorted((variables[n].get("values") or {}).items())) for n in rated}
@@ -370,7 +389,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if num:
                 add("descriptives", "These are numbers, so the mean, spread and range describe them best.", {"vars": num})
                 add("explore", "A fuller look: medians, percentiles, box plots, histograms and a test of normality.", {"vars": num})
-            if len(cat) >= 2:
+            if len(cat) >= 2 and not one:
                 add("multiple_response", "If these are the tick-boxes of one “tick all that apply” question, this counts them together.", {"vars": cat})
         if maybe and len(maybe) == len(vs) and len(likely) < len(vs):
             add("net_score", "If people were asked for a number from 0 to 10, this gives it as a Net Promoter Score: the percentage who said 9 or 10 less the percentage who said 6 or below. It assumes the scale began at 0, which the answers do not show. From 1 to 10 is a different question, and has no such score.",
@@ -382,6 +401,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         ordi = [n for n in ys if kind(n) == "ordinal" and variables[n]["type"] == "number"]
         g = gs[0]
         k = levels(g)
+        if len(gs) == 1 and not allow:
+            by_group(ys, g)
         if cat:
             add("crosstabs", "Shows the share giving each answer in each group, and checks whether the groups differ by more than chance would give.", {"rows": cat, "cols": [g], **({"layer": [gs[1]]} if len(gs) > 1 else {})})
         measures = num + ordi
@@ -465,6 +486,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         vs, allow = got["vars"], got["allow"]
         kinds = [kind(n) for n in vs]
         numeric = all(variables[n]["type"] == "number" for n in vs)
+        if not allow:                  # a question with several answers, and one other thing
+            for g in vs:
+                if len(vs) > 2 and kind(g) != "scale":
+                    by_group([n for n in vs if n != g], g)
         if all(k == "nominal" for k in kinds):
             add("crosstabs", "Shows how often each pair of answers occurs together, and checks whether they go together more than chance would give.", {"rows": vs[:1], "cols": vs[1:]})
             if len(vs) == 2 and min(levels(vs[0]), levels(vs[1])) >= 3:

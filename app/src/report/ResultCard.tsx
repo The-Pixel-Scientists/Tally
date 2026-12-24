@@ -19,6 +19,7 @@ import { ResultChart } from './ResultChart.tsx';
 import type { ChartEditing } from './ResultChart.tsx';
 import { useStore } from '../app/store.tsx';
 import { ResultTable } from './ResultTable.tsx';
+import { usedIn } from '../data/folders.ts';
 import { ENGINE_LANGUAGE, locale, t } from '../i18n/index.ts';
 
 const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -98,7 +99,7 @@ export function expertOrder(blocks: readonly Block[]): number[] {
 export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean; tools?: ReactNode; /** What has changed in the file since, when the result is out of date. */ since?: string; onAgain?: () => Promise<void>; onKeyDown?: KeyboardEventHandler }>(function ResultCard({ result, onDelete, highlight, tools, since, onAgain, onKeyDown }, ref) {
   const [copied, setCopied] = useState(false);
   const [running, setRunning] = useState(false);
-  const { editReportItem, chooseProcedure, catalogue, mode } = useStore();
+  const { editReportItem, chooseProcedure, catalogue, mode, file } = useStore();
   const known = catalogue?.procedures.some((p) => p.id === result.procedure) ?? false;
   const vars = Object.values(result.spec.slots).flat();
   const firstSentence = mode === 'basic' ? (answerFirst(result.blocks).find((i) => result.blocks[i]!.type === 'sentence') ?? -1) : result.blocks.findIndex((b) => b.type === 'sentence' && b.plain !== true);
@@ -126,7 +127,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
             {result.title}
           </h2>
           <p className="text-sm text-muted">
-            {vars.length > 0 && <>{vars.join(', ')} · </>}
+            {vars.length > 0 && <>{usedIn(vars, file?.sets)} · </>}
             {when(result.at)}
             {result.seconds > 0 && <> · {result.seconds < 1 ? t('under a second') : t('{n} s', { n: result.seconds.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) })}</>}
           </p>
