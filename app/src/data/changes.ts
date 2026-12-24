@@ -10,7 +10,8 @@ import { msg, t, tr } from '../i18n/index.ts';
 export type Values = Record<string, string | string[]>;
 
 export type Field =
-  | { kind: 'vars'; id: string; label: string; hint?: string; min: number; max: number | null; measures?: Measure[]; types?: VariableType[] }
+  /** among: only variables already chosen in that field are offered. */
+  | { kind: 'vars'; id: string; label: string; hint?: string; min: number; max: number | null; measures?: Measure[]; types?: VariableType[]; among?: string }
   | { kind: 'text'; id: string; label: string; hint?: string; placeholder?: string; required?: boolean; mono?: boolean; name?: boolean }
   | { kind: 'number'; id: string; label: string; hint?: string; min?: number; max?: number; step?: number }
   | { kind: 'choice'; id: string; label: string; options: { value: string; label: string; hint?: string }[] }
@@ -102,6 +103,11 @@ export function rulesOf(v: Values): Rule[] {
   }
 }
 
+/** The questions of a scale to turn round: those still in it. */
+const turned = (v: Values) => many(v, 'reverse').filter((n) => many(v, 'vars').includes(n));
+/** Turning round and scoring from 0 to 100 both need the ends of the answers. */
+const usesEnds = (v: Values) => turned(v).length > 0 || one(v, 'score') === 'percent';
+
 const NUMBERS = { types: ['number'] as VariableType[] };
 const CATEGORIES = { measures: ['nominal', 'ordinal'] as Measure[] };
 
@@ -185,6 +191,43 @@ export const CHANGES: Change[] = [
     ],
     body: (v) => ({ var: one(v, 'var'), into: text(v, 'into') }),
     verb: msg('Number them'),
+  },
+  {
+    op: 'scale',
+    title: msg('Make a scale'),
+    group: 'Make variables',
+    about: msg('Makes one score for each case from several questions on the same theme, such as eight on satisfaction. The questions themselves stay as they are. Reliability analysis says whether they belong together.'),
+    start: { score: 'mean' },
+    fields: [
+      { kind: 'vars', id: 'vars', label: msg('Questions'), min: 2, max: null, ...NUMBERS },
+      { kind: 'vars', id: 'reverse', label: msg('Worded the other way round'), hint: msg('Where a high answer means the opposite. They are turned round for the score.'), min: 0, max: null, ...NUMBERS, among: 'vars', when: (v) => many(v, 'vars').length > 1 },
+      { kind: 'text', id: 'into', label: msg('New variable'), required: true, name: true, placeholder: 'satisfaction' },
+      {
+        kind: 'choice',
+        id: 'score',
+        label: msg('The score is'),
+        options: [
+          { value: 'mean', label: msg('The mean answer') },
+          { value: 'sum', label: msg('The total of the answers') },
+          { value: 'percent', label: msg('From 0 to 100'), hint: msg('0 is the lowest answer throughout and 100 the highest. Suits questions with different ranges of answers.') },
+        ],
+      },
+      { kind: 'number', id: 'least', label: msg('Questions a case must have answered'), hint: msg('Left empty, at least half of them. A case with fewer has no score.'), min: 1, step: 1 },
+      { kind: 'number', id: 'lo', label: msg('Lowest answer possible'), hint: msg('Left empty, taken from the value labels, or from the answers given.'), when: usesEnds },
+      { kind: 'number', id: 'hi', label: msg('Highest answer possible'), hint: msg('Left empty, taken from the value labels, or from the answers given.'), when: usesEnds },
+      { kind: 'text', id: 'label', label: msg('Label'), placeholder: msg('Optional') },
+    ],
+    body: (v) => ({
+      vars: many(v, 'vars'),
+      into: text(v, 'into'),
+      score: one(v, 'score'),
+      ...(turned(v).length ? { reverse: turned(v) } : {}),
+      ...(text(v, 'least') ? { least: Number(text(v, 'least')) } : {}),
+      ...(usesEnds(v) && text(v, 'lo') ? { lo: Number(text(v, 'lo')) } : {}),
+      ...(usesEnds(v) && text(v, 'hi') ? { hi: Number(text(v, 'hi')) } : {}),
+      ...(text(v, 'label') ? { label: text(v, 'label') } : {}),
+    }),
+    verb: msg('Make the scale'),
   },
   {
     op: 'standardise',

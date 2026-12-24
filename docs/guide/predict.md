@@ -12,6 +12,7 @@ The rest of this guide is in the [index](README.md).
 - Multinomial regression is checked against `nnet::multinom`. Ordinal regression is the proportional odds model, checked against `MASS::polr` and `ordinal::clm`.
 - The unit a predictor is in does not change a result. An income in pounds and the same income in thousands give the same test. A model with odds or rate ratios asks for a larger unit when a ratio for one whole unit would be too large to write down. Some of the code under **The method in Python** fits a model in a way that can stop short with large numbers, and says so when a predictor has them.
 - **Predicted values** hold every other predictor at its average, groups at their share of the cases. The bands are for the average outcome, not for one new case. They match R's `effects` package. With a weight on they are design-based.
+- Key drivers fits a linear regression on every set of the predictors, up to 15 of them, and gives each the average of what it adds to R squared over every order (the Shapley value; `lmg` in R's relaimpo package). The parts add up to R squared exactly. They are checked against the same sums done with `lm`. The intervals come from linearised standard errors that follow a weight, strata and clusters, checked against the jackknife in R's survey package. A share says what goes with the outcome. It does not say what would happen if you changed it.
 - Mixed models are fitted by REML unless you turn it off. They take a random intercept and optionally a random slope, and give the intraclass correlation. They are checked against `lme4::lmer`. GEE offers exchangeable, independent and AR(1) working correlations. The first two are checked against geepack.
 - Mediation gives the indirect effect a × b with a percentile bootstrap interval (seeded, so it repeats exactly) and the Sobel test. Moderation centres both predictors and gives simple slopes at the mean and one standard deviation either side, checked against `emmeans::emtrends`.
 - With a weight on, linear, logistic, count, ordinal and multinomial models are survey-weighted, with design-based standard errors (`svyglm`, quasi-binomial and quasi-Poisson). Mixed models, GEE and mediation run unweighted and say so.
@@ -209,6 +210,24 @@ Its options:
 
 - **Chart of the simple slopes**: on to start with.
 - **Johnson-Neyman: the effect at every value of the moderator**: off to start with. Draws the effect of the predictor, with its 95% interval, across the whole range of a moderator that is a measure, and gives the values of the moderator where the interval leaves zero.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Key drivers
+
+*Which of several things go furthest to explain an outcome?*
+
+Shares out what a linear regression explains among its predictors, by what each adds on average over every order they could be put in (Shapley values). A regression's own coefficients cannot say this when the predictors overlap, as ratings from one survey do. It says what goes with the outcome, not what would change it.
+
+What goes in its boxes:
+
+- **Outcome (a measure)** (one): ordinal or scale measures, numbers only, or a question with two answers. Such as overall satisfaction.
+- **Predictors that are measures** (optional, up to 15): ordinal or scale measures, numbers only, or a question with two answers. Such as ratings of the price, the staff and the waiting time.
+- **Predictors that are groups** (optional, up to 15): nominal or ordinal measures, numbers or text. Categories, such as region.
+
+Its options:
+
+- **Chart of the shares, with 95% intervals**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

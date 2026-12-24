@@ -576,6 +576,150 @@ def count_values(meta, df, o):
     return {"df": out, "known": {name: {"label": clean_name(o.get("label") or f"Count of {', '.join(_typed(v) for v in values)} across {len(names)} variables", 400), "measure": "scale", "decimals": 0}}, "say": f"{name} made." + (f" No case has {_listed(unmet, 'or')} in {'any of them' if len(names) > 1 else names[0]}." if unmet else "")}
 
 
+def _span(n: str, x: pd.Series, var: dict) -> tuple[float, float] | None:
+    """The lowest and highest answer a question can take: by its value
+    labels when it has more than one, missing codes left out, and by the
+    answers themselves where they go further. None without labels: its
+    answers alone may not reach the ends of the scale."""
+    codes = pd.Series([float(k) for k, label in (var.get("values") or {}).items() if label and re.fullmatch(r"-?\d+(\.\d+)?", str(k))], dtype="float64")
+    named = set(codes[~missing_mask(codes, var)])
+    return (min(min(named), float(x.min())), max(max(named), float(x.max()))) if len(named) > 1 else None
+
+
+def scale(meta, df, o):
+    """One score for each case from several questions on the same theme.
+    Those worded the other way round are turned round for the score, not in
+    the file. A case with some of them unanswered is scored by the ones it
+    has when there are enough: a total is then its mean answer times the
+    number of questions (R: psych::scoreItems without imputing)."""
+    names = _need(meta, o.get("vars"))
+    if len(names) < 2:
+        raise Problem("Choose at least two questions to make a scale of.")
+    info = _vars(meta)
+    for n in names:
+        if info[n]["type"] != "number":
+            raise Problem(f"{n} is not a number. Recode its answers into numbers first.")
+    turned = _need(meta, o.get("reverse") or [])
+    for n in turned:
+        if n not in names:
+            raise Problem(f"{n} is not one of the questions in the scale, so it cannot be turned round.")
+    name = _name(o.get("into"), set(df.columns))
+    how = o.get("score") or "mean"
+    if how not in ("mean", "sum", "percent"):
+        raise Problem("The score is the mean, the total or 0 to 100.")
+    k = len(names)
+    try:
+        need = (k + 1) // 2 if o.get("least") in (None, "") else int(o["least"])
+    except (TypeError, ValueError):
+        raise Problem("Type how many questions a case must have answered as a whole number.")
+    if not 1 <= need <= k:
+        raise Problem(f"A case can have answered from 1 to {k} of these questions, so ask for a number between those.")
+
+    X = pd.DataFrame({n: df[n].mask(missing_mask(df[n], info[n])).astype("float64") for n in names})
+    for n in names:
+        if not X[n].notna().any():
+            raise Problem(f"No case has an answer to {n}. Take it out of the scale.")
+    typed = all(o.get(e) not in (None, "") for e in ("lo", "hi"))
+    spans = _spans(o, X, info, names if how == "percent" else turned) if turned or how == "percent" else {}
+    for n in turned:
+        lo, hi = spans[n]
+        X[n] = lo + hi - X[n]
+    against = _against(X)
+    if how == "percent":
+        for n in names:
+            lo, hi = spans[n]
+            X[n] = 100 * (X[n] - lo) / (hi - lo)
+
+    answered = X.notna().sum(axis=1)
+    score = X.mean(axis=1).where(answered >= need)
+    if how == "sum":
+        score = score * k
+    if not score.notna().any():
+        raise Problem(f"No case has answered {need} of these questions, so nobody would have a score. Ask for fewer.")
+    out = df.copy()
+    out[name] = score
+
+    say = [f"{name} made from {k} questions for {_cases(int(score.notna().sum()))}."]
+    if turned:
+        ways = {}
+        for n in turned:
+            ways.setdefault(spans[n], []).append(n)
+        say.append(" ".join(f"{_listed(v, 'and')} {'was' if len(v) == 1 else 'were'} turned round, on answers from {_typed(lo)} to {_typed(hi)}." for (lo, hi), v in ways.items()))
+        if not typed and not any(_span(n, df[n], info[n]) for n in names):
+            say.append("No labels say how far the answers go, so those are the lowest and highest given. Type the ends if a question allowed more.")
+    elif how == "percent":
+        ends = sorted(set(spans.values()))
+        if len(ends) == 1:
+            say.append(f"0 is an answer of {_typed(ends[0][0])} throughout, and 100 an answer of {_typed(ends[0][1])}.")
+    part = int((score.notna() & (answered < k)).sum())
+    if part:
+        say.append(f"{_cases(part)} left some of them unanswered and {'is' if part == 1 else 'are'} scored on the rest.")
+    short = int((answered < need).sum())
+    if short:
+        say.append(f"{_cases(short)} answered fewer than {need} and {'has' if short == 1 else 'have'} no score.")
+    seen = {(float(X[n].min()), float(X[n].max())) for n in names}
+    if how != "percent" and _differ(seen):
+        say.append("The questions do not all have the same range of answers, so those with the most count for more. A score from 0 to 100 gives each the same say.")
+    if against:
+        say.append(f"{_listed(against, 'and')} {'runs' if len(against) == 1 else 'run'} against the rest. {'Is it' if len(against) == 1 else 'Are they'} worded the other way round" + (", or turned round by mistake?" if set(against) & set(turned) else "?"))
+    kind = {"mean": "Mean", "sum": "Total", "percent": "Score from 0 to 100"}[how]
+    label = clean_name(o.get("label") or f"{kind} of {', '.join(names)}", 400)
+    return {"df": out, "known": {name: {"label": label, "measure": "scale", "decimals": 0 if how == "sum" and not part and not np.any(score.dropna() % 1) else 2}}, "say": " ".join(say)}
+
+
+def _spans(o: dict, X: pd.DataFrame, info: dict, using: list) -> dict:
+    """Each question's lowest and highest answer: as typed, or from its
+    labels, or, for a question without any, those of all the questions, which
+    is no guide where its answers plainly have a range of their own. using:
+    the questions whose ends the score goes by."""
+    ends = []
+    for key in ("lo", "hi"):
+        raw = o.get(key)
+        if raw in (None, ""):
+            ends.append(None)
+            continue
+        try:
+            ends.append(float(raw))
+        except (TypeError, ValueError):
+            raise Problem("Type the lowest and highest answer as numbers.")
+    lo, hi = ends
+    if lo is not None and hi is not None and lo >= hi:
+        raise Problem("The lowest answer has to be below the highest.")
+    own = {n: _span(n, X[n], info[n]) for n in X}
+    known = [s for s in own.values() if s] + [(float(X[n].min()), float(X[n].max())) for n in X]
+    shared = min(s[0] for s in known), max(s[1] for s in known)
+    spans = {}
+    for n in X:
+        seen = float(X[n].min()), float(X[n].max())
+        if n in using and not own[n] and None in (lo, hi) and seen[0] < seen[1] and _differ({seen, shared}):
+            raise Problem(f"{n} has answers from {_typed(seen[0])} to {_typed(seen[1])} and no labels to say how far they could go, while the questions together go from {_typed(shared[0])} to {_typed(shared[1])}. "
+                          "Type the lowest and highest answer if every question has the same ones. If not, give this one value labels for its ends first (Data, Variables).")
+        a, b = own[n] or shared
+        a, b = a if lo is None else lo, b if hi is None else hi
+        if X[n].min() < a or X[n].max() > b:
+            raise Problem(f"{n} has answers from {_typed(float(X[n].min()))} to {_typed(float(X[n].max()))}, outside {_typed(a)} to {_typed(b)}. Type the lowest and highest answer it can have, or mark the odd ones as missing first.")
+        if a >= b:
+            raise Problem(f"{n} has the same answer for every case. Type the lowest and highest answer it can have.")
+        spans[n] = (a, b)
+    return spans
+
+
+def _differ(seen: set) -> bool:
+    """Whether the questions' ranges of answers are plainly not the same:
+    one at least half as wide again as another."""
+    wide = [hi - lo for lo, hi in seen]
+    return min(wide) > 0 and max(wide) >= 1.5 * min(wide)
+
+
+def _against(X: pd.DataFrame) -> list[str]:
+    """Questions that go down as the others go up, as Reliability analysis
+    finds them (scale.against)."""
+    from .procedures.scale import against
+
+    whole = X.dropna()
+    return [X.columns[j] for j in against(whole.cov().to_numpy(), len(whole))]
+
+
 def dummies(meta, df, o):
     """One 0/1 variable per category of a variable."""
     n = _one(meta, o.get("var"))
@@ -1219,7 +1363,7 @@ def tidy_text(meta, df, o):
 
 OPS = {
     "compute": compute, "recode": recode, "autorecode": autorecode, "bins": bins, "standardise": standardise, "rank": rank,
-    "count": count_values, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
+    "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates,
@@ -1228,7 +1372,7 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "dummies", "as_numbers", "tidy_text", "swap_dates"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates"}
 
 
 def _named(value) -> list[str]:

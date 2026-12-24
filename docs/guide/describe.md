@@ -13,6 +13,8 @@ The rest of this guide is in the [index](README.md).
 - With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
 - Question grid needs questions with the same answers, labelled alike. An answer nobody gave keeps its place, so the middle of the scale does not move. Each question's p comes from the test Crosstabs or Means would give it, corrected by Holm's method because several questions are tested at once. The weighted figures are checked against R (`svymean`, `svyciprop`, `svychisq`, `regTermTest`).
 - Change between waves follows a rating by its high answers (those above the middle), a choice by each answer (or one of two) and a number by its mean, and tests the last wave against the one before it, or against the first. Without a weight the interval for a share is Newcombe's and its p comes from the test Crosstabs would give; a mean has Welch's t test. With a weight both come from the linearised standard error of the difference between the two waves, as R's `svycontrast` gives it. The ps are corrected by Holm's method for every figure in the result. A question the wave before did not ask is compared with the last wave that did, and the result says so; it also says when every case in a wave gave the same answer, which is how some files of many waves hold a question that was not asked. Waves held as words need a number in each to say their order, as “Wave 2” has. The waves are taken to be different people: to compare people with themselves, put their answers side by side and use a test for paired answers. To make a file of several waves, see [Adding another file](../GETTING-STARTED.md#adding-another-file-such-as-a-new-wave).
+- **Hide counts of fewer than** is in Frequencies, Crosstabs and Tables, for a table that others will see: a count of two or three can point to a person. A hidden count takes its percentages and its bar with it. A few more are hidden with it, the smallest first, until no hidden count can be worked out from the totals, by subtraction, by solving all the sums together, or from a percentage. Statistics that come from every case would give it away as well, so with anything hidden Frequencies leaves out the mean and spread, and Crosstabs says whether the test found a difference (p < .05) without its figures. A nought is shown. The rule covers one table at a time, so two tables of the same people with slightly different groups can still give a count away between them. It changes what is shown and not the file, so share the table and not the data.
+- Careless answers counts three signs. The same answer throughout needs at least half of the questions answered, and at least three; a run of a length you choose goes from question to question in the order you give, passing over blanks. Values marked as missing count as unanswered. The usual time is the median. The counts are of people, without the weight; the means with and without them are weighted. A sign is not proof: people who feel strongly may agree with every statement, which is why a set with one or two questions worded the other way round is easier to judge.
 - Confidence intervals for percentages use Wilson's method without a weight, and design-based intervals on the logit scale with one.
 
 ## The analyses
@@ -35,6 +37,7 @@ Its options:
 - **Order**: “By value” (to start with) or “Most common first”.
 - **95% confidence intervals for the percentages**: off to start with.
 - **Mean, median and spread for numbers**: off to start with.
+- **Hide counts of fewer than (cases)**: a number from 2 to 100. For a table others will see: 5 or 10 is usual. More is hidden where a hidden count could be worked out from the totals.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -102,6 +105,7 @@ Its options:
 - **95% confidence intervals for the percentages**: off to start with. For the percentages within each column, or within each row when only row percentages are ticked: each is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method.
 - **Clustered bar chart**: on to start with.
 - **Mosaic plot**: off to start with. The groups are the columns, or the rows when only row percentages are ticked. Each group is a column as wide as its share of the cases, split by the share giving each answer within it. For up to 8 answers and 12 groups.
+- **Hide counts of fewer than (cases)**: a number from 2 to 100. For a table others will see: 5 or 10 is usual. More is hidden where a hidden count could be worked out from the totals.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
@@ -122,6 +126,7 @@ Its options:
 - **Show**: any of “Count”, “Column %”, “Row %”, “Mean”, “Median”, “Std. deviation”, “Minimum”, “Maximum”, “Sum” and “Valid N”; to start with, “Count” and “Column %”.
 - **Totals**: on to start with.
 - **Letters showing which groups are higher**: “None” (to start with), “Adjusted for the number of pairs (Bonferroni)” or “With no adjustment”. Each group is given a letter. Under each column percentage and mean are the letters of the groups it is higher than, by more than chance would explain (5% level).
+- **Hide counts of fewer than (cases)**: a number from 2 to 100. For a table others will see: 5 or 10 is usual. More is hidden where a hidden count could be worked out from the totals.
 - **Bar chart of the table**: off to start with. One for each row variable. It draws the average when there is something to summarise, or else the percentages; with neither ticked above, the first figure that is.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
@@ -186,6 +191,27 @@ Its options:
 - **Charts**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Careless answers
+
+*Did some people answer without reading the questions?*
+
+Counts the signs people leave when they answer a survey without reading it: the same answer all the way down, most questions left blank, or far less time than others took. It then sets the average answers beside what they are without those people. Nobody is taken out of the file.
+
+What goes in its boxes:
+
+- **Questions, in the order they were asked** (three to 200): any measure, numbers only. A long set with the same answers says most, such as statements rated from “Strongly disagree” to “Strongly agree”.
+- **Time taken** (optional): ordinal or scale measures, numbers only. How long each person took, in any unit.
+
+Its options:
+
+- **Same answer in a row, at least**: a number from 2 to 200. Left empty, only people who gave the same answer to every question.
+- **Left unanswered, at least (%)**: a number from 1 to 100; 50 to start with.
+- **Time taken, less than**: “Half of the usual time”, “A third of the usual time” (to start with) or “A quarter of the usual time”. The usual time is the median. This counts only when a time is chosen.
+- **Save how many signs each case shows as a new variable**: off to start with. Then select the cases without any (Data, Change, Select cases) to run anything without them.
+- **Chart of the longest run of the same answer**: on to start with.
+
+With a weight on, it gives weighted figures. It gives no margins of error, so strata and clusters change nothing.
 
 <!-- End of the analyses. -->
 

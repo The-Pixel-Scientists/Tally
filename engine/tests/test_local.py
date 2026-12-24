@@ -326,7 +326,7 @@ def test_the_catalogue_says_when_one_of_two_boxes_must_be_filled(client):
     from test_engine import data
 
     procs = {p["id"]: p for p in client.get("/catalogue").json()["procedures"]}
-    needing = {"regression_linear", "regression_logistic", "glm", "regression_multinomial", "regression_ordinal", "gee", "tree", "cox", "propensity"}
+    needing = {"regression_linear", "regression_logistic", "glm", "regression_multinomial", "regression_ordinal", "gee", "tree", "cox", "propensity", "key_drivers"}
     assert {i for i, p in procs.items() if p["one_of"]} == needing
     assert all(p["one_of"] == [{"slots": ["covariates", "factors"], "message": p["one_of"][0]["message"]}] for i, p in procs.items() if i in needing)
     assert procs["mixed"]["one_of"] == []                       # a model with no predictors is a fair question there
@@ -412,6 +412,8 @@ CHANGES = [("compute", o) for o in COMPUTES] + [
     ("standardise", {"vars": ["score1"]}),                                       # Zscore1 is taken now: the whole-file way names it
     ("rank", {"var": "score3", "into": "score3_rank", "by": ["region"]}),
     ("count", {"vars": ["q1", "q2", "q3"], "into": "fives", "values": ["5"]}),
+    ("scale", {"vars": ["q1", "q2", "q3"], "into": "content", "reverse": ["q3"], "score": "mean", "least": 2}),
+    ("scale", {"vars": ["q1", "q2"], "into": "from_nought", "score": "percent"}),
     ("dummies", {"var": "gender"}),
     ("tidy_text", {"vars": ["transport"]}),
     ("as_numbers", {"vars": ["word"]}),

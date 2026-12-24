@@ -216,6 +216,8 @@ def test_the_most_groups_a_slot_says_it_takes_is_what_it_takes(files, procedure,
             slots["dependent"] = [{"regression_logistic": "two"}.get(procedure, "few")]
         if p.one_of and not slots.get("covariates") and slot != "factors":
             slots["covariates"] = [spare.pop(0)]
+        if procedure == "key_drivers":
+            slots["covariates"] = [spare.pop(0)]  # It shares out between two or more.
         if procedure == "multiple_response":
             slots["vars"] = ["few", "two"]
         if procedure == "question_grid":

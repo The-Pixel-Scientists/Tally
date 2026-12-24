@@ -234,6 +234,30 @@
   "checked_by": "engine/tests/test_other_families.py::test_binomial"
  },
  {
+  "procedure": "careless",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q5",
+    "q6"
+   ],
+   "time": [
+    "age"
+   ]
+  },
+  "options": {
+   "run": 4,
+   "fast": "half"
+  },
+  "checked_by": "engine/tests/test_careless.py::test_the_study_file_is_counted_as_r_counts_it"
+ },
+ {
   "procedure": "cfa",
   "file": "study.csv",
   "known": true,
@@ -578,6 +602,27 @@
   },
   "options": {},
   "checked_by": "engine/tests/test_other_families.py::test_kaplan_meier"
+ },
+ {
+  "procedure": "key_drivers",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "score1"
+   ],
+   "covariates": [
+    "age",
+    "score2",
+    "score3"
+   ],
+   "factors": [
+    "region"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_drivers.py::test_the_parts_are_r_s"
  },
  {
   "procedure": "kmeans",

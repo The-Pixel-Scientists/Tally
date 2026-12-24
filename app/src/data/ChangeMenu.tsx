@@ -31,6 +31,13 @@ export function ChangeMenu({ file, onSort, onSorting }: { file: DataFile; onSort
   useFocusBack(open !== null, trigger);
   const close = () => setOpen(null);
   const sorting = useRef(false);
+  // A menu hands the focus back a moment after it closes, which on a slow machine
+  // is after the dialog has opened, and would take the keyboard out of it.
+  const opening = useRef(false);
+  const show = (next: Change | 'syntax' | 'add') => {
+    opening.current = true;
+    setOpen(next);
+  };
   return (
     <>
       <DropdownMenu.Root>
@@ -41,6 +48,8 @@ export function ChangeMenu({ file, onSort, onSorting }: { file: DataFile; onSort
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             onCloseAutoFocus={(e) => {
+              if (opening.current) e.preventDefault();
+              opening.current = false;
               if (!sorting.current) return;
               sorting.current = false;
               e.preventDefault();
@@ -56,7 +65,7 @@ export function ChangeMenu({ file, onSort, onSorting }: { file: DataFile; onSort
                 {i > 0 && <DropdownMenu.Separator className="my-1 h-px bg-divider" />}
                 <DropdownMenu.Label className="px-2.5 pt-1.5 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">{tr(group)}</DropdownMenu.Label>
                 {CHANGES.filter((c) => c.group === group).map((c) => (
-                  <DropdownMenu.Item key={c.title} onSelect={() => setOpen(c)} className={itemClassName}>
+                  <DropdownMenu.Item key={c.title} onSelect={() => show(c)} className={itemClassName}>
                     {tr(c.title)}…
                   </DropdownMenu.Item>
                 ))}
@@ -66,12 +75,12 @@ export function ChangeMenu({ file, onSort, onSorting }: { file: DataFile; onSort
                   </DropdownMenu.Item>
                 )}
                 {group === 'Cases' && (
-                  <DropdownMenu.Item onSelect={() => setOpen('add')} className={itemClassName}>
+                  <DropdownMenu.Item onSelect={() => show('add')} className={itemClassName}>
                     {t('Add cases or variables from another file')}…
                   </DropdownMenu.Item>
                 )}
                 {group === 'How the file is read' && (
-                  <DropdownMenu.Item onSelect={() => setOpen('syntax')} className={itemClassName}>
+                  <DropdownMenu.Item onSelect={() => show('syntax')} className={itemClassName}>
                     {t('Use SPSS syntax')}…
                   </DropdownMenu.Item>
                 )}

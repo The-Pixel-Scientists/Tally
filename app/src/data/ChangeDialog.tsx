@@ -89,8 +89,11 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
   const described = 'hint' in field && field.hint ? `${id}-hint` : undefined;
 
   switch (field.kind) {
-    case 'vars':
-      return <SlotPicker slot={slotOf(field)} variables={file.variables} chosen={Array.isArray(value) ? value : []} onChange={(names) => set(field.id, names)} />;
+    case 'vars': {
+      const among = field.among ? values[field.among] : null;
+      const offered = Array.isArray(among) ? file.variables.filter((v) => among.includes(v.name)) : file.variables;
+      return <SlotPicker slot={slotOf(field)} variables={offered} chosen={(Array.isArray(value) ? value : []).filter((n) => !field.among || offered.some((v) => v.name === n))} onChange={(names) => set(field.id, names)} />;
+    }
     case 'text':
     case 'list':
       return (

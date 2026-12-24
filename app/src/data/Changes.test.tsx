@@ -86,6 +86,21 @@ describe('The changes', () => {
     expect(shown('long')).not.toContain('Says which measurement a row is');
   });
 
+  it('makes a scale from questions, some turned round', () => {
+    const scale = change('Make a scale');
+    const shown = (v: Record<string, string | string[]>) => scale.fields.filter((f) => !f.when || f.when(v)).map((f) => f.label);
+    expect(shown({ ...scale.start })).not.toContain('Worded the other way round');
+    const all = { ...scale.start, vars: ['q1', 'q2', 'q3'], reverse: ['q3', 'q9'], into: 'content' };
+    expect(shown(all)).toEqual(expect.arrayContaining(['Worded the other way round', 'Lowest answer possible']));
+    // q9 is no longer one of the questions, so it is not sent
+    expect(scale.body({ ...all, least: '2', hi: '5' })).toEqual({ vars: ['q1', 'q2', 'q3'], into: 'content', score: 'mean', reverse: ['q3'], least: 2, hi: 5 });
+    // with nothing to turn round, the ends of the answers are neither asked for nor sent
+    const plain = { ...all, reverse: ['q9'], hi: '5' };
+    expect(shown(plain)).not.toContain('Highest answer possible');
+    expect(scale.body(plain)).toEqual({ vars: ['q1', 'q2', 'q3'], into: 'content', score: 'mean' });
+    expect(shown({ ...plain, score: 'percent' })).toContain('Highest answer possible');
+  });
+
   it('says what is still needed', () => {
     const compute = change('Compute a variable');
     expect(compute.fields.map((f) => needs(f, {})).filter(Boolean)).toEqual(['Fill in Into.', 'Fill in Formula.']);
@@ -94,7 +109,7 @@ describe('The changes', () => {
   });
 
   it('names every change once, and only engine changes', () => {
-    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'swap_dates', 'base', 'measures']);
+    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'scale', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'swap_dates', 'base', 'measures']);
     expect(CHANGES.every((c) => ops.has(c.op))).toBe(true);
     expect(new Set(CHANGES.map((c) => c.title)).size).toBe(CHANGES.length);
   });

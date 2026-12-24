@@ -42,7 +42,7 @@ describe('analysis rules', () => {
   });
 
   it('starts every option at its default', () => {
-    expect(defaults(procedure('frequencies'))).toEqual({ chart: 'bar', order: 'value', ci: false, statistics: false });
+    expect(defaults(procedure('frequencies'))).toEqual({ chart: 'bar', order: 'value', ci: false, hide: null, statistics: false });
   });
 
   it('shows an option only while its condition holds', () => {
@@ -53,7 +53,7 @@ describe('analysis rules', () => {
   });
 
   it('can draw a dialog for every procedure in the catalogue', () => {
-    expect(catalogue.procedures).toHaveLength(70);
+    expect(catalogue.procedures).toHaveLength(72);
     for (const p of catalogue.procedures) {
       for (const o of p.options) expect(['select', 'check', 'checks', 'number', 'text', 'targets', 'groups']).toContain(o.type);
       for (const s of p.slots) expect(s.min).toBeGreaterThanOrEqual(0);

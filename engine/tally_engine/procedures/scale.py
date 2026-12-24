@@ -45,6 +45,35 @@ def cronbach(S: np.ndarray) -> float:
     return float(k / (k - 1) * (1 - np.trace(S) / total)) if total > 0 else float("nan")
 
 
+def can_tell(S: np.ndarray, n: int) -> bool:
+    """Whether against can say anything: from 10 cases that answered every
+    item, and some difference in the answers to each."""
+    return len(S) > 1 and n >= 10 and bool(np.all(np.diag(S) > 0))
+
+
+def against(S: np.ndarray, n: int) -> list[int]:
+    """Items that run against the others by more than chance: the sign of
+    questions worded the other way round. Which side is which comes from the
+    first principal component, as in R's psych::check.keys, with most of the
+    items on the right side (the first item's, when they split evenly). An
+    item's correlation with the plain total of the rest cannot tell: of three
+    items with one reversed, it can point at the other two."""
+    if not can_tell(S, n):
+        return []
+    sds = np.sqrt(np.diag(S))
+    first = np.linalg.eigh(S / np.outer(sds, sds))[1][:, -1]
+    first = np.where(np.abs(first) < 1e-9, 0.0, first)
+    up, down = int((first > 0).sum()), int((first < 0).sum())
+    key = np.sign(first) * (-1 if down > up or (down == up and first[0] < 0) else 1)
+    out = []
+    for j in np.flatnonzero(key < 0):
+        rest = np.where(np.arange(len(S)) == j, 0.0, key)
+        with_rest = float(S[j] @ rest / (sds[j] * math.sqrt(rest @ S @ rest))) if rest @ S @ rest > 0 else 0.0
+        if with_rest < -1.96 / math.sqrt(n):                # a correlation a hair below nought is no sign of anything
+            out.append(int(j))
+    return out
+
+
 def alpha_se(X: np.ndarray, w) -> float:
     """The linearised standard error of a weighted alpha: how each case moves
     the ratio of the items' variances to the total's, given the sampling
@@ -115,8 +144,8 @@ def reliability(ctx, slots, o):
         rows.append({"item": ctx.short(name, 50), "mean": float(means[j]), "sd": float(sds[j]), "r": r_it, "alpha": a_del})
         if a_del is not None and a_del > alpha + 0.005:
             worse.append((a_del, name))
-        if r_it < -1.96 / math.sqrt(max(n, 1)):            # a correlation a hair below nought is no sign of anything
-            res.notice(f"{name} runs against the rest of the scale (item-rest correlation {r_it:.2f}). If it is worded the other way round, reverse-score it under Options.", "warn")
+    for j in against(S, n):
+        res.notice(f"{names[j]} runs against the rest of the scale: cases high on it are low on the others. If it is worded the other way round, reverse-score it under Options.", "warn")
     res.table("What each item adds", [col("item", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("r", "Correlation with the rest", "num3"), col("alpha", "Alpha if item deleted")], rows, ["An item whose correlation with the rest is below about 0.3 adds little to the scale."])
     text = f"The {k} items formed a scale of {alpha_word(alpha)} reliability, Cronbach's α = {fmt_num(alpha)}, 95% CI [{fmt_num(lo)}, {fmt_num(hi)}]."
     if worse:
