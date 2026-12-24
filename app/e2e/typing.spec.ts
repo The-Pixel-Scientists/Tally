@@ -22,7 +22,7 @@ test('answers typed into an empty file make its cases and variables', async ({ p
   await page.goto('/');
   await expect(page.getByText('Engine ready')).toBeVisible();
   // Another try may have left files of the same name, and the last one opens at the start.
-  const files = page.getByRole('region', { name: 'Files' }).getByRole('button', { name: /^New file .* 1 case · 1 variable/ });
+  const files = page.getByRole('region', { name: 'Files' }).getByRole('button', { name: /^New file\b.*\b1 case · 1 variable/ });
   await page.waitForLoadState('networkidle');
   const before = await files.count();
   await page.keyboard.press('Control+k');
