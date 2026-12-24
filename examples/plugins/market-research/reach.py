@@ -66,8 +66,11 @@ def turf(data, options):
     popular = sorted(range(len(names)), key=lambda i: (-alone[i], i))[:size]
     if set(popular) != set(top[2]) and size > 1:
         there = already + reached(free, left, popular)
-        if already + top[1] - there > CLOSE:
-            result.text(f"The {size} most popular on their own, {listed(names[i] for i in popular)}, reach {100 * there:.0f}%, because more of the same people want them.")
+        least = f"The {size} most popular on their own, {listed(names[i] for i in popular)},"
+        if f"{100 * there:.0f}" != f"{100 * (already + top[1]):.0f}":
+            result.text(f"{least} reach {100 * there:.0f}%, because more of the same people want them.")
+        elif already + top[1] - there > CLOSE:
+            result.text(f"{least} reach very nearly as many.")
     if not every:
         result.notice("There were too many combinations to go through them all, so these were built one item at a time and improved by swaps. A slightly better one may exist.", warn=True)
     if partly:

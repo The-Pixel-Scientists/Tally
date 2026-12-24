@@ -100,6 +100,14 @@ def test_turf_reads_ticks_and_ratings_and_says_when_it_cannot(ask):
     assert "so 3 cannot be chosen" in ask(df, "turf", {"items": ["rated", "other"]}, {"size": 3, "counts": "5"})
 
 
+@pytest.mark.parametrize("new, said", [(50, "A and B, reach 90%, because more of the same people want them."), (2, "A and B, reach very nearly as many.")])
+def test_turf_says_why_the_most_popular_are_not_the_best_range(ask, new, said):
+    at = np.arange(1000)
+    df = pd.DataFrame({"A": at < 900, "B": at < 100, "C": (at >= 900) & (at < 900 + new)}).astype(int)
+    result = ask(df, "turf", {"items": ["A", "B", "C"]}, {"size": 2})
+    assert "A and C reach" in words(result) and f"The 2 most popular on their own, {said}" in words(result)
+
+
 def test_turf_says_when_it_did_not_go_through_them_all(ask):
     rng = np.random.default_rng(5)
     names = [f"i{j}" for j in range(50)]
