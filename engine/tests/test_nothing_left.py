@@ -115,3 +115,16 @@ def test_labels_and_codes_a_variable_cannot_hold_are_not_taken_and_then_lost(fil
     apply(files, fid, "variable", {"name": "day", "label": "Day of the visit", "values": {}, "missing": [], "missing_range": [None, None]})
     apply(files, fid, "variable", {"name": "x", "missing": ["old", 99]})        # what came with the file can stay
     apply(files, fid, "variable", {"name": "said", "type": "number", "missing_range": [90, None]})     # a number from now on
+
+
+def test_more_codes_marked_as_missing_are_counted_afresh(files):
+    """A variable with a code already set as missing had its counts kept from before the next one."""
+    s = Study(files, pd.DataFrame({"x": [1.0, 2, 3, 98, 99]}), known={"x": {"missing": [99]}})
+    apply(files, s.meta["id"], "missing_codes", {"items": [{"name": "x", "codes": [98]}]})
+    stats = files.read_meta(s.meta["id"])["variables"][0]["stats"]
+    assert stats["said"] == {"valid": 3, "distinct": 3, "min": 1.0, "max": 3.0} and stats["answers"] == 3
+
+
+def test_a_name_that_ends_in_an_underscore_is_kept(files):
+    meta = Study(files, pd.DataFrame({"q1_": [1.0], "q1": [2.0], "sample_": [1.0], "__": [1.0], "Why?": [1.0], "if_": [1.0]})).meta
+    assert [v["name"] for v in meta["variables"]] == ["q1_", "q1", "sample_", "var", "Why", "if_"]
