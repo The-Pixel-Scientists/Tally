@@ -80,6 +80,16 @@ one), split the output by group, add another file, summarise by group and
 restructure. It can also
 [use SPSS syntax](guide/from-spss.md#spss-syntax) that labels a data file.
 
+Read the message after each change. It says what you may not expect:
+
+- **Recode values** moves the value labels with their codes, and a missing code
+  that is copied stays missing. The message names a rule that no case fitted,
+  answers that no rule covered, and people with no answer that “else” took in.
+- **Cut into bands**, **Standardise** and **Rank cases** go by the cases in use:
+  the filter counts, and so does the weight. Under a survey weight, ranks still
+  count cases.
+- **Restructure** leaves missing codes missing in the new file.
+
 ### Sorting answers given in people's own words
 
 Choose **Change**, **Sort open-text answers**, then the question.

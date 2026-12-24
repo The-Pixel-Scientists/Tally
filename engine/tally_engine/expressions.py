@@ -200,9 +200,8 @@ def _f_range(index, x, lo, hi):
 def _f_ntile(index, x, k):
     if int(k) < 1:
         raise FormulaError("ntile() makes at least one group.")
-    r = _num(_column(x)).rank(method="first")
-    n = r.notna().sum()
-    return np.ceil(r * int(k) / n)
+    r = _num(_column(x)).rank(method="average")            # cases with the same value are never parted, as in SPSS
+    return np.floor(r * int(k) / (r.notna().sum() + 1)) + 1
 
 
 def _f_substr(index, x, start, length=None):
@@ -313,7 +312,7 @@ FUNCTION_HELP = [
     ("exp", "exp(x)", "e to the power of x"),
     ("zscore", "zscore(x)", "Standardised: mean 0, standard deviation 1"),
     ("rank", "rank(x)", "Rank from smallest to largest, ties sharing the mean rank"),
-    ("ntile", "ntile(x, 4)", "Which quarter (or fifth, tenth...) each case falls in"),
+    ("ntile", "ntile(x, 4)", "Which quarter (or fifth, tenth...) each case falls in; cases with the same value stay together"),
     ("lag", "lag(x)", "The value of the case before"),
     ("rownum", "rownum()", "The case's row number"),
     ("number", "number(x)", "Text turned into a number"),
@@ -355,6 +354,24 @@ def names_used(text: str) -> list[str]:
         if isinstance(n, ast.Name) and id(n) not in called and n.id not in _CONSTANTS and n.id not in out:
             out.append(n.id)
     return out
+
+
+def functions_used(text: str) -> set[str]:
+    """The functions a formula calls, in small letters however they are typed."""
+    return {n.func.id.lower() for n in ast.walk(parse(text)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+
+
+def renamed(text: str, old: str, new: str) -> str:
+    """The formula with one variable called something else. Text in quotes
+    and a function of the same name are not that variable, so it goes by the
+    words of the formula and not by its letters."""
+    tokens = [t for t in tokenize.generate_tokens(io.StringIO(text).readline)]
+    lines = text.splitlines(keepends=True)
+    for t, after in reversed(list(zip(tokens, tokens[1:]))):
+        if t.type == tokenize.NAME and t.string == old and after.string != "(":
+            row, at = t.start
+            lines[row - 1] = lines[row - 1][:at] + new + lines[row - 1][t.end[1]:]
+    return "".join(lines)
 
 
 def evaluate(text: str, df: pd.DataFrame):

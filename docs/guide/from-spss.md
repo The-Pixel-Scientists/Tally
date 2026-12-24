@@ -79,6 +79,11 @@ Two differences to know about:
 - Tally does the commands in the order they are written. SPSS sets missing codes
   at once, ahead of any `COMPUTE` or `RECODE` above them that it has not yet run.
 
+The **Recode values** dialog differs from the `RECODE` command in one way: it
+moves the value labels with their codes. When you turn a scale round, 1 is
+labelled as 5 was. The command leaves labels alone, as SPSS does, so follow it
+with `VALUE LABELS`.
+
 Tally's answers are checked against [PSPP](https://www.gnu.org/software/pspp/),
 a free program that also reads SPSS syntax, case by case.
 
