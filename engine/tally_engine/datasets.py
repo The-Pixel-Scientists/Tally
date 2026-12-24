@@ -675,6 +675,13 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
 NO_HEADING = re.compile(r"^Unnamed: (\d+)(?:_level_\d+)?$")       # what pandas calls a column whose heading was blank
 
 
+def once_trimmed(a: dict, b: dict) -> bool:
+    """Whether two variables of two files are the same heading, q1_, opened
+    by a Tally that trimmed it to q1 and by one that keeps it. The label of
+    the first still says it."""
+    return any(x["name"] == y["name"].rstrip("_") != y["name"] == x.get("label") for x, y in ((a, b), (b, a)))
+
+
 def name_and_label(col, taken: set[str]) -> tuple[str, str]:
     """A column's variable name, and the label to keep when the name is not
     the heading as it was. A column with no heading is column_8, labelled

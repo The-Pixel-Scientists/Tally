@@ -20,7 +20,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from .datasets import NAME_RE, Problem, apply_missing, build_variables, clean_name, code_key, count_answers, missing_mask, safe_var_name
+from .datasets import NAME_RE, Problem, apply_missing, build_variables, clean_name, code_key, count_answers, missing_mask, once_trimmed, safe_var_name
 from .expressions import FormulaError, evaluate, parse
 from .expressions import mask as formula_mask
 
@@ -339,7 +339,7 @@ class Work:
         for wanted in (self.made.get(name.lower(), ""), name, safe_var_name(name, set())):
             if wanted.lower() in lower:
                 return lower[wanted.lower()]
-        return None
+        return next((n for n, v in self.variables.items() if n not in self.scratch and once_trimmed(v, {"name": name})), None)
 
     def expand(self, names: list[str], again: bool = False) -> tuple[list[str], list[str]]:
         """(the variables a list means, the names that are not in the file). "a TO c" is every variable from a to c.
