@@ -7,7 +7,7 @@ import random
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import Study, figures_only, same_figures
+from conftest import Study, figures_only, run_shown, same_figures
 from test_sketch import RUNS, frame, same_model, shown  # noqa: F401  (frame is the study data)
 
 from tally_engine import quality, transforms
@@ -169,12 +169,7 @@ def test_an_analysis_of_words_is_the_analysis_of_their_codes(files, frame, proc)
 
 def written(frame, code):
     """What a result's lines of Python make of the file, up to the analysis."""
-    import numpy as np
-
-    lines = [line for line in code.splitlines() if not line.startswith(("import", "df = pd.read_csv"))]
-    names = {"pd": pd, "np": np, "df": frame.copy()}
-    exec("\n".join(line for line in lines if line.startswith("df[")), names)
-    return names["df"]
+    return run_shown("\n".join(line for line in code.splitlines() if line.startswith(("import", "df = pd.read_csv", "df["))), frame.copy())["df"]
 
 
 def test_the_python_beside_a_result_keeps_every_answer(files):
