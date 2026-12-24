@@ -69,10 +69,12 @@ Projects, recent files and settings live in the user's own folders (the
 app data and config folders), never in the install folder, so every
 upgrade keeps them.
 
-Version 0.1.1 and earlier were called Tally, not Fairfold Tally. The MSI, `.deb`
-and `.rpm` replace them, and `windows/hooks.nsh` has the NSIS installer uninstall
-them first. The upgrade job checks all four against the published 0.1.1. The DMG
-puts the new app beside the old, which is to be moved to the Bin by hand.
+Version 0.1.1 and earlier were called Tally, not Fairfold Tally. The `.deb` and
+`.rpm` replace them, and `windows/hooks.nsh` has the NSIS installer uninstall them
+first. The upgrade job checks these three against the published 0.1.1. The other
+two need a hand: the DMG puts the new app beside the old, which goes to the Bin,
+and the MSI replaces the old one but leaves its shortcuts, because Tauri's MSI
+keeps shortcuts through an upgrade, so uninstall that one first.
 
 | Installer | How it upgrades | A running Tally |
 | --- | --- | --- |

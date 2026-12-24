@@ -477,8 +477,8 @@ jobs:
           - { format: deb, os: ubuntu-24.04, from: linux }
           - { format: rpm, os: ubuntu-24.04, from: linux, container: 'fedora:43' }
           # The published 0.1.1, which was called Tally and not Fairfold Tally.
+          # Its .msi is to be uninstalled by hand (src-tauri/UPDATES.md).
           - { format: nsis, os: windows-2025, from: windows, published: Tally_0.1.1_x64-setup.exe, sha256: f789da4719ee54ff4411a193553c714a1b0ab57df30f0a3259f9c8644eaaa053 }
-          - { format: msi, os: windows-2025, from: windows, published: Tally_0.1.1_x64_en-US.msi, sha256: 65ea526804d932c099b3637336813c1a95293f54c4a1e19955f1f24b03a97b75 }
           - { format: deb, os: ubuntu-24.04, from: linux, published: Tally_0.1.1_amd64.deb, sha256: 912fd6b913a5b2c599061f0f4034bb55bb18dda83462a6a611c98a38d297d272 }
           - { format: rpm, os: ubuntu-24.04, from: linux, container: 'fedora:43', published: Tally-0.1.1-1.x86_64.rpm, sha256: 9d8ee8aaa619f001d6b4eeed997dcbb7a269de2e7d336afcae9b5154b9e9b848 }
     steps:
@@ -588,23 +588,22 @@ jobs:
         run: |
           case "$FORMAT" in
             nsis) new="$(cygpath -u "$LOCALAPPDATA")/Fairfold Tally" ;;
-            msi) new="$(cygpath -u "$PROGRAMFILES")/Fairfold Tally" ;;
             *) new="/usr/lib/Fairfold Tally" ;;
           esac
           old="$ROOT"
           if command -v cygpath > /dev/null; then
             old=$(cygpath -u "$ROOT")
             menu="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs"
-            [ "$FORMAT" = nsis ] || menu="$(cygpath -u "$PROGRAMDATA")/Microsoft/Windows/Start Menu/Programs"
             find "$menu" -iname '*tally*.lnk'
             [ "$(find "$menu" -iname '*tally*.lnk' | wc -l)" = 1 ]
             find "$menu" -name 'Fairfold Tally.lnk' | grep -q .
           fi
           ls "$new"
-          # Windows Installer leaves files that Tally itself wrote there
+          # The .rpm does not own its folders, so they stay behind, empty.
           if [ -e "$old" ]; then
-            find "$old" | head -20
-            [ "$FORMAT" = msi ] && [ ! -e "$old/tally.exe" ]
+            left=$(find "$old" ! -type d)
+            echo "Left behind: ${left:-only empty folders}"
+            [ -z "$left" ]
           fi
           if command -v cygpath > /dev/null; then new=$(cygpath -w "$new"); fi
           echo "ROOT=$new" >> "$GITHUB_ENV"

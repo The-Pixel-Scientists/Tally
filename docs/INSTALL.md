@@ -72,7 +72,8 @@ is on. The `.deb` and `.rpm` do not update themselves: download the next one.
 
 If you tried version 0.1.1 or earlier, it was called Tally. On Windows and Linux the
 new one takes its place. On a Mac, move the old **Tally** from **Applications** to the
-Bin. Your projects and settings stay either way.
+Bin. If you installed the `.msi`, uninstall the old one first. Your projects and
+settings stay either way.
 
 ## Check the file
 
