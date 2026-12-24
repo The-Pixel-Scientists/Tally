@@ -247,9 +247,9 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
             </div>
           )}
           {found && (
-            <fieldset className="grid gap-2">
+            <fieldset className="grid content-start gap-2">
               <legend className="mb-1 text-sm font-semibold">{t('Groups')}</legend>
-              <div className="flex gap-2">
+              <div className="flex items-start gap-2">
                 <Button onClick={() => setPicked(new Set(found.groups.map((g) => g.at)))}>{t('All')}</Button>
                 <Button onClick={() => setPicked(new Set())}>{t('None')}</Button>
               </div>
