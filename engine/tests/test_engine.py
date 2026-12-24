@@ -326,7 +326,7 @@ def test_each_chart_is_described_with_its_data_in_every_export(client):
     assert said["description"] in values and "Shows the first 2 of 4 bars." in values and not any(str(v).startswith("[Chart:") for v in values)
     assert "“1” was the most common answer for region" in values and "Source: survey · N = 600" in values
     start = values.index(said["description"])
-    assert values[start + 1: start + 8] == ["Region", "Region", "Per cent", "North", "31", "=South", "24"]
+    assert values[start + 1: start + 8] == ["Region", "Region", "Per cent", "North", 31, "=South", 24]
     assert ("=South", "s") in cells, "a value that looks like a formula stays text"
 
     long = {key: {"description": "x" * 5000, "table": {"caption": "c", "columns": ["a"] * 80, "rows": [["1"] * 80] * 900}}}
@@ -1214,7 +1214,7 @@ def test_the_output_as_report_blocks_says_what_the_word_file_says(client):
     got = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME)
     assert got.status_code == 200 and got.headers["content-type"].startswith("application/json")
     report = got.json()
-    assert report["title"] == "Tally output" and report["subtitle"] == f"File: {f['name']}. 3 results."
+    assert report["title"] == f["name"] and report["subtitle"] == "3 results, made with Tally."
     blocks = report["blocks"]
     assert {b["kind"] for b in blocks} <= {"heading", "paragraph", "note", "table", "chart"}
     for b in blocks:
@@ -1242,7 +1242,7 @@ def test_the_output_as_report_blocks_says_what_the_word_file_says(client):
     drawn = client.post(url, json={"format": "blocks", "charts": charts, "pictures": {key: {"light": svg, "dark": svg}}}, headers=ME).json()
     assert next(b for b in drawn["blocks"] if b.get("key") == key)["svg"] == svg, "the light picture the page sent, when it sent one"
     only = client.post(url, json={"format": "blocks", "only": run[2]["id"]}, headers=ME).json()
-    assert only["subtitle"].endswith("1 result.") and only["blocks"][0] == {"kind": "heading", "level": 1, "text": run[2]["title"]}
+    assert only["subtitle"] == "1 result, made with Tally." and only["blocks"][0] == {"kind": "heading", "level": 1, "text": run[2]["title"]}
 
 
 def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(client):
@@ -1269,7 +1269,7 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     deck = Presentation(io.BytesIO(got.content))
     slides = list(deck.slides)
     assert deck.slide_width * 9 == deck.slide_height * 16
-    assert slides[0].shapes.title.text == "Tally output" and f["name"] in slides[0].shapes[1].text_frame.text
+    assert slides[0].shapes.title.text == f["name"] and "made with Tally" in slides[0].shapes[1].text_frame.text
 
     pictured = [s for s in slides if any(sh.shape_type == 13 for sh in s.shapes)]
     assert len(pictured) == 1
@@ -1352,7 +1352,7 @@ def test_a_report_with_headings_of_its_own_is_laid_out_by_them(client):
     client.delete(f"{url}/{client.get(url, headers=ME).json()["results"][0]["id"]}", headers=ME)
     client.delete(f"{url}/{client.get(url, headers=ME).json()["results"][0]["id"]}", headers=ME)
     blocks = get("blocks").json()
-    assert blocks["title"] == "Tally output" and blocks["blocks"][0]["text"] == "Who answered"
+    assert blocks["title"] == f["name"] and blocks["blocks"][0]["text"] == "Who answered"
 
 
 def test_each_chart_on_a_slide_keeps_its_own_line_on_how_cases_were_counted():
@@ -1472,7 +1472,7 @@ def test_the_word_file_is_built_to_be_read_out(client):
     got = client.post(f"/files/{f['id']}/output/export", json={"format": "docx", "charts": charts,
                       "images": {key: "data:image/png;base64," + base64.b64encode(png).decode()}}, headers=ME)
     doc = Document(io.BytesIO(got.content))
-    assert doc.core_properties.title == "Tally output" and doc.core_properties.language == "en-GB"
+    assert doc.core_properties.title == f["name"] and doc.core_properties.language == "en-GB"
     assert doc.styles["Normal"].element.rPr.find(qn("w:lang")).get(qn("w:val")) == "en-GB"
     styles = [p.style.name for p in doc.paragraphs]
     assert styles[0] == "Title" and "Heading 1" in styles
@@ -1582,7 +1582,7 @@ def test_a_long_chart_table_stays_out_of_printed_reports(client):
     assert "199.5" not in "".join(c.text for t in word.tables for row in t.rows for c in row.cells)
     assert any("200 rows, is in the Excel download" in p.text for p in word.paragraphs)
     book = load_workbook(io.BytesIO(client.post(url, json={"format": "xlsx", "charts": charts}, headers=ME).content))
-    assert sum(c.value == "199.5" for ws in book.worksheets for row in ws.iter_rows() for c in row) == 1
+    assert sum(c.value == 199.5 for ws in book.worksheets for row in ws.iter_rows() for c in row) == 1
     assert "<th scope=\"row\" class=\"t\">199.5</th>" in client.post(url, json={"format": "html", "charts": charts}, headers=ME).text
     short = {key: {**charts[key], "table": {**charts[key]["table"], "rows": points[:25]}}}
     kept = client.post(url, json={"format": "blocks", "charts": short}, headers=ME).json()["blocks"]
@@ -1911,8 +1911,8 @@ def test_a_word_tables_columns_fit_what_is_in_them():
     from tally_engine.export import column_widths
     lines = [["Question", "Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree", "High: Agree or Strongly agree", "Mean", "Std. deviation", "Cases"],
              ["I would recommend the clinic to a friend or relative", "7.8%", "23.4%", "37.1%", "25.1%", "6.6%", "31.7%", "2.994", "1.033", "167"]]
-    widths = column_widths(lines, 432, 9)
-    assert abs(sum(widths) - 432) < 1e-6 and widths[0] == max(widths)
+    widths = column_widths(lines, 482, 9)
+    assert abs(sum(widths) - 482) < 1e-6 and widths[0] == max(widths)
     assert all(w >= 8 + 4.5 * max(len(x) for line in lines for x in line[j].split()) - 1e-9 for j, w in enumerate(widths))
     narrow = column_widths([["Group", "N"], ["Women", "287"]], 432, 9)
     assert abs(sum(narrow) - 432) < 1e-6 and narrow[0] > narrow[1] > 100, "a small table still fills the page"

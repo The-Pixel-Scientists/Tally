@@ -182,16 +182,25 @@ def apply_docx(doc, theme: dict) -> None:
     from contextlib import suppress
 
     from docx.image.exceptions import UnrecognizedImageError
+    from docx.oxml.ns import qn
     from docx.shared import Cm, RGBColor
+
+    def name(style, font: str) -> None:
+        """Set a style's font. The template's own headings name the font of
+        Word's theme too, and Word goes by that one while it is there (#394)."""
+        style.font.name = font
+        put = style.element.rPr.rFonts
+        for of in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+            put.attrib.pop(qn(f"w:{of}"), None)
 
     fonts = theme.get("type", {})
     accent = RGBColor.from_string(theme["light"]["accent"][1:].upper())
     if fonts.get("body"):
-        doc.styles["Normal"].font.name = fonts["body"]
+        name(doc.styles["Normal"], fonts["body"])
     for style in doc.styles:
         if style.name == "Title" or style.name.startswith("Heading "):
             if fonts.get("headings") or fonts.get("body"):
-                style.font.name = fonts.get("headings") or fonts["body"]
+                name(style, fonts.get("headings") or fonts["body"])
             style.font.color.rgb = accent
     logo = theme.get("logo")
     if logo and logo.get("png"):
@@ -250,7 +259,7 @@ def logo_pptx(slide, theme: dict, left, top) -> None:
             shape._element.nvPicPr.cNvPr.set("descr", logo["alt"])
 
 
-def table_pptx(shape, theme: dict) -> None:
+def table_pptx(shape, theme: dict, heads: int = 1) -> None:
     """A slide's table in a theme: the headings on the accent, plain rows
     with a rule under each. Set on the cells, as a built-in style's tints
     of the accent are not checked for contrast."""
@@ -264,10 +273,10 @@ def table_pptx(shape, theme: dict) -> None:
     for r, row in enumerate(table.rows):
         for cell in row.cells:
             cell.fill.solid()
-            cell.fill.fore_color.rgb = light["accent"] if r == 0 else light["paper"]
+            cell.fill.fore_color.rgb = light["accent"] if r < heads else light["paper"]
             for p in cell.text_frame.paragraphs:
                 for run in p.runs:
-                    run.font.color.rgb = light["paper"] if r == 0 else light["ink"]
+                    run.font.color.rgb = light["paper"] if r < heads else light["ink"]
             props = cell._tc.get_or_add_tcPr()
             for at, side in enumerate(("lnL", "lnR", "lnT", "lnB")):                     # in this order, before the fill, as the schema has them
                 line = etree.Element(qn("a:" + side), w="9525")

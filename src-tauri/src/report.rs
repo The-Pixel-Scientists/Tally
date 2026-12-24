@@ -116,6 +116,10 @@ pub enum Block {
         align: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
+        /// A heading over the columns of figures, such as the question a
+        /// crosstab's columns come from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        over: Option<Over>,
     },
     /// A chart as SVG, with the description a screen reader gives for it.
     Chart {
@@ -130,6 +134,14 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
     },
+}
+
+/// A heading over a table's columns, from this one (counted from 0) to the last.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Over {
+    pub text: String,
+    pub from: usize,
 }
 
 /// Which PDF to make.
@@ -195,10 +207,20 @@ pub fn check(report: &Report) -> Result<(), String> {
                 columns,
                 rows,
                 align,
+                over,
                 ..
             } => {
                 if columns.is_empty() {
                     return Err("A table in the report has no columns.".into());
+                }
+                if over
+                    .as_ref()
+                    .is_some_and(|o| o.from == 0 || o.from >= columns.len())
+                {
+                    return Err(
+                        "A table in the report has a heading over columns that it does not have."
+                            .into(),
+                    );
                 }
                 if rows.iter().any(|r| r.len() != columns.len()) {
                     return Err(
@@ -479,7 +501,7 @@ mod layout {
         found
     }
 
-    /// The text on each page, for tests of where things fall.
+    /// The text on each page, and where its pictures are, for tests of where things fall.
     #[cfg(test)]
     pub(super) fn page_texts(report_json: Vec<u8>) -> Vec<String> {
         use typst::layout::{Frame, FrameItem};
@@ -491,6 +513,7 @@ mod layout {
                         out.push(' ');
                     }
                     FrameItem::Group(group) => walk(&group.frame, out),
+                    FrameItem::Image(..) => out.push_str("[picture] "),
                     _ => {}
                 }
             }
@@ -789,6 +812,7 @@ mod tests {
                     .collect(),
                 align: None,
                 note: None,
+                over: None,
             });
             let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
             let caption = pages.iter().position(|p| p.contains("Scores by group"));
@@ -813,6 +837,7 @@ mod tests {
                     .collect(),
                 align: None,
                 note: None,
+                over: None,
             },
         ];
         let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
@@ -851,6 +876,7 @@ mod tests {
                 ],
                 align: None,
                 note: None,
+                over: None,
             });
             let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
             let on = |words: &str| pages.iter().position(|p| p.contains(words));
@@ -906,6 +932,10 @@ mod tests {
                 rows,
                 align: None,
                 note: Some("Under the table.".into()),
+                over: (groups > 0).then(|| Over {
+                    text: "Where they live".into(),
+                    from: 9,
+                }),
             },
             Block::Paragraph {
                 text: "After the table.".into(),
@@ -931,6 +961,53 @@ mod tests {
                 if groups < 3 { 1 } else { 3 },
                 "with {groups} groups"
             );
+        }
+    }
+
+    #[test]
+    fn the_heading_over_a_tables_columns_is_printed() {
+        // The question a crosstab's columns come from was left out (#394).
+        let text = |groups| {
+            layout::page_texts(serde_json::to_vec(&grid(groups)).unwrap())
+                .concat()
+                .contains("Where they live")
+        };
+        assert!(text(2) && !text(0));
+        for from in [0, 11] {
+            let mut report = grid(2);
+            if let Block::Table { over, .. } = &mut report.blocks[1] {
+                *over = Some(Over {
+                    text: "Region".into(),
+                    from,
+                });
+            }
+            assert!(check(&report).unwrap_err().contains("heading over"));
+        }
+    }
+
+    #[test]
+    fn a_charts_caption_and_source_stay_on_its_page() {
+        // The caption of a tall chart fell on the page after it (#394).
+        let tall = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1200" width="720" height="1200"><rect width="720" height="1200" fill="#4a5568"/></svg>"##;
+        for lines in 0..30 {
+            let mut report = sample("Two bars.");
+            report.blocks = (0..lines)
+                .map(|i| Block::Paragraph {
+                    text: format!("Filler line {i}."),
+                })
+                .collect();
+            report.blocks.push(Block::Chart {
+                svg: tall.into(),
+                description: "Thirty rows.".into(),
+                caption: Some("Two kinds of case".into()),
+                source: Some("Source: survey".into()),
+                key: None,
+            });
+            let json = serde_json::to_vec(&report).unwrap();
+            let pages = layout::page_texts(json);
+            let on = |words: &str| pages.iter().position(|p| p.contains(words));
+            assert_eq!(on("[picture]"), on("Two kinds"), "with {lines} lines");
+            assert_eq!(on("[picture]"), on("Source: survey"), "with {lines} lines");
         }
     }
 
@@ -998,6 +1075,7 @@ mod tests {
             rows: vec![vec!["1".into(), "2".into()]],
             align: None,
             note: None,
+            over: None,
         });
         assert!(render(&report, Standard::Tagged)
             .unwrap_err()

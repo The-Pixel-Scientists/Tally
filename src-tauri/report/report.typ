@@ -146,6 +146,8 @@
     } else {
       (x, y) => if aligns.at(x) == "end" { right } else { left }
     }
+    let over = b.at("over", default: none)
+    let top = if over == none { 0 } else { 1 }
     let whole(fit) = figure(
       kind: table,
       caption: b.at("caption", default: none),
@@ -154,9 +156,15 @@
         table(
           columns: fit.columns,
           align: align-of,
-          stroke: (x, y) => (bottom: if y == 0 { 0.8pt + ink } else { 0.4pt + rule }),
+          stroke: (x, y) => if y < top { none } else { (bottom: if y == top { 0.8pt + ink } else { 0.4pt + rule }) },
           inset: (x: cell-margin, y: 4pt),
-          table.header(..b.columns.map(c => text(weight: 700, c))),
+          table.header(
+            // The heading over the columns of figures, such as the question they come from, on a line of its own.
+            ..if over != none {
+              (table.cell(colspan: over.from)[], table.cell(colspan: n - over.from, align: center, stroke: (bottom: 0.4pt + rule), text(weight: 700, over.text)))
+            },
+            ..b.columns.map(c => text(weight: 700, c)),
+          ),
           ..b.rows.flatten(),
         )
       },
@@ -177,7 +185,10 @@
       }
     }
   } else if b.kind == "chart" {
+    // A chart's caption and source stay on its page (#394).
+    let source = b.at("source", default: none)
+    show figure: set block(breakable: false, sticky: source != none)
     figure(kind: image, caption: b.at("caption", default: none), chart(b))
-    if b.at("source", default: none) != none { small(b.source) }
+    if source != none { small(source) }
   }
 }

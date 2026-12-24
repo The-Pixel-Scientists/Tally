@@ -23,7 +23,7 @@ TITLE = "Tally output"
 
 def title_of(meta: dict) -> str:
     """A report's title: the group's, in one made for each group (bygroup.py), or a codebook's."""
-    return meta.get("titled") or TITLE
+    return meta.get("titled") or meta.get("name") or TITLE
 
 
 def named_first(items: list[dict], meta: dict) -> tuple[list[dict], dict]:
@@ -71,6 +71,42 @@ def table_cells(block: dict) -> list[list[str]]:
     return out
 
 
+def over_columns(block: dict) -> tuple[str, int] | None:
+    """The heading over a table's columns of figures, such as the question a
+    crosstab's columns come from, and the first column it is over. The page
+    works it out the same way (ResultTable.tsx)."""
+    if not block.get("spanner"):
+        return None
+    first = next((j for j, c in enumerate(block["columns"]) if j and c.get("format") != "text"), 0)
+    return (block["spanner"], first) if first else None
+
+
+def in_reading_order(result: dict) -> list[tuple[int, dict]]:
+    """A result's blocks as a report gives them, each with its own number,
+    which its chart's picture goes by. The sentence that says what was found
+    leads its part of the result, before any table or chart, as it does on
+    the page (#388). Basic's everyday sentence (#275) is left out: the file
+    has the finding."""
+    out: list[tuple[int, dict]] = []
+    seen = None                 # where this part's first table or chart is, until a sentence is found
+    for i, block in enumerate(result.get("blocks") or []):
+        if block.get("plain"):
+            continue
+        kind = block.get("type")
+        if kind == "heading":
+            seen = None
+        elif kind in ("table", "chart") and seen is None:
+            seen = len(out)
+        elif kind == "sentence":
+            if seen is not None and seen >= 0:
+                out.insert(seen, (i, block))
+                seen = -1
+                continue
+            seen = -1           # what was found is said already
+        out.append((i, block))
+    return out
+
+
 def describe_context(result: dict) -> str:
     return context_words(result.get("context"))
 
@@ -87,8 +123,11 @@ def counted(items: list[dict]) -> str:
 
 
 def about_words(meta: dict, items: list[dict]) -> str:
-    """The line under a report's title: its file and how much it holds."""
-    return meta.get("about") or f"File: {meta.get('name', '')}. {counted(items)}."
+    """The line under a report's title: its file, where the title is not the
+    file's own name already, and how much it holds."""
+    if meta.get("about"):
+        return meta["about"]
+    return f"File: {meta['name']}. {counted(items)}." if meta.get("titled") and meta.get("name") else f"{counted(items)}, made with Tally."
 
 
 def within_reason(sent: dict) -> dict:
@@ -129,14 +168,69 @@ DESCRIPTION, CELL, TABLE_ROWS, TABLE_COLS = 2000, 200, 500, 50
 CHART_ROWS_IN_PRINT = 25        # a chart's data past this many rows stays out of a printed report (#272)
 
 
-def printed_data(table: dict | None) -> tuple[dict | None, str]:
+FIGURE = re.compile(r"([-\u2212]?)((?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)?(?:\.\d+)?)(%?)")
+
+
+def figure_in(text) -> tuple[float, int, bool] | None:
+    """The number a cell of a chart's data shows, how many decimal places it
+    has, and whether it is a percentage; None for words, and for a code such
+    as 007."""
+    m = FIGURE.fullmatch(text.strip()) if isinstance(text, str) else None
+    if not m or not m[2]:
+        return None
+    v = float(m[2].replace(",", ""))
+    return -v if m[1] else v, len(m[2].partition(".")[2]), bool(m[3])
+
+
+def told_in(table: dict, result: dict) -> str | None:
+    """The title of the result's own table that holds every row of the data
+    behind a chart; None when none does. A report that prints both gives the
+    same figures twice, under two numbers (#388)."""
+    rows = [[c for c in row if str(c).strip()] for row in table["rows"]]
+    if not rows or any(len(row) < 2 for row in rows):
+        return None
+    for block in result.get("blocks") or []:
+        if block.get("type") != "table":
+            continue
+        cols = block["columns"]
+        lines = [[cell_text(row, c) for c in cols] for row in block["rows"]]
+        ways = [([c.get("label") or "" for c in cols], lines)]
+        if lines:                   # and with its rows as columns
+            ways.append(([line[0] for line in lines], [[c.get("label") or "", *(line[j] for line in lines)] for j, c in enumerate(cols) if j]))
+        for heads, body in ways:
+            holds = [_holding(line, heads) for line in body]
+            if all(any(all(has(c) for c in row) for has in holds) for row in rows):
+                return block.get("title") or ""
+    return None
+
+
+def _holding(line: list[str], heads: list[str]):
+    """Whether a row of a table says something: a name in it or over it, or a
+    figure in it, to as many places as it is asked for."""
+    names = {str(x).strip().casefold() for x in (*line, *heads)}
+    figures = [f for x in line if (f := figure_in(x))]
+
+    def has(cell) -> bool:
+        wanted = figure_in(cell)
+        if wanted is None:
+            return str(cell).strip().casefold() in names
+        v, places, _ = wanted
+        return str(cell).strip() in heads or any(places <= p and abs(round(x, places) - v) < 10 ** -(places + 3) for x, p, _ in figures)
+    return has
+
+
+def printed_data(table: dict | None, result: dict) -> tuple[dict | None, str]:
     """The data behind a chart as a printed report (PDF, Word, slides)
     shows it: the table when it is short, and otherwise a line saying where
     it is. A scatter plot's points fill pages that nobody reads, while the
     chart and its description say what they show; the web page keeps them
-    folded away and Excel keeps them all."""
+    folded away and Excel keeps them all. Nor is it printed when the
+    result's own table has the same figures."""
     if not table:
         return None, ""
+    told = told_in(table, result)
+    if told is not None:
+        return None, f"The numbers behind this chart are in the table \u201c{told}\u201d." if told else "The numbers behind this chart are in this result's table."
     if len(table["rows"]) <= CHART_ROWS_IN_PRINT:
         return table, ""
     return None, f"The data behind this chart, {len(table['rows']):,} rows, is in the Excel download and the web page."
@@ -265,8 +359,8 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
     """The output as the plain blocks a laid-out report is made of (the
     shell's PDF export, #96): {title, subtitle, blocks}, each block one of
     heading {level, text}, paragraph {text}, note {text}, table {caption,
-    columns, rows, align, note} and chart {key, svg, description, caption,
-    source}. It says what the Word file says, in the same order and the
+    columns, rows, align, note, over?: {text, from}} and chart {key, svg,
+    description, caption, source}. It says what the Word file says, in the same order and the
     same words: cells as format_value writes them, the context line, the
     chart's headline, description and source, and the data the page shows
     under it. A chart's svg is its light picture when the page sent
@@ -286,8 +380,9 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
     def whose(what: str) -> dict:
         return {"of": what} if marked else {}
 
-    def table(caption, columns, rows, align, note, of=None) -> None:
-        blocks.append({"kind": "table", "caption": caption, "columns": columns, "rows": rows, "note": note, **({"align": align} if align else {}), **(of or {})})
+    def table(caption, columns, rows, align, note, of=None, over=None) -> None:
+        blocks.append({"kind": "table", "caption": caption, "columns": columns, "rows": rows, "note": note, **({"align": align} if align else {}),
+                       **({"over": {"text": over[0], "from": over[1]}} if over else {}), **(of or {})})
 
     under = 0                   # results go a level down under a heading of the person's own
     for result in items:
@@ -303,8 +398,8 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
         stamp = (result.get("at") or "")[:16].replace("T", " ")
         if note or stamp:
             blocks.append({"kind": "note", "text": "; ".join(x for x in (stamp, note) if x), **whose("context")})
-        for i, block in enumerate(result.get("blocks", [])):
-            kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
+        for i, block in in_reading_order(result):
+            kind = block.get("type")
             if kind == "heading":
                 blocks.append({"kind": "heading", "level": 2 + under, "text": block["text"]})
             elif kind in ("sentence", "text"):
@@ -314,7 +409,8 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
             elif kind == "table":
                 cols = block["columns"]
                 table(block["title"], [c.get("label") or "" for c in cols], table_cells(block),
-                      ["start" if at_start(cols, j) else "end" for j in range(len(cols))], " ".join(block.get("footnotes") or []))
+                      ["start" if at_start(cols, j) else "end" for j in range(len(cols))], " ".join(block.get("footnotes") or []),
+                      over=over_columns(block))
             elif kind == "chart":
                 key = f"{result.get('id')}/{i}"
                 chart, said = block["chart"], charts.get(key)
@@ -324,7 +420,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
                     blocks.append({"kind": "note", "text": chart["subtitle"], **whose("subtitle")})
                 blocks.append({"kind": "chart", "key": key, "svg": ((pictures or {}).get(key) or {}).get("light", ""), "description": (said or {}).get("description") or "",
                                "caption": chart.get("headline") or "", "source": source_line(chart)})
-                t, instead = printed_data(said and said["table"])
+                t, instead = printed_data(said and said["table"], result)
                 if instead:
                     blocks.append({"kind": "note", "text": instead, **whose("chart")})
                 if t:
@@ -345,7 +441,9 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     style = doc.styles["Normal"]
     style.font.name = "Calibri"
     style.font.size = Pt(10.5)
+    face = ((theme or {}).get("type") or {}).get("body") or "Calibri"
     for section in doc.sections:
+        section.page_width, section.page_height = Cm(21), Cm(29.7)
         section.left_margin = section.right_margin = Cm(2)
         section.top_margin = section.bottom_margin = Cm(2)
     readable_docx(doc, title_of(meta))
@@ -373,47 +471,47 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             run.font.size = Pt(9)
             run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
         after = ""
-        for i, block in enumerate(result.get("blocks", [])):
+        reading = in_reading_order(result)
+        for at, (i, block) in enumerate(reading):
             before, after = after, block.get("type")
-            kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
+            kind = block.get("type")
+            if kind != "table":
+                turn_docx(doc, False)
             if kind == "heading":
                 doc.add_heading(block["text"], level=2 + under)
             elif kind in ("sentence", "text"):
                 para = doc.add_paragraph(block["text"])
-                if before == "heading" and result["blocks"][i + 1: i + 2] and result["blocks"][i + 1].get("type") in ("table", "chart"):
+                if before in ("heading", "") and reading[at + 1: at + 2] and reading[at + 1][1].get("type") in ("table", "chart"):
                     para.paragraph_format.keep_with_next = True      # the line that introduces a table stays with it (#350)
             elif kind == "notice":
                 run = doc.add_paragraph().add_run(block["text"])
                 run.italic = True
             elif kind == "table":
+                cols, over = block["columns"], over_columns(block)
+                body = table_cells(block)
+                lines = [[c.get("label") or "" for c in cols], *body]
+                size, turned = table_type(lines, face)
+                turn_docx(doc, turned)
                 cap = doc.add_paragraph(style="Caption")
                 cap.add_run(block["title"]).bold = True
                 cap.paragraph_format.space_after = Pt(2)
                 cap.paragraph_format.keep_with_next = True        # a title never ends a page without what it names (#327)
-                cols = block["columns"]
-                body = table_cells(block)
-                table = doc.add_table(rows=1 + len(body), cols=len(cols))
+                top = 1 if over else 0
+                table = doc.add_table(rows=top + len(lines), cols=len(cols))
                 table.style = "Light List Accent 1" if "Light List Accent 1" in [s.name for s in doc.styles] else "Table Grid"
-                header_row(table)
-                for j, c in enumerate(cols):
-                    cell = table.rows[0].cells[j]
-                    cell.text = c.get("label") or ""
-                    for par in cell.paragraphs:
-                        par.alignment = WD_ALIGN_PARAGRAPH.LEFT if at_start(cols, j) else WD_ALIGN_PARAGRAPH.RIGHT
-                        for r in par.runs:
-                            r.bold = True
-                            r.font.size = Pt(9)
-                for r_i, line in enumerate(body):
-                    total = bool(block["rows"][r_i].get("_total"))
-                    for j, text in enumerate(line):
-                        cell = table.rows[r_i + 1].cells[j]
+                header_row(table, 1 + top)
+                for r_i, line in enumerate(lines):
+                    bold = r_i == 0 or bool(block["rows"][r_i - 1].get("_total"))
+                    for text, j, cell in zip(line, range(len(cols)), table.rows[r_i + top].cells):
                         cell.text = text
                         for par in cell.paragraphs:
                             par.alignment = WD_ALIGN_PARAGRAPH.LEFT if at_start(cols, j) else WD_ALIGN_PARAGRAPH.RIGHT
                             for r in par.runs:
-                                r.font.size = Pt(9)
-                                r.bold = total
-                fit_columns(doc, table, [[c.get("label") or "" for c in cols], *body], 9)
+                                r.bold = bold
+                                r.font.size = Pt(size)
+                fit_columns(doc, table, lines, size, face)
+                if over:
+                    over_docx(table, *over, size)
                 keep_rows(table)
                 for f in block.get("footnotes") or []:
                     run = doc.add_paragraph().add_run(f)
@@ -440,8 +538,11 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                 if png:
                     try:
                         from PIL import Image
-                        shape = doc.add_picture(io.BytesIO(png), width=Cm(min(15.0, 15 * CHART_GROWS * Image.open(io.BytesIO(png)).width / CHART_PIXELS)))
+                        across, down = Image.open(io.BytesIO(png)).size
+                        wide = min(15.0, 15 * CHART_GROWS * across / CHART_PIXELS)
+                        shape = doc.add_picture(io.BytesIO(png), width=Cm(min(wide, CHART_HIGH * across / down)))
                         doc.paragraphs[-1].paragraph_format.line_spacing = 1       # or the room between lines is added for a line as tall as the chart
+                        doc.paragraphs[-1].paragraph_format.keep_with_next = bool(said and said["description"]) or None
                         drawn = True
                         if said and said["description"]:
                             shape._inline.docPr.set("descr", said["description"])     # read out by a screen reader
@@ -458,13 +559,14 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     run = doc.add_paragraph().add_run(source_line(chart))
                     run.font.size = Pt(8.5)
                     run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
-                shown, instead = printed_data(said and said["table"])
+                shown, instead = printed_data(said and said["table"], result)
                 if shown:
-                    chart_table_docx(doc, shown, Pt)
+                    chart_table_docx(doc, shown, Pt, face)
                 elif instead:
                     run = doc.add_paragraph().add_run(instead)
                     run.italic = True
                     run.font.size = Pt(8.5)
+        turn_docx(doc, False)
         if result.get("note"):
             note_docx(doc, result["note"], figure)
     room_docx(doc)
@@ -474,6 +576,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
 
 
 CHART_PIXELS = 1440         # how wide the page draws a full chart (exportImages.ts)
+CHART_HIGH = 16.0           # cm: a taller one is made narrower, so that its heading and its description stay on its page (#394)
 CHART_GROWS = 1.3           # a narrower one is not blown up to the page's width, or two bars would fill half of it
 
 
@@ -523,16 +626,50 @@ def readable_docx(doc, title: str) -> None:
 SHORT_TABLE = 20            # rows, about half a page
 
 
-def column_widths(lines: list[list[str]], room: float, size: float) -> list[float]:
+# How wide a letter is in bold, in the type's own size: a little more than DejaVu Serif and Sans, which are as wide as any of the
+# usual fonts. A word that has too much room is no loss, and one that has too little is cut in two (#394).
+LETTERS = {**dict.fromkeys("ijl.,:;'|!()[]", 0.42), **dict.fromkeys("frtsI-/ ", 0.57), **dict.fromkeys("mwMW@", 1.13), "%": 1.0}
+LETTER, CAPITAL, FIGURES = 0.68, 0.83, 0.72
+SLIM = {"calibri": 0.8, "carlito": 0.8, "aptos": 0.88, "arial": 0.9, "helvetica": 0.9, "segoe ui": 0.92, "times new roman": 0.9, "garamond": 0.76, "cambria": 0.88}
+
+
+def word_width(word: str, face: str = "Calibri") -> float:
+    """How wide a word is in bold, in the size of its type."""
+    ems = sum(LETTERS.get(ch) or (FIGURES if ch.isdigit() else CAPITAL if ch.isupper() else 1.0 if ord(ch) > 0x2E7F else LETTER) for ch in word)
+    return ems * SLIM.get(face.casefold(), 1.0)
+
+
+CELL_MARGINS = 12.0         # points: a table cell's, in Word
+TYPE_SIZES = (9, 8.5, 8, 7.5, 7)
+UPRIGHT, SIDEWAYS = 481.0, 728.0        # points across an A4 page between its margins
+
+
+def table_type(lines: list[list[str]], face: str) -> tuple[float, bool]:
+    """The size of a table's type, and whether it needs a page on its side:
+    its type gets smaller before a word is cut in two, and the page turns
+    when the smallest is still too wide, as in the PDF."""
+    for turned, room in ((False, UPRIGHT), (True, SIDEWAYS)):
+        for size in TYPE_SIZES:
+            if sum(least_widths(lines, size, face)) <= room:
+                return size, turned
+    return TYPE_SIZES[-1], True
+
+
+def least_widths(lines: list[list[str]], size: float, face: str, margins: float = CELL_MARGINS) -> list[float]:
+    """What each column needs for its longest word, in points."""
+    columns = [[str(line[j]) for line in lines if j < len(line)] for j in range(len(lines[0]))]
+    return [margins + size * max((word_width(w, face) for text in set(column) for w in text.split()), default=0.5) for column in columns]
+
+
+def column_widths(lines: list[list[str]], room: float, size: float, face: str = "Calibri", margins: float = CELL_MARGINS) -> list[float]:
     """How wide to make each column, in points: first enough for its longest
     word, then what is left goes to the columns with more to say. Equal
     columns squeeze a question into a strip and break words in two.
     lines: the heading and the rows; size: the type's, in points."""
-    letter, pad = 0.56 * size, 12.0             # an average bold letter, and a cell's margins
     n = len(lines[0])
-    words = [[str(line[j]) for line in lines if j < len(line)] for j in range(n)]
-    least = [pad + letter * max((len(w) for text in column for w in text.split()), default=1) for column in words]
-    whole = [pad + letter * min(max(map(len, column), default=1), 48) for column in words]
+    least = least_widths(lines, size, face, margins)
+    longest = [max((str(line[j]) for line in lines if j < len(line)), key=len, default="") for j in range(n)]
+    whole = [max(x, margins + size * word_width(text[:48], face)) for x, text in zip(least, longest)]
     if sum(least) >= room:                      # more words than the page is wide: each gives way alike
         return [room * x / sum(least) for x in least]
     wanted, spare = [max(w - x, 0.0) for w, x in zip(whole, least)], room - sum(least)
@@ -542,13 +679,65 @@ def column_widths(lines: list[list[str]], room: float, size: float) -> list[floa
     return [x + more + over / n for x, more in zip(least, wanted)]
 
 
-def fit_columns(doc, table, lines: list[list[str]], size: float) -> None:
+def turn_docx(doc, sideways: bool) -> None:
+    """Carry on, on a page on its side or an upright one. The break goes on
+    the paragraph before it: one of its own would be an empty paragraph,
+    which a screen reader stops on."""
+    from docx.enum.section import WD_ORIENT
+    from docx.oxml.ns import qn
+
+    page = doc.sections[-1]
+    if (page.orientation == WD_ORIENT.LANDSCAPE) == sideways:
+        return
+    across, down = page.page_height, page.page_width
+    new = doc.add_section()
+    new.orientation = WD_ORIENT.LANDSCAPE if sideways else WD_ORIENT.PORTRAIT
+    new.page_width, new.page_height = across, down
+    mark = doc.element.body.findall(qn("w:p"))[-1]
+    before = mark.getprevious()
+    if before is not None and before.tag == qn("w:p") and before.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is None:
+        properties = before.get_or_add_pPr()
+        properties._insert_sectPr(mark.pPr.find(qn("w:sectPr")))
+        doc.element.body.remove(mark)
+
+
+def over_docx(table, words: str, first: int, size: float) -> None:
+    """The heading over a table's columns of figures, in the first row, and
+    the columns' own headings under it in the same colours, which Word's
+    table styles give to the first row alone."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt, RGBColor
+
+    cells = table.rows[0].cells
+    if first > 1:
+        cells[0].merge(cells[first - 1])
+    over = cells[first].merge(cells[-1]) if first < len(cells) - 1 else cells[first]
+    over.text = words
+    for par in over.paragraphs:
+        par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        for run in par.runs:
+            run.bold, run.font.size = True, Pt(size)
+    if not table.style.name.startswith("Light List"):
+        return
+    for cell in table.rows[1].cells:
+        shade = OxmlElement("w:shd")
+        for name, value in (("val", "clear"), ("color", "auto"), ("fill", "4F81BD"), ("themeFill", "accent1")):
+            shade.set(qn(f"w:{name}"), value)
+        cell._tc.get_or_add_tcPr().insert_element_before(shade, "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
+        for par in cell.paragraphs:
+            for run in par.runs:
+                run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+
+
+def fit_columns(doc, table, lines: list[list[str]], size: float, face: str = "Calibri") -> None:
     """Set a table's columns to what is in them (column_widths)."""
     from docx.shared import Pt
 
     page = doc.sections[-1]
     room = (page.page_width - page.left_margin - page.right_margin) / 12700
-    widths = [Pt(w) for w in column_widths(lines, room, size)]
+    widths = [Pt(w) for w in column_widths(lines, room, size, face)]
     table.autofit = False
     for column, width in zip(table._tbl.tblGrid.gridCol_lst, widths):
         column.w = width
@@ -571,18 +760,18 @@ def keep_rows(table) -> None:
                 para.paragraph_format.keep_with_next = True
 
 
-def header_row(table) -> None:
-    """Mark a table's first row as its header: read out as the name of each
-    column, and repeated at the top of each page a long table runs onto."""
+def header_row(table, rows: int = 1) -> None:
+    """Mark a table's first row, or rows, as its header: read out as the name
+    of each column, and repeated at the top of each page a long table runs onto."""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
 
-    trpr = table.rows[0]._tr.get_or_add_trPr()
-    if trpr.find(qn("w:tblHeader")) is None:
-        trpr.append(OxmlElement("w:tblHeader"))
+    for tr in table._tbl.tr_lst[:rows]:
+        if tr.get_or_add_trPr().find(qn("w:tblHeader")) is None:
+            tr.trPr.append(OxmlElement("w:tblHeader"))
 
 
-def chart_table_docx(doc, table: dict, Pt) -> None:
+def chart_table_docx(doc, table: dict, Pt, face: str = "Calibri") -> None:
     """The data behind a chart, small, under it."""
     if table["caption"]:
         cap = doc.add_paragraph(style="Caption")
@@ -604,7 +793,7 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
                     for run in par.runs:
                         run.font.size = Pt(8)
                         run.bold = r == 0
-        fit_columns(doc, grid, [cols, *table["rows"]], 8)
+        fit_columns(doc, grid, [cols, *table["rows"]], 8, face)
         keep_rows(grid)
     if table["note"]:
         run = doc.add_paragraph().add_run(table["note"])
@@ -631,7 +820,7 @@ def foot_lines(words: str) -> int:
 
 def rows_of_room(tables: list[dict]) -> float:
     """The room these tables take on one slide, in rows: each has its headings, and each after the first its caption."""
-    return sum(len(t["rows"]) + 7 / 3 for t in tables) - 4 / 3
+    return sum(len(t["rows"]) + bool(t.get("over")) + 7 / 3 for t in tables) - 4 / 3
 
 
 def slide_rows(rows: list[list[str]]) -> list[list[list[str]]]:
@@ -695,6 +884,21 @@ def slide_parts(blocks: list[dict]) -> list[dict]:
     return parts
 
 
+SLIDE_MARGINS = 15.0                           # points: a table cell's
+
+
+def second_heading_pptx(grid) -> None:
+    """A table's second row of headings in the colours its style gives the first."""
+    from pptx.enum.dml import MSO_THEME_COLOR
+
+    for cell in grid.rows[1].cells:
+        cell.fill.solid()
+        cell.fill.fore_color.theme_color = MSO_THEME_COLOR.ACCENT_1
+        for p in cell.text_frame.paragraphs:
+            for run in p.runs:
+                run.font.color.theme_color = MSO_THEME_COLOR.BACKGROUND_1
+
+
 def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     """The output as slides (#100), made from the same blocks as the PDF so
     it says the same words. A heading of the person's own has a slide, with
@@ -723,6 +927,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     if theme:
         apply_pptx(deck, theme)
     quiet = RGBColor.from_string(theme["light"]["muted"][1:].upper()) if theme else None        # sources and notes
+    face = ((theme or {}).get("type") or {}).get("body") or "Calibri"
     margin, top = Emu(457_200), Emu(1_371_600)
     width = Emu(SLIDE_W - 2 * margin)
     bottom = SLIDE_H - margin
@@ -798,21 +1003,38 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
         notes(s, b["description"], *b["say"], rest)
 
     def draw_table(s, b: dict, rows: list, y, height) -> None:
-        columns = b["columns"]
-        size = 14 if len(columns) <= 5 else 12 if len(columns) <= 8 else 10
-        shape = s.shapes.add_table(len(rows) + 1, max(len(columns), 1), margin, Emu(int(y)), width, Emu(int(height)))
+        columns, over = b["columns"], b.get("over")
+        top, room, lines = int(bool(over)), width / 12_700, [columns, *b["rows"]]
+        most = 14 if len(columns) <= 5 else 12 if len(columns) <= 8 else 10
+        size = next((x for x in (14, 12, 11, 10, 9, 8) if x <= most and sum(least_widths(lines, x, face, SLIDE_MARGINS)) <= room), 8)        # no word is cut in two
+        shape = s.shapes.add_table(len(rows) + 1 + top, max(len(columns), 1), margin, Emu(int(y)), width, Emu(int(height)))
         grid = shape.table
+        for column, points in zip(grid.columns, column_widths(lines, room, size, face, SLIDE_MARGINS)):
+            column.width = Emu(int(points * 12_700))
+        if over:
+            first = over["from"]
+            if first > 1:
+                grid.cell(0, 0).merge(grid.cell(0, first - 1))
+            if first < len(columns) - 1:
+                grid.cell(0, first).merge(grid.cell(0, len(columns) - 1))
+            grid.cell(0, first).text = over["text"]
+            for p in grid.cell(0, first).text_frame.paragraphs:
+                p.alignment = PP_ALIGN.CENTER
+                for run in p.runs:
+                    run.font.size, run.font.bold = Pt(size), True
         align = b.get("align") or ["start"] * len(columns)
         for r, line in enumerate([columns, *rows]):
             for c, words in enumerate(line):
-                cell = grid.cell(r, c)
+                cell = grid.cell(r + top, c)
                 cell.text = words
                 for p in cell.text_frame.paragraphs:
                     p.alignment = PP_ALIGN.LEFT if align[c] == "start" else PP_ALIGN.RIGHT
                     for run in p.runs:
                         run.font.size, run.font.bold = Pt(size), r == 0
         if theme:
-            table_pptx(shape, theme)
+            table_pptx(shape, theme, 1 + top)
+        elif over:
+            second_heading_pptx(grid)
 
     def table_slides(tables: list[dict], heading: str, foot: list[str]) -> None:
         """One table over as many slides as it needs, or a few short ones on one."""
@@ -827,12 +1049,14 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             last = n == len(pages) - 1
             s = slide(b["caption"] + (" (continued)" if n else "") if b["caption"] else heading)
             low = bottom - (SLIDE_LINE * foot_lines(under) if last else 0)
-            draw_table(s, b, part, top, min(low - top, SLIDE_ROW * (len(part) + 1)))
-            y = top + SLIDE_ROW * (len(part) + 1)
+            tall = SLIDE_ROW * (len(part) + 1 + bool(b.get("over")))
+            draw_table(s, b, part, top, min(low - top, tall))
+            y = top + tall
             for t in tables[1:]:
                 text_box(s, [(t["caption"], 16, False)], y + SLIDE_ROW / 3, SLIDE_ROW, bold=True)
-                draw_table(s, t, t["rows"], y + SLIDE_ROW * 4 / 3, SLIDE_ROW * (len(t["rows"]) + 1))
-                y += SLIDE_ROW * (len(t["rows"]) + 7 / 3)
+                heads = 1 + bool(t.get("over"))
+                draw_table(s, t, t["rows"], y + SLIDE_ROW * 4 / 3, SLIDE_ROW * (len(t["rows"]) + heads))
+                y += SLIDE_ROW * (len(t["rows"]) + heads + 4 / 3)
             if last:
                 if under:
                     text_box(s, [(under, 12, True)], low, bottom - low)
@@ -866,7 +1090,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
 
 # ---------------------------------------------------------------- Excel
 
-EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": "0.000", "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num3": "#,##0.000", "num4": "0.0000", "bf": "[<0.001]0.00E+00;[<1000000]#,##0.000;0.00E+00", "n": "#,##0.#", "auto": "General"}
+EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": '[<0.001]"<.001";0.000', "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num3": "#,##0.000", "num4": "0.0000", "bf": "[<0.001]0.00E+00;[<1000000]#,##0.000;0.00E+00", "n": "#,##0.0", "auto": "General"}
 
 
 def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
@@ -898,8 +1122,8 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
         ws.cell(r + 1, 1, f"File: {meta.get('name', '')}" + (f"; {note}" if note else "")).font = Font(italic=True, color="555555")
         r += 3
         widths: dict[int, int] = {}
-        for i, block in enumerate(result.get("blocks", [])):
-            kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
+        for i, block in in_reading_order(result):
+            kind = block.get("type")
             if kind == "heading":
                 ws.cell(r, 1, block["text"]).font = Font(bold=True, size=12)
                 r += 2
@@ -929,9 +1153,18 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                     if table["caption"]:
                         ws.cell(r, 1, table["caption"]).font = Font(bold=True)
                         r += 1
+                    named = [figure_in(line[0]) if line else None for line in table["rows"]]
                     for n_line, line in enumerate([table["columns"]] + table["rows"]):
                         for j, v in enumerate(line, start=1):
-                            ws.cell(r, j, v).font = Font(bold=n_line == 0)
+                            told = figure_in(v) if n_line and (j > 1 or all(named)) else None      # a number, so that it can be summed and charted (#395)
+                            cell = ws.cell(r, j, told[0] if told else v)
+                            cell.font = Font(bold=n_line == 0)
+                            cell.alignment = Alignment(horizontal="left" if j == 1 else "right", wrap_text=n_line == 0, vertical="bottom" if n_line == 0 else None)
+                            if told:
+                                _, places, share = told
+                                cell.number_format = "#,##0" + ("." + "0" * places if places else "") + ('"%"' if share else "")
+                            else:
+                                widths[j] = max(widths.get(j, 8), min(len(v), 28 if n_line == 0 else 40))
                         r += 1
                     if table["note"]:
                         ws.cell(r, 1, table["note"]).font = Font(italic=True, size=9, color="555555")
@@ -941,6 +1174,13 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                 ws.cell(r, 1, block["title"]).font = Font(bold=True)
                 r += 1
                 cols = block["columns"]
+                over = over_columns(block)
+                if over:
+                    ws.cell(r, over[1] + 1, over[0]).font = Font(bold=True)
+                    if over[1] + 1 < len(cols):
+                        ws.merge_cells(start_row=r, end_row=r, start_column=over[1] + 1, end_column=len(cols))
+                    ws.cell(r, over[1] + 1).alignment = Alignment(horizontal="center")
+                    r += 1
                 for j, c in enumerate(cols, start=1):
                     cell = ws.cell(r, j, c.get("label") or "")
                     cell.font = Font(bold=True)
@@ -963,8 +1203,9 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                             continue
                         cell = ws.cell(r, j, v if isinstance(v, (int, float)) and fmt != "text" else str(v))
                         if isinstance(v, (int, float)) and fmt in EXCEL_FORMATS:
-                            # a large weighted count is shown whole, as on the page; the cell still holds the full figure
-                            cell.number_format = "#,##0" if fmt == "n" and abs(v) >= COUNT_WHOLE_FROM else EXCEL_FORMATS[fmt]
+                            # a count is shown whole when it is, or when it is large and weighted, as on the page; the cell still holds the full figure
+                            whole = fmt == "n" and (float(v).is_integer() or abs(v) >= COUNT_WHOLE_FROM)
+                            cell.number_format = "#,##0" if whole else EXCEL_FORMATS[fmt]
                         if row.get("_total"):
                             cell.font = Font(bold=True)
                         cell.alignment = Alignment(horizontal="left" if at_start(cols, j - 1) else "right")
@@ -1010,13 +1251,13 @@ body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:va
 a{color:var(--accent)}h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-top:1px solid var(--rule);padding-top:1rem}h3{font-size:1.1rem;margin-top:1.8rem}h4{font-size:1rem}
 table{border-collapse:collapse;margin:.3rem 0 .2rem;font-variant-numeric:tabular-nums}caption{text-align:left;font-weight:700;padding:.5rem 0 .3rem}
 th,td{padding:.28rem .7rem;border-bottom:1px solid var(--rule);text-align:right;vertical-align:top}thead th,thead td{border-bottom:2px solid var(--strong);vertical-align:bottom}
-.t{text-align:left}tbody th{font-weight:400}tr.total :is(th,td){font-weight:700;border-top:1px solid var(--strong)}.fn{font-size:.875rem;color:var(--muted);margin:.1rem 0}.meta{color:var(--muted);font-style:italic;font-size:.9rem}
+thead .over :is(th,td){border-bottom:0;padding-bottom:0;text-align:center}.t{text-align:left}tbody th{font-weight:400}tr.total :is(th,td){font-weight:700;border-top:1px solid var(--strong)}.fn{font-size:.875rem;color:var(--muted);margin:.1rem 0}.meta{color:var(--muted);font-style:italic;font-size:.9rem}
 .notice{border-left:4px solid var(--accent);padding:.3rem .8rem;background:var(--soft)}.finding{font-size:1.05rem}img{max-width:100%;height:auto}
 figure{margin:1rem 0}figcaption{margin-bottom:.4rem}details{margin:.4rem 0}summary{cursor:pointer;color:var(--muted)}
 .wrap{overflow-x:auto}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}@media print{h2{break-before:auto}table,figure{break-inside:avoid}}"""
 
 
-def table_html(caption: str, columns: list[str], rows: list[list[str]], start: list[bool], totals: list[bool]) -> str:
+def table_html(caption: str, columns: list[str], rows: list[list[str]], start: list[bool], totals: list[bool], over: tuple[str, int] | None = None) -> str:
     """A table of the web page. The first column names the rows, as on the
     screen (ResultTable.tsx), so a screen reader says it with each figure. A
     heading with no words, such as the corner above the names, is a plain
@@ -1025,9 +1266,10 @@ def table_html(caption: str, columns: list[str], rows: list[list[str]], start: l
         kind = ' class="t"' if start[j] else ""
         return f"<th scope=\"{scope}\"{kind}>{html.escape(text)}</th>" if scope and text else f"<td{kind}>{html.escape(text)}</td>"
     head = "".join(cell(c, "col", j) for j, c in enumerate(columns))
+    above = f"<tr class=\"over\"><td colspan=\"{over[1]}\"></td><th scope=\"colgroup\" colspan=\"{len(columns) - over[1]}\">{html.escape(over[0])}</th></tr>" if over else ""
     body = "".join(f"<tr{' class=\"total\"' if total else ''}>{''.join(cell(c, 'row' if j == 0 else '', j) for j, c in enumerate(row))}</tr>" for row, total in zip(rows, totals))
     named = f"<caption>{html.escape(caption)}</caption>" if caption else ""
-    return f"<div class=\"wrap\" tabindex=\"0\" role=\"group\" aria-label=\"{html.escape(caption or 'Table')}\"><table>{named}<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
+    return f"<div class=\"wrap\" tabindex=\"0\" role=\"group\" aria-label=\"{html.escape(caption or 'Table')}\"><table>{named}<thead>{above}<tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
 
 
 def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=None) -> str:
@@ -1035,7 +1277,7 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
     import base64
 
     e = html.escape
-    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(title_of(meta))}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body><main>",
+    out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(': '.join(dict.fromkeys(x for x in (title_of(meta), meta.get('name')) if x)))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body><main>",
            f"{logo_html(theme) if theme else ''}<h1>{e(title_of(meta))}</h1><p class=\"meta\">{e(about_words(meta, items))}</p>"]
     under = 0                   # results go a level down under a heading of the person's own
     for result in items:
@@ -1050,8 +1292,8 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
         note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
         if note:
             out.append(f"<p class=\"meta\">{e(note)}</p>")
-        for i, block in enumerate(result.get("blocks", [])):
-            kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
+        for i, block in in_reading_order(result):
+            kind = block.get("type")
             if kind == "heading":
                 out.append(f"<h{3 + under}>{e(block['text'])}</h{3 + under}>")
             elif kind == "sentence":
@@ -1063,7 +1305,7 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
             elif kind == "table":
                 cols = block["columns"]
                 out.append(table_html(block["title"], [c.get("label") or "" for c in cols], table_cells(block),
-                                      [at_start(cols, j) for j in range(len(cols))], [bool(row.get("_total")) for row in block["rows"]]))
+                                      [at_start(cols, j) for j in range(len(cols))], [bool(row.get("_total")) for row in block["rows"]], over_columns(block)))
                 out.extend(f"<p class=\"fn\">{e(f)}</p>" for f in block.get("footnotes") or [])
             elif kind == "chart":
                 key = f"{result.get('id')}/{i}"
