@@ -25,6 +25,7 @@ is the map of the engine as a whole; this note says which file does what.
 | `plugins.py`, `room/` | Plugins, the analyses other people write. The engine reads a plugin's file, hands over only the variables chosen for it and rebuilds its answer from parts Tally knows. It never runs a plugin's code: the interface's sealed room does, with `room/tally_plugin.py` beside it. [docs/PLUGINS.md](../../docs/PLUGINS.md) is for people writing one. |
 | `memory.py` | How much memory the computer has, read with the standard library, and the limits that follow: the largest file, the warning before a file that may not fit, the most cases hierarchical clustering takes. |
 | `export.py` | The results as a Word document, an Excel workbook or a web page. |
+| `figures.py` | A Report's figures by name, for a document to take and keep up with: `figures.json` in every project, and a download. `docs/FIGURES.md` describes the file for other programs. |
 | `replay.py` | The Python script written with every result, and what that script calls: it reads a copy of the data as the page was reading it and runs the same analysis again, so a person can repeat a result on their own machine and keep the script with their work. |
 
 ## Changing it

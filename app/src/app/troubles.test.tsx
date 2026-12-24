@@ -61,7 +61,7 @@ it('offers another place when a project will not save where it was asked to', as
   expect(screen.queryByRole('button', { name: 'Replace theirs' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save somewhere else…' }));
   await act(async () => expect(await done!).toBe(true));
-  expect(save).toHaveBeenLastCalledWith(store.file!.id, '/other/Work.tally', true);
+  expect(save).toHaveBeenLastCalledWith(store.file!.id, '/other/Work.tally', true, expect.objectContaining({ drawings: expect.any(Object) }));
   expect(toasts()).toContain('Saved Work.tally.');
 });
 
@@ -77,7 +77,7 @@ it('asks before it saves over what someone else saved', async () => {
   act(() => void (done = store.saveProject()));
   await user.click(await screen.findByRole('button', { name: 'Replace theirs' }));
   await act(async () => expect(await done!).toBe(true));
-  expect(save.mock.calls.map((c) => c.slice(1))).toEqual([
+  expect(save.mock.calls.map((c) => c.slice(1, 3))).toEqual([
     [undefined, undefined],
     [undefined, true],
   ]);

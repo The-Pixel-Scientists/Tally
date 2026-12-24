@@ -65,6 +65,8 @@ outside it. The [report and chart studio](STUDIO.md) sets out the plan.
 
 A project is one `.tally` file: a zip holding the data as Parquet, the
 variable metadata, each kept result with what it was given, and its script.
+It also holds the report's [figures](FIGURES.md) by name, for a document that
+takes numbers, tables and charts from it.
 
 ## Packaging
 

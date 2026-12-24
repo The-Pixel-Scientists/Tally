@@ -31,7 +31,7 @@ def test_a_project_holds_the_whole_piece_of_work(client, tmp_path):
     path = tmp_path / "Clinic.tally"
     assert path.is_file() and saved.json()["file"]["project"]["path"] == str(path) and saved.json()["file"]["unsaved"] is False
     with zipfile.ZipFile(path) as z:
-        assert sorted(z.namelist()) == sorted(["tally.json", "meta.json", "data.parquet", "output.json"])
+        assert sorted(z.namelist()) == sorted(["tally.json", "meta.json", "data.parquet", "output.json", "figures.json"])
         assert json.loads(z.read("tally.json"))["format"] == "tally-project"
     client.delete(f"/files/{fid}")
     opened = client.post("/files/open", json={"path": str(path)})

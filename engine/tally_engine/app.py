@@ -58,7 +58,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/<id>/codebook              every variable with its labels, missing codes and counts
     POST   /files/<id>/groups                the groups of a variable, to make a report for each
     POST   /files/<id>/output/group          the report run again on one group's cases, held for its download
-    POST   /files/<id>/output/export         as Word, Excel, slides, a web page, LaTeX source (a zip, #106), or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
+    POST   /files/<id>/output/export         as Word, Excel, slides, a web page, LaTeX source (a zip, #106), the figures for a document (figures.py, #407), or a Python script that runs it again (alone, or zipped with the engine); with "path", written there
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
+from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -589,13 +589,16 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     async def save_project(file_id: str, request: Request):
         """Save the file as a project: to "path" (Save as), or to where it
         was last saved (Save). With "over": true, even when
-        the project there has changed or gone since."""
+        the project there has changed or gone since. The page sends what it
+        says of each chart and its drawing (charts as in output/export;
+        drawings: {"<result id>/<block>": SVG}), which the project keeps for
+        documents that take figures from it (figures.py)."""
         files = files_for(request)
         data = await body(request)
         path = data.get("path")
         if path is not None and (not isinstance(path, str) or not path.strip()):
             raise Problem("Choose where to save the project.")
-        meta = await run_in_threadpool(project.save, files, file_id, path, data.get("over") is True)
+        meta = await run_in_threadpool(project.save, files, file_id, path, data.get("over") is True, data.get("charts"), data.get("drawings"))
         return {"file": describe(files, meta)}
 
     @app.get("/files/{file_id}")
@@ -1354,7 +1357,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         the charts as SVG in both colour schemes instead (pictures:
         {"<result id>/<block>": {light, dark}}, #95). A theme (#102, see
         theme.py) sets the colours, type and logo of Word, slides and the web
-        page. made: a report run for one group (output/group), in place of
+        page. "figures" is the file a document keeps up with (figures.py),
+        with the charts as drawings: {"<result id>/<block>": SVG}. made: a report run for one group (output/group), in place of
         the file's own."""
         files = files_for(request)
         data = await body(request)
@@ -1382,6 +1386,11 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 if data.get("format") == "pyzip":       # the script with the engine it runs on, to run anywhere
                     return send(files, replay.bundle(items, meta["name"], f"{name} {title or 'output'}"), "application/zip", f"{name} {title or 'output'}.zip", path)
                 return send(files, replay.script(items, meta["name"]).encode("utf-8"), "text/x-python; charset=utf-8", f"{name} {title or 'output'}.py", path)
+            if data.get("format") == "figures":     # for a document to keep up with (#407), without the data
+                if data.get("made") is not None:
+                    raise Problem("The figures for a document are of the whole file's report.")
+                made = figures.build(meta, items, fresh.out_of_date(files, meta, items), data.get("charts"), data.get("drawings"))
+                return send(files, figures.packed(made), "application/json; charset=utf-8", f"{name} figures.json", path)
             images = {}
             sent = data.get("images") if isinstance(data.get("images"), dict) else {}
             for key, url in exporting.within_reason(sent).items():

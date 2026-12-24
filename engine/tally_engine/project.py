@@ -1,6 +1,6 @@
 """Project files: one .tally file that holds a piece of work.
 
-A .tally file is a zip with four members and nothing else:
+A .tally file is a zip with five members and nothing else:
 
   tally.json     what the file is: {"format": "tally-project", "version": 1,
                  "engine": <engine version>, "saved_at": <time>}
@@ -14,6 +14,10 @@ A .tally file is a zip with four members and nothing else:
                  the script that repeats it, in the report's order, with the
                  person's headings, notes, chart changes and what is left
                  out of the report: so it reopens as the finished report
+  figures.json   the same results as a reader sees them, for a document to
+                 take figures from and keep up with (figures.py, #407).
+                 Written at every save and never read back by Tally: a
+                 project without it opens just the same
 
 The working copy stays in the engine's own folder (storage.py): opening a
 project makes a file there, and saving writes that file out to the
@@ -38,6 +42,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
 import struct
 import zipfile
@@ -45,15 +50,17 @@ import zlib
 
 import pandas as pd
 
-from . import __version__
+from . import __version__, figures, fresh
 from .datasets import BASES, MOST_EARLIER, UPLOAD_LIMIT, Files, Problem, clean_name, iso, new_id
 from .saving import whole
 from .theme import kept_theme, read_theme
 
+log = logging.getLogger(__name__)
+
 FORMAT = "tally-project"
 VERSION = 1
 EXTENSION = ".tally"
-MEMBERS = ("tally.json", "meta.json", "data.parquet", "output.json")
+MEMBERS = ("tally.json", "meta.json", "data.parquet", "output.json", figures.MEMBER)
 MOST_JSON = 256 * 1024 * 1024         # meta.json or output.json, unpacked: a full Report of big charts and tables
 MOST_RESULTS = 1000
 MOST_SAID = 2000                      # characters of one change's description
@@ -64,15 +71,29 @@ def is_project(path: str) -> bool:
     return path.lower().endswith(EXTENSION)
 
 
-def save(files: Files, file_id: str, path: str | None, over: bool = False) -> dict:
+def save(files: Files, file_id: str, path: str | None, over: bool = False, charts=None, drawings=None) -> dict:
     """Write the file out as a project, to path or to where it was last
     saved. Written beside the target first and then moved into place, so a
     failed save never leaves half a project where a whole one was.
     over: save where it was last saved even when someone else has saved
     there since, or the project has gone from there. Both are refused
-    otherwise, with "over" saying which, so that the person can choose."""
+    otherwise, with "over" saying which, so that the person can choose.
+    charts, drawings: what the page says of each chart in the Report and its
+    picture as SVG, for figures.json. Without them the project holds the
+    figures and names its charts, with no pictures of them."""
     with files.changing(file_id):
-        return _save(files, file_id, path, over)
+        return _save(files, file_id, path, over, charts, drawings)
+
+
+class Marked:
+    """An open file that keeps a SHA-256 of what is written to it."""
+
+    def __init__(self, out):
+        self.out, self.sha = out, hashlib.sha256()
+
+    def write(self, data) -> int:
+        self.sha.update(data)
+        return self.out.write(data)
 
 
 def saved_when(path: str) -> str | None:
@@ -86,7 +107,7 @@ def saved_when(path: str) -> str | None:
     return said if isinstance(said, str) else None
 
 
-def _save(files: Files, file_id: str, path: str | None, over: bool) -> dict:
+def _save(files: Files, file_id: str, path: str | None, over: bool, charts=None, drawings=None) -> dict:
     meta = files.read_meta(file_id)
     target = path or (meta.get("project") or {}).get("path")
     if not target:
@@ -114,8 +135,10 @@ def _save(files: Files, file_id: str, path: str | None, over: bool) -> dict:
         z.writestr("tally.json", json.dumps(head, indent=2))
         z.writestr("meta.json", json.dumps(described, ensure_ascii=False))
         with z.open(zipfile.ZipInfo("data.parquet", date_time=_now_tuple()), "w", force_zip64=True) as out:   # stored: Parquet is compressed already
-            files.store.copy_into(files.data_key(meta), out)
+            data = Marked(out)
+            files.store.copy_into(files.data_key(meta), data)
         z.writestr("output.json", results)
+        z.writestr(figures.MEMBER, _figures(files, meta, output, charts, drawings, data.sha.hexdigest(), saved_at))
     meta["project"] = {"path": target, "saved_at": saved_at, "print": fingerprint(files, meta, output)}
     try:
         files.write_meta(meta)
@@ -123,6 +146,18 @@ def _save(files: Files, file_id: str, path: str | None, over: bool) -> dict:
         files.unnoted[file_id, os.path.normcase(target)] = saved_at         # or the next save would take it for someone else's
         raise Problem("The project is saved. But Tally could not note that in its own folder, so it will still ask you to save: its disk may be full, or that folder read-only.", 507) from e
     return meta
+
+
+def _figures(files: Files, meta: dict, output: list[dict], charts, drawings, data: str, saved_at: str) -> bytes:
+    """figures.json. It is there for other programs, so nothing about it may
+    stop a person's work being saved: when it cannot be made it says so,
+    and the project is whole."""
+    try:
+        return figures.packed({**figures.build(meta, output, fresh.out_of_date(files, meta, output), charts, drawings, data), "saved_at": saved_at})
+    except Exception as e:      # a project from anyone can hold a result of any shape
+        log.exception("The figures for documents could not be written with the project")
+        why = str(e) if isinstance(e, Problem) else "Tally could not write the figures of this project for a document."
+        return figures.packed({**figures.build(meta, []), "saved_at": saved_at, "problem": why})
 
 
 def _now_tuple():
