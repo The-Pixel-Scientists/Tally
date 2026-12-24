@@ -869,6 +869,7 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
             meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
     files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
     done["saved"] = names
+    done["without"] = int((~df.index.isin(items[0]["values"].index)).sum())       # cases the analysis did not use
     return done
 
 
@@ -985,7 +986,9 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         else:
             effects = keep_effects(files, meta, result)
             if effects.get("saved"):
-                result.notice("Saved to the file as " + ", ".join(effects["saved"]) + "." + (f" The file is now weighted by {effects['weight']}." if effects.get("weight") else ""))
+                without = effects.pop("without")
+                left = f" {without:,} of the file's {files.read_meta(meta['id'])['rows']:,} cases {'was' if without == 1 else 'were'} not in the analysis and {'is' if without == 1 else 'are'} missing there." if without else ""
+                result.notice("Saved to the file as " + ", ".join(effects["saved"]) + "." + left + (f" The file is now weighted by {effects['weight']}." if effects.get("weight") else ""))
             if effects.pop("not_saved", None):
                 result.notice("Nothing was saved to the file, because its data changed while this was running. Run it again to save.", "warn")
             if effects.get("new_file"):

@@ -1084,3 +1084,17 @@ def fit_mixed(y: np.ndarray, X: np.ndarray, codes: np.ndarray, slope: np.ndarray
     if reml:
         logs += 2 * float(np.sum(np.log(np.abs(np.diag(R)))))
     return MixedFit(back @ (plain + b * size), back @ inverse @ back.T * within, T @ L @ L.T @ T.T * within, within, -logs / 2)
+
+
+def mixed_predicted(f: MixedFit, y: np.ndarray, X: np.ndarray, codes: np.ndarray, slope: np.ndarray | None = None) -> np.ndarray:
+    """What a mixed model says of each case: the average effects, and the
+    cluster's own departure from them as best it can be told (the BLUP, as
+    lme4's fitted() has it): (s2 I + D Z'Z)^-1 D Z'(y - Xb) for each."""
+    q, k = len(f.between), int(codes.max()) + 1
+    Z = np.ones((len(y), 1)) if slope is None else np.column_stack([np.ones(len(y)), slope])
+    average = X @ f.beta
+    left = y - average
+    B = np.stack([[np.bincount(codes, Z[:, i] * Z[:, j], k) for j in range(q)] for i in range(q)]).transpose(2, 0, 1)
+    c = np.stack([np.bincount(codes, Z[:, i] * left, k) for i in range(q)]).T
+    own = np.linalg.solve(f.within * np.eye(q) + f.between @ B, (c @ f.between)[:, :, None])[:, :, 0]
+    return average + np.sum(Z * own[codes], axis=1)
