@@ -117,6 +117,12 @@ Work with surveys needs more than a list of tests. These were built on 23 and
 - **New analyses:** Question grid, Change between waves, two equivalence tests
   and latent class analysis. Crosstabs, Tables and Multiple response can show
   letters for which groups are higher.
+- **From answers to findings:** one score from several questions, a check for
+  careless answers, key drivers of an outcome, and
+  [small numbers hidden](guide/describe.md#method-notes) in a table that
+  others will see.
+- **With a keyboard or a screen reader:** every analysis, dialog and result
+  worked with no pointer, and tested that way on every change.
 - **When something goes wrong:** a full disk, a damaged or moved project, one
   that somebody else has saved, or the engine stopping, each
   [said in plain words with the work kept](GETTING-STARTED.md#when-something-goes-wrong).

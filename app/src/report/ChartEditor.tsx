@@ -16,7 +16,7 @@ import { Icon } from '../ui/icons.tsx';
 import { msg, t, tr } from '../i18n/index.ts';
 
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm font-normal';
-const small = 'inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent';
+const small = 'inline-flex min-h-target min-w-target items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink aria-disabled:opacity-40 aria-disabled:hover:bg-transparent';
 const MOST_NOTES = 5;
 const SIZE_NAMES: Record<ChartSize, string> = { report: msg('Report'), slide: msg('Slide, 16:9'), social: msg('Social post, square') };
 
@@ -145,17 +145,18 @@ export function ChartEditor({ chart, edits, onSave, onClose }: { chart: Chart; e
         {canOrder(chart) && names.length > 1 && (
           <fieldset className="grid gap-1">
             <legend className="mb-1 text-sm font-semibold">{t('Order')}</legend>
+            {/* The ends stay buttons that do nothing: a button that turns off under the keyboard drops its place. */}
             <ol className="grid gap-0.5 rounded-md border border-divider p-1">
               {form.order.map((name, i) => (
                 <li key={name} className="flex items-center gap-1 rounded-sm px-2 text-sm">
                   <span className="min-w-0 flex-1 truncate" title={name}>
                     {name}
                   </span>
-                  <button type="button" className={small} disabled={i === 0} onClick={() => move(i, -1)}>
+                  <button type="button" className={small} aria-disabled={i === 0 || undefined} onClick={() => move(i, -1)}>
                     <Icon name="chevron" className="-rotate-90" />
                     <span className="sr-only">{t('Move {name} up', { name })}</span>
                   </button>
-                  <button type="button" className={small} disabled={i === form.order.length - 1} onClick={() => move(i, 1)}>
+                  <button type="button" className={small} aria-disabled={i === form.order.length - 1 || undefined} onClick={() => move(i, 1)}>
                     <Icon name="chevron" className="rotate-90" />
                     <span className="sr-only">{t('Move {name} down', { name })}</span>
                   </button>

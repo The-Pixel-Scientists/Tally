@@ -14,6 +14,7 @@ import type { DataFile, LineUp, LineUpAsk } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { msg, plural, t, tr } from '../i18n/index.ts';
+import { useRefused } from '../ui/Refused.tsx';
 
 const PAUSE = 300; // after the last change, before the engine is asked
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm font-normal';
@@ -24,8 +25,14 @@ const ANSWERS = {
   apart: msg('Another question: keep it apart, as a variable of its own'),
 };
 
+const SPELLINGS = {
+  same: msg('The same answers: spell them as they are here'),
+  different: msg('Different answers: count them apart'),
+  apart: ANSWERS.apart,
+};
+
 export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () => void }) {
-  const { engine, files, transform } = useStore();
+  const { engine, files, transform, openBeside } = useStore();
   const id = useId();
   const others = files.filter((f) => f.id !== file.id);
   const [other, setOther] = useState('');
@@ -51,6 +58,21 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const asks = how === 'add_cases' && enough ? (look?.found?.asks ?? []) : [];
   const open = asks.filter((a) => a.must && !a.options.includes(answers[a.var] as never));
   const ready = enough && current?.found !== undefined && open.length === 0;
+  const { refuse, refused } = useRefused(
+    ready
+      ? null
+      : others.length === 0
+        ? t('Open the other file first.')
+        : other === ''
+          ? t('Choose the file to add from.')
+          : !enough
+            ? t('Choose a variable to match the cases on.')
+            : !current
+              ? t('Still comparing the files.')
+              : open.length > 0
+                ? t('Say what each code with another label is.')
+                : t('These two cannot be put together as they are.'),
+  );
 
   useEffect(() => {
     if (!engine || !enough) return;
@@ -67,16 +89,30 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     };
   }, [engine, file.id, sent, enough]);
 
-  function choose(next: string) {
+  function choose(next: string, name = others.find((f) => f.id === next)?.name ?? '') {
     setOther(next);
     setAnswers({});
     setLook(null);
-    setThere(others.find((f) => f.id === next)?.name ?? '');
+    setThere(name);
   }
+
+  // A file opened while this is up is one to add from: this file stays, and the new one is chosen.
+  useEffect(() => {
+    openBeside(({ id: opened, name }) => {
+      if (opened !== file.id) choose(opened, name);
+    });
+    return () => openBeside(null);
+  }, [openBeside, file.id]);
+  const openAnother = (
+    <Button className="justify-self-start" onClick={() => window.dispatchEvent(new CustomEvent('tally:open'))}>
+      {others.length === 0 ? t('Open a file…') : t('Open another file…')}
+    </Button>
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || saving) return;
+    if (!ready) return refuse();
+    if (saving) return;
     setSaving(true);
     const ok = await transform({ op: 'merge', ...body });
     setSaving(false);
@@ -84,7 +120,8 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   }
 
   const must = asks.filter((a) => a.must);
-  const reworded = asks.filter((a) => !a.must);
+  const spelt = asks.filter((a) => !a.must && a.spelling);
+  const reworded = asks.filter((a) => !a.must && !a.spelling);
   return (
     <Dialog
       open
@@ -94,6 +131,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
       wide
       actions={
         <>
+          {refused}
           <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button variant="primary" type="submit" form={`${id}-form`} aria-disabled={!ready || saving || undefined}>
             {saving ? t('Working…') : t('Add')}
@@ -103,7 +141,10 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     >
       <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className="grid gap-5" noValidate>
         {others.length === 0 ? (
-          <p className="text-sm text-muted">{t('No other file is open. Open the file to add from, then come back here.')}</p>
+          <>
+            <p className="text-sm text-muted">{t('No other file is open. Open the file to add from: this one stays as it is until you press Add.')}</p>
+            {openAnother}
+          </>
         ) : (
           <>
             <Labelled label={t('From')}>
@@ -116,6 +157,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
                 ))}
               </select>
             </Labelled>
+            {!other && openAnother}
             <fieldset className="grid gap-2">
               <legend className="mb-1 text-sm font-semibold">{t('Add')}</legend>
               <Way name={id} on={how === 'add_cases'} choose={() => setHow('add_cases')} label={t('Its cases, below these')} hint={t('Other people asked the same questions, such as a new wave.')} />
@@ -155,6 +197,9 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
             )}
             {must.length > 0 && (
               <Asks title={t('The same code, another label')} about={t('Say what each of these is before the cases are added.')} asks={must} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
+            )}
+            {spelt.length > 0 && (
+              <Asks title={t('The same words, spelt differently')} about={t('Counted as one answer unless you say otherwise.')} asks={spelt} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
             )}
             {reworded.length > 0 && (
               <Asks title={t('Worded differently')} about={t('Lined up by name. Check that they ask the same thing.')} asks={reworded} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
@@ -235,7 +280,7 @@ function Asks({ title, about, asks, answers, onAnswer }: { title: string; about:
                 {a.must && <option value="">{t('Choose')}</option>}
                 {a.options.map((o) => (
                   <option key={o} value={o}>
-                    {!a.must && o === 'same' ? t('The same question') : tr(ANSWERS[o])}
+                    {a.spelling ? tr(SPELLINGS[o]) : !a.must && o === 'same' ? t('The same question') : tr(ANSWERS[o])}
                   </option>
                 ))}
               </select>
@@ -248,5 +293,5 @@ function Asks({ title, about, asks, answers, onAnswer }: { title: string; about:
 }
 
 function Codes({ list }: { list: { code: string; label: string }[] }) {
-  return <span>{list.map((x) => `${x.code} = ${x.label}`).join(', ')}</span>;
+  return <span>{list.map((x) => (x.code ? `${x.code} = ${x.label}` : `“${x.label}”`)).join(', ')}</span>;
 }

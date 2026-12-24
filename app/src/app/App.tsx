@@ -7,12 +7,14 @@ import { PluginDialog } from '../plugins/PluginDialog.tsx';
 import { NotSavedDialog } from '../shell/NotSavedDialog.tsx';
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
-import { isWindows } from '../ui/icons.tsx';
+import { ownWindow } from '../shell/ownWindow.ts';
+import { isMac, isWindows } from '../ui/icons.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 
 import { AnalyseWorkspace } from '../analyse/AnalyseWorkspace.tsx';
 import { DataWorkspace } from '../data/DataWorkspace.tsx';
 import { useUnsavedSortings } from '../data/sortDrafts.ts';
+import { useUnkept } from '../report/writing.ts';
 import { ReportWorkspace } from '../report/ReportWorkspace.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import { DropAndPaste } from '../shell/DropAndPaste.tsx';
@@ -25,7 +27,7 @@ import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
 import { learnt } from './hints.ts';
 import { EngineWait } from '../shell/EngineWait.tsx';
-import { CloseAsk } from '../shell/CloseAsk.tsx';
+import { CloseAsk, NoteLostAsk } from '../shell/CloseAsk.tsx';
 
 const byKey: Record<string, Workspace> = { '1': 'data', '2': 'analyse', '3': 'report' };
 
@@ -43,13 +45,32 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, unsaved, files } = useStore();
+  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, file, unsaved, files } = useStore();
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
+  // Set instead when a note half written could not be kept first: only the person can say that it may go.
+  const [losing, setLosing] = useState<boolean | null>(null);
+  const writing = useUnkept();
+  // A note being written is kept first (#392). Then there is something to ask only about a project, or answers being sorted.
+  const askToClose = async (quitting: boolean, letGo = false) => {
+    const wrote = letGo ? [] : await keepWriting(true);
+    if (!wrote) return setLosing(quitting);
+    if (unsaved || sortings || (file?.project && wrote.includes(file.id))) setClosing(quitting);
+    else await closeWindow(quitting).catch((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger'));
+  };
+  const askRef = useRef(askToClose);
+  askRef.current = askToClose;
   // The shell's listeners are set once; they reach the newest save through this.
   const saveRef = useRef(saveProject);
   saveRef.current = saveProject;
+  /** Undo, from its key or the Edit menu (#396). Behind a dialog nothing is changed unseen. */
+  const undoRef = useRef(() => {});
+  undoRef.current = () => {
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && typing(at)) undoTyping(at);
+    else if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) undoLast();
+  };
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [preferences, setPreferences] = useState(false);
@@ -81,12 +102,13 @@ function Window() {
       open: (path) => void openPath(path),
       pending: openPending,
       saveAs: (path) => void saveRef.current({ path }),
-      closeRequested: (quitting) => setClosing(quitting),
+      closeRequested: (quitting) => void askRef.current(quitting),
       menu: (action) => {
         if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void saveRef.current();
+        else if (action === 'undo') undoRef.current();
         else {
           setWorkspace(action.replace('workspace-', '') as Workspace);
           focusWorkspace();
@@ -102,6 +124,14 @@ function Window() {
     };
   }, [desktop, openPath, setWorkspace, say]);
 
+  useEffect(() => (desktop ? ownWindow() : undefined), [desktop]);
+
+  // The dialog that adds from another file has a button to open one (#390).
+  useEffect(() => {
+    window.addEventListener('tally:open', openFile);
+    return () => window.removeEventListener('tally:open', openFile);
+  }, [openFile]);
+
   // The DuckDB offer's button opens Preferences, where the add-on is (#137).
   useEffect(() => {
     const open = () => setPreferences(true);
@@ -112,15 +142,15 @@ function Window() {
   // The shell holds closing and quitting while this window has unsaved work (#157).
   useEffect(() => {
     if (!desktop) return;
-    void setWindowUnsaved(unsaved === true || sortings).catch(() => undefined);
-  }, [desktop, unsaved, sortings]);
+    void setWindowUnsaved(unsaved === true || sortings || writing).catch(() => undefined);
+  }, [desktop, unsaved, sortings, writing]);
 
   // On Windows the menu never sees a key typed in the page, so the page passes its shortcuts on (#324).
   useEffect(() => {
     if (!desktop || !isWindows()) return;
     const onKey = (e: KeyboardEvent) => {
       const item = menuItemFor(e);
-      if (!item) return;
+      if (!item || (item === 'undo' && typing(e.target))) return; // the text box undoes its own typing
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) void chooseMenuItem(item).catch((error: unknown) => say(error instanceof Error ? error.message : String(error), 'danger'));
@@ -156,6 +186,10 @@ function Window() {
         // The shell's File menu owns Ctrl+S and Ctrl+Shift+S in the desktop app.
         e.preventDefault();
         void saveRef.current({ as: e.shiftKey });
+      } else if (key === 'z' && !e.shiftKey && !typing(e.target)) {
+        // Where the shell's Edit menu has taken the key it does not come here.
+        e.preventDefault();
+        undoRef.current();
       } else if (!desktop && key === '/') {
         e.preventDefault();
         setShortcuts(true);
@@ -177,7 +211,7 @@ function Window() {
         {!loading && (
           // Out of sight and not gone when the engine will not start: a note half written is still there after "Try again".
           <div className={engineState === 'failed' ? 'hidden' : 'contents'}>
-            {workspace === 'data' ? <DataWorkspace onOpenFile={openFile} /> : workspace === 'analyse' ? <AnalyseWorkspace /> : <ReportWorkspace />}
+            {workspace === 'data' ? <DataWorkspace onOpenFile={openFile} /> : workspace === 'analyse' ? <AnalyseWorkspace /> : <ReportWorkspace key={file?.id} />}
           </div>
         )}
       </Shell>
@@ -189,6 +223,14 @@ function Window() {
       <DropAndPaste />
       <FirstOpen workspaceId={MAIN_ID} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
+      <NoteLostAsk
+        open={losing !== null}
+        onAnswer={(close) => {
+          const quit = losing === true;
+          setLosing(null);
+          if (close) void askToClose(quit, true);
+        }}
+      />
       <CloseAsk
         quitting={closing}
         onAnswer={(close) => {
@@ -212,6 +254,12 @@ export function App({ engine }: { engine?: Engine }) {
 }
 
 /** Whether a key pressed here would type into something. */
+/** The typing in a text box, taken back a step from the Edit menu. The Report's writing has its own undo, on the same key. */
+function undoTyping(box: HTMLElement) {
+  const key = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: !isMac, metaKey: isMac, bubbles: true, cancelable: true });
+  if (box.isContentEditable ? box.dispatchEvent(key) : true) document.execCommand('undo');
+}
+
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;

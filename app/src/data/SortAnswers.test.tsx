@@ -105,6 +105,17 @@ it('sorts by ticking and by number, and saves it as one change', async () => {
   expect((screen.getByRole('combobox', { name: 'Sorting' }) as HTMLSelectElement).value).toBe('why_sorted');
 });
 
+it('takes a number key on the box that ticks them all, and says why it does nothing before that', async () => {
+  const { user, add } = await opened();
+  await add('Cost');
+  box(/^All 3 answers shown/).focus();
+  await user.keyboard('1');
+  expect(screen.getAllByText('Nothing is ticked yet. Tick answers first, then press 1.')).not.toHaveLength(0);
+  expect(screen.getByText('3 answers left to sort, from 7 cases.')).toBeTruthy();
+  await user.keyboard(' 1');
+  expect(screen.getAllByText('Every answer is sorted.')).not.toHaveLength(0);
+});
+
 it('puts an answer in several categories only when asked to', async () => {
   const { user, transform, add } = await opened();
   await add('Cost');

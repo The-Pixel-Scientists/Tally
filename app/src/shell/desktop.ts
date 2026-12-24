@@ -4,7 +4,7 @@
 // dialogs, menu actions and file opening. In a plain browser none of it is
 // there, and the page uses its own file input and shortcuts instead.
 
-export type MenuAction = 'workspace-data' | 'workspace-analyse' | 'workspace-report' | 'find' | 'shortcuts' | 'preferences' | 'save';
+export type MenuAction = 'workspace-data' | 'workspace-analyse' | 'workspace-report' | 'find' | 'shortcuts' | 'preferences' | 'save' | 'undo';
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
 

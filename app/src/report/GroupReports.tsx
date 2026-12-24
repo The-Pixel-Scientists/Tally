@@ -16,6 +16,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { inDesktop } from '../shell/desktop.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
+import { useRefused } from '../ui/Refused.tsx';
 import { makeReport } from './makeReport.ts';
 import { download, fileName, pickNewFolder } from './saveFile.ts';
 import { fileSafe } from './slidePictures.ts';
@@ -56,7 +57,7 @@ export function groupFileNames(base: string, groups: readonly Group[], ext: stri
 }
 
 export function GroupReports({ onClose }: { onClose: () => void }) {
-  const { engine, file, output } = useStore();
+  const { engine, file, output, keepWriting } = useStore();
   const { chosen } = themesFor(file, useThemes());
   const [variable, setVariable] = useState('');
   const [found, setFound] = useState<{ title: string; groups: Group[] } | null>(null);
@@ -94,10 +95,11 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
       current = false;
     };
   }, [engine, file, variable]);
+  const groups = found?.groups.filter((g) => picked.has(g.at)) ?? [];
+  const { refuse, refused } = useRefused(groups.length ? null : !variable ? t('Choose a variable first.') : found ? t('Tick at least one group.') : problem || t('Still finding its groups.'));
   if (!engine || !file) return null;
 
   const variables = file.variables.filter((v) => v.type !== 'date' && v.measure !== 'scale');
-  const groups = found?.groups.filter((g) => picked.has(g.at)) ?? [];
   /** Results that already use the variable: inside one of its groups it has one answer. */
   const using = variable ? output.filter(isResult).filter((r) => !r.left_out && Object.values(r.spec.slots).some((names) => names.includes(variable))) : [];
   const words = output.some((item) => !item.left_out && (!isResult(item) || item.note));
@@ -126,6 +128,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
       setProblem(t('This version of Tally cannot make a folder of PDFs yet. Update it from Preferences.'));
       return;
     }
+    if (!(await keepWriting())) return; // a note half written goes in as it stands (#392)
     const names = groupFileNames(base, groups, format);
     const look = exportLook(chosen);
     const zip: ZipEntry[] = [];
@@ -162,8 +165,9 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
     setDoing(null);
     const where = folder ? fileName(folder) : `${set}.zip`;
     setTold({
-      headline: made ? plural(made, 'Made {n} file, in {where}.', 'Made {n} files, in {where}.', { where }) : t('No files were made.'),
+      headline: made ? plural(made, 'Made {n} file.', 'Made {n} files.') : t('No files were made.'),
       lines: [
+        ...(made ? [folder ? t('In the folder “{where}”.', { where }) : t('In “{where}”.', { where })] : []),
         ...(failed ? [failed] : stop.current ? [t('You stopped it there.')] : []),
         ...[...missed].map(([what, where]) => t('Left out for {groups}. {what}', { groups: where.join(', '), what })),
         ...[...flat.values()].map((f) => t('{result} had nothing to compare for {groups}: everyone there has the same answer to {variable}, or none.', { result: f.result, groups: f.groups.join(', '), variable: f.variable })),
@@ -209,8 +213,9 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
           </Button>
         ) : (
           <>
+            {refused}
             <Button onClick={onClose}>{t('Cancel')}</Button>
-            <Button variant="primary" disabled={!groups.length} onClick={() => void make()}>
+            <Button variant="primary" aria-disabled={!groups.length || undefined} onClick={() => (groups.length ? void make() : refuse())}>
               {groups.length ? plural(groups.length, 'Make {n} file', 'Make {n} files') : t('Make the files')}
             </Button>
           </>

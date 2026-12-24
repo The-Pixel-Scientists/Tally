@@ -187,7 +187,7 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
           </Dialog.Portal>
         </Dialog.Root>
       ) : (
-        <aside className="flex min-h-0 flex-col gap-5 px-3 pt-3 pb-3">{side}</aside>
+        <aside aria-label={t('Workspaces and files')} className="flex min-h-0 flex-col gap-5 px-3 pt-3 pb-3">{side}</aside>
       )}
 
       <div className={cx('flex min-h-0 min-w-0 flex-col', narrow ? 'p-2' : 'py-3 pr-3')}>
@@ -203,7 +203,7 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
             </span>
           </div>
         )}
-        <main id={MAIN_ID} tabIndex={-1} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-raised)">
+        <main id={MAIN_ID} tabIndex={-1} aria-label={here && tr(here.label)} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-divider bg-surface shadow-(--shadow-raised)">
           {children}
         </main>
       </div>

@@ -145,7 +145,7 @@ def to_sav(df: pd.DataFrame, meta: dict) -> tuple[bytes, list[str]]:
             shortened.append(v["name"])
         out[name] = s
     notes = []
-    renamed = [f"{a} is {b}" for a, b in called.items() if a != b]
+    renamed = [f"“{a}” is now “{b}”" for a, b in called.items() if a != b]
     if renamed:
         notes.append(f"SPSS does not take some of the names, so {listed(renamed)}.")
     if unmarked:

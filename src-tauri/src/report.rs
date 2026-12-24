@@ -116,6 +116,10 @@ pub enum Block {
         align: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
+        /// A heading over the columns of figures, such as the question a
+        /// crosstab's columns come from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        over: Option<Over>,
     },
     /// A chart as SVG, with the description a screen reader gives for it.
     Chart {
@@ -130,6 +134,14 @@ pub enum Block {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<String>,
     },
+}
+
+/// A heading over a table's columns, from this one (counted from 0) to the last.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Over {
+    pub text: String,
+    pub from: usize,
 }
 
 /// Which PDF to make.
@@ -195,10 +207,20 @@ pub fn check(report: &Report) -> Result<(), String> {
                 columns,
                 rows,
                 align,
+                over,
                 ..
             } => {
                 if columns.is_empty() {
                     return Err("A table in the report has no columns.".into());
+                }
+                if over
+                    .as_ref()
+                    .is_some_and(|o| o.from == 0 || o.from >= columns.len())
+                {
+                    return Err(
+                        "A table in the report has a heading over columns that it does not have."
+                            .into(),
+                    );
                 }
                 if rows.iter().any(|r| r.len() != columns.len()) {
                     return Err(
@@ -441,7 +463,45 @@ mod layout {
         ))
     }
 
-    /// The text on each page, for tests of where things fall.
+    /// Pieces of text that print over each other, or past the edge of the
+    /// page, for tests of tables.
+    #[cfg(test)]
+    pub(super) fn collisions(report_json: Vec<u8>) -> Vec<String> {
+        use typst::layout::{Frame, FrameItem};
+        fn walk(frame: &Frame, x: f64, y: f64, out: &mut Vec<(f64, f64, f64, String)>) {
+            for (at, item) in frame.items() {
+                let (x, y) = (x + at.x.to_pt(), y + at.y.to_pt());
+                match item {
+                    FrameItem::Text(t) => {
+                        out.push((y, x, x + t.width().to_pt(), t.text.to_string()));
+                    }
+                    FrameItem::Group(group) => walk(&group.frame, x, y, out),
+                    _ => {}
+                }
+            }
+        }
+        let sheet = Sheet::new(report_json, Vec::new());
+        let document: PagedDocument = typst::compile(&sheet).output.expect("lays out");
+        let mut found = Vec::new();
+        for page in document.pages() {
+            let mut texts = Vec::new();
+            walk(&page.frame, 0.0, 0.0, &mut texts);
+            let edge = page.frame.width().to_pt() - 50.0;
+            for (i, a) in texts.iter().enumerate() {
+                if a.2 > edge {
+                    found.push(format!("{} runs off the page", a.3));
+                }
+                for b in &texts[i + 1..] {
+                    if (a.0 - b.0).abs() < 4.0 && a.1 + 0.1 < b.2 && b.1 + 0.1 < a.2 {
+                        found.push(format!("{} over {}", a.3, b.3));
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// The text on each page, and where its pictures are, for tests of where things fall.
     #[cfg(test)]
     pub(super) fn page_texts(report_json: Vec<u8>) -> Vec<String> {
         use typst::layout::{Frame, FrameItem};
@@ -453,6 +513,7 @@ mod layout {
                         out.push(' ');
                     }
                     FrameItem::Group(group) => walk(&group.frame, out),
+                    FrameItem::Image(..) => out.push_str("[picture] "),
                     _ => {}
                 }
             }
@@ -751,6 +812,7 @@ mod tests {
                     .collect(),
                 align: None,
                 note: None,
+                over: None,
             });
             let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
             let caption = pages.iter().position(|p| p.contains("Scores by group"));
@@ -775,6 +837,7 @@ mod tests {
                     .collect(),
                 align: None,
                 note: None,
+                over: None,
             },
         ];
         let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
@@ -813,6 +876,7 @@ mod tests {
                 ],
                 align: None,
                 note: None,
+                over: None,
             });
             let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
             let on = |words: &str| pages.iter().position(|p| p.contains(words));
@@ -821,6 +885,129 @@ mod tests {
             for words in ["240 cases", "Values of wave", "first", "second"] {
                 assert_eq!(heading, on(words), "with {lines} lines, {words} moved away");
             }
+        }
+    }
+
+    /// A table of ratings as Question grid makes it, with this many groups beside the answers.
+    fn grid(groups: usize) -> Report {
+        let mut report = sample("Two bars.");
+        let mut columns: Vec<String> = [
+            "Question",
+            "Strongly disagree",
+            "Disagree",
+            "Neither agree nor disagree",
+            "Agree",
+            "Strongly agree",
+            "Agree or Strongly agree",
+            "Mean",
+            "Cases",
+        ]
+        .map(String::from)
+        .to_vec();
+        columns.extend((0..groups).map(|g| format!("Constituency {g}")));
+        let rows = [
+            "The staff at the centre are friendly and know what they are doing",
+            "Parking",
+            "I would recommend the centre to my neighbours",
+        ]
+        .map(|question| {
+            let mut row = vec![question.to_string()];
+            row.extend((1..columns.len()).map(|c| {
+                if c == 8 {
+                    "1,204".to_string()
+                } else {
+                    "20.9%".to_string()
+                }
+            }));
+            row
+        })
+        .to_vec();
+        report.blocks = vec![
+            Block::Paragraph {
+                text: "Before the table.".into(),
+            },
+            Block::Table {
+                caption: Some("How each question was answered".into()),
+                columns,
+                rows,
+                align: None,
+                note: Some("Under the table.".into()),
+                over: (groups > 0).then(|| Over {
+                    text: "Where they live".into(),
+                    from: 9,
+                }),
+            },
+            Block::Paragraph {
+                text: "After the table.".into(),
+            },
+        ];
+        report
+    }
+
+    #[test]
+    fn no_word_of_a_wide_table_prints_over_another() {
+        // The questions were crushed into a strip, and "Question" ran into the heading beside it (#388).
+        for groups in [0, 1, 3, 6] {
+            let json = serde_json::to_vec(&grid(groups)).unwrap();
+            assert_eq!(
+                layout::collisions(json.clone()),
+                Vec::<String>::new(),
+                "with {groups} groups"
+            );
+            // Too wide for a page upright, a table gets one on its side, and the words around it do not.
+            let pages = layout::page_texts(json);
+            assert_eq!(
+                pages.len(),
+                if groups < 3 { 1 } else { 3 },
+                "with {groups} groups"
+            );
+        }
+    }
+
+    #[test]
+    fn the_heading_over_a_tables_columns_is_printed() {
+        // The question a crosstab's columns come from was left out (#394).
+        let text = |groups| {
+            layout::page_texts(serde_json::to_vec(&grid(groups)).unwrap())
+                .concat()
+                .contains("Where they live")
+        };
+        assert!(text(2) && !text(0));
+        for from in [0, 11] {
+            let mut report = grid(2);
+            if let Block::Table { over, .. } = &mut report.blocks[1] {
+                *over = Some(Over {
+                    text: "Region".into(),
+                    from,
+                });
+            }
+            assert!(check(&report).unwrap_err().contains("heading over"));
+        }
+    }
+
+    #[test]
+    fn a_charts_caption_and_source_stay_on_its_page() {
+        // The caption of a tall chart fell on the page after it (#394).
+        let tall = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1200" width="720" height="1200"><rect width="720" height="1200" fill="#4a5568"/></svg>"##;
+        for lines in 0..30 {
+            let mut report = sample("Two bars.");
+            report.blocks = (0..lines)
+                .map(|i| Block::Paragraph {
+                    text: format!("Filler line {i}."),
+                })
+                .collect();
+            report.blocks.push(Block::Chart {
+                svg: tall.into(),
+                description: "Thirty rows.".into(),
+                caption: Some("Two kinds of case".into()),
+                source: Some("Source: survey".into()),
+                key: None,
+            });
+            let json = serde_json::to_vec(&report).unwrap();
+            let pages = layout::page_texts(json);
+            let on = |words: &str| pages.iter().position(|p| p.contains(words));
+            assert_eq!(on("[picture]"), on("Two kinds"), "with {lines} lines");
+            assert_eq!(on("[picture]"), on("Source: survey"), "with {lines} lines");
         }
     }
 
@@ -888,6 +1075,7 @@ mod tests {
             rows: vec![vec!["1".into(), "2".into()]],
             align: None,
             note: None,
+            over: None,
         });
         assert!(render(&report, Standard::Tagged)
             .unwrap_err()
@@ -920,6 +1108,16 @@ mod tests {
         std::fs::write(
             dir.join("sample-ua1.pdf"),
             render(&report, Standard::Ua1).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("grid-ua1.pdf"),
+            render(&grid(1), Standard::Ua1).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("wide-ua1.pdf"),
+            render(&grid(6), Standard::Ua1).unwrap(),
         )
         .unwrap();
         std::fs::write(

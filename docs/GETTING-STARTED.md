@@ -272,8 +272,15 @@ files** button.
 | Ctrl+, | Open Preferences |
 | ? | Show every shortcut, unless you are typing |
 | Ctrl+/ | Show every shortcut |
-| Ctrl+Enter | Run the analysis |
+| Ctrl+Enter | Run the analysis, or keep the note you are writing |
+| Enter, in Find an analysis | Open the closest match |
+| Up and Down, in the list of analyses | Move along it; Home and End go to its ends |
 | Alt+Up, Alt+Down | Sort the cases by a column, or move a report item |
+
+Everything in Tally can be done from the keyboard. With a screen reader, a
+result is read out with what it found when its analysis has run, each row of
+a table has a name, and a chart has a description and its data as a table.
+If a button is not ready, press it and it says what it is waiting for.
 
 ---
 

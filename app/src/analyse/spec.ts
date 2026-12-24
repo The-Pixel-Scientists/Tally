@@ -89,6 +89,12 @@ export const undecided = (option: ProcedureOption, values: Record<string, Option
 };
 
 /** What still stops the analysis running, in words, or nothing when it can run. */
+/** The first box still short of variables, or the first of those of which one must be filled. */
+export function emptySlot(p: Procedure, slots: Record<string, string[]>): string | null {
+  const has = (id: string) => slots[id]?.length ?? 0;
+  return p.slots.find((s) => has(s.id) < s.min)?.id ?? p.one_of?.find((rule) => !rule.slots.some(has))?.slots[0] ?? null;
+}
+
 export function missing(p: Procedure, slots: Record<string, string[]>, options: Record<string, OptionValue> = {}): string | null {
   for (const slot of p.slots) {
     const n = slots[slot.id]?.length ?? 0;

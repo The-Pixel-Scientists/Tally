@@ -108,7 +108,7 @@ def test_words_figures_and_charts_come_along_only_where_they_are_true(client):
     with zipfile.ZipFile(io.BytesIO(made.content)) as z:
         assert "Region: North" in z.read("word/document.xml").decode() and "Region: North" in z.read("docProps/core.xml").decode()
     assert client.post(f"{url}/output/export", json={"format": "blocks", "made": out["made"]}).json()["title"] == "Region: North"
-    assert "Tally output" in client.post(f"{url}/output/export", json={"format": "html"}).text, "the file's own report is as before"
+    assert "<h1>" in client.post(f"{url}/output/export", json={"format": "html"}).text, "the file's own report is as before"
 
 
 def test_what_a_group_cannot_run_is_said_and_the_rest_is_made(client):

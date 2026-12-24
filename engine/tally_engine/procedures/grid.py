@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+import pandas as pd
 from scipy import stats
 
 from .. import survey
@@ -166,7 +167,7 @@ def _by_group(ctx, res, names, by, o, counted, high, high_words, labels) -> None
     frames = {}
     for name in names:
         frames[name] = ctx.frame([name, by], codes=[name] if name in counted else [])
-    seen = sorted({v for df in frames.values() for v in df[by].unique()}, key=lambda v: (isinstance(v, str), v))
+    seen = ctx.levels(by, pd.Series(list({v for df in frames.values() for v in df[by].unique()})))
     G, title = len(seen), ctx.short(by)
     if G < 2:
         res.notice(f"{title} has {'only one group' if G else 'no group'} here, so there is nothing to compare.")

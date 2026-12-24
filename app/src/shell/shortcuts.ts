@@ -22,6 +22,7 @@ const menuKeys: Record<string, string> = {
   q: 'quit',
   ',': 'preferences',
   '/': 'shortcuts',
+  z: 'undo',
 };
 
 /** The menu item a key press stands for, if any. Ctrl with Alt is AltGr, which types a character. */
@@ -49,6 +50,7 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
         { keys: [mod, 'S'], does: t('Save the file as a project') },
         { keys: [mod, 'Shift', 'S'], does: t('Save the project somewhere new') },
         ...(desktop ? [{ keys: [mod, 'Shift', 'N'], does: t('Open a new window') }] : []),
+        { keys: [mod, 'Z'], does: t('Undo the last change to the data, or in a text box the typing') },
         { keys: [mod, ','], does: t('Open Preferences') },
         { keys: ['?'], does: t('Show these shortcuts') },
         { keys: [mod, '/'], does: t('Show these shortcuts, even while typing') },
@@ -69,7 +71,20 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
     },
     {
       title: t('In an analysis'),
-      shortcuts: [{ keys: [mod, 'Enter'], does: t('Run the analysis') }],
+      shortcuts: [
+        { keys: [mod, 'Enter'], does: t('Run the analysis') },
+        { keys: ['↑', '↓'], does: t('Move along the list of analyses') },
+        { keys: ['Enter'], does: t('In Find an analysis, open the closest match') },
+      ],
+    },
+    {
+      title: t('In the Report'),
+      shortcuts: [
+        { keys: [isMac ? '⌥' : 'Alt', '↑', '↓'], does: t('Move the result, heading or note you are on') },
+        { keys: [isMac ? '⌥' : 'Alt', 'Shift', '↑', '↓'], does: t('Move a heading with everything under it') },
+        { keys: [mod, 'Enter'], does: t('Keep the note you are writing') },
+        { keys: ['Esc'], does: t('Leave the note as it was') },
+      ],
     },
   ];
 }

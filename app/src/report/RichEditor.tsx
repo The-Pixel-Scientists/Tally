@@ -8,7 +8,7 @@
 import { Markdown } from '@tiptap/markdown';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import { useStore } from '../app/store.tsx';
@@ -18,9 +18,11 @@ import { FigureNode } from './figureNode.ts';
 import { FigurePicker } from './FigurePicker.tsx';
 import { figureAt } from './figures.ts';
 import { safeHref } from './richText.ts';
+import { endWriting, leaveWriting, MOST as MOST_WORDS, setWords, writingAt } from './writing.ts';
+import type { Place } from './writing.ts';
 import { t } from '../i18n/index.ts';
 
-const MOST = 4000;
+const MOST = MOST_WORDS.note;
 const tool =
   'inline-flex min-h-target min-w-target items-center justify-center rounded-md px-1.5 text-sm text-muted hover:bg-sunken hover:text-ink aria-pressed:bg-accent-soft aria-pressed:text-ink';
 
@@ -29,6 +31,7 @@ export function RichEditor({
   initial,
   saveLabel,
   near,
+  place,
   onSave,
   onCancel,
 }: {
@@ -36,6 +39,8 @@ export function RichEditor({
   /** The result the note is about, offered first when quoting a figure. */
   near?: string;
   initial: string;
+  /** Where in the Report the words go. */
+  place: Place;
   saveLabel: string;
   /** Resolves true when the words were kept, and the editor closes. */
   onSave: (text: string) => Promise<boolean>;
@@ -45,7 +50,11 @@ export function RichEditor({
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false);
-  const { results } = useStore();
+  const { results, file } = useStore();
+  // The file it was opened in: the words are that file's, whichever is open when they are kept.
+  const [of] = useState(file?.id ?? '');
+  const [back] = useState(() => writingAt(of, place));
+  const was = useRef(back?.kept ?? initial);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -61,9 +70,14 @@ export function RichEditor({
       FigureNode.configure({ lookup: (ref) => figureAt(results, ref) }),
       Markdown,
     ],
-    content: initial,
+    content: back?.text ?? initial,
     contentType: 'markdown',
-    autofocus: 'end',
+    // One the person left and came back to does not take the keyboard from where they are.
+    autofocus: back ? false : 'end',
+    onCreate: ({ editor: e }) => {
+      if (!back) was.current = e.getMarkdown().trim();
+    },
+    onUpdate: ({ editor: e }) => setWords(of, place, e.getMarkdown().trim(), was.current),
     editorProps: {
       attributes: {
         role: 'textbox',
@@ -86,6 +100,9 @@ export function RichEditor({
     }),
   });
   useEffect(() => () => editor?.destroy(), [editor]);
+  const at = useRef(place);
+  at.current = place;
+  useEffect(() => () => leaveWriting(of, at.current), [of]);
 
   async function save() {
     if (!editor || busy) return;
@@ -94,7 +111,13 @@ export function RichEditor({
     setBusy(true);
     const kept = await onSave(text);
     setBusy(false);
-    if (!kept) editor.commands.focus();
+    if (kept) endWriting(of, place);
+    else editor.commands.focus();
+  }
+
+  function cancel() {
+    endWriting(of, place);
+    onCancel();
   }
 
   function onKeyDown(e: KeyboardEvent) {
@@ -103,7 +126,7 @@ export function RichEditor({
       e.stopPropagation();
       if (linking !== null) setLinking(null);
       else if (quoting) setQuoting(false);
-      else onCancel();
+      else cancel();
     } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       void save();
@@ -181,7 +204,7 @@ export function RichEditor({
         <Button variant="primary" onClick={() => void save()} aria-busy={busy || undefined} aria-disabled={over || undefined}>
           {saveLabel}
         </Button>
-        <Button variant="quiet" onClick={onCancel}>
+        <Button variant="quiet" onClick={cancel}>
           {t('Cancel')}
         </Button>
         <span id={`${id}-keys`} className={cx('text-xs', over ? 'font-medium text-danger' : 'text-muted')}>

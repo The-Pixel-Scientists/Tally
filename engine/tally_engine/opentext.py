@@ -175,7 +175,7 @@ def sort_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     if made and o.get("new") is True:
         raise Problem(f"These answers already have a sorting called {into}. Choose it under Sorting to go on with it, or give this one another name.")
     old = {v["name"]: v for v in made["vars"]} if made else {}
-    others = {n.lower() for n in df.columns if n not in old} | {s["name"].lower() for s in meta.get("sets") or [] if s["name"] != into}
+    others = {n.lower() for n in df.columns if n not in old} | {s["name"].lower() for s in meta.get("sets") or [] if s["name"] != into or not made}
     names = {c["code"]: f"{into}_{c['code']}" for c in categories} if many else {None: into}
     if not all(NAME_RE.match(n) for n in names.values()) or not NAME_RE.match(into):
         raise Problem("The name for the sorted answers starts with a letter and holds only letters, numbers and underscores.")

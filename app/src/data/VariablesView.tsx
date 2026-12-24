@@ -12,6 +12,7 @@ import type { Sort } from '../ui/SortHeading.tsx';
 import { MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
 import { VariableEditor } from './VariableEditor.tsx';
+import { counted, rangeWords } from './missing.ts';
 import { locale, msg, t, tr } from '../i18n/index.ts';
 
 const typeWords = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
@@ -24,8 +25,8 @@ const COLUMNS: { key: string; label: string; end?: boolean; value?: (v: Variable
   { key: 'type', label: msg('Type'), value: (v) => typeWords[v.type] },
   { key: 'measure', label: msg('Measure'), value: (v) => measureOrder[v.measure] },
   { key: 'labels', label: msg('Value labels') },
-  { key: 'valid', label: msg('Valid'), end: true, value: (v) => v.stats.valid },
-  { key: 'distinct', label: msg('Distinct'), end: true, value: (v) => v.stats.distinct },
+  { key: 'valid', label: msg('Valid'), end: true, value: (v) => counted(v).valid },
+  { key: 'distinct', label: msg('Distinct'), end: true, value: (v) => counted(v).distinct },
   { key: 'range', label: msg('Range') },
 ];
 
@@ -98,10 +99,10 @@ export function VariablesView({ file }: { file: DataFile }) {
                     </span>
                   )}
                 </td>
-                <td className="border-b border-divider px-3 py-2 text-right">{v.stats.valid.toLocaleString(locale())}</td>
-                <td className="border-b border-divider px-3 py-2 text-right">{v.stats.distinct.toLocaleString(locale())}</td>
+                <td className="border-b border-divider px-3 py-2 text-right">{counted(v).valid.toLocaleString(locale())}</td>
+                <td className="border-b border-divider px-3 py-2 text-right">{counted(v).distinct.toLocaleString(locale())}</td>
                 <td className="border-b border-divider px-3 py-2 whitespace-nowrap text-muted">
-                  {v.stats.min !== undefined && v.stats.max !== undefined ? t('{low} to {high}', { low: v.stats.min, high: v.stats.max }) : ''}
+                  {rangeWords(v)}
                 </td>
               </tr>
             );

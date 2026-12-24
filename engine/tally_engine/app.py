@@ -830,10 +830,11 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
         def work():
             with files.changing(file_id):
-                before = len(files.read_meta(file_id).get("steps") or [])
+                was = files.read_meta(file_id).get("steps") or []
                 meta = files.undo(file_id, to)
-            gone = before - len(meta.get("steps") or [])
-            say = "The last change was undone." if gone <= 1 else f"The last {gone} changes were undone."
+            gone = len(was) - len(meta.get("steps") or [])
+            last = str(was[-1].get("say") or "") if was else ""
+            say = f"The last {gone} changes were undone." if gone > 1 else f"Undone: {last}" if last else "The last change was undone."
             return {"file": describe(files, meta), "say": say}
         return await run_in_threadpool(work)
 

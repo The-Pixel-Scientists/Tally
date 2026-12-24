@@ -69,7 +69,9 @@ describe('One file for each group', () => {
   it('makes a file for each group ticked, zips them in a browser, and says what was left out', async () => {
     const { user, dialog, ran, made, saved } = await opened();
     const make = within(dialog).getByRole('button', { name: 'Make the files' });
-    expect(make).toHaveProperty('disabled', true);
+    // Pressed too soon, it says what it is waiting for rather than nothing at all.
+    await user.click(make);
+    expect(within(dialog).getByRole('alert').textContent).toBe('Choose a variable first.');
     // Only variables with groups are offered: a measure would make a file for every value.
     const offered = [...within(dialog).getByRole('combobox', { name: 'A file for each group of' }).querySelectorAll('option')].map((o) => o.value);
     const scale = recording.file.variables.filter((v) => v.measure === 'scale').map((v) => v.name);
@@ -81,7 +83,8 @@ describe('One file for each group', () => {
     expect(within(dialog).getByText(/fewer than 30 cases/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Make 3 files' }));
 
-    const done = await screen.findByRole('dialog', { name: 'Made 2 files, in Sample survey by Region.zip.' });
+    const done = await screen.findByRole('dialog', { name: 'Made 2 files.' });
+    expect(within(done).getByText('In “Sample survey by Region.zip”.')).toBeTruthy();
     expect(ran.mock.calls.map((c) => c[2])).toEqual(['1', '2', '3']);
     expect(made.mock.calls.map((c) => [c[1].format, c[1].made])).toEqual([['docx', 'made-1'], ['docx', 'made-2']]);
     expect(saved).toHaveBeenCalledWith('Sample survey by Region.zip');
@@ -110,7 +113,7 @@ describe('One file for each group', () => {
     await user.selectOptions(by, 'gender');
     const caution = await within(dialog).findByText(/^Everyone in a group has the same answer to/);
     expect(within(caution.parentElement!).getAllByRole('listitem').map((li) => li.textContent)).toContain('Crosstabs: worry, gender');
-    expect(within(dialog).getByRole('button', { name: 'Make 3 files' })).toHaveProperty('disabled', false);
+    expect(within(dialog).getByRole('button', { name: 'Make 3 files' }).getAttribute('aria-disabled')).toBeNull();
     await user.selectOptions(by, 'transport');
     await within(dialog).findByRole('checkbox', { name: /^North/ });
     expect(within(dialog).queryByText(/^Everyone in a group/)).toBeNull();

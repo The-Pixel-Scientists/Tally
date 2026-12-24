@@ -17,10 +17,11 @@ import numpy as np
 import pandas as pd
 
 from . import duck, opentext, survey, syntax, textfiles, waves
-from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, plain_letters
+from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
+from .ratings import in_order
 
 
 def _name(raw, taken: set[str] | None = None, what: str = "name") -> str:
@@ -355,19 +356,122 @@ def _listed(items: list[str], word: str) -> str:
 
 def autorecode(meta, df, o):
     """Text, or numbers with gaps, into the codes 1, 2, 3... with the old
-    values as labels. Values marked as missing come last and stay marked,
-    as in SPSS."""
-    n = _one(meta, o.get("var"))
-    name = _name(o.get("into"), set(df.columns))
-    src = df[n]
-    marked = set(pd.unique(src[missing_mask(src, _vars(meta)[n])]))
-    levels = sorted(pd.unique(src.dropna()), key=lambda v: (v in marked, str(type(v)), v))
-    mapping = {v: float(i + 1) for i, v in enumerate(levels)}
-    var = _vars(meta)[n]
-    out = df.copy()
-    out[name] = src.map(mapping).astype("float64")
-    labels = {code_key(c): (var.get("values") or {}).get(code_key(v), code_key(v)) for v, c in mapping.items()}
-    return {"df": out, "known": {name: {"label": var.get("label") or n, "values": labels, "measure": "nominal", "missing": [mapping[v] for v in levels if v in marked][:MOST_MISSING]}}, "say": f"{name} made with {len(levels)} codes."}
+    values as labels: in new variables, or (replace) in place of the words.
+    Answers in words are numbered in the order they run in where the words
+    say it (ratings.py), and questions with the same answers get the same
+    codes, whichever of them each happens to hold. Values marked as missing
+    come last and stay marked, as in SPSS, and so do answers that are no
+    answer to a rating, such as "Don't know"."""
+    names = _need(meta, o.get("vars") or o.get("var") or [])
+    if not names:
+        raise Problem("Choose a variable.")
+    info, taken = _vars(meta), {c.lower() for c in df.columns}
+    replace = bool(o.get("replace"))
+    if replace:
+        _free_to_replace(meta, names)
+        into = {n: n for n in names}
+    elif len(names) == 1 and str(o.get("into") or "").strip():
+        into = {names[0]: _name(o.get("into"), set(df.columns))}
+    else:
+        ending = str(o.get("ending") or "_n").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,20}", ending):
+            raise Problem("The ending holds only letters, numbers and underscores, such as _n.")
+        into = {n: safe_var_name(f"{n}{ending}", taken) for n in names}
+
+    held, marked, scales = {}, {}, []
+    for n in names:
+        held[n] = pd.unique(df[n].dropna()).tolist()
+        marked[n] = set(pd.unique(df[n][missing_mask(df[n], info[n])]))
+
+    def words(n):                           # what each value says: its label, or itself
+        labels = info[n].get("values") or {}
+        return {v: str(labels.get(code_key(v)) or code_key(v)) for v in held[n] if v not in marked[n]}
+
+    alone = []
+    for n in names:                         # those whose own answers say the order go first, and the others join them where they can
+        if info[n]["type"] != "text":
+            continue
+        said = set(words(n).values())
+        (scales.append({"vars": [n], "words": said}) if in_order(tuple(said)) else alone.append(n))
+    together = []
+    for g in scales:
+        for t in together:
+            if in_order(tuple(t["words"] | g["words"])):
+                t["vars"], t["words"] = t["vars"] + g["vars"], t["words"] | g["words"]
+                break
+        else:
+            together.append(g)
+    for n in alone:
+        said = set(words(n).values())
+        for t in together:
+            if said and in_order(tuple(t["words"] | said)):
+                t["vars"], t["words"] = t["vars"] + [n], t["words"] | said
+                break
+
+    out, known, say, unsaid, beside = df.copy(), {}, [], [], []
+    ordered = {n: t for t in together for n in t["vars"]}
+    for t in together:
+        order = in_order(tuple(t["words"]))
+        steps = list(dict.fromkeys(text_key(w) for w in order.steps))
+        t["codes"] = {k: float(i + 1) for i, k in enumerate(steps + [k for k in dict.fromkeys(text_key(w) for w in order.beside) if k not in steps])}
+        t["steps"] = len(steps)
+        spelt = pd.concat([df[n].map(words(n)) for n in t["vars"]]).dropna().value_counts()
+        t["label"] = {}
+        for w in sorted(spelt.index, key=lambda w: (-spelt[w], w)):
+            t["label"].setdefault(text_key(w), " ".join(w.split()))
+        ends = [(int(t["codes"][k]), t["label"][k]) for k in (steps[0], steps[-1])]
+        made = [into[n] for n in t["vars"]]
+        say.append(f"{_listed(made, 'and')} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
+        beside += [t["label"][text_key(w)] for w in order.beside]
+    for n in names:
+        var, t = info[n], ordered.get(n)
+        if t:
+            said = words(n)
+            mapping = {v: t["codes"][text_key(w)] for v, w in said.items()}
+            gone = [c for c in t["codes"].values() if c > t["steps"] and c in mapping.values()]
+            labels = {code_key(c): t["label"][k] for k, c in t["codes"].items() if c <= t["steps"] or c in gone}
+            more = len(t["codes"])
+        else:
+            said = sorted((v for v in held[n] if v not in marked[n]), key=lambda v: (str(type(v)), v))
+            mapping = {v: float(i + 1) for i, v in enumerate(said)}
+            old = var.get("values") or {}
+            labels, gone, more = {code_key(c): old.get(code_key(v), code_key(v)) for v, c in mapping.items()}, [], len(mapping)
+            if var["type"] == "text" and len(said) > 1:
+                unsaid.append(into[n])
+        for i, v in enumerate(sorted(marked[n], key=lambda v: (str(type(v)), v))):
+            mapping[v] = float(more + i + 1)
+            labels[code_key(mapping[v])] = (var.get("values") or {}).get(code_key(v), code_key(v))
+            gone.append(mapping[v])
+        out[into[n]] = df[n].map(mapping).astype("float64")
+        fresh = {"values": labels, "measure": "ordinal" if t else "nominal", "missing": gone[:MOST_MISSING]}
+        if replace:
+            known[n] = {**{k: v for k, v in var.items() if k not in ("missing_range", "decimals")}, "type": "number", **fresh}
+        else:
+            known[into[n]] = {"label": var.get("label") or n, **fresh}
+        if not t:
+            say.append(f"{into[n]} {'has' if replace else 'made with'} {len(mapping)} code{'' if len(mapping) == 1 else 's'}.")
+    if unsaid:
+        say.append(f"The words in {_listed(unsaid, 'and')} do not say which is lowest, so they are numbered as in the alphabet, and an average of the codes means nothing.")
+    if beside:
+        beside = list(dict.fromkeys(beside))
+        say.append(f"{_listed([f'“{w}”' for w in beside], 'and')} {'comes' if len(beside) == 1 else 'come'} last and {'counts' if len(beside) == 1 else 'count'} as no answer.")
+    return {"df": out, "known": known, "say": " ".join(say)}
+
+
+def _free_to_replace(meta, names: list[str]) -> None:
+    """Refuses words that something else in the file goes by."""
+    try:
+        by = names_used((meta.get("filter") or {}).get("expr") or "")
+    except FormulaError:
+        by = []
+    for n in names:
+        if n in by:
+            raise Problem(f"The filter goes by the words in {n}. Turn it off first, or make a new variable.")
+        inside = next((s["name"] for s in meta.get("sets") or [] if n in s["vars"]), None)
+        if inside:
+            raise Problem(f"{n} is part of the multiple response set {inside}. Make a new variable, or take it out of the set first.")
+        if _vars(meta)[n]["type"] != "text":
+            raise Problem(f"{n} holds {'dates' if _vars(meta)[n]['type'] == 'date' else 'numbers'} already. Only words are numbered in place.")
 
 
 def bins(meta, df, o):
@@ -1479,6 +1583,7 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     elif "df" in res:
         meta = files.save(meta, res["df"], known=res.get("known"), step=step)
     else:
+        files.count_said(meta)
         files.record_step(meta, step)
         files.write_meta(meta)
     out["meta"] = meta

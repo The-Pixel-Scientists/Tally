@@ -116,6 +116,44 @@ describe('The changes', () => {
 });
 
 describe('Changing the file', () => {
+  it('takes the last change back with Ctrl+Z outside a text box, one after another, and says what (#396)', async () => {
+    const user = userEvent.setup();
+    const engine = recordedEngine(recording as unknown as Recording);
+    let made = 0;
+    vi.spyOn(engine, 'transform').mockImplementation(async (id) => ({ file: { ...(await engine.file(id)), changed_at: String(++made) }, say: `v${made} made.` }));
+    const undo = vi.spyOn(engine, 'undo').mockImplementation(async (id) => ({ file: await engine.file(id), say: `Undone: v${made--} made.` }));
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}z{/Control}');
+    expect(await screen.findByText('There is nothing to undo.')).toBeTruthy();
+    expect(undo).not.toHaveBeenCalled();
+
+    const compute = async (into: string) => {
+      await user.click(screen.getByRole('button', { name: /^Change/ }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Compute a variable…' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Compute a variable' });
+      await user.type(within(dialog).getByRole('textbox', { name: /^Into/ }), into);
+      await user.keyboard('{Control>}z{/Control}');
+      expect(undo, 'in a text box the key is for the typing').not.toHaveBeenCalled();
+      await user.type(within(dialog).getByRole('textbox', { name: /^Formula/ }), 'q1');
+      await user.click(within(dialog).getByRole('button', { name: 'Compute' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    await compute('one');
+    await compute('two');
+    // Both messages still offer Undo. The first press takes back the second change, and the next the first.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard('{Control>}z{/Control}');
+    expect(await screen.findByText('Undone: v2 made.')).toBeTruthy();
+    await user.keyboard('{Control>}z{/Control}');
+    expect(await screen.findByText('Undone: v1 made.')).toBeTruthy();
+    expect(undo).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Only the last change/)).toBeNull();
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() => expect(screen.getAllByText('There is nothing to undo.').length).toBeGreaterThan(0));
+    expect(undo).toHaveBeenCalledTimes(2);
+  });
+
   it('computes a variable from the Change menu, lists the step, and undoes it', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);

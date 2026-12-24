@@ -205,7 +205,8 @@ for (const c of CASES) {
     expect(response.status(), await response.text()).toBe(200);
     const { result } = (await response.json()) as { result: Result };
 
-    // Every table on the page, cell for cell; every chart drawn.
+    // Every table on the page, cell for cell, but for the words only a screen reader gets (a group's name said again on
+    // each of its rows); every chart drawn.
     const card = page.locator(`#result-${result.id}`);
     await expect(card).toBeVisible();
     const tables = result.blocks.filter((b): b is TableBlock => b.type === 'table');
@@ -213,7 +214,7 @@ for (const c of CASES) {
     await expect(shown).toHaveCount(tables.length);
     for (const [i, block] of tables.entries()) {
       const want = tableCells(block);
-      const got = await shown.nth(i).locator('tbody tr').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('th, td')].map((cell) => (cell.textContent ?? '').trim())));
+      const got = await shown.nth(i).locator('tbody tr').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('th, td')].map((cell) => (cell.querySelector('.sr-only') ? '' : (cell.textContent ?? '').trim()))));
       expect(got.map((row) => row.filter((_, j) => j < want[0]!.length)), `table "${block.title}"`).toEqual(want.map((row) => row.map((x) => x.trim())));
     }
     const charts = result.blocks.filter((b) => b.type === 'chart').length;

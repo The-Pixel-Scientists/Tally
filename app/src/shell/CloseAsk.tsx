@@ -74,3 +74,25 @@ export function CloseAsk({ quitting, onAnswer }: { quitting: boolean | null; onA
     />
   );
 }
+
+/** Asked when a note half written cannot be kept, as when the disk is full or the engine has stopped (#392): without it, the window could never close. */
+export function NoteLostAsk({ open, onAnswer }: { open: boolean; onAnswer: (close: boolean) => void }) {
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(now) => {
+        if (!now) onAnswer(false);
+      }}
+      title={t('The note you are writing could not be kept')}
+      description={t('Closing now loses what you have written in it. To keep it, go back and copy its words somewhere safe.')}
+      actions={
+        <>
+          <Button onClick={() => onAnswer(true)}>{t('Lose it and close')}</Button>
+          <Button variant="primary" onClick={() => onAnswer(false)}>
+            {t('Go back')}
+          </Button>
+        </>
+      }
+    />
+  );
+}

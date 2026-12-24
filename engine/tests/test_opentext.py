@@ -193,3 +193,10 @@ def test_saving_again_keeps_what_the_result_has_been_called(files, why):
     transforms.apply(files, why["id"], "variable", {"name": "why_sorted", "label": "Main reason", "measure": "ordinal"})
     _, by, _, _ = sort(files, files.read_meta(why["id"]), {"too expensive": [1], "too far away": [2]})
     assert (by["why_sorted"]["label"], by["why_sorted"]["measure"]) == ("Main reason", "ordinal")
+
+
+@pytest.mark.parametrize("many", [False, True])
+def test_a_sorting_does_not_take_the_name_of_a_multiple_response_set(files, why, many):
+    transforms.apply(files, why["id"], "sets", {"sets": [{"name": "why_sorted", "label": "Reasons", "vars": ["id", "n"], "kind": "category"}]})
+    with pytest.raises(Problem, match="why_sorted"):
+        sort(files, files.read_meta(why["id"]), {"too expensive": [1]}, many=many, new=True)

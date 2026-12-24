@@ -182,10 +182,9 @@ describe('Describing a variable', () => {
     expect(transform.mock.calls.at(-1)![1]).not.toHaveProperty('missing');
   });
 
-  it('reads missing codes as numbers for number variables and as words for text', () => {
-    expect(parseCodes('8, 9 -1', true)).toEqual([8, 9, -1]);
-    expect(parseCodes('refused; don’t know, n/a', false)).toEqual(['refused', 'don’t know', 'n/a']);
-    expect(parseCodes('  ', true)).toEqual([]);
+  it('reads missing codes as words for text', () => {
+    expect(parseCodes('refused; don’t know, n/a')).toEqual(['refused', 'don’t know', 'n/a']);
+    expect(parseCodes('  ')).toEqual([]);
   });
 });
 

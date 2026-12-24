@@ -76,19 +76,6 @@ function useDialogOpen(): boolean {
 export function Toasts() {
   const dialogOpen = useDialogOpen();
   const { toasts, dismiss, act } = useStore();
-  // Ctrl+Z (Cmd+Z) uses the newest Undo, unless the person is typing.
-  const undo = toasts.findLast((toast) => toast.action?.label === t('Undo'));
-  useEffect(() => {
-    if (!undo) return;
-    const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName));
-      if (typing || e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      act(undo.id);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [undo, act]);
   const failures = toasts.filter((t) => t.tone === 'danger');
   const others = toasts.filter((t) => t.tone !== 'danger');
   return (
@@ -96,12 +83,13 @@ export function Toasts() {
       data-placement={dialogOpen ? 'top' : 'bottom'}
       className={cx('pointer-events-none fixed right-5 z-[60] flex flex-col items-end gap-2 [&_li]:pointer-events-auto', dialogOpen ? 'top-5' : 'bottom-5')}
     >
-      <ul role="alert" className="flex flex-col gap-2">
+      {/* aria-live is said outright although the roles imply it: an open dialog hides everything else from a screen reader but what has it. */}
+      <ul role="alert" aria-live="assertive" className="flex flex-col gap-2">
         {failures.map((t) => (
           <One key={t.id} toast={t} onDone={() => dismiss(t.id)} onAct={() => act(t.id)} />
         ))}
       </ul>
-      <ul role="status" className="flex flex-col gap-2">
+      <ul role="status" aria-live="polite" className="flex flex-col gap-2">
         {others.map((t) => (
           <One key={t.id} toast={t} onDone={() => dismiss(t.id)} onAct={() => act(t.id)} />
         ))}

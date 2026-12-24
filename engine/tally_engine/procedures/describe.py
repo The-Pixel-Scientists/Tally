@@ -158,7 +158,7 @@ def shared_answers(ctx, given: dict[str, list]) -> tuple[list[float], list[str]]
     for name in given:
         v = ctx.var(name)
         if v["type"] != "number":
-            raise Problem(f"{ctx.short(name)} holds text, and text has no order from low to high. Recode it into numbers first, under Data, Change.")
+            raise Problem(f"{ctx.short(name)} holds words, and this needs numbers that run from low to high. Number its answers first: Data, Change, Number the categories.")
         found = {float(c) for c in given[name]}
         for key, label in (v.get("values") or {}).items():
             try:
@@ -287,6 +287,8 @@ def frequencies(ctx, slots, o):
             res.notice(f"{ctx.short(name)} has fewer than {few:g} cases with an answer, so nothing is shown.", "warn")
             continue
         grouped = valid.groupby(name, sort=True)[W].agg(["sum", "count"])
+        if ctx.var(name)["type"] == "text":
+            grouped = grouped.loc[ctx.levels(name, valid[name])]
         if o["order"] == "count":
             grouped = grouped.sort_values("sum", ascending=False, kind="mergesort")
         shown = grouped
@@ -474,7 +476,7 @@ def explore(ctx, slots, o):
         if not len(df):
             res.notice(f"{name} has no valid values.", "warn")
             continue
-        groups = [(ctx.vlabel(by, g), part) for g, part in df.groupby(by, sort=True)] if by else [("All cases", df)]
+        groups = [(ctx.vlabel(by, g), part) for g, part in ctx.parts(df, by)] if by else [("All cases", df)]
         if len(groups) > 30:
             raise Problem(f"{by} has {len(groups)} groups; Explore shows up to 30.")
         rows, norm_rows, boxes = [], [], []
@@ -715,7 +717,7 @@ def crosstabs(ctx, slots, o):
         if not len(df):
             res.notice(f"No case has both {rname} and {cname}.", "warn")
             continue
-        parts = [(ctx.vlabel(layer, g), part) for g, part in df.groupby(layer, sort=True)] if layer else [(None, df)]
+        parts = [(ctx.vlabel(layer, g), part) for g, part in ctx.parts(df, layer)] if layer else [(None, df)]
         for layer_label, part in parts:
             _one_crosstab(ctx, res, part, rname, cname, o, f"{ctx.short(layer)} = {layer_label}" if layer else "")
     names = slots["rows"] + slots["cols"]
@@ -908,27 +910,27 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         test_rows = []
         if ctx.weighted:
             test_rows.append({"test": "Rao-Scott adjusted F", "value": rs["F"], "df": f"{rs['df1']:.2f}, {rs['df2']:.1f}", "p": rs["p"]})
-            test_rows.append({"test": "Pearson chi-square, before adjustment", "value": rs["pearson"], "df": str(chi["df"]), "p": None})
+            test_rows.append({"test": "Pearson chi-square, before adjustment", "value": rs["pearson"], "df": chi["df"], "p": None})
             stat_text = f"Rao-Scott F({rs['df1']:.2f}, {rs['df2']:.1f}) = {fmt_num(rs['F'])}"
             notes = ["With a weight on, the chi-square is corrected for the weighting by Rao and Scott's second-order method and read against an F distribution."]
         else:
-            test_rows.append({"test": "Pearson chi-square", "value": chi["pearson"], "df": str(chi["df"]), "p": chi["p"]})
+            test_rows.append({"test": "Pearson chi-square", "value": chi["pearson"], "df": chi["df"], "p": chi["p"]})
             if R == 2 and C == 2:
                 cc = stats.chi2_contingency(table, correction=True)
-                test_rows.append({"test": "Continuity correction", "value": float(cc[0]), "df": "1", "p": float(cc[1])})
-            test_rows.append({"test": "Likelihood ratio", "value": chi["lr"], "df": str(chi["df"]), "p": chi["lr_p"]})
+                test_rows.append({"test": "Continuity correction", "value": float(cc[0]), "df": 1, "p": float(cc[1])})
+            test_rows.append({"test": "Likelihood ratio", "value": chi["lr"], "df": chi["df"], "p": chi["lr_p"]})
             if R == 2 and C == 2:
                 test_rows.append({"test": "Fisher's exact test", "value": None, "df": "", "p": float(stats.fisher_exact(table)[1])})
             if ctx.var(rname)["type"] == "number" and ctx.var(cname)["type"] == "number" and (R > 2 or C > 2) and not coded:
                 r = float(np.corrcoef(df[rname].to_numpy(dtype="float64"), df[cname].to_numpy(dtype="float64"))[0, 1])
                 lbl = (n - 1) * r * r
-                test_rows.append({"test": "Linear-by-linear association", "value": lbl, "df": "1", "p": float(stats.chi2.sf(lbl, 1))})
+                test_rows.append({"test": "Linear-by-linear association", "value": lbl, "df": 1, "p": float(stats.chi2.sf(lbl, 1))})
             stat_text = "Fisher's exact test" if exact else f"χ²({chi['df']}, N = {fmt_n(n)}) = {fmt_num(chi['pearson'])}"
             notes = [f"{small} cell{'s' if small != 1 else ''} ({100 * small / (R * C):.0f}%) {'have' if small != 1 else 'has'} an expected count below 5; the smallest is {chi['expected'].min():.2f}."
                      + (" With many such cells the chi-square p value is unreliable: merge categories, or for a 2 by 2 table read Fisher's exact test." if small / (R * C) > 0.2 else "")]
         test_rows.append({"test": "Number of valid cases", "value": n, "df": "", "p": None, "_format": "int"})
         if not quiet:
-            res.table(f"{title}: chi-square tests", [col("test", "", "text"), col("value", "Value"), col("df", "df", "text"), col("p", "p", "p")], test_rows, notes)
+            res.table(f"{title}: chi-square tests", [col("test", "", "text"), col("value", "Value"), col("df", "df", "auto"), col("p", "p", "p")], test_rows, notes)
         strength = size_word(v, (0.1, 0.3, 0.5), ("negligible", "small", "moderate", "strong"))
         # Name the answer whose share differs most between the groups, and the two groups furthest apart on
         # it. The groups are the columns, or the rows when the percentages are within rows. A group of
@@ -1370,7 +1372,8 @@ def multiple_response(ctx, slots, o):
             counted = raw
         options = [(ctx.short(n), (df[n] == counted).to_numpy()) for n in names]
     else:
-        levels = sorted({v for n in names for v in pd.unique(df[n].dropna())}, key=lambda v: (str(type(v)), v))
+        found = pd.Series(list({v for n in names for v in pd.unique(df[n].dropna())}), dtype=object)
+        levels = ctx.levels(names[0], found) if all(isinstance(v, str) for v in found) else sorted(found, key=lambda v: (str(type(v)), v))
         if len(levels) > 100:
             raise Problem("These variables hold more than 100 different options.")
         options = [(ctx.vlabel(names[0], lv), np.logical_or.reduce([(df[n] == lv).to_numpy() for n in names])) for lv in levels]
