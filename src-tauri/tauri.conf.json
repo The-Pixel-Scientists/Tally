@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Tally",
+  "productName": "Fairfold Tally",
   "version": "0.1.1",
   "identifier": "org.thepixelscientists.tally",
   "build": {
@@ -21,7 +21,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Tally",
+        "title": "Fairfold Tally",
         "width": 1280,
         "height": 800,
         "minWidth": 960,
@@ -48,7 +48,7 @@
     "targets": "all",
     "category": "Education",
     "shortDescription": "Open source desktop statistics",
-    "longDescription": "Tally opens your data, runs the analysis you choose and gives you tables, charts and a plain sentence. It works offline and your data never leaves your computer.",
+    "longDescription": "Fairfold Tally opens your data, runs the analysis you choose and gives you tables, charts and a plain sentence. It works offline and your data never leaves your computer.",
     "copyright": "Copyright 2026 the Tally contributors",
     "license": "AGPL-3.0-or-later",
     "homepage": "https://github.com/The-Pixel-Scientists/Tally",

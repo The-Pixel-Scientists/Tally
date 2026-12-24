@@ -16,11 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import release_manifest as rm  # noqa: E402
 
 FILES = [
-    "Tally_0.1.0_x64-setup.exe",
-    "Tally_0.1.0_x64_en-US.msi",
-    "Tally_macos-arm64.app.tar.gz",
-    "Tally_macos-x64.app.tar.gz",
-    "Tally_0.1.0_amd64.AppImage",
+    "Fairfold-Tally_0.1.0_x64-setup.exe",
+    "Fairfold-Tally_0.1.0_x64_en-US.msi",
+    "Fairfold-Tally_macos-arm64.app.tar.gz",
+    "Fairfold-Tally_macos-x64.app.tar.gz",
+    "Fairfold-Tally_0.1.0_amd64.AppImage",
 ]
 NOW = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.timezone.utc)
 
@@ -32,8 +32,8 @@ class ManifestTests(unittest.TestCase):
             (self.folder / name).write_bytes(b"x")
             (self.folder / f"{name}.sig").write_text(f"sig-{name}\n")
         # Files that are not updater targets are ignored.
-        (self.folder / "Tally_0.1.0_amd64.deb").write_bytes(b"x")
-        (self.folder / "Tally_0.1.0_aarch64.dmg").write_bytes(b"x")
+        (self.folder / "Fairfold-Tally_0.1.0_amd64.deb").write_bytes(b"x")
+        (self.folder / "Fairfold-Tally_0.1.0_aarch64.dmg").write_bytes(b"x")
 
     def build(self, tag="v0.1.0"):
         return rm.manifest(self.folder, tag, "The-Pixel-Scientists/Tally", "Notes", NOW)
@@ -48,20 +48,20 @@ class ManifestTests(unittest.TestCase):
                     "darwin-x86_64", "linux-x86_64", "linux-x86_64-appimage"]),
         )
         nsis = data["platforms"]["windows-x86_64"]
-        self.assertEqual(nsis["signature"], "sig-Tally_0.1.0_x64-setup.exe")
+        self.assertEqual(nsis["signature"], "sig-Fairfold-Tally_0.1.0_x64-setup.exe")
         self.assertEqual(
             nsis["url"],
-            "https://github.com/The-Pixel-Scientists/Tally/releases/download/v0.1.0/Tally_0.1.0_x64-setup.exe",
+            "https://github.com/The-Pixel-Scientists/Tally/releases/download/v0.1.0/Fairfold-Tally_0.1.0_x64-setup.exe",
         )
-        self.assertEqual(data["platforms"]["darwin-x86_64"]["signature"], "sig-Tally_macos-x64.app.tar.gz")
+        self.assertEqual(data["platforms"]["darwin-x86_64"]["signature"], "sig-Fairfold-Tally_macos-x64.app.tar.gz")
 
     def test_missing_signature(self):
-        (self.folder / "Tally_0.1.0_amd64.AppImage.sig").unlink()
+        (self.folder / "Fairfold-Tally_0.1.0_amd64.AppImage.sig").unlink()
         with self.assertRaisesRegex(rm.ManifestError, "has no signature"):
             self.build()
 
     def test_missing_platform(self):
-        (self.folder / "Tally_macos-arm64.app.tar.gz").unlink()
+        (self.folder / "Fairfold-Tally_macos-arm64.app.tar.gz").unlink()
         with self.assertRaisesRegex(rm.ManifestError, "darwin-aarch64"):
             self.build()
 
@@ -71,12 +71,12 @@ class ManifestTests(unittest.TestCase):
             self.build()
 
     def test_full_installers_left_out(self):
-        for name in ("Tally_0.1.0_x64-full-setup.exe", "Tally_0.1.0_x64_en-US-full.msi"):
+        for name in ("Fairfold-Tally_0.1.0_x64-full-setup.exe", "Fairfold-Tally_0.1.0_x64_en-US-full.msi"):
             (self.folder / name).write_bytes(b"x")
             (self.folder / f"{name}.sig").write_text("sig")
         data = self.build()
-        self.assertEqual(data["platforms"]["windows-x86_64"]["signature"], "sig-Tally_0.1.0_x64-setup.exe")
-        self.assertEqual(data["platforms"]["windows-x86_64-msi"]["signature"], "sig-Tally_0.1.0_x64_en-US.msi")
+        self.assertEqual(data["platforms"]["windows-x86_64"]["signature"], "sig-Fairfold-Tally_0.1.0_x64-setup.exe")
+        self.assertEqual(data["platforms"]["windows-x86_64-msi"]["signature"], "sig-Fairfold-Tally_0.1.0_x64_en-US.msi")
 
     def test_tag_must_start_with_v(self):
         with self.assertRaisesRegex(rm.ManifestError, "starts with v"):

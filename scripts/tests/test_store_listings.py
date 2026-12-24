@@ -15,9 +15,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import winget_manifests  # noqa: E402
 
 SUMS = """\
-45bbf31b44040dffab375715d6b007e5c56525325f1c3c86f695bc7a17514790  Tally_1.0.0_x64-full-setup.exe
-f789da4719ee54ff4411a193553c714a1b0ab57df30f0a3259f9c8644eaaa053  Tally_1.0.0_x64-setup.exe
-19b4aaed396a6d6d27b8c5157124b0df600bf2f6aad814cdc3324588e0aa3bd5  Tally_1.0.0_x64-setup.exe.sig
+45bbf31b44040dffab375715d6b007e5c56525325f1c3c86f695bc7a17514790  Fairfold-Tally_1.0.0_x64-full-setup.exe
+f789da4719ee54ff4411a193553c714a1b0ab57df30f0a3259f9c8644eaaa053  Fairfold-Tally_1.0.0_x64-setup.exe
+19b4aaed396a6d6d27b8c5157124b0df600bf2f6aad814cdc3324588e0aa3bd5  Fairfold-Tally_1.0.0_x64-setup.exe.sig
 """
 
 
@@ -44,7 +44,7 @@ class WingetManifests(unittest.TestCase):
         text = (self.write() / "ThePixelScientists.Tally.installer.yaml").read_text()
         self.assertIn("InstallerType: nullsoft", text)
         self.assertIn("Scope: user", text)
-        self.assertIn("/download/v1.0.0/Tally_1.0.0_x64-setup.exe'", text)
+        self.assertIn("/download/v1.0.0/Fairfold-Tally_1.0.0_x64-setup.exe'", text)
         self.assertIn("InstallerSha256: F789DA4719EE54FF4411A193553C714A1B0AB57DF30F0A3259F9C8644EAAA053", text)
         self.assertNotIn("full", text)
 

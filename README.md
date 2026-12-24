@@ -1,11 +1,11 @@
 <img src="src-tauri/icons/icon.png" width="96" height="96" alt="">
 
-# Tally
+# Fairfold Tally
 
 Open source desktop statistics for Windows, macOS and Linux, made by The
 Pixel Scientists.
 
-Tally is for people who use SPSS, jamovi or JASP today. You open a data
+Tally, for short, is for people who use SPSS, jamovi or JASP today. You open a data
 file, say what you want to find out, pick the variables, and get tables,
 charts and a plain sentence. It installs from one file, works offline, and
 your data never leaves your computer.
@@ -13,8 +13,9 @@ your data never leaves your computer.
 ## Status
 
 Tally is in development. There is an early test version on the
-[releases page](https://github.com/The-Pixel-Scientists/Tally/releases), not
-yet signed for Windows or macOS, so both systems warn before they open it.
+[releases page](https://github.com/The-Pixel-Scientists/Tally/releases).
+Windows and macOS warn before they open it, and
+[Installing Fairfold Tally](docs/INSTALL.md) says what to press.
 The [plan](docs/PLAN.md) says what Tally is and the
 [roadmap](docs/ROADMAP.md) says when, with a public beta planned for
 12 February 2027 and v1.0 for 19 March 2027.

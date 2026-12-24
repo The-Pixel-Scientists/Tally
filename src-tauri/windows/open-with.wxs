@@ -11,7 +11,7 @@
                 <RegistryKey Root="HKMU" Key="Software\Classes\Tally.DataFile">
                     <RegistryValue Type="string" Value="Data file" KeyPath="yes" />
                     <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;[!Path]&quot;,0" />
-                    <RegistryValue Key="shell\open" Name="FriendlyAppName" Type="string" Value="Tally" />
+                    <RegistryValue Key="shell\open" Name="FriendlyAppName" Type="string" Value="Fairfold Tally" />
                     <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[!Path]&quot; &quot;%1&quot;" />
                 </RegistryKey>
                 <RegistryValue Root="HKMU" Key="Software\Classes\.csv\OpenWithProgids" Name="Tally.DataFile" Type="string" Value="" />

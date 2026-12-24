@@ -31,13 +31,13 @@ LOCALE = {
     "Publisher": "The Pixel Scientists",
     "PublisherUrl": "https://github.com/The-Pixel-Scientists",
     "PublisherSupportUrl": "https://github.com/The-Pixel-Scientists/Tally/issues",
-    "PackageName": "Tally",
+    "PackageName": "Fairfold Tally",
     "PackageUrl": "https://github.com/The-Pixel-Scientists/Tally",
     "License": "AGPL-3.0-or-later",
     "LicenseUrl": "https://github.com/The-Pixel-Scientists/Tally/blob/main/LICENSE",
     "ShortDescription": "Open source desktop statistics, with tables, charts and plain words",
     "Description": (
-        "Tally is open source desktop statistics for people who use SPSS, "
+        "Fairfold Tally is open source desktop statistics for people who use SPSS, "
         "jamovi or JASP today. Open a data file, say what you want to find "
         "out, pick the variables, and get tables, charts and a plain sentence. "
         "It works offline and your data never leaves your computer."
@@ -47,7 +47,7 @@ LOCALE = {
 
 
 def installer_name(version: str) -> str:
-    return f"Tally_{version}_x64-setup.exe"
+    return f"Fairfold-Tally_{version}_x64-setup.exe"
 
 
 def sha256_of(sums: str, name: str) -> str:

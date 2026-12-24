@@ -64,9 +64,14 @@ variable metadata, each kept result with what it was given, and its script.
 
 | System | Installer | Signing |
 | --- | --- | --- |
-| Windows 10 and 11 | NSIS `.exe`, per user, no admin rights; MSI for IT teams | Authenticode |
-| macOS 12 and later | Universal `.dmg` | Developer ID, notarised |
+| Windows 10 and 11 | NSIS `.exe`, per user, no admin rights; MSI for IT teams | None |
+| macOS 12 and later | A `.dmg` for Apple silicon and one for Intel | Sealed, with no Developer ID |
 | Linux | AppImage, `.deb`, `.rpm` | Signed checksums |
+
+Windows and macOS therefore warn people the first time
+([Installing Fairfold Tally](INSTALL.md)). In-app updates have a signature of
+their own ([Updates](../src-tauri/UPDATES.md)).
+[Store listings](../packaging/README.md#signing) says what signing would take.
 
 Every release carries a software bill of materials, a licence inventory and
 its lockfiles.

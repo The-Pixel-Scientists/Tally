@@ -18,8 +18,9 @@
 # sizes go into the run summary and the installers-sizes artefact.
 #
 # Called from release.yml, the build also signs the updater files with the
-# updater key (src-tauri/UPDATES.md). The installers themselves are not yet
-# signed: Authenticode and Developer ID notarisation wait on #10.
+# updater key (src-tauri/UPDATES.md). The installers themselves carry no
+# certificate (packaging/README.md, "Signing"): the Mac app is sealed with a
+# signature of its own, and docs/INSTALL.md says what people will be asked.
 
 name: Installers
 
@@ -245,6 +246,13 @@ jobs:
             cp "$archive" "$out/${base}_${NAME}.app.tar.gz"
             cp "$archive.sig" "$out/${base}_${NAME}.app.tar.gz.sig"
           done
+          # GitHub puts a dot for each space in a release file's name, and
+          # latest.json and SHA256SUMS must name the files as they are served.
+          for file in "$out"/*\ *; do
+            [ -e "$file" ] || continue
+            name=$(basename "$file")
+            mv "$file" "$out/${name// /-}"
+          done
           cp src-tauri/pyembed/runtime.json "$out/runtime-$NAME.json"
           # Libraries from other projects inside the wheels (#51), for the
           # release's licence records.
@@ -321,7 +329,7 @@ jobs:
               *-setup.exe) full="${name%-setup.exe}-full-setup.exe" ;;
               *) full="${name%.*}-full.${name##*.}" ;;
             esac
-            cp "$file" "$out/$full"
+            cp "$file" "$out/${full// /-}"
           done
           ls -l "$out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -415,6 +423,10 @@ jobs:
               cp -R "$mount"/*.app /Applications/
               hdiutil detach "$mount"
               app=$(basename "$(ls -d /Applications/*.app | grep -i tally | head -1)")
+              # Tally has no Developer ID yet, so the app is sealed with a
+              # signature of its own. Without one macOS calls a downloaded
+              # app damaged and offers no way to open it.
+              codesign --verify --deep --strict --verbose=2 "/Applications/$app"
               echo "ROOTS=/Applications/$app" >> "$GITHUB_ENV" ;;
             deb)
               # Tally needs nothing from Microsoft's package archive, and an outage
@@ -447,7 +459,7 @@ jobs:
   # left running across the upgrade, so the installer has a live engine to
   # stop (windows/hooks.nsh for NSIS, Restart Manager for MSI).
   upgrade:
-    name: Upgrade in place (${{ matrix.format }})
+    name: Upgrade in place (${{ matrix.format }}${{ matrix.published && ', from 0.1.1' || '' }})
     needs: build
     if: ${{ !inputs.release }}
     runs-on: ${{ matrix.os }}
@@ -464,6 +476,11 @@ jobs:
           - { format: dmg, os: macos-15, from: macos-arm64 }
           - { format: deb, os: ubuntu-24.04, from: linux }
           - { format: rpm, os: ubuntu-24.04, from: linux, container: 'fedora:43' }
+          # The published 0.1.1, which was called Tally and not Fairfold Tally.
+          # Its .msi is to be uninstalled by hand (src-tauri/UPDATES.md).
+          - { format: nsis, os: windows-2025, from: windows, published: Tally_0.1.1_x64-setup.exe, sha256: f789da4719ee54ff4411a193553c714a1b0ab57df30f0a3259f9c8644eaaa053 }
+          - { format: deb, os: ubuntu-24.04, from: linux, published: Tally_0.1.1_amd64.deb, sha256: 912fd6b913a5b2c599061f0f4034bb55bb18dda83462a6a611c98a38d297d272 }
+          - { format: rpm, os: ubuntu-24.04, from: linux, container: 'fedora:43', published: Tally-0.1.1-1.x86_64.rpm, sha256: 9d8ee8aaa619f001d6b4eeed997dcbb7a269de2e7d336afcae9b5154b9e9b848 }
     steps:
       - name: Install python3 in the Fedora container to run the test scripts
         if: matrix.format == 'rpm'
@@ -476,10 +493,21 @@ jobs:
             scripts/check_upgrade.py
             src-tauri/tauri.conf.json
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: ${{ !matrix.published }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: older-${{ matrix.from }}
           path: older
+      - name: Download the published older version
+        if: matrix.published
+        env:
+          FILE: ${{ matrix.published }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          mkdir older
+          curl --fail --silent --show-error --location --retry 3 --output "older/$FILE" \
+            "https://github.com/The-Pixel-Scientists/Tally/releases/download/v0.1.1/$FILE"
+          echo "$SHA256  older/$FILE" | sha256sum --check
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: installers-${{ matrix.from }}
@@ -527,10 +555,12 @@ jobs:
       - name: Install the newer version over it
         env:
           FORMAT: ${{ matrix.format }}
+          # As Tally's own updater runs it, for the copy that it would offer the update to.
+          FLAGS: ${{ matrix.published && '/S /UPDATE' || '/S' }}
         run: |
           case "$FORMAT" in
             nsis)
-              powershell -NoProfile -Command "Start-Process -Wait -FilePath '$(ls newer/*-setup.exe)' -ArgumentList '/S'" ;;
+              powershell -NoProfile -Command "Start-Process -Wait -FilePath '$(ls newer/*-setup.exe)' -ArgumentList '$FLAGS'" ;;
             msi)
               powershell -NoProfile -Command "Start-Process -Wait msiexec -ArgumentList '/i','\"$(cygpath -w "$(ls newer/*.msi)")\"','/qn','/norestart','/l*v','\"$(cygpath -w "$RUNNER_TEMP")\\msi-upgrade.log\"'" ;;
             dmg)
@@ -551,6 +581,32 @@ jobs:
         run: |
           version=$($PY -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
           $PY scripts/check_upgrade.py check --format "$FORMAT" --version "$version" --install-dir "$ROOT"
+      - name: Find the new folder, with nothing left of the old one
+        if: matrix.published
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          case "$FORMAT" in
+            nsis) new="$(cygpath -u "$LOCALAPPDATA")/Fairfold Tally" ;;
+            *) new="/usr/lib/Fairfold Tally" ;;
+          esac
+          old="$ROOT"
+          if command -v cygpath > /dev/null; then
+            old=$(cygpath -u "$ROOT")
+            menu="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs"
+            find "$menu" -iname '*tally*.lnk'
+            [ "$(find "$menu" -iname '*tally*.lnk' | wc -l)" = 1 ]
+            find "$menu" -name 'Fairfold Tally.lnk' | grep -q .
+          fi
+          ls "$new"
+          # The .rpm does not own its folders, so they stay behind, empty.
+          if [ -e "$old" ]; then
+            left=$(find "$old" ! -type d)
+            echo "Left behind: ${left:-only empty folders}"
+            [ -z "$left" ]
+          fi
+          if command -v cygpath > /dev/null; then new=$(cygpath -w "$new"); fi
+          echo "ROOT=$new" >> "$GITHUB_ENV"
       - name: Run a test analysis with the upgraded app's Python
         run: $PY scripts/smoke_runtime.py --search "$ROOT"
       - name: Keep the MSI upgrade log

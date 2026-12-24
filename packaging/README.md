@@ -7,13 +7,44 @@ installers themselves come from the Installers workflow and a release; see
 | Store | State | Waiting on |
 | --- | --- | --- |
 | winget (Windows) | Manifests made by a script | A person to send the pull request |
-| Homebrew (macOS) | Not started | Notarised builds (#10) |
+| Homebrew (macOS) | Not possible for now | A Developer ID, which Tally does without |
 | Flathub (Linux) | Not started | A decision on its rules for AI-written work |
 | GNOME Software, KDE Discover | Done: the .deb and .rpm carry Tally's metainfo | Nothing |
 
 The release itself already carries the software bill of materials
 (`sbom-*.cdx.json`), the licence inventory (`licences.json`) and
 `SHA256SUMS`.
+
+## Signing
+
+Aaron decided on 24 December 2026 to do without paid certificates (#10). What
+that leaves:
+
+| Part | Without a certificate |
+| --- | --- |
+| Windows installers | Work, after **More info** and **Run anyway**. Every release starts with no reputation, so the warning does not fade. Smart App Control, where it is on, blocks them with no way past |
+| Mac app | Works, after **Open Anyway** in Privacy & Security. The build seals the app with a signature of its own (`signingIdentity` is `-` in `tauri.macos.conf.json`), because macOS calls a downloaded app with none damaged |
+| In-app updates | Work, and are checked against Tally's own key |
+| winget | Accepts it |
+| Homebrew | Does not |
+| Linux | Never needed one |
+
+A free scheme could sign the Windows installers later. The
+[SignPath Foundation](https://signpath.org/terms) signs open source projects,
+and its certificate would name SignPath Foundation as the publisher. Its terms,
+read on 24 December 2026, set against Tally:
+
+| It asks for | Tally |
+| --- | --- |
+| An OSI-approved licence, and nothing proprietary inside | Yes |
+| Builds made from the public source by an automatic workflow | Yes |
+| A project that is maintained and already released in the form to be signed | Once the beta is out |
+| A reputation that can be verified | Not yet: nobody uses it. This is the likely reason to be refused |
+| Two-factor sign-in for everyone with access | To confirm |
+| A “Code signing policy” on the home and download pages, naming who writes, reviews and approves, with a privacy statement | To write |
+| A person who approves each release before it is signed | Aaron, once |
+
+So the time to apply is after the beta has users. It would not cover the Mac.
 
 ## winget
 
@@ -31,17 +62,16 @@ They go in a pull request to
 account like every other push. The manifests follow schema 1.12.0 and were
 checked against Microsoft's published schemas for v0.1.1.
 
-winget accepts installers that are not code-signed, but Windows SmartScreen
-warns about them until the signing certificate (#10) is in place, so the
-first listing is best sent with a signed v1.0.
+winget accepts installers that are not code-signed, so this listing can go
+ahead without a certificate. It is best sent with v1.0.
 
 ## Homebrew
 
 Since September 2026, Homebrew disables casks whose app fails macOS
-Gatekeeper, so Tally can be listed only once its macOS builds are signed with
-a Developer ID and notarised (#10). The cask then needs the two DMGs (Apple
+Gatekeeper, so Tally can be listed only if its macOS builds are one day signed
+with a Developer ID and notarised. The cask would then need the two DMGs (Apple
 silicon and Intel) with their hashes from `SHA256SUMS`, the app name
-`Tally.app`, and `zap` paths for the app's data and log folders under
+`Fairfold Tally.app`, and `zap` paths for the app's data and log folders under
 `~/Library`.
 
 ## Flathub
