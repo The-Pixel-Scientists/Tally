@@ -69,13 +69,35 @@ def normalise(text: str) -> str:
     return " ".join(out)
 
 
+def _is_date(x) -> bool:
+    return isinstance(x, pd.Series) and pd.api.types.is_datetime64_any_dtype(x)
+
+
 def _num(x):
+    """As a number. pandas would give a date as how many microseconds it is
+    from 1970, and a missing one as a number like any other."""
+    if _is_date(x):
+        raise FormulaError("There is a date where a number is needed. Use days_between(a, b) for the days from one date to another, or year(), month() or day().")
     return pd.to_numeric(x, errors="coerce") if isinstance(x, pd.Series) else x
 
 
+def _column(x) -> pd.Series:
+    if not isinstance(x, pd.Series):
+        raise FormulaError("That function goes over all the cases of a variable, so give it one.")
+    return x
+
+
 def _rowwise(args, fn, index):
-    frame = pd.concat([a if isinstance(a, pd.Series) else pd.Series(a, index=index) for a in args], axis=1)
-    return fn(frame.apply(pd.to_numeric, errors="coerce"))
+    if not args:
+        raise TypeError("no values")
+    return fn(pd.concat([_num(a if isinstance(a, pd.Series) else pd.Series(a, index=index)) for a in args], axis=1))
+
+
+def _answers(args, index):
+    """How many of the values each case has, whatever kind they are."""
+    if not args:
+        raise TypeError("no values")
+    return pd.concat([(a if isinstance(a, pd.Series) else pd.Series(a, index=index)).notna() for a in args], axis=1).sum(axis=1).astype("float64")
 
 
 def _one_text(v):
@@ -99,7 +121,7 @@ def _tri(v, index) -> pd.Series:
     if isinstance(v, pd.Series):
         if pd.api.types.is_bool_dtype(v):
             return v.astype("float64")
-        num = pd.to_numeric(v, errors="coerce")
+        num = _num(v)
         return (num != 0).astype("float64").where(num.notna())
     return pd.Series(np.nan if _gone(v) else float(bool(v)), index=index, dtype="float64")
 
@@ -133,9 +155,21 @@ def _each_text(x, fn, empty=None):
     return t.map(lambda v: empty if _gone(v) else fn(v))
 
 
+def _to_whole(x, halves):
+    """To a whole number, towards nought, or to the nearest with halves going
+    away from nought, as SPSS and Excel do. 0.58 * 100 is held as 57.99999999999999,
+    and a person means 58: so, as in SPSS, a number short of the next by its
+    last few bits is taken to have reached it."""
+    n = _num(x)
+    size = np.abs(n)
+    size = size + np.fmin(np.spacing(size) * 64, 1e-6)   # SPSS's six bits, and never enough to move a long whole number, such as an ID
+    whole = np.floor(size)
+    return np.sign(n) * (whole + (size - whole >= 0.5) if halves else whole) + 0.0   # and no minus nought
+
+
 def _f_round(index, x, d=0):
     d = int(d)
-    return np.floor(_num(x) * 10**d + 0.5) / 10**d  # halves round up, as SPSS and Excel do
+    return _to_whole(_num(x) * 10**d, True) / 10**d
 
 
 def _f_if(index, cond, a, b=np.nan):
@@ -148,6 +182,8 @@ def _f_if(index, cond, a, b=np.nan):
 
 
 def _f_any(index, x, *values):
+    """Whether x is one of the values written out. Values that are variables
+    themselves are compared case by case, in evaluate()."""
     if isinstance(x, pd.Series):
         return _known(x.isin(list(values)), x)
     return pd.Series(np.nan if _gone(x) else float(x in values), index=index, dtype="float64")
@@ -157,17 +193,22 @@ def _f_range(index, x, lo, hi):
     n = _num(x)
     if not isinstance(n, pd.Series):
         n = pd.Series(n, index=index, dtype="float64")
-    return _known((n >= lo) & (n <= hi), n)
+    lo, hi = _num(lo), _num(hi)
+    return _known((n >= lo) & (n <= hi), n, lo, hi)
 
 
 def _f_ntile(index, x, k):
-    r = _num(x).rank(method="first")
+    if int(k) < 1:
+        raise FormulaError("ntile() makes at least one group.")
+    r = _num(_column(x)).rank(method="first")
     n = r.notna().sum()
     return np.ceil(r * int(k) / n)
 
 
 def _f_substr(index, x, start, length=None):
     start = int(start) - 1
+    if start < 0:
+        raise FormulaError("substr() counts letters from 1.")
     end = None if length is None else start + int(length)
     return _each_text(x, lambda v: v[start:end])
 
@@ -180,8 +221,27 @@ def _f_concat(index, *parts):
     return out
 
 
+def _f_contains(index, x, part):
+    if not isinstance(part, pd.Series):
+        return pd.to_numeric(_each_text(x, lambda v: float(str(part).lower() in v.lower()), np.nan), errors="coerce")
+    x, part = (_text(v if isinstance(v, pd.Series) else pd.Series(v, index=index, dtype="object")) for v in (x, part))
+    return pd.Series([np.nan if _gone(a) or _gone(b) else float(b.lower() in a.lower()) for a, b in zip(x, part)], index=index, dtype="float64")
+
+
+def _dates(index, x) -> pd.Series:
+    """As dates. A number is not one: pandas would take it as so long after 1970."""
+    x = x if isinstance(x, pd.Series) else pd.Series(x, index=index)
+    if pd.api.types.is_numeric_dtype(x) and x.notna().any():
+        raise FormulaError("There is a number where a date is needed. A variable must be read as dates first.")
+    return pd.to_datetime(x, errors="coerce")
+
+
 def _date_part(part):
-    return lambda index, x: getattr(pd.to_datetime(x, errors="coerce").dt, part).astype("float64")
+    return lambda index, x: getattr(_dates(index, x).dt, part).astype("float64")
+
+
+def _f_days_between(index, a, b):
+    return (_dates(index, b) - _dates(index, a)).dt.total_seconds() / 86400
 
 
 FUNCTIONS = {
@@ -192,7 +252,7 @@ FUNCTIONS = {
     "log": lambda i, x: np.log(_num(x).where(_num(x) > 0) if isinstance(x, pd.Series) else x),
     "log10": lambda i, x: np.log10(_num(x).where(_num(x) > 0) if isinstance(x, pd.Series) else x),
     "round": _f_round,
-    "trunc": lambda i, x: np.trunc(_num(x)),
+    "trunc": lambda i, x: _to_whole(x, False),
     "floor": lambda i, x: np.floor(_num(x)),
     "ceil": lambda i, x: np.ceil(_num(x)),
     "mod": lambda i, x, y: np.mod(_num(x), _num(y)),
@@ -202,19 +262,19 @@ FUNCTIONS = {
     "sum": lambda i, *a: _rowwise(a, lambda f: f.sum(axis=1, min_count=1), i),
     "sd": lambda i, *a: _rowwise(a, lambda f: f.std(axis=1, ddof=1), i),
     "median": lambda i, *a: _rowwise(a, lambda f: f.median(axis=1), i),
-    "nvalid": lambda i, *a: _rowwise(a, lambda f: f.notna().sum(axis=1).astype("float64"), i),
-    "nmiss": lambda i, *a: _rowwise(a, lambda f: f.isna().sum(axis=1).astype("float64"), i),
+    "nvalid": lambda i, *a: _answers(a, i),
+    "nmiss": lambda i, *a: len(a) - _answers(a, i),
     "missing": lambda i, x: (x.isna() if isinstance(x, pd.Series) else pd.Series(_gone(x), index=i)).astype("float64"),
     "if": _f_if,
     "ifelse": _f_if,
     "any": _f_any,
     "range": _f_range,
-    "zscore": lambda i, x: (_num(x) - _num(x).mean()) / _num(x).std(ddof=1),
-    "rank": lambda i, x: _num(x).rank(method="average"),
+    "zscore": lambda i, x: (_num(_column(x)) - _num(x).mean()) / _num(x).std(ddof=1),
+    "rank": lambda i, x: _num(_column(x)).rank(method="average"),
     "ntile": _f_ntile,
-    "lag": lambda i, x, n=1: x.shift(int(n)),
+    "lag": lambda i, x, n=1: _column(x).shift(int(n)),
     "rownum": lambda i: pd.Series(np.arange(1, len(i) + 1, dtype="float64"), index=i),
-    "number": lambda i, x: pd.to_numeric(x, errors="coerce"),
+    "number": lambda i, x: _num(x) if isinstance(x, pd.Series) else pd.to_numeric(x, errors="coerce"),
     "text": lambda i, x: _text(x),
     "length": lambda i, x: _each_text(x, lambda v: float(len(v)), np.nan),
     "lower": lambda i, x: _each_text(x, str.lower),
@@ -222,12 +282,12 @@ FUNCTIONS = {
     "trim": lambda i, x: _each_text(x, str.strip),
     "substr": _f_substr,
     "concat": _f_concat,
-    "contains": lambda i, x, part: pd.to_numeric(_each_text(x, lambda v: float(str(part).lower() in v.lower()), np.nan), errors="coerce"),
+    "contains": _f_contains,
     "year": _date_part("year"),
     "month": _date_part("month"),
     "day": _date_part("day"),
-    "weekday": lambda i, x: pd.to_datetime(x, errors="coerce").dt.dayofweek.astype("float64") + 1,
-    "days_between": lambda i, a, b: (pd.to_datetime(b, errors="coerce") - pd.to_datetime(a, errors="coerce")).dt.total_seconds() / 86400,
+    "weekday": lambda i, x: _dates(i, x).dt.dayofweek.astype("float64") + 1,
+    "days_between": _f_days_between,
     "uniform": lambda i, lo=0, hi=1: pd.Series(np.random.default_rng().uniform(lo, hi, len(i)), index=i),
     "normal": lambda i, mean=0, sd=1: pd.Series(np.random.default_rng().normal(mean, sd, len(i)), index=i),
 }
@@ -327,10 +387,14 @@ def evaluate(text: str, df: pd.DataFrame):
             a, b = val(node.left), val(node.right)
             if isinstance(node.op, ast.Add) and (_is_text(a) or _is_text(b)):
                 return _f_concat(index, a, b)
+            if isinstance(node.op, ast.Sub) and _is_date(a) and _is_date(b):
+                return _f_days_between(index, b, a)
             a, b = _num(a), _num(b)
             with np.errstate(divide="ignore", invalid="ignore"):
                 out = _BIN[type(node.op)](a, b)
-            return out.replace([np.inf, -np.inf], np.nan) if isinstance(out, pd.Series) else out
+            if isinstance(out, pd.Series):
+                return out.replace([np.inf, -np.inf], np.nan)
+            return np.nan if isinstance(out, complex) else out      # an even root of a number below nought
         if isinstance(node, ast.BoolOp):
             parts = [truth(val(v)) for v in node.values]
             out = parts[0]
@@ -342,10 +406,8 @@ def evaluate(text: str, df: pd.DataFrame):
             out = None
             for op, right_node in zip(node.ops, node.comparators):
                 if isinstance(op, (ast.In, ast.NotIn)):
-                    if not isinstance(right_node, (ast.Tuple, ast.List)):
-                        raise FormulaError("After \"in\", list the values in brackets: Region in (1, 2, 3).")
-                    items = [val(e) for e in right_node.elts]
-                    piece = _f_any(index, left, *items)
+                    items = [val(e) for e in (right_node.elts if isinstance(right_node, (ast.Tuple, ast.List)) else [right_node])]
+                    piece = among(left, items)
                     if isinstance(op, ast.NotIn):
                         piece = 1.0 - piece
                     right = None
@@ -364,6 +426,10 @@ def evaluate(text: str, df: pd.DataFrame):
                 name = node.func.id if isinstance(node.func, ast.Name) else "that"
                 raise FormulaError(f"There is no function called {name}.")
             args = [val(a) for a in node.args]
+            if node.func.id.lower() == "any" and len(args) > 1:
+                return among(args[0], args[1:])
+            if node.func.id.lower() == "range" and len(args) == 3 and _is_date(args[0]):
+                return _and(compare(args[0], args[1], _CMP[ast.GtE]), compare(args[0], args[2], _CMP[ast.LtE]))
             try:
                 return FUNCTIONS[node.func.id.lower()](index, *args)
             except TypeError:
@@ -375,6 +441,13 @@ def evaluate(text: str, df: pd.DataFrame):
 
     def truth(v):
         return _tri(v, index)
+
+    def among(x, values):
+        """x against each value, some of which may be variables: true where
+        one is the same, and missing where x is or where all of them are."""
+        if not _is_date(x) and not any(isinstance(v, pd.Series) for v in values):
+            return _f_any(index, x, *values)
+        return pd.concat([compare(x, v, _CMP[ast.Eq]) for v in values], axis=1).max(axis=1)
 
     def compare(a, b, op):
         a_s = isinstance(a, pd.Series)
@@ -411,6 +484,8 @@ def evaluate(text: str, df: pd.DataFrame):
         raise FormulaError(f"That formula could not be worked out: {str(e)[:160]}")
     if not isinstance(out, pd.Series):
         out = pd.Series(out, index=index)
+    if pd.api.types.is_float_dtype(out):    # nothing divided by nought, and no logarithm of it
+        out = out.replace([np.inf, -np.inf], np.nan)
     return out
 
 
