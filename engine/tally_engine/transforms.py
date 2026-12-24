@@ -992,8 +992,11 @@ def edit_variable(meta, df, o):
     if "missing" in o:
         var["missing"] = [m for m in (_value(x) for x in (o["missing"] or [])) if m is not None][:MOST_MISSING]
     if "missing_range" in o:
-        r = o["missing_range"]
-        var["missing_range"] = None if not r or (r[0] in (None, "") and r[1] in (None, "")) else [None if r[0] in (None, "") else float(r[0]), None if r[1] in (None, "") else float(r[1])]
+        r, ask = o["missing_range"] or [None, None], "A range of missing codes runs from one number to another, and either may be left empty."
+        if not isinstance(r, (list, tuple)) or len(r) != 2:
+            raise Problem(ask)
+        ends = [None if x in (None, "") else _number(x, ask) for x in r]
+        var["missing_range"] = None if ends == [None, None] else ends
     if "missing" in o or "missing_range" in o:
         count_answers(var)
     if "decimals" in o and var["type"] == "number":

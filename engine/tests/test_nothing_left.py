@@ -12,6 +12,7 @@ from tally_engine import fresh
 from tally_engine.datasets import Problem
 from tally_engine import factors, pathways
 from tally_engine.procedures import confirm
+from tally_engine.transforms import apply
 
 NOBODY = "No case has a value for all of these"
 
@@ -78,3 +79,13 @@ def test_what_needs_no_file_says_nothing_of_the_one_that_is_open(files):
     result = {**out.result, "id": "r1"}
     files.write_meta({**files.read_meta(s.meta["id"]), "filter": None})
     assert fresh.out_of_date(files, files.read_meta(s.meta["id"]), [result]) == {}
+
+
+@pytest.mark.parametrize("ends", [[99], ["from", 99], [1, 2, 3], "99", [float("nan"), 1]])
+@pytest.mark.parametrize("op, which", [("variable", {"name": "x"}), ("variables", {"vars": ["x"]})])
+def test_a_range_of_missing_codes_has_two_ends(files, ends, op, which):
+    s = Study(files, pd.DataFrame({"x": [1.0, 2, 99]}))
+    with pytest.raises(Problem, match="runs from one number to another"):
+        apply(files, s.meta["id"], op, {**which, "missing_range": ends})
+    apply(files, s.meta["id"], op, {**which, "missing_range": ["", 0]})
+    assert files.read_meta(s.meta["id"])["variables"][0]["missing_range"] == [None, 0]
