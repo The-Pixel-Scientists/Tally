@@ -8,7 +8,8 @@ maintainer decides what gets built and is responsible for the result.
 - Every commit carries a Developer Certificate of Origin sign-off from a named
   person, who certifies they have the right to submit it.
 - A change merges once the automated checks pass. They include comparing
-  every analysis with R.
+  analyses with R. Where there is no R figure to compare with, the tests check
+  that the analysis behaves as it should.
 - A person does not review every change. That includes changes to an analysis,
   to rounding and to pinned libraries.
 - A second run of Claude reviews pull requests that change the most sensitive
