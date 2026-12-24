@@ -143,6 +143,17 @@ def safe_var_name(raw: str, taken: set[str]) -> str:
 
 # ---------------------------------------------------------------- values
 
+def read_sent(raw: bytes | str):
+    """JSON sent by the page or an assistant. Half a character, which text
+    cut in the middle of an emoji leaves (\\ud83d), can be written nowhere,
+    so it is read as a question mark."""
+    text = raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw
+    got = json.loads(text)
+    if "\\ud" in text or "\\uD" in text:
+        got = json.loads(json.dumps(got, ensure_ascii=False).encode("utf-8", "replace"))
+    return got
+
+
 def json_value(v):
     """One cell as JSON: a number, a string or null."""
     if v is None or v is pd.NaT:
