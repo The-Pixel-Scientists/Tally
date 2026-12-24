@@ -298,5 +298,24 @@ scale_of <- function(design) {
 ref$reliability_design <- scale_of(des)
 ref$reliability_weighted <- scale_of(wo)
 
+# ------------------------------------------------------------------ a grid of questions
+# The share giving each answer, the share of high answers (4 or 5) with its
+# logit interval, and that share in each group with the Rao-Scott test. Then
+# the tests of the questions together, corrected by Holm's method.
+grid_of <- function(design, by) {
+  asked <- c("q1", "q2", "q3", "q4")
+  each <- lapply(asked, function(q) {
+    use <- subset(design, !is.na(d[[q]]))
+    use <- update(use, answer = factor(use$variables[[q]], levels = 1:5), high = as.numeric(use$variables[[q]] >= 4), group = factor(use$variables[[by]]))
+    p <- svyciprop(~high, use, method = "logit", df = degf(use))
+    list(shares = num(coef(svymean(~answer, use))), high = num(coef(p)), lo = num(attr(p, "ci")[1]), hi = num(attr(p, "ci")[2]),
+         groups = num(svyby(~high, ~group, use, svymean)$high), means = num(svyby(as.formula(paste0("~", q)), ~group, use, svymean)[[q]]),
+         p = num(svychisq(~high + group, use)$p.value), p_mean = num(regTermTest(svyglm(as.formula(paste(q, "~ group")), use), ~group)$p))
+  })
+  list(each = each, holm = num(p.adjust(sapply(each, `[[`, "p"), "holm")), holm_mean = num(p.adjust(sapply(each, `[[`, "p_mean"), "holm")))
+}
+ref$grid_design <- grid_of(des, "gender")
+ref$grid_weighted <- grid_of(wo, "worry")
+
 write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE), "design_reference.json")
 cat("Wrote design_reference.json:", length(ref), "sets of figures\n")

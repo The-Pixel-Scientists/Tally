@@ -135,30 +135,85 @@ def _marked_words(ctx, name: str) -> str:
 
 # ---------------------------------------------------------------- frequencies
 
+MOST_ANSWERS = 11               # 0 to 10
+
+
+def shared_answers(ctx, given: dict[str, list]) -> tuple[list[float], list[str]]:
+    """The answers a set of number questions have in common, lowest first,
+    with their labels. given: the codes found in each question, without the
+    ones marked as missing. An answer nobody gave still has its place: it
+    is on the scale if it has a label, or stands between answers without
+    one. Otherwise the middle would move with what people happened to say.
+    Refuses questions that label an answer differently."""
+    said: dict[float, tuple[str, str]] = {}
+    for name in given:
+        v = ctx.var(name)
+        if v["type"] != "number":
+            raise Problem(f"{ctx.short(name)} holds text, and text has no order from low to high. Recode it into numbers first, under Data, Change.")
+        found = {float(c) for c in given[name]}
+        for key, label in (v.get("values") or {}).items():
+            try:
+                code = float(key)
+            except ValueError:
+                continue
+            if code not in found and missing_mask(pd.Series([code]), v).iloc[0]:
+                continue
+            was = said.setdefault(code, (label, name))
+            if was[0].strip().casefold() != label.strip().casefold():
+                raise Problem(f"These questions do not share the same answers: {code:g} is “{was[0]}” in {ctx.short(was[1])} and “{label}” in {ctx.short(name)}. If one of them runs the other way round, reverse it first, under Data, Change.")
+    seen = sorted({float(c) for codes in given.values() for c in codes})
+    codes = sorted({*seen, *said})
+    if any(c not in said for c in seen) and all(c.is_integer() for c in codes):
+        between = [float(c) for c in range(int(codes[0]), int(codes[-1]) + 1)] if codes[-1] - codes[0] < 2 * MOST_ANSWERS else []
+        # Labels at both ends say what the scale runs between, however few of its points were used.
+        if codes[0] in said and codes[-1] in said and len(between) <= MOST_ANSWERS or len(between) - len(codes) <= len(codes) // 2:
+            codes = between or codes
+    if len(codes) > MOST_ANSWERS:
+        longest = max(given, key=lambda n: len(given[n]))
+        raise Problem(f"{ctx.short(longest)} has {len(given[longest])} different answers" + (f", and there are {len(codes)} in all" if len(codes) > len(given[longest]) else "")
+                      + f". This takes questions with up to {MOST_ANSWERS} answers between them. Cut a measure into bands first, under Data, Change.")
+    return codes, [said[c][0] if c in said else f"{c:g}" for c in codes]
+
+
+def ends_missing(ctx, name: str, given: list, codes: list[float]) -> list[float]:
+    """The ends of a shared scale that a question may not have offered:
+    nobody gave them, and it has no label for them."""
+    labelled = ctx.var(name).get("values") or {}
+    return [c for c in (codes[0], codes[-1]) if c not in {float(g) for g in given} and not labelled.get(code_key(c))]
+
+
+def scale_words(items: list[tuple[str, list[float]]], answers: list[str]) -> dict:
+    """The headline and description of a chart centred on the middle answer.
+    items: each question's name, and the percentage giving each answer."""
+    k = len(answers)
+    upper = slice(k // 2 + k % 2, k)
+    lean = [(name, sum(values[upper])) for name, values in items]
+    top = max(lean, key=lambda x: x[1])
+    over = "above the middle" if k % 2 else "in the upper half"
+    return {"headline": f"“{top[0]}” leaned furthest towards “{answers[-1]}”" if len(items) > 1 else f"{fmt_num(top[1], 1)}% of answers to “{top[0]}” were {over}",
+            "description": ((f"A bar for each of {len(items)} items" if len(items) > 1 else "One bar") + f", split into the answers {_and(answers)}, lowest to the left. "
+                            + ("The middle answer is split across the centre line. " if k % 2 else "The centre line falls between the two middle answers. ")
+                            + "Answers " + over + ": " + listed(sorted(lean, key=lambda x: -x[1]), most=len(lean)) + ".")}
+
+
 def _scale_chart(ctx, items):
     """Items of a rating scale in one chart, each bar centred on the middle
     answer: the answers below it to the left, those above to the right, and
-    the middle one split across the centre. Only when every item has the
-    same answers, labelled alike, from 2 to 11 of them."""
-    answers = items[0][1]
-    if not 2 <= len(answers) <= 11 or any(a != answers for _, a, _, _ in items):
+    the middle one split across the centre. Only when the items share their
+    answers, labelled alike, from 2 to 11 of them. items: each question's
+    name, the percentage giving each code, and its cases."""
+    try:
+        codes, answers = shared_answers(ctx, {name: [c for c, m in zip(shares, ctx.is_marked(name, list(shares))) if not m] for name, shares, _ in items})
+    except Problem:
         return None
-    k = len(answers)
-    neutral = k // 2 if k % 2 else None
-    upper = slice(k // 2 + 1 if neutral is not None else k // 2, k)
-    lean = [(ctx.short(name), sum(values[upper])) for name, _, values, _ in items]
-    top = max(lean, key=lambda x: x[1])
-    over = "above the middle" if neutral is not None else "in the upper half"
-    quoted = [f"“{a}”" for a in answers]
-    words = ", ".join(quoted[:-1]) + " and " + quoted[-1]
+    if len(codes) < 2 or any(ends_missing(ctx, name, list(shares), codes) for name, shares, _ in items):
+        return None
+    k = len(codes)
+    drawn = [(name, [float(shares.get(c, 0.0)) for c in codes], n) for name, shares, n in items]
     return told(diverging_chart("Answers to " + (ctx.short(items[0][0]) if len(items) == 1 else f"{len(items)} items"), answers,
-                                [{"name": ctx.label(name), "values": values, "n": n} for name, _, values, n in items],
-                                neutral=neutral, x_label="% of cases with an answer"),
-                headline=(f"{top[0]} leaned furthest towards “{answers[-1]}”" if len(items) > 1 else f"{fmt_num(top[1], 1)}% of answers to {top[0]} were {over}"),
-                description=(f"A bar for each of {len(items)} items, split into the answers {words}, lowest to the left. "
-                             + ("The middle answer is split across the centre line. " if neutral is not None else "The centre line falls between the two middle answers. ")
-                             + "Answers " + over + ": " + listed(sorted(lean, key=lambda x: -x[1]), most=len(lean)) + "."),
-                n=max(n for *_, n in items))
+                                [{"name": ctx.label(name), "values": values, "n": n} for name, values, n in drawn],
+                                neutral=k // 2 if k % 2 else None, x_label="% of cases with an answer"),
+                n=max(n for *_, n in items), **scale_words([(ctx.short(name), values) for name, values, _ in drawn], answers))
 
 
 def _most_common(ctx, name: str, sums) -> tuple[str, list[str]]:
@@ -271,8 +326,7 @@ def frequencies(ctx, slots, o):
             res.table(f"{ctx.short(name)}: statistics", [col("n", "Valid N", "int"), col("mean", "Mean"), col("median", "Median"), col("sd", "Std. deviation"), col("min", "Minimum", "auto"),
                                                         col("max", "Maximum", "auto"), col("q1", "25th percentile"), col("q3", "75th percentile")], [d])
         if o["chart"] == "scale":
-            by_value = grouped.sort_index()
-            scale.append((name, [ctx.vlabel(name, v) for v in by_value.index], [100 * w / w_valid for w in by_value["sum"]], n_valid))
+            scale.append((name, {v: 100 * w / w_valid for v, w in grouped["sum"].items()}, n_valid))
         if o["chart"] in ("bar", "scale") and len(shown) <= 40:
             ranked = [(ctx.vlabel(name, v), 100 * w / w_valid) for v, w in grouped["sum"].sort_values(ascending=False, kind="mergesort").items()]
             (held.append if o["chart"] == "scale" else res.chart)(told(bar_chart(ctx.label(name), [ctx.vlabel(name, v) for v in shown.index], [{"name": of_valid, "values": [100 * v / w_valid for v in shown["sum"]]}],

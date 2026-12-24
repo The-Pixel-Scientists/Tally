@@ -1410,6 +1410,10 @@ def test_a_word_report_keeps_titles_with_what_they_name(client):  # noqa: F811
     chart = result["blocks"][at]["chart"]
     above = [p for p in doc.paragraphs[:picture] if p.text in (chart["headline"], chart.get("subtitle"))]
     assert above and above[-1]._p.getnext() is doc.paragraphs[picture]._p and all(p.paragraph_format.keep_with_next for p in above)
+    short = doc.tables[0]
+    held = [[p.paragraph_format.keep_with_next for c in row.cells for p in c.paragraphs] for row in short.rows]
+    assert all(all(row) for row in held[:-1]) and not any(held[-1]), "a short table is never split across pages (#350)"
+    assert all(row._tr.trPr.find(qn("w:cantSplit")) is not None for t in doc.tables for row in t.rows)
     modes = [x.get(qn("w:val")) for x in doc.settings.element.iter(qn("w:compatSetting")) if x.get(qn("w:name")) == "compatibilityMode"]
     assert modes == ["15"]
 
@@ -1800,3 +1804,17 @@ def test_a_measure_that_never_varies_is_said_plainly_rather_than_tested(files):
     means = run("means", {"slots": {"vars": ["y"], "by": ["g"]}, "options": {"anova": True}}, files, st.meta)
     assert any(b["type"] == "notice" and b["text"].startswith("No ANOVA") for b in means["blocks"])
     assert not any(b["type"] == "table" and "ANOVA" in b["title"] for b in means["blocks"])
+
+
+def test_a_word_tables_columns_fit_what_is_in_them():
+    """A question beside ten narrow columns is not squeezed into a strip, and no word breaks where the page has room."""
+    from tally_engine.export import column_widths
+    lines = [["Question", "Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree", "High: Agree or Strongly agree", "Mean", "Std. deviation", "Cases"],
+             ["I would recommend the clinic to a friend or relative", "7.8%", "23.4%", "37.1%", "25.1%", "6.6%", "31.7%", "2.994", "1.033", "167"]]
+    widths = column_widths(lines, 432, 9)
+    assert abs(sum(widths) - 432) < 1e-6 and widths[0] == max(widths)
+    assert all(w >= 8 + 4.5 * max(len(x) for line in lines for x in line[j].split()) - 1e-9 for j, w in enumerate(widths))
+    narrow = column_widths([["Group", "N"], ["Women", "287"]], 432, 9)
+    assert abs(sum(narrow) - 432) < 1e-6 and narrow[0] > narrow[1] > 100, "a small table still fills the page"
+    wide = column_widths([["Extraordinarily"] * 12] * 2, 432, 9)
+    assert abs(sum(wide) - 432) < 1e-6 and max(wide) - min(wide) < 1e-6

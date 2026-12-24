@@ -91,6 +91,8 @@ export interface ThemeCheck {
   problems: string[];
   /** What the theme can be used with, but a reader may struggle with. */
   warnings: string[];
+  /** The file is something else altogether, so there are no colours to talk about. */
+  other?: boolean;
 }
 
 /** Reads and checks a theme file. A theme with any problem is not kept. */
@@ -101,9 +103,9 @@ export function readTheme(text: string): ThemeCheck {
   try {
     sent = JSON.parse(text) as Record<string, unknown>;
   } catch {
-    return { problems: ['This is not a theme file: it is not JSON.'], warnings };
+    return { problems: ['This is not a theme file.'], warnings, other: true };
   }
-  if (!sent || typeof sent !== 'object' || sent['tally_theme'] !== 1) return { problems: ['This is not a theme file: it has no "tally_theme": 1.'], warnings };
+  if (!sent || typeof sent !== 'object' || sent['tally_theme'] !== 1) return { problems: ['This is not a theme file.'], warnings, other: true };
   const name = typeof sent['name'] === 'string' ? sent['name'].trim().slice(0, 60) : '';
   if (!name) problems.push('The theme needs a name.');
   else if (name.toLowerCase() === FAIRFOLD.toLowerCase()) problems.push('Fairfold is the theme Tally ships with; give this one a name of its own.');

@@ -159,6 +159,14 @@ interface Store {
   retryLoad: () => void;
 }
 
+/** What opening a file says. A file from jamovi or a saved project may come with a filter on. */
+function opened(name: string, file: DataFile): string {
+  const size = { name, cases: plural(file.rows, '{n} case', '{n} cases'), variables: plural(file.variables.length, '{n} variable', '{n} variables') };
+  return file.filter
+    ? t('Opened {name}: {cases} and {variables}. It came with a filter ({filter}), so analyses use only the cases that pass it.', { ...size, filter: file.filter.expr })
+    : t('Opened {name}: {cases} and {variables}.', size);
+}
+
 const StoreContext = createContext<Store | null>(null);
 
 const MODE_KEY = 'tally.mode';
@@ -447,7 +455,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         setResults([]);
         setWorkspace('data');
-        say(t('Opened {name}: {cases} and {variables}.', { name: pick ? next.name : chosen.name, cases: plural(next.rows, '{n} case', '{n} cases'), variables: plural(next.variables.length, '{n} variable', '{n} variables') }), 'success');
+        say(opened(pick ? next.name : chosen.name, next), 'success');
       } catch (error) {
         const big = tooBig(error);
         const choice = tablesToChoose(error);
@@ -481,7 +489,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setResults(kept);
         setWorkspace('data');
         if (alreadyOpen) say(t('{name} is already open, so Tally has switched to it.', { name: next.name }), 'success');
-        else say(t('Opened {name}: {cases} and {variables}.', { name: next.name, cases: plural(next.rows, '{n} case', '{n} cases'), variables: plural(next.variables.length, '{n} variable', '{n} variables') }), 'success');
+        else say(opened(next.name, next), 'success');
       } catch (error) {
         const name = path.split(/[\\/]/).at(-1) ?? path;
         const big = tooBig(error);

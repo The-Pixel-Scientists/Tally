@@ -315,6 +315,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         vs, by = got["vars"], got["by"]
         cat = [n for n in vs if kind(n) != "scale"]
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
+        # Questions with the same labels on the same answers were asked as a set.
+        rated = [n for n in vs if variables[n]["type"] == "number" and kind(n) == "ordinal"]
+        same = {json.dumps(sorted((variables[n].get("values") or {}).items())) for n in rated}
+        if len(rated) >= 3 and len(same) == 1 and same != {"[]"} and len(rated) == len(cat):
+            add("question_grid", "These questions share the same answers, so one table and one chart can hold them all" + (f", with the groups of {label(by[0])} side by side." if by else "."), {"vars": rated, "by": by})
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
@@ -479,6 +484,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         items = [n for n in got["items"] if variables[n]["type"] == "number"]
         if len(items) >= 2:
             add("reliability", "Cronbach's alpha says how well the items hang together, and what each one adds.", {"items": items})
+            add("question_grid", "To see how people answered them: one table with a line for each question, and one chart.", {"vars": items})
         if len(items) >= 3:
             add("factor", "Factor analysis asks whether the items measure one thing or several.", {"vars": items}, {"method": "paf", "rotation": "oblimin"})
             add("cfa", "If you already know which items should go together, confirmatory factor analysis tests that. It starts with all of them measuring one thing.", {"items": items})
@@ -611,7 +617,7 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
 # lacks any. These take the variables of a slot one at a time, each with its own cases...
 ONE_AT_A_TIME = {
     **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "equivalence_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
-                     "mann_whitney", "kruskal_wallis", "median_test", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
+                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
     "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...

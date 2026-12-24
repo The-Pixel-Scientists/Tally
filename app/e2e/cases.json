@@ -921,6 +921,28 @@
   "checked_by": "engine/tests/test_other_families.py::test_propensity_matching_says_what_stayed_out_of_balance"
  },
  {
+  "procedure": "question_grid",
+  "file": "study.csv",
+  "known": true,
+  "weight": "wt",
+  "slots": {
+   "vars": [
+    "q1",
+    "q2",
+    "q3",
+    "q4"
+   ],
+   "by": [
+    "worry"
+   ]
+  },
+  "options": {
+   "ci": true,
+   "compare": "both"
+  },
+  "checked_by": "engine/tests/test_grid.py::test_a_weighted_grid_matches_r"
+ },
+ {
   "procedure": "rake",
   "file": "study.csv",
   "known": true,

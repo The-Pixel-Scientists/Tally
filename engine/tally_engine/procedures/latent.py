@@ -34,7 +34,7 @@ UNEXPLAINED = 4.0               # a pair of questions left with more than this s
              Opt("seed", "Random seed", "number", 1, min=0, max=999999),
              Opt("save", "Save each case's class, and how sure it is, as new variables", "check", False),
              Opt("chart", "Chart of the answers in each class", "check", True), Opt("curve", "Chart of the BIC for each number of classes", "check", False)],
-    about="Looks for kinds of case that nobody asked about, from the pattern of their answers: k-means for answers in groups. Each kind is described by how likely it is to give each answer.",
+    about="Looks for kinds of case that nobody asked about, from the pattern of their answers. It is like cluster analysis, for questions answered in categories. Each kind is described by how likely it is to give each answer.",
     margins=False,
 )
 def latent_class(ctx, slots, o):

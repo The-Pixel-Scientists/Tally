@@ -313,6 +313,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "crosstabs": ({"percentages": ["row", "col", "total"], "expected": True, "residuals": True, "measures": ["nominal", "ordinal", "risk", "agreement"]}, {"rows": ["gender"], "cols": ["satisfied"], "layer": ["worry"]}),
         "tables": ({"stats": ["count", "colpct", "rowpct", "mean", "median", "sd"]}, {"rows": ["gender"], "cols": ["worry"], "summary": ["score1"]}),
         "multiple_response": ({"counted": "5"}, {"vars": ["q1", "q2", "q3"], "by": ["gender"]}),
+        "question_grid": ({"ci": True, "compare": "both"}, {"vars": ["q1", "q2", "q3"], "by": ["gender"]}),
         "means": ({"anova": True}, {"vars": ["score1"], "by": ["gender", "worry"]}),
         "ttest_one": ({"value": 60}, {"vars": ["score1", "score2"]}),
         "ttest_independent": ({}, {"vars": ["score1", "score2"], "by": ["gender"]}),

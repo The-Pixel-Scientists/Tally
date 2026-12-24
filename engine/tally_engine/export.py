@@ -343,12 +343,16 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             run.italic = True
             run.font.size = Pt(9)
             run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
+        after = ""
         for i, block in enumerate(result.get("blocks", [])):
+            before, after = after, block.get("type")
             kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
                 doc.add_heading(block["text"], level=2)
             elif kind in ("sentence", "text"):
-                doc.add_paragraph(block["text"])
+                para = doc.add_paragraph(block["text"])
+                if before == "heading" and result["blocks"][i + 1: i + 2] and result["blocks"][i + 1].get("type") in ("table", "chart"):
+                    para.paragraph_format.keep_with_next = True      # the line that introduces a table stays with it (#350)
             elif kind == "notice":
                 run = doc.add_paragraph().add_run(block["text"])
                 run.italic = True
@@ -380,6 +384,8 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                             for r in par.runs:
                                 r.font.size = Pt(9)
                                 r.bold = total
+                fit_columns(doc, table, [[c.get("label") or "" for c in cols], *body], 9)
+                keep_rows(table)
                 for f in block.get("footnotes") or []:
                     run = doc.add_paragraph().add_run(f)
                     run.italic = True
@@ -463,6 +469,57 @@ def readable_docx(doc, title: str) -> None:
     caption.size = Pt(10.5)
 
 
+SHORT_TABLE = 20            # rows, about half a page
+
+
+def column_widths(lines: list[list[str]], room: float, size: float) -> list[float]:
+    """How wide to make each column, in points: first enough for its longest
+    word, then what is left goes to the columns with more to say. Equal
+    columns squeeze a question into a strip and break words in two.
+    lines: the heading and the rows; size: the type's, in points."""
+    letter, pad = 0.56 * size, 12.0             # an average bold letter, and a cell's margins
+    n = len(lines[0])
+    words = [[str(line[j]) for line in lines if j < len(line)] for j in range(n)]
+    least = [pad + letter * max((len(w) for text in column for w in text.split()), default=1) for column in words]
+    whole = [pad + letter * min(max(map(len, column), default=1), 48) for column in words]
+    if sum(least) >= room:                      # more words than the page is wide: each gives way alike
+        return [room * x / sum(least) for x in least]
+    wanted, spare = [max(w - x, 0.0) for w, x in zip(whole, least)], room - sum(least)
+    if sum(wanted) > spare:
+        return [x + spare * more / sum(wanted) for x, more in zip(least, wanted)]
+    over = room - sum(whole)                    # all of it fits: the rest is shared evenly, so the table still fills the page
+    return [x + more + over / n for x, more in zip(least, wanted)]
+
+
+def fit_columns(doc, table, lines: list[list[str]], size: float) -> None:
+    """Set a table's columns to what is in them (column_widths)."""
+    from docx.shared import Pt
+
+    page = doc.sections[-1]
+    room = (page.page_width - page.left_margin - page.right_margin) / 12700
+    widths = [Pt(w) for w in column_widths(lines, room, size)]
+    table.autofit = False
+    for column, width in zip(table._tbl.tblGrid.gridCol_lst, widths):
+        column.w = width
+    for row in table._tbl.tr_lst:
+        for cell, width in zip(row.tc_lst, widths):
+            cell.width = width
+
+
+def keep_rows(table) -> None:
+    """A short table moves to the next page whole; a longer one keeps its
+    header with its first rows (#350). No row is cut in two."""
+    from docx.oxml import OxmlElement
+
+    rows = list(table.rows)
+    for row in rows:
+        row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
+    for row in rows[:-1] if len(rows) <= SHORT_TABLE + 1 else rows[:3]:
+        for cell in row.cells:
+            for para in cell.paragraphs:
+                para.paragraph_format.keep_with_next = True
+
+
 def header_row(table) -> None:
     """Mark a table's first row as its header: read out as the name of each
     column, and repeated at the top of each page a long table runs onto."""
@@ -496,6 +553,8 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
                     for run in par.runs:
                         run.font.size = Pt(8)
                         run.bold = r == 0
+        fit_columns(doc, grid, [cols, *table["rows"]], 8)
+        keep_rows(grid)
     if table["note"]:
         run = doc.add_paragraph().add_run(table["note"])
         run.italic = True

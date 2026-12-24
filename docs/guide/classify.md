@@ -122,7 +122,7 @@ It has no accepted weighted form, so with a weight on it runs unweighted and say
 
 *Do the cases fall into a few kinds, by how they answered a set of questions?*
 
-Looks for kinds of case that nobody asked about, from the pattern of their answers: k-means for answers in groups. Each kind is described by how likely it is to give each answer.
+Looks for kinds of case that nobody asked about, from the pattern of their answers. It is like cluster analysis, for questions answered in categories. Each kind is described by how likely it is to give each answer.
 
 What goes in its boxes:
 

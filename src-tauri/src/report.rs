@@ -787,6 +787,44 @@ mod tests {
     }
 
     #[test]
+    fn a_short_table_stays_whole_with_its_heading_and_description() {
+        // As a codebook has them: a heading, a line and a short table (#350).
+        for lines in 25..60 {
+            let mut report = sample("Two bars.");
+            report.blocks.clear();
+            for i in 0..lines {
+                report.blocks.push(Block::Paragraph {
+                    text: format!("Filler line {i}."),
+                });
+            }
+            report.blocks.push(Block::Heading {
+                level: 2,
+                text: "wave: Year of the interview".into(),
+            });
+            report.blocks.push(Block::Paragraph {
+                text: "Whole numbers, ordinal. 240 cases with a value.".into(),
+            });
+            report.blocks.push(Block::Table {
+                caption: Some("Values of wave".into()),
+                columns: vec!["Value".into(), "Cases".into()],
+                rows: vec![
+                    vec!["first".into(), "118".into()],
+                    vec!["second".into(), "122".into()],
+                ],
+                align: None,
+                note: None,
+            });
+            let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
+            let on = |words: &str| pages.iter().position(|p| p.contains(words));
+            let heading = on("Year of the interview");
+            assert!(heading.is_some());
+            for words in ["240 cases", "Values of wave", "first", "second"] {
+                assert_eq!(heading, on(words), "with {lines} lines, {words} moved away");
+            }
+        }
+    }
+
+    #[test]
     fn a_heading_and_its_note_stay_with_what_follows() {
         // A result's heading and date must not be left at the foot of a page.
         for lines in 30..60 {

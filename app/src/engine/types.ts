@@ -320,10 +320,12 @@ export interface Group {
 /** The Report run again on one group's cases, held by the engine for its download. */
 export interface GroupOutput {
   made: string | null;
-  /** The group as the report is titled: "Region: North". */
+  /** The group as the report is titled: "Region: North", or "My survey: Kenya" where the variable has no label. */
   title: string;
   results: OutputItem[];
   skipped: Skipped[];
+  /** Results with nothing to compare in the group: its cases gave fewer than two different answers to var. */
+  alike: { title: string; var: string }[];
 }
 
 export interface Suggestion {

@@ -170,6 +170,11 @@ describe('Download', () => {
     expect(refused.textContent).toMatch(/Text in the light colours has a contrast of 1\.\d to 1/);
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('button', { name: /^Theme: Fairfold/ })).toBeTruthy();
+    await user.upload(input, new File(['{"name": "holiday"}'], 'holiday.json', { type: 'application/json' }));
+    const other = await screen.findByRole('dialog', { name: 'holiday.json is not a theme file' });
+    expect(other.textContent).toContain('docs/THEMES.md');
+    expect(other.textContent).not.toContain('light and dark');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     await user.upload(input, new File([ACME], 'acme.json', { type: 'application/json' }));
     expect(await screen.findByRole('button', { name: /^Theme: Acme/ })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /^Download/ }));

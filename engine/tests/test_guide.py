@@ -218,6 +218,8 @@ def test_the_most_groups_a_slot_says_it_takes_is_what_it_takes(files, procedure,
             slots["covariates"] = [spare.pop(0)]
         if procedure == "multiple_response":
             slots["vars"] = ["few", "two"]
+        if procedure == "question_grid":
+            slots["vars"] = ["few"]
         try:
             run(procedure, {"slots": slots, "options": {}}, files, s.meta)
         except Problem as e:

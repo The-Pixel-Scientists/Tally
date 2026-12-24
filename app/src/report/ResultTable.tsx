@@ -17,6 +17,12 @@ import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
 
+/** Long words wrap at these widths, so a question asked in full, or a heading such as "High: Agree or Strongly agree", does not push the figures out of sight. */
+const WRAP = {
+  first: 'inline-block w-max max-w-60 whitespace-normal',
+  heading: 'inline-block w-max max-w-24 whitespace-normal',
+};
+
 export function ResultTable({ block }: { block: TableBlock }) {
   const cells = tableCells(block);
   const [sort, setSort] = useState<Sort | null>(null);
@@ -66,9 +72,9 @@ export function ResultTable({ block }: { block: TableBlock }) {
                     )}
                   >
                     {sortable ? (
-                      <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={numeric[i]} />
+                      <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={numeric[i]} wrap={WRAP[i ? 'heading' : 'first']} />
                     ) : (
-                      c.label
+                      <span className={WRAP[i ? 'heading' : 'first']}>{c.label}</span>
                     )}
                   </th>
                 );
@@ -96,7 +102,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
                           firstTotal ? 'border-t border-ink/60' : groupStart ? 'border-t border-divider' : '',
                         )}
                       >
-                        {text}
+                        {i === 0 ? <span className={WRAP.first}>{text}</span> : text}
                       </Cell>
                     );
                   })}
