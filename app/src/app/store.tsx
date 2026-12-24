@@ -11,7 +11,8 @@ import { isPlugin, notSaved, tablesToChoose, tooBig } from '../engine/client.ts'
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
 import { movedSection } from '../report/sections.ts';
-import { chosenTheme, engineTheme } from '../report/theme.ts';
+import { chartDrawings } from '../report/exportImages.ts';
+import { chosenTheme, engineTheme, exportLook, themesFor } from '../report/theme.ts';
 import { markKept, MOST, unkept } from '../report/writing.ts';
 import type { ReportTheme } from '../report/theme.ts';
 import { isPluginFile, usePlugins } from '../plugins/usePlugins.ts';
@@ -730,7 +731,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         // The first save records the theme the report has had so far, so it opens in it elsewhere (#98).
         const theme = file.project || file.report ? undefined : chosenTheme();
         if (theme) await engine.setReportTheme(file.id, await engineTheme(theme));
-        const next = await engine.saveProject(file.id, chosen ? path : undefined, chosen || how.over);
+        const look = exportLook(themesFor(file, { themes: [], chosen: chosenTheme() }).chosen);
+        const next = await engine.saveProject(file.id, chosen ? path : undefined, chosen || how.over, chartDrawings(latestOutput.current.filter(isResult), look));
         path = next.project?.path ?? path;
         showChanged(next);
         await showFiles(engine);

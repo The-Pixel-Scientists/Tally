@@ -148,7 +148,7 @@ def code_tests(o: dict, tests: tuple[str, str]) -> str:
 def equivalence_independent(ctx, slots, o):
     res = Result("Equivalence test, two groups")
     by, pair = slots["by"][0], None
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
         pair = pair or (plain_code(a), plain_code(b))

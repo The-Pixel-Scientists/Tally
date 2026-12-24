@@ -37,6 +37,7 @@ import re
 import unicodedata
 import secrets
 import tempfile
+import traceback
 from dataclasses import dataclass, field
 from typing import Callable
 from pathlib import Path
@@ -71,6 +72,14 @@ FILE_TYPES = {
     "ods": "OpenDocument spreadsheet", "json": "JSON", "jsonl": "JSON Lines", "ndjson": "JSON Lines",
     "sql": "Fairfold snapshot",
 }
+
+
+def raised_at(e: BaseException) -> str:
+    """Where an error came from: the last few steps inside this code, as
+    file:line (function), innermost first."""
+    frames = traceback.extract_tb(e.__traceback__)
+    ours = [f for f in frames if "/engine/" in f.filename.replace("\\", "/")] or list(frames)
+    return " < ".join(f"{os.path.basename(f.filename)}:{f.lineno} ({f.name})" for f in reversed(ours[-4:])) or "an unknown place"
 
 
 class Problem(Exception):

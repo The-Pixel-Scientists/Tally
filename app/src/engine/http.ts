@@ -180,7 +180,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
       const { activity } = await call<{ activity: AssistantCall[] }>('GET', '/assistant/activity');
       return [...activity].reverse();
     },
-    saveProject: async (id, path, over) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, { ...(path ? { path } : {}), ...(over ? { over } : {}) })).file,
+    saveProject: async (id, path, over, drawn) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, { ...(path ? { path } : {}), ...(over ? { over } : {}), ...drawn })).file,
     setReportTheme: async (id, theme) => (await call<{ file: DataFile }>('PUT', `${f(id)}/report`, { theme })).file,
     duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
     deleteFile: async (id) => {

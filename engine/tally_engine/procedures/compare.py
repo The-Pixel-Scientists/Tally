@@ -80,7 +80,7 @@ def direction(m1, m2):
 def means(ctx, slots, o):
     res = Result("Means")
     by = slots["by"]
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name] + by, numeric=[name])
         rows = []
         for key, part in ctx.parts(df, by):
@@ -150,7 +150,7 @@ def ttest_one(ctx, slots, o):
     res = Result("One-sample t-test")
     mu = o["value"]
     rows, tests = [], []
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name], numeric=[name])
         x = df[name].to_numpy(dtype="float64")
         if len(x) < 2 or np.ptp(x) == 0:
@@ -198,7 +198,7 @@ def ttest_one(ctx, slots, o):
 def ttest_independent(ctx, slots, o):
     res = Result("Independent-samples t-test")
     by, pair = slots["by"][0], None
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
         pair = pair or (plain_code(a), plain_code(b))       # for the code, which shows the first measure
@@ -465,7 +465,7 @@ def anova_oneway(ctx, slots, o):
     res = Result("One-way ANOVA")
     by = slots["by"][0]
     compared = ""              # the post hoc test the first measure had
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
         labels = ctx.level_labels(by, levels)

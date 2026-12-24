@@ -6,7 +6,7 @@
 
 import type { Engine, ExportFormat } from '../engine/client.ts';
 import type { Result } from '../engine/types.ts';
-import { chartImages, chartSvgs, chartTexts } from './exportImages.ts';
+import { chartDrawings, chartImages, chartSvgs, chartTexts } from './exportImages.ts';
 import { exportPdf } from './exportPdf.ts';
 import { engineTheme, type ExportLook } from './theme.ts';
 
@@ -26,6 +26,7 @@ export async function makeReport(engine: Engine, fileId: string, results: Result
     const pdf = await exportPdf(engine, fileId, results, path ?? '', look, made);
     return { file: pdf.path, notes: pdf.notes };
   }
+  if (format === 'figures') return { file: await engine.exportOutput(fileId, { format, ...chartDrawings(results, look), ...(path ? { path } : {}) }), notes: [] };
   // A web page takes the charts as SVG in both colour schemes (#95); Word takes PNG pictures.
   const pictures = format === 'html' ? chartSvgs(results, look) : undefined;
   const images = CHARTS.includes(format) && !pictures ? await chartImages(results, look.light, look.lightPaper) : undefined;
