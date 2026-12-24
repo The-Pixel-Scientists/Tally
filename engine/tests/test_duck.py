@@ -167,12 +167,13 @@ def test_merge_in_duckdb_gives_the_file_pandas_gives(files, monkeypatch, o):
         return
     calls = []
     real = Files.read_frame
-    monkeypatch.setattr(Files, "read_frame", lambda self, m, columns=None: (calls.append(m["id"]), real(self, m, columns))[1])
+    monkeypatch.setattr(Files, "read_frame", lambda self, m, columns=None: (calls.append((m["id"], columns)), real(self, m, columns))[1])
     p_done, p_meta, p_df = merged(files, people, visits, "never", o, monkeypatch)
-    assert visits["id"] in calls
+    assert visits["id"] in [i for i, _ in calls]
     calls.clear()
     d_done, d_meta, d_df = merged(files, people, visits, "always", o, monkeypatch)
-    assert visits["id"] not in calls and people["id"] not in calls, "DuckDB reads both files itself"
+    words = {v["name"] for v in people["variables"] if v["type"] == "text"}
+    assert all(columns and set(columns) <= words for i, columns in calls if i in (people["id"], visits["id"])), "DuckDB reads both files itself: only a column of words is looked at first, for its spellings (#386)"
     assert d_done["say"] == p_done["say"]
     assert d_meta["variables"] == p_meta["variables"] and d_meta["rows"] == p_meta["rows"] == len(p_df)
     assert [s["say"] for s in d_meta["steps"]] == [s["say"] for s in p_meta["steps"]] and len(d_meta["steps"]) == 1
