@@ -46,11 +46,11 @@ const from = (group: 'The data' | 'Codebook', item: RegExp) => within(screen.get
 
 it('downloads the data, and says what the format could not hold', async () => {
   const { user, engine, saved } = await opened();
-  const made = vi.spyOn(engine, 'downloadData').mockResolvedValue({ file: new Blob(['data']), notes: ['SPSS does not take some of the names, so to is to_.'] });
+  const made = vi.spyOn(engine, 'downloadData').mockResolvedValue({ file: new Blob(['data']), notes: ['SPSS does not take some of the names, so “to” is now “to_”.'] });
   await user.click(from('The data', /^SPSS file/));
   await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.stringMatching(/\.sav$/)));
   expect(made).toHaveBeenLastCalledWith(recording.file.id, { format: 'sav', labels: false });
-  expect(await screen.findByText(/^Downloaded .*\.sav\. SPSS does not take some of the names, so to is to_\.$/)).toBeTruthy();
+  expect(await screen.findByText(/^Downloaded .*\.sav\. SPSS does not take some of the names, so “to” is now “to_”\.$/)).toBeTruthy();
 
   await user.click(screen.getByRole('button', { name: 'Download' }));
   await user.click(from('The data', /^CSV with labels/));

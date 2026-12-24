@@ -435,6 +435,7 @@ def test_changes_on_their_own_columns_match_the_whole_file_way(store, monkeypatc
         df, variables = datasets.adopt_frame(data("study"), {})
         meta = files.create("study", df, {v["name"]: v for v in variables})
         meta["variables"][3]["missing"] = [99]                                    # a missing code on age
+        files.count_said(meta)
         files.write_meta(meta)
         if not narrow:
             monkeypatch.setattr(transforms, "narrow_change", lambda *a: None)

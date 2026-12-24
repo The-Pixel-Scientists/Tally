@@ -53,7 +53,7 @@ test('the codebook has every variable, its labels and its missing codes', async 
   await page.getByRole('menuitem', { name: /^SPSS file/ }).click();
   const sav = await data;
   expect(sav.suggestedFilename()).toBe('e2e codebook.sav');
-  await expect(page.getByText('Downloaded e2e codebook.sav. SPSS does not take some of the names, so to is to_.')).toBeVisible();
+  await expect(page.getByText('Downloaded e2e codebook.sav. SPSS does not take some of the names, so “to” is now “to_”.')).toBeVisible();
   const savPath = info.outputPath('data.sav');
   await sav.saveAs(savPath);
   const opened = await engine<{ file: { id: string } }>('POST', '/files/open', { path: savPath, name: 'e2e codebook from SPSS' });
