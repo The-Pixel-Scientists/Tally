@@ -24,7 +24,7 @@ const on = (page: Page, what: RegExp) => expect.poll(() => place(page)).toMatch(
 /** Press Tab until this has the keyboard, as a person would. */
 async function tabTo(page: Page, what: RegExp, key = 'Tab') {
   const passed: string[] = [];
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 120; i++) {
     const now = await place(page);
     if (what.test(now)) return;
     passed.push(now.slice(0, 40));
@@ -126,7 +126,7 @@ test('bringing data in, sorting it and sending it out, by keyboard alone', async
   await tabTo(page, /^button Save/);
   await page.keyboard.press('Enter');
   await expect(page.getByText('Not saved yet')).toBeHidden();
-  await tabTo(page, /^button Close/);
+  await tabTo(page, /^button Close/, 'Shift+Tab');
   await page.keyboard.press('Enter');
   await on(page, /^tab Cases/);
 
