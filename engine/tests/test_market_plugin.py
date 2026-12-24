@@ -244,3 +244,8 @@ def test_one_person_alone_gets_no_intervals(ask):
     rows = [dict(zip("abc", ["Tea", "Milk", "Juice"]), best=x[0], worst=x[1], who=1) for x in (rng.permutation(["Tea", "Milk", "Juice"]) for _ in range(30))]
     result = ask(pd.DataFrame(rows), "maxdiff", {"shown": ["a", "b", "c"], "best": ["best"], "worst": ["worst"], "person": ["who"]})
     assert "cannot be worked out: that takes at least two people" in words(result) and "What people prefer" not in tables(result)
+
+
+def test_conjoint_when_every_level_is_chosen_as_often(ask):
+    df = pd.DataFrame({"id": np.repeat(np.arange(10), 2), "question": 1, "brand": np.tile([1, 2], 10), "chosen": np.tile([1, 0, 0, 1], 5)})
+    assert "chose every level as often as any other" in ask(df, "conjoint", {**CONJOINT, "features": ["brand"], "price": []})
