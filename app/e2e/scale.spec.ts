@@ -50,6 +50,8 @@ test('makes a scale with no pointer, and says which question runs against the re
       }
       await page.keyboard.press('Escape');
       await expect(list).toHaveCount(0);
+      // The list hands the focus back a moment after it has gone, and would take it from the next box.
+      await expect(dialog.getByRole('button', { name: `Add another to ${box}` })).toBeFocused();
     };
     await pick('Questions', ['calm', 'content', 'worried']);
     if (turn) await pick('Worded the other way round', ['worried']);
