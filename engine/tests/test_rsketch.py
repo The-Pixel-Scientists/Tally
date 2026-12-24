@@ -18,7 +18,8 @@ KEPT = json.loads((cases.HERE / "r_sketches.json").read_text(encoding="utf-8"))
 def test_r_gives_tallys_figures(case):
     out = cases.result(case)
     assert out["r"] == KEPT[case]["r"]
-    there, _ = cases.held(out, KEPT[case]["said"])
+    # A search stops a little sooner or later on another computer, so what held where R was run is given more room here.
+    there, _ = cases.held(out, KEPT[case]["said"], near=2e-4)
     assert set(KEPT[case]["held"]) <= {f.rsplit("=", 1)[0] for f in there}
 
 

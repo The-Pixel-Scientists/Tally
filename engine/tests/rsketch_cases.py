@@ -144,11 +144,12 @@ def result(case: str) -> dict:
 NUMBER = re.compile(r"(?<![A-Za-z_.\d])-?\d+(?:\.(\d+))?(?:e([-+]\d+))?")
 
 
-def held(out: dict, said: str) -> tuple[list, list]:
+def held(out: dict, said: str, near: float = 5e-5) -> tuple[list, list]:
     """The figures of a result that R printed, to as many digits as it
     printed, and those it did not: every number with a fraction in the
     tables, whichever way round its sign. A 1 that one computer works out as
-    0.9999999999 is a whole number all the same."""
+    0.9999999999 is a whole number all the same. near is how far apart two
+    figures that a search arrived at may be, as a share of them."""
     printed = []
     for m in NUMBER.finditer(said):
         if m.group(1) or m.group(2):
@@ -165,10 +166,10 @@ def held(out: dict, said: str) -> tuple[list, list]:
                 if isinstance(v, str) and (words := re.fullmatch(r"(\d+\.\d+)( \(.+\))?", v)):      # "0.2523 (small)"
                     v, own = float(words[1]), 0.6 * 10.0 ** -len(words[1].partition(".")[2])
                 if isinstance(v, float) and v and math.isfinite(v) and not (round(v) and abs(v - round(v)) <= 1e-9 * abs(v)):
-                    near = any(
-                        abs(x - w) <= max(slack, 5e-5 * x, own) and slack <= 0.02 * w or w < 1e-4 and x < 1e-3 and slack < 1e-3
+                    same = any(
+                        abs(x - w) <= max(slack, near * x, own) and slack <= 0.02 * w or w < 1e-4 and x < 1e-3 and slack < 1e-3
                         for w in (abs(v), abs(v) / 100)   # R gives a share where Tally gives a percentage
                         for x, slack in printed
                     )
-                    (there if near else gone).append(f"{block['title'][:18]}/{i}/{key}={v:.6g}")
+                    (there if same else gone).append(f"{block['title'][:18]}/{i}/{key}={v:.6g}")
     return there, gone
