@@ -21,8 +21,9 @@ Everything is open: there is no paid tier and no feature is held back.
 - Keep each pull request to one logical change.
 - `main` is protected. Changes reach it through a pull request with a green
   pipeline.
-- A change to an analysis, to how numbers are rounded, or to a pinned
-  library always gets a line-by-line review from a maintainer.
+- A person does not review every change.
+  [AI-assisted contributions](docs/AI-CONTRIBUTIONS.md) says what checks a
+  change does go through.
 
 ## Sign your commits (DCO)
 
@@ -34,7 +35,7 @@ git commit -s
 ```
 
 The sign-off confirms you wrote the change, or otherwise have the right to
-submit it under the project licence, and that you have reviewed it.
+submit it under the project licence. Read it through before you sign it.
 
 ## Definition of done
 
