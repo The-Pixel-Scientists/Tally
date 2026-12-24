@@ -646,11 +646,28 @@ describe('Tally', () => {
     expect(document.activeElement).toBe(margin);
     // The start is offered, and it is the person who takes it.
     await user.click(screen.getByRole('button', { name: 'Use 4.2' }));
-    expect(screen.queryByRole('button', { name: 'Use 4.2' })).toBeNull();
+    expect((margin as HTMLInputElement).value).toBe('4.2');
     await user.clear(margin);
     await user.type(margin, '3');
+    expect(screen.getByRole('button', { name: 'Use 4.2' }), 'stays, so that Run keeps its place (#398)').toBeTruthy();
     await user.click(go);
     expect(run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ procedure: 'equivalence_independent', options: expect.objectContaining({ margin: 3, units: 'raw' }) }));
+  });
+
+  it('starts the guide again in another file (#390)', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const base = recordedEngine(recording as unknown as Recording);
+    const upload = vi.fn(async (file: File) => ({ ...(await base.upload(file)), id: 'OTHER' }));
+    const { container } = render(<App engine={{ ...base, upload }} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    expect(screen.queryByRole('button', { name: /^Compare groups/ })).toBeNull();
+    await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!, new File(['a\n1\n'], 'other.csv', { type: 'text/csv' }));
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    expect(screen.getByRole('button', { name: /^Compare groups/ })).toBeTruthy();
   });
 
   it("warns in Expert's dialog about variables that don't suit the analysis, and still runs it", async () => {

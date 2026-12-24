@@ -49,7 +49,8 @@ test('the Report is made again for each group, with its own figures', async ({ p
   await (await saved).saveAs(zip);
 
   // The ANOVA compares the regions, so a report on one region goes without it, and says so.
-  const done = page.getByRole('dialog', { name: 'Made 3 files, in e2e groups by Region.zip.' });
+  const done = page.getByRole('dialog', { name: 'Made 3 files.' });
+  await expect(done.getByText('In “e2e groups by Region.zip”.')).toBeVisible();
   await expect(done.getByText(/^Left out for North, South, East\. One-way ANOVA/)).toBeVisible();
   await done.getByRole('button', { name: 'Close' }).click();
   const read = (script: string, ...args: string[]) => execFileSync('python3', ['-I', '-c', `import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\n${script}`, zip, ...args], { encoding: 'utf-8' });

@@ -32,7 +32,7 @@ const SPELLINGS = {
 };
 
 export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () => void }) {
-  const { engine, files, transform } = useStore();
+  const { engine, files, transform, openBeside } = useStore();
   const id = useId();
   const others = files.filter((f) => f.id !== file.id);
   const [other, setOther] = useState('');
@@ -89,12 +89,25 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     };
   }, [engine, file.id, sent, enough]);
 
-  function choose(next: string) {
+  function choose(next: string, name = others.find((f) => f.id === next)?.name ?? '') {
     setOther(next);
     setAnswers({});
     setLook(null);
-    setThere(others.find((f) => f.id === next)?.name ?? '');
+    setThere(name);
   }
+
+  // A file opened while this is up is one to add from: this file stays, and the new one is chosen.
+  useEffect(() => {
+    openBeside(({ id: opened, name }) => {
+      if (opened !== file.id) choose(opened, name);
+    });
+    return () => openBeside(null);
+  }, [openBeside, file.id]);
+  const openAnother = (
+    <Button className="justify-self-start" onClick={() => window.dispatchEvent(new CustomEvent('tally:open'))}>
+      {others.length === 0 ? t('Open a file…') : t('Open another file…')}
+    </Button>
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -128,7 +141,10 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     >
       <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className="grid gap-5" noValidate>
         {others.length === 0 ? (
-          <p className="text-sm text-muted">{t('No other file is open. Open the file to add from, then come back here.')}</p>
+          <>
+            <p className="text-sm text-muted">{t('No other file is open. Open the file to add from: this one stays as it is until you press Add.')}</p>
+            {openAnother}
+          </>
         ) : (
           <>
             <Labelled label={t('From')}>
@@ -141,6 +157,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
                 ))}
               </select>
             </Labelled>
+            {!other && openAnother}
             <fieldset className="grid gap-2">
               <legend className="mb-1 text-sm font-semibold">{t('Add')}</legend>
               <Way name={id} on={how === 'add_cases'} choose={() => setHow('add_cases')} label={t('Its cases, below these')} hint={t('Other people asked the same questions, such as a new wave.')} />

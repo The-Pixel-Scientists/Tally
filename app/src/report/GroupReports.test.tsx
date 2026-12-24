@@ -83,7 +83,8 @@ describe('One file for each group', () => {
     expect(within(dialog).getByText(/fewer than 30 cases/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Make 3 files' }));
 
-    const done = await screen.findByRole('dialog', { name: 'Made 2 files, in Sample survey by Region.zip.' });
+    const done = await screen.findByRole('dialog', { name: 'Made 2 files.' });
+    expect(within(done).getByText('In “Sample survey by Region.zip”.')).toBeTruthy();
     expect(ran.mock.calls.map((c) => c[2])).toEqual(['1', '2', '3']);
     expect(made.mock.calls.map((c) => [c[1].format, c[1].made])).toEqual([['docx', 'made-1'], ['docx', 'made-2']]);
     expect(saved).toHaveBeenCalledWith('Sample survey by Region.zip');

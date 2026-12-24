@@ -36,7 +36,7 @@ def test_every_name_becomes_one_that_spss_takes(tmp_path):
     back, about, notes = written(tmp_path, df, *(variable(n) for n in odd))
     assert list(back.columns) == [new[n] for n in odd] and back.iloc[0].tolist() == list(range(len(odd)))
     assert about.column_names_to_labels["my_var"] == "my var" and not about.column_names_to_labels["Q1"], "the name it had is its label"
-    assert notes == ["SPSS does not take some of the names, so my var is my_var, my-var is my_var_2, 1st is v1st_2, _x is x, $pend is v$pend and 7 more."]
+    assert notes == ["SPSS does not take some of the names, so “my var” is now “my_var”, “my-var” is now “my_var_2”, “1st” is now “v1st_2”, “_x” is now “x”, “$pend” is now “v$pend” and 7 more."]
 
 
 def test_missing_codes_spss_has_room_for_and_those_it_has_not():
@@ -70,7 +70,7 @@ def test_a_csv_comes_back_from_spss_as_it_was(client, tmp_path):
     for change in ({"name": "Home_town", "missing": ["99"]}, {"name": "To", "label": "Satisfaction", "measure": "ordinal", "values": {"1": "Very", "2": "Not very", "9": "Refused"}, "missing": [9]}):
         assert client.post(f"{url}/transform", json={"op": "variable", **change}).status_code == 200
     sent = client.get(f"{url}/download?format=sav")
-    note = "SPSS does not take some of the names, so To is To_."
+    note = "SPSS does not take some of the names, so “To” is now “To_”."
     assert json.loads(unquote(sent.headers["x-notes"])) == [note]
     path = tmp_path / "visits back.sav"
     assert client.post(f"{url}/download", json={"format": "sav", "path": str(path)}).json() == {"saved": str(path), "notes": [note]}

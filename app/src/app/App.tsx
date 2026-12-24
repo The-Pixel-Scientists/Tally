@@ -7,7 +7,8 @@ import { PluginDialog } from '../plugins/PluginDialog.tsx';
 import { NotSavedDialog } from '../shell/NotSavedDialog.tsx';
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
-import { isWindows } from '../ui/icons.tsx';
+import { ownWindow } from '../shell/ownWindow.ts';
+import { isMac, isWindows } from '../ui/icons.tsx';
 import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 
 import { AnalyseWorkspace } from '../analyse/AnalyseWorkspace.tsx';
@@ -44,7 +45,7 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, file, unsaved, files } = useStore();
+  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, file, unsaved, files } = useStore();
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
@@ -61,6 +62,13 @@ function Window() {
   // The shell's listeners are set once; they reach the newest save through this.
   const saveRef = useRef(saveProject);
   saveRef.current = saveProject;
+  /** Undo, from its key or the Edit menu (#396). Behind a dialog nothing is changed unseen. */
+  const undoRef = useRef(() => {});
+  undoRef.current = () => {
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && typing(at)) undoTyping(at);
+    else if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) undoLast();
+  };
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [preferences, setPreferences] = useState(false);
@@ -98,6 +106,7 @@ function Window() {
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void saveRef.current();
+        else if (action === 'undo') undoRef.current();
         else {
           setWorkspace(action.replace('workspace-', '') as Workspace);
           focusWorkspace();
@@ -112,6 +121,14 @@ function Window() {
       stop?.();
     };
   }, [desktop, openPath, setWorkspace, say]);
+
+  useEffect(() => (desktop ? ownWindow() : undefined), [desktop]);
+
+  // The dialog that adds from another file has a button to open one (#390).
+  useEffect(() => {
+    window.addEventListener('tally:open', openFile);
+    return () => window.removeEventListener('tally:open', openFile);
+  }, [openFile]);
 
   // The DuckDB offer's button opens Preferences, where the add-on is (#137).
   useEffect(() => {
@@ -131,7 +148,7 @@ function Window() {
     if (!desktop || !isWindows()) return;
     const onKey = (e: KeyboardEvent) => {
       const item = menuItemFor(e);
-      if (!item) return;
+      if (!item || (item === 'undo' && typing(e.target))) return; // the text box undoes its own typing
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) void chooseMenuItem(item).catch((error: unknown) => say(error instanceof Error ? error.message : String(error), 'danger'));
@@ -167,6 +184,10 @@ function Window() {
         // The shell's File menu owns Ctrl+S and Ctrl+Shift+S in the desktop app.
         e.preventDefault();
         void saveRef.current({ as: e.shiftKey });
+      } else if (key === 'z' && !e.shiftKey && !typing(e.target)) {
+        // Where the shell's Edit menu has taken the key it does not come here.
+        e.preventDefault();
+        undoRef.current();
       } else if (!desktop && key === '/') {
         e.preventDefault();
         setShortcuts(true);
@@ -223,6 +244,12 @@ export function App({ engine }: { engine?: Engine }) {
 }
 
 /** Whether a key pressed here would type into something. */
+/** The typing in a text box, taken back a step from the Edit menu. The Report's writing has its own undo, on the same key. */
+function undoTyping(box: HTMLElement) {
+  const key = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: !isMac, metaKey: isMac, bubbles: true, cancelable: true });
+  if (box.isContentEditable ? box.dispatchEvent(key) : true) document.execCommand('undo');
+}
+
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;

@@ -43,6 +43,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("shortcuts", "Keyboard Shortcuts"),
     ("save", "Save"),
     ("preferences", "Preferences…"),
+    ("undo", "Undo"),
 ];
 
 const OPEN: &str = "open";
@@ -68,6 +69,7 @@ const WITH_KEYS: &[&str] = &[
     QUIT,
     "preferences",
     "shortcuts",
+    "undo",
 ];
 
 #[derive(Clone, Debug, Serialize)]
@@ -188,7 +190,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&item(QUIT, "Quit Tally", Some("CmdOrCtrl+Q"))?);
 
     let edit = SubmenuBuilder::new(app, "Edit")
-        .undo()
+        // Ours and not the system's, which knows only about typing: the page
+        // undoes the typing in a text box, and elsewhere the last change to the data (#396).
+        .item(&item("undo", "Undo", Some("CmdOrCtrl+Z"))?)
         .redo()
         .separator()
         .cut()

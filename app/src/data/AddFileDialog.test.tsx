@@ -3,7 +3,7 @@
 // Another file added to the open one: what the engine says will happen is
 // shown first, and nothing is added while a question is open.
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
@@ -98,4 +98,36 @@ it('offers words that differ only in their capitals as one answer, and takes no 
   expect(what).toHaveProperty('value', 'same');
   await user.selectOptions(what, 'Different answers: count them apart');
   await waitFor(() => expect(look.mock.lastCall?.[1]).toMatchObject({ answers: { gender: 'different' } }));
+});
+
+it('opens the other file from the dialog, and this file stays the one shown (#390)', async () => {
+  const user = userEvent.setup();
+  const engine = recordedEngine(recording as unknown as Recording);
+  const [mine] = await engine.files();
+  let brought = false;
+  vi.spyOn(engine, 'files').mockImplementation(async () => (brought ? [mine!, { ...mine!, id: 'WAVE2', name: 'Survey 2026', rows: 500 }] : [mine!]));
+  vi.spyOn(engine, 'upload').mockImplementation(async () => {
+    brought = true;
+    return { ...(recording.file as unknown as DataFile), id: 'WAVE2', name: 'Survey 2026' };
+  });
+  const look = vi.spyOn(engine, 'lineUp').mockResolvedValue(FOUND);
+  const { container } = render(<App engine={engine} />);
+  await screen.findByRole('grid');
+  await user.click(screen.getByRole('button', { name: 'Change' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Add cases or variables from another file…' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add cases or variables from another file' });
+  expect(within(dialog).getByText(/No other file is open/)).toBeTruthy();
+
+  const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const asked = vi.spyOn(picker, 'click').mockImplementation(() => {});
+  await user.click(within(dialog).getByRole('button', { name: 'Open a file…' }));
+  expect(asked).toHaveBeenCalledOnce();
+  // As the browser's own picker hands it over, with no press outside the dialog.
+  fireEvent.change(picker, { target: { files: [new File(['a\n1\n'], 'Survey 2026.csv', { type: 'text/csv' })] } });
+  await waitFor(() => expect(engine.upload).toHaveBeenCalledOnce());
+  await waitFor(() => expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'From' }).value).toBe('WAVE2'));
+  await waitFor(() => expect(look).toHaveBeenCalledWith(mine!.id, expect.objectContaining({ other: 'WAVE2', there: 'Survey 2026' })));
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Sample survey');
 });

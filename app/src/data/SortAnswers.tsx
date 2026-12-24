@@ -119,11 +119,13 @@ export function SortAnswers({ file, onClose }: { file: DataFile; onClose: () => 
     );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-end gap-x-5 gap-y-3 border-b border-divider px-7 py-4">
+    // Measured by its own width and in the size of its text, not by the window's: with the largest text a small window
+    // stacks the two halves, and one too short for both scrolls as a whole. The bar at the foot is always in view (#389).
+    <div className="@container flex min-h-0 flex-1 scroll-pb-16 flex-col overflow-y-auto">
+      <div className="flex flex-wrap items-end gap-x-3.5 gap-y-3 border-b border-divider px-7 py-3">
         <label className="grid gap-1 text-sm font-semibold">
           {t('Answers to')}
-          <select value={question} onChange={(e) => setQuestion(e.target.value)} className={cx(input, 'max-w-72')}>
+          <select value={question} onChange={(e) => setQuestion(e.target.value)} className={cx(input, 'max-w-64')}>
             <option value="">{t('Choose a question')}</option>
             {questions.map((v) => (
               <option key={v.name} value={v.name}>
@@ -147,11 +149,6 @@ export function SortAnswers({ file, onClose }: { file: DataFile; onClose: () => 
         )}
         {current && <Settings draft={current} keep={keep} />}
         <div className="ml-auto flex items-center gap-2">
-          {current?.changed && (
-            <span id={`${id}-unsaved`} className="text-xs text-muted">
-              {t('Not saved yet')}
-            </span>
-          )}
           <Button onClick={onClose}>{t('Close')}</Button>
           {current && <Save draft={current} question={question} onSaved={saved} />}
         </div>
@@ -164,7 +161,7 @@ export function SortAnswers({ file, onClose }: { file: DataFile; onClose: () => 
           {plural(current.look.behind, '{n} case was added after this was saved, and is not in the sorting. Save to put it in.', '{n} cases were added after this was saved, and are not in the sorting. Save to put them in.')}
         </p>
       )}
-      {current && <Board key={`${at} ${current.look.into ?? ''}`} draft={current} keep={keep} />}
+      {current && <Board key={`${at} ${current.look.into ?? ''}`} draft={current} keep={keep} unsavedId={`${id}-unsaved`} />}
     </div>
   );
 }
@@ -208,7 +205,7 @@ function Save({ draft, question, onSaved }: { draft: Draft; question: string; on
   );
 }
 
-function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
+function Board({ draft, keep, unsavedId }: { draft: Draft; keep: (d: Draft) => void; unsavedId: string }) {
   const id = useId();
   const { look, categories, sorted, many } = draft;
   const [search, setSearch] = useState('');
@@ -305,6 +302,17 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
     put(some, c);
   }
 
+  /** The same keys on the box that ticks every answer shown: for those ticked, or a word on why nothing moved (#390). */
+  function onAllKey(event: KeyboardEvent<HTMLInputElement>) {
+    const c = /^[1-9]$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey ? categories[Number(event.key) - 1] : undefined;
+    if (!c) return;
+    event.preventDefault();
+    if (chosen.length === 0) return setSaid(t('Nothing is ticked yet. Tick answers first, then press {n}.', { n: event.key }));
+    // With none left to show the box cannot hold the keyboard, so the Show list takes it.
+    if (show === 'waiting' && chosen.length === found.length) focusNext.current = 0;
+    put(chosen, c);
+  }
+
   const toggle = (key: string) =>
     setTicked((was) => {
       const next = new Set(was);
@@ -314,18 +322,19 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
   const all = found.length > 0 && chosen.length === found.length;
 
   return (
-    <div className="grid min-h-0 flex-1 max-md:auto-rows-max max-md:overflow-y-auto md:grid-cols-[minmax(0,1fr)_19rem]">
-      <section aria-labelledby={`${id}-answers`} className="flex min-h-0 flex-col border-divider max-md:border-b md:border-r">
-        <div className="flex flex-wrap items-end gap-3 px-7 pt-4 pb-3">
+    <div className="flex flex-1 flex-col @2xl:min-h-88">
+      <div className="grid flex-1 @2xl:min-h-0 @2xl:grid-cols-[minmax(0,1fr)_18rem] @2xl:grid-rows-[minmax(0,1fr)]">
+      <section aria-labelledby={`${id}-answers`} className="flex min-h-0 min-w-0 flex-col border-divider @max-2xl:border-b @2xl:border-r">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-7 py-2.5">
           <h2 id={`${id}-answers`} className="sr-only">
             {t('Answers')}
           </h2>
-          <label className="grid min-w-40 flex-1 gap-1 text-sm font-semibold">
-            {t('Find')}
-            <input type="search" value={search} onChange={(e) => (setSearch(e.target.value), setMost(DRAWN))} placeholder={t('A word in the answer')} className={input} />
+          <label className="min-w-36 flex-1 text-sm">
+            <span className="sr-only">{t('Find')}</span>
+            <input type="search" value={search} onChange={(e) => (setSearch(e.target.value), setMost(DRAWN))} placeholder={t('Find a word')} className={cx(input, 'w-full')} />
           </label>
-          <label className="grid gap-1 text-sm font-semibold">
-            {t('Show')}
+          <label className="min-w-0 text-sm">
+            <span className="sr-only">{t('Show')}</span>
             <select ref={showing} value={String(show)} onChange={(e) => (setShow(/^\d+$/.test(e.target.value) ? Number(e.target.value) : (e.target.value as 'all' | 'waiting' | 'several')), setMost(DRAWN))} className={cx(input, 'max-w-48')}>
               <option value="waiting">{t('Not sorted yet')}</option>
               <option value="all">{t('Every answer')}</option>
@@ -340,12 +349,12 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
         </div>
         <div className="flex min-h-control items-center gap-3 border-y border-divider bg-sunken px-7 text-sm">
           <label className="flex cursor-pointer items-center gap-2.5">
-            <input type="checkbox" checked={all} disabled={found.length === 0} onChange={() => setTicked(all ? new Set() : new Set(found.map((a) => a.key)))} className="size-4 accent-(--color-accent)" />
+            <input type="checkbox" onKeyDown={onAllKey} checked={all} disabled={found.length === 0} onChange={() => setTicked(all ? new Set() : new Set(found.map((a) => a.key)))} className="size-4 accent-(--color-accent)" />
             {plural(found.length, 'The {n} answer shown', 'All {n} answers shown')}
           </label>
           <span className="ml-auto text-muted">{chosen.length > 0 ? plural(chosen.length, '{n} ticked', '{n} ticked') : ''}</span>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto max-md:max-h-96">
+        <div className="min-h-0 flex-1 overflow-y-auto @max-2xl:max-h-96">
           {found.length === 0 && (
             <p className="px-7 py-6 text-muted">{words.length > 0 ? t('No answer here has those words.') : show === 'waiting' ? t('Every answer is sorted.') : t('No answer is in this category yet.')}</p>
           )}
@@ -379,7 +388,7 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
           )}
         </div>
       </section>
-      <section ref={kinds} aria-labelledby={`${id}-categories`} className="flex min-h-0 flex-col gap-3 px-5 py-4 md:overflow-y-auto">
+      <section ref={kinds} aria-labelledby={`${id}-categories`} className="flex min-h-0 min-w-0 flex-col gap-3 px-5 py-3 @2xl:overflow-y-auto">
         <h2 id={`${id}-categories`} className="font-semibold">
           {t('Categories')}
         </h2>
@@ -404,24 +413,33 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
           taken={categories.map((c) => c.label.toLocaleLowerCase())}
           onAdd={(label) => change({ categories: [...categories, { code: Math.max(0, ...categories.map((c) => c.code), ...look.categories.map((c) => c.code)) + 1, label }] }, t('{category} added.', { category: label }))}
         />
-        <div className="mt-auto grid gap-2 border-t border-divider pt-3 text-sm">
+        {!many && several > 0 && (
+          <p className="rounded-md bg-warning-soft px-2.5 py-1.5 text-sm">{plural(several, '{n} answer is in more than one category. Leave it in one before you save.', '{n} answers are in more than one category. Leave each in one before you save.')}</p>
+        )}
+      </section>
+      </div>
+      {/* Messages go to the top of the window while this is here, or the one that follows a move would lie over it. */}
+      <div data-toasts-clear className="sticky bottom-0 z-10 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-divider bg-surface px-7 py-1.5 text-sm">
+        <progress value={look.cases - waitingCases} max={Math.max(look.cases, 1)} aria-label={t('Cases sorted')} className="h-1.5 w-20 accent-(--color-accent) @max-4xl:hidden" />
+        <div className="min-w-56 flex-1 leading-tight">
           <p>
             {waiting.length === 0
               ? t('Every answer is sorted.')
               : plural(waiting.length, '{n} answer left to sort, from {cases}.', '{n} answers left to sort, from {cases}.', { cases: plural(waitingCases, '{n} case', '{n} cases') })}
           </p>
-          {!many && several > 0 && (
-            <p className="rounded-md bg-warning-soft px-2.5 py-1.5">{plural(several, '{n} answer is in more than one category. Leave it in one before you save.', '{n} answers are in more than one category. Leave each in one before you save.')}</p>
-          )}
-          <progress value={look.cases - waitingCases} max={Math.max(look.cases, 1)} aria-label={t('Cases sorted')} className="h-1.5 w-full accent-(--color-accent)" />
-          <Button onClick={takeBack} aria-disabled={draft.before.length === 0 || undefined}>
-            {t('Take back the last move')}
-          </Button>
+          <p aria-live="polite" className="text-xs text-muted">
+            {said}
+          </p>
         </div>
-        <p aria-live="polite" className="sr-only">
-          {said}
-        </p>
-      </section>
+        {draft.changed && (
+          <span id={unsavedId} className="text-xs text-muted">
+            {t('Not saved yet')}
+          </span>
+        )}
+        <Button onClick={takeBack} aria-disabled={draft.before.length === 0 || undefined}>
+          {t('Take back the last move')}
+        </Button>
+      </div>
     </div>
   );
 }

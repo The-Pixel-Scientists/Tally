@@ -19,6 +19,7 @@ import type { Guide as GuideState } from '../app/store.tsx';
 import type { Caution, Check, Goal, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { counted } from '../data/missing.ts';
 import { OptionField } from './OptionField.tsx';
 import { defaults, missing, RECORDED, undecided } from './spec.ts';
 import { SlotPicker } from './SlotPicker.tsx';
@@ -43,7 +44,7 @@ function roleSlot(role: Goal['roles'][number]): Slot {
 }
 
 export function Guide() {
-  const { catalogue, guide, setGuide, file } = useStore();
+  const { catalogue, guide, setGuide } = useStore();
   const heading = useRef<HTMLHeadingElement>(null);
   const goal = catalogue?.goals.find((g) => g.id === guide.goal) ?? null;
 
@@ -51,15 +52,6 @@ export function Guide() {
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, [guide.step]);
-
-  // A different file has different variables: start again.
-  const fileId = file?.id;
-  const seen = useRef(fileId);
-  useEffect(() => {
-    if (seen.current === fileId) return;
-    seen.current = fileId;
-    setGuide({ step: 'goal', goal: null, slots: {} });
-  }, [fileId, setGuide]);
 
   if (!catalogue) return null;
   const go = (step: GuideState['step']) => setGuide({ ...guide, step });
@@ -201,7 +193,8 @@ function Look({ goal }: { goal: Goal }) {
       <ul className="flex flex-col gap-3">
         {variables.map((v) => {
           const findings = (check?.findings ?? []).filter((f) => f.vars.some((x) => x.name === v.name));
-          const valid = v.stats?.valid ?? file.rows;
+          const said = v.stats && counted(v);
+          const valid = said?.valid ?? file.rows;
           const gone = file.rows - valid;
           const labels = Object.keys(v.values ?? {}).length;
           return (
@@ -242,10 +235,10 @@ function Look({ goal }: { goal: Goal }) {
                   <dt className="text-muted">{t('Missing')}</dt>
                   <dd className="font-semibold">{gone.toLocaleString(locale())}</dd>
                 </div>
-                {v.stats?.distinct !== undefined && (
+                {said?.distinct !== undefined && (
                   <div className="flex gap-1.5">
                     <dt className="text-muted">{t('Different values')}</dt>
-                    <dd className="font-semibold">{v.stats.distinct.toLocaleString(locale())}</dd>
+                    <dd className="font-semibold">{said.distinct.toLocaleString(locale())}</dd>
                   </div>
                 )}
                 {labels > 0 && (
@@ -447,7 +440,8 @@ function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
         {ask && asked && (
           <div ref={asking} className="flex flex-col gap-2 rounded-lg bg-sunken p-4">
             <OptionField option={{ ...asked, hint: ask.text }} value={options[asked.id] ?? null} onChange={decide} />
-            {ask.start !== undefined && waiting && (
+            {/* Stays once a value is typed, so that Run does not move from under the pointer (#398). */}
+            {ask.start !== undefined && (
               <Button className="self-start" onClick={() => decide(ask.start!)}>
                 {t('Use {n}', { n: ask.start.toLocaleString(locale(), { maximumSignificantDigits: 6 }) })}
               </Button>

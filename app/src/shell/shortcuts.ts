@@ -22,6 +22,7 @@ const menuKeys: Record<string, string> = {
   q: 'quit',
   ',': 'preferences',
   '/': 'shortcuts',
+  z: 'undo',
 };
 
 /** The menu item a key press stands for, if any. Ctrl with Alt is AltGr, which types a character. */
@@ -49,6 +50,7 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
         { keys: [mod, 'S'], does: t('Save the file as a project') },
         { keys: [mod, 'Shift', 'S'], does: t('Save the project somewhere new') },
         ...(desktop ? [{ keys: [mod, 'Shift', 'N'], does: t('Open a new window') }] : []),
+        { keys: [mod, 'Z'], does: t('Undo the last change to the data, or in a text box the typing') },
         { keys: [mod, ','], does: t('Open Preferences') },
         { keys: ['?'], does: t('Show these shortcuts') },
         { keys: [mod, '/'], does: t('Show these shortcuts, even while typing') },

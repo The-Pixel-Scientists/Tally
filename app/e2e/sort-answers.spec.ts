@@ -84,6 +84,20 @@ test('open-text answers are sorted into categories, saved and taken up again', a
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('textbox', { name: 'New category' })).toBeInViewport({ ratio: 1 });
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'sort-small.png') });
+  // At the largest text size too, an answer can be read, and the last move taken back (#389).
+  await page.keyboard.press('Control+,');
+  await page.getByRole('dialog', { name: 'Preferences' }).getByRole('radio', { name: 'Largest' }).check({ force: true });
+  await page.keyboard.press('Escape');
+  await page.getByRole('combobox', { name: 'Show' }).selectOption('all');
+  await box(/^Rude staff/).focus();
+  await page.keyboard.press('3');
+  await expect(page.getByRole('button', { name: 'Take back the last move' })).toBeInViewport({ ratio: 1 });
+  await box(/^No parking/).scrollIntoViewIfNeeded();
+  await expect(box(/^No parking/)).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Take back the last move' }).click();
+  await page.keyboard.press('Control+,');
+  await page.getByRole('dialog', { name: 'Preferences' }).getByRole('radio', { name: 'Standard' }).check({ force: true });
+  await page.keyboard.press('Escape');
   // As narrow as a phone, or a small window with the text very large, nothing is pushed off the side.
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);

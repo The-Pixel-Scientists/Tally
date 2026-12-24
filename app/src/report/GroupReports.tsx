@@ -165,8 +165,9 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
     setDoing(null);
     const where = folder ? fileName(folder) : `${set}.zip`;
     setTold({
-      headline: made ? plural(made, 'Made {n} file, in {where}.', 'Made {n} files, in {where}.', { where }) : t('No files were made.'),
+      headline: made ? plural(made, 'Made {n} file.', 'Made {n} files.') : t('No files were made.'),
       lines: [
+        ...(made ? [folder ? t('In the folder “{where}”.', { where }) : t('In “{where}”.', { where })] : []),
         ...(failed ? [failed] : stop.current ? [t('You stopped it there.')] : []),
         ...[...missed].map(([what, where]) => t('Left out for {groups}. {what}', { groups: where.join(', '), what })),
         ...[...flat.values()].map((f) => t('{result} had nothing to compare for {groups}: everyone there has the same answer to {variable}, or none.', { result: f.result, groups: f.groups.join(', '), variable: f.variable })),
