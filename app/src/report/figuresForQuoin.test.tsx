@@ -3,7 +3,7 @@
 // The figures a document takes from the Report (#407): sent with every save
 // of the project, and as a download of their own.
 
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
@@ -15,6 +15,7 @@ import type { Recording } from '../engine/recorded.ts';
 import type { DataFile } from '../engine/types.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import { reloadThemes } from './theme.ts';
+import { chooseUnder } from '../ui/menu.testing.ts';
 
 let store: ReturnType<typeof useStore>;
 let engine: Engine;
@@ -71,8 +72,7 @@ it('downloads the figures on their own, for a writer without the data', async ()
   });
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-  await user.click(screen.getByRole('button', { name: /^Download/ }));
-  await user.click(await screen.findByRole('menuitem', { name: /^Figures for Quoin/ }));
+  await chooseUnder(user, /^Download/, /^More kinds/, /^Figures for Quoin/);
   await waitFor(() => expect(clicked).toHaveBeenCalledWith('Sample survey figures.json'));
   const asked = made.mock.calls[0]![1];
   expect(asked.format).toBe('figures');

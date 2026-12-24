@@ -66,7 +66,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "chart", "grid", "net", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm"]
+MODULES = ["describe", "chart", "grid", "net", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm", "paths"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
@@ -127,7 +127,7 @@ class Slot:
 class Opt:
     id: str
     label: str
-    type: str = "check"                 # check, select, number, text, checks, targets, groups
+    type: str = "check"                 # check, select, number, text, checks, targets, groups, paths
     default: object = None
     choices: tuple = ()                 # (value, label) pairs for select and checks
     hint: str = ""
@@ -139,13 +139,16 @@ class Opt:
     # the options under which it is their combinations that are asked for, and the slot with the weight to start from
     of: str = ""
     # (and of a groups option, which sorts that slot's variables into named groups, clean_groups)
+    # (and of a paths option, which says what leads to what among that slot's variables, clean_paths; with_: the groups
+    # option whose groups can be led to and from as well)
+    with_: str = ""
     crossed_when: dict | None = None
     start_from: str = ""
     required: str = ""                  # for a number the person has to decide on: what to say while its box is empty, where others go back to the default
     above: float | None = None          # and the number it must be more than
 
     def to_dict(self):
-        more = {"of": self.of, "crossed_when": {k: [v] for k, v in (self.crossed_when or {}).items()}, "start_from": self.start_from} if self.type == "targets" else {"of": self.of} if self.type == "groups" else {}
+        more = {"of": self.of, "crossed_when": {k: [v] for k, v in (self.crossed_when or {}).items()}, "start_from": self.start_from} if self.type == "targets" else {"of": self.of} if self.type == "groups" else {"of": self.of, "with": self.with_} if self.type == "paths" else {}
         return {"id": self.id, "label": self.label, "type": self.type, "default": self.default,
                 "choices": [{"value": v, "label": l} for v, l in self.choices], "hint": self.hint, "min": self.min, "max": self.max,
                 "show_if": self.shown_when(), "levels_of": self.levels_of, **({"required": self.required, "above": self.above} if self.required else {}), **more}
@@ -763,6 +766,7 @@ def clean_targets(label: str, raw) -> list[dict] | None:
 # What an option that is more than one value takes, for a program that asks (assistant.py).
 FORMS = {
     "groups": '[{"name": "Trust", "items": ["q1", "q2", "q3"]}, {"name": "Worry", "items": ["q4", "q5"]}]: every variable in the slot, by name, in at least one group',
+    "paths": '[{"to": "Support", "from": ["Trust", "age"]}]: one entry for each thing that something leads to, by name: a variable in the slot, or a group named in the groups option (Factor 1, Factor 2 and so on where it was given no name)',
     "targets": '[{"vars": ["gender"], "cells": [{"at": ["1"], "share": 51}, {"at": ["2"], "share": 49}]}]: one entry for each variable in the slot (one for them all when it asks for combinations), and in it a figure for each category, by its code as text',
 }
 
@@ -781,6 +785,32 @@ def clean_groups(label: str, raw, names: list[str]) -> list[dict] | None:
     if strange:
         raise Problem(f"{strange[1]} is under {f'“{strange[0]}”' if strange[0] else 'a group'} in “{label}”, but is not one of the variables chosen.")
     return out
+
+
+def clean_paths(label: str, raw, names: list[str]) -> list[dict]:
+    """A paths option as it is kept: [{"to": "Support", "from": ["Trust",
+    "age"]}, ...], each thing led to once. names: what there is to choose
+    from. Anything else is refused, as a groups option's is."""
+    if not raw:
+        return []
+    if not isinstance(raw, list) or len(raw) > 200 or not all(isinstance(g, dict) and isinstance(g.get("to"), str) and isinstance(g.get("from"), list) and all(isinstance(n, str) for n in g["from"]) for g in raw):
+        raise Problem(f"“{label}” takes a list such as {FORMS['paths'].split(']: ')[0]}].")
+    out: dict[str, list[str]] = {}
+    for g in raw:
+        to = " ".join(g["to"].split())
+        for n in [to, *g["from"]]:
+            if " ".join(n.split()) not in names:
+                raise Problem(f"{n or 'Something with no name'} is in “{label}”, but is not one of the variables or factors in the model.")
+        held = out.setdefault(to, [])
+        held += [x for n in g["from"] if (x := " ".join(n.split())) not in held]
+        if to in held:
+            raise Problem(f"{to} cannot lead to itself.")
+    return [{"to": to, "from": by} for to, by in out.items() if by]
+
+
+def group_names(groups: list[dict] | None, items: list[str]) -> list[str]:
+    """What a groups option's groups are called: a name of their own, or their number."""
+    return [g["name"] or f"Factor {j + 1}" for j, g in enumerate(groups or [{"name": ""}])] if items else []
 
 
 def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
@@ -836,6 +866,9 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
             v = clean_targets(o.label, v)
         elif o.type == "groups":
             v = clean_groups(o.label, v, slots.get(o.of) or [])
+        elif o.type == "paths":
+            grouped = next((x for x in proc.options if x.id == o.with_), None)
+            v = clean_paths(o.label, v, (group_names(options.get(o.with_), slots.get(grouped.of) or []) if grouped else []) + (slots.get(o.of) or []))
         else:
             v = "" if v is None else str(v)[:2000]
         options[o.id] = v

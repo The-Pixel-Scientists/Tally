@@ -9,6 +9,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 const NAME = 'e2e method';
 
@@ -51,6 +52,7 @@ test('the method under a result can be read in R', async ({ page }) => {
   await expect(page.getByText('library(survey)')).toBeVisible();
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await settled(page);
     const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
     expect(violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
     if (process.env['TALLY_SHOTS']) await page.screenshot({ path: `${process.env['TALLY_SHOTS']}/method-${colorScheme}.png` });

@@ -10,7 +10,9 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { setSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
+import { ALSO_CALLED } from '../analyse/alsoCalled.ts';
 import { useStore } from '../app/store.tsx';
+import { CHANGES, OWN } from '../data/changes.ts';
 import { Icon, Kbd, MeasureIcon } from '../ui/icons.tsx';
 import type { IconName } from '../ui/icons.tsx';
 import type { Measure } from '../engine/types.ts';
@@ -46,7 +48,7 @@ export function score(text: string, query: string): number {
 }
 
 export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, onPreferences }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
-  const { catalogue, file, setWorkspace, chooseProcedure, results, openSample, startEmpty } = useStore();
+  const { catalogue, file, setWorkspace, chooseProcedure, results, openSample, startEmpty, setWantedChange } = useStore();
   const language = useLanguage();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -86,8 +88,21 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
       detail: tr(p.question),
       icon: 'analyse',
       // Its English name finds it too: that is how many people learnt it.
-      words: [families.get(p.family) ?? '', p.about].map((x) => tr(x)).concat(p.title, p.question).join(' '),
+      words: [families.get(p.family) ?? '', p.about, ALSO_CALLED[p.id] ?? ''].map((x) => tr(x)).concat(p.title, p.question).join(' '),
       run: () => chooseProcedure(p.id),
+    }));
+    // The changes to the data, each by its name in the Change menu.
+    const changes: Command[] = (file ? [...CHANGES.map((c) => ({ title: c.title, about: c.about })), ...Object.values(OWN).map((title) => ({ title, about: '' }))] : []).map(({ title, about }) => ({
+      id: `c-${title}`,
+      group: t('Change the data'),
+      title: `${tr(title)}…`,
+      detail: tr(about) || undefined,
+      icon: 'edit',
+      words: title,
+      run: () => {
+        setWorkspace('data');
+        setWantedChange(title);
+      },
     }));
     const variables: Command[] = (file?.variables ?? []).map((v) => ({
       id: `v-${v.name}`,
@@ -97,11 +112,11 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
       measure: v.measure,
       run: () => setWorkspace('data'),
     }));
-    return [...go, ...actions, ...analyses, ...variables];
-  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences, openSample, startEmpty, language]);
+    return [...go, ...actions, ...changes, ...analyses, ...variables];
+  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences, openSample, startEmpty, setWantedChange, language]);
 
   const shown = useMemo(() => {
-    if (!query.trim()) return commands.filter((c) => !c.id.startsWith('v-')).slice(0, 14);
+    if (!query.trim()) return commands.filter((c) => !/^[vc]-/.test(c.id)).slice(0, 14);
     return commands
       .map((c) => ({ c, s: score(c.title, query) * 3 + score(`${c.title} ${c.detail ?? ''} ${c.words ?? ''}`, query) }))
       .filter((x) => x.s > 0)

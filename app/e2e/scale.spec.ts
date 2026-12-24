@@ -33,6 +33,9 @@ test('makes a scale with no pointer, and says which question runs against the re
     await page.getByRole('button', { name: 'Change', exact: true }).focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('menu')).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /^Variables/ })).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('menuitem', { name: 'Compute a variable…' })).toBeFocused();
     await page.keyboard.type('Make a scale');
     await expect(page.getByRole('menuitem', { name: 'Make a scale…' })).toBeFocused();
     await page.keyboard.press('Enter');

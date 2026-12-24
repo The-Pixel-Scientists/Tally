@@ -16,10 +16,12 @@ import { useNarrow } from '../app/narrow.ts';
 import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { ALSO_CALLED } from './alsoCalled.ts';
 import { OptionField } from './OptionField.tsx';
 import { GroupsField } from './GroupsField.tsx';
+import { PathsField } from './PathsField.tsx';
 import { TargetsField } from './TargetsField.tsx';
-import { crossed, defaults, emptySlot, missing, RECORDED, shown, toRun } from './spec.ts';
+import { crossed, defaults, emptySlot, heldPaths, missing, RECORDED, shown, thingsOf, toRun, withoutFactor } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 import { SpecWarnings } from './SpecWarnings.tsx';
@@ -52,7 +54,7 @@ export function AnalyseWorkspace() {
       .map((f) => ({
         family: f,
         procedures: catalogue.procedures.filter(
-          (p) => p.family === f.id && (!q || [p.title, p.question, tr(p.title), tr(p.question)].some((x) => x.toLowerCase().includes(q))),
+          (p) => p.family === f.id && (!q || [p.title, p.question, tr(p.title), tr(p.question), tr(ALSO_CALLED[p.id] ?? '')].some((x) => x.toLowerCase().includes(q))),
         ),
       }))
       .filter((g) => g.procedures.length > 0);
@@ -227,7 +229,7 @@ function Overview() {
 }
 
 function ProcedureDialog({ procedure }: { procedure: Procedure }) {
-  const { file, run, cancelRun, engine, keptSetup, keepSetup, mode, say } = useStore();
+  const { file, run, cancelRun, engine, keptSetup, keepSetup, mode, say, plugins } = useStore();
   const filled = keptSetup(procedure.id);
   // A variable may have been renamed or deleted since the choices were kept.
   const [slots, setSlots] = useState<Record<string, string[]>>(() => {
@@ -251,7 +253,9 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   }, [keepSetup, procedure.id, slots, options]);
 
   const variables = file?.variables ?? [];
-  const needs = procedure.needs_file && !file ? t('Open a file first.') : missing(procedure, slots, options);
+  // A plugin runs in a Python of its own, which is a download (#417).
+  const noRoom = !!procedure.plugin && plugins.installed?.ready === false;
+  const needs = noRoom ? t('Get Python for plugins first.') : procedure.needs_file && !file ? t('Open a file first.') : missing(procedure, slots, options);
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
   const preview = usePreview({ engine, file, procedure: procedure.id, slots, options: toRun(procedure, slots, options), needs, cannotRun: cannotReplay, running });
 
@@ -331,7 +335,27 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
                     />
                   );
                 if (option.type === 'groups')
-                  return <GroupsField key={option.id} option={option} value={options[option.id] ?? null} vars={slots[option.of ?? ''] ?? []} onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))} />;
+                  return (
+                    <GroupsField
+                      key={option.id}
+                      option={option}
+                      value={options[option.id] ?? null}
+                      vars={slots[option.of ?? ''] ?? []}
+                      onChange={(v, removed) =>
+                        setOptions((o) => {
+                          // The paths to and from the factors keep to them.
+                          const paths = procedure.options.filter((x) => x.type === 'paths' && x.with === option.id);
+                          const kept = paths.map((x) => {
+                            const held = heldPaths(o[x.id], thingsOf(procedure, x, slots, o));
+                            return [x.id, removed === undefined ? held : withoutFactor(held, removed)] as const;
+                          });
+                          return { ...o, [option.id]: v, ...Object.fromEntries(kept) };
+                        })
+                      }
+                    />
+                  );
+                if (option.type === 'paths')
+                  return <PathsField key={option.id} option={option} value={options[option.id] ?? null} things={thingsOf(procedure, option, slots, options)} onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))} />;
                 const levelsName = option.levels_of ? slots[option.levels_of]?.[0] : undefined;
                 return (
                   <OptionField
@@ -351,6 +375,14 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
             <Notice tone="info" title={t('From the plugin {name} {version} by {author}', { name: procedure.plugin.name, version: procedure.plugin.version, author: procedure.plugin.author })}>
               {t('Tally has not checked its figures. It sees the variables you choose here, with the weight if it uses one and the name of each group if the file is split.')}
             </Notice>
+            {noRoom && (
+              <Notice tone="warning" title={t('This needs Python for plugins')} className="mt-3">
+                <p>{t('It is a separate download, made once, and is checked before it is installed.')}</p>
+                <Button className="mt-2" onClick={() => window.dispatchEvent(new CustomEvent('tally:preferences', { detail: 'pref-plugins' }))}>
+                  {t('Open Preferences at Plugins')}
+                </Button>
+              </Notice>
+            )}
           </div>
         )}
         <PreviewPanel preview={preview} />

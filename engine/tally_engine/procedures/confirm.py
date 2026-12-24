@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -54,6 +55,77 @@ def fit_word(m: dict) -> str:
     return "poorly"
 
 
+@dataclass
+class Gathered:
+    """The cases a model is fitted to."""
+    df: pd.DataFrame
+    X: np.ndarray
+    n: int
+    asked: int                      # cases there were
+    partly: int                     # that answered some but not all
+    with_gaps: bool                 # and count for those
+    points: list[int]               # different answers to each
+
+
+def gather(ctx, names: list[str], by: str | None, use: bool, word: str = "item") -> Gathered:
+    """The cases with an answer to every one of these, or with use, those
+    with any. Says plainly what no model could be fitted to."""
+    p = len(names)
+    df = ctx.frame(names + ([by] if by else []), drop=False, numeric=names)
+    asked = len(df)
+    holes = df[names].isna()
+    partly = int((holes.any(axis=1) & ~holes.all(axis=1)).sum())
+    with_gaps = use and partly > 0
+    df = df[~holes.all(axis=1)] if with_gaps else df.dropna(subset=names)
+    X = df[names].to_numpy(dtype="float64")
+    n = len(X)
+    if n <= p:
+        raise Problem(f"There are {n:,} cases with an answer to every {word}, too few for {p} {word}s." if not with_gaps else f"There are {n:,} cases with an answer, too few for {p} {word}s.")
+    if with_gaps:
+        if p > MOST_WITH_GAPS:
+            raise Problem(f"Cases that skipped some {word}s can be counted with up to {MOST_WITH_GAPS} {word}s, and this model has {p}. Leave those cases out, or take out some {word}s.")
+        have = (~np.isnan(X)).astype(float)
+        both = have.T @ have
+        if both.min() < FEWEST_TOGETHER:
+            i, k = np.unravel_index(int(np.argmin(both)), both.shape)
+            raise Problem(f"Only {int(both[i, k]):,} cases answered {names[i]}." if i == k else f"Only {int(both[i, k]):,} cases answered both {names[i]} and {names[k]}, too few to say how the two go together. Take one of them out.")
+    same = np.nanmax(X, axis=0) == np.nanmin(X, axis=0)
+    if same.any():
+        raise Problem(f"{names[int(np.argmax(same))]} is the same for every case, so it cannot {'measure' if word == 'item' else 'say'} anything.")
+    alike = pd.DataFrame(X).corr().to_numpy() if with_gaps else np.corrcoef(X, rowvar=False)
+    if np.any(np.abs(alike[np.tril_indices(p, -1)]) > 1 - 1e-12) or (not with_gaps and np.linalg.matrix_rank(alike) < p):
+        raise Problem(f"Some {word}s repeat one another exactly, so a model cannot tell them apart. Take one out.")
+    points = [len(np.unique(x[~np.isnan(x)])) for x in X.T]
+    return Gathered(df, X, n, asked, partly, with_gaps, points)
+
+
+def fit_tables(ctx, res: Result, r, fits: dict, got: Gathered, stepped: bool = False, one: str = "item") -> str:
+    """The test of a model and its measures of fit, and how well that is in a word."""
+    chi = r.test if r.df else 0.0
+    n, partly, with_gaps, missing = got.n, got.partly, got.with_gaps, got.asked - got.n
+    left_out = ""
+    if missing:
+        left_out = f"{missing:,} {'case was' if missing == 1 else 'cases were'} left out for lack of " + ("any answer." if with_gaps else f"an answer to every {one}.")
+        if not with_gaps and partly:
+            left_out += f" To count the {'one' if partly == 1 else f'{partly:,}'} that answered some, change “Cases that skipped some of the {one}s”."
+    how = "Weighted least squares on the correlations underneath the answers (WLSMV)" if stepped else "Robust maximum likelihood (MLR)" if r.robust else "Maximum likelihood"
+    res.table("Test of the model", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")] + ([col("scale", "Scaling correction")] if r.robust and not stepped else []) + [col("n", "N", "int")],
+              [{"chi": chi, "df": r.df, "p": r.p, "scale": r.scale, "n": n}],
+              [how + (f", weighted by {ctx.weight}." if ctx.weighted else "."), "The test asks whether the model fits exactly. With many cases it is significant for small faults too, so read it with the measures of fit." if r.df else f"The model uses up everything the {one}s can tell it (df = 0), so its fit cannot be tested.",
+               f"{partly:,} {'case' if partly == 1 else 'cases'} skipped some of the {one}s and {'counts' if partly == 1 else 'count'} for what {'it' if partly == 1 else 'they'} did answer ({'each pair of items uses the cases that answered both, which is fair only if skipping had nothing to do with the answers' if stepped else 'full information maximum likelihood'})." if with_gaps else "",
+               "Each item is read as cuts of something smooth underneath that follows a bell curve. The correlations are between those (polychoric), and the test is scaled and shifted to behave as chi-square does." if stepped else "", left_out])
+    word = fit_word(fits)
+    if r.df:
+        measures = [{"name": "Comparative fit index (CFI)", "value": fits["cfi"], "good": "0.95 or more"}, {"name": "Tucker-Lewis index (TLI)", "value": fits["tli"], "good": "0.95 or more"},
+                    {"name": "Error of approximation (RMSEA)", "value": fits["rmsea"], "lo": fits["lo"], "hi": fits["hi"], "good": "0.06 or less"},
+                    {"name": "Standardised residual (SRMR)", "value": fits["srmr"], "good": "0.08 or less"}]
+        if "aic" in fits and not ctx.weighted:
+            measures += [{"name": "AIC", "value": fits["aic"], "good": "Lower than another model's"}, {"name": "BIC", "value": fits["bic"], "good": "Lower than another model's"}]
+        res.table("Measures of fit", [col("name", "", "text"), col("value", "Value"), col("lo", "90% CI from"), col("hi", "to"), col("good", "Usually wanted", "text")], measures,
+                  [f"Chance of an RMSEA this high if it were really 0.05 or less: {fmt_p(fits['close'])}.", "CFI, TLI and RMSEA compare the correlations underneath with the model's as maximum likelihood would (Savalei 2021), so that the usual limits apply. The figures other programs take from the test itself tend to look better." if stepped else "CFI, TLI and RMSEA are worked out as if nobody had skipped anything, with Zhang and Savalei's correction, since gaps in the answers make a poor fit look better." if with_gaps else "CFI, TLI and RMSEA are the robust versions." if r.robust else "", "The usual limits are rules of thumb, not tests. A CFI or TLI of 0.90, an RMSEA of 0.08 and an SRMR of 0.10 are often accepted."])
+    return word
+
+
 @procedure(
     "cfa", "scale", "Confirmatory factor analysis", "Do the questions measure the things they were written to measure?",
     slots=[Slot("items", "Items", measures=("scale", "ordinal"), two=True, min=3, max=MOST_ITEMS, hint="Every question in the model. Say which factor each belongs to under Options."),
@@ -100,31 +172,8 @@ def cfa(ctx, slots, o):
         raise Problem(f"Answers can be read as ordered steps for up to {MOST_WITH_GAPS} items, and this model has {p}. Read them as numbers, or take out some items.")
     if by and p > MOST_WITH_GAPS:
         raise Problem(f"Groups can be compared on up to {MOST_WITH_GAPS} items, and this model has {p}. Take out the groups, or some items.")
-    df = ctx.frame(names + ([by] if by else []), drop=False, numeric=names)
-    asked = len(df)
-    holes = df[names].isna()
-    partly = int((holes.any(axis=1) & ~holes.all(axis=1)).sum())
-    with_gaps = o["gaps"] == "use" and partly > 0
-    df = df[~holes.all(axis=1)] if with_gaps else df.dropna(subset=names)
-    X = df[names].to_numpy(dtype="float64")
-    n = len(X)
-    if n <= p:
-        raise Problem(f"There are {n:,} cases with an answer to every item, too few for {p} items." if not with_gaps else f"There are {n:,} cases with an answer, too few for {p} items.")
-    if with_gaps:
-        if p > MOST_WITH_GAPS:
-            raise Problem(f"Cases that skipped some items can be counted with up to {MOST_WITH_GAPS} items, and this model has {p}. Leave those cases out, or take out some items.")
-        have = (~np.isnan(X)).astype(float)
-        both = have.T @ have
-        if both.min() < FEWEST_TOGETHER:
-            i, k = np.unravel_index(int(np.argmin(both)), both.shape)
-            raise Problem(f"Only {int(both[i, k]):,} cases answered {names[i]}." if i == k else f"Only {int(both[i, k]):,} cases answered both {names[i]} and {names[k]}, too few to say how the two go together. Take one of them out.")
-    same = np.nanmax(X, axis=0) == np.nanmin(X, axis=0)
-    if same.any():
-        raise Problem(f"{names[int(np.argmax(same))]} is the same for every case, so it cannot measure anything.")
-    alike = pd.DataFrame(X).corr().to_numpy() if with_gaps else np.corrcoef(X, rowvar=False)
-    if np.any(np.abs(alike[np.tril_indices(p, -1)]) > 1 - 1e-12) or (not with_gaps and np.linalg.matrix_rank(alike) < p):
-        raise Problem("Some items repeat one another exactly, so a model cannot tell them apart. Take one out.")
-    points = [len(np.unique(x[~np.isnan(x)])) for x in X.T]
+    got = gather(ctx, names, by, o["gaps"] == "use")
+    df, X, n, points, with_gaps, partly = got.df, got.X, got.n, got.points, got.with_gaps, got.partly
     if stepped and max(points) > MOST_STEPS:
         raise Problem(f"{names[int(np.argmax(points))]} has {max(points):,} different answers, too many to read as ordered steps: the most is {MOST_STEPS}. Read the answers as numbers, or take it out.")
     w = ctx.w(df) if ctx.weighted else None
@@ -148,27 +197,7 @@ def cfa(ctx, slots, o):
 
     # -- the fit
     chi = r.test if r.df else 0.0
-    missing = asked - n
-    left_out = ""
-    if missing:
-        left_out = f"{missing:,} {'case was' if missing == 1 else 'cases were'} left out for lack of " + ("any answer." if with_gaps else "an answer to every item.")
-        if not with_gaps and partly:
-            left_out += f" To count the {'one' if partly == 1 else f'{partly:,}'} that answered some, change “Cases that skipped some of the items”."
-    how = "Weighted least squares on the correlations underneath the answers (WLSMV)" if stepped else "Robust maximum likelihood (MLR)" if r.robust else "Maximum likelihood"
-    res.table("Test of the model", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")] + ([col("scale", "Scaling correction")] if r.robust and not stepped else []) + [col("n", "N", "int")],
-              [{"chi": chi, "df": r.df, "p": r.p, "scale": r.scale, "n": n}],
-              [how + (f", weighted by {ctx.weight}." if ctx.weighted else "."), "The test asks whether the model fits exactly. With many cases it is significant for small faults too, so read it with the measures of fit." if r.df else "The model uses up everything the items can tell it (df = 0), so its fit cannot be tested.",
-               f"{partly:,} {'case' if partly == 1 else 'cases'} skipped some of the items and {'counts' if partly == 1 else 'count'} for what {'it' if partly == 1 else 'they'} did answer ({'each pair of items uses the cases that answered both, which is fair only if skipping had nothing to do with the answers' if stepped else 'full information maximum likelihood'})." if with_gaps else "",
-               "Each item is read as cuts of something smooth underneath that follows a bell curve. The correlations are between those (polychoric), and the test is scaled and shifted to behave as chi-square does." if stepped else "", left_out])
-    word = fit_word(fits)
-    if r.df:
-        measures = [{"name": "Comparative fit index (CFI)", "value": fits["cfi"], "good": "0.95 or more"}, {"name": "Tucker-Lewis index (TLI)", "value": fits["tli"], "good": "0.95 or more"},
-                    {"name": "Error of approximation (RMSEA)", "value": fits["rmsea"], "lo": fits["lo"], "hi": fits["hi"], "good": "0.06 or less"},
-                    {"name": "Standardised residual (SRMR)", "value": fits["srmr"], "good": "0.08 or less"}]
-        if "aic" in fits and not ctx.weighted:
-            measures += [{"name": "AIC", "value": fits["aic"], "good": "Lower than another model's"}, {"name": "BIC", "value": fits["bic"], "good": "Lower than another model's"}]
-        res.table("Measures of fit", [col("name", "", "text"), col("value", "Value"), col("lo", "90% CI from"), col("hi", "to"), col("good", "Usually wanted", "text")], measures,
-                  [f"Chance of an RMSEA this high if it were really 0.05 or less: {fmt_p(fits['close'])}.", "CFI, TLI and RMSEA compare the correlations underneath with the model's as maximum likelihood would (Savalei 2021), so that the usual limits apply. The figures other programs take from the test itself tend to look better." if stepped else "CFI, TLI and RMSEA are worked out as if nobody had skipped an item, with Zhang and Savalei's correction, since gaps in the answers make a poor fit look better." if with_gaps else "CFI, TLI and RMSEA are the robust versions." if r.robust else "", "The usual limits are rules of thumb, not tests. A CFI or TLI of 0.90, an RMSEA of 0.08 and an SRMR of 0.10 are often accepted."])
+    word = fit_tables(ctx, res, r, fits, got, stepped=stepped)
 
     # -- the loadings
     rows, weak = [], []

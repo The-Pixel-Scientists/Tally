@@ -13,6 +13,7 @@ import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import { isResult } from '../engine/types.ts';
 import type { OutputItem } from '../engine/types.ts';
+import { chooseUnder } from '../ui/menu.testing.ts';
 
 const FILE = 'SampleSurveyFile000001';
 
@@ -98,8 +99,7 @@ describe('The Report', () => {
 
   it('adds a template\'s headings and guiding notes at the end, in order (#103)', async () => {
     const { user, engine } = await openReport();
-    await user.click(screen.getByRole('button', { name: 'Template' }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Methods note/ }));
+    await chooseUnder(user, 'Layout', /^Template/, /^Methods note/);
     expect(await screen.findByText(/Added the methods note headings at the end/)).toBeTruthy();
     const kept = names(await engine.output(FILE));
     expect(kept.slice(-8)).toEqual([

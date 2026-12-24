@@ -22,11 +22,11 @@ import { slidePictures } from './slidePictures.ts';
 import { exportLook, themesFor, useThemes } from './theme.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 
-export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string; ext: string; kind: string; about: string; desktop?: boolean }[] = [
-  { format: 'docx', label: msg('Word document'), ext: 'docx', kind: msg('Word document'), about: msg('Headings, tables and charts, ready to edit.') },
-  { format: 'pdf', label: msg('PDF'), ext: 'pdf', kind: msg('PDF document'), about: msg('Laid out to print or share, tagged for screen readers.'), desktop: true },
+export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string; ext: string; kind: string; about: string; desktop?: boolean; /** One most people want, listed before "More kinds". */ usual?: boolean }[] = [
+  { format: 'docx', label: msg('Word document'), ext: 'docx', kind: msg('Word document'), about: msg('Headings, tables and charts, ready to edit.'), usual: true },
+  { format: 'pdf', label: msg('PDF'), ext: 'pdf', kind: msg('PDF document'), about: msg('Laid out to print or share, tagged for screen readers.'), desktop: true, usual: true },
   { format: 'xlsx', label: msg('Excel workbook'), ext: 'xlsx', kind: msg('Excel workbook'), about: msg('One sheet for each result, its tables as cells.') },
-  { format: 'pptx', label: msg('Slides'), ext: 'pptx', kind: msg('Presentation'), about: msg('One slide for each chart and table, for PowerPoint, Keynote, Google Slides or LibreOffice.') },
+  { format: 'pptx', label: msg('Slides'), ext: 'pptx', kind: msg('Presentation'), about: msg('One slide for each chart and table, for PowerPoint, Keynote, Google Slides or LibreOffice.'), usual: true },
   { format: 'html', label: msg('Web page'), ext: 'html', kind: msg('Web page'), about: msg('One file for any browser, in light or dark to suit the reader.') },
   { format: 'tex', label: msg('LaTeX source'), ext: 'zip', kind: msg('Zip archive'), about: msg('report.tex and its figures, to typeset with your own LaTeX.') },
   { format: 'pictures', label: msg('Slide pictures'), ext: 'zip', kind: msg('Zip archive'), about: msg('Every chart at 1920 by 1080, with each one\'s description.') },
@@ -80,6 +80,15 @@ export function ExportMenu() {
     }
   }
 
+  const kinds = FORMATS.filter((f) => !f.desktop || inDesktop());
+  const kind = (f: (typeof FORMATS)[number]) => (
+    <DropdownMenu.Item key={f.format} onSelect={() => void make(f)} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
+      <span className="text-sm">
+        {tr(f.label)} <span className="text-muted">.{f.ext}</span>
+      </span>
+      <span className="text-xs text-muted">{tr(f.about)}</span>
+    </DropdownMenu.Item>
+  );
   return (
     <>
       <DropdownMenu.Root>
@@ -94,18 +103,21 @@ export function ExportMenu() {
                 {plural(old, '{n} result here is out of date. It goes in as it is, unless you run it again first.', '{n} results here are out of date. They go in as they are, unless you run them again first.')}
               </DropdownMenu.Label>
             )}
-            {FORMATS.filter((f) => !f.desktop || inDesktop()).map((f) => (
-              <DropdownMenu.Item
-                key={f.format}
-                onSelect={() => void make(f)}
-                className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken"
-              >
-                <span className="text-sm">
-                  {tr(f.label)} <span className="text-muted">.{f.ext}</span>
+            {kinds.filter((f) => f.usual).map(kind)}
+            <DropdownMenu.Sub>
+              <DropdownMenu.SubTrigger className="flex cursor-default items-center justify-between gap-4 rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken data-[state=open]:bg-sunken">
+                <span className="grid">
+                  <span className="text-sm">{t('More kinds')}</span>
+                  <span className="text-xs text-muted">{t('Excel, a web page, pictures, a script and others')}</span>
                 </span>
-                <span className="text-xs text-muted">{tr(f.about)}</span>
-              </DropdownMenu.Item>
-            ))}
+                <Icon name="chevron" className="size-3.5 text-muted" />
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.SubContent collisionPadding={8} sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) max-w-(--radix-dropdown-menu-content-available-width) w-80 overflow-y-auto rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+                  {kinds.filter((f) => !f.usual).map(kind)}
+                </DropdownMenu.SubContent>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Sub>
             <DropdownMenu.Separator className="my-1 h-px bg-divider" />
             <DropdownMenu.Item onSelect={() => setGrouping(true)} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
               <span className="text-sm">{t('One file for each group…')}</span>

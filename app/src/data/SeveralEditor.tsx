@@ -14,7 +14,7 @@ import type { DataFile, Measure, Variable } from '../engine/types.ts';
 import { useRefused } from '../ui/Refused.tsx';
 import { useMeasureWords } from '../ui/icons.tsx';
 import { missingWords, parseMissing } from './missing.ts';
-import { ValueLabels, labelsOf } from './ValueLabels.tsx';
+import { ValueLabels, labelsOf, rowsToLabel } from './ValueLabels.tsx';
 import { parseCodes } from './VariableEditor.tsx';
 import { plural, t } from '../i18n/index.ts';
 
@@ -33,7 +33,10 @@ export function SeveralEditor({ file, variables, start, onClose }: { file: DataF
   const [labels, setLabels] = useState<LabelsFrom>(start === 'like' && givers.length === 0 ? 'keep' : start);
   const [like, setLike] = useState((givers.find((v) => variables.includes(v)) ?? givers[0])?.name ?? '');
   const giver = givers.find((v) => v.name === like);
-  const [values, setValues] = useState<[string, string][]>([['', '']]);
+  const [values, setValues] = useState<[string, string][]>(() => {
+    const found = rowsToLabel(variables);
+    return found.length ? found : [['', '']];
+  });
   const [measure, setMeasure] = useState<Measure | ''>('');
   const [codes, setCodes] = useState<'keep' | 'typed' | 'none'>('keep');
   const [missing, setMissing] = useState('');

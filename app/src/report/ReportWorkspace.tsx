@@ -18,8 +18,8 @@ import type { OutputItem, OwnItem, Result } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
+import { LayoutMenu } from './LayoutMenu.tsx';
 import { TemplateMenu } from './TemplateMenu.tsx';
-import { ThemeMenu } from './ThemeMenu.tsx';
 import { LeaveOutButton, LeftOutNote, MoveButtons, OwnItemView, ReplayMenu, SectionButtons, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
 import { useMade, writingAt } from './writing.ts';
@@ -222,9 +222,7 @@ export function ReportWorkspace() {
                 <Icon name="plus" />
                 {t('Note')}
               </Button>
-              <TemplateMenu onAdded={(id) => requestAnimationFrame(() => cards.current.get(id)?.focus())} />
-              <ReplayMenu />
-              <ThemeMenu />
+              <LayoutMenu onAdded={(id) => requestAnimationFrame(() => cards.current.get(id)?.focus())} />
               <ExportMenu />
             </>
           }

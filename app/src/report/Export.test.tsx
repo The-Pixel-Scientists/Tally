@@ -14,6 +14,7 @@ import type { Recording } from '../engine/recorded.ts';
 import type { Chart } from '../engine/types.ts';
 import { chartSvg, lightTheme, schemeTheme } from './exportImages.ts';
 import { reloadThemes } from './theme.ts';
+import { chooseUnder } from '../ui/menu.testing.ts';
 
 vi.mock('./exportImages.ts', async (original) => ({ ...(await original<typeof import('./exportImages.ts')>()), chartImages: vi.fn(async () => ({ 'r1/2': 'data:image/png;base64,AAAA' })) }));
 
@@ -124,8 +125,7 @@ describe('Download', () => {
     render(<App engine={engine} />);
     await screen.findByRole('grid');
     await user.keyboard('{Control>}3{/Control}');
-    await user.click(await screen.findByRole('button', { name: /^Download/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^LaTeX source/ }));
+    await chooseUnder(user, /^Download/, /^More kinds/, /^LaTeX source/);
     await waitFor(() => expect(made).toHaveBeenCalledWith(expect.any(String), { format: 'tex', images: { 'r1/2': 'data:image/png;base64,AAAA' }, charts: expect.any(Object) }));
     await waitFor(() => expect(clicked).toHaveBeenCalledWith('Sample survey output.zip'));
   });
@@ -140,8 +140,7 @@ describe('Download', () => {
     render(<App engine={engine} />);
     await screen.findByRole('grid');
     await user.keyboard('{Control>}3{/Control}');
-    await user.click(await screen.findByRole('button', { name: /^Download/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Web page/ }));
+    await chooseUnder(user, /^Download/, /^More kinds/, /^Web page/);
     await waitFor(() => expect(made).toHaveBeenCalled());
     const sent = made.mock.calls[0]![1];
     expect(sent.images).toBeUndefined();
@@ -169,16 +168,14 @@ describe('Download', () => {
     const refused = await screen.findByRole('dialog', { name: 'faint.json cannot be used' });
     expect(refused.textContent).toMatch(/Text in the light colours has a contrast of 1\.\d to 1/);
     await user.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.getByRole('button', { name: /^Theme: Fairfold/ })).toBeTruthy();
     await user.upload(input, new File(['{"name": "holiday"}'], 'holiday.json', { type: 'application/json' }));
     const other = await screen.findByRole('dialog', { name: 'holiday.json is not a theme file' });
     expect(other.textContent).toContain('docs/THEMES.md');
     expect(other.textContent).not.toContain('light and dark');
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await user.upload(input, new File([ACME], 'acme.json', { type: 'application/json' }));
-    expect(await screen.findByRole('button', { name: /^Theme: Acme/ })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: /^Download/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Web page/ }));
+    expect(await screen.findByText(/^Added the theme Acme/)).toBeTruthy();
+    await chooseUnder(user, /^Download/, /^More kinds/, /^Web page/);
     await waitFor(() => expect(made).toHaveBeenCalled());
     const sent = made.mock.calls[0]![1];
     expect(sent.theme).toMatchObject({ name: 'Acme', light: { paper: '#fffdf7', ink: '#14213d' }, dark: { paper: '#10141c' } });
@@ -188,10 +185,8 @@ describe('Download', () => {
     // The report keeps the theme as its own, charts' colours too, for its project (#98).
     expect((await engine.file(recording.file.id)).report?.theme).toMatchObject({ name: 'Acme', light: { series: SERIES } });
     // Back to Fairfold: said outright, so a theme the engine holds is not used.
-    await user.click(screen.getByRole('button', { name: /^Theme: Acme/ }));
-    await user.click(await screen.findByRole('menuitemradio', { name: /^Fairfold/ }));
-    await user.click(screen.getByRole('button', { name: /^Download/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Web page/ }));
+    await chooseUnder(user, 'Layout', /^Theme: Acme/, /^Fairfold/, 'menuitemradio');
+    await chooseUnder(user, /^Download/, /^More kinds/, /^Web page/);
     await waitFor(() => expect(made).toHaveBeenCalledTimes(2));
     expect(made.mock.calls[1]![1].theme).toBeNull();
     expect((await engine.file(recording.file.id)).report).toEqual({ theme: null });
@@ -202,8 +197,7 @@ describe('Download', () => {
     render(<App engine={recordedEngine(recording as unknown as Recording)} />);
     await screen.findByRole('grid');
     await user.keyboard('{Control>}3{/Control}');
-    await user.click(await screen.findByRole('button', { name: /^Download/ }));
-    await user.click(await screen.findByRole('menuitem', { name: /^Excel workbook/ }));
+    await chooseUnder(user, /^Download/, /^More kinds/, /^Excel workbook/);
     expect(await screen.findByText(/cannot make Word, Excel or web page files of the output/)).toBeTruthy();
   });
 });

@@ -971,6 +971,37 @@
   "checked_by": "engine/tests/test_predict.py::test_partial_correlation"
  },
  {
+  "procedure": "path_model",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "used": [
+    "age",
+    "score1",
+    "score2"
+   ]
+  },
+  "options": {
+   "paths": [
+    {
+     "to": "score1",
+     "from": [
+      "age"
+     ]
+    },
+    {
+     "to": "score2",
+     "from": [
+      "age",
+      "score1"
+     ]
+    }
+   ]
+  },
+  "checked_by": "engine/tests/test_pathways.py::test_a_model_with_nothing_left_to_test"
+ },
+ {
   "procedure": "power",
   "file": null,
   "known": false,

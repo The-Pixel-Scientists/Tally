@@ -33,10 +33,18 @@ async function tabTo(page: Page, what: RegExp, key = 'Tab') {
   throw new Error(`${key} never reached ${what}, only: ${passed.join(' | ')}`);
 }
 
-async function fromMenu(page: Page, menu: RegExp, item: string) {
+/** under: the heading in the menu whose list it is in, by the words it starts with. */
+async function fromMenu(page: Page, menu: RegExp, item: string, under?: string) {
   await tabTo(page, menu);
   await page.keyboard.press('Enter');
   await on(page, /^menuitem/);
+  if (under) {
+    await page.keyboard.type(under, { delay: 20 });
+    await expect.poll(async () => (await place(page)).startsWith(`menuitem ${under}`)).toBe(true);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByRole('menu')).toHaveCount(2);
+    await expect.poll(async () => (await place(page)).startsWith(`menuitem ${under}`)).toBe(false);
+  }
   await page.keyboard.type(item, { delay: 20 });
   // The pattern is made from this test's own names, never from anyone's input.
   // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
@@ -80,7 +88,7 @@ test('bringing data in, sorting it and sending it out, by keyboard alone', async
   await on(page, /^button Change/);
 
   // Another file, with the one thing it asks.
-  await fromMenu(page, /^button Change/, 'Add cases or');
+  await fromMenu(page, /^button Change/, 'Add cases or', 'Combine');
   await on(page, /^select From/);
   await page.keyboard.type('e2e keys B');
   await expect(page.getByRole('combobox', { name: 'What why is' })).toBeVisible();
@@ -93,7 +101,7 @@ test('bringing data in, sorting it and sending it out, by keyboard alone', async
   await on(page, /^button Change/);
 
   // Sorting answers. The view opens from the menu with the keyboard in it.
-  await fromMenu(page, /^button Change/, 'Sort open');
+  await fromMenu(page, /^button Change/, 'Sort open', 'Values');
   await on(page, /^select Answers to/);
   await page.keyboard.type('said');
   await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible();
@@ -324,7 +332,7 @@ test('a press that cannot be done yet is answered, and an open dialog does not s
   await page.keyboard.press('Escape');
   await on(page, /^button Change$/);
 
-  await fromMenu(page, /^button Change$/, 'Add cases or variables');
+  await fromMenu(page, /^button Change$/, 'Add cases or variables', 'Combine');
   await tabTo(page, /^button Add$/);
   await page.keyboard.press('Enter');
   await expect(dialog.getByRole('alert')).toHaveText(/^(Choose the file to add from|Open the other file first)\.$/);
@@ -332,7 +340,7 @@ test('a press that cannot be done yet is answered, and an open dialog does not s
   await on(page, /^button Change$/);
 
   // What failed is said behind an open dialog too. getByRole leaves out what a dialog hides from a screen reader.
-  await fromMenu(page, /^button Change$/, 'Delete copies');
+  await fromMenu(page, /^button Change$/, 'Delete copies', 'Cases');
   await tabTo(page, /^button Delete copies$/);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: 'There is nothing to delete.' })).toBeVisible();

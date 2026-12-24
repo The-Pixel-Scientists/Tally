@@ -19,6 +19,7 @@ MODEL = {"dependent": ["score1"], "covariates": ["age", "score2"], "factors": ["
 WEIGHTED = {"weight": "wt", "design": {"kind": "survey", "strata": "region", "cluster": None}}
 YES = {**MODEL, "dependent": ["satisfied"]}
 VISITS = {**MODEL, "dependent": ["visits"]}
+SOME_PATHS = {"factors": [{"name": "Trust", "items": ITEMS[:3]}, {"name": "", "items": ITEMS[3:]}], "paths": [{"to": "Factor 2", "from": ["Trust", "age"]}, {"to": "score1", "from": ["Factor 2", "age"]}]}
 # name: (analysis, slots, options, how the file is read)
 CASES = {
     **{p: (p, *(v if isinstance(v, tuple) else (v, {})), {}) for p, v in RUNS.items()},
@@ -62,6 +63,10 @@ CASES = {
     "waves, by their means": ("wave_change", {"vars": ["worry", "score1", "transport"], "by": ["region"]}, {"since": "first", "follow": "mean"}, {}),
     "weighted waves": ("wave_change", {"vars": ["worry", "score1", "transport", "satisfied"], "by": ["region"]}, {}, {"weight": "wt"}),
     "equivalence, one side": ("equivalence_independent", {"vars": ["score1"], "by": ["gender"]}, {"margin": 3, "units": "raw", "side": "lower", "level": "0.025"}, {}),
+    "path model with factors": ("path_model", {"items": ITEMS, "used": ["age", "score1"]}, SOME_PATHS, {}),
+    "path model, normal theory": ("path_model", {"items": ITEMS, "used": ["age", "score1"]}, {**SOME_PATHS, "method": "ml", "errors": "q2 with q5"}, {}),
+    "path model with gaps": ("path_model", {"used": ["age", "warmth", "repeat"]}, {"paths": [{"to": "warmth", "from": ["age"]}, {"to": "repeat", "from": ["warmth"]}], "gaps": "use"}, {}),
+    "weighted path model": ("path_model", {"items": ITEMS, "used": ["age", "score1"]}, SOME_PATHS, {"weight": "wt"}),
     "weighted key drivers": ("key_drivers", {"dependent": ["score1"], "covariates": ["age", "score2"], "factors": ["gender"]}, {}, {"weight": "wt"}),
     "weighted moderation": ("moderation", {"x": ["age"], "w": ["satisfied"], "y": ["score1"], "covariates": ["score2"]}, {}, WEIGHTED),
     "runs about the mean": ("runs_test", {"vars": ["score1", "age"]}, {"cut": "mean"}, {}),

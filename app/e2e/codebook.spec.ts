@@ -11,6 +11,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 test('the codebook has every variable, its labels and its missing codes', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'expert'));
@@ -36,6 +37,7 @@ test('the codebook has every variable, its labels and its missing codes', async 
 
   await page.getByRole('button', { name: 'Download', exact: true }).click();
   await expect(page.getByRole('menu')).toBeVisible();
+  await settled(page);
   expect((await new AxeBuilder({ page }).include('[role=menu]').analyze()).violations).toEqual([]);
   const saved = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /^Web page/ }).click();
@@ -66,5 +68,6 @@ test('the codebook has every variable, its labels and its missing codes', async 
   await expect(page.getByRole('row', { name: /^region Region Number Nominal 482 118 0 4$/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /^1 North 173 / })).toBeVisible();
   await expect(page.getByRole('row', { name: /^4 West \(missing\) 118/ })).toBeVisible();
+  await settled(page);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });

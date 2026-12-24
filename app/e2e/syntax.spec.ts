@@ -9,6 +9,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 const SYNTAX = `* Labels for the clinic study.
 GET DATA /TYPE=TXT /FILE='study.csv'.
@@ -44,6 +45,7 @@ test('SPSS syntax labels the open file, and one Undo takes it all back', async (
   await dialog.getByLabel('SPSS syntax file').setInputFiles({ name: 'labels.sps', mimeType: 'text/plain', buffer: Buffer.from(SYNTAX) });
   await expect(dialog.getByRole('region', { name: '5 commands Tally will use' })).toContainText('Values of 2 variables labelled.');
   await expect(dialog.getByRole('region', { name: '1 thing left out' })).toContainText('Line 8');
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).include('[role=dialog]').analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'syntax.png') });

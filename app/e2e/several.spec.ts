@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 test('several variables take one variable’s labels and missing codes, and one Undo takes them back', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
@@ -41,6 +42,7 @@ test('several variables take one variable’s labels and missing codes, and one 
   await expect(dialog.getByText('1 Strongly disagree, 2 Disagree, 3 Neither, 4 Agree, 5 Strongly agree, 9 Refused. Missing codes: 9.')).toBeVisible();
   await dialog.getByRole('combobox', { name: 'Measure' }).selectOption('ordinal');
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: `${process.env['TALLY_SHOTS']}/several.png` });
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -50,6 +52,7 @@ test('several variables take one variable’s labels and missing codes, and one 
   await expect(row('q6')).toContainText('1 to 5');
   await expect(row('town')).not.toContainText('Strongly');
   await expect(page.getByRole('button', { name: 'Use the labels of…' })).toBeFocused();
+  await settled(page);
   const bar = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(bar.violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
 

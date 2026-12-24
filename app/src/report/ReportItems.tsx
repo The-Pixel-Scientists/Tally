@@ -315,12 +315,39 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
 }
 
 /** Runs another file's Report on this file: the same analyses, headings and notes. */
-export function ReplayMenu() {
+/** Another file's analyses to run again on this one, as a menu's items; null where no other file is open. */
+export function useReplay() {
   const { files, file, replayReport } = useStore();
   const [busy, setBusy] = useState(false);
   const others = files.filter((f) => f.id !== file?.id);
-  if (!file || others.length === 0) return null;
+  const items = file && others.length > 0 && (
+    <>
+      <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">{t("Run another file's analyses, headings and notes on {name}", { name: file.name })}</DropdownMenu.Label>
+      {others.map((f) => (
+        <DropdownMenu.Item
+          key={f.id}
+          disabled={busy}
+          onSelect={() => {
+            setBusy(true);
+            void replayReport(f.id).finally(() => setBusy(false));
+          }}
+          className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken"
+        >
+          <span className="text-sm">{f.name}</span>
+          <span className="text-xs text-muted">
+            {plural(f.rows, '{n} case', '{n} cases')} · {plural(f.variables, '{n} variable', '{n} variables')}
+          </span>
+        </DropdownMenu.Item>
+      ))}
+    </>
+  );
+  return { busy, items: items || null };
+}
 
+/** The same on a button of its own, where the Report is still empty. */
+export function ReplayMenu() {
+  const { busy, items } = useReplay();
+  if (!items) return null;
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className={buttonClassName('secondary')} aria-busy={busy || undefined}>
@@ -329,22 +356,7 @@ export function ReplayMenu() {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content collisionPadding={8} align="end" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
-          <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">{t("Run another file's analyses, headings and notes on {name}", { name: file.name })}</DropdownMenu.Label>
-          {others.map((f) => (
-            <DropdownMenu.Item
-              key={f.id}
-              onSelect={() => {
-                setBusy(true);
-                void replayReport(f.id).finally(() => setBusy(false));
-              }}
-              className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken"
-            >
-              <span className="text-sm">{f.name}</span>
-              <span className="text-xs text-muted">
-                {plural(f.rows, '{n} case', '{n} cases')} · {plural(f.variables, '{n} variable', '{n} variables')}
-              </span>
-            </DropdownMenu.Item>
-          ))}
+          {items}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

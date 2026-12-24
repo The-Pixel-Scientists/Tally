@@ -14,6 +14,7 @@ import type { Recording } from '../engine/recorded.ts';
 import type { DataFile, OpenAnswers, Variable } from '../engine/types.ts';
 import { draftOf, followRenames, keepDraft } from './sortDrafts.ts';
 import type { Draft } from './sortDrafts.ts';
+import { chooseChange } from '../ui/menu.testing.ts';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -63,8 +64,7 @@ async function opened(look = PLAIN) {
   });
   render(<App engine={engine} />);
   await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: 'Change' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Sort open-text answers…' }));
+  await chooseChange(user, 'Values', 'Sort open-text answers');
   await screen.findByRole('checkbox', { name: /Too dear/ });
   const add = async (label: string) => {
     await user.type(screen.getByRole('textbox', { name: 'New category' }), `${label}{Enter}`);
@@ -161,8 +161,7 @@ it('keeps work that is not saved when the person goes elsewhere and comes back',
   await user.click(screen.getByRole('button', { name: 'Put 1 answer in Cost' }));
   await user.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByText('Not saved yet')).toBeNull();
-  await user.click(screen.getByRole('button', { name: 'Change' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Sort open-text answers…' }));
+  await chooseChange(user, 'Values', 'Sort open-text answers');
   expect(await screen.findByText('Not saved yet')).toBeTruthy();
   expect(screen.getByText('2 answers left to sort, from 3 cases.')).toBeTruthy();
 });

@@ -11,6 +11,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 interface Case {
   procedure: string;
@@ -62,6 +63,7 @@ test('a downloaded web page of every analysis meets WCAG 2.2 AA', async ({ page,
   await page.keyboard.press('Control+3');
   await page.getByRole('button', { name: /^Download/ }).first().click();
   const saved = page.waitForEvent('download', { timeout: 120_000 });
+  await page.getByRole('menuitem', { name: /^More kinds/ }).click();
   await page.getByRole('menuitem', { name: /^Web page/ }).click();
   const path = info.outputPath('report.html');
   await (await saved).saveAs(path);
@@ -72,6 +74,7 @@ test('a downloaded web page of every analysis meets WCAG 2.2 AA', async ({ page,
       const report = await context.newPage();
       await report.goto(`file://${path}`);
       expect(await report.getByRole('heading', { level: 2 }).count()).toBeGreaterThanOrEqual(CASES.length);
+      await settled(report);
       const { violations } = await new AxeBuilder({ page: report }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
       const found = violations.map((v) => `${v.id} (${v.impact}): ${v.help}\n${v.nodes.slice(0, 5).map((n) => `  ${n.target.join(' ')}: ${n.html.slice(0, 160)}`).join('\n')}`);
       expect(found, `${colorScheme}, ${width} wide\n${found.join('\n')}`).toEqual([]);

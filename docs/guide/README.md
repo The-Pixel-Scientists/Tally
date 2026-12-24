@@ -1,6 +1,6 @@
 # Tally's analyses, family by family
 
-Tally has 74 analyses in twelve families, the same families as its Analyse
+Tally has 75 analyses in twelve families, the same families as its Analyse
 menu. Each page below says what the family is for and how Tally works its
 figures out. It then lists every analysis in the family: the question it
 answers, what goes in each box, its options, and what it does when the file
@@ -17,7 +17,7 @@ To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
 | [Describe](describe.md) | Counts, averages and spreads, how answers split between groups, grids of questions, and change between waves |
 | [Compare groups](compare-groups.md) | t-tests, tests of whether two averages are close enough to count as the same, ANOVA in its several forms, and MANOVA |
 | [Relationships](relationships.md) | Correlations, with and without allowing for other variables |
-| [Predict](predict.md) | Regression of every common kind, mixed models, GEE, mediation and moderation |
+| [Predict](predict.md) | Regression of every common kind, mixed models, GEE, mediation, moderation and path models |
 | [Non-parametric tests](non-parametric-tests.md) | Tests on ranks, signs and counts |
 | [Bayesian tests](bayesian-tests.md) | How strong the evidence is, for a difference and for none, by Bayes factors |
 | [Scales and structure](scales-and-structure.md) | Reliability, factor analysis and correspondence analysis |

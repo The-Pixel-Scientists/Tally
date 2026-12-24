@@ -14,7 +14,7 @@ import { factorName, groupsOf, heldGroups } from './spec.ts';
 
 const MOST = 20;
 
-export function GroupsField({ option, value, vars, onChange }: { option: ProcedureOption; value: OptionValue; vars: string[]; onChange: (value: VariableGroup[] | null) => void }) {
+export function GroupsField({ option, value, vars, onChange }: { option: ProcedureOption; value: OptionValue; vars: string[]; onChange: (value: VariableGroup[] | null, /** Which group was taken out, if one was. */ removed?: number) => void }) {
   const id = useId();
   const groups = groupsOf(value, vars);
   const [allowed, setAllowed] = useState(false);
@@ -40,7 +40,7 @@ export function GroupsField({ option, value, vars, onChange }: { option: Procedu
     );
   const remove = (at: number) => {
     const left = held.filter((_, i) => i !== at);
-    onChange(left.length === 1 ? [{ ...left[0]!, items: vars }] : left);
+    onChange(left.length === 1 ? [{ ...left[0]!, items: vars }] : left, at);
   };
   const single = (on: boolean) => {
     setAllowed(on);

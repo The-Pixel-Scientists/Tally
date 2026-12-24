@@ -5,6 +5,7 @@
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { settled } from './settled.ts';
 
 test('a workspace R saved offers its data frames, and opens the one chosen', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
@@ -13,6 +14,7 @@ test('a workspace R saved offers its data frames, and opens the one chosen', asy
   await page.locator('input[type=file]').first().setInputFiles('../engine/tests/data/workspace.RData');
   const dialog = page.getByRole('dialog', { name: 'Choose a data frame to open' });
   await expect(dialog.getByRole('radio', { name: /^towns.*3 rows/ })).toBeFocused();
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).include('[role=dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   await page.keyboard.press('ArrowDown');

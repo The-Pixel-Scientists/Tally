@@ -237,6 +237,30 @@ Its options:
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
+### Path model
+
+*How do several things lead to one another, all at once?*
+
+Fits a whole picture of what leads to what: every arrow at once, what goes by way of something else, and how well the picture fits the answers. Factors measured by several questions can take part (a structural equation model). For one thing in between, mediation is simpler.
+
+What goes in its boxes:
+
+- **Questions that measure a factor** (optional, up to 60): ordinal or scale measures, numbers only, or a question with two answers. Optional. For something no one question measures, such as trust. Say which factor each belongs to under Options.
+- **Variables used as they are** (optional, up to 25): ordinal or scale measures, numbers only, or a question with two answers. Such as age, a score, or a yes or no question coded 0 and 1.
+
+Its options:
+
+- **Which items measure which factor**: the variables sorted into groups you name; one group with all of them to start with. Each factor is put on the scale of the first item that is its alone.
+- **What leads to what**: for each outcome in the model, tick the variables and factors that lead to it. The arrows of the model, as you think things work. They cannot go round in a circle.
+- **How to read the answers**: “Robust to answers that do not follow a bell curve (MLR)” (to start with) or “As answers that follow a bell curve (ML)”. With a survey weight on, it is always robust.
+- **Cases that skipped some of the variables**: “Leave them out” (to start with) or “Count them for what they did answer”. Counting them uses every answer (full information maximum likelihood). It assumes nobody skipped a question because of what they would have answered, beyond what their other answers show. Leaving cases out assumes more.
+- **What else moves the last outcomes may go together**: on to start with. For outcomes that lead to nothing further. They often share causes the model leaves out.
+- **Other pairs whose errors may be related**: text. Such as q1 with q2, q4 with q5. For items that share something besides their factor, such as their wording.
+- **Diagram of the model**: on to start with.
+- **What would improve the fit most**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
 <!-- End of the analyses. -->
 
 ---

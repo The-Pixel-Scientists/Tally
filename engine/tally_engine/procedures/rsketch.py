@@ -702,6 +702,31 @@ def cfa(c: Lines):
     return None
 
 
+@maker("path_model", survey=True)
+def path_model(c: Lines):
+    from .paths import model_lines, shape_of
+    shape, things, names = shape_of(c.slots["items"], c.slots["used"], c.o["factors"], c.o["paths"], c.o["errors"], bool(c.o["ends"]))
+    # lavaan takes plain names only, so any other variable gets one here.
+    called = {}
+    for n in names:
+        called[n] = n if name(n) == n else c.new(f"v{len(called) + 1}")
+        if called[n] != n:
+            c.add(f"df${called[n]} <- df${name(n)}")
+    c.use("lavaan")
+    spread = c.ctx.frame(names, drop=False, numeric=names)[names].std()
+    if spread.max() > 1000 * spread.min():
+        c.add(f"# {spread.idxmax()} is in far larger units than {spread.idxmin()}. Where lavaan gives no errors for that, divide it by 1,000 first.")
+    factors = [f"{x} is F{j + 1}" for j, x in enumerate(things[:shape.real])]
+    c.add(f"# {', '.join(factors)}" if factors else "", "model <- '", *(f"  {x}" for x in model_lines(shape, [*things[:shape.real], *(called[x] for x in things[shape.real:])], [called[n] for n in names])), "'")
+    robust = c.o["method"] == "robust" or c.weighted
+    c.add(f"fit <- sem(model, df, fixed.x = FALSE, auto.cov.lv.x = FALSE, auto.cov.y = FALSE, estimator = \"{'MLR' if robust else 'ML'}\"{', missing = ' + value('fiml') if c.o['gaps'] == 'use' else ''}{', sampling.weights = ' + value(c.ctx.weight) if c.weighted else ''})",
+          "print(summary(fit, fit.measures = TRUE, estimates = FALSE)); print(parameterEstimates(fit, standardized = TRUE, rsquare = TRUE), nd = 6)")
+    if c.weighted and c.ctx.complex:
+        c.unsaid.append("the sample's strata and clusters, which change the errors and not the paths")
+    c.unsaid.append("the indirect effects")
+    return None
+
+
 # ---------------------------------------------------------------- scores, waves and near enough the same
 
 @maker("net_score", survey=True)

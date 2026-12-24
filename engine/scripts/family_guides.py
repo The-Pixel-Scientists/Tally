@@ -79,6 +79,8 @@ def option_line(o: dict) -> str:
         bounds = [] if o.get("min") is None else [f"from {fmt(o['min'])}"]
         bounds += [] if o.get("max") is None else [f"to {fmt(o['max'])}"]
         line = f"**{label}**: a number" + (f" {' '.join(bounds)}" if bounds else "") + ("" if default is None else f"; {fmt(default)} to start with") + "."
+    elif kind == "paths":
+        line = f"**{label}**: for each outcome in the model, tick the variables and factors that lead to it."
     elif kind == "groups":
         line = f"**{label}**: the variables sorted into groups you name; one group with all of them to start with."
     elif kind == "targets":

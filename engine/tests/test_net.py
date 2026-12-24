@@ -175,3 +175,18 @@ def test_what_cannot_be_counted_is_refused_or_left_out(study):
 def test_chosen_for_a_question_from_nought_to_ten(study):
     meta = study(ten(), known=TEN).meta
     assert "net_score" in [s["procedure"] for s in chooser.suggest(meta, "describe", {"vars": ["rec"], "by": []})]
+
+
+def test_ten_numbers_with_no_nought_may_still_be_from_nought_to_ten(study):
+    """Issue 417: a small survey often has nobody who said 0. It is offered with what it assumes, after what is sure to fit."""
+    def offered(answers, **about):
+        s = study(pd.DataFrame({"rec": np.resize(np.array(answers, dtype=float), 60)}), known={"rec": about})
+        return [(x["options"].get("count"), x["why"]) for x in chooser.suggest(s.meta, "describe", {"vars": ["rec"], "by": []}) if x["procedure"] == "net_score"]
+
+    count, why = offered([1, 3, 5, 6, 7, 8, 9, 10], measure="ordinal")[0]
+    assert count == "promoters" and "assumes the scale began at 0" in why
+    assert offered([2, 5, 6, 7, 8, 9], measure="scale")
+    assert offered([0, 3, 5, 6, 7, 8, 9, 10], measure="ordinal")[0][0] is None          # nothing to assume
+    for answers, about in (([1, 3, 5, 6, 7, 8, 9, 10], {"measure": "ordinal", "values": {"1": "Not at all", "10": "Very"}}), ([1, 3, 5, 6, 7, 8, 9, 10], {"measure": "ordinal", "label": "From 1 to 10, how likely?"}),
+                           ([1, 2, 3, 4, 5], {"measure": "ordinal"}), ([1.5, 3, 5, 6, 7, 9], {"measure": "scale"}), ([1, 3, 5, 7, 10, 40], {"measure": "scale"}), ([1, 5, 6, 8, 9], {"measure": "nominal"})):
+        assert offered(answers, **about) == [], (answers, about)

@@ -24,7 +24,8 @@ under the sampling design (survey.py), so strata and clusters count.
 
 Cases with gaps in their answers, and several groups that share some of
 their parameters, are fitted by Joint, on the likelihood in gaps.py. The
-dialog and its words are in procedures/confirm.py.
+dialog and its words are in procedures/confirm.py. Models in which one thing
+leads to another are in pathways.py, fitted by what is here.
 """
 
 from __future__ import annotations
@@ -60,6 +61,9 @@ class Shape:
 
     def links(self) -> list[tuple[int, int]]:
         return [(j, k) for j in range(self.m) for k in range(j + 1, self.m)] if self.free else []
+
+    def fit(self, C: np.ndarray) -> "Model":
+        return fit(C, self)
 
 
 class Model:
@@ -114,7 +118,7 @@ class Model:
 
     def slopes(self, C) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(the loss's slope for each parameter, S^-1, S^-1 C S^-1)."""
-        inv = np.linalg.inv(self.S)
+        inv = inverse(self.S)
         W = inv @ C @ inv
         return np.einsum("ia,ij,ja->a", self.U, inv - W, self.V), inv, W
 
@@ -447,6 +451,17 @@ def steps_moves(f: Model) -> tuple[np.ndarray, np.ndarray]:
     return np.array([k for k, (what, i, j) in enumerate(f.names) if not (what == "error" and i == j)]), gaps.moves(f.U, f.V)
 
 
+def inverse(H: np.ndarray, loose: bool = False) -> np.ndarray:
+    """The inverse of a symmetric matrix, whatever units its rows are in: an
+    income beside a rating makes entries a million million apart, and the
+    small ones would be lost. loose: with directions that say nothing left
+    out (a pseudo-inverse)."""
+    d = np.sqrt(np.abs(np.diag(H)))
+    d = np.where(d > 0, d, 1.0)
+    even = H / d[:, None] / d
+    return (np.linalg.pinv(even, hermitian=True) if loose else np.linalg.inv(even)) / d[:, None] / d
+
+
 def covered(scores, Y: np.ndarray, w) -> np.ndarray:
     """The covariance of the cases' summed scores (scores(Y) gives them):
     under the survey design, or the plain sum of squares when no weight is
@@ -483,7 +498,7 @@ def analyse(X: np.ndarray, shape: Shape, robust: bool, w=None) -> Fitted:
         plain = np.asarray(weights)
         Y = X - plain @ X / n
         C = (Y * plain[:, None]).T @ Y / n
-    f = fit(C, shape)
+    f = shape.fit(C)
     _, inv, W = f.slopes(C)
     logdet = np.linalg.slogdet(C)[1]
     chi = max(n * (2 * f.loss(C) - logdet - p), 0.0)
@@ -491,8 +506,8 @@ def analyse(X: np.ndarray, shape: Shape, robust: bool, w=None) -> Fitted:
     df = p * (p + 1) // 2 - f.q
     loglik = -n * (p * math.log(2 * math.pi) / 2 + f.loss(C))
     if not robust and w is None:
-        return Fitted(f, n, np.linalg.inv(f.information(inv)) / n, chi, df, 1.0, base, 1.0, False, loglik, C)
-    bread = np.linalg.inv(f.curvature(inv, W))
+        return Fitted(f, n, inverse(f.information(inv)) / n, chi, df, 1.0, base, 1.0, False, loglik, C)
+    bread = inverse(f.curvature(inv, W))
     meat = covered(lambda y: f.scores(y, inv), Y, weights) / n
     free = spread(Y, C, weights)
     scale = (free - float(np.sum(bread * meat))) / df if df else 1.0
@@ -715,14 +730,14 @@ class Cases:
         for a, (mean, C, look) in zip(self.answers, self.free):
             self.slack.append(a.leans(mean, C, U, V) if self.robust else None)
             self.A.append(look.observed)
-            inv, full = np.linalg.inv(C), np.zeros((p + self.pairs,) * 2)
+            inv, full = inverse(C), np.zeros((p + self.pairs,) * 2)
             full[:p, :p] = inv
             full[p:, p:] = np.outer(c, c) * (inv[np.ix_(i, i)] * inv[np.ix_(j, j)] + inv[np.ix_(i, j)] * inv[np.ix_(j, i)])
             self.filled.append(full * a.size)
         flat = np.zeros((p + self.pairs, 2 * p))
         flat[:p, :p] = np.eye(p)
         flat[p + gaps.places(p)[2][np.arange(p), np.arange(p)], p + np.arange(p)] = 1.0
-        spread = [np.linalg.solve(A, np.eye(len(A))) for A in self.A]
+        spread = [inverse(A) for A in self.A]
         if self.robust:         # how much each free figure would vary, and the two sums that every test needs of it
             noise = [inv @ self.covered(z, g) @ inv for g, (inv, z) in enumerate(zip(spread, self.slack))]
         else:
@@ -767,7 +782,7 @@ class Cases:
         information with no gaps, and M = I - D (D'AD)^-1 D'A takes out what
         the model follows. Written out, so that nothing has a row for every
         group's pairs at once."""
-        inner = np.linalg.inv(sum(D.T @ A @ D for D, A in zip(moves, self.A)))
+        inner = inverse(sum(D.T @ A @ D for D, A in zip(moves, self.A)))
         filled = sum(D.T @ F @ D for D, F in zip(moves, self.filled))
         if self.robust:
             lead, back = np.zeros((self.n, len(inner))), np.zeros((self.n, len(inner)))
@@ -777,7 +792,7 @@ class Cases:
             q = len(inner)
             own, cross = both[:q, :q], both[:q, q:]
         else:
-            own, cross = np.linalg.inv(inner), filled
+            own, cross = inverse(inner), filled
         return self.all_filled - 2 * float(np.sum(inner * cross.T)) + float(np.trace(inner @ own @ inner @ filled))
 
     def begin(self, level: str) -> list[Joint]:
@@ -786,7 +801,7 @@ class Cases:
         means = np.array([mean for mean, _, _ in self.free])
         none = np.zeros((len(self.rows), self.shape.m))
         if not self.own:
-            self.own = [fit(C, self.shape) for _, C, _ in self.free]
+            self.own = [self.shape.fit(C) for _, C, _ in self.free]
         own = self.own
         if level == "form":
             return [Joint(self, level, own, means, none)]
@@ -809,7 +824,7 @@ class Cases:
         loss, G, p = sum(x.loss for x in seen), len(self.rows), self.p
         df = G * (p + self.pairs) - joint.q
         chi = max(2 * (loss - self.free_loss), 0.0)
-        cov, scale = np.linalg.inv(curve), 1.0
+        cov, scale = inverse(curve), 1.0
         if self.robust:
             meat = self.covered(joint.leans())
             scale = (self.all_free - float(np.sum(cov * meat))) / df if df else 1.0
@@ -858,7 +873,7 @@ def apart(r: Joined) -> list[dict]:
     point) in every group, with the rest still shared."""
     joint, p = r.joint, r.joint.cases.p
     G, loads = len(joint.models), joint.level == "loadings"
-    curve = np.linalg.pinv(joint.curvature(r.seen, sure=True), hermitian=True)
+    curve = inverse(joint.curvature(r.seen, sure=True), loose=True)
     what = [(i, j) for j, items in enumerate(joint.cases.shape.loads) for i in items] if loads else [(i, None) for i in range(p)]
     one, out = np.eye(p), []
     for i, j in what:
@@ -870,7 +885,7 @@ def apart(r: Joined) -> list[dict]:
             info = informed(look) @ step
             own[g - 1, g - 1], cross[g - 1] = step @ info, info @ joint.moves(g)
         left = own - cross @ curve @ cross.T
-        chi = float(slope @ np.linalg.pinv(left, hermitian=True) @ slope) / r.scale
+        chi = float(slope @ inverse(left, loose=True) @ slope) / r.scale
         out.append({"i": i, "j": j, "chi": chi, "df": G - 1, "p": float(stats.chi2.sf(chi, G - 1))})
     return sorted(out, key=lambda x: -x["chi"])
 
@@ -909,7 +924,7 @@ def improvements(r: Fitted) -> list[dict]:
         info, cross = D.T @ r.info @ D, more.T @ r.info @ D
         own = np.einsum("pa,pa->a", more, r.info @ more)
     slope = np.einsum("ia,ij,ja->a", U, G, V)
-    left = own - np.einsum("ab,bc,ac->a", cross, np.linalg.pinv(info, hermitian=True) if r.steps else np.linalg.inv(info), cross)
+    left = own - np.einsum("ab,bc,ac->a", cross, inverse(info, loose=bool(r.steps)), cross)
     sd = np.sqrt(np.diag(f.S))
     out = []
     for a, (kind, i, j) in enumerate(what):

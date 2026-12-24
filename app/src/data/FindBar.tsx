@@ -115,7 +115,7 @@ export function FindBar({ file, active, sort, onFound, onClose }: { file: DataFi
             onClose();
           }
         }}
-        className={cx(findField, 'w-80 max-w-full')}
+        className={cx(findField, 'w-72 max-w-full')}
       />
       <div className="flex items-center">
         <button type="button" className={button} onClick={() => step('back')} aria-disabled={!text.trim() || undefined}>
@@ -142,7 +142,8 @@ export function FindBar({ file, active, sort, onFound, onClose }: { file: DataFi
           {t('Only in {variable}', { variable: only ?? here! })}
         </label>
       )}
-      <p role="status" className={cx('min-w-0 flex-1 text-sm', wrong || (found && found !== 'looking' && found.row === undefined) ? 'font-medium text-danger' : 'text-muted')}>
+      {/* The count comes first and stays on one line, however little room there is (#415); a reason is given in full. */}
+      <p role="status" title={wrong || !said ? undefined : said} className={cx('min-w-24 flex-1 text-sm', !wrong && 'truncate', wrong || (found && found !== 'looking' && found.row === undefined) ? 'font-medium text-danger' : 'text-muted')}>
         {said}
       </p>
       <button type="button" className={button} onClick={onClose}>

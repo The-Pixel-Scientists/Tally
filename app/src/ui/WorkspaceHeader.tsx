@@ -20,11 +20,12 @@ export function WorkspaceHeader({
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
-    <header className="flex flex-col gap-3 border-b border-divider px-7 pt-5">
+    <header className="flex flex-col gap-3 border-b border-divider px-7 pt-5 [@media(max-height:44rem)]:gap-1.5 [@media(max-height:44rem)]:pt-3">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="text-xs font-semibold tracking-wide text-muted uppercase">{eyebrow}</p>
-          <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="truncate text-2xl font-semibold tracking-tight outline-none">
+        {/* In a short window the name and what is said of it share a line, and the workspace is named in the bar already (#415). */}
+        <div className="flex min-w-0 flex-col gap-0.5 [@media(max-height:44rem)]:flex-row [@media(max-height:44rem)]:flex-wrap [@media(max-height:44rem)]:items-baseline [@media(max-height:44rem)]:gap-x-4">
+          <p className="text-xs font-semibold tracking-wide text-muted uppercase [@media(max-height:44rem)]:sr-only">{eyebrow}</p>
+          <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="truncate text-2xl font-semibold tracking-tight outline-none [@media(max-height:44rem)]:text-xl">
             {title}
           </h1>
           {meta && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">{meta}</div>}

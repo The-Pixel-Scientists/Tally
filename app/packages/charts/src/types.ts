@@ -256,6 +256,18 @@ export interface FactorsChart {
   decimals: number;
 }
 
+/** A path model: what leads to what, with a standardised value on each arrow, and what goes together without one. */
+export interface FlowChart {
+  kind: 'flow';
+  title: string;
+  /** factor: measured by several questions, so drawn as an oval. r2: the share of it that what leads to it explains. */
+  things: { name: string; factor: boolean; r2: number | null }[];
+  /** By their places in things. */
+  paths: { from: number; to: number; std: number; p: number | null }[];
+  links: { a: number; b: number; r: number; p: number | null }[];
+  decimals: number;
+}
+
 /** The commonest patterns of missing values: a row per pattern, a column per variable, a dark cell where a value is missing. */
 export interface MissingnessChart {
   kind: 'missingness';
@@ -385,4 +397,4 @@ export interface ChartWords {
   description?: string;
 }
 
-export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart | FactorsChart) & ChartWords;
+export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart | FactorsChart | FlowChart) & ChartWords;

@@ -226,6 +226,15 @@ export function chartTable(chart: Chart): ChartTable | null {
         rows: [...chart.factors.flatMap((x) => x.loads.map((l) => [x.name, chart.items[l.item] ?? '', f(l.std)])), ...chart.links.map((l) => [name(l.a), `${name(l.b)} (correlation)`, f(l.r)])],
       };
     }
+    case 'flow': {
+      const f = (v: number) => num(v, chart.decimals);
+      const name = (i: number) => chart.things[i]?.name ?? '';
+      return {
+        caption: chart.title,
+        columns: ['From', 'To', 'Standardised'],
+        rows: [...chart.paths.map((x) => [name(x.from), name(x.to), f(x.std)]), ...chart.links.map((l) => [name(l.a), `${name(l.b)} (go together, with no arrow)`, f(l.r)])],
+      };
+    }
     case 'mosaic':
       return {
         caption: chart.title,
@@ -319,6 +328,10 @@ export function describeChart(chart: Chart): string {
       const drawn = chart.factors.map((x) => `${x.name} (${list(x.loads.map((l) => `${chart.items[l.item] ?? ''} ${num(l.std, chart.decimals)}`))})`);
       const links = chart.links.map((l) => `${chart.factors[l.a]?.name ?? ''} with ${chart.factors[l.b]?.name ?? ''} ${num(l.r, chart.decimals)}`);
       return `Diagram of a measurement model, with a line from each factor to each of its items, labelled with the standardised loading: ${list(drawn)}.${links.length ? ` Correlations between factors: ${list(links)}.` : ''}`;
+    }
+    case 'flow': {
+      const name = (i: number) => chart.things[i]?.name ?? '';
+      return `Diagram of a path model, with an arrow for each path labelled with its standardised value: ${list(chart.paths.map((x) => `${name(x.from)} to ${name(x.to)} ${num(x.std, chart.decimals)}`))}.${chart.links.length ? ` Going together with no arrow: ${list(chart.links.map((l) => `${name(l.a)} with ${name(l.b)} ${num(l.r, chart.decimals)}`))}.` : ''}`;
     }
     case 'mosaic':
       return `Mosaic of ${plural(chart.cols.length, 'group')}${chart.x_label ? ` of ${chart.x_label}` : ''}, each a column as wide as its share of the cases, split into the share giving each of ${list(chart.rows)}.`;

@@ -39,7 +39,7 @@ test('a theme reaches the slides and stays with the project', async ({ page }, i
   await show('e2e theme');
 
   await page.locator('input[type=file][accept^=".json"]').setInputFiles(resolve('../docs/themes/example.json'));
-  await expect(page.getByRole('button', { name: 'Theme: Harbour' })).toBeVisible();
+  await expect(page.getByText(/^Added the theme Harbour/)).toBeVisible();
   await page.getByRole('button', { name: /^Download/ }).first().click();
   const saved = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: /^Slides/ }).click();
@@ -57,11 +57,11 @@ test('a theme reaches the slides and stays with the project', async ({ page }, i
   await engine('POST', '/files/open', { path });
   await page.evaluate(() => localStorage.removeItem('tally.themes'));
   await show('e2e theme');
-  await expect(page.getByRole('button', { name: 'Theme: Harbour' })).toBeVisible();
   // Another choice leaves it on the list, and is the report's own from then on.
-  await page.getByRole('button', { name: 'Theme: Harbour' }).click();
+  await page.getByRole('button', { name: 'Layout' }).click();
+  await page.getByRole('menuitem', { name: /^Theme: Harbour/ }).click();
   await page.getByRole('menuitemradio', { name: 'Fairfold' }).click();
-  await expect(page.getByRole('button', { name: 'Theme: Fairfold' })).toBeVisible();
-  await page.getByRole('button', { name: 'Theme: Fairfold' }).click();
+  await page.getByRole('button', { name: 'Layout' }).click();
+  await page.getByRole('menuitem', { name: /^Theme: Fairfold/ }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Harbour' })).toBeVisible();
 });

@@ -4,7 +4,7 @@
 // right in tabular numerals, a merged first column, totals ruled off, and the
 // group a crosstab's columns belong to spanning them.
 
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Icon } from '../ui/icons.tsx';
 import { copyTable } from './tableCopy.ts';
@@ -39,6 +39,21 @@ export function ResultTable({ block }: { block: TableBlock }) {
   if (merged) cells.forEach((row, r) => group.push(row[0] || (group[r - 1] ?? '')));
   const names = merged && numeric[1] === false ? 2 : 1;
   const over = headingsOver(block);
+  // Where two columns name the rows, both stay put, the second beside the first, as long as that leaves most of the width for the figures (#417).
+  const first = useRef<HTMLTableCellElement>(null);
+  const [beside, setBeside] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const cell = first.current;
+    const second = cell?.nextElementSibling as HTMLElement | null;
+    const view = cell?.closest('table')?.parentElement;
+    if (names < 2 || !cell || !second || !view || typeof ResizeObserver === 'undefined') return setBeside(null);
+    const look = () => setBeside(cell.offsetWidth + second.offsetWidth <= view.clientWidth / 2 ? cell.offsetWidth : null);
+    look();
+    const watch = new ResizeObserver(look);
+    for (const element of [cell, second, view]) watch.observe(element);
+    return () => watch.disconnect();
+  }, [names, block]);
+  const held = (i: number) => (i === 1 && beside !== null ? { left: beside } : undefined);
 
   return (
     <figure className="flex flex-col gap-2">
@@ -71,13 +86,15 @@ export function ResultTable({ block }: { block: TableBlock }) {
                 return (
                   <th
                     key={c.key}
+                    ref={i === 0 ? first : undefined}
+                    style={held(i)}
                     scope="col"
                     aria-sort={ariaSort(sort, c.key)}
                     className={cx(
                       'border-b-2 border-ink/80 px-4 py-1.5 align-bottom text-xs font-semibold whitespace-nowrap text-muted first:pl-0',
                       numeric[i] ? 'text-right' : 'text-left',
                       // The first column names the rows, so it stays put while the rest scroll.
-                      i === 0 && 'sticky left-0 z-10 bg-surface',
+                      i === 0 ? 'sticky left-0 z-10 bg-surface' : held(i) && 'sticky z-10 bg-surface',
                     )}
                   >
                     {sortable ? (
@@ -111,10 +128,12 @@ export function ResultTable({ block }: { block: TableBlock }) {
                     return (
                       <Cell
                         key={i}
+                        style={held(i)}
                         {...(i < names ? { scope: 'row' } : {})}
                         className={cx(
                           'px-4 py-1.5 whitespace-nowrap first:pl-0',
                           i === 0 ? 'sticky left-0 z-10 bg-surface text-left font-medium group-hover:bg-canvas' : i < names && !total ? 'font-normal' : '',
+                          held(i) && 'sticky z-10 bg-surface group-hover:bg-canvas',
                           numeric[i] ? 'text-right' : 'text-left',
                           firstTotal ? 'border-t border-ink/60' : groupStart ? 'border-t border-divider' : '',
                         )}

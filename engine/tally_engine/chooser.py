@@ -157,6 +157,17 @@ def from_nought_to_ten(v: dict) -> bool:
     return ends and stats.get("distinct", 12) <= 11 + len(v.get("missing") or []) and not v.get("decimals")
 
 
+def maybe_nought_to_ten(v: dict) -> bool:
+    """Whole numbers from somewhere above 0 up to 9 or 10, where nothing says
+    what the ends are: from 0 to 10 with no 0 given, as in many a small
+    survey, or from 1 to 10. Which it is, only the person knows."""
+    few, labels = (v.get("stats") or {}).get("few") or [], set(v.get("values") or {})
+    few = [x for x in few if x not in (v.get("missing") or [])]
+    if from_nought_to_ten(v) or v["type"] != "number" or v.get("measure") == "nominal" or v.get("missing_range") or len(few) < 5 or ends_in_words(v.get("label") or ""):
+        return False
+    return few[0] >= 0 and 9 <= few[-1] <= 10 and all(float(x).is_integer() for x in few) and not labels & {"1", f"{few[0]:g}"}
+
+
 def groups_in(v: dict) -> int:
     """How many different answers a variable has, at the least: the file's
     count takes in codes that are marked as missing."""
@@ -342,6 +353,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         likely = [n for n in vs if from_nought_to_ten(variables[n])]
         if likely and len(likely) == len(vs):
             add("net_score", "Answers from 0 to 10 are often told as one number: the percentage who said 9 or 10 less the percentage who said 6 or below, as in the Net Promoter Score" + (f", here for each group of {label(by[0])}." if by else "."), {"vars": likely, "by": by})
+        maybe = [n for n in vs if from_nought_to_ten(variables[n]) or maybe_nought_to_ten(variables[n])]
         if len(rated) >= 6 and not by:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]):
@@ -360,6 +372,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("explore", "A fuller look: medians, percentiles, box plots, histograms and a test of normality.", {"vars": num})
             if len(cat) >= 2:
                 add("multiple_response", "If these are the tick-boxes of one “tick all that apply” question, this counts them together.", {"vars": cat})
+        if maybe and len(maybe) == len(vs) and len(likely) < len(vs):
+            add("net_score", "If people were asked for a number from 0 to 10, this gives it as a Net Promoter Score: the percentage who said 9 or 10 less the percentage who said 6 or below. It assumes the scale began at 0, which the answers do not show. From 1 to 10 is a different question, and has no such score.",
+                {"vars": maybe, "by": by}, {"count": "promoters"})
     elif goal == "groups":
         ys, gs, allow = got["outcome"], got["groups"], got["allow"]
         cat = [n for n in ys if kind(n) == "nominal"]

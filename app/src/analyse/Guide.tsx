@@ -113,12 +113,50 @@ export function Guide() {
   );
 }
 
+/** The questions most people come with, under three headings; the rest are behind a button (#416). */
+const ASKED: { label: string; goals: string[] }[] = [
+  { label: msg('Describe'), goals: ['describe', 'population', 'missing'] },
+  { label: msg('Compare'), goals: ['groups', 'repeated', 'value'] },
+  { label: msg('Explain'), goals: ['relate', 'predict', 'structure'] },
+];
+
 function Goals() {
-  const { catalogue, guide, setGuide } = useStore();
+  const { catalogue, guide } = useStore();
+  const id = useId();
+  const rest = (catalogue?.goals ?? []).filter((g) => !ASKED.some((part) => part.goals.includes(g.id)));
+  const [more, setMore] = useState(() => rest.some((g) => g.id === guide.goal));
   if (!catalogue) return null;
   return (
+    <div className="flex max-w-5xl flex-col gap-6">
+      {ASKED.map((part, i) => (
+        <section key={part.label} aria-labelledby={`${id}-${i}`} className="flex flex-col gap-2">
+          <h2 id={`${id}-${i}`} className="text-sm font-semibold text-muted">
+            {tr(part.label)}
+          </h2>
+          <GoalCards goals={part.goals.flatMap((g) => catalogue.goals.find((x) => x.id === g) ?? [])} />
+        </section>
+      ))}
+      {rest.length > 0 && (
+        <section aria-label={t('More questions')} className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button aria-expanded={more} onClick={() => setMore(!more)}>
+              {t('More questions')}
+              <Icon name="chevron" className={more ? '-rotate-90' : 'rotate-90'} />
+            </Button>
+            {!more && <p className="text-sm text-muted">{rest.map((g) => tr(g.label)).join(' · ')}</p>}
+          </div>
+          {more && <GoalCards goals={rest} />}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function GoalCards({ goals }: { goals: Goal[] }) {
+  const { guide, setGuide } = useStore();
+  return (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
-      {catalogue.goals.map((g) => (
+      {goals.map((g) => (
         <li key={g.id}>
           <button
             type="button"

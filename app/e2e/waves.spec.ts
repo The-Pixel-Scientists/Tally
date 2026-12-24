@@ -10,6 +10,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 const row = (i: number, wave: 1 | 2) =>
   wave === 1 ? [i, 1 + (i % 2), 1 + (i % 4), i % 9 === 0 ? 3 : 1 + (i % 2)] : [i, i % 2 ? 'Women' : 'Men', 4 - (i % 3), i % 9 === 0 ? 3 : 1 + (i % 2)];
@@ -42,6 +43,7 @@ test('a new wave is added, asked about where it differs, and compared', async ({
   await expect(own).toHaveAttribute('aria-current', 'true');
 
   await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Combine and reshape files/ }).click();
   await page.getByRole('menuitem', { name: 'Add cases or variables from another file…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add cases or variables from another file' });
   await dialog.getByRole('combobox', { name: 'From' }).selectOption({ label: 'e2e wave 2026 (90 cases, 4 variables)' });
@@ -49,6 +51,7 @@ test('a new wave is added, asked about where it differs, and compared', async ({
   await expect(dialog.getByRole('region', { name: 'The same code, another label' })).toContainText('3 = Rather not say');
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'waves-ask.png') });
   await dialog.getByRole('combobox', { name: 'What why is' }).selectOption('different');
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).include('[role=dialog]').analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();

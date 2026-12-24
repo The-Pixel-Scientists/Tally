@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { SchemeSwitch } from '../ui/SchemeSwitch.tsx';
+import { Icon } from '../ui/icons.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Mode } from '../app/store.tsx';
 import { ModeChoice } from '../analyse/ModeChoice.tsx';
@@ -62,13 +63,30 @@ export function PreferencesDialog({
   onOpenChange,
   addons = inDesktop() ? desktopAddons : null,
   updates = inDesktop() ? desktopUpdates : null,
+  at = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   addons?: AddonApi | null;
   updates?: UpdateApi | null;
+  /** The id of the heading to open at, where something asked for that part of it. */
+  at?: string | null;
 }) {
   const { mode, setMode, say } = useStore();
+  const [more, setMore] = useState(false);
+  // Basic starts with what a first-time user wants, and the rest is a press away (#416).
+  const all = mode === 'expert' || more || at !== null;
+  useEffect(() => {
+    if (!open) return setMore(false);
+    if (at === null) return;
+    const timer = setTimeout(() => {
+      const heading = document.getElementById(at);
+      heading?.setAttribute('tabindex', '-1');
+      heading?.focus();
+      heading?.scrollIntoView?.({ block: 'start' });
+    }, 50); // once the dialog has settled where the keyboard is
+    return () => clearTimeout(timer);
+  }, [open, at]);
   return (
     <Dialog
       open={open}
@@ -104,11 +122,26 @@ export function PreferencesDialog({
         </section>
         <LanguageSettings />
         <ReadingSettings />
-        <ShortcutSettings />
-        {updates && <UpdateSettings api={updates} />}
-        {addons && <AddonSettings api={addons} />}
-        <PluginSettings api={addons} />
-        <AssistantSettings />
+        {mode === 'basic' && at === null && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-divider pt-4">
+            <Button aria-expanded={more} aria-controls="pref-more" onClick={() => setMore(!more)}>
+              {t('More settings')}
+              <Icon name="chevron" className={more ? '-rotate-90' : 'rotate-90'} />
+            </Button>
+            <p className="text-sm text-muted">{t('Shortcut tips, updates, add-ons, plugins and AI assistants')}</p>
+          </div>
+        )}
+        <div id="pref-more" hidden={!all} className="flex flex-col gap-6 [&[hidden]]:hidden">
+          {all && (
+            <>
+              <ShortcutSettings />
+              {updates && <UpdateSettings api={updates} />}
+              {addons && <AddonSettings api={addons} />}
+              <PluginSettings api={addons} />
+              <AssistantSettings />
+            </>
+          )}
+        </div>
       </div>
     </Dialog>
   );

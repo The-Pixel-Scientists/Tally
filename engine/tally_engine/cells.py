@@ -91,6 +91,22 @@ def _read(values: list[str]) -> tuple[pd.Series, dict]:
     return got, dict(table.known.get("value") or {})
 
 
+def _new_names(taken: set[str], how_many: int) -> list[str]:
+    """var1, var2 and so on, but for those there are."""
+    held, names, n = {t.lower() for t in taken}, [], 0
+    while len(names) < how_many:
+        n += 1
+        if f"var{n}" not in held:
+            names.append(f"var{n}")
+    return names
+
+
+def widened(df: pd.DataFrame, width: int) -> pd.DataFrame:
+    """The table with empty variables after its own, up to this many."""
+    new = _new_names(set(df.columns), width - len(df.columns))
+    return pd.concat([df, pd.DataFrame(np.nan, index=df.index, columns=new)], axis=1) if new else df
+
+
 def put(meta: dict, df: pd.DataFrame, at: dict, rows: list[list[str]], pasted: bool) -> dict:
     """Rows of typed cells, from a case and a variable (both counted from 0)."""
     from .transforms import _plural
@@ -112,13 +128,10 @@ def put(meta: dict, df: pd.DataFrame, at: dict, rows: list[list[str]], pasted: b
         heads, rows = [h.strip() for h in rows[0]], rows[1:]
     if row + len(rows) > had:
         df = df.reset_index(drop=True).reindex(range(row + len(rows)))
-    taken = {n for i, n in enumerate(here) if not (heads and first <= i < first + width and OWN_NAME.match(n))}
-    known, columns, n = {}, {c: df[c] for c in here}, 0
-    for i in range(len(here), first + width):               # the new variables, and any passed over to get to them
-        n += 1
-        while f"var{n}" in {t.lower() for t in taken} | set(columns):
-            n += 1
-        columns[f"var{n}"] = pd.Series(np.nan, index=df.index)
+    taken = {n.lower() for i, n in enumerate(here) if not (heads and first <= i < first + width and OWN_NAME.match(n))}
+    known, columns = {}, {c: df[c] for c in here}
+    for name in _new_names(taken | set(here), first + width - len(here)):       # the new variables, and any passed over to get to them
+        columns[name] = pd.Series(np.nan, index=df.index)
     order, renamed = list(columns), {}
     for j, name in enumerate(order[first:first + width]):
         values = [r[j] if j < len(r) else "" for r in rows]
