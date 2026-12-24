@@ -63,6 +63,39 @@ describe('The Report', () => {
     expect(links.find((t) => t.includes('Crosstabs'))).toMatch(/Crosstabs.+,/);
   });
 
+  it('says which results are out of date, and runs them again in their places (#399)', async () => {
+    const SINCE = 'The file has changed since this was run: the filter is now age > 30.';
+    let old: Record<string, string> = {};
+    const { user, engine } = await openReport(async (engine) => {
+      const [first, second] = (await engine.output(FILE)).filter(isResult);
+      old = { [first!.id]: SINCE, [second!.id]: SINCE };
+      vi.spyOn(engine, 'changedSince').mockImplementation(async () => old);
+    });
+    const kept = (await engine.output(FILE)).filter(isResult);
+    const again = vi.spyOn(engine, 'runAgain').mockImplementation(async (_id, ids) => {
+      old = ids === 'undo' ? { [kept[0]!.id]: SINCE } : Object.fromEntries(Object.entries(old).filter(([id]) => !ids.includes(id)));
+      return { results: await engine.output(FILE), skipped: ids === 'undo' || ids.length === 1 ? [] : [{ id: 'x', title: 'Means', reason: 'There is no gender.' }], ran: 1 };
+    });
+    expect(await screen.findByText('2 results are out of date, because the file has changed since they were run.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Download' }));
+    expect(await screen.findByText(/^2 results here are out of date\./)).toBeTruthy();
+    await user.keyboard('{Escape}');
+
+    const card = document.getElementById(`result-${kept[0]!.id}`)!;
+    expect(within(card).getByText(SINCE)).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: `Run again: ${kept[0]!.title}` }));
+    expect(again).toHaveBeenLastCalledWith(FILE, [kept[0]!.id]);
+    await waitFor(() => expect(within(card).queryByText(SINCE)).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(card));
+    expect(screen.getByText('Ran 1 analysis again.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await within(card).findByText(SINCE)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Run all again' }));
+    expect(again).toHaveBeenLastCalledWith(FILE, [kept[0]!.id]);
+    await waitFor(() => expect(screen.queryByText(/out of date/)).toBeNull());
+  });
+
   it('adds a template\'s headings and guiding notes at the end, in order (#103)', async () => {
     const { user, engine } = await openReport();
     await user.click(screen.getByRole('button', { name: 'Template' }));

@@ -10,6 +10,8 @@ from __future__ import annotations
 import html
 import re
 
+from .results import column_names
+
 BULLET = re.compile(r"^\s*[-*+]\s+(.*)$")
 NUMBER = re.compile(r"^\s*\d{1,3}[.)]\s+(.*)$")
 LINK = re.compile(r"^\[([^\]]*)\]\(([^)\s]+)\)")
@@ -210,7 +212,7 @@ def same_cell(before: dict, after: dict, row: int, key: str) -> tuple[int, str] 
     old, new = _rows(before), _rows(after)
     if key not in keys or row >= len(old):
         return None
-    labels = [[(c.get("label"), [d.get("label") for d in t["columns"][:i]].count(c.get("label"))) for i, c in enumerate(t["columns"])] for t in (before, after)]
+    labels = [[(name, names[:i].count(name)) for i, name in enumerate(names)] for names in map(column_names, (before, after))]
     r, c = _found(old, new, row), _found(labels[0], labels[1], keys.index(key))
     return None if r is None or c is None else (r, after["columns"][c]["key"])
 

@@ -66,6 +66,12 @@ report:
   note in italics under each saying what goes there. Move your results
   under the headings and write over the notes. Tally does not write the
   findings for you.
+- **Run again** appears on a result when what it was worked out from has changed
+  since: the filter, the weight, or the values, labels or missing codes of a
+  variable it uses. The result says which. A change to a variable it does not
+  use leaves it as it is. The new result takes the old one's place and keeps
+  your note, and **Undo** puts the old one back. **Run all again**, at the top of the Report, does every result that
+  is out of date. A download made before that says so first.
 - **Repeat from** runs another open file's analyses, headings and notes on
   this file, so a report made for one wave of a survey can be made again for
   the next. An item left out of that Report's downloads is left out here too.

@@ -135,6 +135,10 @@ export interface Engine {
   editOutputItem(id: string, itemId: string, change: { text: string } | { note: string } | { chart: number; edits: ChartEdits | null } | { left_out: boolean }): Promise<OutputItem>;
   /** Runs another file's Report on this file: its analyses, headings and notes. What cannot run here comes back in skipped. */
   replayOutput(id: string, from: string, ids?: string[]): Promise<{ results: OutputItem[]; skipped: Skipped[] }>;
+  /** The results the file has moved on from since they ran, by id, each with what has changed in one line (#399). */
+  changedSince(id: string): Promise<Record<string, string>>;
+  /** Runs these results again on the file as it is now, each in its place. 'undo' puts back the ones the last such run replaced. */
+  runAgain(id: string, ids: string[] | 'undo'): Promise<{ results: OutputItem[]; skipped: Skipped[]; ran?: number }>;
   /** Runs an analysis. `file` comes back when the analysis saved new variables to it. */
   run(id: string, request: RunRequest): Promise<{ result: Result; file?: DataFile }>;
   suggest(id: string, goal: string, slots: Record<string, string[]>): Promise<Suggestion[]>;
@@ -183,6 +187,8 @@ export interface Engine {
   openPath(path: string, options?: { anyway?: boolean } & Partial<TablePick>): Promise<DataFile & { alreadyOpen?: boolean }>;
   /** Reads a file the person chose and keeps it as a data file. */
   upload(file: File, options?: { anyway?: boolean } & Partial<TablePick>): Promise<DataFile>;
+  /** Makes an empty file, to type or paste into (#401). */
+  startEmpty(): Promise<DataFile>;
   /** Makes a file from a table pasted from the clipboard: tab-separated, as a spreadsheet copies it, or commas. */
   paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;

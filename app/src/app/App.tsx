@@ -45,7 +45,7 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, file, unsaved, files } = useStore();
+  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, startEmpty, file, unsaved, files } = useStore();
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
@@ -65,6 +65,8 @@ function Window() {
   const saveRef = useRef(saveProject);
   saveRef.current = saveProject;
   /** Undo, from its key or the Edit menu (#396). Behind a dialog nothing is changed unseen. */
+  const emptyRef = useRef(() => {});
+  emptyRef.current = () => void startEmpty();
   const undoRef = useRef(() => {});
   undoRef.current = () => {
     const at = document.activeElement;
@@ -109,6 +111,7 @@ function Window() {
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void saveRef.current();
         else if (action === 'undo') undoRef.current();
+        else if (action === 'new-file') emptyRef.current();
         else {
           setWorkspace(action.replace('workspace-', '') as Workspace);
           focusWorkspace();

@@ -52,6 +52,9 @@ settles that from the whole file and tells you when there is something to know:
 To try Tally before using your own data, choose **Try the sample survey**. It is
 600 made-up respondents to a clinic survey, with labels on every question.
 
+To type your own answers in, from paper forms for example, choose **Start an empty
+file**. [Type or paste your data](#type-or-paste-your-data) says how.
+
 If a file looks too large for the memory on your computer, Tally says so before
 reading it, and you choose whether to go ahead.
 
@@ -61,6 +64,9 @@ reading it, and you choose whether to go ahead.
   heading, or press Alt+Up or Alt+Down in it, to sort the view.
 - **Variables** lists every variable. Choose one to change its name, label,
   measure (nominal, ordinal or scale), value labels and missing-value codes.
+  To describe several at once, tick them (Shift takes a run): **Use the labels
+  of…** copies one variable's labels and missing codes to the rest, and
+  **Describe them…** sets what you choose and leaves the rest alone.
 - **Data check** lists what is worth a look before you analyse, such as codes
   that look like missing values or a variable read as text. It knows the names
   large surveys give their weights, strata and clusters, and says so when they
@@ -68,6 +74,22 @@ reading it, and you choose whether to go ahead.
   button.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step.
+
+### Type or paste your data
+
+After the last case and the last variable there is always an empty one, marked
+with a plus. Type there and Tally adds it.
+
+- **Tab** goes across and **Enter** goes down, back to the column you began in.
+  Tab past the last variable, with nothing typed, starts the next case.
+- The first thing typed in a new variable settles its kind: numbers, dates or
+  words. Name it under **Variables**, and add its value labels there. After that
+  you can type either the code or its label.
+- **Paste** (Ctrl+V) puts a block copied from a spreadsheet in from the cell you
+  are on. In an empty file, headings on its first row become the variables'
+  names. One Undo takes the whole block back.
+- While the cases are sorted there is no empty case or variable. Press the
+  sorted heading until its arrow goes.
 
 The **Download** menu saves the data itself, for SPSS, Excel, R, Python or
 anything that reads CSV. It also makes a codebook, a description of the file
@@ -177,6 +199,9 @@ Four that survey work often asks for:
   same answers in one table and one chart.
 - [Crosstabs](guide/describe.md#crosstabs) can put letters under each figure to
   say which groups it is higher than, as SPSS's custom tables do.
+- [Tables](guide/describe.md#tables) puts a whole questionnaire down the side and
+  several questions side by side across the top, such as region, gender and age,
+  each with its base.
 - [Change between waves](guide/describe.md#change-between-waves) says what moved
   since the last wave, and by more than chance would easily give.
 - [Equivalence tests](guide/compare-groups.md) say whether two averages are close
@@ -198,6 +223,10 @@ and charts.
 - **Save chart** saves it as SVG or PNG.
 - Add your own **headings** and **notes**, and move any item up or down, or with
   Alt+Up and Alt+Down.
+- When the file has changed since a result was run (another filter or weight, a
+  recoded answer, corrected values), the result says what changed. **Run again**
+  works it out again in its place, and **Run all again** does all of them. Undo
+  puts the old results back.
 - **Repeat from** runs another file's report on this file: the same analyses,
   headings and notes.
 - **Theme** puts your organisation's colours, type and logo on every download.

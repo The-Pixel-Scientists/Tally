@@ -178,7 +178,7 @@ function FileState({ icon, label, value, onClear, clear }: { icon: IconName; lab
 }
 
 function EmptyData({ onOpenFile }: { onOpenFile: () => void }) {
-  const { openSample, opening } = useStore();
+  const { openSample, startEmpty, opening } = useStore();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
       <Icon name="open" className="size-8 text-muted" />
@@ -192,6 +192,13 @@ function EmptyData({ onOpenFile }: { onOpenFile: () => void }) {
           {t('Try the sample survey')}
         </Button>
       </div>
+      <p className="max-w-sm text-sm text-muted">
+        {t('Nothing to open yet?')}{' '}
+        <button type="button" onClick={() => void startEmpty()} className="min-h-target text-accent underline underline-offset-2 hover:no-underline">
+          {t('Start an empty file')}
+        </button>{' '}
+        {t('and type your answers in.')}
+      </p>
       <p className="max-w-sm text-xs text-muted">{t('The sample is 600 made-up respondents, so you can try every analysis before using your own data.')}</p>
     </div>
   );

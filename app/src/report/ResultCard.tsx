@@ -7,6 +7,7 @@ import { forwardRef, useState } from 'react';
 import type { KeyboardEventHandler, ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
+import { Button } from '../fairfold/Button.tsx';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import type { Block, Result, ResultContext } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
@@ -84,8 +85,9 @@ export function expertOrder(blocks: readonly Block[]): number[] {
   return blocks.flatMap((b, i) => (b.type === 'sentence' && b.plain === true ? [] : [i]));
 }
 
-export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean; tools?: ReactNode; onKeyDown?: KeyboardEventHandler }>(function ResultCard({ result, onDelete, highlight, tools, onKeyDown }, ref) {
+export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean; tools?: ReactNode; /** What has changed in the file since, when the result is out of date. */ since?: string; onAgain?: () => Promise<void>; onKeyDown?: KeyboardEventHandler }>(function ResultCard({ result, onDelete, highlight, tools, since, onAgain, onKeyDown }, ref) {
   const [copied, setCopied] = useState(false);
+  const [running, setRunning] = useState(false);
   const { editReportItem, chooseProcedure, catalogue, mode } = useStore();
   const known = catalogue?.procedures.some((p) => p.id === result.procedure) ?? false;
   const vars = Object.values(result.spec.slots).flat();
@@ -155,6 +157,30 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
           </button>
         </div>
       </header>
+
+      {since && (
+        <Notice
+          tone="warning"
+          title={since}
+          className="max-w-3xl"
+          // A plugin's analysis runs in the page's own sealed room, from Analyse.
+          action={
+            onAgain && !result.plugin ? (
+              <Button
+                aria-label={t('Run again: {title}', { title: result.title })}
+                aria-busy={running || undefined}
+                onClick={() => {
+                  if (running) return;
+                  setRunning(true);
+                  void onAgain().finally(() => setRunning(false));
+                }}
+              >
+                {running ? t('Running…') : t('Run again')}
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
 
       {(mode === 'basic' ? answerFirst(result.blocks) : expertOrder(result.blocks)).map((i) => (
         <BlockView

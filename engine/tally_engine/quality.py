@@ -643,7 +643,8 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     if not isinstance(df, Columns):
         df = Columns.of(df)
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
-    findings = _opening(meta) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, variables, meta.get("weight"))
+    waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
+    findings = [] if waiting else _opening(meta) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, variables, meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

@@ -60,6 +60,9 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
       title: t('In the cases grid'),
       shortcuts: [
         { keys: ['↑', '↓', '←', '→'], does: t('Move between cells') },
+        { keys: ['Tab'], does: t('While typing a value, go across to the next') },
+        { keys: ['Enter'], does: t('Change the value, or while typing go down to the next') },
+        { keys: [mod, 'V'], does: t('Paste cells copied from a spreadsheet, from this cell on') },
         { keys: ['Home'], does: t('Go to the start of the row') },
         { keys: ['End'], does: t('Go to the end of the row') },
         { keys: [mod, 'Home'], does: t('Go to the first case') },

@@ -14,7 +14,7 @@ from .. import survey
 from ..datasets import Problem, code_key, missing_mask
 from ..results import (Result, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
-from .small import HIDE, STAR, hidden_in, note as small_note, to_hide
+from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
 ANY = ("number", "text", "date")
 CAT = ("nominal", "ordinal")
@@ -1171,10 +1171,31 @@ def _compare_groups(ctx, res, title, answers, cases, group_of, w, what, by, answ
 TABLE_STATS = (("count", "Count"), ("colpct", "Column %"), ("rowpct", "Row %"), ("mean", "Mean"), ("median", "Median"), ("sd", "Std. deviation"), ("min", "Minimum"), ("max", "Maximum"), ("sum", "Sum"), ("validn", "Valid N"))
 
 
+MOST_QUESTIONS, MOST_BANNER, MOST_ACROSS = 60, 8, 60      # a whole questionnaire down the side; questions across the top, and their groups in all
+
+
+def _listed(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1] if names else ""
+
+
+def spans(ctx, banner: list[str], of: dict, first: int) -> list[dict]:
+    """The question over each part of a banner, with the columns it is over."""
+    return [{"text": ctx.short(c, 40), "from": first + of[c][0], "to": first + of[c][-1] + 1} for c in banner if of[c]]
+
+
+def banner_letters(ctx, groups: list[int], adjust: str, means: bool, shares: bool) -> str:
+    """The note on the letters, for one question across the top or several."""
+    if len(groups) == 1:
+        return letters_note(ctx, groups[0], adjust, means, shares)
+    note = letters_note(ctx, 2, adjust, means, shares)
+    note += (" The test is adjusted for the pairs of groups in the same question (Bonferroni)." if adjust == "bonferroni" else " No adjustment is made for the number of pairs of groups: about one in twenty would be marked by chance alone.") if max(groups) > 2 else ""
+    return note + " Letters compare the groups of one question, and never groups of two different ones."
+
+
 @procedure(
     "tables", "describe", "Tables", "What do the counts, percentages or means look like for every combination of groups?",
-    slots=[Slot("rows", "Rows", measures=CAT, types=("number", "text"), max=3, hint="Stacked down the side, one block each"),
-           Slot("cols", "Columns (optional)", measures=CAT, types=("number", "text"), min=0, most=30),
+    slots=[Slot("rows", "Rows", measures=CAT, types=("number", "text"), max=MOST_QUESTIONS, hint="Stacked down the side, one block each"),
+           Slot("cols", "Columns (optional)", measures=CAT, types=("number", "text"), min=0, max=MOST_BANNER, most=30, hint="More than one are set side by side as a banner, after a column for everyone"),
            Slot("summary", "Summarise (optional)", measures=("scale", "ordinal"), min=0, hint="Leave empty for counts and percentages")],
     options=[Opt("stats", "Show", "checks", ["count", "colpct"], TABLE_STATS),
              Opt("total", "Totals", "check", True),
@@ -1185,7 +1206,9 @@ TABLE_STATS = (("count", "Count"), ("colpct", "Column %"), ("rowpct", "Row %"), 
 )
 def tables(ctx, slots, o):
     res = Result("Tables")
-    cname = slots["cols"][0] if slots["cols"] else None
+    banner = slots["cols"]
+    cname = banner[0] if banner else None
+    many = len(banner) > 1                                      # several questions side by side, each with its own cases and letters (#400)
     sname = slots["summary"][0] if slots["summary"] else None
     chosen = [s for s in (o["stats"] or ["count"]) if (s in ("count", "colpct", "rowpct")) or sname]
     if sname and not any(s in chosen for s in ("mean", "median", "sd", "min", "max", "sum", "validn")):
@@ -1194,23 +1217,34 @@ def tables(ctx, slots, o):
         chosen = ["count"]
     labels = dict(TABLE_STATS)
     fmts = {"count": "n", "colpct": "pct", "rowpct": "pct", "mean": "num2", "median": "num2", "sd": "num2", "min": "auto", "max": "auto", "sum": "auto", "validn": "int"}
-    need = slots["rows"] + ([cname] if cname else []) + ([sname] if sname else [])
-    groups_ = slots["rows"] + ([cname] if cname else [])       # the summarised measure never keeps its codes
+    need = slots["rows"] + banner + ([sname] if sname else [])
+    groups_ = slots["rows"] + banner       # the summarised measure never keeps its codes
     base = ctx.frame(need, drop=False, numeric=[sname] if sname else None, codes=ctx.counted_codes(groups_))
-    if cname:
+    if cname and not many:
         base = base.dropna(subset=[cname])
-    clev = ctx.levels(cname, base[cname]) if cname else [None]
-    if len(clev) > 30:
-        raise Problem(f"{cname} has {len(clev)} groups; a table takes up to 30 columns.")
+    levels = {c: ctx.levels(c, base[c]) for c in banner} or {None: [None]}
+    for c, found in levels.items():
+        if len(found) > 30:
+            raise Problem(f"{c} has {len(found)} groups; a table takes up to 30 columns.")
+    clev = [(c, v) for c, found in levels.items() for v in found]          # each column of figures: its question and its answer
+    if len(clev) > MOST_ACROSS:
+        raise Problem(f"These questions make {len(clev)} columns, and a table takes up to {MOST_ACROSS}. Leave one out, or combine answers with Recode.")
+    of = {c: [j for j, (q, _) in enumerate(clev) if q == c] for c in levels}
     ckeys = [f"c{j}" for j in range(len(clev))] + (["total"] if o["total"] and cname else [])
-    clabels = (ctx.level_labels(cname, clev) if cname else ["All cases"]) + (["Total"] if o["total"] and cname else [])
+    clabels = ([ctx.vlabel(c, v) for c, v in clev] if cname else ["All cases"]) + (["Total"] if o["total"] and cname else [])
     marked = [s for s in chosen if s in ("colpct", "mean")] if o.get("letters", "none") != "none" and cname else []
-    if marked and not lettered(res, ctx, cname, clabels[:len(clev)]):
+    by_letter = [c for c in banner if marked and lettered(res, ctx, c, ctx.level_labels(c, levels[c]))]
+    if marked and not by_letter:
         marked = []
     elif o.get("letters", "none") != "none" and not marked:
         res.notice("Letters go with column percentages and means, set against each other across the columns. Choose a variable for the columns, and tick Column % or Mean.")
-    heads = [f"{l} ({chr(65 + j)})" if marked and j < len(clev) else l for j, l in enumerate(clabels)]
-    cols = [col("row", "", "text", merge=True), col("stat", "", "text")] + [col(k, l, "auto") for k, l in zip(ckeys, heads)]
+    # Each question's groups are lettered from A: they are set against each other, and never against another question's.
+    letter = {j: chr(65 + n) for c in by_letter for n, j in enumerate(of[c])}
+    heads = [f"{l} ({letter[j]})" if j in letter else l for j, l in enumerate(clabels)]
+    figures = [col(k, l, "auto") for k, l in zip(ckeys, heads)]
+    if many and o["total"]:             # everyone first, then the questions
+        figures = [figures[-1], *figures[:-1]]
+    cols = [col("row", "", "text", merge=True), col("stat", "", "text")] + figures
 
     def marks(rpart, stat, col_parts):
         """The letters under one line of the table: which of its columns' figures each is higher than."""
@@ -1226,7 +1260,7 @@ def tables(ctx, slots, o):
                 each.append((survey.wmean(xv, xw), survey.wvar(xv, xw), survey.kish_n(xw)) if len(xv) > 1 else (math.nan, math.nan, 0.0))
             values = [v for v, _, _ in each]
             p = means_p(values, [v for _, v, _ in each], [n for _, _, n in each])
-        return dict(zip(ckeys, letters_higher(values, p, o["letters"])))
+        return letters_higher(values, p, o["letters"])
 
     def cell(part, stat, col_total, row_total):
         w = ctx.w(part)
@@ -1258,6 +1292,9 @@ def tables(ctx, slots, o):
         if single:
             res.notice("The smallest and the largest value are left out: each can be one person's.")
             chosen = [s for s in chosen if s not in single] or ["count"]
+        if many and "rowpct" in chosen:
+            res.notice("Row percentages are left out: beside counts, and with several questions across the top, they would give hidden numbers away.")
+            chosen = [s for s in chosen if s != "rowpct"] or ["count"]
         if len(base) < few:
             raise Problem(f"There are fewer than {few:g} cases, so with small numbers hidden there is nothing to show.")
 
@@ -1268,7 +1305,7 @@ def tables(ctx, slots, o):
         counts = {}
         for r in slots["rows"]:
             d = base.dropna(subset=[r] + ([sname] if measure else []))
-            rows_, cols_ = pd.Categorical(d[r], categories=ctx.levels(r, base[r])).codes, pd.Categorical(d[cname], categories=clev).codes if cname else np.zeros(len(d), dtype=int)
+            rows_, cols_ = pd.Categorical(d[r], categories=ctx.levels(r, base[r])).codes, pd.Categorical(d[cname], categories=levels[cname]).codes if cname else np.zeros(len(d), dtype=int)
             counts[r] = np.zeros((len(ctx.levels(r, base[r])), len(clev)))
             np.add.at(counts[r], (rows_, cols_), 1.0)
         if not cname:                       # one column: its total is the only one, and there is none across
@@ -1276,6 +1313,19 @@ def tables(ctx, slots, o):
         first = {r: hidden_in(c, few) for r, c in counts.items()}
         every = np.logical_or.reduce([v[-1] for v in first.values()])
         return {r: hidden_in(counts[r], few, every) if (first[r][-1] != every).any() else first[r] for r in counts}
+
+    def banner_veils(measure: bool) -> dict:
+        """The same for a banner: a column for each group, and the total last."""
+        counts = {}
+        for r in slots["rows"]:
+            d = base.dropna(subset=[r] + ([sname] if measure else []))
+            rlev = ctx.levels(r, base[r])
+            for c in banner:
+                counts[r, c] = np.zeros((len(rlev), len(levels[c]) + 1))
+                np.add.at(counts[r, c], (pd.Categorical(d[r], categories=rlev).codes, pd.Categorical(d[c], categories=levels[c]).codes), 1.0)       # a gap has the code -1: the last column
+        found = hidden_in_banner(counts, few)
+        return {r: np.column_stack([*(found[r, c][:, :-2] for c in banner), found[r, banner[0]][:, -1]]) for r in slots["rows"]}
+    veils = banner_veils if many else veils
     veil = veils(False) if few else {}
     if few and sname:
         own = veils(True)
@@ -1283,40 +1333,55 @@ def tables(ctx, slots, o):
     drawn = next((s for s in ("mean", "median", "colpct", "rowpct") if s in chosen), chosen[0])        # the figure a chart of the table shows
     rows, charts = [], []
     if cname and set(chosen) & {"colpct", "mean", "median"}:
-        parts = [base[base[cname] == c].dropna(subset=[sname] if sname and "colpct" not in chosen else []) for c in clev]
-        small_base_notice(res, ctx, cname, clabels, [len(p) for p in parts], [survey.kish_n(ctx.w(p)) if len(p) else 0 for p in parts] if ctx.weighted else None)
+        for c in banner:
+            parts = [base[base[c] == v].dropna(subset=[sname] if sname and "colpct" not in chosen else []) for v in levels[c]]
+            small_base_notice(res, ctx, c, ctx.level_labels(c, levels[c]), [len(p) for p in parts], [survey.kish_n(ctx.w(p)) if len(p) else 0 for p in parts] if ctx.weighted else None)
+    thin = []                           # row questions with groups too small to rely on, when there are many to say it of
     for rname in slots["rows"]:
         df = base.dropna(subset=[rname])
         rlev = ctx.levels(rname, df[rname])
         if len(rlev) > MOST_ROWS:
             raise Problem(f"{rname} has {len(rlev)} groups; a table takes up to {MOST_ROWS} rows per variable.")
-        col_parts = [df[df[cname] == c] if cname else df for c in clev] + ([df] if o["total"] and cname else [])
+        col_parts = [df[df[c] == v] if c else df for c, v in clev] + ([df] if o["total"] and cname else [])
         col_totals = [float(p[W].sum()) for p in col_parts]
         if set(chosen) & {"rowpct", "mean", "median"}:
             parts = [df[df[rname] == r].dropna(subset=[sname] if sname and "rowpct" not in chosen else []) for r in rlev]
-            small_base_notice(res, ctx, rname, ctx.level_labels(rname, rlev), [len(p) for p in parts], [survey.kish_n(ctx.w(p)) if len(p) else 0 for p in parts] if ctx.weighted else None)
+            if len(slots["rows"]) <= 3:
+                small_base_notice(res, ctx, rname, ctx.level_labels(rname, rlev), [len(p) for p in parts], [survey.kish_n(ctx.w(p)) if len(p) else 0 for p in parts] if ctx.weighted else None)
+            elif any(0 < len(p) < SMALL_BASE or len(p) and ctx.weighted and survey.kish_n(ctx.w(p)) < SMALL_BASE for p in parts):
+                thin.append(ctx.short(rname, 40))
         blocks = [(ctx.vlabel(rname, r), df[df[rname] == r]) for r in rlev] + ([("Total", df)] if o["total"] else [])
         rows.append({"row": ctx.short(rname), "stat": "", "_section": True})
+        if many:                        # each question of the banner was answered by its own cases, so each column says how many
+            line = {"row": "Base", "stat": "Cases", "_format": "int", **{k: len(p) for k, p in zip(ckeys, col_parts)}}
+            if ctx.weighted:
+                rows.append(line)
+                line = {"row": "Base", "stat": "Weighted", "_format": "n", **dict(zip(ckeys, col_totals))}
+            rows.append(line)
+            for line in rows[-2 if ctx.weighted else -1:] if few else []:
+                line.update({k: STAR for j, k in enumerate(ckeys) if veil[rname][-1, j if j < len(clev) else -1]})
         first = len(rows)
         for at, (rlabel, rpart) in enumerate(blocks):
             gone = [bool(few and veil[rname][at if at < len(rlev) else -1, j if j < len(clev) else -1]) for j in range(len(ckeys))]
             row_total = float(rpart[W].sum())
+            row_totals = {c: float(rpart.loc[rpart[c].notna(), W].sum()) for c in banner} if many else {}         # those who answered this question of the banner
             for stat in chosen:
                 row = {"row": rlabel, "stat": labels[stat], "_format": fmts[stat], "_total": rlabel == "Total"}
-                for k, cp, ct_ in zip(ckeys, col_parts, col_totals):
+                for j, (k, cp, ct_) in enumerate(zip(ckeys, col_parts, col_totals)):
                     idx = rpart.index.intersection(cp.index)
-                    row[k] = cell(rpart.loc[idx], stat, ct_, row_total)
+                    row[k] = cell(rpart.loc[idx], stat, ct_, row_totals.get(clev[j][0], row_total) if j < len(clev) else row_total)
                 # a percentage gives away a hidden total that its count is shown beside, so it is hidden with it
                 if few and stat in ("colpct", "rowpct"):
-                    of = veil[rname][-1] if stat == "colpct" else np.full(veil[rname].shape[1], veil[rname][at if at < len(rlev) else -1, -1])
-                    under = [g or bool(of[j if j < len(clev) else -1]) for j, g in enumerate(gone)]
+                    whole = veil[rname][-1] if stat == "colpct" else np.full(veil[rname].shape[1], veil[rname][at if at < len(rlev) else -1, -1])
+                    under = [g or bool(whole[j if j < len(clev) else -1]) for j, g in enumerate(gone)]
                 else:
                     under = gone
                 row.update({k: STAR for k, hidden in zip(ckeys, under) if hidden})
                 rows.append(row)
                 if stat in marked and not (stat == "colpct" and rpart is df):       # the Total row's column percentages are all 100
-                    rows.append({"row": rlabel, "stat": HIGHER, "_format": "text", "_total": rpart is df, **marks(rpart, stat, col_parts[:len(clev)]), **{k: "" for k, hidden in zip(ckeys, under) if hidden}})
-        if o["chart"]:
+                    found = {ckeys[j]: m for c in by_letter for j, m in zip(of[c], marks(rpart, stat, [col_parts[j] for j in of[c]]))}
+                    rows.append({"row": rlabel, "stat": HIGHER, "_format": "text", "_total": rpart is df, **found, **{k: "" for k, hidden in zip(ckeys, under) if hidden}})
+        if o["chart"] and not many:
             mine = [r for r in rows[first:] if r["stat"] == labels[drawn] and not r["_total"]]
             if len(clev) > 8 or len(mine) > 40:
                 res.notice(f"{ctx.short(rname)} has no chart: a chart takes up to 8 columns and 40 rows, and this table has {len(clev)} and {len(mine)}.", "info")
@@ -1334,12 +1399,22 @@ def tables(ctx, slots, o):
                                        description=f"Bars for the {name[0].lower() + name[1:]} of each group of {ctx.short(rname)}" + (f", side by side for each group of {ctx.short(cname)}" if cname else "")
                                                    + f". The highest is {figure(top[2])}, for {where}.",
                                        n=int(df[sname].notna().sum()) if sname and drawn not in ("count", "colpct", "rowpct") else len(df)))
-    title = (f"{ctx.short(sname)} by " if sname else "") + ", ".join(ctx.short(r, 30) for r in slots["rows"]) + (f" and {ctx.short(cname, 30)}" if cname else "")
-    res.table(title, cols, rows, [weights_note(ctx, len(base)), ctx.base_note(groups_)] + ([letters_note(ctx, len(clev), o["letters"], "mean" in marked, "colpct" in marked)] if marked else [])
+    if o["chart"] and many:
+        res.notice("A table with several questions across the top has no chart. Leave one question in Columns for a chart of it.", "info")
+    if thin:
+        res.notice(f"{len(thin)} of the row questions have a group with fewer than {SMALL_BASE} cases, or worth fewer once weighted ({', '.join(f'“{n}”' for n in thin[:5])}{f' and {len(thin) - 5} more' if len(thin) > 5 else ''}). A percentage of a row or an average on so few is too uncertain to rely on.", "warn")
+    down = ", ".join(ctx.short(r, 30) for r in slots["rows"]) if len(slots["rows"]) <= 4 else f"{len(slots['rows'])} questions"
+    title = (f"{ctx.short(sname)} by " if sname else "") + down + (" by " if many else " and " if cname else "") + _listed([ctx.short(c, 30) for c in banner])
+    res.table(title, cols, rows, [weights_note(ctx, len(base)), ctx.base_note(groups_)] + ([banner_letters(ctx, [len(of[c]) for c in by_letter], o["letters"], "mean" in marked, "colpct" in marked)] if marked else [])
               + ([small_note(few)] if few and any(v.any() for v in veil.values()) else []),
-              spanner=ctx.short(cname) if cname else "")
+              **({"spans": spans(ctx, banner, of, 2 + bool(o["total"]))} if many else {"spanner": ctx.short(cname) if cname else ""}))
     for c in charts:
         res.chart(c)
+    if many:
+        lines = [f"print(df.pivot_table(index={r!r}, columns={c!r}, values={sname!r}, aggfunc='mean', margins=True))" if sname
+                 else f"print(pd.crosstab(df[{r!r}], df[{c!r}], normalize='columns').mul(100))" for r in slots["rows"] for c in banner]
+        res.code = ctx.code_intro(need, ctx.counted_codes(groups_)) + "\n".join(lines) + "\n"
+        return res
     res.code = ctx.code_intro(need, ctx.counted_codes(groups_)) + (f"print(df.pivot_table(index={slots['rows']!r}, columns={cname!r}, values={sname!r}, aggfunc='mean', margins=True))\n" if sname else f"print(pd.crosstab([df[r] for r in {slots['rows']!r}], df[{cname!r}] if {cname!r} else 'All', margins=True))\n")
     return res
 

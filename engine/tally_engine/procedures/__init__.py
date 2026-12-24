@@ -375,6 +375,7 @@ class Ctx:
     def counted_codes(self, names: list[str]) -> list[str]:
         """Of these variables, the ones whose marked codes count as answers:
         with the file's base set to everyone asked, each that has any."""
+        self.shared["percentages"] = True          # so a change of base changes this result (fresh.py)
         if self.base != "asked":
             return []
         return [n for n in dict.fromkeys(names) if n and n in self.vars and (self.vars[n].get("missing") or self.vars[n].get("missing_range"))]
@@ -1011,5 +1012,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         if ctx.within:
             out["context"]["within"] = within_words(ctx)
         out["reading"] = reading
+        if shared.get("percentages"):
+            out["percentages"] = True
     stamp_charts(out["blocks"], out.get("context"), meta.get("name") if meta is not None else None)
     return out

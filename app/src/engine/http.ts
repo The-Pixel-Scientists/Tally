@@ -154,6 +154,8 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     reorderOutput: async (id, order) => (await call<{ results: OutputItem[] }>('PATCH', `${f(id)}/output`, { order })).results,
     editOutputItem: async (id, itemId, change) => (await call<{ item: OutputItem }>('PATCH', `${f(id)}/output/${itemId}`, change)).item,
     replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[] }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
+    changedSince: async (id) => (await call<{ changed: Record<string, string> }>('GET', `${f(id)}/output/changed`)).changed,
+    runAgain: (id, ids) => call<{ results: OutputItem[]; skipped: Skipped[]; ran?: number }>('POST', `${f(id)}/output/again`, ids === 'undo' ? { undo: true } : { ids }),
     groups: (id, variable) => call<{ title: string; groups: Group[] }>('POST', `${f(id)}/groups`, { var: variable }),
     groupOutput: (id, variable, at) => call<GroupOutput>('POST', `${f(id)}/output/group`, { var: variable, at }),
     // The engine takes the dialog's answers as a spec: { slots, options }.
@@ -216,6 +218,10 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
       const { file: kept, already_open } = await call<{ file: { id: string }; already_open?: boolean }>('POST', '/files/open', { path, ...(anyway && { anyway }), ...(table && { table, ...(history && { history }) }) });
       const file = (await call<{ file: DataFile }>('GET', f(kept.id))).file;
       return already_open ? { ...file, alreadyOpen: true } : file;
+    },
+    startEmpty: async () => {
+      const { file: made } = await call<{ file: { id: string } }>('POST', '/files/new', {});
+      return (await call<{ file: DataFile }>('GET', f(made.id))).file;
     },
     paste: async (text, name) => {
       const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/paste', name ? { text, name } : { text });

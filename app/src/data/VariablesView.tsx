@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The variables, one row each: what they hold and how the engine treats them.
-// A name opens the variable's description to change.
+// A name opens the variable's description to change. Those ticked are
+// described together, from a bar that is there only while any is (#402).
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
+import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import type { DataFile, Variable } from '../engine/types.ts';
 import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
+import { SeveralEditor } from './SeveralEditor.tsx';
+import type { LabelsFrom } from './SeveralEditor.tsx';
 import { VariableEditor } from './VariableEditor.tsx';
 import { counted, rangeWords } from './missing.ts';
-import { locale, msg, t, tr } from '../i18n/index.ts';
+import { locale, msg, plural, t, tr } from '../i18n/index.ts';
 
 const typeWords = { number: msg('Number'), text: msg('Text'), date: msg('Date') } as const;
 const measureOrder = { nominal: 0, ordinal: 1, scale: 2 } as const;
@@ -38,78 +42,141 @@ export function VariablesView({ file }: { file: DataFile }) {
   const column = COLUMNS.find((c) => c.key === sort?.key);
   const shown = sort && column ? sortPositions(file.variables.length, (i) => column.value?.(file.variables[i]!), sort.dir).map((i) => file.variables[i]!) : file.variables;
   const names = file.variables.map((v) => v.name);
+
+  const [ticks, setTicks] = useState<{ file: string; names: Set<string> }>({ file: file.id, names: new Set() });
+  const ticked = ticks.file === file.id ? file.variables.filter((v) => ticks.names.has(v.name)) : [];
+  const tick = (which: string[], on: boolean) => {
+    const next = new Set(ticked.map((v) => v.name));
+    for (const n of which) if (on) next.add(n); else next.delete(n);
+    setTicks({ file: file.id, names: next });
+  };
+  const lastTicked = useRef<string | null>(null);
+  const all = useRef<HTMLInputElement>(null);
+  const [several, setSeveral] = useState<LabelsFrom | null>(null);
+  const box = 'size-4 cursor-pointer accent-(--color-accent)';
+
   return (
-    <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
-      <table className="w-full border-separate border-spacing-0 text-sm">
-        <caption className="sr-only">{t('Variables in {file}', { file: file.name })}</caption>
-        <thead>
-          <tr className="text-left text-xs text-muted">
-            {COLUMNS.map((c) => (
-              <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold whitespace-nowrap first:pl-0', c.end && 'text-right')}>
-                {c.value ? <SortButton label={tr(c.label)} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={c.end} /> : tr(c.label)}
+    <>
+      <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
+        <table className="w-full border-separate border-spacing-0 text-sm">
+          <caption className="sr-only">{t('Variables in {file}', { file: file.name })}</caption>
+          <thead>
+            <tr className="text-left text-xs text-muted">
+              <th scope="col" className="sticky top-0 z-10 w-9 border-b border-divider bg-surface py-2">
+                <input
+                  ref={(el) => {
+                    all.current = el;
+                    if (el) el.indeterminate = ticked.length > 0 && ticked.length < names.length;
+                  }}
+                  type="checkbox"
+                  aria-label={t('Tick every variable')}
+                  checked={names.length > 0 && ticked.length === names.length}
+                  onChange={(e) => tick(names, e.target.checked)}
+                  className={cx(box, 'block')}
+                />
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((v) => {
-            const labels = Object.entries(v.values);
-            return (
-              <tr key={v.name} className="align-top hover:bg-canvas">
-                <th scope="row" className="border-b border-divider py-2 pr-3 text-left font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setEditing(v.name)}
-                    title={v.name.length > 32 ? v.name : undefined}
-                    // A long name (up to 60 characters) is cut short here, so it cannot push the other columns off the page.
-                    className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-                  >
-                    <span aria-hidden={v.name.length > 32 || undefined}>{cutApart(v.name, names, 32)}</span>
-                    {v.name.length > 32 && <span className="sr-only">{v.name}</span>}
-                    <span className="sr-only">{t(', change its description')}</span>
-                  </button>
+              {COLUMNS.map((c) => (
+                <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold whitespace-nowrap', c.key === 'name' && 'pl-0', c.end && 'text-right')}>
+                  {c.value ? <SortButton label={tr(c.label)} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={c.end} /> : tr(c.label)}
                 </th>
-                <td className="max-w-96 min-w-48 border-b border-divider px-3 py-2">
-                  {v.label ? (
-                    <span className="line-clamp-3" title={v.label.length > 120 ? v.label : undefined}>
-                      {v.label}
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((v) => {
+              const labels = Object.entries(v.values);
+              return (
+                <tr key={v.name} className={cx('align-top', ticked.includes(v) ? 'bg-accent-soft' : 'hover:bg-canvas')}>
+                  <td className="border-b border-divider py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={t('Tick {name}', { name: v.name })}
+                      checked={ticked.includes(v)}
+                      onChange={(e) => {
+                        // With Shift, all from the last one ticked to this one, as they are listed.
+                        const list = shown.map((x) => x.name);
+                        const from = (e.nativeEvent as MouseEvent).shiftKey && lastTicked.current ? list.indexOf(lastTicked.current) : -1;
+                        const at = list.indexOf(v.name);
+                        tick(from < 0 ? [v.name] : list.slice(Math.min(from, at), Math.max(from, at) + 1), e.target.checked);
+                        lastTicked.current = v.name;
+                      }}
+                      className={cx(box, 'mt-0.5 block')}
+                    />
+                  </td>
+                  <th scope="row" className="border-b border-divider py-2 pr-3 text-left font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(v.name)}
+                      title={v.name.length > 32 ? v.name : undefined}
+                      // A long name (up to 60 characters) is cut short here, so it cannot push the other columns off the page.
+                      className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+                    >
+                      <span aria-hidden={v.name.length > 32 || undefined}>{cutApart(v.name, names, 32)}</span>
+                      {v.name.length > 32 && <span className="sr-only">{v.name}</span>}
+                      <span className="sr-only">{t(', change its description')}</span>
+                    </button>
+                  </th>
+                  <td className="max-w-96 min-w-48 border-b border-divider px-3 py-2">
+                    {v.label ? (
+                      <span className="line-clamp-3" title={v.label.length > 120 ? v.label : undefined}>
+                        {v.label}
+                      </span>
+                    ) : (
+                      <span className="text-muted">{t('None')}</span>
+                    )}
+                  </td>
+                  <td className="border-b border-divider px-3 py-2">{tr(typeWords[v.type])}</td>
+                  <td className="border-b border-divider px-3 py-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MeasureIcon measure={v.measure} className="text-ink" />
+                      <span aria-hidden="true">{measureWords[v.measure]}</span>
                     </span>
-                  ) : (
-                    <span className="text-muted">{t('None')}</span>
-                  )}
-                </td>
-                <td className="border-b border-divider px-3 py-2">{tr(typeWords[v.type])}</td>
-                <td className="border-b border-divider px-3 py-2">
-                  <span className="inline-flex items-center gap-1.5">
-                    <MeasureIcon measure={v.measure} className="text-ink" />
-                    <span aria-hidden="true">{measureWords[v.measure]}</span>
-                  </span>
-                </td>
-                <td className="max-w-72 border-b border-divider px-3 py-2">
-                  {labels.length === 0 ? (
-                    <span className="text-muted">{t('None')}</span>
-                  ) : (
-                    <span className="line-clamp-2">
-                      {labels.map(([value, label], i) => (
-                        <span key={value}>
-                          <span className="text-muted">{value}</span> {label}
-                          {i < labels.length - 1 && ', '}
-                        </span>
-                      ))}
-                    </span>
-                  )}
-                </td>
-                <td className="border-b border-divider px-3 py-2 text-right">{counted(v).valid.toLocaleString(locale())}</td>
-                <td className="border-b border-divider px-3 py-2 text-right">{counted(v).distinct.toLocaleString(locale())}</td>
-                <td className="border-b border-divider px-3 py-2 whitespace-nowrap text-muted">
-                  {rangeWords(v)}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {variable && <VariableEditor key={variable.name} variable={variable} onClose={() => setEditing(null)} />}
-    </div>
+                  </td>
+                  <td className="max-w-72 border-b border-divider px-3 py-2">
+                    {labels.length === 0 ? (
+                      <span className="text-muted">{t('None')}</span>
+                    ) : (
+                      <span className="line-clamp-2">
+                        {labels.map(([value, label], i) => (
+                          <span key={value}>
+                            <span className="text-muted">{value}</span> {label}
+                            {i < labels.length - 1 && ', '}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </td>
+                  <td className="border-b border-divider px-3 py-2 text-right">{counted(v).valid.toLocaleString(locale())}</td>
+                  <td className="border-b border-divider px-3 py-2 text-right">{counted(v).distinct.toLocaleString(locale())}</td>
+                  <td className="border-b border-divider px-3 py-2 whitespace-nowrap text-muted">
+                    {rangeWords(v)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {variable && <VariableEditor key={variable.name} variable={variable} onClose={() => setEditing(null)} />}
+        {several && ticked.length > 0 && <SeveralEditor file={file} variables={ticked} start={several} onClose={() => setSeveral(null)} />}
+      </div>
+      {ticked.length > 0 && (
+        <div data-toasts-clear role="group" aria-label={t('The variables ticked')} className="flex flex-wrap items-center gap-2 border-t border-divider bg-surface px-7 py-3">
+          <p className="mr-auto text-sm font-semibold">{plural(ticked.length, '{n} variable ticked', '{n} variables ticked')}</p>
+          <Button
+            variant="quiet"
+            onClick={() => {
+              setTicks({ file: file.id, names: new Set() });
+              all.current?.focus();
+            }}
+          >
+            {t('Untick all')}
+          </Button>
+          <Button onClick={() => setSeveral('like')}>{t('Use the labels of…')}</Button>
+          <Button variant="primary" onClick={() => setSeveral('keep')}>
+            {t('Describe them…')}
+          </Button>
+        </div>
+      )}
+    </>
   );
 }

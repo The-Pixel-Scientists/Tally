@@ -5,6 +5,9 @@
 // as easily as one of a hundred. It is an ARIA grid: arrow keys move between
 // cells, Home and End go along a row, Page Up and Page Down move a screenful.
 // Enter, F2, a double-click or simply typing changes a value; Delete clears it.
+// After the last case and the last variable there is an empty one: a value typed
+// there adds it, and a block pasted from a spreadsheet goes in from the active
+// cell on (#401). While typing, Tab goes across and Enter goes down.
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -13,7 +16,8 @@ import type { KeyboardEvent } from 'react';
 import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import type { Cell, DataFile } from '../engine/types.ts';
-import { MeasureIcon } from '../ui/icons.tsx';
+import { looksLikeTable } from '../shell/DropAndPaste.tsx';
+import { Icon, MeasureIcon } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
 import { cellText } from './labels.ts';
 import { useLongList } from './longList.ts';
@@ -26,6 +30,11 @@ const PAGE = 200;
 /** Variables in one window: the most the engine gives at once. A wider file is fetched a block of columns at a time. */
 const BLOCK = 200;
 const tile = (page: number, block: number) => `${page}:${block}`;
+/** An empty row and column stand after the last ones, to type in; a file started empty shows a small sheet of them. */
+const SHEET = { rows: 20, cols: 8 };
+const NEW_COLUMN = 112;
+/** Whether a value could be refused by a column that does not hold words, so the answer is waited for before going on. */
+const plain = (text: string) => /^\s*-?(\d+\.?\d*|\.\d+)?\s*$/.test(text);
 /** The case numbers' column: room for the longest, at 12 pixels a figure is about 7.5 wide. */
 const numberCol = (rows: number) => Math.max(64, Math.ceil(String(rows).length * 7.5) + 28);
 
@@ -38,7 +47,7 @@ function widthOf(file: DataFile, name: string): number {
 }
 
 export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
-  const { engine, say, transform } = useStore();
+  const { engine, say, transform, pasteTable } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
   // Windows of the data, by page of rows and block of columns (tile).
   const [pages, setPages] = useState<Map<string, Cell[][]>>(new Map());
@@ -48,18 +57,32 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const [sort, setSort] = useState<Sort | null>(null);
   const asked = useRef(new Set<string>());
   const [active, setActive] = useState<[number, number]>([0, 0]);
-  const [editing, setEditing] = useState<{ text: string } | null>(null);
+  const [editing, setEditing] = useState<{ text: string; /** Come to by Tab: what is typed takes its place. */ whole?: boolean } | null>(null);
+  // Typed and on their way to the engine, by row and column: shown at once, so that typing never waits.
+  const [typed, setTyped] = useState<Map<string, string>>(new Map());
+  const sending = useRef<{ last: Promise<unknown>; left: number }>({ last: Promise.resolve(), left: 0 });
+  /** The column a run of Tabs began in, where Enter goes back to, as in a spreadsheet. */
+  const tabbedFrom = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const now = useRef(file.id);
+  now.current = file.id;
   const cols = file.variables.map((v) => v.name);
-  const widths = cols.map((c) => widthOf(file, c));
-  const numbers = numberCol(file.rows);
+  const blank = file.source.kind === 'blank';
+  const shownRows = file.rows + (sort ? 0 : blank ? Math.max(1, SHEET.rows - file.rows) : 1);
+  const shownCols = cols.length + (sort ? 0 : blank ? Math.max(1, SHEET.cols - cols.length) : 1);
+  const isNew = (r: number, c: number) => r >= file.rows || c >= cols.length;
+  const widths = [...cols.map((c) => widthOf(file, c)), ...Array.from({ length: shownCols - cols.length }, () => NEW_COLUMN)];
+  const numbers = numberCol(shownRows);
   const total = numbers + widths.reduce((a, b) => a + b, 0);
-  const { rows, height, show, toTop } = useLongList(scroller, file.rows, ROW, ROW + 1);
+  const { rows, height, show, toTop } = useLongList(scroller, shownRows, ROW, ROW + 1);
 
   // A new file starts at the top; a change to this one (a new copy of it) keeps the place and fetches the rows again.
   useEffect(() => {
     setActive([0, 0]);
     setEditing(null);
+    setTyped(new Map());
+    setPages(new Map());
+    setCases(new Map());
     toTop();
     scroller.current?.scrollTo({ left: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only for another file
@@ -69,19 +92,29 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   useEffect(() => {
     if (sort && sortBy < 0) setSort(null);
   }, [sort, sortBy]);
+  // The rows of a changed file are asked for again, and those there are stay in view until they come. In another
+  // order, or with other variables, they would be shown in the wrong places.
+  const names = cols.join('\n');
+  const before = useRef(names);
+  useEffect(() => {
+    asked.current = new Set();
+    if (!names.startsWith(before.current)) setPages(new Map());
+    before.current = names;
+  }, [file, names]);
   useEffect(() => {
     setPages(new Map());
     setCases(new Map());
     asked.current = new Set();
-  }, [file, sort]);
+  }, [sort]);
 
-  const columns = useVirtualizer({ horizontal: true, count: cols.length, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4 });
+  const columns = useVirtualizer({ horizontal: true, count: shownCols, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4 });
 
   const need = useCallback(
     (page: number, block: number) => {
       const key = tile(page, block);
-      if (!engine || asked.current.has(key)) return;
+      if (!engine || asked.current.has(key) || page * PAGE >= file.rows || block * BLOCK >= cols.length) return;
       asked.current.add(key);
+      const now = asked.current;
       const order = sort && sortBy >= 0 ? { by: sortBy, desc: sort.dir === 'desc' } : undefined;
       engine.rows(file.id, { offset: page * PAGE, limit: PAGE, first: block * BLOCK, count: Math.min(BLOCK, cols.length - block * BLOCK), sort: order }).then(
         (w) => {
@@ -91,7 +124,9 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
             say(t('This version of the engine cannot sort the cases yet.'));
             return;
           }
+          if (asked.current !== now) return; // the file has changed again since
           setPages((m) => new Map(m).set(key, w.rows));
+          if (sending.current.left === 0) setTyped((m) => (m.size ? new Map() : m));
           if (w.case) setCases((m) => new Map(m).set(page, w.case!));
         },
         (error: unknown) => {
@@ -119,31 +154,70 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const caseOf = (r: number): number => cases.get(Math.floor(r / PAGE))?.[r % PAGE] ?? r + 1;
 
   const goTo = (target: [number, number]) => {
-    const to: [number, number] = [Math.min(file.rows - 1, Math.max(0, target[0])), Math.min(cols.length - 1, Math.max(0, target[1]))];
+    const to: [number, number] = [Math.min(shownRows - 1, Math.max(0, target[0])), Math.min(shownCols - 1, Math.max(0, target[1]))];
     setActive(to);
     show(to[0]);
     columns.scrollToIndex(to[1], { align: 'auto' });
+    return to;
   };
 
   const raw = (r: number, c: number) => {
-    const value = cell(r, c);
+    const sent = typed.get(`${r}:${c}`);
+    if (sent !== undefined) return sent;
+    // After an Undo that took cases away, the rows there were are still to hand until the new ones come.
+    const value = isNew(r, c) ? null : cell(r, c);
     return value == null ? '' : String(value);
   };
 
-  async function save(text: string, then: [number, number] | null) {
+  /** Keeps what was typed and goes on: with across, to typing in the next cell. */
+  async function save(text: string, then: [number, number] | null, across = false) {
     const [r, c] = active;
-    const name = cols[c]!;
+    const [was, name] = [raw(r, c), cols[c]];
     setEditing(null);
     scroller.current?.focus({ preventScroll: true });
-    if (text.trim() === raw(r, c).trim()) {
-      if (then) goTo(then);
+    const goOn = () => {
+      if (!then) return;
+      const [toR, toC] = goTo(then);
+      if (across && (toR !== r || toC !== c) && (isNew(toR, toC) || loadedAt(toR, toC))) setEditing({ text: raw(toR, toC), whole: true });
+    };
+    if (text.trim() === was.trim()) return goOn();
+    // What is typed belongs to this file, whichever is open by the time its turn comes: this transform is the file's own.
+    // A cell with nothing in it may be of a case or a variable still to be made. In a sorted view there are none, and a row is not its case.
+    const body = was === '' && !sort ? { op: 'cells', at: { row: r, column: c }, value: text } : { op: 'cells', cells: [{ row: caseOf(r) - 1, var: name, value: text }] };
+    const v = file.variables[c];
+    const open = !v || (v.type === 'number' && v.stats?.valid === 0); // takes the kind of what is typed first
+    if (!open && v.type !== 'text' && !plain(text)) {
+      setSaving(true);
+      await sending.current.last;
+      const ok = await transform(body, { quiet: was === '' });
+      setSaving(false);
+      if (now.current !== file.id) return; // another file has been opened since
+      if (ok) goOn();
+      else setEditing({ text });
       return;
     }
+    const key = `${r}:${c}`;
+    setTyped((m) => new Map(m).set(key, text));
+    sending.current.left += 1;
+    sending.current.last = sending.current.last
+      .then(() => transform(body, { quiet: was === '' }))
+      .then((ok) => {
+        sending.current.left -= 1;
+        if (ok) return;
+        setTyped((m) => new Map([...m].filter(([k]) => k !== key))); // the message says why, and the cell goes back to what it was
+      });
+    goOn();
+  }
+
+  /** A block copied from a spreadsheet goes in from the active cell on. */
+  async function paste(text: string) {
+    if (sort) return void say(t('Put the cases back in file order first: press the sorted heading until its arrow goes.'));
     setSaving(true);
-    const ok = await transform({ op: 'cells', cells: [{ row: caseOf(r) - 1, var: name, value: text }] });
+    await sending.current.last;
+    const ok = await transform({ op: 'cells', at: { row: active[0], column: active[1] }, text });
     setSaving(false);
-    if (ok && then) goTo(then);
-    if (!ok) setEditing({ text });
+    // A table of its own, pasted while the grid had the keyboard: its headings are not values of these variables.
+    if (!ok && looksLikeTable(text)) say(t('What you copied looks like a table of its own.'), 'neutral', { action: { label: t('Open it as a new file'), run: () => void pasteTable(text) } });
   }
 
   function editKeys(event: KeyboardEvent<HTMLInputElement>) {
@@ -156,10 +230,15 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       scroller.current?.focus({ preventScroll: true });
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      void save(text, [event.shiftKey ? r - 1 : r + 1, c]);
+      const start = event.shiftKey ? c : (tabbedFrom.current ?? c);
+      tabbedFrom.current = null;
+      void save(text, [event.shiftKey ? r - 1 : r + 1, start]);
     } else if (event.key === 'Tab') {
       event.preventDefault();
-      void save(text, [r, event.shiftKey ? c - 1 : c + 1]);
+      const start = (tabbedFrom.current ??= c);
+      // Past the last variable with nothing to add there, on to the next case.
+      const next: [number, number] = event.shiftKey ? [r, c - 1] : c >= cols.length && text.trim() === '' ? [r + 1, start] : [r, c + 1];
+      void save(text, next, true);
     }
   }
 
@@ -168,16 +247,19 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     if (editing || saving) return;
     if (event.key === 'Enter' || event.key === 'F2') {
       event.preventDefault();
-      if (loadedAt(r, c)) setEditing({ text: raw(r, c) });
+      if (isNew(r, c) || loadedAt(r, c)) setEditing({ text: raw(r, c) });
       return;
     }
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) tabbedFrom.current = null;
     if ((event.key === 'Delete' || event.key === 'Backspace') && raw(r, c) !== '') {
       event.preventDefault();
       void transform({ op: 'cells', cells: [{ row: caseOf(r) - 1, var: cols[c], value: '' }] });
       return;
     }
-    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && loadedAt(r, c)) {
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
+      // What is typed takes the place of what is there, come or not; in a sorted view the row says which case it is, so that must have come.
+      if (sort && !loadedAt(r, c)) return;
       setEditing({ text: event.key });
       return;
     }
@@ -185,7 +267,8 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       event.preventDefault();
       const dir = event.key === 'ArrowUp' ? 'asc' : 'desc';
-      const key = cols[c]!;
+      const key = cols[c];
+      if (!key) return;
       setSort(sort?.key === key && sort.dir === dir ? null : { key, dir });
       return;
     }
@@ -213,17 +296,26 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       ref={scroller}
       role="grid"
       aria-label={t('Cases in {file}', { file: file.name })}
-      aria-rowcount={file.rows + 1}
-      aria-colcount={cols.length + 1}
+      aria-rowcount={shownRows + 1}
+      aria-colcount={shownCols + 1}
       aria-activedescendant={editing ? undefined : activeId}
       aria-describedby="grid-how"
       aria-busy={saving || undefined}
       tabIndex={0}
       onKeyDown={move}
+      onPaste={(e) => {
+        const text = e.clipboardData.getData('text/plain');
+        // One value pasted while typing is typed; a block of cells is not.
+        if (saving || !text.trim() || (editing && !/[\t\n]/.test(text.replace(/\r?\n$/, '')))) return;
+        e.preventDefault();
+        setEditing(null);
+        scroller.current?.focus({ preventScroll: true });
+        void paste(text);
+      }}
       className="tally-reading relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:-outline-offset-3"
     >
       <p id="grid-how" className="sr-only">
-        {t('Press Enter or start typing to change a value, Delete to clear it. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
+        {t('Press Enter or start typing to change a value, Delete to clear it. After the last case and the last variable is an empty one: type there to add it. While you type, Tab goes across, Enter goes down and Escape stops. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
       </p>
       <div style={{ height: height + ROW + 1, width: total }} className="relative">
         {/* Column headings stay in view at the top. */}
@@ -233,7 +325,21 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
           </div>
           <div className="relative" style={{ width: columns.getTotalSize() }}>
             {columns.getVirtualItems().map((col) => {
-              const v = file.variables[col.index]!;
+              const v = file.variables[col.index];
+              if (!v)
+                return (
+                  <div
+                    key={col.key}
+                    role="columnheader"
+                    aria-colindex={col.index + 2}
+                    title={col.index === cols.length ? t('Type below to add a variable') : undefined}
+                    className={cx('absolute top-0 flex h-full items-center border-r border-divider px-3 text-muted', active[1] === col.index && 'bg-accent-soft')}
+                    style={{ left: col.start, width: col.size }}
+                  >
+                    {col.index === cols.length && <Icon name="plus" className="size-3.5" />}
+                    <span className="sr-only">{t('New variable')}</span>
+                  </div>
+                );
               return (
                 <div
                   key={col.key}
@@ -277,12 +383,24 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                 className={cx('sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted', active[0] === row.index && 'bg-accent-soft font-semibold text-ink')}
                 style={{ width: numbers }}
               >
-                {loaded ? caseOf(row.index) : sort ? '' : row.index + 1}
+                {row.index >= file.rows ? (
+                  <>
+                    {row.index === file.rows && <Icon name="plus" className="size-3.5" />}
+                    <span className="sr-only">{t('New case')}</span>
+                  </>
+                ) : loaded ? (
+                  caseOf(row.index)
+                ) : sort ? (
+                  ''
+                ) : (
+                  row.index + 1
+                )}
               </div>
               <div className="relative" style={{ width: columns.getTotalSize() }}>
                 {virtualCols.map((col) => {
                   const v = file.variables[col.index];
-                  const value = cell(row.index, col.index);
+                  const sent = typed.get(`${row.index}:${col.index}`);
+                  const value = sent === undefined ? cell(row.index, col.index) : sent.trim() === '' ? null : sent;
                   const isActive = active[0] === row.index && active[1] === col.index;
                   const numeric = v?.type === 'number' && !(labels && value != null && v.values[String(value)]);
                   return (
@@ -294,10 +412,11 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                       aria-selected={isActive}
                       onMouseDown={() => {
                         if (!isActive && editing) return;
+                        tabbedFrom.current = null;
                         setActive([row.index, col.index]);
                       }}
                       onDoubleClick={() => {
-                        if (loadedAt(row.index, col.index) && !saving) setEditing({ text: raw(row.index, col.index) });
+                        if ((isNew(row.index, col.index) || loadedAt(row.index, col.index)) && !saving) setEditing({ text: raw(row.index, col.index) });
                       }}
                       className={cx(
                         'absolute top-0 flex h-full items-center border-r border-divider/70 px-3 text-sm',
@@ -306,19 +425,20 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                       )}
                       style={{ left: col.start, width: col.size }}
                     >
-                      {isActive && editing && v ? (
+                      {isActive && editing ? (
                         <CellEditor
-                          label={t('{variable}, case {n}', { variable: v.name, n: row.index + 1 })}
+                          label={t('{variable}, case {n}', { variable: v?.name ?? t('New variable'), n: row.index + 1 })}
                           text={editing.text}
-                          numeric={v.type === 'number'}
+                          whole={editing.whole}
+                          numeric={v?.type === 'number'}
                           onKeyDown={editKeys}
                           onBlur={(text) => void save(text, null)}
                         />
-                      ) : loaded ? (
+                      ) : isNew(row.index, col.index) && sent === undefined ? null : loaded || sent !== undefined ? (
                         value === null ? (
                           <span className="text-muted/70" aria-label={t('Missing')}>·</span>
                         ) : (
-                          <span className="truncate">{cellText(value ?? null, v, labels)}</span>
+                          <span className="truncate">{v ? cellText(value ?? null, v, labels) : String(value ?? '')}</span>
                         )
                       ) : (
                         <span aria-hidden="true" className="h-2 w-3/5 rounded-full bg-sunken" />
@@ -335,7 +455,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   );
 }
 
-function CellEditor({ label, text, numeric, onKeyDown, onBlur }: { label: string; text: string; numeric: boolean; onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void; onBlur: (text: string) => void }) {
+function CellEditor({ label, text, whole, numeric, onKeyDown, onBlur }: { label: string; text: string; whole?: boolean | undefined; numeric: boolean; onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void; onBlur: (text: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => {
@@ -343,7 +463,8 @@ function CellEditor({ label, text, numeric, onKeyDown, onBlur }: { label: string
     if (!el) return;
     el.focus();
     // Typing a character replaces the value; Enter or F2 keeps it, with the caret at the end.
-    el.setSelectionRange(el.value.length, el.value.length);
+    el.setSelectionRange(whole ? 0 : el.value.length, el.value.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as it opens
   }, []);
   return (
     <input

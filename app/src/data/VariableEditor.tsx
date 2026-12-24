@@ -11,8 +11,9 @@ import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Measure, Variable } from '../engine/types.ts';
-import { Icon, useMeasureWords } from '../ui/icons.tsx';
+import { useMeasureWords } from '../ui/icons.tsx';
 import { missingWords, parseMissing } from './missing.ts';
+import { ValueLabels, labelsOf } from './ValueLabels.tsx';
 import { t } from '../i18n/index.ts';
 
 const field = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
@@ -49,7 +50,7 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
       label,
       measure: type === 'text' && measure === 'scale' ? 'nominal' : measure,
       ...(type !== variable.type ? { type } : {}),
-      values: Object.fromEntries(values.filter(([k, l]) => k.trim() && l.trim()).map(([k, l]) => [k.trim(), l.trim()])),
+      values: labelsOf(values),
       // Sent only when it was typed in: a long list, or a code with a comma in it, would not come back the same.
       ...(missing !== asKept ? { missing: typed.missing, ...(typed.ranges[0] || variable.missing_range ? { missing_range: typed.ranges[0] ?? null } : {}) } : {}),
     });
@@ -57,9 +58,7 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
     if (ok) onClose();
   }
 
-  const set = (i: number, at: 0 | 1, text: string) => setValues((list) => list.map((row, j) => (j === i ? (at === 0 ? [text, row[1]] : [row[0], text]) : row)));
-
-  return (
+return (
     <Dialog
       open
       onOpenChange={(open) => !open && onClose()}
@@ -113,30 +112,7 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
           <input value={label} onChange={(e) => setLabel(e.target.value)} className={field} placeholder={t('What the variable records, in words')} />
         </label>
 
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-semibold">{t('Value labels')}</legend>
-          {values.length === 0 && <p className="text-sm text-muted">{t('None yet. Value labels say what each code means, such as 1 for Men.')}</p>}
-          {values.map(([code, words], i) => (
-            <div key={i} className="flex items-center gap-2">
-              <input aria-label={t('Value {n}', { n: i + 1 })} value={code} onChange={(e) => set(i, 0, e.target.value)} className="min-h-control w-24 shrink-0 rounded-md border border-edge bg-surface px-2.5 text-sm" inputMode={numeric ? 'decimal' : undefined} />
-              <input aria-label={t('Label for value {n}', { n: i + 1 })} value={words} onChange={(e) => set(i, 1, e.target.value)} className={field} />
-              <button
-                type="button"
-                onClick={() => setValues((list) => list.filter((_, j) => j !== i))}
-                className="inline-flex min-h-control min-w-control shrink-0 items-center justify-center rounded-md text-muted hover:bg-danger-soft hover:text-danger"
-              >
-                <Icon name="trash" />
-                <span className="sr-only">{t('Remove value {value}', { value: code || i + 1 })}</span>
-              </button>
-            </div>
-          ))}
-          <div>
-            <Button onClick={() => setValues((list) => [...list, ['', '']])}>
-              <Icon name="plus" />
-              {t('Add a value label')}
-            </Button>
-          </div>
-        </fieldset>
+        <ValueLabels values={values} onChange={setValues} numeric={numeric} />
 
         <label className="grid gap-1 text-sm font-semibold">
           {t('Missing codes')}

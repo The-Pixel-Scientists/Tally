@@ -23,6 +23,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/open                       read a file on this computer, by its path, into a file of Tally's; a Fairfold
                                              snapshot answers 409 with its tables until one is named ({path, table, history})
     POST   /files/paste                      a table pasted from the clipboard into a new file
+    POST   /files/new                        an empty file, to type or paste into
     POST   /uploads                          start an upload (for a file the interface holds, not a path)
     PUT    /uploads/<id>/chunk               one piece of it
     POST   /uploads/<id>/finish              read the upload into a file
@@ -81,7 +82,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
+from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -574,6 +575,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             return {"file": summary(files.adopt(name, df, known, {"kind": "pasted", "notes": notes}, dates=True))}
         return await run_in_threadpool(work)
 
+    @app.post("/files/new")
+    async def start_empty(request: Request):
+        """A file to type or paste into (#401): one empty variable and case, which the grid adds to."""
+        files = files_for(request)
+        return await run_in_threadpool(lambda: {"file": summary(files.create("New file", cells.blank_file(), None, {"kind": "blank"}))})
+
     # ------------------------------------------------------------ one file
     def describe(files: Files, meta: dict) -> dict:
         return {**meta, "base": base_of_file(meta), "steps": meta.get("steps") or [], "earlier": meta.get("earlier") or [], "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
@@ -897,6 +904,21 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             room_for(items, len(new))
             files.write_output(file_id, items + new)
 
+    def one_again(files: Files, meta: dict, item: dict) -> dict:
+        """A result made afresh on a file, with its own variables and
+        options. It never saves variables or makes files. Raises Problem
+        with the reason when it cannot be."""
+        if item.get("plugin"):
+            raise Problem(f"It came from the plugin {plugins.plain_words(item['plugin'].get('name'), 80)}. Run it again from Analyse.")
+        if not item.get("procedure") or not isinstance(item.get("spec"), dict):
+            raise Problem("This result does not say how it was made, so it cannot be run again.")
+        started = time.monotonic()
+        result = stamp(run_procedure(item["procedure"], item["spec"], files, meta, keep=False), meta["name"])
+        if not meta.get("within"):                  # a report for one group is held for its download, and never goes out of date
+            fresh.note(files, meta, result)
+        result["seconds"] = round(time.monotonic() - started, 2)
+        return result
+
     def run_again(files: Files, meta: dict, items: list[dict]) -> tuple[list[dict], list[dict]]:
         """A Report's items made afresh on a file: each analysis run with its
         own variables and options, each tried on its own. Answers what was
@@ -908,16 +930,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                 made.append({**item, "id": secrets.token_hex(6), "at": iso()})
                 continue
             title = item.get("title") or "Result"
-            if item.get("plugin"):
-                skipped.append({"id": item.get("id"), "title": title, "reason": f"It came from the plugin {plugins.plain_words(item['plugin'].get('name'), 80)}. Run it again from Analyse."})
-                continue
-            if not item.get("procedure") or not isinstance(item.get("spec"), dict):
-                skipped.append({"id": item.get("id"), "title": title, "reason": "This result does not say how it was made, so it cannot be run again."})
-                continue
             try:
-                started = time.monotonic()
-                result = stamp(run_procedure(item["procedure"], item["spec"], files, meta, keep=False), meta["name"])
-                result["seconds"] = round(time.monotonic() - started, 2)
+                result = one_again(files, meta, item)
             except Problem as e:
                 skipped.append({"id": item.get("id"), "title": title, "reason": str(e)})
                 continue
@@ -960,6 +974,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             else:
                 result = previews.show(meta, *asked, lambda offers: run_procedure(*asked, files, meta, offers=offers))
             result = stamp(result, meta["name"])
+            if keeping:
+                fresh.note(files, meta, result)
             result["seconds"] = round(time.monotonic() - started, 2)
             if keeping:
                 add_results(files, file_id, [result])
@@ -994,6 +1010,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             seconds = data.get("seconds")
             result["seconds"] = round(float(seconds), 2) if isinstance(seconds, (int, float)) and 0 <= seconds < 1e6 else None
             if data.get("keep", True):
+                fresh.note(files, meta, result)
                 add_results(files, file_id, [result])
             return {"result": result}
         return await run_in_threadpool(work)
@@ -1014,6 +1031,86 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         files.read_meta(file_id)
         return {"results": files.read_output(file_id)}
 
+    @app.get("/files/{file_id}/output/changed")
+    def changed_since(file_id: str, request: Request):
+        """{"changed": {a result's id: what has changed in the file since it
+        ran, in one line}}, for each result that no longer says what the
+        file says (#399)."""
+        files = files_for(request)
+        meta = files.read_meta(file_id)
+        return {"changed": fresh.out_of_date(files, meta, files.read_output(file_id))}
+
+    @app.post("/files/{file_id}/output/again")
+    async def output_again(file_id: str, request: Request):
+        """{ids}: run these results again on the file as it is now, each in
+        its place and under its own id, with its note, its chart edits and
+        whether it is left out. One that cannot be run stays as it was, and
+        is in skipped with the reason. {undo: true}: put back the results
+        the last such run replaced."""
+        files = files_for(request)
+        data = await body(request)
+        wanted = data.get("ids")
+        if data.get("undo") is not True and (not isinstance(wanted, list) or not wanted or not all(isinstance(i, str) for i in wanted)):
+            raise Problem("Name the results to run again by their ids.")
+
+        def put(items: list[dict], new: dict[str, dict]) -> None:
+            """These results in the places of the ones with their ids, and
+            the figures quoted in the notes with them (#94)."""
+            runs = {}
+            for i, was in enumerate(items):
+                if was.get("id") in new:
+                    items[i] = new[was["id"]]
+                    runs[was["id"]] = (was, items[i])
+            for item in items:
+                for key in ("text", "note") if item.get("kind") == "note" else ("note",):
+                    if item.get(key):
+                        item[key] = notes.moved_figures(item[key], runs)
+
+        def back():
+            files.read_meta(file_id)
+            with files.changing_output(file_id):
+                items = files.read_output(file_id)
+                here = {r.get("id"): r for r in items}
+                old = {k["item"]["id"]: k["item"] for k in files.read_rerun(file_id) if (here.get(k["item"].get("id")) or {}).get("again") == k.get("again")}
+                if not old:
+                    raise Problem("Those results can no longer be put back.", 404)
+                for i, item in old.items():         # what the person wrote under it since is theirs to keep
+                    for key in ("note", "left_out"):
+                        item.pop(key, None)
+                        if here[i].get(key):
+                            item[key] = here[i][key]
+                put(items, old)
+                files.write_output(file_id, items)
+                files.write_rerun(file_id, [])
+            return {"results": items, "skipped": []}
+
+        def work():
+            if data.get("undo") is True:
+                return back()
+            meta = files.read_meta(file_id)
+            made, skipped = {}, []
+            for item in files.read_output(file_id):
+                if item.get("id") not in wanted or item.get("kind") in OWN_ITEMS:
+                    continue
+                try:
+                    made[item["id"]] = {**one_again(files, meta, item), "id": item["id"], "again": secrets.token_hex(4)}
+                except Problem as e:
+                    skipped.append({"id": item["id"], "title": item.get("title") or "Result", "reason": str(e)})
+            with files.changing_output(file_id):
+                items = files.read_output(file_id)          # it may have changed while they ran
+                before = {r["id"]: r for r in items if r.get("id") in made}
+                for i, was in before.items():
+                    for key in ("note", "left_out"):
+                        if was.get(key):
+                            made[i][key] = was[key]
+                    carry_chart_edits(was, made[i])
+                if before:
+                    files.write_rerun(file_id, [{"item": json.loads(json.dumps(was)), "again": made[i]["again"]} for i, was in before.items()])
+                    put(items, made)
+                    files.write_output(file_id, items)
+            return {"results": items, "skipped": skipped, "ran": len(before)}
+        return await run_in_threadpool(work)
+
     @app.delete("/files/{file_id}/output")
     def clear_output(file_id: str, request: Request):
         files = files_for(request)
@@ -1021,6 +1118,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         with files.changing_output(file_id):
             files.write_output(file_id, [])
             files.write_removed(file_id, [])
+            files.write_rerun(file_id, [])
         return {"ok": True}
 
     @app.delete("/files/{file_id}/output/{result_id}")

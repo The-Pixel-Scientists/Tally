@@ -104,6 +104,8 @@ interface Store {
   pasteTable: (text: string) => Promise<void>;
   /** Opens the sample survey that comes with the app: 600 made-up respondents, labelled. */
   openSample: () => Promise<void>;
+  /** Makes an empty file and opens it, to type or paste into (#401). */
+  startEmpty: () => Promise<void>;
   renameFile: (id: string, name: string) => Promise<void>;
   duplicateFile: (id: string) => Promise<void>;
   /** Takes a file off the list at once, with Undo; the engine deletes it when the toast closes. */
@@ -137,8 +139,12 @@ interface Store {
   moveReportSection: (id: string, to: 'up' | 'down') => Promise<void>;
   /** Runs another file's Report on the open file. */
   replayReport: (from: string) => Promise<void>;
+  /** The results the file has moved on from since they ran, by id, each with what has changed. Asked for while the Report is shown (#399). */
+  outOfDate: Record<string, string>;
+  /** Runs these results again on the file as it is now, each in its place. */
+  runAgain: (ids: string[]) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
-  transform: (body: Record<string, unknown>) => Promise<boolean>;
+  transform: (body: Record<string, unknown>, how?: { /** Says nothing when it works: a cell filled in shows it well enough. */ quiet?: boolean }) => Promise<boolean>;
   /** The changes made to the open file, oldest first. */
   steps: Step[];
   /** Goes back to just before a step of the open file: the newest by default. */
@@ -321,7 +327,19 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   // Files taken off the list whose toast still offers Undo. The engine has
   // them until it closes, so a list read meanwhile leaves them out.
   const removing = useRef(new Map<string, { toast: number; gone?: Promise<void> }>());
-  const listFiles = useCallback(async (from: Engine) => (await from.files()).filter((f) => !removing.current.has(f.id)), []);
+  // Lists come back in any order: one asked for before the list on show would
+  // take a file opened since off it again, such as one started while the first
+  // list was still on its way.
+  const lists = useRef({ asked: 0, shown: 0 });
+  const showFiles = useCallback(async (from: Engine, still: () => boolean = () => true) => {
+    const mine = ++lists.current.asked;
+    const list = (await from.files()).filter((f) => !removing.current.has(f.id));
+    if (mine > lists.current.shown && still()) {
+      lists.current.shown = mine;
+      setFiles(list);
+    }
+    return list;
+  }, []);
   /** Whether this file was on its way out; if so it goes now, without waiting for its toast. */
   const finishRemoving = useCallback(
     async (id: string) => {
@@ -353,14 +371,14 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       if (!engine) return;
       try {
         const twin = await engine.duplicateFile(id);
-        setFiles(await listFiles(engine));
+        await showFiles(engine);
         await openFile(twin.id);
         say(t('Made {name}.', { name: twin.name }), 'success');
       } catch (error) {
         fail(error);
       }
     },
-    [engine, fail, openFile, say, listFiles],
+    [engine, fail, openFile, say, showFiles],
   );
 
   const removeFile = useCallback(
@@ -435,11 +453,10 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     let live = true;
     void (async () => {
       try {
-        const [cat, list] = await Promise.all([engine.catalogue(), engine.files()]);
+        const [cat, list] = await Promise.all([engine.catalogue(), showFiles(engine, () => live)]);
         if (!live) return;
         loaded.current = true;
         setCatalogue(cat);
-        setFiles(list);
         // The first file opens unless the person, or the system, has already asked for one.
         if (list[0] && choice.current === 0) await opener.current(list[0].id, 0);
       } catch (error) {
@@ -451,7 +468,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     return () => {
       live = false;
     };
-  }, [engine, ready, tries]);
+  }, [engine, ready, tries, showFiles]);
 
   // Changes to the Report go to the engine one at a time, in the order they
   // were made, so that each is made to the Report the last one left.
@@ -483,9 +500,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     if (!engine || !loaded.current) return;
     const mine = choice.current;
     try {
-      const list = await listFiles(engine);
+      const list = await showFiles(engine, () => mine === choice.current);
       if (mine !== choice.current) return;
-      setFiles(list);
       if (!before || removing.current.has(before.id)) return;
       if (!list.some((f) => f.id === before.id)) {
         say(t('{file} was removed in another window.', { file: before.name }));
@@ -508,7 +524,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     } catch {
       // Whatever they do next says what is wrong, if it still is.
     }
-  }, [engine, listFiles, openFile, say, showChanged, inTurn]);
+  }, [engine, showFiles, openFile, say, showChanged, inTurn]);
   useEffect(() => {
     const back = () => void catchUp();
     window.addEventListener('focus', back);
@@ -546,8 +562,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       const mine = ++choice.current;
       try {
         const next = await engine.upload(chosen, { anyway, ...pick });
-        const list = await listFiles(engine);
-        setFiles(list);
+        await showFiles(engine);
         if (mine !== choice.current) return;
         if (beside.current) return beside.current(next);
         setFile(next);
@@ -564,7 +579,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setOpening(null);
       }
     },
-    [engine, fail, say, openPlugin, listFiles],
+    [engine, fail, say, openPlugin, showFiles],
   );
 
   const openPath = useCallback(
@@ -580,8 +595,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const { alreadyOpen, ...next } = got;
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         // A project opens with the results saved in it (#330), and the copy already open keeps its own (#189); the file and its Report change together.
-        const [list, kept] = await Promise.all([listFiles(engine), engine.output(next.id)]);
-        setFiles(list);
+        const [, kept] = await Promise.all([showFiles(engine), engine.output(next.id)]);
         if (mine !== choice.current) return;
         if (beside.current) return beside.current(next);
         setFile(next);
@@ -600,7 +614,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setOpening(null);
       }
     },
-    [engine, fail, say, openPlugin, listFiles, finishRemoving],
+    [engine, fail, say, openPlugin, showFiles, finishRemoving],
   );
 
   // Whether the open file has unsaved work (#157). The engine compares the
@@ -716,7 +730,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const next = await engine.saveProject(file.id, chosen ? path : undefined, chosen || how.over);
         path = next.project?.path ?? path;
         showChanged(next);
-        setFiles(await listFiles(engine));
+        await showFiles(engine);
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         say(t('Saved {name}.', { name: path.split(/[\\/]/).at(-1) ?? path }), 'success');
         return true;
@@ -731,7 +745,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return again.current(answer === 'elsewhere' ? { as: true } : { over: true });
       }
     },
-    [engine, file, fail, say, listFiles, showChanged, keepWriting],
+    [engine, file, fail, say, showFiles, showChanged, keepWriting],
   );
   const again = useRef(saveProject);
   again.current = saveProject;
@@ -758,13 +772,30 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     }
   }, [upload, say]);
 
+  const startEmpty = useCallback(async () => {
+    if (!engine) return;
+    const mine = ++choice.current;
+    try {
+      const next = await engine.startEmpty();
+      await showFiles(engine);
+      if (mine !== choice.current) return;
+      setFile(next);
+      setResults([]);
+      setWorkspace('data');
+      // Ready to type in: what asked for the file has gone from the page, and the keyboard with it.
+      setTimeout(() => document.querySelector<HTMLElement>('[role="grid"]')?.focus(), 0);
+    } catch (error) {
+      fail(error);
+    }
+  }, [engine, fail, showFiles]);
+
   const pasteTable = useCallback(
     async (text: string) => {
       if (!engine) return;
       const mine = ++choice.current;
       try {
         const next = await engine.paste(text);
-        setFiles(await listFiles(engine));
+        await showFiles(engine);
         if (mine !== choice.current) return;
         setFile(next);
         setResults([]);
@@ -774,7 +805,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         fail(error);
       }
     },
-    [engine, fail, say, listFiles],
+    [engine, fail, say, showFiles],
   );
 
   const cancelled = useRef(false);
@@ -798,7 +829,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const { result, file: changed } = await engine.run(file.id, request);
         if (changed) {
           showChanged(changed);
-          setFiles(await listFiles(engine));
+          await showFiles(engine);
         }
         const items = await engine.output(file.id);
         if (shownFile.current !== file.id) {
@@ -825,7 +856,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setInTheRoom(false);
       }
     },
-    [engine, file, fail, say, listFiles, openFile, showChanged],
+    [engine, file, fail, say, showFiles, openFile, showChanged],
   );
 
   const deleteResult = useCallback(
@@ -960,6 +991,44 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, files, fail, say, showOutput],
   );
 
+  const [changedSince, setChangedSince] = useState<{ of: string; by: Record<string, string> } | null>(null);
+  const ranLast = results.map((r) => `${r.id} ${r.again ?? ''}`).join();
+  useEffect(() => {
+    if (!engine || !file || workspace !== 'report' || !ranLast) return;
+    let current = true;
+    engine.changedSince(file.id).then(
+      (by) => current && setChangedSince({ of: file.id, by }),
+      () => undefined, // the results are as good as they were: only the word on them is missing
+    );
+    return () => {
+      current = false;
+    };
+  }, [engine, file, workspace, ranLast]);
+  const outOfDate = useMemo(() => (changedSince && changedSince.of === file?.id ? changedSince.by : {}), [changedSince, file?.id]);
+
+  const runAgain = useCallback(
+    async (ids: string[]) => {
+      if (!engine || !file) return;
+      const of = file.id;
+      const settled = (items: OutputItem[]) => {
+        showOutput(of, items);
+        return engine.changedSince(of).then((by) => setChangedSince({ of, by }), () => undefined);
+      };
+      try {
+        const { results: items, skipped, ran = 0 } = await engine.runAgain(of, ids);
+        await settled(items);
+        const not = skipped.length > 0 ? t('Not run, and left as it was: {list}.', { list: skipped.map((k) => `${k.title} (${k.reason.replace(/\.$/, '')})`).join('; ') }) : '';
+        if (ran === 0) return void say(not || t('Those results have already gone.'), 'danger');
+        say([plural(ran, 'Ran {n} analysis again.', 'Ran {n} analyses again.'), not].filter(Boolean).join(' '), not ? 'neutral' : 'success', {
+          action: { label: t('Undo'), run: () => void engine.runAgain(of, 'undo').then((back) => settled(back.results), fail) },
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, file, fail, say, showOutput],
+  );
+
   // The changes made to each file. An engine that keeps its own history (#14)
   // sends it as file.steps; until then the steps of this session are kept here.
   const [kept, setKept] = useState<Record<string, Step[]>>({});
@@ -1015,14 +1084,14 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [say]);
 
   const transform = useCallback(
-    async (body: Record<string, unknown>) => {
+    async (body: Record<string, unknown>, { quiet = false }: { quiet?: boolean } = {}) => {
       if (!engine || !file) return false;
       try {
         const { file: next, say: words, new_file: made, suggest } = await engine.transform(file.id, body);
         if (suggest === 'duckdb') offerDuckdb();
         if (made) {
           // Aggregate and restructure leave this file as it was and make another; it opens.
-          setFiles(await listFiles(engine));
+          await showFiles(engine);
           await openFile(made.id);
           say(`${words} ${t('It is open as {name}.', { name: made.name })}`, 'success');
           return true;
@@ -1031,7 +1100,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const id = file.id;
         setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: String(body['op'] ?? ''), say: words, at: new Date().toISOString() }] }));
         showChanged(next);
-        say(words, 'success', {
+        // A message about the change before this one would offer to take back this one.
+        if (quiet) setShown(shown.current.filter((toast) => !toast.change));
+        else say(words, 'success', {
           change: true,
           action: {
             label: t('Undo'),
@@ -1051,7 +1122,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return false;
       }
     },
-    [offerDuckdb, engine, file, fail, say, undoChange, openFile, listFiles, showChanged],
+    [offerDuckdb, engine, file, fail, say, undoChange, openFile, showFiles, showChanged, setShown],
   );
 
   const [mode, setModeState] = useState<Mode | null>(readMode);
@@ -1096,8 +1167,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, fileId, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

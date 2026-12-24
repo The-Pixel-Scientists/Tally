@@ -45,8 +45,9 @@ import sys
 import time
 from typing import Any
 
-from . import __version__
+from . import __version__, fresh
 from .datasets import Files, Problem, json_value
+from .results import column_names
 from .saving import in_the_store
 
 MODERN = ("2026-07-28",)
@@ -89,6 +90,7 @@ CHANGES = {
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
     "swap_dates": ("Swap day and month in dates read the wrong way round", {"vars": ["seen"]}),
     "variable": ("A variable's label, measure (nominal, ordinal, scale), value labels or missing codes", {"name": "age", "label": "Age in years", "measure": "scale", "missing": [99]}),
+    "variables": ("The same measure, value labels or missing codes for several variables, or with like the value labels and missing codes of another", {"vars": ["q2", "q3"], "like": "q1"}),
     "missing_codes": ("Mark codes as missing in several variables at once", {"items": [{"name": "q1", "codes": [9]}, {"name": "q2", "codes": [9]}]}),
     "select": ("Filter the cases in use (kept in the file), or a random sample; mode all uses every case again", {"mode": "filter", "expr": "age >= 30"}),
     "weight": ("Weight cases by a variable; no var turns the weight off", {"var": "wt"}),
@@ -167,7 +169,7 @@ def summary_of(result: dict) -> dict:
                 continue
             rows = b.get("rows") or []
             blocks.append({
-                "type": "table", "title": b.get("title", ""), "columns": [c.get("label") or c.get("key") for c in cols],
+                "type": "table", "title": b.get("title", ""), "columns": [name or c.get("key") for name, c in zip(column_names(b), cols)],
                 "rows": [[json_value(r.get(c["key"])) for c in cols] for r in rows[:MOST_ROWS]],
                 "notes": list(b.get("footnotes") or []) + ([f"The first {MOST_ROWS} of {len(rows)} rows."] if len(rows) > MOST_ROWS else []),
             })
@@ -264,11 +266,13 @@ class Tools:
     def read_results(self, args: dict) -> dict:
         meta = self.file(args)
         kept = []
-        for item in self.files.read_output(meta["id"]):
+        items = self.files.read_output(meta["id"])
+        old = fresh.out_of_date(self.files, meta, items)
+        for item in items:
             if item.get("kind") in ("heading", "note"):
                 kept.append({"type": item["kind"], "text": item.get("text", "")})
             elif item.get("blocks") is not None:
-                kept.append(summary_of(item) | ({"note": item["note"]} if item.get("note") else {}))
+                kept.append(summary_of(item) | ({"note": item["note"]} if item.get("note") else {}) | ({"out_of_date": old[item["id"]]} if item.get("id") in old else {}))
         return {"file": meta["id"], "name": meta["name"], "results": kept}
 
 

@@ -9,6 +9,7 @@ import { useStore } from '../app/store.tsx';
 import { isResult } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { figureAt, figureColumns, rowLabel, tablesOf } from './figures.ts';
+import { columnName } from './format.ts';
 import { figureRef } from './richText.ts';
 import { t } from '../i18n/index.ts';
 
@@ -98,7 +99,7 @@ export function FigurePicker({ near, onPick, onCancel }: { near?: string; onPick
           <select className={select} value={col?.key ?? ''} onChange={(e) => setColumn(e.target.value)}>
             {numeric.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.label || c.key}
+                {(table && columnName(table, table.columns.indexOf(c))) || c.key}
               </option>
             ))}
           </select>

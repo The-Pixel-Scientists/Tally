@@ -237,7 +237,17 @@ export interface TableBlock {
   columns: { key: string; label: string; format: ColumnFormat; merge?: boolean }[];
   rows: Record<string, Cell | boolean>[];
   footnotes?: string[];
+  /** One heading over all the columns of figures. */
   spanner?: string;
+  /** Or one over each part of a banner, from its first column to the one after its last. */
+  spans?: ColumnHeading[];
+}
+
+/** A heading over some of a table's columns. */
+export interface ColumnHeading {
+  text: string;
+  from: number;
+  to: number;
 }
 
 export type { BarChart, BoxChart, Chart, ForestChart, HeatChart, HistChart, LineChart, ScatterChart, SegmentsChart } from '@tally/charts';
@@ -281,6 +291,10 @@ export interface Result {
   context?: ResultContext;
   /** The person's own note under the result. */
   note?: string;
+  /** The plugin it came from. */
+  plugin?: { name: string };
+  /** Set anew each time it is run again in its place (#399). */
+  again?: string;
   /** Kept in the Report but out of every download (#93). */
   left_out?: boolean;
   /** The person's changes to its charts, by the chart's block number (#87). */

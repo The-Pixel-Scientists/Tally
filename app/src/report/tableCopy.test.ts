@@ -24,6 +24,26 @@ const block: TableBlock = {
 };
 
 describe('A table on the clipboard', () => {
+  it('keeps each question of a banner over its own answers, and the name of each part right across', () => {
+    const banner: TableBlock = {
+      type: 'table',
+      title: 'Worry by gender and work',
+      spans: [
+        { text: 'Gender', from: 2, to: 4 },
+        { text: 'Works', from: 4, to: 6 },
+      ],
+      columns: ['row', 'total', 'c0', 'c1', 'c2', 'c3'].map((key, i) => ({ key, label: ['', 'Total', 'Women', 'Men', 'Yes', 'No'][i]!, format: i ? 'int' : 'text' })),
+      rows: [
+        { row: 'Worry', _section: true },
+        { row: 'Base', total: 4, c0: 1, c1: 3, c2: 2, c3: 2 },
+      ],
+    };
+    const html = new DOMParser().parseFromString(tableHtml(banner), 'text/html');
+    expect([...html.querySelectorAll('thead tr:first-child > *')].map((c) => [c.textContent, c.getAttribute('colspan')])).toEqual([['', '2'], ['Gender', '2'], ['Works', '2']]);
+    expect(html.querySelector('tbody tr')!.innerHTML).toContain('colspan="6"');
+    expect(tableText(banner).split('\n').slice(1, 3)).toEqual(['\t\tGender\t\tWorks\t', '\tTotal\tWomen\tMen\tYes\tNo']);
+  });
+
   it('is HTML with its rules and alignment written in, and its text made safe', () => {
     const html = new DOMParser().parseFromString(tableHtml(block), 'text/html');
     const table = html.querySelector('table')!;

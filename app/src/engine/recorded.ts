@@ -250,6 +250,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       }
       return copy(item);
     },
+    // The recorded sample's data does not change, so no result is ever out of date.
+    changedSince: async () => ({}),
+    runAgain: async (id) => ({ results: copy(results.get(id) ?? []), skipped: [], ran: 0 }),
     replayOutput: async (id, from, ids) => {
       const file = find(id);
       find(from);
@@ -308,8 +311,21 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       const file = find(id);
       const op = body['op'];
       before.set(id, { file: copy(file), edits: new Map(edits.get(id)), cols: sampleCols });
+      if (op === 'cells' && body['at']) {
+        const at = body['at'] as { row: number; column: number };
+        const v = file.variables[at.column];
+        if (typeof body['text'] === 'string' || !v || at.row >= file.rows) throw cannot('add cases or variables');
+        return { file: setCells(id, file, [{ row: at.row, var: v.name, value: body['value'] }]), say: '1 value changed.' };
+      }
       if (op === 'cells') return { file: setCells(id, file, body['cells']), say: `${(body['cells'] as unknown[]).length === 1 ? '1 value' : `${(body['cells'] as unknown[]).length} values`} changed.` };
       if (op === 'variable') return editVariable(id, file, body);
+      if (op === 'variables') {
+        const { vars, like, ...rest } = body as { vars: string[]; like?: string };
+        const from = file.variables.find((v) => v.name === like);
+        const which = vars.filter((name) => name !== like);
+        for (const name of which) editVariable(id, file, { ...(from ? { values: from.values, missing: from.missing } : {}), ...rest, name });
+        return { file: copy(file), say: `${which.length} variables updated.` };
+      }
       if (op === 'weight') {
         file.weight = typeof body['var'] === 'string' && body['var'] ? body['var'] : null;
         const kind = body['kind'] === 'frequency' ? 'frequency' : 'survey';
@@ -391,6 +407,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       const parsed = parseCsv(await file.text(), file.name, id);
       opened.set(id, parsed);
       return copy(parsed.file);
+    },
+    startEmpty: async () => {
+      throw cannot('start an empty file');
     },
     paste: async (text, name = 'Pasted data') => {
       const id = `Pasted${(++made).toString(16).padStart(16, '0')}`;

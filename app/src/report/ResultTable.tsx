@@ -12,7 +12,7 @@ import { copyTable } from './tableCopy.ts';
 import { cx } from '../fairfold/cx.ts';
 import type { TableBlock } from '../engine/types.ts';
 import { SideScroll } from '../ui/SideScroll.tsx';
-import { tableCells } from './format.ts';
+import { headingsOver, tableCells } from './format.ts';
 import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
@@ -21,6 +21,7 @@ import { ENGINE_LANGUAGE, t } from '../i18n/index.ts';
 const WRAP = {
   first: 'inline-block w-max max-w-60 whitespace-normal',
   heading: 'inline-block w-max max-w-24 whitespace-normal',
+  section: 'inline-block w-max max-w-xl whitespace-normal',
 };
 
 export function ResultTable({ block }: { block: TableBlock }) {
@@ -37,7 +38,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
   const group: string[] = [];
   if (merged) cells.forEach((row, r) => group.push(row[0] || (group[r - 1] ?? '')));
   const names = merged && numeric[1] === false ? 2 : 1;
-  const spannerFrom = block.spanner ? block.columns.findIndex((c, i) => i > 0 && c.format !== 'text') : -1;
+  const over = headingsOver(block);
 
   return (
     <figure className="flex flex-col gap-2">
@@ -55,12 +56,14 @@ export function ResultTable({ block }: { block: TableBlock }) {
       <SideScroll label={block.title}>
         <table lang={ENGINE_LANGUAGE} aria-labelledby={block.title ? titleId : undefined} className="w-auto min-w-[min(100%,28rem)] border-separate border-spacing-0 text-sm">
           <thead>
-            {block.spanner && spannerFrom > 0 && (
+            {over[0] && (
               <tr>
-                <td colSpan={spannerFrom} />
-                <th scope="colgroup" colSpan={block.columns.length - spannerFrom} className="border-b border-divider px-3 pb-1 text-center text-xs font-semibold text-muted">
-                  {block.spanner}
-                </th>
+                <td colSpan={over[0].from} />
+                {over.map((o) => (
+                  <th key={o.from} scope="colgroup" colSpan={o.to - o.from} className="px-1 pb-0 text-center text-xs font-semibold text-muted">
+                    <span className="block border-b border-divider px-2 pb-1">{o.text}</span>
+                  </th>
+                ))}
               </tr>
             )}
             <tr>
@@ -92,6 +95,14 @@ export function ResultTable({ block }: { block: TableBlock }) {
               const row = cells[r]!;
               const total = block.rows[r]?.['_total'] === true;
               const firstTotal = total && block.rows[r - 1]?.['_total'] !== true;
+              if (block.rows[r]?.['_section'] === true)
+                return (
+                  <tr key={r}>
+                    <th scope="colgroup" colSpan={row.length} className={cx('pb-1 text-left font-semibold', r > 0 && 'pt-4')}>
+                      <span className={cx('sticky left-0', WRAP.section)}>{row[0]}</span>
+                    </th>
+                  </tr>
+                );
               const groupStart = block.columns[0]?.merge && row[0] !== '' && r > 0;
               return (
                 <tr key={r} className={cx('group hover:bg-canvas', total && 'font-semibold')}>

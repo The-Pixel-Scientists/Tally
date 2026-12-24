@@ -215,7 +215,8 @@ for (const c of CASES) {
     for (const [i, block] of tables.entries()) {
       const want = tableCells(block);
       const got = await shown.nth(i).locator('tbody tr').evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('th, td')].map((cell) => (cell.querySelector('.sr-only') ? '' : (cell.textContent ?? '').trim()))));
-      expect(got.map((row) => row.filter((_, j) => j < want[0]!.length)), `table "${block.title}"`).toEqual(want.map((row) => row.map((x) => x.trim())));
+      // The name of a part of the table is one cell right across.
+      expect(got.map((row) => want[0]!.map((_, j) => row[j] ?? '')), `table "${block.title}"`).toEqual(want.map((row) => row.map((x) => x.trim())));
     }
     const charts = result.blocks.filter((b) => b.type === 'chart').length;
     // Charts are drawn as they come near the window, so bring each one there, as reading down would.

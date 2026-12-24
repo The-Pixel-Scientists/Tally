@@ -100,7 +100,7 @@ def test_the_question_over_a_crosstabs_columns_is_in_every_download(results):
     assert made.rows[0].cells[-1].text == made.rows[0].cells[2].text == "region" and made.rows[1].cells[0].text == "works"
     assert [r._tr.trPr.find(qn("w:tblHeader")) is not None for r in made.rows[:3]] == [True, True, False], "both rows are headings, and are repeated on each page"
     table = next(b for b in export.to_blocks([tab], META, {})["blocks"] if b["kind"] == "table")
-    assert table["over"] == {"text": "region", "from": 2}
+    assert table["over"] == [{"text": "region", "from": 2, "to": 6}]
     page = export.to_html([tab], META, {})
     assert '<tr class="over"><td colspan="2"></td><th scope="colgroup" colspan="4">region</th></tr>' in page
     sheet = load_workbook(io.BytesIO(export.to_xlsx([tab], META))).worksheets[0]

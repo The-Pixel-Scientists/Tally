@@ -11,6 +11,7 @@ import type { KeyboardEvent } from 'react';
 import { learnt } from '../app/hints.ts';
 import { cx } from '../fairfold/cx.ts';
 import { Button } from '../fairfold/Button.tsx';
+import { Notice } from '../fairfold/layout/Notice.tsx';
 import { useStore } from '../app/store.tsx';
 import { isResult } from '../engine/types.ts';
 import type { OutputItem, OwnItem, Result } from '../engine/types.ts';
@@ -26,7 +27,8 @@ import type { Place } from './writing.ts';
 import { ENGINE_LANGUAGE, plural, t } from '../i18n/index.ts';
 
 export function ReportWorkspace() {
-  const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, editReportItem, moveReportItem, moveReportSection } = useStore();
+  const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, editReportItem, moveReportItem, moveReportSection, outOfDate, runAgain } = useStore();
+  const [runningAll, setRunningAll] = useState(false);
   const usedIn = (r: Result) =>
     Object.values(r.spec.slots)
       .flat()
@@ -182,6 +184,21 @@ export function ReportWorkspace() {
   const count = output.length;
   const resultCount = results.length;
   const leftOut = output.filter((r) => r.left_out).length;
+  const old = results.filter((r) => outOfDate[r.id]);
+  const again = old.filter((r) => !r.plugin);
+
+  // The button pressed goes once nothing is out of date, so the keyboard moves to what was run.
+  async function runOne(id: string) {
+    await runAgain([id]);
+    requestAnimationFrame(() => cards.current.get(id)?.focus({ preventScroll: true }));
+  }
+  async function runAll() {
+    if (runningAll) return;
+    setRunningAll(true);
+    await runAgain(again.map((r) => r.id));
+    setRunningAll(false);
+    requestAnimationFrame(() => cards.current.get(again[0]!.id)?.focus({ preventScroll: true }));
+  }
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -213,6 +230,21 @@ export function ReportWorkspace() {
           }
         />
         <div className="mx-auto flex max-w-5xl flex-col gap-6 px-7 py-6">
+          {old.length > 0 && (
+            <Notice
+              tone="neutral"
+              title={plural(old.length, '{n} result is out of date, because the file has changed since it was run.', '{n} results are out of date, because the file has changed since they were run.')}
+              action={
+                again.length > 0 && (
+                  <Button aria-busy={runningAll || undefined} onClick={() => void runAll()}>
+                    {runningAll ? t('Running…') : t('Run all again')}
+                  </Button>
+                )
+              }
+            >
+              {again.length === 0 ? undefined : t('Each stays where it is, with your note and your changes to its charts.')}
+            </Notice>
+          )}
           {adding?.after === null && composer}
           {output.map((r, at) => {
             if (r.id === made) return null;
@@ -231,7 +263,7 @@ export function ReportWorkspace() {
               <Fragment key={r.id}>
                 {r.left_out && <LeftOutNote />}
                 {isResult(r) ? (
-                  <ResultCard result={r} highlight={r.id === focusResult} onDelete={() => remove(r.id)} tools={tools} ref={keep} onKeyDown={(e) => onItemKey(e, r.id)} />
+                  <ResultCard result={r} highlight={r.id === focusResult} onDelete={() => remove(r.id)} tools={tools} since={outOfDate[r.id]} onAgain={() => runOne(r.id)} ref={keep} onKeyDown={(e) => onItemKey(e, r.id)} />
                 ) : (
                   <section
                     ref={keep}

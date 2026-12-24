@@ -6,7 +6,7 @@
 
 import type { OutputItem, Result, TableBlock } from '../engine/types.ts';
 import { isResult } from '../engine/types.ts';
-import { formatValue } from './format.ts';
+import { columnName, formatValue } from './format.ts';
 import { figurePlace } from './richText.ts';
 import { t } from '../i18n/index.ts';
 
@@ -45,7 +45,7 @@ export function figureAt(results: readonly OutputItem[], ref: string): Figure | 
   const own = row['_format'];
   const text = formatValue(row[column.key], column.format !== 'text' && typeof own === 'string' ? (own as typeof column.format) : column.format);
   if (!text) return null;
-  return { text, about: `${result.title}: ${block.title}, ${rowLabel(block, place.row)}, ${column.label}` };
+  return { text, about: `${result.title}: ${block.title}, ${rowLabel(block, place.row)}, ${columnName(block, block.columns.indexOf(column))}` };
 }
 
 /** The tables of a result a figure can be quoted from, with their place in it. */

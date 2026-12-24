@@ -1020,4 +1020,26 @@ describe('Tally with no file open', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('keeps a file started while the first list of files is still on its way', async () => {
+    const user = userEvent.setup();
+    const recorded = recordedEngine(recording as unknown as Recording);
+    let answer = () => {};
+    let asked = 0;
+    const files = async () => {
+      const list = await recorded.files();
+      if (++asked === 1) await new Promise<void>((resolve) => (answer = resolve));
+      return list;
+    };
+    render(<App engine={{ ...recorded, files, startEmpty: () => recorded.paste('var1\n1\n', 'New file') }} />);
+    await waitFor(() => expect(asked).toBe(1));
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(await screen.findByRole('combobox'), 'empty file');
+    await user.keyboard('{Enter}');
+    const side = screen.getByRole('region', { name: 'Files' });
+    expect(await within(side).findByRole('button', { name: /^New file/ })).toBeTruthy();
+    await act(async () => answer());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(within(side).getByRole('button', { name: /^New file/ })).toBeTruthy();
+  });
 });

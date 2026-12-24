@@ -11,12 +11,13 @@ reads the file, runs the change, saves it (keeping the state before for
 
 from __future__ import annotations
 
+import copy
 import re
 
 import numpy as np
 import pandas as pd
 
-from . import duck, opentext, survey, syntax, textfiles, waves
+from . import cells, duck, opentext, survey, syntax, textfiles, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1033,6 +1034,70 @@ def edit_variable(meta, df, o):
     return {"say": f"{n} updated."}
 
 
+def _unfit(var, o, like) -> str | None:
+    """Why what is asked for several variables cannot be said of this one."""
+    if o.get("measure") == "scale" and var["type"] == "text":
+        return "text cannot be a number"
+    labels, codes = like is not None or "values" in o, "missing" in o or "missing_range" in o
+    if var["type"] == "date" and (labels or codes):
+        return "a date has no codes"
+    if like is not None and like["type"] != var["type"]:
+        return f"only a variable of {'text' if like['type'] == 'text' else 'numbers'} can take what {like['name']} has"
+    if var["type"] == "text":
+        return "a range is for numbers" if o.get("missing_range") else None
+    if any(isinstance(_value(k), str) for k in (o.get("values") or {})):
+        return "a label's value is not a number"
+    if any(isinstance(_value(m), str) for m in o.get("missing") or []):
+        return "a missing code is not a number"
+    return None
+
+
+def edit_variables(meta, df, o):
+    """The same measure, value labels or missing codes for several variables
+    in one step (#402). Only what is given is written. like: another variable,
+    whose value labels and missing codes are copied. A variable that cannot
+    take all of it is left as it was, and named."""
+    info = _vars(meta)
+    like = info[_one(meta, o["like"])] if o.get("like") else None
+    names = [n for n in _need(meta, o.get("vars")) if like is None or n != like["name"]]
+    if not names:
+        raise Problem("Choose the variables to change." if like is None else f"Choose variables other than {like['name']}.")
+    if o.get("measure") is not None and o["measure"] not in MEASURES:
+        raise Problem("A variable's measure is nominal, ordinal or scale.")
+    if "values" in o and not isinstance(o["values"], dict):
+        raise Problem("Value labels are a word or two for each value.")
+    asked = {k: o[k] for k in ("measure", "values", "missing", "missing_range") if k in o and not (k == "measure" and o[k] is None)}
+    if like is not None:
+        asked.setdefault("values", like["values"])
+        if "missing" not in asked and "missing_range" not in asked:
+            asked |= {"missing": list(like.get("missing") or []), "missing_range": like.get("missing_range")}
+    elif "missing" in asked:
+        asked.setdefault("missing_range", None)         # the codes given are all of them
+    if not asked:
+        raise Problem("Choose what to change.")
+    left: dict[str, list[str]] = {}
+    done, changed = 0, 0
+    for n in names:
+        why = _unfit(info[n], asked, like)
+        if why:
+            left.setdefault(why, []).append(n)
+            continue
+        before = {k: copy.deepcopy(info[n].get(k)) for k in asked}
+        edit_variable(meta, df, {**asked, "name": n})
+        done += 1
+        changed += before != {k: info[n].get(k) for k in asked}
+    reasons = " ".join(f"{_listed(of, 'and')} {'was' if len(of) == 1 else 'were'} left as {'it was' if len(of) == 1 else 'they were'}: {why}." for why, of in left.items())
+    if not done:
+        raise Problem(reasons)
+    what = [w for k, w in (("measure", "measure"), ("values", "value labels"), ("missing", "missing codes")) if k in asked]
+    if "missing_range" in asked and "missing" not in asked:
+        what.append("missing codes")
+    say = f"The {_listed(what, 'and')} of {_plural(done, 'variable')} {'is' if what == ['measure'] else 'are'} now set{f", with {like['name']}'s labels" if like is not None else ''}."
+    if changed < done:
+        say += f" {_plural(done - changed, 'variable')} had {'it' if what == ['measure'] else 'them'} already."
+    return {"say": f"{say} {reasons}".strip()}
+
+
 def _safe_names(expr):
     try:
         return names_used(expr)
@@ -1056,7 +1121,13 @@ def reorder_variables(meta, df, o):
 
 
 def set_cells(meta, df, o):
-    """Typed corrections: [{"row": 0-based, "var": name, "value": ...}]."""
+    """Typed corrections: [{"row": 0-based, "var": name, "value": ...}]. Or
+    at: {"row", "column"}, both 0-based, with a value to type there or text,
+    a block copied from a spreadsheet: what is past the last case or
+    variable is added (cells.py)."""
+    if isinstance(o.get("at"), dict):
+        pasted = isinstance(o.get("text"), str)
+        return cells.put(meta, df, o["at"], cells.cells_of(o["text"]) if pasted else [[str(o.get("value") or "")]], pasted)
     edits = o.get("cells") or []
     if not edits or len(edits) > 5000:
         raise Problem("Nothing to change." if not edits else "Too many changes at once.")
@@ -1066,22 +1137,7 @@ def set_cells(meta, df, o):
         n, row = e.get("var"), e.get("row")
         if n not in info or not isinstance(row, int) or not 0 <= row < len(out):
             raise Problem("That cell is not in this file.")
-        kind = info[n]["type"]
-        raw = e.get("value")
-        if raw is None or str(raw).strip() == "":
-            v = np.nan if kind == "number" else (pd.NaT if kind == "date" else None)
-        elif kind == "number":
-            try:
-                v = float(raw)
-            except (TypeError, ValueError):
-                raise Problem(f"{n} holds numbers; “{raw}” is not one.")
-        elif kind == "date":
-            v = pd.to_datetime(str(raw), errors="coerce", dayfirst=not re.match(r"^\d{4}-", str(raw)))
-            if pd.isna(v):
-                raise Problem(f"“{raw}” is not a date. Write it as 2026-12-08.")
-        else:
-            v = str(raw)
-        out.iloc[row, out.columns.get_loc(n)] = v
+        out.iloc[row, out.columns.get_loc(n)] = cells.read_value(info[n], e.get("value"))
     return {"df": out, "say": f"{len(edits)} value{'s' if len(edits) != 1 else ''} changed."}
 
 
@@ -1468,12 +1524,12 @@ def tidy_text(meta, df, o):
 OPS = {
     "compute": compute, "recode": recode, "autorecode": autorecode, "bins": bins, "standardise": standardise, "rank": rank,
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
-    "variable": edit_variable, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
+    "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
 }
-META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures"}
+META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
 COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates"}

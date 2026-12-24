@@ -46,7 +46,7 @@ export function score(text: string, query: string): number {
 }
 
 export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, onPreferences }: { open: boolean; onOpenChange: (open: boolean) => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
-  const { catalogue, file, setWorkspace, chooseProcedure, results, openSample } = useStore();
+  const { catalogue, file, setWorkspace, chooseProcedure, results, openSample, startEmpty } = useStore();
   const language = useLanguage();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -70,6 +70,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
     ];
     const actions: Command[] = [
       { id: 'open', group: t('Actions'), title: t('Open a file…'), detail: t('CSV, SPSS, Stata, SAS, Excel, Parquet or a Fairfold snapshot'), icon: 'open', words: t('import upload load'), run: onOpenFile },
+      { id: 'new-file', group: t('Actions'), title: t('Start an empty file'), detail: t('To type or paste answers into'), icon: 'plus', words: t('new blank enter type data'), run: () => void startEmpty() },
       { id: 'sample', group: t('Actions'), title: t('Open the sample survey'), detail: t('600 made-up respondents, to try things on'), icon: 'open', words: t('example demo try data'), run: () => void openSample() },
       { id: 'preferences', group: t('Actions'), title: t('Preferences…'), detail: t('Basic or Expert, and the appearance'), icon: 'chevron', words: t('settings options basic expert mode guide'), run: onPreferences },
       { id: 'shortcuts', group: t('Actions'), title: t('Show keyboard shortcuts'), icon: 'chevron', words: t('keys help'), run: onShortcuts },
@@ -97,7 +98,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
       run: () => setWorkspace('data'),
     }));
     return [...go, ...actions, ...analyses, ...variables];
-  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences, openSample, language]);
+  }, [catalogue, file, results.length, setWorkspace, chooseProcedure, onOpenFile, onShortcuts, onPreferences, openSample, startEmpty, language]);
 
   const shown = useMemo(() => {
     if (!query.trim()) return commands.filter((c) => !c.id.startsWith('v-')).slice(0, 14);
