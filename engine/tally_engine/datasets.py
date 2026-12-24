@@ -319,7 +319,22 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
         matched = clean_matched(k.get("matched")) if kind == "number" else None
         if matched:
             v["matched"] = matched
+        made = clean_sorted(k.get("sorted_from")) if kind == "number" else None
+        if made:
+            v["sorted_from"] = made
         out.append(v)
+    return out
+
+
+def clean_sorted(raw) -> dict | None:
+    """What a variable says of the answers it was sorted from."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("var"), str) or not isinstance(raw.get("into"), str):
+        return None
+    out = {"var": raw["var"][:64], "into": raw["into"][:64], "many": raw.get("many") is True}
+    if out["many"]:
+        if not isinstance(raw.get("code"), int) or isinstance(raw["code"], bool):
+            return None
+        out["code"] = raw["code"]
     return out
 
 

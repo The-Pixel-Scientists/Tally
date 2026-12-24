@@ -76,6 +76,26 @@ one), split the output by group, add another file, summarise by group and
 restructure. It can also
 [use SPSS syntax](guide/from-spss.md#spss-syntax) that labels a data file.
 
+### Sorting answers given in people's own words
+
+Choose **Change**, **Sort open-text answers**, then the question.
+
+- Make a category for each kind of answer. Tick answers and choose a category,
+  or go down the list with the arrow keys and press the number beside it.
+- Answers that differ only in capitals or spaces are one answer, sorted once
+  for everyone who gave it. **Find** narrows the list to a word, and the box at
+  the top of the list ticks all it shows.
+- **One category** gives one variable, with a code for each category. **As many
+  as fit** gives a variable for each category, and a set of them ready for
+  [Multiple response](guide/describe.md#multiple-response).
+- Answers not sorted yet count as missing, and Tally says how many cases they
+  are. Percentages leave them out, so sort them all, or put the rest in a
+  category such as “Other”, before you report.
+- Nothing changes in the file until you save, and closing Tally before then
+  loses the sorting, so it asks first. Come back to a sorting whenever
+  you like: after a new wave is added, only answers not seen before are left to
+  sort.
+
 ### Adding another file, such as a new wave
 
 Open both files, then choose **Change**, **Add cases or variables from another

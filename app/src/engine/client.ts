@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, SyntaxLook, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, OpenAnswers, SyntaxLook, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -136,6 +136,8 @@ export interface Engine {
   /** suggest "duckdb": the step ran in pandas on a very large file, and the DuckDB add-on would take less memory (#137). */
   /** What SPSS syntax would do to the file, line by line. Changes nothing: transform with op "syntax" does it. */
   lookAtSyntax(id: string, text: string): Promise<SyntaxLook>;
+  /** The different answers to a text question, to sort into categories. Changes nothing: transform with op "sort_answers" does it. */
+  answers(id: string, body: { var: string; into?: string }): Promise<OpenAnswers>;
   /** How another file's cases or variables would line up with these. Changes nothing: transform with op "merge" does it. */
   lineUp(id: string, body: Record<string, unknown>): Promise<LineUp>;
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>;

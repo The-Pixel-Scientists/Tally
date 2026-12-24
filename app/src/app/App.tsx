@@ -11,6 +11,7 @@ import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 
 import { AnalyseWorkspace } from '../analyse/AnalyseWorkspace.tsx';
 import { DataWorkspace } from '../data/DataWorkspace.tsx';
+import { useUnsavedSortings } from '../data/sortDrafts.ts';
 import { ReportWorkspace } from '../report/ReportWorkspace.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import { DropAndPaste } from '../shell/DropAndPaste.tsx';
@@ -41,7 +42,8 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, openPath, say, saveProject, unsaved } = useStore();
+  const { workspace, setWorkspace, loading, openPath, say, saveProject, unsaved, files } = useStore();
+  const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
   // The shell's listeners are set once; they reach the newest save through this.
@@ -109,8 +111,8 @@ function Window() {
   // The shell holds closing and quitting while this window has unsaved work (#157).
   useEffect(() => {
     if (!desktop) return;
-    void setWindowUnsaved(unsaved === true).catch(() => undefined);
-  }, [desktop, unsaved]);
+    void setWindowUnsaved(unsaved === true || sortings).catch(() => undefined);
+  }, [desktop, unsaved, sortings]);
 
   // On Windows the menu never sees a key typed in the page, so the page passes its shortcuts on (#324).
   useEffect(() => {

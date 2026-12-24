@@ -38,6 +38,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/<id>/download              the same, written to a path on this computer ({format, labels, path})
     POST   /files/<id>/transform             Compute, Recode, Select cases ...
     POST   /files/<id>/syntax                what SPSS syntax would do, line by line; the change "syntax" does it
+    POST   /files/<id>/answers               the different answers to a text question, to sort by hand; the change "sort_answers" keeps the sorting
     POST   /files/<id>/line-up               how another file's cases or variables would line up with these; the change "merge" adds them
     POST   /files/<id>/undo                  take back the last change, or {"to": a step's id} and all after it
     POST   /files/<id>/suggest               which analysis fits these variables
@@ -80,7 +81,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, syntax, transforms, waves
+from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, opentext, plugins, project, quality, readers, replay, room, syntax, transforms, waves
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -273,7 +274,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
-    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|line-up|undo|check|download|codebook|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|line-up|answers|undo|check|download|codebook|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
 
     @app.middleware("http")
     async def tidy(request: Request, call_next):
@@ -804,6 +805,14 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             meta = files.read_meta(file_id)
             return syntax.look(meta, lambda: files.read_window(meta, [v["name"] for v in meta["variables"]], 0, syntax.FIRST), data)
         return await run_in_threadpool(work)
+
+    @app.post("/files/{file_id}/answers")
+    async def answers(file_id: str, request: Request):
+        """The different answers to a text question, most given first, and
+        the categories each is in ({var, into?} -> see opentext.look)."""
+        files = files_for(request)
+        data = await body(request)
+        return await run_in_threadpool(lambda: opentext.look(files, files.read_meta(file_id), data))
 
     @app.post("/files/{file_id}/line-up")
     async def line_up(file_id: str, request: Request):

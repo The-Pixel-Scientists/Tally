@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
+from . import opentext
 from .datasets import NAME_RE, Problem, code_key, missing_mask, safe_var_name
 
 NAMED = 5               # how many variables a sentence names before "and 3 more"
@@ -433,6 +434,9 @@ def line_up(meta: dict, other_meta: dict, o: dict, read) -> Plan:
         emptied += [(var["name"], pair.emptied)] if pair.emptied else []
         unlabelled += [var["name"]] if pair.unlabelled else []
         scales += [pair.scales] if pair.scales else []
+    names = {c.there: c.name for c in [*plan.shared, *plan.new]}
+    for c in plan.new:
+        plan.known[c.name] = opentext.came_with(plan.known[c.name], names, meta)
     _say(plan, meta, other_meta, apart, recoded, lost, moved, emptied, unlabelled, scales, read)
     return plan
 
@@ -471,6 +475,9 @@ def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, emptied, unl
     only_there = [c.name for c in plan.new if c.name == c.there]
     if only_there:
         say(f"Only in the added file, so missing for the cases here: {named(only_there)}.")
+    waiting = sorted({v["sorted_from"]["into"] for v in meta["variables"] if v.get("sorted_from") and v["name"] not in gone})
+    if waiting:
+        say(f"Sorted by hand here, so the added answers are still to be sorted: {named(waiting)}. Open Sort answers again afterwards.")
     weight = meta.get("weight")
     if weight and weight not in gone:
         theirs = f" It is weighted by {other_meta['weight']} there." if other_meta.get("weight") else ""
@@ -553,9 +560,10 @@ def beside(meta: dict, other_meta: dict, o: dict) -> dict:
             both.append(n)
             if ending:
                 add.append(Column(safe_var_name(f"{n}{ending}", taken), n))
+    names = {c.there: c.name for c in add}
     if not add:
         raise Problem("The other file has no variables this one lacks. To bring in the ones both have, give them an ending such as _2." if both else "The other file has no variables this one lacks.")
-    return {"keys": keys, "add": add, "both": both, "ending": ending, "known": {c.name: {**theirs[c.there], "name": c.name} for c in add}}
+    return {"keys": keys, "add": add, "both": both, "ending": ending, "known": {c.name: {**opentext.came_with(theirs[c.there], names, meta), "name": c.name} for c in add}}
 
 
 def beside_said(plan: dict, other_name: str, cases: int, matched: int, rows: int) -> str:
