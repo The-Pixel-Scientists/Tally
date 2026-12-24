@@ -75,8 +75,8 @@ for whoever uses the data next: Word, Excel, a web page, or a PDF in the
 desktop app. [The data itself](guide/reports.md#the-data-itself) and
 [A codebook](guide/reports.md#a-codebook) say what is in each.
 
-The **Change** menu holds the rest: compute a variable, recode values, cut into
-bands, select or sort cases, weight cases (with a survey design if you have
+The **Change** menu holds the rest: compute a variable, recode values, make a
+scale from several questions, cut into bands, select or sort cases, weight cases (with a survey design if you have
 one), split the output by group, add another file, summarise by group and
 restructure. It can also
 [use SPSS syntax](guide/from-spss.md#spss-syntax) that labels a data file.
@@ -90,6 +90,25 @@ Read the message after each change. It says what you may not expect:
   the filter counts, and so does the weight. Under a survey weight, ranks still
   count cases.
 - **Restructure** leaves missing codes missing in the new file.
+
+### Making a scale from several questions
+
+Choose **Change**, **Make a scale**, then the questions that ask about the same
+thing in different words, such as eight on how satisfied people are.
+
+- Put the questions worded the other way round in **Worded the other way
+  round**. They are turned round for the score, and stay as they are in the
+  file.
+- The score is the mean answer, the total, or a number from 0 to 100. Choose 0
+  to 100 when some questions run from 1 to 5 and others from 0 to 10.
+- A person who skipped a few questions is scored on the rest. Say how many they
+  must have answered, or leave it at half. A total is then their mean answer
+  times the number of questions, so a skipped question does not count as 0.
+- Read the message. It names any question that runs against the rest, which is
+  usually one that should have been turned round.
+
+Then run [Reliability analysis](guide/scales-and-structure.md#reliability-analysis)
+on the same questions, to see whether they belong together.
 
 ### Sorting answers given in people's own words
 

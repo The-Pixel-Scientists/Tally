@@ -249,3 +249,76 @@ def test_missing_codes_survive_a_change_between_text_and_numbers():
     assert apply_missing(got["df"], {"variables": build_variables(got["df"], got["known"])})["n"].isna().tolist() == [False, False, True, True]
     got, _ = change("recode", {"vars": ["n"], "rules": [{"from": 1, "to": "one"}]}, df, about)
     assert apply_missing(got["df"], {"variables": build_variables(got["df"], got["known"])})["n"].isna().tolist() == [False, False, True, True]
+
+
+# ---------------------------------------------------------------- one score from several questions (#380)
+
+AGREE = {"1": "Strongly disagree", "2": "Disagree", "3": "Neither", "4": "Agree", "5": "Strongly agree"}
+MOOD = pd.DataFrame({"a": [1, 2, 3, 4, 5, 5, 4, 2, 1, 3, 9, NAN], "b": [2, 2, 3, 5, 4, 5, 4, 1, 1, 3, 4, NAN], "c": [5, 4, 3, 1, 2, 1, 2, 5, 4, 3, NAN, 1], "d": [1, 3, 3, 4, 4, 5, 5, 2, 2, NAN, NAN, NAN]})
+LIKERT = {n: {"values": {**AGREE, "9": "Refused"}, "missing": [9.0]} for n in "abcd"}
+
+
+def mood(about=LIKERT, df=MOOD, **o):
+    return change("scale", {"vars": list("abcd"), "into": "mood", "reverse": ["c"], **o}, df, about)[0]
+
+
+def test_a_scale_is_the_score_psych_gives():
+    # psych::scoreItems(list(s = c("a", "b", "-c", "d")), d, impute = "none", min = 1, max = 5)
+    r = [1.25, 2.25, 3.0, 4.5, 4.25, 5.0, 4.25, 1.5, 1.5, 3.0, 4.0, 5.0]
+    got = mood(least=1)
+    assert column(got, "mood") == r
+    assert "for 12 cases. c was turned round, on answers from 1 to 5. 3 cases left some of them unanswered and are scored on the rest." in got["say"]
+    assert column(mood(least=1, score="sum"), "mood") == [4 * v for v in r]
+    assert column(mood(least=1, score="percent"), "mood") == [25 * (v - 1) for v in r]
+    assert got["df"][list("abcd")].equals(MOOD)          # the questions stay as they are
+
+
+def test_a_scale_needs_enough_of_its_questions_answered():
+    got = mood()                                        # half of four, unless told otherwise
+    assert column(got, "mood")[9:] == [3.0, None, None]
+    assert "2 cases answered fewer than 2 and have no score." in got["say"] and "1 case left some of them unanswered and is scored on the rest." in got["say"]
+    assert column(mood(least=4), "mood")[8:] == [1.5, None, None, None]
+    for least in (0, 5, "x"):
+        with pytest.raises(Problem):
+            mood(least=least)
+
+
+def test_a_scale_says_which_question_should_have_been_turned_round():
+    more = pd.concat([MOOD, MOOD], ignore_index=True)        # nine whole cases are too few to say
+    assert "c runs against the rest. Is it worded the other way round?" in mood(df=more, reverse=[])["say"]
+    assert "against" not in mood(df=more)["say"] and "against" not in mood(reverse=[])["say"]
+    assert "a runs against the rest. Is it worded the other way round, or turned round by mistake?" in mood(df=more, reverse=["a", "c"])["say"]
+    assert " c runs against the rest." in mood(df=more, vars=["a", "b", "c"], reverse=[])["say"]
+
+
+def test_a_scale_turns_round_on_the_ends_of_the_scale():
+    # nobody chose 5 for c: the labels still say the answers go that far
+    short = MOOD.assign(c=MOOD["c"].where(MOOD["c"] < 5, 4))
+    assert column(mood(df=short), "mood")[0] == 1.5
+    # without labels the other questions say it, and the message owns up
+    bare = {n: {"missing": [9.0]} for n in "abcd"}
+    got = mood(bare, short)
+    assert column(got, "mood")[0] == 1.5 and "those are the lowest and highest given" in got["say"]
+    got = mood(bare, short, lo=0, hi=10)
+    assert column(got, "mood")[0] == (1 + 2 + 6 + 1) / 4 and "from 0 to 10." in got["say"] and "lowest and highest given" not in got["say"]
+    with pytest.raises(Problem, match="outside 2 to 5"):
+        mood(lo=2, hi=5)
+    # a question with its own labels is turned round on its own range
+    mixed = {**LIKERT, "c": {"values": {"0": "Never", "10": "Always"}}}
+    got = mood(mixed, score="percent", least=1)
+    assert column(got, "mood")[11] == 90 and "c was turned round, on answers from 0 to 10." in got["say"]
+
+
+def test_a_scale_of_questions_with_different_ranges_says_so():
+    ten = MOOD.assign(d=MOOD["d"] * 2)
+    about = {**LIKERT, "d": {"values": {"0": "None", "10": "All"}}}
+    assert "0 to 100 gives each the same say" in mood(about, ten)["say"]
+    assert "same say" not in mood(about, ten, score="percent")["say"]
+
+
+def test_a_scale_refuses_what_it_cannot_score():
+    for o, words in (({"vars": ["a"], "reverse": []}, "at least two"), ({"reverse": ["zz"]}, "no variable"), ({"vars": ["a", "b"], "reverse": ["c"]}, "not one of the questions"), ({"into": "a"}, "already"), ({"lo": 5, "hi": 1}, "below the highest")):
+        with pytest.raises(Problem, match=words):
+            mood(**o)
+    with pytest.raises(Problem, match="not a number"):
+        change("scale", {"vars": ["q", "t"], "into": "s"})

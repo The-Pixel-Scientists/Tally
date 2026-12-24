@@ -165,6 +165,16 @@ def test_an_item_a_hair_below_nought_is_not_called_reversed(survey_of, files):
     assert "a3 runs against" in said(result(survey_of(turned), files, "reliability", {"items": ["a1", "a2", "a3"]}), "notice")
 
 
+def test_of_three_items_only_the_one_worded_the_other_way_is_named(survey_of, files):
+    """The others' correlation with the plain total of the rest is below
+    nought as well, when one of the rest runs the other way."""
+    def turned(df):
+        df["a2"] = (df["a1"] + np.arange(len(df)) % 2).clip(1, 5)
+        df["a3"] = 6 - df["a1"]
+    out = result(survey_of(turned), files, "reliability", {"items": ["a1", "a2", "a3"]})
+    assert [b["text"].split()[0] for b in out["blocks"] if b["type"] == "notice" and "runs against" in b["text"]] == ["a3"]
+
+
 def test_copies_of_one_question_are_pointed_out(survey_of, files):
     def copied(df):
         df["a2"] = df["a1"]
