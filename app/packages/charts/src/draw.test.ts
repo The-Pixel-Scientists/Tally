@@ -325,6 +325,12 @@ describe('charts', () => {
     const bar = { ...charts[0]!, series: [{ name: 'Men', values: [40, 60] }, { name: 'Women', values: [55, 45] }], errors: [[[30, 50], [50, 70]], [[45, 65], [35, 55]]] } as Chart;
     expect(build(bar, palette, 600).legend.at(-1)).toEqual({ name: 'Confidence interval', colour: palette.ink, line: 'solid' });
     expect(build({ ...bar, credible: true } as Chart, palette, 600).legend.at(-1)?.name).toBe('Credible interval');
+    // Every bar has its line, lying down too, with a halo so that it shows inside a dark bar.
+    for (const horizontal of [false, true]) {
+      const { plot } = build({ ...bar, horizontal } as Chart, palette, 600);
+      const lines = (colour: string) => plot!.querySelectorAll(`g[stroke="${colour}"] line`).length;
+      expect([lines(palette.ink), lines(palette.surface)]).toEqual([4, 4]);
+    }
     const dots = charts.find((c) => c.kind === 'dots')!;
     expect(build(dots, palette, 600).legend.at(-1)?.name).toBe('95% confidence interval');
     expect(build({ ...dots, credible: true } as Chart, palette, 600).legend.at(-1)?.name).toBe('95% credible interval');

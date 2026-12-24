@@ -182,13 +182,24 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const lit = (d: (typeof rows)[number]) => !c.highlight?.length || c.highlight.includes(d.category);
   const common = { fill: (d: (typeof rows)[number]) => (lit(d) ? colour[d.series] : p.grid), rx: 3, tip: { format: { fill: false, y: horizontal ? true : (v: number) => fmt(v), x: horizontal ? (v: number) => fmt(v) : true } } } as const;
   const marks: Plot.Markish[] = [];
+  const figures: Plot.Markish[] = [];
   if (horizontal) {
     marks.push(Plot.gridX({ stroke: p.grid, strokeOpacity: 1 }), Plot.barX(rows, { ...common, y: many ? 'series' : 'category', fy: many ? 'category' : undefined, x: 'value', insetTop: 2, insetBottom: 2 }), Plot.ruleX([0], { stroke: p.muted }));
   } else {
     marks.push(Plot.gridY({ stroke: p.grid, strokeOpacity: 1 }), Plot.barY(rows, { ...common, x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y: 'value', insetLeft: 1, insetRight: 1 }), Plot.ruleY([0], { stroke: p.muted }));
-    if (c.errors) marks.push(Plot.ruleX(rows.filter((r) => r.lo !== undefined), { x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 1.5 }));
-    if (!many && c.categories.length <= 12) marks.push(Plot.text(rows, { x: 'category', y: 'top', text: (d: (typeof rows)[number]) => fmt(d.value), dy: -11, fill: p.ink, fontSize: 11 }));
+    if (!many && c.categories.length <= 12) figures.push(Plot.text(rows, { x: 'category', y: 'top', text: (d: (typeof rows)[number]) => fmt(d.value), dy: -11, fill: p.ink, fontSize: 11 }));
   }
+  if (c.errors) {
+    const drawn = rows.filter((r) => typeof r.lo === 'number' && typeof r.hi === 'number');
+    // A halo in the surface colour keeps the half inside a dark bar in sight.
+    for (const line of [{ stroke: p.surface, strokeWidth: 4.5 }, { stroke: p.ink, strokeWidth: 1.5 }])
+      marks.push(
+        horizontal
+          ? Plot.ruleY(drawn, { y: many ? 'series' : 'category', fy: many ? 'category' : undefined, x1: 'lo', x2: 'hi', ...line })
+          : Plot.ruleX(drawn, { x: many ? 'series' : 'category', fx: many ? 'category' : undefined, y1: 'lo', y2: 'hi', ...line }),
+      );
+  }
+  marks.push(...figures);
   if (c.notes?.length) {
     // A person's note sits above its category (past the end of a horizontal bar), in italic so it reads as a remark, not a figure.
     const tops = new Map<string, number>();

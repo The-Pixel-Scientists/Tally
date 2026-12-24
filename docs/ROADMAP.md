@@ -34,7 +34,7 @@ Last updated 24 December 2026.
 | Updates, tried from end to end | [#27](https://github.com/The-Pixel-Scientists/Tally/issues/27) | The next two releases |
 | Independent accessibility test | [#29](https://github.com/The-Pixel-Scientists/Tally/issues/29) | A tester, during the beta |
 | Independent security test | [#30](https://github.com/The-Pixel-Scientists/Tally/issues/30) | A tester, during the beta |
-| Speed and memory on modest laptops | [#32](https://github.com/The-Pixel-Scientists/Tally/issues/32), [#108](https://github.com/The-Pixel-Scientists/Tally/issues/108) | Real low-spec machines |
+| Speed and memory on modest laptops | [#108](https://github.com/The-Pixel-Scientists/Tally/issues/108) | Real low-spec machines |
 | Linux with real graphics hardware | [#12](https://github.com/The-Pixel-Scientists/Tally/issues/12) | A real Linux machine with an NVIDIA card |
 | Plugins in the desktop app on Windows and macOS | [#304](https://github.com/The-Pixel-Scientists/Tally/issues/304) | The next release |
 | Decks opened in PowerPoint, Keynote and Google Slides | [#104](https://github.com/The-Pixel-Scientists/Tally/issues/104) | Someone with each program |
@@ -98,6 +98,9 @@ Work with surveys needs more than a list of tests. These were built on 23 and
 - **New analyses:** Question grid, Change between waves, two equivalence tests
   and latent class analysis. Crosstabs, Tables and Multiple response can show
   letters for which groups are higher.
+- **When something goes wrong:** a full disk, a damaged or moved project, one
+  that somebody else has saved, or the engine stopping, each
+  [said in plain words with the work kept](GETTING-STARTED.md#when-something-goes-wrong).
 - **Going out:** one report file for each group, a
   [codebook](guide/reports.md#a-codebook), and
   [the data itself](guide/reports.md#the-data-itself) as SPSS, Excel, CSV or
