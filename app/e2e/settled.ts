@@ -4,8 +4,13 @@ import type { Page } from '@playwright/test';
 /**
  * Waits for what is moving to finish, so that colours are judged as they end
  * up and not part way through a list's or a dialog's fade. A move cut short, as
- * when the window changes size, has ended too, though its promise fails.
+ * when the window changes size, has ended too, though its promise fails. One
+ * in a result the browser leaves undrawn until it comes near never says that it
+ * has ended, and has no colours to judge, so it is not waited for.
  */
 export async function settled(page: Page) {
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
+  await page.evaluate(() => {
+    const drawn = (a: Animation) => (a.effect as KeyframeEffect | null)?.target?.checkVisibility({ contentVisibilityAuto: true }) !== false;
+    return Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity && drawn(a)).map((a) => a.finished));
+  });
 }
