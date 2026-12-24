@@ -876,7 +876,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             gaps = np.nanmax(seen, axis=1) - np.nanmin(seen, axis=1) if np.isfinite(seen).any() else np.array([np.nan])
         example = np.isfinite(gaps).any() and ok.sum() >= 2
         if example:
-            i = int(np.nanargmax(gaps))
+            i = answer_told(gaps, al)
             hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
             res.plain(f"For {ctx.short(what)}{f' ({layer_note})' if layer_note else ''}, the share answering “{al[i]}” differs most: {fmt_num(100 * share[i, hi], 0)}% among “{gl[hi]}” against {fmt_num(100 * share[i, lo], 0)}% among “{gl[lo]}”. {chance(p_main)}")
         if significant(p_main) and example:
@@ -990,6 +990,22 @@ def column_intervals(ctx, ri, ci, w, table, counts) -> tuple[np.ndarray, np.ndar
     return lo, hi
 
 
+YES = {"yes", "true", "ticked", "selected", "checked", "agree", "mentioned"}
+NO = {"no", "false", "not ticked", "not selected", "unchecked", "disagree", "not mentioned"}
+
+
+def answer_told(gaps, answers: list[str]) -> int:
+    """Which answer a crosstab is put into words by: the one whose share differs most between the
+    groups. With two answers both differ by the same amount, so it is the yes of a yes and no,
+    not whichever of the two rounding has left a hair larger."""
+    if len(answers) == 2:
+        said = [str(a).strip().lower() for a in answers]
+        for i in (0, 1):
+            if said[i] in YES or said[1 - i] in NO:
+                return i
+    return int(np.nanargmax(gaps))
+
+
 def crosstab_words(share, rl: list[str], cl: list[str], rname: str, cname: str, cases, p: float) -> dict:
     """A crosstab's chart in words: the answer whose share differs most
     between the groups, where it was highest and where lowest. cases: how
@@ -999,9 +1015,9 @@ def crosstab_words(share, rl: list[str], cl: list[str], rname: str, cname: str, 
     out = {"n": float(cases.sum()), "description": f"Grouped bars: the % giving each answer for {rname}, within each group of {cname} ({len(cl)} groups, {len(rl)} answers)."}
     ok = cases >= SMALL_BASE if (cases >= SMALL_BASE).sum() >= 2 else cases > 0
     seen = np.where(ok[None, :], share, np.nan)
-    spread = [(float(np.nanmax(row) - np.nanmin(row)), i) for i, row in enumerate(seen) if np.isfinite(row).any()]
-    if spread and len(cl) > 1:
-        _, i = max(spread)
+    spread = np.array([np.nanmax(row) - np.nanmin(row) if np.isfinite(row).any() else np.nan for row in seen])
+    if np.isfinite(spread).any() and len(cl) > 1:
+        i = answer_told(spread, rl)
         hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
         out["headline"] = f"The share answering “{rl[i]}” was highest among “{cl[hi]}” and lowest among “{cl[lo]}”" if significant(p) else f"No clear difference in {rname} between the groups of {cname}"
         out["description"] += f" The biggest difference is for “{rl[i]}”: {fmt_num(float(share[i, hi]), 1)}% among “{cl[hi]}” against {fmt_num(float(share[i, lo]), 1)}% among “{cl[lo]}”."

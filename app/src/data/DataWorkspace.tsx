@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Tabs as Primitive } from 'radix-ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
@@ -42,6 +42,8 @@ function OpenFile({ file }: { file: DataFile }) {
   const [tab, setTab] = useState('cases');
   const waiting = useUnsavedSortings();
   const [sorting, setSorting] = useState(() => waiting.some((s) => s.file === file.id));
+  const sorter = useRef<HTMLDivElement>(null);
+  const views = useRef<HTMLDivElement>(null);
   const { check, error } = useCheck(file);
   const count = checkCount(check);
   const made = steps.length + (file.earlier?.length ?? 0);
@@ -100,11 +102,12 @@ function OpenFile({ file }: { file: DataFile }) {
                 setSorting(true);
                 setTab('sort');
               }}
+              onSorting={() => sorter.current?.querySelector<HTMLElement>('select, button')?.focus()}
             />
           </div>
         }
       >
-        <Primitive.List aria-label={t('Views of the file')} className="-mb-px flex flex-wrap gap-x-5">
+        <Primitive.List ref={views} aria-label={t('Views of the file')} className="-mb-px flex flex-wrap gap-x-5">
           {tabs.map((view) => (
             <Primitive.Trigger key={view.id} value={view.id} className={tabClass} aria-label={view.id === 'check' && count > 0 ? fixes > 0 ? t('Data check {n} to look at, {fixes} of them to fix', { n: count, fixes }) : t('Data check {n} to look at', { n: count }) : undefined}>
               <Icon name={view.icon} />
@@ -133,11 +136,12 @@ function OpenFile({ file }: { file: DataFile }) {
         <StepsView file={file} />
       </Primitive.Content>
       {sorting && (
-        <Primitive.Content value="sort" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+        <Primitive.Content ref={sorter} value="sort" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
           <SortAnswers
             key={file.id}
             file={file}
             onClose={() => {
+              views.current?.querySelector<HTMLElement>('[role=tab]')?.focus(); // the Close button goes with the view
               setTab('cases');
               setSorting(false);
             }}

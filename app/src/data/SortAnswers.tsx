@@ -218,6 +218,9 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
   const [said, setSaid] = useState('');
   const list = useRef<HTMLUListElement>(null);
   const focusNext = useRef<number | null>(null);
+  const kinds = useRef<HTMLElement>(null);
+  const focusKind = useRef<number | null>(null);
+  const showing = useRef<HTMLSelectElement>(null);
 
   const words = search.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const found = look.answers.filter((a) => {
@@ -232,12 +235,19 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
   const several = look.answers.filter((a) => (sorted[a.key]?.length ?? 0) > 1).length;
   const casesIn = (code: number) => look.answers.reduce((n, a) => n + (sorted[a.key]?.includes(code) ? a.cases : 0), 0);
 
-  // A sorted answer leaves the list of those not sorted, and takes the keyboard's place with it: the next one gets it.
+  // What was pressed can go with what it did: a sorted answer leaves the list of those not sorted, and the button
+  // that takes an answer out goes with it. The keyboard's place then goes to what is next to it, never to the page.
   useEffect(() => {
     if (focusNext.current === null) return;
     const boxes = list.current?.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
-    boxes?.[Math.min(focusNext.current, boxes.length - 1)]?.focus();
+    (boxes?.length ? boxes[Math.min(focusNext.current, boxes.length - 1)] : showing.current)?.focus();
     focusNext.current = null;
+  });
+  useEffect(() => {
+    if (focusKind.current === null) return;
+    const rows = kinds.current?.querySelectorAll<HTMLElement>('[data-category]');
+    (rows?.length ? rows[Math.min(focusKind.current, rows.length - 1)] : kinds.current?.querySelector<HTMLElement>('form input'))?.focus();
+    focusKind.current = null;
   });
 
   function change(next: { categories?: Category[]; sorted?: Sorted }, words: string) {
@@ -254,6 +264,7 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
   }
 
   function takeOut(a: OpenAnswer, c: Category) {
+    focusNext.current = found.indexOf(a);
     const left = (sorted[a.key] ?? []).filter((x) => x !== c.code);
     const next = { ...sorted, [a.key]: left };
     if (left.length === 0) delete next[a.key];
@@ -263,6 +274,7 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
   function remove(c: Category) {
     const next = Object.fromEntries(Object.entries(sorted).map(([k, codes]) => [k, codes.filter((x) => x !== c.code)] as const).filter(([, codes]) => codes.length > 0));
     if (show === c.code) setShow('waiting');
+    focusKind.current = categories.indexOf(c);
     change({ categories: categories.filter((x) => x.code !== c.code), sorted: next }, t('{category} removed. Its answers are to be sorted again.', { category: c.label }));
   }
 
@@ -314,7 +326,7 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
           </label>
           <label className="grid gap-1 text-sm font-semibold">
             {t('Show')}
-            <select value={String(show)} onChange={(e) => (setShow(/^\d+$/.test(e.target.value) ? Number(e.target.value) : (e.target.value as 'all' | 'waiting' | 'several')), setMost(DRAWN))} className={cx(input, 'max-w-48')}>
+            <select ref={showing} value={String(show)} onChange={(e) => (setShow(/^\d+$/.test(e.target.value) ? Number(e.target.value) : (e.target.value as 'all' | 'waiting' | 'several')), setMost(DRAWN))} className={cx(input, 'max-w-48')}>
               <option value="waiting">{t('Not sorted yet')}</option>
               <option value="all">{t('Every answer')}</option>
               {several > 0 && <option value="several">{t('In more than one')}</option>}
@@ -362,12 +374,12 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
           </ul>
           {found.length > most && (
             <div className="px-7 py-3">
-              <Button onClick={() => setMost(most + DRAWN)}>{t('Show more ({shown} of {all})', { shown: most.toLocaleString(), all: found.length.toLocaleString() })}</Button>
+              <Button onClick={() => ((focusNext.current = most), setMost(most + DRAWN))}>{t('Show more ({shown} of {all})', { shown: most.toLocaleString(), all: found.length.toLocaleString() })}</Button>
             </div>
           )}
         </div>
       </section>
-      <section aria-labelledby={`${id}-categories`} className="flex min-h-0 flex-col gap-3 px-5 py-4 md:overflow-y-auto">
+      <section ref={kinds} aria-labelledby={`${id}-categories`} className="flex min-h-0 flex-col gap-3 px-5 py-4 md:overflow-y-auto">
         <h2 id={`${id}-categories`} className="font-semibold">
           {t('Categories')}
         </h2>
@@ -416,6 +428,13 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
 
 function CategoryRow({ category, digit, cases, ticked, onPut, onRename, onRemove }: { category: Category; digit: number | null; cases: number; ticked: number; onPut: () => void; onRename: (label: string) => void; onRemove: () => void }) {
   const [typing, setTyping] = useState<string | null>(null);
+  const rename = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  // Enter and Escape leave the keyboard on the button that began it. Clicking elsewhere has said where to go.
+  useEffect(() => {
+    if (typing === null && back.current) rename.current?.focus();
+    if (typing === null) back.current = false;
+  }, [typing]);
   function done() {
     const label = (typing ?? '').trim();
     if (label && label !== category.label) onRename(label);
@@ -431,7 +450,11 @@ function CategoryRow({ category, digit, cases, ticked, onPut, onRename, onRemove
           onChange={(e) => setTyping(e.target.value)}
           onBlur={done}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') done();
+            back.current = e.key === 'Enter' || e.key === 'Escape';
+            if (e.key === 'Enter') {
+              e.preventDefault(); // or the same Enter presses the button that gets the focus
+              done();
+            }
             if (e.key === 'Escape') setTyping(null);
           }}
           className={cx(input, 'w-full')}
@@ -443,6 +466,7 @@ function CategoryRow({ category, digit, cases, ticked, onPut, onRename, onRemove
       {digit !== null && <kbd aria-hidden="true" className="ml-1 shrink-0 rounded border border-divider px-1 text-xs text-muted">{digit}</kbd>}
       <button
         type="button"
+        data-category
         onClick={onPut}
         aria-disabled={ticked === 0 || undefined}
         aria-label={ticked > 0 ? plural(ticked, 'Put {n} answer in {category}', 'Put {n} answers in {category}', { category: category.label }) : t('{category}: tick answers to put here', { category: category.label })}
@@ -454,7 +478,7 @@ function CategoryRow({ category, digit, cases, ticked, onPut, onRename, onRemove
         {cases.toLocaleString()}
         <span className="sr-only"> {t('cases')}</span>
       </span>
-      <button type="button" onClick={() => setTyping(category.label)} aria-label={t('Rename {category}', { category: category.label })} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken">
+      <button ref={rename} type="button" onClick={() => setTyping(category.label)} aria-label={t('Rename {category}', { category: category.label })} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken">
         <Icon name="edit" className="size-3.5" />
       </button>
       <button type="button" onClick={onRemove} aria-label={t('Remove {category}', { category: category.label })} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken">

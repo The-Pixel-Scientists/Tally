@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import duck, opentext, survey, syntax, textfiles, waves
-from .datasets import BASES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
+from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
@@ -391,6 +391,22 @@ def weight_cases(meta, df, o):
         return {"say": f"Each case is counted {name} times (a frequency weight)."}
     parts = ([f"strata {strata}"] if strata else []) + ([f"clusters {cluster}"] if cluster else [])
     return {"say": f"Cases are weighted by {name}" + (", with " + " and ".join(parts) if parts else "") + "."}
+
+
+def measures(meta, df, o):
+    """Say of several variables at once what they are: {"measures": {name:
+    nominal, ordinal or scale}}."""
+    asked = o.get("measures") if isinstance(o.get("measures"), dict) else {}
+    names = _need(meta, list(asked))
+    if not names:
+        raise Problem("Choose at least one variable.")
+    info = _vars(meta)
+    for n in names:
+        if asked[n] not in MEASURES or (asked[n] == "scale" and info[n]["type"] == "text"):
+            raise Problem(f"{n} cannot be made that kind of variable.")
+        info[n]["measure"] = asked[n]
+    groups = all(asked[n] != "scale" for n in names)
+    return {"say": f"{', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''} {'is' if len(names) == 1 else 'are'} now {'groups of answers' if groups else 'numbers' if all(asked[n] == 'scale' for n in names) else 'marked as you asked'}."}
 
 
 def base_for_percentages(meta, df, o):
@@ -889,9 +905,9 @@ OPS = {
     "variable": edit_variable, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates,
-    "sort_answers": opentext.sort_answers, "base": base_for_percentages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
 }
-META_ONLY = {"weight", "split", "sets", "missing_codes", "base"}
+META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures"}
 
 
 COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "dummies", "as_numbers", "tidy_text", "swap_dates"}

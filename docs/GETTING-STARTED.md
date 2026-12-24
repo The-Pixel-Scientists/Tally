@@ -32,7 +32,7 @@ A jamovi file (.omv) brings its data, with computed variables as they stood and
 any filter still on. Its analyses stay behind, so run those again in Tally. If
 the file has a weight, switch it on again under **Change**, **Weight cases**.
 
-A CSV or a pasted table does not say how it is meant to be read, so Tally
+A CSV, a sheet or a pasted table does not say how it is meant to be read, so Tally
 settles that from the whole file and tells you when there is something to know:
 
 - **Dates** are read one way round for the whole column. If any date can only be
@@ -43,6 +43,8 @@ settles that from the whole file and tells you when there is something to know:
   stays Namibia.
 - **A Qualtrics export** has two extra rows under its headings. The question
   wording becomes each variable's label, and neither row is read as a case.
+- **A title above the headings**, as in many published spreadsheets, is left
+  out, and Tally says which row it took the headings from.
 - **Numbers with more than about 15 digits**, such as some IDs, are kept as text
   so that no two of them become the same.
 
@@ -59,8 +61,10 @@ reading it, and you choose whether to go ahead.
 - **Variables** lists every variable. Choose one to change its name, label,
   measure (nominal, ordinal or scale), value labels and missing-value codes.
 - **Data check** lists what is worth a look before you analyse, such as codes
-  that look like missing values or a variable read as text. Where one safe
-  change would fix it, the check offers it as a button.
+  that look like missing values or a variable read as text. It knows the names
+  large surveys give their weights, strata and clusters, and says so when they
+  are not in use. Where one safe change would fix it, the check offers it as a
+  button.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step.
 
@@ -137,6 +141,17 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
+Four that survey work often asks for:
+
+- [Question grid](guide/describe.md#question-grid) puts questions that share the
+  same answers in one table and one chart.
+- [Crosstabs](guide/describe.md#crosstabs) can put letters under each figure to
+  say which groups it is higher than, as SPSS's custom tables do.
+- [Change between waves](guide/describe.md#change-between-waves) says what moved
+  since the last wave, and by more than chance would easily give.
+- [Equivalence tests](guide/compare-groups.md) say whether two averages are close
+  enough to count as the same, which finding no difference does not show.
+
 Every analysis, with its boxes, options and how its figures are worked out,
 is in [the guide to the analyses](guide/README.md).
 
@@ -155,8 +170,14 @@ and charts.
   Alt+Up and Alt+Down.
 - **Repeat from** runs another file's report on this file: the same analyses,
   headings and notes.
-- **Download** gives the report as a Word document, an Excel workbook, a web
-  page, or a Python script that works every result out again from the data.
+- **Theme** puts your organisation's colours, type and logo on every download.
+- **Download** gives the report as a Word document, a PDF (in the desktop app),
+  slides, an Excel workbook, a web page, or a Python script that works every
+  result out again from the data.
+- **One file for each group**, in the same menu, makes the whole report again for
+  each country, region or wave.
+
+[Charts and reports](guide/reports.md) covers all of it.
 
 ## Save your work
 

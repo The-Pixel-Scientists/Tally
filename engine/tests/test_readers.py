@@ -62,6 +62,9 @@ def test_an_ods_sheet_arrives_with_its_kinds(tmp_path):
     assert list(df.columns) == ["id", "age", "smoker", "seen", "town"] and len(df) == 3
     assert df["age"].dtype.kind == "f" and df["age"].isna().tolist() == [False, True, False]
     assert df["town"].tolist() == ["Leeds", "Hull & York", "Leeds"] and pd.Timestamp(df["seen"][0]) == pd.Timestamp("2026-03-01")
+    titled = ods(tmp_path / "t.ods", {"S": [row(cell("Staff survey 2025")), row(cell(None)), row(cell("id"), cell("score")), row(cell(1, "float"), cell(4, "float")), row(cell(2, "float"), cell(5, "float")), EDGE]})
+    df, _, details = read_upload(titled, "t.ods", None)
+    assert df["score"].tolist() == [4, 5] and "The headings are in row 3" in details["notes"][0]
     first, _, told = read_upload(path, "s.ods", None)
     assert told["sheet"] == "Notes" and list(first.columns) == ["read me"]
 

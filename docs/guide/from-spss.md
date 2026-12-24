@@ -7,6 +7,9 @@ labels, measures and missing codes. **Download** on the Data page writes an
 SPSS file again, and says what SPSS has no room for. See
 [The data itself](reports.md#the-data-itself).
 
+A portable file (.por) is an older format, and its missing codes arrive as
+blanks. If the archive has the same data as a .sav file, open that one.
+
 ## SPSS syntax
 
 Data archives often send a plain data file with a page of SPSS syntax that

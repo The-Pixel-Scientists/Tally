@@ -14,14 +14,14 @@ To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
 
 | Family | What it is for |
 |---|---|
-| [Describe](describe.md) | Counts, averages and spreads, and how answers split between groups |
-| [Compare groups](compare-groups.md) | t-tests, ANOVA in its several forms, and MANOVA |
+| [Describe](describe.md) | Counts, averages and spreads, how answers split between groups, grids of questions, and change between waves |
+| [Compare groups](compare-groups.md) | t-tests, tests of whether two averages are close enough to count as the same, ANOVA in its several forms, and MANOVA |
 | [Relationships](relationships.md) | Correlations, with and without allowing for other variables |
 | [Predict](predict.md) | Regression of every common kind, mixed models, GEE, mediation and moderation |
 | [Non-parametric tests](non-parametric-tests.md) | Tests on ranks, signs and counts |
 | [Bayesian tests](bayesian-tests.md) | How strong the evidence is, for a difference and for none, by Bayes factors |
 | [Scales and structure](scales-and-structure.md) | Reliability, factor analysis and correspondence analysis |
-| [Classify](classify.md) | Cluster analysis, discriminant analysis, decision trees and ROC curves |
+| [Classify](classify.md) | Cluster analysis, latent classes, discriminant analysis, decision trees and ROC curves |
 | [Time to event](time-to-event.md) | Kaplan-Meier curves, the log-rank test and Cox regression |
 | [Time series](time-series.md) | Autocorrelation, decomposition, exponential smoothing and ARIMA |
 | [Missing data](missing-data.md) | Patterns of gaps, Little's test and multiple imputation |

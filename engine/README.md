@@ -11,13 +11,14 @@ belonged to running a shared web service has been taken out.
 ## What it does
 
 - **Opens a data file** (CSV, Excel, OpenDocument, SPSS, jamovi, Stata, SAS, Parquet, JSON) or a pasted table and keeps it as Parquet with a note of
-  what each variable is: its label, measure, value labels and missing codes.
+  what each variable is: its label, measure, value labels and missing codes. What a typed table did not
+  settle, such as which way round its dates are, is settled from the whole file and said.
 - **Changes it** through the Data menu (Compute, Recode, Select cases, Weight cases, Split, Aggregate,
   Merge and the rest), each change kept as a step and undoable,
   up to the last twenty.
 - **Checks it** for the faults that most often spoil an analysis (unmarked "don't know" codes, repeated
   cases, numbers stored as text), with fixed rules rather than a model's judgement.
-- **Runs 65 analyses**, from frequencies to mixed models, survival and time series, each checked against
+- **Runs 70 analyses**, from frequencies to mixed models, survival and time series, each checked against
   the figures R gives for the same data. A survey weight, with its strata and clusters, is followed by
   every analysis that can use one.
 - **Writes the Python that repeats each result.** The script holds what the analysis was given and how

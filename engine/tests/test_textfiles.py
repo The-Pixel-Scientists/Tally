@@ -137,10 +137,11 @@ def test_a_table_r_wrote_with_its_row_names(opened):
     assert got == {"column_1": [1, 2], "a": [5, 6], "b": [3, 4]}
 
 
-def test_a_row_too_long_is_refused_with_its_line(tmp_path):
+@pytest.mark.parametrize("title, line", [("", 3), ("Staff survey\n\nAll sites\n", 6)])
+def test_a_row_too_long_is_refused_with_its_line(tmp_path, title, line):
     path = tmp_path / "t.csv"
-    path.write_text("id,a,b\n1,2,3\n2,3,4,5\n3,4,5\n")
-    with pytest.raises(Problem, match="Line 3 of that file has 4 values where the others have 3"):
+    path.write_text(title + "id,a,b\n1,2,3\n2,3,4,5\n3,4,5\n")
+    with pytest.raises(Problem, match=f"Line {line} of that file has 4 values where the others have 3"):
         datasets.read_upload(str(path), "t.csv")
     assert datasets.read_in_pieces(str(path), "t.csv") is None          # so it is read whole, and refused in the same words
 
@@ -254,3 +255,50 @@ def test_a_date_that_was_never_in_doubt_is_not_swapped(opened, sure):
     got, meta = opened(f"d,e\n03/04/2026,12/25/2026\n{sure},01/02/2026\n05/06/2026,01/03/2026\n")
     assert days(got["d"]) == ["2026-04-03", "2026-05-04", "2026-06-05"] and days(got["e"])[0] == "2026-12-25"
     assert not meta["variables"][0].get("either_way") and "Some dates in “d” do not say" in notes(meta)
+
+
+# ---------------------------------------------------------------- a title above the headings
+
+TABLE = [["id", "site", "score"], [1, "North", 4], [2, "South", 5], [3, "North", 3]]
+READ = {"id": [1, 2, 3], "site": ["North", "South", "North"], "score": [4, 5, 3]}
+
+
+@pytest.mark.parametrize("text, above", [
+    ("Staff survey 2025\nSource: HR, all sites\n\n", 3), ("Staff survey 2025,,\n,,\n", 2), ("Staff survey 2025\n", 1), ('"A title, with a comma",,\n', 1), ("", 0),
+])
+def test_a_title_above_the_headings_is_left_out_and_said(opened, text, above):
+    got, meta = opened(text + "\n".join(",".join(map(str, r)) for r in TABLE) + "\n")
+    assert got == READ
+    assert (f"The headings are in row {above + 1}" in notes(meta)) if above else not notes(meta)
+
+
+def test_a_title_above_the_headings_of_a_sheet(opened):
+    def book(path):
+        w = openpyxl.Workbook()
+        for row in [["Staff survey 2025"], [], ["Source: HR"], [], *TABLE]:
+            w.active.append(row)
+        w.save(path)
+    got, meta = opened(book, "t.xlsx")
+    assert got == READ and "The headings are in row 5, so the 4 rows above, which look like a title, were left out." in notes(meta)
+
+
+@pytest.mark.parametrize("text, columns, rows", [
+    ("comment\nGood, nice\nbad, slow\nok\n", ["comment"], 3),               # one column of remarks that have commas in them
+    ("name,,\nanna,red,big\nbob,blue,small\n", ["name", "column_2", "column_3"], 2),      # headings somebody did not finish, above plain rows
+    ("a,b\n1,2\n3,4\n", ["a", "b"], 2), ("q1,,\n1,2,3\n4,5,6\n", ["q1", "column_2", "column_3"], 2),
+])
+def test_what_only_looks_like_a_title_is_kept(opened, text, columns, rows):
+    got, meta = opened(text)
+    assert list(got) == columns and len(got[columns[0]]) == rows and "headings are in row" not in notes(meta)
+
+
+# ---------------------------------------------------------------- portable SPSS files
+
+def test_a_portable_spss_file_opens_and_says_what_it_lost(opened):
+    import pyreadstat
+
+    def portable(path):
+        pyreadstat.write_por(pd.DataFrame({"VOTE": [1.0, 2, 1, None], "NAME": ["a", "b", "c", "d"]}), path, column_labels=["How they voted", "Who"])
+    got, meta = opened(portable, "t.por")
+    assert got == {"VOTE": [1, 2, 1, None], "NAME": ["a", "b", "c", "d"]}
+    assert meta["variables"][0]["label"] == "How they voted" and "missing codes as blanks" in notes(meta)

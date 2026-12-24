@@ -35,7 +35,7 @@ from .textfiles import could_be_swapped, short_codes
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 3
+RULES = 4
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -48,8 +48,19 @@ NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\b
 # What a spreadsheet leaves in a cell that has no answer.
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing"}
 # A variable named like a survey weight, and not like a person's weight in kilograms.
-WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weight|weights|weighting|pweight|projwt|finalwt)($|_|\d)", re.I)
-NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi", re.I)
+# Beside the plain names, those of large published surveys: WTMEC2YR (NHANES), WTSSPS (the General Social Survey),
+# pspwght and anweight (the European Social Survey), PERWT (IPUMS), _LLCPWT (BRFSS).
+WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weights?|weighting)($|_|\d)|^wt(mec|int|saf|ss|comb|nr|fin|fact)|(wght|wgt|weight)$|^_?(proj|final|per|hh|asec|llcp|samp)wt($|_|\d)", re.I)
+WEIGHT_LABEL = re.compile(r"\b(survey|sampling|design|post-?\s?strat\w*|population|cross-?sectional|longitudinal|grossing|non-?response)\b[^.]*\bweight\b|\b(interview|sample|respondent)\s+weighting\b|\b(interview|sample)\s+weight\b|\bweight(ing)?\s+(factor|variable)\b", re.I)
+NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi|overweight|underweight|lost|gain|current|ideal|desired|self|['’]s\b", re.I)
+# How the sample was drawn, by the names such surveys give it: SDMVSTRA and SDMVPSU, vstrat and vpsu, stratum and psu.
+STRATA_NAME = re.compile(r"(^|_)(v?strat|strata|stratum|sdmvstra|sampstrat|ststr)($|_|\d)", re.I)
+STRATA_LABEL = re.compile(r"\b(sampling|sample|variance|design)\s+(strat(um|a)|stratification)\b", re.I)
+CLUSTER_NAME = re.compile(r"(^|_)(v?psu|sdmvpsu|secu|clusters?)($|_|\d)", re.I)
+CLUSTER_LABEL = re.compile(r"\bprimary sampling units?\b|\b(sampling|sample|variance|design)\s+(unit|cluster|point)s?\b", re.I)
+NOT_THE_SAMPLES = re.compile(r"k-means|hierarchical|cluster analysis|latent class", re.I)      # groups somebody made from the answers, Tally's own included
+FEWEST_CLUSTERS = 5  # clusters beyond the first in each stratum: on fewer than this no margin of error could be worked out worth having
+FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
 ID_NAME = re.compile(r"(^|_)(id|uuid|guid|key|serial|respondent|record|case)(_?(id|no|num|number|key))?($|_)", re.I)
@@ -267,25 +278,55 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
     return out
 
 
+def _like_a_weight(var: dict) -> bool:
+    words = f"{var['name']} {var.get('label') or ''}"
+    return bool(WEIGHT_NAME.search(var["name"]) or WEIGHT_LABEL.search(var.get("label") or "")) and not NOT_A_SURVEY_WEIGHT.search(words)
+
+
+def _design_named(df: Columns, meta: dict) -> dict[str, str]:
+    """The variables named as the strata and the clusters of the sample. None
+    at all where two could be either: half a design, taken for the whole, is
+    worse than being told nothing."""
+    out = {}
+    for what, name, label in (("strata", STRATA_NAME, STRATA_LABEL), ("cluster", CLUSTER_NAME, CLUSTER_LABEL)):
+        found = [v["name"] for v in meta["variables"] if v["name"] in df.columns and v["type"] != "date" and v["name"] != meta.get("weight") and v["name"] not in out.values()
+                 and (name.search(v["name"]) or label.search(v.get("label") or "")) and not NOT_THE_SAMPLES.search(v.get("label") or "")
+                 and 2 <= df.one(v["name"]).nunique() < len(df)]
+        if len(found) > 1:
+            return {}
+        if found:
+            out[what] = found[0]
+    if "cluster" in out:
+        columns = {k: df.one(n) for k, n in out.items()}
+        pairs = pd.DataFrame(columns).dropna().drop_duplicates()
+        if len(pairs) - (pairs["strata"].nunique() if "strata" in out else 1) < FEWEST_CLUSTERS:
+            return {}
+    return out
+
+
+def _in_words(design: dict) -> str:
+    return " and ".join(([f"strata {design['strata']}"] if "strata" in design else []) + ([f"clusters {design['cluster']}"] if "cluster" in design else []))
+
+
 def _weight(df: Columns, meta: dict) -> list[dict]:
     name = meta.get("weight")
     if not name:
         # no weight is switched on: is there a variable that looks like one?
         maybe = []
         for v in meta["variables"]:
-            words = f"{v['name']} {v.get('label') or ''}"
-            if v["type"] != "number" or v["name"] not in df.columns or not WEIGHT_NAME.search(v["name"]) or NOT_A_SURVEY_WEIGHT.search(words):
+            if v["type"] != "number" or v["name"] not in df.columns or not _like_a_weight(v):
                 continue
             w = df.one(v["name"]).dropna()
             if len(w) >= 20 and (w > 0).mean() >= 0.95 and w.nunique() >= 10:
                 maybe.append(v["name"])
         if not maybe:
             return []
+        design = _design_named(df, meta) if len(maybe) == 1 else {}
         return [_finding(
             "weight_not_set", "look", "A weight that is not switched on",
             f"{_list(maybe[:3])} {'looks' if len(maybe) == 1 else 'look'} like a survey weight, and no weight is switched on, so every case counts the same. If the file is a weighted survey, its percentages and averages will not match the published ones until it is.",
             [{"name": m, "note": "named like a weight"} for m in maybe],
-            fix={"label": f"Weight cases by {maybe[0]}", "op": "weight", "args": {"var": maybe[0]}} if len(maybe) == 1 else None)]
+            fix={"label": f"Weight cases by {maybe[0]}{f', with {_in_words(design)}' if design else ''}", "op": "weight", "args": {"var": maybe[0], **design}} if len(maybe) == 1 else None)]
     if name not in df.columns:
         return []
     w = pd.to_numeric(df.one(name), errors="coerce")
@@ -296,6 +337,14 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
             "weight_unusable", "fix", "Cases the weight leaves out",
             f"The weight, {name}, is missing, zero or negative for {_n(bad, 'case')}. A weighted analysis cannot use those cases, so they drop out without a word.",
             [{"name": name, "note": f"{_n(bad, 'case')} with no usable weight"}], cases=bad))
+    design = {} if meta.get("design") else _design_named(df, meta)
+    if design:
+        out.append(_finding(
+            "design_not_set", "look", "How the sample was drawn is not used",
+            f"{_list(list(design.values()))} {'looks' if len(design) == 1 else 'look'} like the {' and the '.join({'strata': 'strata', 'cluster': 'clusters'}[k] for k in design)} the sample was drawn by, and the weight is on without {'it' if len(design) == 1 else 'them'}. "
+            "Percentages and averages are the same either way. Margins of error and tests are not: people in one cluster tend to answer alike, and leaving that out makes results look surer than they are.",
+            [{"name": n, "note": f"named like the {'strata' if k == 'strata' else 'clusters'}"} for k, n in design.items()],
+            fix={"label": f"Use {_in_words(design)}", "op": "weight", "args": {"var": name, **design}}))
     good = w[(w > 0) & w.notna()].to_numpy(dtype="float64")
     if len(good) >= 20:
         eff = kish_n(good)
@@ -405,7 +454,7 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either = [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured = [], [], [], [], [], [], [], [], [], [], [], []
     code_fix, blank_fix = [], []
     today = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     by_name = {v["name"]: v for v in variables}
@@ -437,8 +486,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 # labels on most of the answers and not on a few: a stray value. Labels on the two ends of a scale only is ordinary.
                 if bare and (len(seen) - len(bare)) / len(seen) >= 0.6:
                     unlabelled.append({"name": name, "note": f"{', '.join(_show(x) for x in bare[:6])}{' and more' if len(bare) > 6 else ''} ({_n(int(s.isin(bare).sum()), 'case')})"})
+                elif not bare and v.get("measure") == "scale" and 2 <= distinct <= FEW_ANSWERS:
+                    measured.append({"name": name, "note": ", ".join(str(labels[k]) for k in sorted((code_key(x) for x in seen if code_key(x) in labels), key=float)[:3]) + (" and so on" if distinct > 3 else ""),
+                                     "_measure": "nominal" if distinct <= 2 else "ordinal"})
             # a survey weight is meant to be uneven, and has its own check (_weight)
-            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not (WEIGHT_NAME.search(name) and not NOT_A_SURVEY_WEIGHT.search(f"{name} {v.get('label') or ''}")):
+            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v):
                 x = s[~_among(s, found)].to_numpy(dtype="float64") if found else s.to_numpy(dtype="float64")
                 q1, q3 = np.percentile(x, [25, 75])
                 spread = q3 - q1
@@ -535,6 +587,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "unlabelled_values", "look", "Values that have no label",
             f"{_n(len(unlabelled), 'variable')} {'has' if len(unlabelled) == 1 else 'have'} labels for most of {'its' if len(unlabelled) == 1 else 'their'} values and a value with none: a typing slip, or a code the labels have not caught up with.",
             unlabelled))
+    if measured:
+        one = len(measured) == 1
+        out.append(_finding(
+            "labelled_measures", "look", "Answers with labels, marked as numbers",
+            f"Every value of {_n(len(measured), 'variable')} has a label, so {'it looks' if one else 'they look'} like {'a question' if one else 'questions'} with a few answers. {'It is' if one else 'They are'} marked as {'a number' if one else 'numbers'}, which can be averaged but cannot make the groups of a table or a comparison.",
+            measured, fix={"label": f"Make {'it' if one else 'them'} groups of answers", "op": "measures", "args": {"measures": {i["name"]: i["_measure"] for i in measured}}}))
     if far:
         far.sort(key=lambda i: -i["_cases"])
         out.append(_finding(

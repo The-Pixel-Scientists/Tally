@@ -73,6 +73,12 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
     },
     [],
   );
+  // The button pressed goes when the making starts, and again when it is done: the keyboard moves to the one that took its place.
+  const busy = doing !== null;
+  const done = told !== null;
+  useEffect(() => {
+    if (busy || done) document.getElementById(`${id}-next`)?.focus();
+  }, [busy, done, id]);
   useEffect(() => {
     if (!engine || !file || !variable) return;
     let current = true;
@@ -173,7 +179,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
         onOpenChange={(open) => !open && onClose()}
         title={told.headline}
         actions={
-          <Button variant="primary" data-autofocus onClick={onClose}>
+          <Button id={`${id}-next`} variant="primary" onClick={onClose}>
             {t('Close')}
           </Button>
         }
@@ -198,7 +204,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
       wide
       actions={
         doing ? (
-          <Button data-autofocus onClick={() => (stop.current = true)}>
+          <Button id={`${id}-next`} onClick={() => (stop.current = true)}>
             {t('Stop after this one')}
           </Button>
         ) : (

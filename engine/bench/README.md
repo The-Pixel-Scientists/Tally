@@ -102,7 +102,7 @@ objects that grew). Measured on 20 December 2026:
 
 ## Every analysis at 100,000 cases (22 December 2026, #32)
 
-`analyses.py` times all 65 analyses on the tests' own made-up data, grown to any size, each in a
+`analyses.py` times every analysis (65 then, 70 now) on the tests' own made-up data, grown to any size, each in a
 process of its own (`uv run python bench/analyses.py --rows 100000`; `--every` takes all the ways the
 tests run them, about 170). On the same machine every analysis now answers in three seconds or
 less, but for hierarchical clustering, which takes up to 10,000 cases and says so. The slowest are
