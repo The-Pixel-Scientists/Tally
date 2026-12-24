@@ -9,7 +9,13 @@ start often ends at an answer that is not the best. A question somebody
 skipped is left out of their likelihood, which uses every answer there is.
 
 Cases that answered alike are counted together, so the work follows the
-number of different sets of answers rather than the number of cases."""
+number of different sets of answers rather than the number of cases.
+
+The steps keep to NumPy's own sums and to sparse products. A dense product
+(@) goes to BLAS, which on some computers adds in an order that depends on
+where the numbers lie in memory (issue #118). The last figure would then
+differ from one run to the next, though the seed is the same, and every step
+builds on the one before."""
 
 from __future__ import annotations
 
@@ -26,6 +32,7 @@ MOST_WORK = 5e9                                 # answers times classes times st
 SAMPLE = 4000                                   # sets of answers the random starts are tried on
 FLOOR = 1e-12                                   # a chance of nought, kept off nought for its logarithm
 MOST_SETS = 1000                                # possible sets of answers for each case, above which a test over them all says nothing
+STILL, FURTHER = 1e-14, 300                     # how little the figures move once they are as good as they get, and the most steps to spend on it
 SAME = 0.01                                     # two fits whose log-likelihoods are this close are one
 
 
@@ -108,14 +115,19 @@ def _step(a: Answers, log_share: np.ndarray, log_chance: np.ndarray):
     given = np.add.reduceat(counts, a.first, axis=0)[a.item]
     chance = np.where(given > 0, counts / np.where(given > 0, given, 1), np.exp(log_chance))
     share = R.sum(axis=0).reshape(s, k) / a.n
-    return np.log(np.maximum(share, FLOOR)), np.log(np.maximum(chance, FLOOR)), a.w @ (most + np.log(total))[:, :, 0]
+    return np.log(np.maximum(share, FLOOR)), np.log(np.maximum(chance, FLOOR)), (a.w[:, None] * (most + np.log(total))[:, :, 0]).sum(axis=0)
 
 
-def _settle(a: Answers, log_share: np.ndarray, log_chance: np.ndarray, gain: float, steps: int):
+def _settle(a: Answers, log_share: np.ndarray, log_chance: np.ndarray, gain: float, steps: int, further: int = 0):
     """One fit run on by squared EM steps until ten in a row add less than
     `gain` to the log-likelihood: (log share, log chance, log-likelihood,
     whether it got there). Where many sets of figures fit equally well the
-    figures never stop moving, so it is not they that say when to stop."""
+    figures never stop moving, so it is not they that say when to stop.
+
+    further: how many more steps to take after that, for the figures to stop
+    moving. The log-likelihood is flat at its top, so it is already as high
+    as a computer can tell while they still have a way to go, and two
+    computers would show figures that differ."""
     k = log_share.shape[1]
 
     def step(x):
@@ -130,7 +142,7 @@ def _settle(a: Answers, log_share: np.ndarray, log_chance: np.ndarray, gain: flo
         return np.maximum(np.concatenate([s, c.ravel()]), math.log(FLOOR))
 
     x = np.concatenate([log_share.ravel(), log_chance.ravel()])
-    settled, slow, before = False, 0, -math.inf
+    settled, slow, before, left = False, 0, -math.inf, further
     for _ in range(steps):
         x1, _ll = step(x)
         x2, ll1 = step(x1)
@@ -139,10 +151,12 @@ def _settle(a: Answers, log_share: np.ndarray, log_chance: np.ndarray, gain: flo
         # At the top, or along a ridge where many sets of figures fit equally well.
         slow = slow + 1 if ll1 - before < gain else 0
         before = ll1
-        if moved < 1e-10 or slow >= 10:
+        settled = settled or slow >= 10
+        if moved < (STILL if further else 1e-10) or settled and left <= 0:
             x, settled = x2, True
             break
-        length = -math.sqrt(float(r @ r) / max(float(v @ v), 1e-300))
+        left -= settled
+        length = -math.sqrt(float((r * r).sum()) / max(float((v * v).sum()), 1e-300))
         x = x2
         if length < -1:
             leap = proper(x1 - r - 2 * length * r + length ** 2 * v)
@@ -177,7 +191,7 @@ def fit(a: Answers, k: int, seed: int = 1) -> Fit:
     ends = [_settle(a, log_share[i:i + 1], log_chance[:, i * k:(i + 1) * k], SAME / 20, each) for i in best]
     top = max(e[2] for e in ends)
     near = next(e for e in ends if e[2] >= top - SAME)          # the first of those that tie, on any computer
-    log_share, log_chance, loglik, settled = _settle(a, near[0], near[1], 1e-9, each)
+    log_share, log_chance, loglik, settled = _settle(a, near[0], near[1], 1e-9, each, FURTHER)
     share, chance = np.exp(log_share[0]), np.exp(log_chance)
     order = np.lexsort((-chance[0], -np.round(share, 9)))
     return Fit(k, share[order] / share.sum(), chance[:, order], loglik, p, sum(e[2] >= top - SAME for e in ends), len(ends), settled)
