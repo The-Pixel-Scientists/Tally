@@ -1496,6 +1496,7 @@ def missing_codes(meta, df, o):
                 have.append(code)
         if have != list(var.get("missing") or []):
             var["missing"] = have[:MOST_MISSING]
+            count_answers(var)
             done += 1
     if not done:
         raise Problem("There is nothing to mark as missing.")

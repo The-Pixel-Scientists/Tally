@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from . import opentext
-from .datasets import NAME_RE, Problem, code_key, missing_mask, safe_var_name
+from .datasets import NAME_RE, Problem, code_key, missing_mask, once_trimmed, safe_var_name
 
 NAMED = 5               # how many variables a sentence names before "and 3 more"
 MOST_WORDS = 60         # different answers in a text variable that may stand for codes
@@ -429,8 +429,9 @@ def line_up(meta: dict, other_meta: dict, o: dict, read) -> Plan:
         taken.add(mark["name"].lower())
     plan = Plan([], [], known, [], [], mark)
     apart, recoded, lost, moved, emptied, unlabelled, scales, spelt = [], [], [], [], [], [], [], []
+    theirs = {v["name"].lower() for v in other_meta["variables"]}
     for there in other_meta["variables"]:
-        var = here.get(there["name"].lower())
+        var = here.get(there["name"].lower()) or next((v for n, v in here.items() if n not in theirs and once_trimmed(v, there)), None)
         if var is None:
             plan.new.append(Column(there["name"], there["name"]))
             plan.known[there["name"]] = there

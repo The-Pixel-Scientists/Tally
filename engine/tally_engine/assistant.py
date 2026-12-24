@@ -46,7 +46,7 @@ import time
 from typing import Any
 
 from . import __version__, fresh
-from .datasets import Files, Problem, json_value
+from .datasets import Files, Problem, json_value, read_sent
 from .results import column_names
 from .saving import in_the_store
 
@@ -397,8 +397,8 @@ def serve(files: Files, stdin=None, stdout=None) -> None:
         if not line.strip():
             continue
         try:
-            message = json.loads(line)
-        except ValueError:
+            message = read_sent(line)
+        except (ValueError, RecursionError):
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
         else:
             real, sys.stdout = sys.stdout, sys.stderr          # a stray print would break the protocol
@@ -417,6 +417,9 @@ def main() -> None:
     from .storage import create_store
 
     warnings.simplefilter("ignore")                  # nothing but the protocol may go to standard output
+    # MCP is UTF-8. Left alone, Python takes up Windows' own character set there.
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     serve(Files(create_store()))
 
 

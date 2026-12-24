@@ -84,7 +84,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
-                       read_in_pieces, read_upload, summary)
+                       read_in_pieces, read_sent, read_upload, summary)
 from .expressions import FUNCTION_HELP
 from .preview import Previews
 from .procedures import FAMILIES, load_all, run as run_procedure
@@ -282,7 +282,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         file, an analysis, an export) to a thread with run_in_threadpool, as
         a plain def route is given one without asking."""
         try:
-            data = await request.json()
+            data = read_sent(await request.body())
         except Exception:
             raise Problem("That request could not be read.")
         if not isinstance(data, dict):

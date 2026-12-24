@@ -115,3 +115,43 @@ def test_labels_and_codes_a_variable_cannot_hold_are_not_taken_and_then_lost(fil
     apply(files, fid, "variable", {"name": "day", "label": "Day of the visit", "values": {}, "missing": [], "missing_range": [None, None]})
     apply(files, fid, "variable", {"name": "x", "missing": ["old", 99]})        # what came with the file can stay
     apply(files, fid, "variable", {"name": "said", "type": "number", "missing_range": [90, None]})     # a number from now on
+
+
+def test_more_codes_marked_as_missing_are_counted_afresh(files):
+    """A variable with a code already set as missing had its counts kept from before the next one."""
+    s = Study(files, pd.DataFrame({"x": [1.0, 2, 3, 98, 99]}), known={"x": {"missing": [99]}})
+    apply(files, s.meta["id"], "missing_codes", {"items": [{"name": "x", "codes": [98]}]})
+    stats = files.read_meta(s.meta["id"])["variables"][0]["stats"]
+    assert stats["said"] == {"valid": 3, "distinct": 3, "min": 1.0, "max": 3.0} and stats["answers"] == 3
+
+
+def test_a_name_that_ends_in_an_underscore_is_kept(files):
+    meta = Study(files, pd.DataFrame({"q1_": [1.0], "q1": [2.0], "sample_": [1.0], "__": [1.0], "Why?": [1.0], "if_": [1.0]})).meta
+    assert [v["name"] for v in meta["variables"]] == ["q1_", "q1", "sample_", "var", "Why", "if_"]
+
+
+@pytest.mark.parametrize("old_first", [True, False])
+def test_a_file_opened_when_such_names_were_trimmed_still_lines_up(files, old_first):
+    old = Study(files, pd.DataFrame({"weight": [1.0, 2], "q": [1.0, 2]}), known={"weight": {"label": "weight_"}}).meta
+    new = Study(files, pd.DataFrame({"weight_": [3.0, 4], "q": [2.0, 1]})).meta
+    first, second = (old, new) if old_first else (new, old)
+    apply(files, first["id"], "merge", {"how": "add_cases", "other": second["id"]})
+    df = files.read_frame(files.read_meta(first["id"]))
+    assert df.columns.tolist()[:2] == [first["variables"][0]["name"], "q"] and sorted(df.iloc[:, 0]) == [1, 2, 3, 4]
+
+
+def test_a_name_is_not_taken_for_a_trimmed_one_when_a_file_has_both(files):
+    old = Study(files, pd.DataFrame({"weight": [1.0, 2]}), known={"weight": {"label": "weight_"}}).meta
+    both = Study(files, pd.DataFrame({"weight": [3.0], "weight_": [4.0]})).meta
+    apply(files, old["id"], "merge", {"how": "add_cases", "other": both["id"]})
+    df = files.read_frame(files.read_meta(old["id"]))
+    assert df["weight"].tolist() == [1, 2, 3] and df["weight_"].dropna().tolist() == [4]
+
+
+def test_syntax_finds_a_name_that_was_trimmed():
+    from tally_engine import syntax
+    from tally_engine.datasets import build_variables
+
+    df = pd.DataFrame({"q1": [1.0, 2]})
+    for label, found in (("q1_", "q1"), ("Something else", None)):
+        assert syntax.Work({"variables": build_variables(df, {"q1": {"label": label}}), "weight": None, "filter": None, "split": [], "sets": []}, df).find("q1_") == found

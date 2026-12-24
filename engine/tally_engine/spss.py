@@ -17,10 +17,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .datasets import code_key, missing_codes, missing_mask
+from .datasets import SPSS_WORDS, code_key, missing_codes, missing_mask
 
 NAME, LABEL, VALUE_LABEL, TEXT, TEXT_CODE = 64, 256, 120, 32767, 8        # the most bytes SPSS holds of each
-RESERVED = {"ALL", "AND", "BY", "EQ", "GE", "GT", "LE", "LT", "NE", "NOT", "OR", "TO", "WITH"}
 NAMED = 5           # variables named in a note before the rest are counted
 
 
@@ -33,7 +32,7 @@ def names(wanted: list[str]) -> dict[str, str]:
     """A name SPSS takes for each variable, its own where that will do. SPSS
     reads Q1 and q1 as one name, so no two differ only by capitals."""
     def fits(name):
-        return bool(re.fullmatch(r"[^\W\d_][\w.@#$]*", name)) and not name.endswith(".") and name.upper() not in RESERVED and len(name.encode("utf-8")) <= NAME
+        return bool(re.fullmatch(r"[^\W\d_][\w.@#$]*", name)) and not name.endswith(".") and name.upper() not in SPSS_WORDS and len(name.encode("utf-8")) <= NAME
 
     out: dict[str, str] = {}
     taken: set[str] = set()
@@ -44,7 +43,7 @@ def names(wanted: list[str]) -> dict[str, str]:
             new = re.sub(r"[^\w.@#$]+", "_", name).strip("_.") or "v"
             new = new if re.match(r"[^\W\d_]", new) else f"v{new}"
             new = cut(new, NAME).rstrip(".")
-            new = f"{new}_" if new.upper() in RESERVED else new
+            new = f"{new}_" if new.upper() in SPSS_WORDS else new
         base, n = new, 1
         while new.lower() in taken:
             n += 1

@@ -64,6 +64,7 @@ UNDO_RE = re.compile(r"^\d{6}\.json$")
 UNDO_LEVELS = 20                    # changes Undo can take back
 UNDO_BYTES = 2 * 1024 ** 3          # and at most this much earlier data kept on disk for it
 NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+SPSS_WORDS = {"ALL", "AND", "BY", "EQ", "GE", "GT", "LE", "LT", "NE", "NOT", "OR", "TO", "WITH"}          # no name in SPSS: a variable called To is To_ there (spss.py)
 MEASURES = ("nominal", "ordinal", "scale")
 FILE_TYPES = {
     "csv": "CSV", "tsv": "tab-separated text", "txt": "text", "xlsx": "Excel", "xlsm": "Excel",
@@ -122,8 +123,11 @@ def plain_letters(text: str) -> str:
 
 def safe_var_name(raw: str, taken: set[str]) -> str:
     """A name an expression can use: letters, digits and underscores, with
-    accented letters given without their accents."""
-    name = re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(str(raw).strip())).strip("_") or "var"
+    accented letters given without their accents. A name that ends in an
+    underscore already is one, so q1_ stays apart from q1; To_ is To, back
+    from SPSS."""
+    raw = str(raw).strip()
+    name = (raw.lstrip("_") if NAME_RE.match(raw) and raw[:-1].upper() not in SPSS_WORDS else re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(raw)).strip("_")) or "var"
     if name[0].isdigit():
         name = "v" + name
     if keyword.iskeyword(name) or name.lower() in ("and", "or", "not", "if", "in", "true", "false", "missing"):
@@ -138,6 +142,17 @@ def safe_var_name(raw: str, taken: set[str]) -> str:
 
 
 # ---------------------------------------------------------------- values
+
+def read_sent(raw: bytes | str):
+    """JSON sent by the page or an assistant. Half a character, which text
+    cut in the middle of an emoji leaves (\\ud83d), can be written nowhere,
+    so it is read as a question mark."""
+    text = raw.decode("utf-8-sig") if isinstance(raw, bytes) else raw
+    got = json.loads(text)
+    if "\\ud" in text or "\\uD" in text:
+        got = json.loads(json.dumps(got, ensure_ascii=False).encode("utf-8", "replace"))
+    return got
+
 
 def json_value(v):
     """One cell as JSON: a number, a string or null."""
@@ -658,6 +673,13 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
 
 
 NO_HEADING = re.compile(r"^Unnamed: (\d+)(?:_level_\d+)?$")       # what pandas calls a column whose heading was blank
+
+
+def once_trimmed(a: dict, b: dict) -> bool:
+    """Whether two variables of two files are the same heading, q1_, opened
+    by a Tally that trimmed it to q1 and by one that keeps it. The label of
+    the first still says it."""
+    return any(x["name"] == y["name"].rstrip("_") != y["name"] == x.get("label") for x, y in ((a, b), (b, a)))
 
 
 def name_and_label(col, taken: set[str]) -> tuple[str, str]:

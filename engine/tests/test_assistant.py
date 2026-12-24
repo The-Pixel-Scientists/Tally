@@ -31,10 +31,11 @@ def tally(tmp_path):
 
 
 def talk(store, *messages):
-    """The answers a real server process gives to these messages."""
-    env = {**os.environ, "TALLY_DATA_DIR": str(store.dir)}
+    """The answers a real server process gives to these messages, in UTF-8
+    even where Python would speak Windows' own character set."""
+    env = {**os.environ, "TALLY_DATA_DIR": str(store.dir), "PYTHONIOENCODING": "cp1252"}
     lines = "".join(json.dumps(m) + "\n" for m in messages)
-    done = subprocess.run([sys.executable, "-m", "tally_engine.assistant"], input=lines, capture_output=True, text=True, env=env, timeout=120, check=True)
+    done = subprocess.run([sys.executable, "-m", "tally_engine.assistant"], input=lines, capture_output=True, encoding="utf-8", env=env, timeout=120, check=True)
     return [json.loads(line) for line in done.stdout.splitlines()]
 
 
@@ -183,3 +184,19 @@ def test_a_full_disk_is_said_to_the_assistant_too(tally, monkeypatch):
     file = listed["structuredContent"]["files"][0]["file"]
     changed = server.call("change_data", {"file": file, "change": "compute", "options": {"target": "twice", "expr": "age * 2"}})
     assert changed.get("isError") and "is full" in changed["content"][0]["text"], changed
+
+
+def test_words_in_any_script_go_both_ways_and_half_an_emoji_ends_nothing(tally):
+    store, client, f = tally
+    assistant.set_settings(store, enabled=True, changes=True)
+    label = "Χαρά ≥ 5, “très” 😀"
+    changed, told, half, after = talk(store, call(1, "change_data", {"file": f["id"], "change": "variable", "options": {"name": "age", "label": label}}), call(2, "describe_file", {"file": f["id"]}),
+                                      call(3, "describe_file", {"file": "wave \ud83d"}), call(4, "ping"))
+    assert not changed["result"].get("isError")
+    assert next(v for v in told["result"]["structuredContent"]["variables"] if v["name"] == "age")["label"] == label
+    assert half["result"]["isError"] and "“wave ?”" in half["result"]["content"][0]["text"]
+    assert after["id"] == 4, "it goes on"
+    url = f"/files/{f['id']}/transform"
+    assert client.post(url, content=b'{"op": "variable", "name": "age", "label": "Old \\ud83d", "values": {"\\uD83D": "x"}}').status_code == 200
+    assert next(v for v in client.get(f"/files/{f['id']}").json()["file"]["variables"] if v["name"] == "age")["label"] == "Old ?"
+    assert client.post(url, content=b'{"op": "\xed\xa0\xbd"}').status_code == 400
