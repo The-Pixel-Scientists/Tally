@@ -107,7 +107,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     return { file: copy(file), say };
   };
 
-  return {
+  const engine: Engine = {
     kind: 'recorded',
     catalogue: async () => copy(recording.catalogue),
     files: async () => [...(removed.has(sample.id) ? [] : [summary(sample)]), ...[...opened.values()].map((o) => summary(o.file))],
@@ -190,6 +190,30 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
         rows.push(at.map((k) => value(i, k)));
       }
       return { offset: start, total: file.rows, cols, rows, case: cases, ...(sort ? { sort: { by: sort.by, desc: sort.desc } } : {}) };
+    },
+    // As the engine finds, for a file small enough to read whole.
+    find: async (id, { text, from, go, column, sort, desc }) => {
+      const file = find(id);
+      const { rows, case: cases } = await engine.rows(id, { offset: 0, limit: 500, ...(sort === undefined ? {} : { sort: { by: sort, desc: desc ?? false } }) });
+      const wanted = /^#\s*(\d+)$/.exec(text.trim())?.[1];
+      if (wanted) {
+        const row = cases!.indexOf(Number(wanted));
+        if (row < 0) throw new EngineError(`There is no case ${wanted}: the last is ${file.rows}.`, 404);
+        return { row, column: from.column, case: Number(wanted) };
+      }
+      const low = text.trim().toLowerCase();
+      const holds = (v: Cell, at: number) => {
+        const known = file.variables[at]!;
+        if (v === null) return false;
+        return known.values[String(v)]?.toLowerCase().includes(low) || (typeof v === 'number' ? v === Number(low) : String(v).toLowerCase().includes(low));
+      };
+      const places = rows.flatMap((row, r) => row.flatMap((v, c) => ((column === undefined || column === c) && holds(v, c) ? [[r, c] as const] : [])));
+      if (places.length === 0) return { total: 0 };
+      const past = ([r, c]: readonly [number, number]) => r - from.row || c - from.column;
+      const i = go === 'back' ? places.findLastIndex((p) => past(p) < 0) : places.findIndex((p) => (go === 'here' ? past(p) >= 0 : past(p) > 0));
+      const at = i >= 0 ? i : go === 'back' ? places.length - 1 : 0;
+      const [row, col] = places[at]!;
+      return { row, column: col, case: cases![row]!, total: places.length, nth: at + 1, round: i < 0 };
     },
     check: async (id): Promise<Check> => {
       const file = find(id);
@@ -421,4 +445,5 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       return copy(parsed.file);
     },
   };
+  return engine;
 }

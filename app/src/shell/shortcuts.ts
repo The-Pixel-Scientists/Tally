@@ -43,6 +43,7 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
       title: t('Anywhere'),
       shortcuts: [
         { keys: [mod, 'K'], does: t('Find a workspace, analysis, variable or action') },
+        { keys: [mod, 'F'], does: t('In Data, find a value, a label, a case or a variable') },
         { keys: [mod, '1'], does: t('Go to Data') },
         { keys: [mod, '2'], does: t('Go to Analyse') },
         { keys: [mod, '3'], does: t('Go to Report') },

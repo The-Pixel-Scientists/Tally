@@ -19,6 +19,7 @@ import type { Cell, DataFile } from '../engine/types.ts';
 import { looksLikeTable } from '../shell/DropAndPaste.tsx';
 import { Icon, MeasureIcon } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
+import { FindBar } from './FindBar.tsx';
 import { cellText } from './labels.ts';
 import { useLongList } from './longList.ts';
 import { ariaSort, nextSort, SortMark } from '../ui/SortHeading.tsx';
@@ -47,7 +48,7 @@ function widthOf(file: DataFile, name: string): number {
 }
 
 export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
-  const { engine, say, transform, pasteTable } = useStore();
+  const { engine, say, transform, pasteTable, finding, setFinding } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
   // Windows of the data, by page of rows and block of columns (tile).
   const [pages, setPages] = useState<Map<string, Cell[][]>>(new Map());
@@ -292,101 +293,119 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const activeId = `cell-${active[0]}-${active[1]}`;
 
   return (
-    <div
-      ref={scroller}
-      role="grid"
-      aria-label={t('Cases in {file}', { file: file.name })}
-      aria-rowcount={shownRows + 1}
-      aria-colcount={shownCols + 1}
-      aria-activedescendant={editing ? undefined : activeId}
-      aria-describedby="grid-how"
-      aria-busy={saving || undefined}
-      tabIndex={0}
-      onKeyDown={move}
-      onPaste={(e) => {
-        const text = e.clipboardData.getData('text/plain');
-        // One value pasted while typing is typed; a block of cells is not.
-        if (saving || !text.trim() || (editing && !/[\t\n]/.test(text.replace(/\r?\n$/, '')))) return;
-        e.preventDefault();
-        setEditing(null);
-        scroller.current?.focus({ preventScroll: true });
-        void paste(text);
-      }}
-      className="tally-reading relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:-outline-offset-3"
-    >
-      <p id="grid-how" className="sr-only">
-        {t('Press Enter or start typing to change a value, Delete to clear it. After the last case and the last variable is an empty one: type there to add it. While you type, Tab goes across, Enter goes down and Escape stops. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
-      </p>
-      <div style={{ height: height + ROW + 1, width: total }} className="relative">
-        {/* Column headings stay in view at the top. */}
-        <div role="row" aria-rowindex={1} className="sticky top-0 z-20 flex border-b border-divider bg-surface/95 backdrop-blur-sm" style={{ height: ROW + 1, width: total }}>
-          <div role="columnheader" aria-colindex={1} className="sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted" style={{ width: numbers }}>
-            <span className="sr-only">{t('Case')}</span>#
-          </div>
-          <div className="relative" style={{ width: columns.getTotalSize() }}>
-            {columns.getVirtualItems().map((col) => {
-              const v = file.variables[col.index];
-              if (!v)
+    <>
+      {finding && (
+        <FindBar
+          key={file.id}
+          file={file}
+          active={active}
+          sort={sort}
+          onFound={(place) => {
+            tabbedFrom.current = null;
+            setEditing(null);
+            goTo(place);
+          }}
+          onClose={() => {
+            setFinding(false);
+            scroller.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+      <div
+        ref={scroller}
+        role="grid"
+        aria-label={t('Cases in {file}', { file: file.name })}
+        aria-rowcount={shownRows + 1}
+        aria-colcount={shownCols + 1}
+        aria-activedescendant={editing ? undefined : activeId}
+        aria-describedby="grid-how"
+        aria-busy={saving || undefined}
+        tabIndex={0}
+        onKeyDown={move}
+        onPaste={(e) => {
+          const text = e.clipboardData.getData('text/plain');
+          // One value pasted while typing is typed; a block of cells is not.
+          if (saving || !text.trim() || (editing && !/[\t\n]/.test(text.replace(/\r?\n$/, '')))) return;
+          e.preventDefault();
+          setEditing(null);
+          scroller.current?.focus({ preventScroll: true });
+          void paste(text);
+        }}
+        className="tally-reading relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:-outline-offset-3"
+      >
+        <p id="grid-how" className="sr-only">
+          {t('Press Enter or start typing to change a value, Delete to clear it. After the last case and the last variable is an empty one: type there to add it. While you type, Tab goes across, Enter goes down and Escape stops. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
+        </p>
+        <div style={{ height: height + ROW + 1, width: total }} className="relative">
+          {/* Column headings stay in view at the top. */}
+          <div role="row" aria-rowindex={1} className="sticky top-0 z-20 flex border-b border-divider bg-surface/95 backdrop-blur-sm" style={{ height: ROW + 1, width: total }}>
+            <div role="columnheader" aria-colindex={1} className="sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted" style={{ width: numbers }}>
+              <span className="sr-only">{t('Case')}</span>#
+            </div>
+            <div className="relative" style={{ width: columns.getTotalSize() }}>
+              {columns.getVirtualItems().map((col) => {
+                const v = file.variables[col.index];
+                if (!v)
+                  return (
+                    <div
+                      key={col.key}
+                      role="columnheader"
+                      aria-colindex={col.index + 2}
+                      title={col.index === cols.length ? t('Type below to add a variable') : undefined}
+                      className={cx('absolute top-0 flex h-full items-center border-r border-divider px-3 text-muted', active[1] === col.index && 'bg-accent-soft')}
+                      style={{ left: col.start, width: col.size }}
+                    >
+                      {col.index === cols.length && <Icon name="plus" className="size-3.5" />}
+                      <span className="sr-only">{t('New variable')}</span>
+                    </div>
+                  );
                 return (
                   <div
                     key={col.key}
                     role="columnheader"
                     aria-colindex={col.index + 2}
-                    title={col.index === cols.length ? t('Type below to add a variable') : undefined}
-                    className={cx('absolute top-0 flex h-full items-center border-r border-divider px-3 text-muted', active[1] === col.index && 'bg-accent-soft')}
+                    aria-sort={ariaSort(sort, v.name)}
+                    title={v.label && v.label !== v.name ? `${v.label} (${v.name})` : v.name}
+                    className={cx('absolute top-0 flex h-full items-center border-r border-divider text-sm font-semibold', active[1] === col.index && 'bg-accent-soft')}
                     style={{ left: col.start, width: col.size }}
                   >
-                    {col.index === cols.length && <Icon name="plus" className="size-3.5" />}
-                    <span className="sr-only">{t('New variable')}</span>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setSort(nextSort(sort, v.name))}
+                      aria-label={`${v.name}: ${sort?.key === v.name ? (sort.dir === 'asc' ? t('sorted ascending. Sort descending') : t('sorted descending. Back to file order')) : t('sort ascending')}`}
+                      className="group/sort flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-sunken"
+                    >
+                      <MeasureIcon measure={v.measure} />
+                      <span className="truncate">{cutApart(v.name, cols, Math.floor((col.size - 76) / 8))}</span>
+                      <SortMark dir={sort?.key === v.name ? sort.dir : null} />
+                    </button>
                   </div>
                 );
-              return (
-                <div
-                  key={col.key}
-                  role="columnheader"
-                  aria-colindex={col.index + 2}
-                  aria-sort={ariaSort(sort, v.name)}
-                  title={v.label && v.label !== v.name ? `${v.label} (${v.name})` : v.name}
-                  className={cx('absolute top-0 flex h-full items-center border-r border-divider text-sm font-semibold', active[1] === col.index && 'bg-accent-soft')}
-                  style={{ left: col.start, width: col.size }}
-                >
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={() => setSort(nextSort(sort, v.name))}
-                    aria-label={`${v.name}: ${sort?.key === v.name ? (sort.dir === 'asc' ? t('sorted ascending. Sort descending') : t('sorted descending. Back to file order')) : t('sort ascending')}`}
-                    className="group/sort flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-sunken"
-                  >
-                    <MeasureIcon measure={v.measure} />
-                    <span className="truncate">{cutApart(v.name, cols, Math.floor((col.size - 76) / 8))}</span>
-                    <SortMark dir={sort?.key === v.name ? sort.dir : null} />
-                  </button>
-                </div>
-              );
-            })}
+              })}
+            </div>
           </div>
-        </div>
 
-        {rows.map((row) => {
-          const loaded = cases.has(Math.floor(row.index / PAGE)) || loadedAt(row.index, virtualCols[0]?.index ?? 0);
-          return (
-            <div
-              key={row.index}
-              role="row"
-              aria-rowindex={row.index + 2}
-              className={cx('absolute left-0 flex border-b border-divider/70', row.index % 2 === 1 && 'bg-canvas/50')}
-              style={{ top: row.top + ROW + 1, height: ROW, width: total }}
-            >
+          {rows.map((row) => {
+            const loaded = cases.has(Math.floor(row.index / PAGE)) || loadedAt(row.index, virtualCols[0]?.index ?? 0);
+            return (
               <div
-                role="rowheader"
-                aria-colindex={1}
-                className={cx('sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted', active[0] === row.index && 'bg-accent-soft font-semibold text-ink')}
-                style={{ width: numbers }}
+                key={row.index}
+                role="row"
+                aria-rowindex={row.index + 2}
+                className={cx('absolute left-0 flex border-b border-divider/70', row.index % 2 === 1 && 'bg-canvas/50')}
+                style={{ top: row.top + ROW + 1, height: ROW, width: total }}
               >
-                {row.index >= file.rows ? (
-                  <>
-                    {row.index === file.rows && <Icon name="plus" className="size-3.5" />}
-                    <span className="sr-only">{t('New case')}</span>
+                <div
+                  role="rowheader"
+                  aria-colindex={1}
+                  className={cx('sticky left-0 z-10 flex items-center justify-end border-r border-divider bg-surface px-3 text-xs text-muted', active[0] === row.index && 'bg-accent-soft font-semibold text-ink')}
+                  style={{ width: numbers }}
+                >
+                  {row.index >= file.rows ? (
+                    <>
+                      {row.index === file.rows && <Icon name="plus" className="size-3.5" />}
+                      <span className="sr-only">{t('New case')}</span>
                   </>
                 ) : loaded ? (
                   caseOf(row.index)
@@ -452,6 +471,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
         })}
       </div>
     </div>
+    </>
   );
 }
 

@@ -25,6 +25,7 @@ import { menuItemFor, shortcutGroups } from '../shell/shortcuts.ts';
 import { StoreProvider, useStore } from './store.tsx';
 import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
+import { focusFind } from '../data/find.ts';
 import { learnt } from './hints.ts';
 import { EngineWait } from '../shell/EngineWait.tsx';
 import { CloseAsk, NoteLostAsk } from '../shell/CloseAsk.tsx';
@@ -45,7 +46,7 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, startEmpty, file, unsaved, files } = useStore();
+  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, startEmpty, setFinding, file, unsaved, files } = useStore();
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
@@ -112,6 +113,11 @@ function Window() {
         else if (action === 'save') void saveRef.current();
         else if (action === 'undo') undoRef.current();
         else if (action === 'new-file') emptyRef.current();
+        else if (action === 'find-data') {
+          setWorkspace('data');
+          setFinding(true);
+          focusFind();
+        }
         else {
           setWorkspace(action.replace('workspace-', '') as Workspace);
           focusWorkspace();
@@ -176,6 +182,10 @@ function Window() {
         e.preventDefault();
         learnt('find');
         setPalette((open) => !open);
+      } else if (key === 'f' && !e.shiftKey && workspace === 'data' && file && !document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        e.preventDefault();
+        setFinding(true);
+        focusFind();
       } else if (!desktop && key === 'o') {
         // The shell's menus own Ctrl+O, Ctrl+W, Ctrl+Shift+N, Ctrl+, and Ctrl+/ in the desktop app.
         e.preventDefault();
@@ -205,7 +215,7 @@ function Window() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setWorkspace, openFile, desktop]);
+  }, [setWorkspace, setFinding, openFile, desktop, workspace, file]);
 
   return (
     <>

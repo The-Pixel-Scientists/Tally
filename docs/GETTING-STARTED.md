@@ -75,6 +75,16 @@ reading it, and you choose whether to go ahead.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step.
 
+### Find a value, a case or a variable
+
+Press **Ctrl+F**, or choose **Find in the Data** from the Edit menu.
+
+- In **Cases**, type a value, part of a text or part of a value's label. Enter
+  goes to the next one and Shift+Enter to the one before. **Only in** keeps to
+  the variable you are on. Type # and a number, such as #412, to go to that case.
+- In **Variables**, the list is cut down to the variables whose name or label has
+  what you type.
+
 ### Type or paste your data
 
 After the last case and the last variable there is always an empty one, marked
@@ -295,6 +305,7 @@ files** button.
 | Keys | What they do |
 |---|---|
 | Ctrl+K | Find a workspace, analysis, variable or action |
+| Ctrl+F | In Data, find a value, a label, a case or a variable |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Go to Data, Analyse or Report |
 | Ctrl+O | Open a file |
 | Ctrl+S, Ctrl+Shift+S | Save the project, or save it somewhere new |

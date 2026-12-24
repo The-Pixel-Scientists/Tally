@@ -34,6 +34,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/<id>/save                  save it as a project (.tally): to a path, or where it was last saved
     POST   /files/<id>/duplicate
     GET    /files/<id>/rows                  a window of the data
+    POST   /files/<id>/find                  the next cell that holds something: { text, from: {row, column}, go }
     GET    /files/<id>/check                 the data check: what is worth a look before analysing
     GET    /files/<id>/download              as CSV, Excel, SPSS or Parquet
     POST   /files/<id>/download              the same, written to a path on this computer ({format, labels, path})
@@ -82,7 +83,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
+from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, find, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -686,6 +687,16 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if sort is not None:
             answer["sort"] = {"by": sort, "desc": bool(desc)}
         return answer
+
+    @app.post("/files/{file_id}/find")
+    async def find_in_data(file_id: str, request: Request):
+        """Find in the data (find.py). What is looked for goes in the body
+        and never in an address, as addresses are kept in request logs."""
+        o = await body(request)
+        def work():
+            files = files_for(request)
+            return find.find(files, files.read_meta(file_id), o)
+        return await run_in_threadpool(work)
 
     @app.get("/files/{file_id}/check")
     def check(file_id: str, request: Request):
