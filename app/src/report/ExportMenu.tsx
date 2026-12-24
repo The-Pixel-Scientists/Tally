@@ -35,7 +35,7 @@ export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string
 ];
 
 export function ExportMenu() {
-  const { engine, file, results, say } = useStore();
+  const { engine, file, results, say, keepWriting } = useStore();
   const { chosen } = themesFor(file, useThemes());
   const [grouping, setGrouping] = useState(false);
   const [busy, setBusy] = useState<(typeof FORMATS)[number]['format'] | null>(null);
@@ -47,6 +47,8 @@ export function ExportMenu() {
     if (!engine || !file || busy) return;
     setBusy(choice.format);
     try {
+      // A note half written goes in as it stands (#392).
+      if (!(await keepWriting())) return;
       const base = file.name.replace(/[^A-Za-z0-9 ._()-]+/g, '_').trim() || 'output';
       if (choice.format === 'pictures') {
         // The page makes these itself, so the shell saves the bytes it is given.

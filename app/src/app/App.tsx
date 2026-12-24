@@ -13,6 +13,7 @@ import { ShortcutsDialog } from '../ui/ShortcutsDialog.tsx';
 import { AnalyseWorkspace } from '../analyse/AnalyseWorkspace.tsx';
 import { DataWorkspace } from '../data/DataWorkspace.tsx';
 import { useUnsavedSortings } from '../data/sortDrafts.ts';
+import { useUnkept } from '../report/writing.ts';
 import { ReportWorkspace } from '../report/ReportWorkspace.tsx';
 import { CommandPalette } from '../shell/CommandPalette.tsx';
 import { DropAndPaste } from '../shell/DropAndPaste.tsx';
@@ -43,10 +44,20 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, unsaved, files } = useStore();
+  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, file, unsaved, files } = useStore();
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
+  const writing = useUnkept();
+  // A note being written is kept first (#392). Then there is something to ask only about a project, or answers being sorted.
+  const askToClose = async (quitting: boolean) => {
+    const wrote = await keepWriting(true);
+    if (!wrote) return;
+    if (unsaved || sortings || (file?.project && wrote.includes(file.id))) setClosing(quitting);
+    else await closeWindow(quitting).catch((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger'));
+  };
+  const askRef = useRef(askToClose);
+  askRef.current = askToClose;
   // The shell's listeners are set once; they reach the newest save through this.
   const saveRef = useRef(saveProject);
   saveRef.current = saveProject;
@@ -81,7 +92,7 @@ function Window() {
       open: (path) => void openPath(path),
       pending: openPending,
       saveAs: (path) => void saveRef.current({ path }),
-      closeRequested: (quitting) => setClosing(quitting),
+      closeRequested: (quitting) => void askRef.current(quitting),
       menu: (action) => {
         if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
@@ -112,8 +123,8 @@ function Window() {
   // The shell holds closing and quitting while this window has unsaved work (#157).
   useEffect(() => {
     if (!desktop) return;
-    void setWindowUnsaved(unsaved === true || sortings).catch(() => undefined);
-  }, [desktop, unsaved, sortings]);
+    void setWindowUnsaved(unsaved === true || sortings || writing).catch(() => undefined);
+  }, [desktop, unsaved, sortings, writing]);
 
   // On Windows the menu never sees a key typed in the page, so the page passes its shortcuts on (#324).
   useEffect(() => {
@@ -177,7 +188,7 @@ function Window() {
         {!loading && (
           // Out of sight and not gone when the engine will not start: a note half written is still there after "Try again".
           <div className={engineState === 'failed' ? 'hidden' : 'contents'}>
-            {workspace === 'data' ? <DataWorkspace onOpenFile={openFile} /> : workspace === 'analyse' ? <AnalyseWorkspace /> : <ReportWorkspace />}
+            {workspace === 'data' ? <DataWorkspace onOpenFile={openFile} /> : workspace === 'analyse' ? <AnalyseWorkspace /> : <ReportWorkspace key={file?.id} />}
           </div>
         )}
       </Shell>

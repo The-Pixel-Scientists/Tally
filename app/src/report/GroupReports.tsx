@@ -57,7 +57,7 @@ export function groupFileNames(base: string, groups: readonly Group[], ext: stri
 }
 
 export function GroupReports({ onClose }: { onClose: () => void }) {
-  const { engine, file, output } = useStore();
+  const { engine, file, output, keepWriting } = useStore();
   const { chosen } = themesFor(file, useThemes());
   const [variable, setVariable] = useState('');
   const [found, setFound] = useState<{ title: string; groups: Group[] } | null>(null);
@@ -128,6 +128,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
       setProblem(t('This version of Tally cannot make a folder of PDFs yet. Update it from Preferences.'));
       return;
     }
+    if (!(await keepWriting())) return; // a note half written goes in as it stands (#392)
     const names = groupFileNames(base, groups, format);
     const look = exportLook(chosen);
     const zip: ZipEntry[] = [];

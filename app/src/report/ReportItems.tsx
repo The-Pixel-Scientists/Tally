@@ -17,6 +17,8 @@ import { movedSection } from './sections.ts';
 import { useFocusBack } from '../ui/focusBack.ts';
 import { Icon } from '../ui/icons.tsx';
 import { RichText } from './RichText.tsx';
+import { endWriting, leaveWriting, MOST, setWords, writingAt } from './writing.ts';
+import type { Place } from './writing.ts';
 import { plural, t } from '../i18n/index.ts';
 
 // The note editor carries ProseMirror, so it loads the first time a note is written rather than with the app.
@@ -33,7 +35,7 @@ export function TextEditor(props: Parameters<typeof LineEditor>[0]) {
   if (props.lines === 'many')
     return (
       <Suspense fallback={<p className="text-sm text-muted">{t('Opening the editor…')}</p>}>
-        <RichEditor label={props.label} initial={props.initial ?? ''} saveLabel={props.saveLabel ?? t('Save')} near={props.near} onSave={props.onSave} onCancel={props.onCancel} />
+        <RichEditor label={props.label} initial={props.initial ?? ''} saveLabel={props.saveLabel ?? t('Save')} near={props.near} place={props.place} onSave={props.onSave} onCancel={props.onCancel} />
       </Suspense>
     );
   return <LineEditor {...props} />;
@@ -44,6 +46,7 @@ function LineEditor({
   initial = '',
   lines,
   saveLabel = t('Save'),
+  place,
   onSave,
   onCancel,
 }: {
@@ -53,33 +56,50 @@ function LineEditor({
   /** The result a note is about, offered first when quoting a figure. */
   near?: string;
   saveLabel?: string;
+  /** Where in the Report the words go. */
+  place: Place;
   /** Resolves true when the words were kept, and the editor closes. */
   onSave: (text: string) => Promise<boolean>;
   onCancel: () => void;
 }) {
-  const [text, setText] = useState(initial);
+  const { file } = useStore();
+  // The file it was opened in: the words are that file's, whichever is open when they are kept.
+  const [of] = useState(file?.id ?? '');
+  const [back] = useState(() => writingAt(of, place));
+  const [text, setText] = useState(back?.text ?? initial);
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const id = useId();
 
   useEffect(() => {
+    // One the person left and came back to does not take the keyboard from where they are.
+    if (back) return;
     field.current?.focus();
     field.current?.select();
-  }, []);
+  }, [back]);
+  const at = useRef(place);
+  at.current = place;
+  useEffect(() => () => leaveWriting(of, at.current), [of]);
 
   async function save() {
     if (busy) return;
     setBusy(true);
     const kept = await onSave(text);
     setBusy(false);
-    if (!kept) field.current?.focus();
+    if (kept) endWriting(of, place);
+    else field.current?.focus();
+  }
+
+  function cancel() {
+    endWriting(of, place);
+    onCancel();
   }
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      onCancel();
+      cancel();
     } else if (e.key === 'Enter' && (lines === 'one' || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       void save();
@@ -90,7 +110,10 @@ function LineEditor({
     id,
     ref: field,
     value: text,
-    onChange: (e: { target: { value: string } }) => setText(e.target.value),
+    onChange: (e: { target: { value: string } }) => {
+      setText(e.target.value);
+      setWords(of, place, e.target.value, back?.kept ?? initial);
+    },
     onKeyDown,
     className: 'w-full rounded-md border border-edge bg-surface px-3 py-2 text-body text-ink outline-none focus-visible:border-accent focus-visible:ring-4 focus-visible:ring-accent-soft',
   };
@@ -100,12 +123,12 @@ function LineEditor({
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
-      {lines === 'one' ? <input {...common} type="text" maxLength={200} /> : <textarea {...common} rows={4} maxLength={4000} />}
+      {lines === 'one' ? <input {...common} type="text" maxLength={MOST.heading} /> : <textarea {...common} rows={4} maxLength={MOST.note} />}
       <div className="flex items-center gap-2">
         <Button variant="primary" onClick={() => void save()} aria-busy={busy || undefined}>
           {saveLabel}
         </Button>
-        <Button variant="quiet" onClick={onCancel}>
+        <Button variant="quiet" onClick={cancel}>
           {t('Cancel')}
         </Button>
         {lines === 'many' && <span className="text-xs text-muted">{t('Ctrl+Enter saves')}</span>}
@@ -189,8 +212,9 @@ export function SectionButtons({ id, name, items, onMove }: { id: string; name: 
 
 /** A heading or a note of the person's own, among the results. */
 export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: ReactNode; onDelete: () => void }) {
-  const { editReportItem } = useStore();
-  const [editing, setEditing] = useState(false);
+  const { editReportItem, file } = useStore();
+  const place = { on: 'item', id: item.id } as const;
+  const [editing, setEditing] = useState(() => !!writingAt(file?.id, place));
   const edit = useRef<HTMLButtonElement>(null);
   useFocusBack(editing, edit);
   const name = item.kind === 'heading' ? t('the heading “{text}”', { text: item.text }) : t('the note');
@@ -201,6 +225,7 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
         <TextEditor
           label={item.kind === 'heading' ? t('Heading') : t('Note')}
           initial={item.text}
+          place={place}
           lines={item.kind === 'heading' ? 'one' : 'many'}
           onSave={async (text) => {
             const kept = await editReportItem(item.id, { text });
@@ -234,8 +259,9 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
 
 /** The person's own note under a result: shown when there is one, with a button to add one when not. */
 export function ResultNote({ id, title, note }: { id: string; title: string; note: string | undefined }) {
-  const { editReportItem } = useStore();
-  const [editing, setEditing] = useState(false);
+  const { editReportItem, file } = useStore();
+  const place = { on: 'result', id } as const;
+  const [editing, setEditing] = useState(() => !!writingAt(file?.id, place));
   const [removing, setRemoving] = useState(false);
   // The button that stands where the editor was: Add a note, or Edit. The keyboard goes back to it.
   const button = useRef<HTMLButtonElement>(null);
@@ -246,6 +272,7 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
       <TextEditor
         label={t('Note on {title}', { title })}
         initial={note ?? ''}
+        place={place}
         lines="many"
         near={id}
         saveLabel={note ? t('Save') : t('Add the note')}

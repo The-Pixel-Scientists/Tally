@@ -12,6 +12,7 @@ import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
 import { movedSection } from '../report/sections.ts';
 import { chosenTheme, engineTheme } from '../report/theme.ts';
+import { markKept, MOST, unkept } from '../report/writing.ts';
 import type { ReportTheme } from '../report/theme.ts';
 import { isPluginFile, usePlugins } from '../plugins/usePlugins.ts';
 import { followRenames, markUndone } from '../data/sortDrafts.ts';
@@ -153,7 +154,14 @@ interface Store {
   engineMessage: string | null;
   /** The name of a file being opened, while the engine reads it. */
   opening: string | null;
-  /** Saves the open file as a .tally project (#22). */
+  /**
+   * Puts the notes and headings being written in the Report, their editors
+   * open or left behind, into it as they stand (#392): the open file's, or
+   * every file's. Gives the files it wrote to, or null when some could not
+   * be kept, which it has said.
+   */
+  keepWriting: (every?: boolean) => Promise<string[] | null>;
+  /** Saves the open file as a .tally project (#22). What is being written in the Report goes with it. */
   saveProject: (how?: { as?: boolean; path?: string }) => Promise<boolean>;
   /** Gives the open file's report a theme of its own, kept in its project; undefined is Fairfold. */
   setReportTheme: (theme: ReportTheme | undefined) => Promise<void>;
@@ -613,12 +621,66 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     },
     [notSavedYet],
   );
+  const keepNow = useCallback(
+    async (every: boolean): Promise<string[] | null> => {
+      const wrote = new Set<string>();
+      if (!engine) return [];
+      for (const w of unkept()) {
+        const at = w.place;
+        const text = w.text.trim();
+        if (every ? !files.some((f) => f.id === w.file) : w.file !== file?.id) continue;
+        // A note under a result may be emptied, which takes it away. An empty heading or note is not one.
+        if (!text && at.on !== 'result') continue;
+        try {
+          const items = await engine.output(w.file);
+          const id = at.on === 'new' ? at.made : at.id;
+          const item = items.find((r) => r.id === id);
+          if (id !== undefined && !item) continue; // removed from the Report since
+          const most = at.on === 'new' ? MOST[at.kind] : item?.kind === 'heading' ? MOST.heading : MOST.note;
+          if (text.length > most) {
+            say(t('The note being written in the Report is too long to keep: {length} of {most} characters. Shorten it, then try again.', { length: text.length, most }), 'danger');
+            return null;
+          }
+          if (item) {
+            const now = await engine.editOutputItem(w.file, item.id, at.on === 'result' ? { note: text } : { text });
+            if (shownFile.current === w.file) setResults((list) => list.map((r) => (r.id === now.id ? now : r)));
+            markKept(w);
+          } else if (at.on === 'new') {
+            const after = items.some((r) => r.id === at.after) ? at.after : null;
+            const added = await inTurn(() => engine.addToOutput(w.file, after === null ? { kind: at.kind, text } : { kind: at.kind, text, after }));
+            const { item: made } = added;
+            markKept(w, made.id);
+            const top = at.after === null && items.length > 0;
+            showOutput(w.file, top ? await inTurn(() => engine.reorderOutput(w.file, [made.id, ...items.map((r) => r.id)])) : added.results);
+          }
+          wrote.add(w.file);
+        } catch (error) {
+          fail(error);
+          return null;
+        }
+      }
+      return [...wrote];
+    },
+    [engine, file, files, fail, say, inTurn, showOutput],
+  );
+  // One at a time: two saves at once would each add a new note.
+  const keeping = useRef<Promise<unknown>>(Promise.resolve());
+  const keepWriting = useCallback(
+    (every = false) => {
+      const mine = keeping.current.then(() => keepNow(every));
+      keeping.current = mine;
+      return mine;
+    },
+    [keepNow],
+  );
+
   const saveProject = useCallback(
     async (how: { as?: boolean; path?: string; over?: boolean } = {}): Promise<boolean> => {
       if (!engine || !file) {
         say(t('Open a file first, then save it as a project.'));
         return false;
       }
+      if (!(await keepWriting())) return false;
       let path = how.path ?? (how.as ? undefined : file.project?.path);
       // A place just chosen in a dialog, which asks before it replaces anything itself.
       let chosen = how.path !== undefined;
@@ -657,7 +719,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return again.current(answer === 'elsewhere' ? { as: true } : { over: true });
       }
     },
-    [engine, file, fail, say, listFiles, showChanged],
+    [engine, file, fail, say, listFiles, showChanged, keepWriting],
   );
   const again = useRef(saveProject);
   again.current = saveProject;
@@ -1009,8 +1071,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

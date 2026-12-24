@@ -21,17 +21,26 @@ import { TemplateMenu } from './TemplateMenu.tsx';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import { LeaveOutButton, LeftOutNote, MoveButtons, OwnItemView, ReplayMenu, SectionButtons, TextEditor } from './ReportItems.tsx';
 import { ResultCard } from './ResultCard.tsx';
+import { useMade, writingAt } from './writing.ts';
+import type { Place } from './writing.ts';
 import { ENGINE_LANGUAGE, plural, t } from '../i18n/index.ts';
 
 export function ReportWorkspace() {
-  const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, moveReportItem, moveReportSection } = useStore();
+  const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, editReportItem, moveReportItem, moveReportSection } = useStore();
   const usedIn = (r: Result) =>
     Object.values(r.spec.slots)
       .flat()
       .map((name) => file?.variables.find((v) => v.name === name)?.label || name)
       .join(', ');
   // A heading or note being written, and the item it will follow (null: at the top).
-  const [adding, setAdding] = useState<{ kind: OwnItem['kind']; after: string | null } | null>(null);
+  const [adding, setAdding] = useState<Extract<Place, { on: 'new' }> | null>(() => {
+    const left = writingAt(file?.id, { on: 'new', kind: 'note', after: null })?.place;
+    if (left?.on !== 'new') return null;
+    return left.after === null || output.some((r) => r.id === left.after) ? left : { ...left, after: output.at(-1)?.id ?? null };
+  });
+  // Saving the project while it is written adds it: until the editor closes it shows there and not twice.
+  const saved = useMade(file?.id);
+  const made = adding ? saved : undefined;
   const cards = useRef(new Map<string, HTMLElement>());
   const scroller = useRef<HTMLDivElement>(null);
   const outline = useRef<HTMLElement>(null);
@@ -124,7 +133,7 @@ export function ReportWorkspace() {
   /** Opens the editor for a new heading or note just after the item being read. */
   function startAdding(kind: OwnItem['kind'], from: HTMLButtonElement) {
     adder.current = from;
-    setAdding({ kind, after: current ?? output.at(-1)?.id ?? null });
+    setAdding({ on: 'new', kind, after: current ?? output.at(-1)?.id ?? null });
   }
 
   const label = (item: OutputItem) => (isResult(item) ? item.title : item.kind === 'heading' ? t('the heading “{text}”', { text: item.text }) : t('the note'));
@@ -135,13 +144,14 @@ export function ReportWorkspace() {
         label={adding.kind === 'heading' ? t('New heading') : t('New note')}
         lines={adding.kind === 'heading' ? 'one' : 'many'}
         saveLabel={adding.kind === 'heading' ? t('Add the heading') : t('Add the note')}
+        place={adding}
         onSave={async (text) => {
-          const made = await addToReport(adding.kind, text, adding.after ?? undefined);
-          if (!made) return false;
+          const id = made !== undefined ? made : (await addToReport(adding.kind, text, adding.after ?? undefined))?.id;
+          if (id === undefined || (made !== undefined && !(await editReportItem(id, { text })))) return false;
           setAdding(null);
           // The new item goes to the top when it was asked for there.
-          if (adding.after === null && output.length > 0) await moveReportItem(made.id, 0);
-          requestAnimationFrame(() => cards.current.get(made.id)?.focus());
+          if (made === undefined && adding.after === null && output.length > 0) await moveReportItem(id, 0);
+          requestAnimationFrame(() => cards.current.get(id)?.focus());
           return true;
         }}
         onCancel={() => {
@@ -205,6 +215,7 @@ export function ReportWorkspace() {
         <div className="mx-auto flex max-w-5xl flex-col gap-6 px-7 py-6">
           {adding?.after === null && composer}
           {output.map((r, at) => {
+            if (r.id === made) return null;
             const tools = (
               <>
                 <LeaveOutButton id={r.id} name={label(r)} leftOut={!!r.left_out} />
