@@ -3,7 +3,7 @@
 // What the whole window shares: the engine, its catalogue, the open file and
 // its kept results, and which workspace is showing.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
@@ -489,7 +489,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   // the last move left, the engine hears them one at a time and in turn, and
   // only the answer to the latest one is shown.
   const latestOutput = useRef(output);
-  useEffect(() => {
+  // As the page draws them and not a moment after: a project saved in between would go without its newest charts.
+  useLayoutEffect(() => {
     latestOutput.current = output;
   }, [output]);
 

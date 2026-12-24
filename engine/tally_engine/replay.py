@@ -69,16 +69,28 @@ class LocalFiles:
         return self.df[cols].copy()
 
 
+def _data_in(path: Path, told: dict) -> tuple[pd.DataFrame, list[dict]]:
+    """The table in the file. Of several, such as a workbook's sheets, the
+    first that has every variable the analysis used, or else the first."""
+    try:
+        return adopt_frame(*read_upload(str(path), path.name)[:2])
+    except Problem as e:
+        held = (e.extra.get("choose_table") or {}).get("tables") or []
+        if not held:
+            raise
+    found = [adopt_frame(*read_upload(str(path), path.name, table=t["name"])[:2]) for t in held]
+    return next((f for f in found if set(told) <= set(f[0].columns)), found[0])
+
+
 def load(data, reading: dict) -> tuple[pd.DataFrame, dict]:
     """The data file as the service held it: (the data, its description)."""
     path = Path(data)
     if not path.is_file():
         raise SystemExit(f"The data file is not here: {path}\nIn Tally, open the file, choose Download and then Parquet on the Data page, and save it there.")
     try:
-        raw, known, _ = read_upload(str(path), path.name)
+        df, variables = _data_in(path, reading.get("variables") or {})
     except Problem as e:
         raise SystemExit(str(e))
-    df, variables = adopt_frame(raw, known)
     told = reading.get("variables") or {}
     absent = [n for n in told if n not in df.columns]
     if absent:

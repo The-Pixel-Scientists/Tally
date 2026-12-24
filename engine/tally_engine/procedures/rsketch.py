@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 
+from ..results import resting
 from . import plain_code, within_words
 
 MAKERS: dict = {}
@@ -140,8 +141,15 @@ def write(proc, ctx, slots: dict, options: dict) -> str:
     if make is None or ctx is None:
         return ""
     c = Lines(ctx, slots, options)
-    if make(c) is False:
-        return ""
+    before = dict(ctx.shared)           # a maker reads the file for its answers, which must not change what the result says it rests on
+    rests = resting.set(resting.get())
+    try:
+        if make(c) is False:
+            return ""
+    finally:
+        resting.reset(rests)
+        ctx.shared.clear()
+        ctx.shared.update(before)
     chosen = list(dict.fromkeys(n for box in slots.values() for n in box))
     own = "\n".join(c.out)
     bare = re.sub(r"#.*", "", own)
@@ -357,7 +365,8 @@ def correlations(c: Lines):
             return False
         c.design()
         c.unsaid.append("their p values")
-        c.add(f"v <- svyvar(~{' + '.join(name(x) for x in vs)}, subset(design, complete.cases(df[{vector(vs)}])))", "print(cov2cor(as.matrix(v)), digits = 7)")
+        for i, a in enumerate(vs):      # each pair has its own cases, unless the file was cut to the complete ones above
+            c.add(*(f"print(cov2cor(as.matrix(svyvar(~{name(a)} + {name(b)}, subset(design, !is.na({name(a)}) & !is.na({name(b)})))))[1, 2], digits = 7)  # {a} and {b}" for b in vs[i + 1:]))
         return
     c.add(f"pairs <- combn({vector(vs)}, 2)",
           f"for (i in seq_len(ncol(pairs))) print(cor.test(df[[pairs[1, i]]], df[[pairs[2, i]]], method = \"{method}\"{', exact = FALSE' if method != 'pearson' else ''}), digits = 7)")

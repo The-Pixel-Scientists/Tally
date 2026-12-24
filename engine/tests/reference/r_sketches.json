@@ -1498,11 +1498,35 @@
   ]
  },
  "weighted correlations": {
-  "r": "library(survey)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[which(df$wt > 0), ]  # cases without a weight are left out\ndesign <- svydesign(ids = ~1, weights = ~wt, data = df)\nv <- svyvar(~score1 + score2, subset(design, complete.cases(df[c(\"score1\", \"score2\")])))\nprint(cov2cor(as.matrix(v)), digits = 7)\n\n# Not in these lines: their p values.\n",
-  "said": "          score1    score2\nscore1 1.0000000 0.8542486\nscore2 0.8542486 1.0000000\nattr(,\"var\")\n         score1   score1   score2   score2\nscore1 31.67397 29.39099 29.39099 26.88651\nscore1 29.39099 31.22028 31.22028 33.07768\nscore2 29.39099 31.22028 31.22028 33.07768\nscore2 26.88651 33.07768 33.07768 42.61765\nattr(,\"statistic\")\n[1] \"variance\"\n",
+  "r": "library(survey)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[which(df$wt > 0), ]  # cases without a weight are left out\ndesign <- svydesign(ids = ~1, weights = ~wt, data = df)\nprint(cov2cor(as.matrix(svyvar(~score1 + score2, subset(design, !is.na(score1) & !is.na(score2)))))[1, 2], digits = 7)  # score1 and score2\n\n# Not in these lines: their p values.\n",
+  "said": "[1] 0.8542486\n",
   "held": [
    "Pearson's r: score/0/score2",
    "Pearson's r: score/3/score1"
+  ]
+ },
+ "weighted correlations with gaps": {
+  "r": "library(survey)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$warmth[df$warmth %in% c(5)] <- NA  # its missing codes\ndf$warmth[which(df$warmth >= 990)] <- NA  # its missing range\ndf$`repeat`[which(df$`repeat` <= 0)] <- NA  # its missing range\ndf <- df[which(df$wt > 0), ]  # cases without a weight are left out\ndesign <- svydesign(ids = ~1, weights = ~wt, data = df)\nprint(cov2cor(as.matrix(svyvar(~warmth + `repeat`, subset(design, !is.na(warmth) & !is.na(`repeat`)))))[1, 2], digits = 7)  # warmth and repeat\nprint(cov2cor(as.matrix(svyvar(~warmth + income, subset(design, !is.na(warmth) & !is.na(income)))))[1, 2], digits = 7)  # warmth and income\nprint(cov2cor(as.matrix(svyvar(~`repeat` + income, subset(design, !is.na(`repeat`) & !is.na(income)))))[1, 2], digits = 7)  # repeat and income\n\n# Not in these lines: their p values.\n",
+  "said": "[1] 0.8575919\n[1] 0.04335295\n[1] 0.0596808\n",
+  "held": [
+   "Pearson's r/0/income",
+   "Pearson's r/0/repeat",
+   "Pearson's r/3/income",
+   "Pearson's r/3/warmth",
+   "Pearson's r/6/repeat",
+   "Pearson's r/6/warmth"
+  ]
+ },
+ "weighted correlations, complete cases": {
+  "r": "library(survey)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$warmth[df$warmth %in% c(5)] <- NA  # its missing codes\ndf$warmth[which(df$warmth >= 990)] <- NA  # its missing range\ndf$`repeat`[which(df$`repeat` <= 0)] <- NA  # its missing range\ndf <- df[which(df$wt > 0), ]  # cases without a weight are left out\ndf <- df[complete.cases(df[c(\"warmth\", \"repeat\", \"income\")]), ]\ndesign <- svydesign(ids = ~1, weights = ~wt, data = df)\nprint(cov2cor(as.matrix(svyvar(~warmth + `repeat`, subset(design, !is.na(warmth) & !is.na(`repeat`)))))[1, 2], digits = 7)  # warmth and repeat\nprint(cov2cor(as.matrix(svyvar(~warmth + income, subset(design, !is.na(warmth) & !is.na(income)))))[1, 2], digits = 7)  # warmth and income\nprint(cov2cor(as.matrix(svyvar(~`repeat` + income, subset(design, !is.na(`repeat`) & !is.na(income)))))[1, 2], digits = 7)  # repeat and income\n\n# Not in these lines: their p values.\n",
+  "said": "[1] 0.8425389\n[1] 0.0390971\n[1] 0.07575807\n",
+  "held": [
+   "Pearson's r/0/income",
+   "Pearson's r/0/repeat",
+   "Pearson's r/3/income",
+   "Pearson's r/3/warmth",
+   "Pearson's r/6/repeat",
+   "Pearson's r/6/warmth"
   ]
  },
  "weighted linear": {

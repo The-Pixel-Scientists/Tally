@@ -7,7 +7,7 @@ import json
 
 import pytest
 import rsketch_cases as cases
-from conftest import data
+from conftest import Study, data
 
 from tally_engine.procedures import REGISTRY, rsketch
 
@@ -29,3 +29,19 @@ def test_every_analysis_with_r_has_been_run_in_it():
 
 def test_an_analysis_without_r_yet_says_nothing_of_it():
     assert "r" not in cases.result("tables")
+
+
+def test_writing_the_r_leaves_the_result_as_it_was(files, monkeypatch):
+    """A predictor few were asked, under a very uneven weight: the warning is about them, whatever the R was written from."""
+    df = data("study").iloc[:400].reset_index(drop=True)
+    df["asked"] = df["age"].where(df.index < 60)
+    df["heavy"] = 1.0
+    df.loc[0, "heavy"] = 5000.0
+    s = Study(files, df, weight="heavy")
+    chosen = {"dependent": ["satisfied"], "covariates": ["asked"], "factors": []}
+    out = s.run("regression_logistic", **chosen).result
+    warning = next(b["text"] for b in out["blocks"] if b["type"] == "notice")
+    assert warning.startswith("Do not rely on this result.") and "59 cases" in warning
+    monkeypatch.setattr(rsketch, "MAKERS", {})
+    plain = s.run("regression_logistic", **chosen).result
+    assert "r" not in plain and plain["blocks"] == out["blocks"]

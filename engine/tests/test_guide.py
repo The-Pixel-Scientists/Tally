@@ -168,6 +168,17 @@ def test_a_number_that_predicts_survival_is_not_taken_for_groups(files):
     assert kinds(s, "survival", {"time": ["months"], "event": ["left"], "by": ["ref"]}) == ["case_number"]
 
 
+def test_groups_with_no_order_are_not_offered_a_mixed_model(files):
+    s = Study(files, data("study"), known={"region": {"measure": "nominal"}, "clinic": {"measure": "nominal"}})
+
+    def offers(outcome):
+        return [a["procedure"] for a in chooser.suggest_tried(files, s.meta, "predict", {"outcome": [outcome], "predictors": ["age"], "cluster": ["clinic"]})]
+
+    offered = offers("region")
+    assert "mixed" not in offered and "gee" not in offered and "regression_multinomial" in offered
+    assert offers("score1")[0] == "mixed"
+
+
 def test_no_recommendation_refuses_to_run(files):
     """Every goal, on many choices of variables, good and bad: what is recommended runs."""
     df = data("study").iloc[:300].copy()

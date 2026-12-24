@@ -51,6 +51,8 @@ CASES = {
     "weighted t-test of one": ("ttest_one", {"vars": ["score1"]}, {"value": 60}, WEIGHTED),
     "weighted anova": ("anova_oneway", {"vars": ["score1"], "by": ["worry"]}, {"posthoc": "none"}, WEIGHTED),
     "weighted correlations": ("correlations", {"vars": ["score1", "score2"]}, {}, {"weight": "wt"}),
+    "weighted correlations with gaps": ("correlations", {"vars": ["warmth", "repeat", "income"]}, {}, {"weight": "wt"}),
+    "weighted correlations, complete cases": ("correlations", {"vars": ["warmth", "repeat", "income"]}, {"missing": "listwise"}, {"weight": "wt"}),
     "weighted linear": ("regression_linear", MODEL, {}, WEIGHTED),
     "weighted logistic": ("regression_logistic", YES, {}, WEIGHTED),
     "weighted counts": ("glm", VISITS, {"family": "poisson"}, WEIGHTED),

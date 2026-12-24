@@ -533,11 +533,16 @@ def _offered(name: str, headings: list, rows: int | None = None, about: str = ""
     return {"name": name, "group": "", "label": name, "about": f"{about}{first}", "rows": rows, "current": rows, "history": False}
 
 
+ABOUT_VARIABLES = ["Variable", "Label", "Measure", "Value labels", "Missing"]     # the headings of the second sheet of a workbook Tally makes
+
+
 def _sheets(tops: list[tuple[str, bool, list[list]]]) -> list[dict]:
     """The sheets a person can choose from, each given as (name, whether it
     shows, its first rows with something in them). One with no row under its
     headings holds no data, as a "Read me" does, and a hidden one is only
-    offered beside another."""
+    offered beside another. The list of variables in a workbook Tally made
+    is not data."""
+    tops = [t for t in tops if not (t[0] == "Variables" and t[2] and [h for h in t[2][0] if h is not None] == ABOUT_VARIABLES and any(o[0] == "Data" for o in tops))]
     full = [t for t in tops if len(t[2]) > 1] or [t for t in tops if t[2]]
     seen, hidden = ([_offered(name, rows[textfiles.headings_at(rows)], about="" if shows else "Hidden in the workbook. ") for name, shows, rows in full if shows is want] for want in (True, False))
     return seen if len(seen) == 1 else seen + hidden
@@ -1711,9 +1716,8 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
             df.to_excel(w, index=False, sheet_name="Data")
             if not labels:
                 book = pd.DataFrame(
-                    [{"Variable": v["name"], "Label": v["label"], "Measure": v["measure"],
-                      "Value labels": "; ".join(f"{a} = {b}" for a, b in (v.get("values") or {}).items()),
-                      "Missing": missing_words(v)} for v in meta["variables"]])
+                    [[v["name"], v["label"], v["measure"], "; ".join(f"{a} = {b}" for a, b in (v.get("values") or {}).items()), missing_words(v)] for v in meta["variables"]],
+                    columns=ABOUT_VARIABLES)
                 book.to_excel(w, index=False, sheet_name="Variables")
             formulas_as_text(w.book)
         return buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"

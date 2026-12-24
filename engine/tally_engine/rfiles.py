@@ -10,8 +10,10 @@ nothing in the file is ever run."""
 from __future__ import annotations
 
 import bz2
+import datetime as dt
 import lzma
 import struct
+import time
 import zlib
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
@@ -60,6 +62,7 @@ class Item:
 class _Stream:
     def __init__(self, data: bytes, at: int):
         self.data, self.at, self.seen, self.codes = data, at, [], []
+        self.spread = 0             # numbers written out from sequences R kept in short
 
     def int(self) -> int:
         v = _INT.unpack_from(self.data, self.at)[0]
@@ -189,8 +192,11 @@ class _Stream:
         name = info[0][1] if isinstance(info, list) and info else None
         if name in ("compact_intseq", "compact_realseq") and isinstance(state, Item) and len(state.values) == 3:
             n, first, step = (float(x) for x in state.values)
-            if not 0 <= n <= 1e9:
+            if not 0 <= n <= 1e15:
                 raise ReadError(DAMAGED)
+            self.spread += int(n)
+            if self.spread * 8 > memory.upload_limit():         # a few bytes in the file can stand for more than the computer holds
+                raise ReadError(f"That R file holds a sequence of {int(n):,} numbers, which is more than this computer has the memory for. " + SAVE_AGAIN)
             made = Item(INTEGER if name == "compact_intseq" else REAL, first + step * np.arange(int(n), dtype="float64"))
             if made.kind == INTEGER:
                 made.values = made.values.astype("int32")
@@ -341,6 +347,8 @@ def to_frame(frame: Item) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
         columns.append(("row_name", pd.Series(rows.values, dtype=object)))
         known["row_name"] = {"label": "Row name in R"}
 
+    clock: list[str] = []
+
     def add(name: str, x) -> None:
         if isinstance(x, Item) and is_frame(x):                             # a data frame kept as one column of another
             for part, y in zip(x.words("names"), x.values):
@@ -357,6 +365,8 @@ def to_frame(frame: Item) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
         if got is None:
             left.append(name)
             return
+        if "POSIXct" in x.classes and not any(x.words("tzone")):
+            clock.append(name)
         s, about = got
         if not about.get("label") and told.get(name):
             about["label"] = str(told[name])
@@ -372,7 +382,27 @@ def to_frame(frame: Item) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     if left:
         named = ", ".join(left[:3]) + (f" and {len(left) - 3} more" if len(left) > 3 else "")
         notes.append(f"{named} {'was' if len(left) == 1 else 'were'} left out: {'it holds' if len(left) == 1 else 'they hold'} something other than one value for each case, such as shapes on a map.")
+    if clock:
+        notes.append(f"{', '.join(clock[:3])}{f' and {len(clock) - 3} more' if len(clock) > 3 else ''}: R kept no time zone with {'this' if len(clock) == 1 else 'these'}, so the times are by this computer's clock, as R would show them.")
     return df, known, notes
+
+
+def _own_clock(when: pd.Series) -> pd.Series:
+    """Moments in UTC as this computer's clock had them, which is how R shows
+    a time kept without a zone. The clock is asked once for each quarter of
+    an hour, the finest step a zone moves by."""
+    quarter = when.dt.floor("15min")
+    ahead = {q: pd.Timedelta(seconds=_ahead(q)) for q in quarter.dropna().unique()}
+    return (when + pd.to_timedelta(quarter.map(ahead))).dt.tz_localize(None)
+
+
+def _ahead(moment: pd.Timestamp) -> int:
+    """How many seconds this computer's clock was ahead of UTC then."""
+    try:
+        return time.localtime(moment.timestamp()).tm_gmtoff
+    except (OSError, OverflowError, ValueError):                # Windows has no local time before 1970: go by the same day in a year it has
+        same = dt.datetime(1972 + moment.year % 4, moment.month, moment.day, moment.hour, moment.minute, tzinfo=dt.timezone.utc)
+        return time.localtime(same.timestamp()).tm_gmtoff
 
 
 def _names(x) -> list:
@@ -433,8 +463,10 @@ def _column(x, n: int) -> tuple[pd.Series, dict] | None:
     if "POSIXct" in classes:
         when = pd.Series(pd.to_datetime(pd.Series(values).where(pd.Series(values).abs() < 8.64e9), unit="s", errors="coerce", utc=True)).dt.round("ms")
         zone = next((w for w in x.words("tzone") if w), None)
-        try:                                        # the hour on the person's own clock, as R prints it
-            when = when.dt.tz_convert(ZoneInfo(zone)) if zone else when
+        if not zone:
+            return _own_clock(when), about
+        try:                                        # the hour in the zone it was kept with, as R prints it
+            when = when.dt.tz_convert(ZoneInfo(zone))
         except Exception:                           # noqa: BLE001  (a zone this computer does not know: the time stays in UTC)
             pass
         return when.dt.tz_localize(None), about

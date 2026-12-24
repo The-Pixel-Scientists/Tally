@@ -483,7 +483,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         facs = [n for n in preds if n not in covs and variables[n]["type"] != "date"]
         base = {"covariates": covs, "factors": facs}
         ky, ly, numeric_y = kind(y), levels(y), variables[y]["type"] == "number"
-        if cluster and numeric_y and ly > 2:
+        if cluster and numeric_y and ly > 2 and ky != "nominal":
             add("mixed", f"Cases in the same {label(cluster[0])} are alike, so a mixed model gives honest standard errors and shows how much the clusters differ.", {"dependent": [y], **base, "cluster": cluster, "slope": []})
             add("gee", "Or a population-averaged model with robust standard errors.", {"dependent": [y], **base, "cluster": cluster})
         if cluster and ly == 2:

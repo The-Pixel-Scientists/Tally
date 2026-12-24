@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Data files R saved (rfiles.py), made by reference/make_r_files.R."""
 
+import datetime as dt
 import gzip
 import struct
+import time
 from pathlib import Path
 
 import numpy as np
@@ -91,3 +93,53 @@ def test_a_file_that_unpacks_past_the_limit_is_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(rfiles.memory, "upload_limit", lambda: 100_000)
     with pytest.raises(Problem, match="larger than Tally can open"):
         read_upload(written(tmp_path, gzip.compress(b"X\n" + bytes(200_000))), "x.rds")
+
+
+def r_file(tmp_path, code: bytes) -> str:
+    path = tmp_path / "made.rds"
+    path.write_bytes(b"X\n" + code)
+    return str(path)
+
+
+def whole(*xs: int) -> bytes:
+    return b"".join(x.to_bytes(4, "big", signed=True) for x in xs)
+
+
+def words(*xs: str) -> bytes:
+    return whole(16, len(xs)) + b"".join(whole(9 | 64 << 12, len(x)) + x.encode() for x in xs)
+
+
+def symbol(x: str) -> bytes:
+    return whole(1, 9 | 64 << 12, len(x)) + x.encode()
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows takes its clock's zone from its settings alone")
+def test_a_time_kept_without_a_zone_is_by_this_computers_clock(tmp_path, monkeypatch):
+    # data.frame(at = as.POSIXct(c("2026-07-01", "2026-01-01 09:30"))), saved in London
+    at = [dt.datetime(2026, 6, 30, 23, tzinfo=dt.timezone.utc).timestamp(), dt.datetime(2026, 1, 1, 9, 30, tzinfo=dt.timezone.utc).timestamp()]
+    column = whole(14 | 0x300, 2) + struct.pack(">2d", *at) + whole(0x402) + symbol("class") + words("POSIXct", "POSIXt") + whole(0x402) + symbol("tzone") + words("") + whole(254)
+    path = r_file(tmp_path, whole(2, 0x40300, 0x20300) + whole(19 | 0x300, 1) + column + whole(0x402) + symbol("names") + words("at")
+                  + whole(0x402) + symbol("class") + words("data.frame") + whole(0x402) + symbol("row.names") + whole(13, 2, -2147483648, -2) + whole(254))
+    frame = next(iter(rfiles.frames(path).values()))
+    try:
+        monkeypatch.setenv("TZ", "Europe/London")
+        time.tzset()
+        df, _, notes = rfiles.to_frame(frame)
+        assert df["at"].astype(str).tolist() == ["2026-07-01 00:00:00", "2026-01-01 09:30:00"]
+        assert "no time zone" in notes[0] and notes[0].startswith("at:")
+        monkeypatch.setenv("TZ", "UTC")
+        time.tzset()
+        assert rfiles.to_frame(frame)[0]["at"].astype(str).tolist() == ["2026-06-30 23:00:00", "2026-01-01 09:30:00"]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_a_sequence_that_would_fill_the_memory_is_refused(tmp_path, monkeypatch):
+    # list(1:1e6), which R keeps in 1 to a million's two ends
+    info = whole(2) + symbol("compact_intseq") + whole(2) + symbol("base") + whole(2) + whole(13, 1, 13) + whole(254)
+    path = r_file(tmp_path, whole(3, 0x40300, 0x30500, 5) + b"UTF-8" + whole(238) + info + whole(14, 3) + struct.pack(">3d", 1e6, 1, 1) + whole(254))
+    assert len(next(iter(rfiles.read_objects(path).values())).values) == 1_000_000
+    monkeypatch.setattr(rfiles.memory, "upload_limit", lambda: 1_000_000)
+    with pytest.raises(rfiles.ReadError, match="1,000,000 numbers"):
+        rfiles.read_objects(path)

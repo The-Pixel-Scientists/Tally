@@ -944,6 +944,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
             r = proc.fn(c, spec["slots"], spec["options"])
+            warned = [] if c is None else [*few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]
             try:
                 r.r = rsketch.write(proc, c, spec["slots"], spec["options"])
             except Exception:                       # a result is worth more than the lines beside it
@@ -951,7 +952,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
                     raise
                 logging.getLogger(__name__).exception("the R for %s could not be written", proc.id)
             if c is not None:                       # first, before any figure they bear on
-                r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in [*few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]]
+                r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in warned]
             return r
         except Problem:
             raise

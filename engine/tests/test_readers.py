@@ -10,7 +10,7 @@ import pytest
 
 from conftest import data
 from tally_engine import readers
-from tally_engine.datasets import Problem, read_upload
+from tally_engine.datasets import Problem, export_frame, read_upload
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
 
 NS = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
@@ -104,6 +104,16 @@ def test_a_workbook_with_one_sheet_of_data_asks_nothing(tmp_path, client):
     got = client.post("/files/open", json={"path": path}).json()["file"]
     assert got["name"] == "Survey" and got["rows"] == 2
     assert client.post("/files/open", json={"path": path}).json()["already_open"]
+
+
+def test_a_workbook_tally_made_opens_at_its_data(tmp_path):
+    path = tmp_path / "s.xlsx"
+    df = pd.DataFrame({"id": [1, 2], "score": [4, 5]})
+    meta = {"variables": [{"name": n, "label": "", "measure": "scale", "type": "number", "values": {}, "missing": []} for n in df], "name": "s"}
+    path.write_bytes(export_frame(df, meta, "xlsx", False)[0])
+    assert openpyxl.load_workbook(path).sheetnames == ["Data", "Variables"]
+    got, _, details = read_upload(str(path), "s.xlsx")
+    assert list(got.columns) == ["id", "score"] and "table" not in details
 
 
 def test_a_spreadsheet_with_several_sheets_asks_which(tmp_path):
