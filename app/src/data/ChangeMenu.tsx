@@ -2,7 +2,8 @@
 //
 // The Change menu on the Data workspace: every change in changes.ts, in its
 // group, each opening its dialog, and the two with a dialog of their own:
-// SPSS syntax and adding from another file.
+// SPSS syntax and adding from another file. Sorting open-text answers has a
+// view of its own in the workspace.
 
 import { DropdownMenu } from 'radix-ui';
 import { useRef, useState } from 'react';
@@ -21,7 +22,7 @@ import { msg, t, tr } from '../i18n/index.ts';
 const GROUPS = [msg('Make variables'), msg('Cases'), msg('How the file is read'), msg('Tidy')] as const;
 const itemClassName = 'flex cursor-default items-center rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
 
-export function ChangeMenu({ file }: { file: DataFile }) {
+export function ChangeMenu({ file, onSort }: { file: DataFile; onSort: () => void }) {
   const [open, setOpen] = useState<Change | 'syntax' | 'add' | null>(null);
   // The dialog opens from a menu item that is gone by the time it closes, so
   // focus goes back to the Change button rather than to the page.
@@ -46,6 +47,11 @@ export function ChangeMenu({ file }: { file: DataFile }) {
                     {tr(c.title)}…
                   </DropdownMenu.Item>
                 ))}
+                {group === 'Make variables' && (
+                  <DropdownMenu.Item onSelect={onSort} className={itemClassName}>
+                    {t('Sort open-text answers')}…
+                  </DropdownMenu.Item>
+                )}
                 {group === 'Cases' && (
                   <DropdownMenu.Item onSelect={() => setOpen('add')} className={itemClassName}>
                     {t('Add cases or variables from another file')}…

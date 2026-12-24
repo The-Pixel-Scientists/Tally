@@ -295,6 +295,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       find(id);
       return [];
     },
+    answers: async () => {
+      throw cannot('sort answers');
+    },
     lineUp: async () => {
       throw cannot('compare two files');
     },

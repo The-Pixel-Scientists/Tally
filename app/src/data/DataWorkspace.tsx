@@ -14,6 +14,8 @@ import { ChangeMenu } from './ChangeMenu.tsx';
 import { CheckView, checkCount, useCheck } from './CheckView.tsx';
 import { DownloadMenu } from './DownloadMenu.tsx';
 import { DataGrid } from './DataGrid.tsx';
+import { SortAnswers } from './SortAnswers.tsx';
+import { useUnsavedSortings } from './sortDrafts.ts';
 import { StepsView } from './StepsView.tsx';
 import { VariablesView } from './VariablesView.tsx';
 import { plural, t } from '../i18n/index.ts';
@@ -38,6 +40,8 @@ function OpenFile({ file }: { file: DataFile }) {
   const { transform, steps, unsaved } = useStore();
   const [labels, setLabels] = useState(true);
   const [tab, setTab] = useState('cases');
+  const waiting = useUnsavedSortings();
+  const [sorting, setSorting] = useState(() => waiting.some((s) => s.file === file.id));
   const { check, error } = useCheck(file);
   const count = checkCount(check);
   const made = steps.length + (file.earlier?.length ?? 0);
@@ -50,6 +54,7 @@ function OpenFile({ file }: { file: DataFile }) {
     { id: 'variables', label: t('Variables'), icon: 'table' },
     { id: 'check', label: t('Data check'), icon: 'check' },
     { id: 'steps', label: made ? `${t('Steps')} (${made})` : t('Steps'), icon: 'steps' },
+    ...(sorting ? [{ id: 'sort', label: t('Sort answers'), icon: 'edit' as const }] : []),
   ];
 
   return (
@@ -89,7 +94,13 @@ function OpenFile({ file }: { file: DataFile }) {
               </label>
             )}
             <DownloadMenu file={file} />
-            <ChangeMenu file={file} />
+            <ChangeMenu
+              file={file}
+              onSort={() => {
+                setSorting(true);
+                setTab('sort');
+              }}
+            />
           </div>
         }
       >
@@ -121,6 +132,18 @@ function OpenFile({ file }: { file: DataFile }) {
       <Primitive.Content value="steps" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <StepsView file={file} />
       </Primitive.Content>
+      {sorting && (
+        <Primitive.Content value="sort" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
+          <SortAnswers
+            key={file.id}
+            file={file}
+            onClose={() => {
+              setTab('cases');
+              setSorting(false);
+            }}
+          />
+        </Primitive.Content>
+      )}
     </Primitive.Root>
   );
 }

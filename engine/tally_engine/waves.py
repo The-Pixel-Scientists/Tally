@@ -471,6 +471,9 @@ def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, emptied, unl
     only_there = [c.name for c in plan.new if c.name == c.there]
     if only_there:
         say(f"Only in the added file, so missing for the cases here: {named(only_there)}.")
+    waiting = sorted({v["sorted_from"]["into"] for v in meta["variables"] if v.get("sorted_from") and v["name"] not in gone})
+    if waiting:
+        say(f"Sorted by hand here, so the added answers are still to be sorted: {named(waiting)}. Open Sort answers again afterwards.")
     weight = meta.get("weight")
     if weight and weight not in gone:
         theirs = f" It is weighted by {other_meta['weight']} there." if other_meta.get("weight") else ""

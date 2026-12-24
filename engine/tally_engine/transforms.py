@@ -16,7 +16,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import duck, survey, syntax, textfiles, waves
+from . import duck, opentext, survey, syntax, textfiles, waves
 from .datasets import BASES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
@@ -455,6 +455,9 @@ def edit_variable(meta, df, o):
             matched["start"] = new_name if matched["start"] == n else matched["start"]
             for m in matched["margins"]:
                 m["vars"] = [new_name if v == n else v for v in m["vars"]]
+        for made in [v["sorted_from"] for v in meta["variables"] if v.get("sorted_from")]:         # answers sorted by hand (opentext.py)
+            made["var"] = new_name if made["var"] == n else made["var"]
+            made["into"] = new_name if made["into"] == n and not made["many"] else made["into"]
         if meta.get("filter") and n in _safe_names(meta["filter"]["expr"]):
             meta["filter"]["expr"] = re.sub(rf"\b{re.escape(n)}\b", new_name, meta["filter"]["expr"])
         return {"df": df.rename(columns={n: new_name}), "known": {new_name: var}, "say": f"{n} renamed {new_name}."}
@@ -886,7 +889,7 @@ OPS = {
     "variable": edit_variable, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates,
-    "base": base_for_percentages, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "base": base_for_percentages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base"}
 

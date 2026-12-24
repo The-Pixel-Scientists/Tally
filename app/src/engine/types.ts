@@ -375,6 +375,31 @@ export interface SpecWarning extends Caution {
   slot?: string;
 }
 
+/** The different answers to a text question, most given first, and the categories a sorting has them in. */
+export interface OpenAnswers {
+  var: string;
+  /** The sorting these categories are from, or null for none yet. */
+  into: string | null;
+  many: boolean;
+  /** Every sorting of this question the file holds. */
+  sortings: { into: string; many: boolean }[];
+  categories: { code: number; label: string }[];
+  /** Cases with an answer, and without one. */
+  cases: number;
+  blank: number;
+  /** Cases with an answer that came after the sorting was saved, as with a new wave: saving again sorts them. */
+  behind: number;
+  answers: OpenAnswer[];
+}
+
+/** One answer, however it was spaced and capitalised. */
+export interface OpenAnswer {
+  key: string;
+  text: string;
+  cases: number;
+  codes: number[];
+}
+
 /** How another file would line up with this one: what a person must settle (or may want to), and what will be done, in words. */
 export interface LineUp {
   shared: number;
