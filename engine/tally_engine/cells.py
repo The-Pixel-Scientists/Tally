@@ -128,7 +128,7 @@ def put(meta: dict, df: pd.DataFrame, at: dict, rows: list[list[str]], pasted: b
         heads, rows = [h.strip() for h in rows[0]], rows[1:]
     if row + len(rows) > had:
         df = df.reset_index(drop=True).reindex(range(row + len(rows)))
-    taken = {n for i, n in enumerate(here) if not (heads and first <= i < first + width and OWN_NAME.match(n))}
+    taken = {n.lower() for i, n in enumerate(here) if not (heads and first <= i < first + width and OWN_NAME.match(n))}
     known, columns = {}, {c: df[c] for c in here}
     for name in _new_names(taken | set(here), first + width - len(here)):       # the new variables, and any passed over to get to them
         columns[name] = pd.Series(np.nan, index=df.index)

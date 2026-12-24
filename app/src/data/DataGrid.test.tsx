@@ -338,6 +338,33 @@ describe('Naming a variable from its heading (#414)', () => {
     await user.click(await screen.findByRole('menuitem', { name: /^Labels, measure/ }));
     expect(await screen.findByRole('dialog', { name: 'Describe gender' })).toBeTruthy();
   });
+
+  it('keeps the keys of the right-click menu from the cells behind it', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    await loaded();
+    screen.getByRole('grid').focus();
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: 'gender: sort ascending' }) });
+    const rename = await screen.findByRole('menuitem', { name: /^Rename/ });
+    await user.keyboard('{Delete}{Backspace}');
+    expect(transform).not.toHaveBeenCalled();
+    rename.focus();
+    await user.keyboard('{Enter}');
+    const box = await screen.findByRole('textbox', { name: 'New name for gender' });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    expect(screen.queryByRole('textbox', { name: /case 1/i })).toBeNull();
+  });
+
+  it('sends a name once when Enter saves it', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    await loaded();
+    await user.dblClick(screen.getByRole('button', { name: 'age: sort ascending' }));
+    await user.keyboard('years{Enter}');
+    expect(await screen.findByRole('button', { name: 'years: sort ascending' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('grid'));
+    expect(transform.mock.calls.filter((c) => c[1].op === 'cells')).toHaveLength(1);
+  });
 });
 
 describe('A wide file', () => {

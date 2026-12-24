@@ -1147,7 +1147,7 @@ def _head(meta, df, o):
     old = here[at] if at < len(here) else None
     taken = set(here) - {old}
     fits = NAME_RE.match(words) and safe_var_name(words, set()) == words
-    name, label = (_name(words, taken), "") if fits else name_and_label(words, taken)
+    name, label = (_name(words, taken), "") if fits else name_and_label(words, {n.lower() for n in taken})
     if old is not None:
         kept = _vars(meta)[old].get("label")
         out = edit_variable(meta, df, {"name": old, "rename": name, **({"label": label} if label and not kept else {})})

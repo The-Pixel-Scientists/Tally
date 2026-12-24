@@ -153,6 +153,17 @@ def test_a_column_is_named_from_its_heading(client, new):
     assert client.post(f"{new}/undo").status_code == 200
 
 
+def test_the_same_question_twice_makes_two_names(client, new):
+    """Names are compared without regard to capitals, typed over a heading or
+    pasted above some answers."""
+    for column in (0, 1):
+        client.post(f"{new}/transform", json={"op": "cells", "heading": {"column": column, "name": "How often do you go out?"}}).raise_for_status()
+    assert held(client, new)[0] == ["How_often_do_you_go_out", "How_often_do_you_go_out_2"]
+    put(client, new, 0, 2, text="How often do you go out?\tAge\n3\t44\n1\t31\n")
+    names = held(client, new)[0]
+    assert names[2:] == ["How_often_do_you_go_out_3", "Age"]
+
+
 def test_the_codes_found_are_there_to_be_labelled(client, new):
     put(client, new, 0, 0, text="2\n1\n2\n9\n")
     assert client.get(new).json()["file"]["variables"][0]["stats"]["few"] == [1, 2, 9]

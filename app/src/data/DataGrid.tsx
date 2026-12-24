@@ -475,6 +475,8 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                     <ContextMenu.Portal>
                       <ContextMenu.Content
                         collisionPadding={8}
+                        // The menu is drawn elsewhere on the page but is still inside the grid to React, which would take its keys for typing in a cell.
+                        onKeyDown={(e) => e.stopPropagation()}
                         onCloseAutoFocus={(e) => {
                           e.preventDefault();
                           if (!chosen.current) scroller.current?.focus({ preventScroll: true });
@@ -626,6 +628,8 @@ function HeadingEditor({ label, text, onSave, onStop }: { label: string; text: s
           onStop(true);
         } else if (e.key === 'Enter' || e.key === 'Tab') {
           e.preventDefault();
+          // Set first: saving moves the keyboard, and leaving the box would save the name a second time.
+          done.current = true;
           done.current = onSave(e.currentTarget.value, e.key === 'Enter' ? 'cases' : e.shiftKey ? -1 : 1);
         }
       }}
