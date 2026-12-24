@@ -657,11 +657,11 @@ def letters_note(ctx, groups: int, adjust: str, means: bool = False, shares: boo
         Opt("compare", "Compare the groups' percentages, pair by pair", "check", False,
             hint="A two-proportion z-test on each answer, for up to six groups. On a weighted file it uses the groups' effective sample sizes, as many survey reports do"),
         letters_option("percentage"),
-        Opt("ci", "95% confidence intervals for the column percentages", "check", False,
-            hint="Each column is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method"),
+        Opt("ci", "95% confidence intervals for the percentages", "check", False,
+            hint="For the percentages within each column, or within each row when only row percentages are ticked: each is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method"),
         Opt("chart", "Clustered bar chart", "check", True),
         Opt("mosaic", "Mosaic plot", "check", False,
-            hint="Each group is a column as wide as its share of the cases, split by the share giving each answer within it. For up to 8 answers and 12 groups"),
+            hint="The groups are the columns, or the rows when only row percentages are ticked. Each group is a column as wide as its share of the cases, split by the share giving each answer within it. For up to 8 answers and 12 groups"),
     ],
     about="A two-way table with percentages, the chi-square test and measures of association.",
 )
@@ -684,8 +684,10 @@ def crosstabs(ctx, slots, o):
             _one_crosstab(ctx, res, part, rname, cname, o, f"{ctx.short(layer)} = {layer_label}" if layer else "")
     names = slots["rows"] + slots["cols"]
     r0, c0 = slots["rows"][0], slots["cols"][0]
+    across = ("print(100 * table.div(table.sum(axis=1), axis=0))  # weighted row percentages" if "row" in o["percentages"] and "col" not in o["percentages"]
+              else "print(100 * table / table.sum())  # weighted column percentages")
     res.code = ctx.code_intro(names, ctx.counted_codes(names)) + "from scipy import stats\n" + (
-        f"table = df.pivot_table(index={r0!r}, columns={c0!r}, values={ctx.weight!r}, aggfunc='sum', fill_value=0)\nprint(100 * table / table.sum())  # weighted column percentages\n# The test is Rao and Scott's second-order correction (R: survey::svychisq).\n"
+        f"table = df.pivot_table(index={r0!r}, columns={c0!r}, values={ctx.weight!r}, aggfunc='sum', fill_value=0)\n{across}\n# The test is Rao and Scott's second-order correction (R: survey::svychisq).\n"
         if ctx.weighted else
         f"table = pd.crosstab(df[{r0!r}], df[{c0!r}])\nprint(table)\nchi2, p, dof, expected = stats.chi2_contingency(table, correction=False)\nprint(chi2, dof, p)\nprint('Cramér\\'s V', np.sqrt(chi2 / (table.values.sum() * (min(table.shape) - 1))))\n")
     return res
@@ -739,6 +741,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     expected = np.outer(table.sum(axis=1), table.sum(axis=0)) / table.sum()
     with np.errstate(divide="ignore", invalid="ignore"):
         adj = (table - expected) / np.sqrt(expected * (1 - table.sum(axis=1, keepdims=True) / table.sum()) * (1 - table.sum(axis=0, keepdims=True) / table.sum()))
+    # The groups compared are the columns, or the rows when the percentages asked for are within rows only. The
+    # intervals, the letters, the charts and the words all follow them, so that they are of the percentages shown.
+    within_rows = "row" in o["percentages"] and "col" not in o["percentages"]
     lines = []
     if o["counts"]:
         lines.append(("Count", "n", table, table.sum(axis=1), table.sum(axis=0), table.sum()))
@@ -750,17 +755,17 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             lines.append((f"% within {ctx.short(rname, WHOLE_LABEL)}", "pct", 100 * table / rt[:, None], np.full(R, 100.0), 100 * ct / tot, 100.0))
         if "col" in o["percentages"]:
             lines.append((f"% within {ctx.short(cname, WHOLE_LABEL)}", "pct", 100 * table / ct[None, :], 100 * rt / tot, np.full(C, 100.0), 100.0))
+        if o.get("ci"):                                    # right under the percentages they are for
+            blank = np.full(R if within_rows else C, np.nan)
+            ends = column_intervals(ctx, ci, ri, w, table.T, counts.T) if within_rows else column_intervals(ctx, ri, ci, w, table, counts)
+            for label, end in zip(("95% CI from", "to"), ends):
+                lines.append((label, "pct", 100 * end[:, :R].T, blank, 100 * end[:, R], np.nan) if within_rows else (label, "pct", 100 * end[:, :C], 100 * end[:, C], blank, np.nan))
         if "total" in o["percentages"]:
             lines.append(("% of total", "pct", 100 * table / tot, 100 * rt / tot, 100 * ct / tot, 100.0))
-    if o.get("ci"):
-        ci_lo, ci_hi = column_intervals(ctx, ri, ci, w, table, counts)
-        lines.append(("95% CI from", "pct", 100 * ci_lo[:, :C], 100 * ci_lo[:, C], np.full(C, np.nan), np.nan))
-        lines.append(("to", "pct", 100 * ci_hi[:, :C], 100 * ci_hi[:, C], np.full(C, np.nan), np.nan))
     if o["residuals"]:
         lines.append(("Adjusted residual", "num1", adj, np.full(R, np.nan), np.full(C, np.nan), np.nan))
     if not lines:
         lines.append(("Count", "n", table, rt, ct, tot))
-    within_rows = "row" in o["percentages"] and "col" not in o["percentages"]     # the groups compared run down the side
     by, answers, group_of = (rname, table.T, ri) if within_rows else (cname, table, ci)
     letters = o.get("letters", "none") != "none"
     if letters and not {"row", "col"} & set(o["percentages"]):          # none on show to put them under
@@ -783,7 +788,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     for i in range(R + 1):
         starts.append(len(rows))
         for label, fmt, cells, rtot, ctot, grand in lines:
-            if i == R and label in ("95% CI from", "to", HIGHER):
+            if i == R and (label == HIGHER or label in ("95% CI from", "to") and not within_rows):
                 continue                # the Total row's column percentages are all 100: nothing to put an interval on, or to compare
             row = {"row": sides[i] if i < R else "Total", "stat": label, "_format": fmt, "_total": i == R}
             for j in range(C):
@@ -814,7 +819,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
                 rows.append({"row": "Base", "stat": label, "_format": "int", **{f"c{j}": per[j] for j in range(C)}, "total": whole})
         notes.append("Effective n is the effective sample size: what a group's cases are worth once their weights are unequal, (sum of weights)² / sum of squared weights. Judge a small group by it.")
     if o.get("ci"):
-        notes.append(f"Intervals are for the % within {ctx.short(cname, WHOLE_LABEL)}, each group of it a part of the sample (the Total column: all the cases in the table): "
+        notes.append(f"Intervals are for the % within {ctx.short(by, WHOLE_LABEL)}, each group of it a part of the sample (the Total {'row' if within_rows else 'column'}: all the cases in the table): "
                      + ("made on the logit scale from linearised standard errors, with each group's own design degrees of freedom." if ctx.weighted else "Wilson's method."))
     if given:
         notes.append(letters_note(ctx, len(size), o["letters"]))
@@ -944,23 +949,27 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
                       ["Binomial distribution used. It asks whether the share giving each answer changed between the two occasions."])
         else:
             res.notice("McNemar's test needs a 2 by 2 table of the same two answers on two occasions, without a weight.")
-    if o["chart"] and R <= 12 and C <= 8:
-        with np.errstate(divide="ignore", invalid="ignore"):
-            share = 100 * table / ct[None, :]
-        errors = [[[100 * ci_lo[i, j], 100 * ci_hi[i, j]] for i in range(R)] for j in range(C)] if o.get("ci") else None      # design-based with a weight on
-        res.chart(told(bar_chart(title, rl, [{"name": cl[j], "values": [float(share[i, j]) for i in range(R)]} for j in range(C)], y_label=f"% within {ctx.short(cname, 30)}", suffix="%",
-                                 horizontal=max(len(x) for x in rl) > 18, errors=errors),
-                       **crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), counts.sum(axis=0), p_main)))
-    if o.get("mosaic") and R <= 8 and C <= 12 and table.sum() > 0:
-        with np.errstate(divide="ignore", invalid="ignore"):
-            share = 100 * table / ct[None, :]
-        widths = [float(100 * ct[j] / table.sum()) for j in range(C)]
-        heights = [[float(share[i, j]) if ct[j] > 0 else 0.0 for i in range(R)] for j in range(C)]
-        words = crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), counts.sum(axis=0), p_main)
-        words["description"] = (f"A mosaic of {ctx.short(rname)} by {ctx.short(cname)}: a column for each of {len(cl)} groups, as wide as its share of the cases ("
-                                + listed([(c, w) for c, w in zip(cl, widths)], most=len(cl)) + "), split into the % giving each of "
-                                + f"{len(rl)} answers within it.")
-        res.chart(told(mosaic_chart(title, rl, cl, widths, heights, x_label=ctx.short(cname, 30), y_label=f"% within {ctx.short(cname, 30)}"), **words))
+    # As the words above: an answer to a line, a group to a column.
+    answers, cases, what, al, gl = (table.T, counts.sum(axis=1), cname, cl, rl) if within_rows else (table, counts.sum(axis=0), rname, rl, cl)
+    A, G = answers.shape
+    size = answers.sum(axis=0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        share = 100 * answers / size[None, :]
+    words = crosstab_words(share, al, gl, ctx.short(what), ctx.short(by), cases, p_main)
+    if o["chart"] and (A <= 12 and G <= 8 or within_rows and G <= 12 and A <= 8):
+        def bar(a, g):
+            return float(share[a, g]), [100 * ends[0][a, g], 100 * ends[1][a, g]] if o.get("ci") else None      # design-based with a weight on
+        by_answer = G <= 8              # the answers along the axis and a bar for each group; or, with many groups, the other way about
+        along, names, bars = (al, gl, [[bar(a, g) for a in range(A)] for g in range(G)]) if by_answer else (gl, al, [[bar(a, g) for g in range(G)] for a in range(A)])
+        res.chart(told(bar_chart(title, along, [{"name": n, "values": [v for v, _ in line]} for n, line in zip(names, bars)], y_label=f"% within {ctx.short(by, 30)}", suffix="%",
+                                 horizontal=max(len(x) for x in along) > 18, errors=[[e for _, e in line] for line in bars] if o.get("ci") else None), **words))
+    if o.get("mosaic") and A <= 8 and G <= 12 and table.sum() > 0:
+        widths = [float(100 * s / table.sum()) for s in size]
+        heights = [[float(share[a, g]) if size[g] > 0 else 0.0 for a in range(A)] for g in range(G)]
+        words["description"] = (f"A mosaic of {ctx.short(what)} by {ctx.short(by)}: a column for each of {G} groups, as wide as its share of the cases ("
+                                + listed(list(zip(gl, widths)), most=G) + "), split into the % giving each of "
+                                + f"{A} answers within it.")
+        res.chart(told(mosaic_chart(title, al, gl, widths, heights, x_label=ctx.short(by, 30), y_label=f"% within {ctx.short(by, 30)}"), **words))
     elif o.get("mosaic"):
         res.notice("A mosaic plot is drawn for up to 8 answers and 12 groups.", "info")
 

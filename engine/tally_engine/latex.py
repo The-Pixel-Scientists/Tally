@@ -199,7 +199,7 @@ def to_latex(report: dict, images: dict[str, bytes]) -> bytes:
     for b in report["blocks"]:
         kind = b["kind"]
         if kind == "heading":
-            body += [("\\section*{" if b["level"] == 1 else "\\subsection*{") + tex(b["text"]) + "}", ""]
+            body += [("\\section*{", "\\subsection*{", "\\subsubsection*{")[b["level"] - 1] + tex(b["text"]) + "}", ""]
         elif kind == "paragraph":
             body += [tex(b["text"]), ""]
         elif kind == "note":

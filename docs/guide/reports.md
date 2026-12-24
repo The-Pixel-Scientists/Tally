@@ -50,7 +50,8 @@ report:
 
 - **Heading** and **Note** add your own headings and notes after the item
   you are reading. A heading starts a section: everything up to the next
-  heading.
+  heading. A heading at the very top, above your first section, is
+  the title of what you download.
 - **Move** an item with its arrow buttons, or Alt+Up and Alt+Down. On a
   heading, Alt+Shift+Up and Alt+Shift+Down move the whole section.
 - **Notes** take bold, italics, lists and links. **Quote a figure** in the
@@ -87,7 +88,7 @@ In the desktop app you choose where it is saved; in a browser it downloads.
 | Word document | Headings as headings, tables as real tables and charts as pictures with their descriptions as alternative text. Ready to edit. |
 | PDF (desktop app) | Laid out to print or share, and tagged so a screen reader can follow it. Made by Typst inside Tally. A PDF is refused if a chart has no description. |
 | Excel workbook | One sheet for each result, its tables as cells. |
-| Slides | A 16:9 deck with one slide for each chart, its headline as the title and its description in the speaker notes, and tables split across slides. It uses nothing that only PowerPoint has, so it opens the same in Keynote, Google Slides and LibreOffice. |
+| Slides | A 16:9 deck: a slide for each heading of your own, one for what each result found, and one for each chart and table, with short tables together and long ones split. A chart has its headline as the title, and its description and data in the speaker notes. It uses nothing that only PowerPoint has, so it opens the same in Keynote, Google Slides and LibreOffice. |
 | Web page | One file that opens in any browser. Charts and colours follow the reader's light or dark setting, and print in light. |
 | Slide pictures | A zip of every chart as a 1920 by 1080 picture, numbered in the Report's order, with a text file of each picture's description to use as its alternative text. For a slide tool that does not open a deck. |
 | Python script | A script that works every result out again from the data, using Tally's engine. **Python script with the engine** packs the two together to run anywhere. |

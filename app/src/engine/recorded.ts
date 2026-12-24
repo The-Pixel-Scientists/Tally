@@ -220,7 +220,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       const list = results.get(id) ?? [];
       const byId = new Map(list.map((r) => [r.id, r]));
       if (order.length !== list.length || new Set(order).size !== order.length || order.some((o) => !byId.has(o)))
-        throw new EngineError('Name every item in the output once, in the order wanted. The output may have changed: fetch it again.', 400);
+        throw new EngineError('The Report has changed since, so nothing was moved. Try again.', 400);
       const next = order.map((o) => byId.get(o)!);
       results.set(id, next);
       return copy(next);

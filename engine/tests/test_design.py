@@ -234,6 +234,24 @@ def test_intervals_on_a_crosstabs_column_percentages(sd, sw, s):
 
 # ---------------------------------------------------------------- tests of means
 
+@pytest.mark.parametrize("which", ["sd", "sw", "s"])
+def test_row_percentages_have_intervals_and_a_chart_of_their_own(request, which):
+    """With only row percentages asked for, each row is a group: its
+    intervals and its chart are those of the table turned on its side."""
+    s = request.getfixturevalue(which)
+    rows = s.run("crosstabs", {"percentages": ["row"], "ci": True}, rows=["gender"], cols=["region"])
+    turned = s.run("crosstabs", {"percentages": ["col"], "ci": True}, rows=["region"], cols=["gender"])
+
+    def ends(out, title):
+        return {(r["row"], k): v for r in out.table(title)["rows"] if r["stat"] in ("95% CI from", "to") for k, v in r.items() if (k == "total" or k[0] == "c" and k[1:].isdigit()) and v is not None}, [r["stat"] for r in out.table(title)["rows"]]
+    a, stats = ends(rows, "gender by region")
+    b, _ = ends(turned, "region by gender")
+    assert a and sorted(round(v, 9) for v in a.values()) == sorted(round(v, 9) for v in b.values())
+    assert stats[1:4] == ["% within Gender", "95% CI from", "to"]
+    mine, theirs = rows.charts()[0], turned.charts()[0]
+    assert (mine["categories"], mine["series"], mine["errors"], mine["y_label"]) == (theirs["categories"], theirs["series"], theirs["errors"], theirs["y_label"])
+
+
 def test_t_tests(sd):
     r = R["ttest_one"]
     row = sd.run("ttest_one", {"value": 60}, vars=["score1"]).table("Test against")["rows"][0]
@@ -589,7 +607,7 @@ def test_letters_name_the_columns_a_figure_is_higher_than(s, sw):
     # They sit under the percentages they compare: with both kinds on show, the columns'.
     both = s.run("crosstabs", {"letters": "bonferroni", "percentages": ["row", "col", "total"], "residuals": True, "ci": True}, **slots)
     assert letters(both, "q1 by q2", "4") == adjusted
-    assert [x["stat"] for x in both.table("q1 by q2")["rows"] if x["row"] == "4"][:5] == ["Count", "% within q1", "% within q2", "Higher than", "% of total"]
+    assert [x["stat"] for x in both.table("q1 by q2")["rows"] if x["row"] == "4"][:5] == ["Count", "% within q1", "% within q2", "Higher than", "95% CI from"], "each under what it is for"
     for kinds in ([], ["total"]):
         neither = s.run("crosstabs", {"letters": "bonferroni", "percentages": kinds}, **slots)
         assert not [x for x in neither.table("q1 by q2")["rows"] if x["stat"] == "Higher than"] and any("Tick one of them" in n for n in neither.notices())

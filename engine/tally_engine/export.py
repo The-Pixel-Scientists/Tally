@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import html
 import io
+import math
 import re
 
 from .datasets import Problem, formulas_as_text
@@ -23,6 +24,19 @@ TITLE = "Tally output"
 def title_of(meta: dict) -> str:
     """A report's title: the group's, in one made for each group (bygroup.py), or a codebook's."""
     return meta.get("titled") or TITLE
+
+
+def named_first(items: list[dict], meta: dict) -> tuple[list[dict], dict]:
+    """A Report that opens with a heading of the person's own is called by
+    it, rather than by Tally's own words with theirs beneath. A heading that
+    is only the first of several sections is left where it is: one with
+    results under it before the next heading."""
+    if meta.get("titled") or not items or own(items[0]) != "heading":
+        return items, meta
+    kinds = [own(x) for x in items[1:]]
+    if "heading" in kinds and None in kinds[:kinds.index("heading")]:
+        return items, meta
+    return items[1:], {**meta, "titled": items[0]["text"]}
 
 
 def cell_text(row: dict, column: dict) -> str:
@@ -223,11 +237,14 @@ def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | N
     a checked report theme (theme.read_theme), or None for Fairfold."""
     images = images or {}
     charts = charts or {}
+    figures_from = items if figures_from is None else figures_from
     items = edited(items)
+    if fmt != "xlsx":                   # a workbook has no title: its first sheet is the heading
+        items, meta = named_first(items, meta)
     if fmt in ("docx", "xlsx", "pptx", "html"):
         items, charts = printable(items), printable(charts)
-        figures_from = None if figures_from is None else printable(figures_from)
-    figure = figures_of(figures_from if figures_from is not None else items)
+        meta, figures_from = printable(meta), printable(figures_from)
+    figure = figures_of(figures_from)
     if fmt == "docx":
         return to_docx(items, meta, images, charts, figure, theme), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"
     if fmt == "xlsx":
@@ -244,7 +261,7 @@ def export(items: list[dict], meta: dict, fmt: str, images: dict[str, bytes] | N
 
 # ---------------------------------------------------------------- report blocks
 
-def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
+def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> dict:
     """The output as the plain blocks a laid-out report is made of (the
     shell's PDF export, #96): {title, subtitle, blocks}, each block one of
     heading {level, text}, paragraph {text}, note {text}, table {caption,
@@ -257,29 +274,39 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
     in from what it drew, by key ("<result id>/<block number>"). A chart nobody has
     described keeps an empty description: a title is not alternative text,
     and the PDF export refuses such a chart in plain words rather than
-    claim it can be read out (docs/STUDIO.md)."""
+    claim it can be read out (docs/STUDIO.md).
+    marked: say too whose each block is ("of"), which the slides are laid
+    out by: "person" for a heading or a note of their own, "subtitle" for the
+    line of the chart that comes next, "chart" for what goes with the one
+    before, "context" for the line on when
+    a result was made and with what weight."""
     figure = figure or figures_of(items)
     blocks: list[dict] = []
 
-    def table(caption, columns, rows, align, note) -> None:
-        blocks.append({"kind": "table", "caption": caption, "columns": columns, "rows": rows, "note": note, **({"align": align} if align else {})})
+    def whose(what: str) -> dict:
+        return {"of": what} if marked else {}
 
+    def table(caption, columns, rows, align, note, of=None) -> None:
+        blocks.append({"kind": "table", "caption": caption, "columns": columns, "rows": rows, "note": note, **({"align": align} if align else {}), **(of or {})})
+
+    under = 0                   # results go a level down under a heading of the person's own
     for result in items:
         if own(result) == "heading":
-            blocks.append({"kind": "heading", "level": 1, "text": result["text"]})
+            under = 0 if marked else 1
+            blocks.append({"kind": "heading", "level": 1, "text": result["text"], **whose("person")})
             continue
         if own(result) == "note":
-            blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result["text"], figure)]
+            blocks += [{"kind": "paragraph", "text": line, **whose("person")} for line in plain_lines(result["text"], figure)]
             continue
-        blocks.append({"kind": "heading", "level": 1, "text": result.get("title") or "Result"})
+        blocks.append({"kind": "heading", "level": 1 + under, "text": result.get("title") or "Result"})
         note = describe_context(result)
         stamp = (result.get("at") or "")[:16].replace("T", " ")
         if note or stamp:
-            blocks.append({"kind": "note", "text": "; ".join(x for x in (stamp, note) if x)})
+            blocks.append({"kind": "note", "text": "; ".join(x for x in (stamp, note) if x), **whose("context")})
         for i, block in enumerate(result.get("blocks", [])):
             kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
-                blocks.append({"kind": "heading", "level": 2, "text": block["text"]})
+                blocks.append({"kind": "heading", "level": 2 + under, "text": block["text"]})
             elif kind in ("sentence", "text"):
                 blocks.append({"kind": "paragraph", "text": block["text"]})
             elif kind == "notice":
@@ -294,14 +321,14 @@ def to_blocks(items, meta, charts, pictures=None, figure=None) -> dict:
                 if not (said and said["description"]) and chart.get("description"):
                     said = {"description": chart["description"], "table": (said or {}).get("table")}
                 if chart.get("subtitle"):
-                    blocks.append({"kind": "note", "text": chart["subtitle"]})
+                    blocks.append({"kind": "note", "text": chart["subtitle"], **whose("subtitle")})
                 blocks.append({"kind": "chart", "key": key, "svg": ((pictures or {}).get(key) or {}).get("light", ""), "description": (said or {}).get("description") or "",
                                "caption": chart.get("headline") or "", "source": source_line(chart)})
                 t, instead = printed_data(said and said["table"])
                 if instead:
-                    blocks.append({"kind": "note", "text": instead})
+                    blocks.append({"kind": "note", "text": instead, **whose("chart")})
                 if t:
-                    table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"])
+                    table(t["caption"], t["columns"], [[line[j] if j < len(line) else "" for j in range(len(t["columns"]))] for line in t["rows"]], None, t["note"], whose("chart"))
         blocks += [{"kind": "paragraph", "text": line} for line in plain_lines(result.get("note") or "", figure)]
     return {"title": title_of(meta), "subtitle": about_words(meta, items), "blocks": blocks}
 
@@ -326,14 +353,16 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
         apply_docx(doc, theme)
     doc.add_heading(title_of(meta), level=0)
     doc.add_paragraph(about_words(meta, items))
+    under = 0                   # results go a level down under a heading of the person's own
     for result in items:
         if own(result) == "heading":
+            under = 1
             doc.add_heading(result["text"], level=1)
             continue
         if own(result) == "note":
             note_docx(doc, result["text"], figure)
             continue
-        doc.add_heading(result.get("title") or "Result", level=1)
+        doc.add_heading(result.get("title") or "Result", level=1 + under)
         note = describe_context(result)
         stamp = (result.get("at") or "")[:16].replace("T", " ")
         if note or stamp:
@@ -348,7 +377,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             before, after = after, block.get("type")
             kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
-                doc.add_heading(block["text"], level=2)
+                doc.add_heading(block["text"], level=2 + under)
             elif kind in ("sentence", "text"):
                 para = doc.add_paragraph(block["text"])
                 if before == "heading" and result["blocks"][i + 1: i + 2] and result["blocks"][i + 1].get("type") in ("table", "chart"):
@@ -390,7 +419,6 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     run = doc.add_paragraph().add_run(f)
                     run.italic = True
                     run.font.size = Pt(8.5)
-                doc.add_paragraph()
             elif kind == "chart":
                 key = f"{result.get('id')}/{i}"
                 png, said = images.get(key), charts.get(key)
@@ -411,7 +439,9 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     said = {"description": chart["description"], "table": (said or {}).get("table")}
                 if png:
                     try:
-                        shape = doc.add_picture(io.BytesIO(png), width=Cm(15))
+                        from PIL import Image
+                        shape = doc.add_picture(io.BytesIO(png), width=Cm(min(15.0, 15 * CHART_GROWS * Image.open(io.BytesIO(png)).width / CHART_PIXELS)))
+                        doc.paragraphs[-1].paragraph_format.line_spacing = 1       # or the room between lines is added for a line as tall as the chart
                         drawn = True
                         if said and said["description"]:
                             shape._inline.docPr.set("descr", said["description"])     # read out by a screen reader
@@ -437,9 +467,30 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                     run.font.size = Pt(8.5)
         if result.get("note"):
             note_docx(doc, result["note"], figure)
+    room_docx(doc)
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
+
+
+CHART_PIXELS = 1440         # how wide the page draws a full chart (exportImages.ts)
+CHART_GROWS = 1.3           # a narrower one is not blown up to the page's width, or two bars would fill half of it
+
+
+def room_docx(doc) -> None:
+    """The same room after every table and before every caption. An empty
+    paragraph is not used for it: a screen reader stops on each one."""
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+    from docx.text.paragraph import Paragraph
+
+    doc.styles["Caption"].paragraph_format.space_before = Pt(12)
+    for table in doc.tables:
+        after = table._tbl.getnext()
+        if after is None or after.tag != qn("w:p"):         # Word wants a paragraph after the last table
+            doc.add_paragraph()
+        elif not Paragraph(after, doc).style.name.startswith(("Heading", "Caption")):       # these have room of their own
+            Paragraph(after, doc).paragraph_format.space_before = Pt(6)
 
 
 def readable_docx(doc, title: str) -> None:
@@ -566,17 +617,96 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
 SLIDE_W, SLIDE_H = 12_192_000, 6_858_000      # 16:9, in EMU (33.867 cm by 19.05 cm)
 SLIDE_ROWS = 12                                # table rows on one slide before it carries on
 SLIDE_TABLE_SLIDES = 3                         # a table carries on over at most this many slides
+SLIDE_SHARED_ROWS = 10                         # rows' worth of room for short tables to share a slide in, their captions counted
+SLIDE_ROW = 370_000                            # a table row's height
 SLIDE_CHARS = 900                              # words on one slide before they carry on
+SLIDE_FOOT_CHARS, SLIDE_FOOT_LINES = 150, 4    # small print at the foot of a slide: characters to a line, and the most lines
+SLIDE_LINE = 215_000                           # a line of it
+
+
+def foot_lines(words: str) -> int:
+    """How many lines words take at the foot of a slide, near enough."""
+    return math.ceil(len(words) / SLIDE_FOOT_CHARS) if words else 0
+
+
+def rows_of_room(tables: list[dict]) -> float:
+    """The room these tables take on one slide, in rows: each has its headings, and each after the first its caption."""
+    return sum(len(t["rows"]) + 7 / 3 for t in tables) - 4 / 3
+
+
+def slide_rows(rows: list[list[str]]) -> list[list[list[str]]]:
+    """A table's rows a slide at a time. A group of rows, named on its first
+    one alone, starts the next slide rather than being cut in two, unless
+    that would leave a slide half empty."""
+    out, at = [], 0
+    while at < len(rows):
+        end = at + SLIDE_ROWS
+        if end < len(rows):
+            end = next((i for i in range(end, at + SLIDE_ROWS // 2, -1) if rows[i][:1] != [""]), end)
+        out.append(rows[at:end])
+        at = end
+    return out or [[]]
+
+
+def slide_parts(blocks: list[dict]) -> list[dict]:
+    """A report's blocks (to_blocks, marked) as the parts its slides are made
+    of: {title, own, words, seen, foot}. A part is a heading of the person's
+    own with what they wrote under it; or a result, or one group of a split
+    result, with everything it says in words together, then its charts and
+    tables. foot: small print that goes with the last of those when there
+    are no words to put it beside. What belongs to a chart is put on it: its
+    subtitle beneath it, and its data in the speaker notes, because a slide
+    of the numbers just drawn is one that nobody shows."""
+    parts: list[dict] = []
+    heading = ""
+
+    def part(title: str, own: bool = False) -> dict:
+        parts.append({"title": title, "own": own, "words": [], "seen": [], "foot": []})
+        return parts[-1]
+    subtitle, chart = "", None
+    for b in blocks:
+        kind, of = b["kind"], b.get("of")
+        if kind == "heading" and b["level"] == 1:
+            heading = b["text"]
+            part(heading, of == "person")
+        elif kind == "heading":
+            part(f"{heading}: {b['text']}")
+        elif of == "subtitle":
+            subtitle = b["text"]
+        elif of == "chart" and kind == "note":
+            chart["say"].append(b["text"])
+        elif of == "chart":
+            chart["say"].append("\n".join([b["caption"], *(", ".join(f"{c}: {v}" for c, v in zip(b["columns"], line)) for line in b["rows"]), *([b["note"]] if b["note"] else [])]))
+        elif kind in ("chart", "table"):
+            seen = {**b, "say": []}
+            if kind == "chart":
+                seen["source"], subtitle = " · ".join(x for x in (b["source"], subtitle) if x), ""
+                chart = seen
+            (parts or [part(heading)])[-1]["seen"].append(seen)
+        else:
+            at = parts[-1] if parts else None
+            if at is None or (of == "person") != at["own"]:         # the person's words between two results are a part of their own
+                at = part(next((p["title"] for p in reversed(parts) if p["own"]), ""), of == "person")
+            at["words"].append(b)
+    for p in parts:
+        p["words"].sort(key=lambda w: w["kind"] == "note")          # what was found, before the small print
+        if p["seen"] and not p["own"] and all(w["kind"] == "note" for w in p["words"]):
+            p["foot"], p["words"] = [w["text"] for w in p["words"]], []
+    return parts
 
 
 def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     """The output as slides (#100), made from the same blocks as the PDF so
-    it says the same words. Each chart has a slide of its own: its headline
-    as the slide title, the picture the page drew, with the description as
-    its alternative text and in the speaker notes, and its source beneath.
-    The shapes go in the order they are read: title, picture, source. A
-    table goes on as a plain table, carried on over up to three slides when
-    it is long (a longer one stops there and says where the rest is), and the words of a result go on a slide before its charts. Only
+    it says the same words. A heading of the person's own has a slide, with
+    what they wrote under it. Each result has one for what it says in words
+    and then one for each chart: its headline as the slide title, the
+    picture the page drew, with the description as its alternative text, and
+    its source beneath; the description and the data drawn are in the
+    speaker notes. The shapes go in the order they are read: title, picture,
+    source. A table goes on as a plain table, carried on over up to three
+    slides when it is long (a longer one stops there and says where the rest
+    is), and short tables of the same result share one. Small print that
+    does not fit under a table is in the speaker notes. Only
     the default layouts, plain text boxes, pictures and tables are used, so
     the deck opens the same in PowerPoint, Keynote, Google Slides and
     LibreOffice. A chart with no picture is named on its slide instead.
@@ -587,7 +717,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     from pptx.enum.text import PP_ALIGN
     from pptx.util import Emu, Pt
 
-    report = to_blocks(items, meta, charts, figure=figure)
+    report = to_blocks(items, meta, charts, figure=figure, marked=True)
     deck = Presentation()
     deck.slide_width, deck.slide_height = Emu(SLIDE_W), Emu(SLIDE_H)
     if theme:
@@ -595,6 +725,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
     quiet = RGBColor.from_string(theme["light"]["muted"][1:].upper()) if theme else None        # sources and notes
     margin, top = Emu(457_200), Emu(1_371_600)
     width = Emu(SLIDE_W - 2 * margin)
+    bottom = SLIDE_H - margin
 
     def slide(title: str):
         s = deck.slides.add_slide(deck.slide_layouts[5])          # "Title Only": the title is the slide's name
@@ -603,106 +734,131 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
         s.shapes.title.height = Emu(1_005_840)
         for p in s.shapes.title.text_frame.paragraphs:
             for r in p.runs:
-                r.font.size = Pt(28)
+                r.font.size = Pt(28 if len(title) <= 100 else 22)
         return s
 
-    def text_box(s, lines: list[tuple[str, int, bool]], y, height):
-        box = s.shapes.add_textbox(margin, y, width, height)
+    def text_box(s, lines: list[tuple[str, int, bool]], y, height, bold=False):
+        box = s.shapes.add_textbox(margin, Emu(int(y)), width, Emu(int(height)))
         frame = box.text_frame
         frame.word_wrap = True
         for n, (words, size, italic) in enumerate(lines):
             p = frame.paragraphs[0] if n == 0 else frame.add_paragraph()
             run = p.add_run()
             run.text = words
-            run.font.size, run.font.italic = Pt(size), italic
+            run.font.size, run.font.italic, run.font.bold = Pt(size), italic, bold or None
             if quiet is not None and (italic or size == 12):
                 run.font.color.rgb = quiet
             p.space_after = Pt(6)
         return box
 
-    def notes(s, words: str) -> None:
-        if words:
-            s.notes_slide.notes_text_frame.text = words
+    def notes(s, *words: str) -> None:
+        if any(words):
+            s.notes_slide.notes_text_frame.text = "\n\n".join(w for w in words if w)
+
+    def words_slides(title: str, blocks: list[dict]) -> None:
+        lines = [(b["text"], 14 if b["kind"] == "note" else 18, b["kind"] == "note") for b in blocks]
+        while lines:
+            take, size = [], 0
+            while lines and (not take or size + len(lines[0][0]) <= SLIDE_CHARS):
+                size += len(lines[0][0])
+                take.append(lines.pop(0))
+            text_box(slide(title), take, top, bottom - top)
+
+    def foot_of(small: list[str]) -> tuple[str, str]:
+        """The small print that fits at the foot of a slide, and the rest, for the speaker notes."""
+        fits: list[str] = []
+        small = [w if w.endswith((".", "?", "!")) or i == len(small) - 1 else w + "." for i, w in enumerate(small)]
+        for i, w in enumerate(small):
+            if foot_lines(" ".join([*fits, w])) > SLIDE_FOOT_LINES:
+                return " ".join(fits), "\n".join(small[i:])
+            fits.append(w)
+        return " ".join(fits), ""
+
+    def chart_slide(b: dict, heading: str, foot: list[str]) -> None:
+        s = slide(b["caption"] or heading)
+        under, rest = foot_of([x for x in (b["source"], *foot) if x])
+        low = bottom - SLIDE_LINE * max(foot_lines(under), 1)
+        png, drawn = images.get(b["key"]), None
+        if png:
+            try:
+                from PIL import Image
+                w, h = Image.open(io.BytesIO(png)).size
+                scale = min(width / w, (low - top) / h)
+                pw, ph = Emu(int(w * scale)), Emu(int(h * scale))
+                drawn = s.shapes.add_picture(io.BytesIO(png), Emu(int(margin + (width - pw) / 2)), top, pw, ph)
+            except (OSError, ValueError):          # not a picture Pillow can read
+                drawn = None
+        if drawn is not None:
+            drawn.name = "Chart"
+            drawn._element.nvPicPr.cNvPr.set("descr", b["description"])     # read out by a screen reader
+        else:
+            text_box(s, [(f"[Chart: {b['caption'] or heading}]", 18, True)] + ([(b["description"], 16, False)] if b["description"] else []), top, low - top)
+        if under:
+            text_box(s, [(under, 12, False)], low, bottom - low)
+        notes(s, b["description"], *b["say"], rest)
+
+    def draw_table(s, b: dict, rows: list, y, height) -> None:
+        columns = b["columns"]
+        size = 14 if len(columns) <= 5 else 12 if len(columns) <= 8 else 10
+        shape = s.shapes.add_table(len(rows) + 1, max(len(columns), 1), margin, Emu(int(y)), width, Emu(int(height)))
+        grid = shape.table
+        align = b.get("align") or ["start"] * len(columns)
+        for r, line in enumerate([columns, *rows]):
+            for c, words in enumerate(line):
+                cell = grid.cell(r, c)
+                cell.text = words
+                for p in cell.text_frame.paragraphs:
+                    p.alignment = PP_ALIGN.LEFT if align[c] == "start" else PP_ALIGN.RIGHT
+                    for run in p.runs:
+                        run.font.size, run.font.bold = Pt(size), r == 0
+        if theme:
+            table_pptx(shape, theme)
+
+    def table_slides(tables: list[dict], heading: str, foot: list[str]) -> None:
+        """One table over as many slides as it needs, or a few short ones on one."""
+        b = tables[0]
+        small = list(dict.fromkeys(x for x in (*(t["note"] for t in tables), *foot) if x))
+        pages = slide_rows(b["rows"])
+        if len(pages) > SLIDE_TABLE_SLIDES:            # nobody presents seven slides of one table: the rest is in the other downloads
+            pages = pages[:SLIDE_TABLE_SLIDES]
+            small = [f"The first {sum(map(len, pages))} of {len(b['rows'])} rows: the whole table is in the Word and Excel downloads.", *small]
+        under, rest = foot_of(small)
+        for n, part in enumerate(pages):
+            last = n == len(pages) - 1
+            s = slide(b["caption"] + (" (continued)" if n else "") if b["caption"] else heading)
+            low = bottom - (SLIDE_LINE * foot_lines(under) if last else 0)
+            draw_table(s, b, part, top, min(low - top, SLIDE_ROW * (len(part) + 1)))
+            y = top + SLIDE_ROW * (len(part) + 1)
+            for t in tables[1:]:
+                text_box(s, [(t["caption"], 16, False)], y + SLIDE_ROW / 3, SLIDE_ROW, bold=True)
+                draw_table(s, t, t["rows"], y + SLIDE_ROW * 4 / 3, SLIDE_ROW * (len(t["rows"]) + 1))
+                y += SLIDE_ROW * (len(t["rows"]) + 7 / 3)
+            if last:
+                if under:
+                    text_box(s, [(under, 12, True)], low, bottom - low)
+                notes(s, rest)
 
     title = slide(report["title"])
     text_box(title, [(report["subtitle"], 20, False)], Emu(2_743_200), Emu(1_371_600))
     if theme:
         logo_pptx(title, theme, margin, Emu(SLIDE_H - margin - LOGO_H))
 
-    heading, pending = report["title"], []
-
-    def flush() -> None:
-        while pending:
-            take, size = [], 0
-            while pending and (not take or size + len(pending[0][0]) <= SLIDE_CHARS):
-                size += len(pending[0][0])
-                take.append(pending.pop(0))
-            s = slide(heading)
-            text_box(s, take, top, Emu(SLIDE_H - top - margin))
-
-    for b in report["blocks"]:
-        kind = b["kind"]
-        if kind == "heading" and b["level"] == 1:
-            flush()
-            heading = b["text"]
-        elif kind == "heading":
-            pending.append((b["text"], 20, False))
-        elif kind == "paragraph":
-            pending.append((b["text"], 18, False))
-        elif kind == "note":
-            pending.append((b["text"], 14, True))
-        elif kind == "chart":
-            flush()
-            s = slide(b["caption"] or heading)
-            low = Emu(SLIDE_H - margin - 457_200)
-            png, drawn = images.get(b["key"]), None
-            if png:
-                try:
-                    from PIL import Image
-                    w, h = Image.open(io.BytesIO(png)).size
-                    room_w, room_h = width, low - top
-                    scale = min(room_w / w, room_h / h)
-                    pw, ph = Emu(int(w * scale)), Emu(int(h * scale))
-                    drawn = s.shapes.add_picture(io.BytesIO(png), Emu(int(margin + (room_w - pw) / 2)), top, pw, ph)
-                except (OSError, ValueError):          # not a picture Pillow can read
-                    drawn = None
-            if drawn is not None:
-                drawn.name = "Chart"
-                drawn._element.nvPicPr.cNvPr.set("descr", b["description"])     # read out by a screen reader
-            else:
-                text_box(s, [(f"[Chart: {b['caption'] or heading}]", 18, True)] + ([(b["description"], 16, False)] if b["description"] else []),
-                         top, low - top)
-            if b["source"]:
-                text_box(s, [(b["source"], 12, False)], low, Emu(457_200))
-            notes(s, b["description"])
-        elif kind == "table":
-            flush()
-            columns, rows, note = b["columns"], b["rows"], b["note"]
-            most = SLIDE_ROWS * SLIDE_TABLE_SLIDES
-            if len(rows) > most:            # nobody presents seven slides of one table: the rest is in the other downloads
-                note = " ".join(x for x in (f"The first {most} of {len(rows)} rows: the whole table is in the Word and Excel downloads.", note) if x)
-                rows = rows[:most]
-            size = 14 if len(columns) <= 5 else 12 if len(columns) <= 8 else 10
-            for start in range(0, max(len(rows), 1), SLIDE_ROWS):
-                part = rows[start:start + SLIDE_ROWS]
-                s = slide(b["caption"] + (" (continued)" if start else "") if b["caption"] else heading)
-                low = SLIDE_H - margin - (457_200 if note else 0)
-                shape = s.shapes.add_table(len(part) + 1, max(len(columns), 1), margin, top, width, Emu(min(low - top, 370_000 * (len(part) + 1))))
-                grid = shape.table
-                align = b.get("align") or ["start"] * len(columns)
-                for r, line in enumerate([columns, *part]):
-                    for c, words in enumerate(line):
-                        cell = grid.cell(r, c)
-                        cell.text = words
-                        for p in cell.text_frame.paragraphs:
-                            p.alignment = PP_ALIGN.LEFT if align[c] == "start" else PP_ALIGN.RIGHT
-                            for run in p.runs:
-                                run.font.size, run.font.bold = Pt(size), r == 0
-                if theme:
-                    table_pptx(shape, theme)
-                if note and start + SLIDE_ROWS >= len(rows):
-                    text_box(s, [(note, 12, True)], Emu(low), Emu(457_200))
-    flush()
+    for p in slide_parts(report["blocks"]):
+        name = p["title"] or report["title"]
+        if p["words"]:
+            words_slides(name, p["words"])
+        elif p["own"]:
+            slide(name).shapes.title.top = Emu(int((SLIDE_H - 1_005_840) / 2))          # a section's name, on its own in the middle
+        seen = p["seen"]
+        while seen:
+            b = seen.pop(0)
+            if b["kind"] == "chart":
+                chart_slide(b, name, [] if seen else p["foot"])
+                continue
+            together = [b]
+            while seen and seen[0]["kind"] == "table" and seen[0]["caption"] and rows_of_room([*together, seen[0]]) <= SLIDE_SHARED_ROWS:
+                together.append(seen.pop(0))
+            table_slides(together, name, [] if seen else p["foot"])
     out = io.BytesIO()
     deck.save(out)
     return out.getvalue()
@@ -851,7 +1007,7 @@ def own_lines(ws, items: list[dict], r: int, Font, figure=None) -> int:
 CSS = """:root{color-scheme:light dark;--ink:#1b1b1b;--muted:#4d4d4d;--rule:#d4d4d4;--strong:#333;--paper:#fff;--soft:#f4f4f4;--accent:#bc005b}
 @media screen and (prefers-color-scheme:dark){:root{--ink:#ececec;--muted:#b4b4b4;--rule:#3a3a3d;--strong:#c8c8c8;--paper:#151517;--soft:#202023;--accent:#ff7db5}}
 body{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--paper);max-width:980px;margin:2rem auto;padding:0 1rem}
-a{color:var(--accent)}h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-top:1px solid var(--rule);padding-top:1rem}h3{font-size:1.05rem}
+a{color:var(--accent)}h1{font-size:1.6rem}h2{font-size:1.25rem;margin-top:2.2rem;border-top:1px solid var(--rule);padding-top:1rem}h3{font-size:1.1rem;margin-top:1.8rem}h4{font-size:1rem}
 table{border-collapse:collapse;margin:.3rem 0 .2rem;font-variant-numeric:tabular-nums}caption{text-align:left;font-weight:700;padding:.5rem 0 .3rem}
 th,td{padding:.28rem .7rem;border-bottom:1px solid var(--rule);text-align:right;vertical-align:top}thead th,thead td{border-bottom:2px solid var(--strong);vertical-align:bottom}
 .t{text-align:left}tbody th{font-weight:400}tr.total :is(th,td){font-weight:700;border-top:1px solid var(--strong)}.fn{font-size:.875rem;color:var(--muted);margin:.1rem 0}.meta{color:var(--muted);font-style:italic;font-size:.9rem}
@@ -881,21 +1037,23 @@ def to_html(items, meta, images, charts=None, pictures=None, figure=None, theme=
     e = html.escape
     out = [f"<!doctype html><html lang=\"en-GB\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{e(title_of(meta))}: {e(meta.get('name', ''))}</title><style>{CSS}{css_variables(theme) if theme else ''}</style></head><body><main>",
            f"{logo_html(theme) if theme else ''}<h1>{e(title_of(meta))}</h1><p class=\"meta\">{e(about_words(meta, items))}</p>"]
+    under = 0                   # results go a level down under a heading of the person's own
     for result in items:
         if own(result) == "heading":
+            under = 1
             out.append(f"<h2 class=\"own\">{e(result['text'])}</h2>")
             continue
         if own(result) == "note":
             out.append(note_html(result["text"], "", figure))
             continue
-        out.append(f"<h2>{e(result.get('title') or 'Result')}</h2>")
+        out.append(f"<h{2 + under}>{e(result.get('title') or 'Result')}</h{2 + under}>")
         note = "; ".join(x for x in ((result.get("at") or "")[:16].replace("T", " "), describe_context(result)) if x)
         if note:
             out.append(f"<p class=\"meta\">{e(note)}</p>")
         for i, block in enumerate(result.get("blocks", [])):
             kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
-                out.append(f"<h3>{e(block['text'])}</h3>")
+                out.append(f"<h{3 + under}>{e(block['text'])}</h{3 + under}>")
             elif kind == "sentence":
                 out.append(f"<p class=\"finding\">{e(block['text'])}</p>")
             elif kind == "text":

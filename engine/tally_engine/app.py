@@ -81,14 +81,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, opentext, plugins, project, quality, readers, replay, room, syntax, transforms, waves
+from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
 from .preview import Previews
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
-from .storage import create_store, give_mode
+from .storage import create_store
 from .theme import kept_theme, read_theme
 
 UPLOAD_RE = re.compile(r"^[0-9a-f]{24}$")
@@ -141,22 +141,8 @@ def write_to(path, ext: str, fill, keep_out: str | None = None) -> str:
             inside = False
         if inside:
             raise Problem("Tally keeps its own files there. Choose another folder.")
-    folder = os.path.dirname(target)
-    if not os.path.isdir(folder):
-        raise Problem("That folder is not there. Choose another.", 404)
-    if os.path.isdir(target):
-        raise Problem("That is a folder. Choose a name for the file.")
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tally-", suffix=".part")
-    try:
-        with os.fdopen(fd, "wb") as f:
-            fill(f)
-        give_mode(tmp, target)
-        os.replace(tmp, target)
-    except PermissionError:
-        raise Problem("Tally may not write there. Choose another folder, or close the file in any other program.", 403) from None
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    with saving.whole(target) as f:
+        fill(f)
     return target
 
 
@@ -260,6 +246,14 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     @app.exception_handler(Problem)
     async def problem(_request, e: Problem):
         return JSONResponse({"error": str(e), **e.extra}, status_code=e.status)
+
+    @app.exception_handler(OSError)
+    async def disk(_request, e: OSError):
+        """A full disk, or one that may not be written to (saving.py)."""
+        said = saving.in_the_store(e)
+        if said is None:
+            raise e
+        return await problem(_request, said)
 
     @app.middleware("http")
     async def crash(request: Request, call_next):
@@ -587,13 +581,14 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     @app.post("/files/{file_id}/save")
     async def save_project(file_id: str, request: Request):
         """Save the file as a project: to "path" (Save as), or to where it
-        was last saved (Save)."""
+        was last saved (Save). With "over": true, even when
+        the project there has changed or gone since."""
         files = files_for(request)
         data = await body(request)
         path = data.get("path")
         if path is not None and (not isinstance(path, str) or not path.strip()):
             raise Problem("Choose where to save the project.")
-        meta = await run_in_threadpool(project.save, files, file_id, path)
+        meta = await run_in_threadpool(project.save, files, file_id, path, data.get("over") is True)
         return {"file": describe(files, meta)}
 
     @app.get("/files/{file_id}")
@@ -1130,7 +1125,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             items = files.read_output(file_id)
             by_id = {r.get("id"): r for r in items}
             if not isinstance(order, list) or len(order) != len(items) or set(order) != set(by_id) or len(set(order)) != len(order):
-                raise Problem("Name every item in the output once, in the order wanted. The output may have changed: fetch it again.")
+                raise Problem("The Report has changed since, so nothing was moved. Try again.")
             items = [by_id[i] for i in order]
             files.write_output(file_id, items)
         return {"results": items}
@@ -1301,7 +1296,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             charts = exporting.chart_words(data.get("charts"))
             pictures = exporting.svg_pictures(data.get("pictures"))
             if data.get("format") == "blocks":      # for the page to lay out as a PDF (#96): words, no file
-                return exporting.to_blocks(exporting.edited(items), meta, charts, pictures, exporting.figures_of(everything))
+                return exporting.to_blocks(*exporting.named_first(exporting.edited(items), meta), charts, pictures, exporting.figures_of(everything))
             theme = read_theme(data["theme"] if "theme" in data else (meta.get("report") or {}).get("theme"))
             out, ctype, ext = exporting.export(items, meta, str(data.get("format") or "docx"), images, charts, pictures, everything, theme)
             return send(files, out, ctype, f"{name} output.{ext}", path)

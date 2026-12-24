@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { TableChoiceDialog } from '../shell/TableChoiceDialog.tsx';
 import { PluginDialog } from '../plugins/PluginDialog.tsx';
+import { NotSavedDialog } from '../shell/NotSavedDialog.tsx';
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { isWindows } from '../ui/icons.tsx';
@@ -42,7 +43,7 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, openPath, say, saveProject, unsaved, files } = useStore();
+  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, unsaved, files } = useStore();
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
@@ -172,18 +173,17 @@ function Window() {
   return (
     <>
       <Shell onPalette={() => setPalette(true)} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
-        {loading ? (
-          <EngineWait />
-        ) : workspace === 'data' ? (
-          <DataWorkspace onOpenFile={openFile} />
-        ) : workspace === 'analyse' ? (
-          <AnalyseWorkspace />
-        ) : (
-          <ReportWorkspace />
+        {(loading || engineState === 'failed') && <EngineWait />}
+        {!loading && (
+          // Out of sight and not gone when the engine will not start: a note half written is still there after "Try again".
+          <div className={engineState === 'failed' ? 'hidden' : 'contents'}>
+            {workspace === 'data' ? <DataWorkspace onOpenFile={openFile} /> : workspace === 'analyse' ? <AnalyseWorkspace /> : <ReportWorkspace />}
+          </div>
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)} />
       <TooBigDialog />
+      <NotSavedDialog />
       <TableChoiceDialog />
       <PluginDialog />
       <DropAndPaste />

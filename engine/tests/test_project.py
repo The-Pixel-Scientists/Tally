@@ -109,7 +109,7 @@ def parquet_bytes():
     ({"tally.json": {"format": "something else"}, "meta.json": {}, "output.json": [], "data.parquet": b""}, "not a Tally project"),
     ({"tally.json": {"format": "tally-project", "version": 99}, "meta.json": {}, "output.json": [], "data.parquet": b""}, "newer Tally"),
     ({"tally.json": {"format": "tally-project", "version": 1}, "meta.json": {"variables": []}, "output.json": [], "data.parquet": b"not parquet"}, "data cannot be read"),
-    ({"tally.json": {"format": "tally-project", "version": 1}, "meta.json": {"variables": []}, "output.json": {"a": 1}, "data.parquet": b""}, "results cannot be read"),
+    ({"tally.json": {"format": "tally-project", "version": 1}, "meta.json": {"variables": []}, "output.json": {"a": 1}, "data.parquet": b""}, "data cannot be read"),
     ({"tally.json": b"{nope", "meta.json": {}, "output.json": [], "data.parquet": b""}, "cannot be read"),
 ])
 def test_a_damaged_or_strange_project_is_refused_plainly(client, tmp_path, members, says):
@@ -124,7 +124,7 @@ def test_a_project_from_someone_else_cannot_carry_anything_in(client, tmp_path):
     four is never read."""
     meta = {"name": "Theirs", "variables": [{"name": "a", "label": "A"}], "weight": "nope", "split": ["nope", 3], "owner": "x",
             "project": {"path": "/etc/passwd"}, "id": "AAAAAAAAAAAAAAAAAAAAAA", "filter": {"expr": "a > 0", "evil": 1}}
-    path = make(tmp_path, {"tally.json": {"format": "tally-project", "version": 1}, "meta.json": meta, "output.json": [{"id": "r1"}],
+    path = make(tmp_path, {"tally.json": {"format": "tally-project", "version": 1}, "meta.json": meta, "output.json": [{"id": "r1", "kind": "note", "text": "Theirs"}],
                            "data.parquet": parquet_bytes(), "../escape.txt": "x"})
     got = client.post("/files/open", json={"path": str(path)})
     assert got.status_code == 200, got.text

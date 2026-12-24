@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { tablesToChoose, tooBig } from './client.ts';
 import { httpEngine } from './http.ts';
+import type { EngineInfo } from './http.ts';
 
 const ready = { state: 'ready' as const, baseUrl: 'http://127.0.0.1:4000', token: 't0k' };
 
@@ -36,6 +37,43 @@ describe('httpEngine', () => {
   it('says the engine is starting rather than calling it', async () => {
     const engine = httpEngine(() => ({ ...ready, state: 'restarting' }));
     await expect(engine.files()).rejects.toThrow(/starting/);
+  });
+
+  it('waits for an engine that is on its way, and then asks it', async () => {
+    let info: EngineInfo = { ...ready, state: 'restarting' };
+    let change = () => {};
+    const calls = stubFetch(() => [200, { files: [] }]);
+    const engine = httpEngine(
+      () => info,
+      () => new Promise((tell) => (change = tell)),
+    );
+    const asked = engine.files();
+    info = { ...ready, state: 'starting' };
+    change();
+    await Promise.resolve();
+    expect(calls).toHaveLength(0);
+    await vi.waitFor(() => {
+      info = { ...ready, baseUrl: 'http://127.0.0.1:5000' };
+      change();
+      expect(calls.map((c) => c.url)).toEqual(['http://127.0.0.1:5000/files']);
+    });
+    await expect(asked).resolves.toEqual([]);
+  });
+
+  it('says so when the engine will not start again', async () => {
+    let info: EngineInfo = { ...ready, state: 'restarting' };
+    const engine = httpEngine(
+      () => info,
+      async () => {
+        info = { ...ready, state: 'failed' };
+      },
+    );
+    await expect(engine.files()).rejects.toThrow(/could not start again/);
+  });
+
+  it('says what became of a request the engine died on', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+    await expect(httpEngine(() => ready).file('x')).rejects.toThrow(/that was not done\. Your files are as they were/);
   });
 
   it('passes the engine’s own words on a refusal', async () => {

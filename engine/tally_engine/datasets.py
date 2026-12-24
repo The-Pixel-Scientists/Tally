@@ -704,6 +704,7 @@ class Files:
     def __init__(self, store):
         self.store = store
         self.root = "files"
+        self.unnoted: dict[tuple[str, str], str] = {}         # when a project was last saved, where a full disk kept that out of its description
 
     def paths(self, file_id: str) -> Paths:
         if not ID_RE.match(file_id or ""):
@@ -736,7 +737,69 @@ class Files:
         raw = self.store.read(self.paths(file_id).meta)
         if raw is None:
             raise Problem("That file is not here.", 404)
-        return json.loads(raw, parse_constant=lambda _: None)       # an open end was once kept as Infinity, which no answer can carry
+        try:
+            return _description(raw)
+        except ValueError:
+            return self._mend(file_id)
+
+    def _mend(self, file_id: str) -> dict:
+        """The description of a file whose own cannot be read, because the
+        disk damaged it. The damaged one is set aside, and in its place goes
+        the one kept for Undo from before the last change. With none, the
+        file is described afresh from its data, which costs it its labels
+        but not a single case. The Report says which it was."""
+        p = self.paths(file_id)
+        with self.changing(file_id):
+            raw = self.store.read(p.meta)
+            if raw is None:
+                raise Problem("That file is not here.", 404)
+            try:
+                return _description(raw)        # someone else has mended it since
+            except ValueError:
+                pass
+            meta, kept = None, self._snapshots(file_id)
+            while kept and meta is None:
+                key = kept.pop()
+                try:
+                    before = _description(self.store.read(key) or b"")
+                    with self._reading():
+                        pq_rows(self.local_parquet(before))
+                    meta, said = {**before, "id": file_id}, "Tally has gone back to how it was before the last change."
+                except (ValueError, Problem):
+                    continue                        # damaged too: it goes with the other steps below
+            if meta is None:
+                meta, said = self._described_afresh(file_id), "Tally has described the file afresh from its data. Every case is here, but the labels, missing codes and weight are lost. If you saved the file as a project, open that instead."
+            else:
+                undoable(meta, len(kept))
+            try:
+                # The damaged one stays in its place until the new one takes it, so a full disk leaves it to be mended next time.
+                self.store.keep_copy(p.meta, f"{p.base}/meta-damaged-{hashlib.sha256(raw).hexdigest()[:12]}.json")
+                self.write_meta(meta)
+                for key in self._snapshots(file_id)[len(kept):]:
+                    self.store.delete_prefix(key)
+                with self.changing_output(file_id):
+                    self.write_output(file_id, [{"id": secrets.token_hex(6), "kind": "note", "at": iso(),
+                                                 "text": f"The description kept with this file (its variables, labels and settings) was damaged and could not be read. {said}"}, *self.read_output(file_id)])
+            except OSError:
+                pass                    # the file can be used meanwhile
+            return meta
+
+    def _described_afresh(self, file_id: str) -> dict:
+        import pyarrow.parquet as pq
+
+        base, best = self.paths(file_id).base, None
+        for key in self.store.list(base + "/"):
+            m = re.fullmatch(r"data(?:-([A-Za-z0-9_-]+))?\.parquet", key[len(base) + 1:])
+            path = self.store.local_path(key)
+            if m and (best is None or path.stat().st_mtime > best[0]):
+                best = (path.stat().st_mtime, path, m.group(1))
+        if best is None:
+            raise Problem("That file's description was damaged and its data is not here, so it cannot be opened. Open the original again.", 404)
+        with self._reading():
+            df = pq.read_table(str(best[1])).to_pandas()
+        t = iso()
+        return {"id": file_id, "name": "Recovered file", "created_at": t, "opened_at": t, "changed_at": t, "source": {"kind": "made"}, "variables": build_variables(df),
+                "weight": None, "design": None, "filter": None, "split": [], "sets": [], "rows": len(df), "bytes": best[1].stat().st_size, "steps": [], **({"tag": best[2]} if best[2] else {})}
 
     def write_meta(self, meta: dict) -> None:
         self.store.write(self.paths(meta["id"]).meta, json.dumps(meta, ensure_ascii=False).encode("utf-8"), "application/json")
@@ -747,14 +810,10 @@ class Files:
             m = re.match(rf"^{re.escape(self.root)}/([A-Za-z0-9_-]{{22}})/meta\.json$", key)
             if not m:
                 continue
-            raw = self.store.read(key)
-            if raw is None:
-                continue
             try:
-                meta = json.loads(raw)
-            except ValueError:
+                out.append(summary(self.read_meta(m.group(1))))
+            except (Problem, OSError):      # gone as the list was being made, or past mending
                 continue
-            out.append(summary(meta))
         out.sort(key=lambda f: f["opened_at"], reverse=True)
         return out
 
@@ -771,6 +830,26 @@ class Files:
         if path is None or not path.is_file():
             raise Problem("That file's data is not here.", 404)
         return str(path)
+
+    @contextmanager
+    def _reading(self):
+        """Around every read of the data: what a damaged disk leaves is said
+        as that, and not as an error in the analysis."""
+        import pyarrow as pa
+
+        try:
+            yield
+        except MemoryError:
+            raise
+        except (pa.ArrowException, OSError) as e:
+            if getattr(e, "errno", None):       # the system's own refusal (too many files open, a drive that has gone), and nothing is known to be damaged
+                raise
+            raise Problem("This file's data is damaged on the disk and cannot be read. Open the original file, or a project you saved from it, again.") from e
+
+    def check_data(self, meta: dict) -> None:
+        """Raises Problem when the data is not there, or not all of it."""
+        with self._reading():
+            pq_rows(self.local_parquet(meta))
 
     def _sweep(self, meta: dict) -> None:
         """Data files no description points at any more: the one a save or
@@ -795,7 +874,8 @@ class Files:
 
         names = [v["name"] for v in meta["variables"]]
         cols = [c for c in (columns or names) if c in names]
-        table = pq.read_table(self.local_parquet(meta), columns=cols)
+        with self._reading():
+            table = pq.read_table(self.local_parquet(meta), columns=cols)
         return table.to_pandas()[cols]
 
     def batches(self, meta: dict, columns: list[str] | None = None, size: int = 100_000):
@@ -805,7 +885,7 @@ class Files:
 
         names = [v["name"] for v in meta["variables"]]
         cols = [c for c in (columns or names) if c in names]
-        with pq.ParquetFile(self.local_parquet(meta)) as pf:
+        with self._reading(), pq.ParquetFile(self.local_parquet(meta)) as pf:
             empty = True
             for batch in pf.iter_batches(batch_size=size, columns=cols):
                 empty = False
@@ -833,7 +913,7 @@ class Files:
         names = [v["name"] for v in meta["variables"]]
         cols = [c for c in columns if c in names]
         offset, limit = max(0, int(offset)), max(0, int(limit))
-        with pq.ParquetFile(self.local_parquet(meta)) as pf:
+        with self._reading(), pq.ParquetFile(self.local_parquet(meta)) as pf:
             groups, skip, start = [], 0, 0
             for i in range(pf.metadata.num_row_groups):
                 n = pf.metadata.row_group(i).num_rows
@@ -886,7 +966,7 @@ class Files:
         names = [v["name"] for v in meta["variables"]]
         cols = [c for c in columns if c in names]
         positions = np.asarray(positions, dtype=np.int64)
-        with pq.ParquetFile(self.local_parquet(meta)) as pf:
+        with self._reading(), pq.ParquetFile(self.local_parquet(meta)) as pf:
             if not len(positions):
                 return pf.schema_arrow.empty_table().select(cols).to_pandas()[cols]
             starts = np.cumsum([0] + [pf.metadata.row_group(i).num_rows for i in range(pf.metadata.num_row_groups)])
@@ -976,7 +1056,8 @@ class Files:
         p = self.paths(meta["id"])
         if len(cols) != int(meta.get("rows", -1)):
             raise ValueError("save_columns needs every case")
-        table = pq.read_table(self.local_parquet(meta))
+        with self._reading():
+            table = pq.read_table(self.local_parquet(meta))
         cols = tidy_frame(cols)
         info = {v["name"]: v for v in meta.get("variables", [])}
         info.update(known or {})
@@ -1196,7 +1277,7 @@ class Files:
                 with self.changing(meta["id"], wait=0):
                     meta = {**self.read_meta(meta["id"]), "opened_at": iso()}
                     self.write_meta(meta)
-            except Problem:         # it is being changed, and reading it should not wait for that
+            except (Problem, OSError):      # it is being changed, or the disk is full: neither should keep the person from reading it
                 pass
         return meta
 
@@ -1280,7 +1361,25 @@ class Files:
             return None
 
     def write_check(self, file_id: str, answer: dict) -> None:
-        self.store.write(self.paths(file_id).check, json.dumps(answer, ensure_ascii=False).encode("utf-8"), "application/json")
+        try:
+            self.store.write(self.paths(file_id).check, json.dumps(answer, ensure_ascii=False).encode("utf-8"), "application/json")
+        except OSError:         # a full disk: the check is still an answer, and is worked out again next time
+            pass
+
+
+def _description(raw: bytes) -> dict:
+    """A file's description as it is kept. ValueError when it is not one."""
+    meta = json.loads(raw, parse_constant=lambda _: None)       # an open end was once kept as Infinity, which no answer can carry
+    if not isinstance(meta, dict) or not isinstance(meta.get("variables"), list):
+        raise ValueError("not a file's description")
+    return meta
+
+
+def pq_rows(path: str) -> int:
+    """How many cases a data file says it holds: reads its last few bytes only."""
+    import pyarrow.parquet as pq
+
+    return pq.read_metadata(path).num_rows
 
 
 def summary(meta: dict) -> dict:

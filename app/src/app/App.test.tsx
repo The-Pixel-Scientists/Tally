@@ -855,6 +855,37 @@ describe('Tally', () => {
     expect(screen.getByRole('navigation', { name: 'Analyses' })).toBeTruthy();
   });
 
+  it('offers to start the engine again when it gives up part way through the work', async () => {
+    const listeners = new Set<(now: { state: EngineState }) => void>();
+    const restart = vi.fn(async () => undefined);
+    const engine: Engine = {
+      ...recordedEngine(recording as unknown as Recording),
+      life: {
+        current: () => ({ state: 'ready' }),
+        watch: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        restart,
+      },
+    };
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    act(() => listeners.forEach((l) => l({ state: 'restarting' })));
+    expect(screen.getByRole('grid')).toBeTruthy();
+    // Half a heading, which is nowhere but in the box it is being written in.
+    await userEvent.keyboard('{Control>}3{/Control}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Heading' }));
+    await userEvent.type(screen.getByLabelText('New heading'), 'Half a thought');
+    act(() => listeners.forEach((l) => l({ state: 'failed' })));
+    expect(await screen.findByText('Your files and Reports are as they were.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(restart).toHaveBeenCalled();
+    act(() => listeners.forEach((l) => l({ state: 'ready' })));
+    expect(screen.queryByText('The engine is not running')).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('New heading').value).toBe('Half a thought');
+  });
+
   it('says when the engine failed, and offers to try again', async () => {
     const restart = vi.fn(async () => undefined);
     const engine: Engine = {

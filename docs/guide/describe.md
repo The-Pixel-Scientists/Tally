@@ -99,9 +99,9 @@ Its options:
 - **Cases and effective sample size (effective n) of each group, on a weighted file**: on to start with.
 - **Compare the groups' percentages, pair by pair**: off to start with. A two-proportion z-test on each answer, for up to six groups. On a weighted file it uses the groups' effective sample sizes, as many survey reports do.
 - **Letters showing which groups are higher**: “None” (to start with), “Adjusted for the number of pairs (Bonferroni)” or “With no adjustment”. Each group is given a letter. Under each percentage are the letters of the groups it is higher than, by more than chance would explain (5% level).
-- **95% confidence intervals for the column percentages**: off to start with. Each column is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method.
+- **95% confidence intervals for the percentages**: off to start with. For the percentages within each column, or within each row when only row percentages are ticked: each is a group of the sample. With a weight on, the intervals are design-based, made on the logit scale; without one, Wilson's method.
 - **Clustered bar chart**: on to start with.
-- **Mosaic plot**: off to start with. Each group is a column as wide as its share of the cases, split by the share giving each answer within it. For up to 8 answers and 12 groups.
+- **Mosaic plot**: off to start with. The groups are the columns, or the rows when only row percentages are ticked. Each group is a column as wide as its share of the cases, split by the share giving each answer within it. For up to 8 answers and 12 groups.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

@@ -1250,7 +1250,7 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     assert s.shapes[0] == s.shapes.title and order[1] == 13, "read as title, then picture, then source"
     assert s.shapes[1]._element.nvPicPr.cNvPr.get("descr") == "A bar chart: North has the most."
     assert s.shapes[2].text_frame.text == "Source: survey · N = 600"
-    assert s.notes_slide.notes_text_frame.text == "A bar chart: North has the most."
+    assert s.notes_slide.notes_text_frame.text == "A bar chart: North has the most.\n\nRegion\nRegion: North, Per cent: 31", "what was drawn, for whoever speaks to it or cannot see it"
     for sl in slides:
         assert sl.slide_layout.name == "Title Only"
         assert {sh.shape_type for sh in sl.shapes} <= {14, 17, 13, 19}, "placeholder, text box, picture, table: nothing PowerPoint alone draws"
@@ -1262,7 +1262,7 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
                 words += [p.text for p in sh.text_frame.paragraphs]
             if sh.has_table:
                 words += [c.text for row in sh.table.rows for c in row.cells]
-        return words
+        return words + ([sl.notes_slide.notes_text_frame.text] if sl.has_notes_slide else [])
     on_slides = " \n".join(w for sl in slides for w in said(sl))
     report = client.post(url, json={"format": "blocks", "charts": charts}, headers=ME).json()
     for b in report["blocks"]:
@@ -1274,8 +1274,80 @@ def test_the_output_as_slides_gives_each_chart_a_slide_that_reads_in_order(clien
     long = next(b for b in report["blocks"] if b["kind"] == "table" and 12 < len(b["rows"]) <= 36)
     assert any(sl.shapes.title.text == long["caption"] + " (continued)" for sl in slides)
     longest = next(b for b in report["blocks"] if b["kind"] == "table" and len(b["rows"]) > 36)
+    assert len(slides) == 14, "a title, what each result found, and its tables and charts: none for a line of small print"
     assert sum(sl.shapes.title.text.startswith(longest["caption"]) for sl in slides) == 3
     assert f"The first 36 of {len(longest['rows'])} rows: the whole table is in the Word and Excel downloads." in on_slides
+
+
+def test_a_report_with_headings_of_its_own_is_laid_out_by_them(client):
+    """A Report that opens with a heading is called by it. The results under
+    the ones that follow go a level down, so a reader can find their way by
+    the headings; on slides each has a slide, and what was drawn, the small
+    print and the person's words are where a speaker would look."""
+    from docx import Document
+    from pptx import Presentation
+
+    f = upload(client, data("study"))
+    url = f"/files/{f['id']}/output"
+
+    def add(kind, text):
+        assert client.post(url, json={"kind": kind, "text": text}, headers=ME).status_code == 200
+
+    def run(procedure, **slots):
+        client.post(f"/files/{f['id']}/run", json={"procedure": procedure, "spec": {"slots": slots}}, headers=ME).raise_for_status()
+    add("heading", "Life in four regions")
+    add("note", "What we asked.")
+    add("heading", "Who answered")
+    run("frequencies", vars=["region"])
+    add("heading", "What they said")
+    run("crosstabs", rows=["region"], cols=["gender"])
+
+    def get(fmt):
+        return client.post(f"{url}/export", json={"format": fmt}, headers=ME)
+    doc = Document(io.BytesIO(get("docx").content))
+    titles = [(p.style.name, p.text) for p in doc.paragraphs if p.style.name.startswith(("Title", "Heading"))]
+    assert titles[:5] == [("Title", "Life in four regions"), ("Heading 1", "Who answered"), ("Heading 2", "Frequencies"), ("Heading 1", "What they said"), ("Heading 2", "Crosstabs")]
+    assert not [p for i, p in enumerate(doc.paragraphs[:-1]) if not p.text.strip() and not p._p.xpath(".//w:drawing")], "no empty paragraph, where a screen reader would stop"
+    blocks = get("blocks").json()
+    assert blocks["title"] == "Life in four regions" and blocks["blocks"][0] == {"kind": "paragraph", "text": "What we asked."}
+    assert [(b["level"], b["text"]) for b in blocks["blocks"] if b["kind"] == "heading"][:3] == [(1, "Who answered"), (2, "Frequencies"), (1, "What they said")]
+    assert not any("of" in b for b in blocks["blocks"]), "only the slides are told whose each block is: the shell refuses a key it does not know"
+    page = get("html").text
+    assert "<h1>Life in four regions</h1>" in page and "<h3>Frequencies</h3>" in page
+    slides = list(Presentation(io.BytesIO(get("pptx").content)).slides)
+    names = [s.shapes.title.text for s in slides]
+    assert names[:4] == ["Life in four regions", "Life in four regions", "Who answered", "Frequencies"]
+    assert slides[1].shapes[1].text_frame.text == "What we asked." and len(slides[2].shapes) == 1
+    assert "most common answer" in slides[3].shapes[1].text_frame.paragraphs[0].text, "what was found comes before the small print"
+
+    # A first heading with results under it, and more headings after, is a section like the others.
+    client.delete(f"{url}/{client.get(url, headers=ME).json()["results"][0]["id"]}", headers=ME)
+    client.delete(f"{url}/{client.get(url, headers=ME).json()["results"][0]["id"]}", headers=ME)
+    blocks = get("blocks").json()
+    assert blocks["title"] == "Tally output" and blocks["blocks"][0]["text"] == "Who answered"
+
+
+def test_each_chart_on_a_slide_keeps_its_own_line_on_how_cases_were_counted():
+    """Two charts with nothing said between them: the second's subtitle is
+    under the second, not in what is said about the first."""
+    from tally_engine.export import slide_parts, to_blocks
+
+    def chart(n):
+        return {"type": "chart", "chart": {"headline": f"Chart {n}", "subtitle": f"weighted by w{n}", "source": "survey"}}
+    said = {"description": "Bars.", "table": {"caption": "Data", "columns": ["a"], "rows": [["1"]], "note": ""}}
+    items = [{"id": "r", "title": "Crosstabs", "blocks": [chart(1), chart(2), {"type": "notice", "text": "Mind this."}, chart(3)]}]
+    blocks = to_blocks(items, {"name": "f"}, {f"r/{i}": said for i in (0, 1, 3)}, marked=True)["blocks"]
+    seen = [x for p in slide_parts(blocks) for x in p["seen"]]
+    assert [(x["caption"], f"weighted by w{n}" in x["source"], x["say"]) for n, x in enumerate(seen, 1)] == [(f"Chart {n}", True, ["Data\na: 1"]) for n in (1, 2, 3)]
+
+
+def test_a_long_table_carries_on_at_the_start_of_a_group():
+    from tally_engine.export import slide_rows
+
+    grouped = [[name if not k else "", str(k)] for name in "abcdef" for k in range(5)]
+    assert [len(p) for p in slide_rows(grouped)] == [10, 10, 10]
+    assert [len(p) for p in slide_rows([["", "x"]] * 30)] == [12, 12, 6], "one long group is cut where the slide ends"
+    assert [len(p) for p in slide_rows([[str(i)] for i in range(25)])] == [12, 12, 1] and slide_rows([]) == [[]]
 
 
 def test_the_output_as_latex_source_compiles_with_any_engine_and_keeps_its_figures(client):

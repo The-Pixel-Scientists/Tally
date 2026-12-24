@@ -51,9 +51,12 @@
   let natural = measure(image(bytes(b.svg), format: "svg"))
   let width = size.width
   if natural.width > 0pt and natural.height > 0pt {
-    let high = natural.height * (size.width / natural.width)
+    // The page draws a full chart 720 px wide, which is 540 pt. A narrower one
+    // is not blown up to the page's width, or two bars would fill half of it.
+    width = calc.min(1, 1.3 * natural.width / 540pt) * size.width
+    let high = natural.height * (width / natural.width)
     // A tall chart is made narrower so it fits on a page with its caption.
-    if high > 15cm { width = size.width * (15cm / high) }
+    if high > 15cm { width = width * (15cm / high) }
   }
   align(center, image(bytes(b.svg), format: "svg", width: width, alt: b.description))
 })
