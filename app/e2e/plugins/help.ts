@@ -4,7 +4,7 @@
 // person takes to install one and fill in its boxes.
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -15,13 +15,14 @@ import { TOKEN } from '../../playwright.config.ts';
 
 /** The data folder outlasts a run on a developer's machine: start with none of these plugins installed. */
 export async function clear(request: APIRequestContext) {
-  for (const id of ['gini', 'hostile', 'libraries']) await request.delete(`/engine/plugins/${id}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+  for (const id of ['gini', 'hostile', 'libraries', 'market-research']) await request.delete(`/engine/plugins/${id}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
 }
 
 /** A plugin's folder as the file a person would be sent. */
 function packed(folder: string): string {
   const file = join(mkdtempSync(join(tmpdir(), 'tally-plugin-')), `${folder.split('/').at(-1)}.tallyplugin`);
-  execFileSync('python3', ['-m', 'zipfile', '-c', file, resolve(folder, 'plugin.json'), resolve(folder, 'plugin.py')]);
+  const inside = readdirSync(folder).filter((name) => /\.(json|py)$/.test(name));
+  execFileSync('python3', ['-m', 'zipfile', '-c', file, ...inside.map((name) => resolve(folder, name))]);
   return file;
 }
 

@@ -10,7 +10,8 @@ New to Tally? Start with [Getting started](../GETTING-STARTED.md). To turn
 results into a report, see [Charts and reports](reports.md). To use SPSS syntax
 or a jamovi file, see [Moving from SPSS or jamovi](from-spss.md). To analyse a
 funder's grants, see [Open a Fairfold warehouse snapshot](fairfold-snapshot.md).
-To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
+To add an analysis somebody else wrote, see [Use a plugin](plugins.md). TURF,
+MaxDiff and conjoint are in [a plugin of ours](market-research.md).
 
 | Family | What it is for |
 |---|---|

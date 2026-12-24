@@ -32,7 +32,7 @@ plugin.json     what the plugin is, and the boxes and options of its analyses
 plugin.py       a function for each analysis
 ```
 
-It can hold more modules, and small tables as `.csv`, `.json` or `.txt`, up to
+It can hold more modules, as [examples/plugins/market-research](../examples/plugins/market-research) does, and small tables as `.csv`, `.json` or `.txt`, up to
 5 MB zipped. A LICENSE file is welcome. Zip the folder and rename it, or:
 
 ```
