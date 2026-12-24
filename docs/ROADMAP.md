@@ -7,7 +7,7 @@ every planned piece of work is an
 each phase. This page is the summary. These are plans, and dates can move.
 When one does, the milestone changes first and this page follows.
 
-Last updated 23 December 2026.
+Last updated 24 December 2026.
 
 ## In one minute
 
@@ -81,6 +81,27 @@ test now holds every new one to; the editor; the report builder; and exports
 to a web page, tagged PDF, Word, slides and LaTeX, with
 [themes](THEMES.md) and templates. What is left of the gates is opening the
 decks in each program (#104).
+
+## Added since the first plan
+
+Work with surveys needs more than a list of tests. These were built on 23 and
+24 December 2026, after v0.1.1, and will be in the next test version:
+
+- **Bringing data in:** jamovi files, [SPSS syntax](guide/from-spss.md), awkward
+  CSVs and sheets read as they were meant, and a
+  [new wave](GETTING-STARTED.md#adding-another-file-such-as-a-new-wave) lined up
+  by its labels.
+- **Before the analysis:**
+  [answers in people's own words](GETTING-STARTED.md#sorting-answers-given-in-peoples-own-words)
+  sorted into categories by hand, and a data check that knows the weights,
+  strata and clusters of large published surveys.
+- **New analyses:** Question grid, Change between waves, two equivalence tests
+  and latent class analysis. Crosstabs, Tables and Multiple response can show
+  letters for which groups are higher.
+- **Going out:** one report file for each group, a
+  [codebook](guide/reports.md#a-codebook), and
+  [the data itself](guide/reports.md#the-data-itself) as SPSS, Excel, CSV or
+  Parquet.
 
 ## Later
 

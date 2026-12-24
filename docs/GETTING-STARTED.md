@@ -141,6 +141,17 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
+Four that survey work often asks for:
+
+- [Question grid](guide/describe.md#question-grid) puts questions that share the
+  same answers in one table and one chart.
+- [Crosstabs](guide/describe.md#crosstabs) can put letters under each figure to
+  say which groups it is higher than, as SPSS's custom tables do.
+- [Change between waves](guide/describe.md#change-between-waves) says what moved
+  since the last wave, and by more than chance would easily give.
+- [Equivalence tests](guide/compare-groups.md) say whether two averages are close
+  enough to count as the same, which finding no difference does not show.
+
 Every analysis, with its boxes, options and how its figures are worked out,
 is in [the guide to the analyses](guide/README.md).
 
@@ -159,8 +170,14 @@ and charts.
   Alt+Up and Alt+Down.
 - **Repeat from** runs another file's report on this file: the same analyses,
   headings and notes.
-- **Download** gives the report as a Word document, an Excel workbook, a web
-  page, or a Python script that works every result out again from the data.
+- **Theme** puts your organisation's colours, type and logo on every download.
+- **Download** gives the report as a Word document, a PDF (in the desktop app),
+  slides, an Excel workbook, a web page, or a Python script that works every
+  result out again from the data.
+- **One file for each group**, in the same menu, makes the whole report again for
+  each country, region or wave.
+
+[Charts and reports](guide/reports.md) covers all of it.
 
 ## Save your work
 

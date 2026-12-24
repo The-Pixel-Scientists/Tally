@@ -22,13 +22,15 @@ import { msg, t, tr } from '../i18n/index.ts';
 const GROUPS = [msg('Make variables'), msg('Cases'), msg('How the file is read'), msg('Tidy')] as const;
 const itemClassName = 'flex cursor-default items-center rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
 
-export function ChangeMenu({ file, onSort }: { file: DataFile; onSort: () => void }) {
+/** onSort opens the view for sorting answers; onSorting, once the menu has gone, puts the keyboard in it. */
+export function ChangeMenu({ file, onSort, onSorting }: { file: DataFile; onSort: () => void; onSorting: () => void }) {
   const [open, setOpen] = useState<Change | 'syntax' | 'add' | null>(null);
   // The dialog opens from a menu item that is gone by the time it closes, so
   // focus goes back to the Change button rather than to the page.
   const trigger = useRef<HTMLButtonElement>(null);
   useFocusBack(open !== null, trigger);
   const close = () => setOpen(null);
+  const sorting = useRef(false);
   return (
     <>
       <DropdownMenu.Root>
@@ -37,7 +39,18 @@ export function ChangeMenu({ file, onSort }: { file: DataFile; onSort: () => voi
           <Icon name="chevron" className="rotate-90" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content collisionPadding={8} align="end" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) min-w-64 overflow-y-auto rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+          <DropdownMenu.Content
+            onCloseAutoFocus={(e) => {
+              if (!sorting.current) return;
+              sorting.current = false;
+              e.preventDefault();
+              onSorting();
+            }}
+            collisionPadding={8}
+            align="end"
+            sideOffset={4}
+            className="z-70 max-h-(--radix-dropdown-menu-content-available-height) min-w-64 overflow-y-auto rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)"
+          >
             {GROUPS.map((group, i) => (
               <DropdownMenu.Group key={group}>
                 {i > 0 && <DropdownMenu.Separator className="my-1 h-px bg-divider" />}
@@ -48,7 +61,7 @@ export function ChangeMenu({ file, onSort }: { file: DataFile; onSort: () => voi
                   </DropdownMenu.Item>
                 ))}
                 {group === 'Make variables' && (
-                  <DropdownMenu.Item onSelect={onSort} className={itemClassName}>
+                  <DropdownMenu.Item onSelect={() => ((sorting.current = true), onSort())} className={itemClassName}>
                     {t('Sort open-text answers')}…
                   </DropdownMenu.Item>
                 )}

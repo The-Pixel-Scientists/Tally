@@ -28,6 +28,9 @@ stands. [The guide to the analyses](docs/guide/README.md) covers each of the
   Parquet files, with variable labels, value labels and missing-value codes kept.
 - **Check it.** A data check flags the faults that most often spoil an
   analysis, and fixes many of them in one click.
+- **Bring surveys together.** Add a new wave with its answers matched by
+  their labels, sort answers written in people's own words into categories,
+  and use the SPSS syntax an archive sends with its data.
 - **Help you choose.** Say what you want to find out and Tally suggests the
   analysis.
 - **Run it.** 70 analyses in 12 families, from frequencies and crosstabs to
@@ -40,7 +43,8 @@ stands. [The guide to the analyses](docs/guide/README.md) covers each of the
   for screen readers, and an editor to finish it.
 - **Report it.** Tables, charts and your own notes, exported to Word, PDF,
   slides, a web page, Excel or LaTeX, in your organisation's
-  [theme](docs/THEMES.md) if it has one.
+  [theme](docs/THEMES.md) if it has one, with a file for each country, region
+  or wave if you want them.
 
 Tally has no AI built in, no accounts and no telemetry. The only network
 call it makes is a check for updates, which you can switch off. If you want

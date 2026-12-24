@@ -98,6 +98,7 @@ export function SyntaxDialog({ file, onClose }: { file: DataFile; onClose: () =>
           </div>
           <textarea
             id={`${id}-text`}
+            data-autofocus
             value={text}
             onChange={(e) => setText(e.target.value)}
             rows={9}

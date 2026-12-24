@@ -137,10 +137,11 @@ def test_a_table_r_wrote_with_its_row_names(opened):
     assert got == {"column_1": [1, 2], "a": [5, 6], "b": [3, 4]}
 
 
-def test_a_row_too_long_is_refused_with_its_line(tmp_path):
+@pytest.mark.parametrize("title, line", [("", 3), ("Staff survey\n\nAll sites\n", 6)])
+def test_a_row_too_long_is_refused_with_its_line(tmp_path, title, line):
     path = tmp_path / "t.csv"
-    path.write_text("id,a,b\n1,2,3\n2,3,4,5\n3,4,5\n")
-    with pytest.raises(Problem, match="Line 3 of that file has 4 values where the others have 3"):
+    path.write_text(title + "id,a,b\n1,2,3\n2,3,4,5\n3,4,5\n")
+    with pytest.raises(Problem, match=f"Line {line} of that file has 4 values where the others have 3"):
         datasets.read_upload(str(path), "t.csv")
     assert datasets.read_in_pieces(str(path), "t.csv") is None          # so it is read whole, and refused in the same words
 

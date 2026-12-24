@@ -191,6 +191,7 @@ def test_a_weight_left_switched_off_and_a_lopsided_one():
     ("WTMEC2YR", "Full Sample 2 Year MEC Exam Weight", True), ("WTSSPS", "", True), ("pspwght", "Post-stratification weight", True), ("anweight", "", True), ("PERWT", "", True), ("_LLCPWT", "", True),
     ("w8", "Cross-sectional survey weight", True), ("grossing", "Weighting factor", True),
     ("BMXWT", "Weight (kg)", False), ("weight", "Body weight in pounds", False), ("birthweight", "", False), ("WTLOST", "Weight lost in a year", False), ("WHQ030", "How do you consider your weight", False),
+    ("q7", "Respondent's current weight", False), ("currentweight", "", False), ("m4", "Sample member’s weight", False), ("w1", "Respondent weighting", True), ("w2", "Interview weight", True),
     ("swtich", "", False), ("growth", "", False),
 ])
 def test_a_weight_is_known_by_the_names_large_surveys_give_it(name, label, weight):
@@ -218,10 +219,26 @@ def test_the_strata_and_clusters_a_file_names_are_offered_with_its_weight(client
     assert not {"design_not_set", "weight_not_set"} & set(found())
 
 
-def test_two_variables_that_could_be_the_clusters_are_not_guessed_between():
+def test_half_a_design_is_never_offered_as_the_whole():
+    """Two that could be the clusters, or the strata, are not guessed between, and nor is the other half used alone."""
     n = 200
-    df = pd.DataFrame({"psu": np.repeat(np.arange(1.0, 21), 10), "cluster_2": np.repeat(np.arange(1.0, 41), 5), "wt": np.random.default_rng(1).uniform(0.5, 2, n)})
-    assert run(df)["weight_not_set"]["fix"]["args"] == {"var": "wt"}
+    wt, psu = np.random.default_rng(1).uniform(0.5, 2, n), np.repeat(np.arange(1.0, 21), 10)
+    strata = np.repeat(np.arange(1.0, 6), 40)
+    for more in ({"psu": psu, "cluster_2": np.repeat(np.arange(1.0, 41), 5)}, {"stratum": strata, "psu": psu, "cluster_2": np.repeat(np.arange(1.0, 41), 5)},
+                 {"stratum": strata, "strata_2": np.repeat(np.arange(1.0, 11), 20), "psu": np.tile([1.0, 2], 100)}, {"psu": np.tile([1.0, 2], 100)}):
+        df = pd.DataFrame({**more, "wt": wt})
+        assert run(df)["weight_not_set"]["fix"]["args"] == {"var": "wt"}, list(more)
+        assert "design_not_set" not in run(df, weight="wt"), list(more)
+    whole = run(pd.DataFrame({"stratum": strata, "psu": psu, "wt": wt}))["weight_not_set"]["fix"]["args"]
+    assert whole == {"var": "wt", "strata": "stratum", "cluster": "psu"}
+
+
+@pytest.mark.parametrize("name, label", [("Cluster", "K-means cluster"), ("Cluster", "Hierarchical cluster (Ward)")])
+def test_the_groups_of_a_cluster_analysis_are_not_the_samples_clusters(name, label):
+    n = 200
+    r = np.random.default_rng(1)
+    df = pd.DataFrame({name: r.integers(1, 9, n).astype(float), "wt": r.uniform(0.5, 2, n)})
+    assert "design_not_set" not in run(df, {name: {"label": label}}, weight="wt")
 
 
 def test_answers_with_labels_that_the_file_calls_numbers(client):

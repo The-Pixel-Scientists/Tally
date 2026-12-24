@@ -51,13 +51,15 @@ NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-"
 # Beside the plain names, those of large published surveys: WTMEC2YR (NHANES), WTSSPS (the General Social Survey),
 # pspwght and anweight (the European Social Survey), PERWT (IPUMS), _LLCPWT (BRFSS).
 WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weights?|weighting)($|_|\d)|^wt(mec|int|saf|ss|comb|nr|fin|fact)|(wght|wgt|weight)$|^_?(proj|final|per|hh|asec|llcp|samp)wt($|_|\d)", re.I)
-WEIGHT_LABEL = re.compile(r"\b(survey|sampl\w+|design|post-?\s?strat\w*|interview|population|cross-?sectional|longitudinal|grossing|non-?response|respondent)\b[^.]*\bweight\b|\bweight(ing)?\s+(factor|variable)\b", re.I)
-NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi|overweight|underweight|lost|gain", re.I)
+WEIGHT_LABEL = re.compile(r"\b(survey|sampling|design|post-?\s?strat\w*|population|cross-?sectional|longitudinal|grossing|non-?response)\b[^.]*\bweight\b|\b(interview|sample|respondent)\s+weighting\b|\b(interview|sample)\s+weight\b|\bweight(ing)?\s+(factor|variable)\b", re.I)
+NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi|overweight|underweight|lost|gain|current|ideal|desired|self|['’]s\b", re.I)
 # How the sample was drawn, by the names such surveys give it: SDMVSTRA and SDMVPSU, vstrat and vpsu, stratum and psu.
 STRATA_NAME = re.compile(r"(^|_)(v?strat|strata|stratum|sdmvstra|sampstrat|ststr)($|_|\d)", re.I)
 STRATA_LABEL = re.compile(r"\b(sampling|sample|variance|design)\s+(strat(um|a)|stratification)\b", re.I)
 CLUSTER_NAME = re.compile(r"(^|_)(v?psu|sdmvpsu|secu|clusters?)($|_|\d)", re.I)
 CLUSTER_LABEL = re.compile(r"\bprimary sampling units?\b|\b(sampling|sample|variance|design)\s+(unit|cluster|point)s?\b", re.I)
+NOT_THE_SAMPLES = re.compile(r"k-means|hierarchical|cluster analysis|latent class", re.I)      # groups somebody made from the answers, Tally's own included
+FEWEST_CLUSTERS = 5  # clusters beyond the first in each stratum: on fewer than this no margin of error could be worked out worth having
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
@@ -282,14 +284,23 @@ def _like_a_weight(var: dict) -> bool:
 
 
 def _design_named(df: Columns, meta: dict) -> dict[str, str]:
-    """The variables named as the strata and the clusters of the sample,
-    where there is one of each such name and it could be that."""
+    """The variables named as the strata and the clusters of the sample. None
+    at all where two could be either: half a design, taken for the whole, is
+    worse than being told nothing."""
     out = {}
     for what, name, label in (("strata", STRATA_NAME, STRATA_LABEL), ("cluster", CLUSTER_NAME, CLUSTER_LABEL)):
         found = [v["name"] for v in meta["variables"] if v["name"] in df.columns and v["type"] != "date" and v["name"] != meta.get("weight") and v["name"] not in out.values()
-                 and (name.search(v["name"]) or label.search(v.get("label") or ""))]
-        if len(found) == 1 and 2 <= df.one(found[0]).nunique() < len(df):
+                 and (name.search(v["name"]) or label.search(v.get("label") or "")) and not NOT_THE_SAMPLES.search(v.get("label") or "")
+                 and 2 <= df.one(v["name"]).nunique() < len(df)]
+        if len(found) > 1:
+            return {}
+        if found:
             out[what] = found[0]
+    if "cluster" in out:
+        columns = {k: df.one(n) for k, n in out.items()}
+        pairs = pd.DataFrame(columns).dropna().drop_duplicates()
+        if len(pairs) - (pairs["strata"].nunique() if "strata" in out else 1) < FEWEST_CLUSTERS:
+            return {}
     return out
 
 

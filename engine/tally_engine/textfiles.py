@@ -145,15 +145,17 @@ def headings_at(rows: list[list]) -> int:
     """Which row holds the headings: the first, unless it is a title. A
     table made to be read has its name, its source or a note above it, in a
     cell or two. The headings are then the first row with something in every
-    column: words, no two alike, above a column that holds numbers or dates.
-    Without such a column nothing tells headings from answers, and the first
-    row stands."""
+    column that has answers: words, no two alike, above a column that holds
+    numbers or dates. Without such a column nothing tells headings from
+    answers, and the first row stands."""
     full = [sum(not (c is None or c != c or str(c).strip() == "") for c in r) for r in rows]
-    width = max(full, default=0)
-    if width < 2 or full[0] > width / 2:
-        return 0
     for i, r in enumerate(rows[:TITLE_ROWS + 1]):
-        if full[i] == width:
+        below = sorted(n for n in full[i + 1:] if n)
+        width = full[i]
+        # as wide as most of what is under it: a row or two may have a value too many, which is for reading the file to refuse
+        if width >= 2 and below and width >= below[len(below) // 2]:
+            if full[0] > width / 2:
+                return 0
             heads = [c for c in r if _is_word(c)]
             under = [[(row[j] if j < len(row) else None) for row in rows[i + 1:i + 4]] for j in range(len(r)) if _is_word(r[j])]
             apart = any(have and not any(_is_word(c) for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
@@ -229,7 +231,7 @@ class Table:
                 return pd.read_csv(f, sep=self.sep, engine="c", names=self.header, header=0, skiprows=self.under or None,
                                    usecols=names, keep_default_na=False, na_values=NEVER, **more)
             except pd.errors.ParserError as e:
-                raise ReadError(_uneven(str(e))) from None
+                raise ReadError(_uneven(str(e), self.skip)) from None
 
     def every_row_fits(self) -> None:
         """Refuse a file with a row that has more values than there are
@@ -279,12 +281,13 @@ class Table:
         return df
 
 
-def _uneven(said: str) -> str:
+def _uneven(said: str, above: int) -> str:
+    """pandas' word on a row too long, in ours. above: the lines before the headings, which it was not shown."""
     at = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", said)
     if not at:
         return f"That file could not be read as a table: {said[:200]}"
     want, line, saw = (int(x) for x in at.groups())
-    return _too_long(line, saw, want)
+    return _too_long(line + above, saw, want)
 
 
 def _too_long(line: int, saw: int, want: int) -> str:
