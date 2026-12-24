@@ -67,6 +67,9 @@ reading it, and you choose whether to go ahead.
   To describe several at once, tick them (Shift takes a run): **Use the labels
   of…** copies one variable's labels and missing codes to the rest, and
   **Describe them…** sets what you choose and leaves the rest alone.
+- With a long list, tick those that belong together and choose **Put in a
+  folder…** (Expert). Folders close, and wherever you choose variables their name
+  adds all that is in them. The data itself stays as it is.
 - **Data check** lists what is worth a look before you analyse, such as codes
   that look like missing values or a variable read as text. It knows the names
   large surveys give their weights, strata and clusters, and says so when they

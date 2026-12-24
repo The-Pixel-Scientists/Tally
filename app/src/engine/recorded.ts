@@ -90,10 +90,14 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     }
     if (o['values'] && typeof o['values'] === 'object') v.values = Object.fromEntries(Object.entries(o['values'] as Record<string, string>).filter(([k, l]) => k.trim() && l.trim()));
     if (Array.isArray(o['missing'])) v.missing = (o['missing'] as (string | number)[]).filter((m) => m !== '' && m != null);
+    if (typeof o['folder'] === 'string') {
+      delete v.folder;
+      if (o['folder'].trim()) v.folder = o['folder'].trim();
+    }
     const rename = typeof o['rename'] === 'string' ? o['rename'].trim() : '';
     let say = `${v.name} updated.`;
     if (rename && rename !== v.name) {
-      if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(rename)) throw new EngineError('A name starts with a letter and holds letters, digits, dots and underscores.', 400);
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(rename)) throw new EngineError('A name starts with a letter and holds letters, digits and underscores.', 400);
       if (file.variables.some((x) => x.name === rename)) throw new EngineError(`There is already a variable called ${rename}.`, 400);
       say = `${v.name} renamed ${rename}.`;
       if (file.weight === v.name) file.weight = rename;

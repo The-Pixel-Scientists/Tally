@@ -12,6 +12,7 @@ import { cx } from '../fairfold/cx.ts';
 import type { Slot, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
+import { inFolders } from '../data/folders.ts';
 import { fits, slotLimit } from './spec.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 
@@ -24,7 +25,8 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
   const measureWords = useMeasureWords();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  // The place in the list the arrows have reached; null is the first variable, so that Enter never adds a whole folder unasked.
+  const [reached, setActive] = useState<number | null>(null);
   const listId = useId();
   const labelId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -36,17 +38,60 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
   const eligible = useMemo(() => variables.filter((v) => fits(slot, v)), [variables, slot]);
   const left = variables.length - eligible.length;
   const q = query.trim().toLowerCase();
-  const offered = eligible.filter((v) => !chosen.includes(v.name) && (!q || v.name.toLowerCase().includes(q) || v.label.toLowerCase().includes(q)));
+  const offered = eligible.filter((v) => !chosen.includes(v.name) && (!q || v.name.toLowerCase().includes(q) || v.label.toLowerCase().includes(q) || v.folder?.toLowerCase().includes(q)));
+  // Folder by folder where the file has any. A folder's name adds all of it, where the slot has room.
+  const room = slot.max === null ? Infinity : slot.max === 1 ? 0 : slot.max - chosen.length;
+  const places: string[][] = [];      // what each place in the list adds
+  const folders = inFolders(offered).map((f) => {
+    const names = f.variables.map((v) => v.name);
+    const whole = f.name !== null && names.length > 1 && names.length <= room ? places.push(names) - 1 : null;
+    const from = places.length;
+    for (const name of names) places.push([name]);
+    return { ...f, whole, from };
+  });
+  const foldered = folders.some((f) => f.name !== null);
+  const active = reached ?? folders[0]!.from;
+  const place = (i: number) => `${listId}-${i}`;
+  const moveTo = (i: number) => {
+    const next = Math.max(0, Math.min(places.length - 1, i));
+    setActive(next);
+    document.getElementById(place(next))?.scrollIntoView({ block: 'nearest' });
+  };
 
-  const add = (name: string) => {
-    const next = slot.max === 1 ? [name] : [...chosen, name];
+  const add = (...names: string[]) => {
+    const next = slot.max === 1 ? names.slice(0, 1) : [...chosen, ...names];
     onChange(next);
     setQuery('');
-    setActive(0);
+    setActive(null);
     if (slot.max !== null && next.length >= slot.max) setOpen(false);
   };
   const byName = new Map(variables.map((v) => [v.name, v]));
   const labels = variables.map((v) => v.label);
+
+  const option = (v: Variable, i: number) => (
+    <li
+      key={v.name}
+      id={place(i)}
+      role="option"
+      aria-selected={i === active}
+      onMouseEnter={() => setActive(i)}
+      onClick={() => add(v.name)}
+      className={cx('flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm', i === active && 'bg-accent-soft')}
+    >
+      <MeasureIcon measure={v.measure} />
+      {/* A survey's question leads where there is one, with the short name under it (#277). */}
+      {v.label && v.label !== v.name ? (
+        <span className="flex min-w-0 flex-1 flex-col" title={`${v.label} (${v.name})`}>
+          <span className="line-clamp-2 font-medium">{v.label}</span>
+          <span className="truncate text-xs text-muted">{v.name}</span>
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate font-medium" title={v.name}>
+          {v.name}
+        </span>
+      )}
+    </li>
+  );
 
   return (
     <fieldset ref={box} className="flex flex-col gap-2">
@@ -124,29 +169,29 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                   role="combobox"
                   aria-expanded="true"
                   aria-controls={listId}
-                  aria-activedescendant={offered[active] ? `${listId}-${offered[active].name}` : undefined}
+                  aria-activedescendant={places[active] ? place(active) : undefined}
                   aria-label={t('Find a variable for {slot}', { slot: tr(slot.label) })}
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value);
-                    setActive(0);
+                    setActive(null);
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'ArrowDown') {
                       e.preventDefault();
-                      setActive((a) => Math.min(offered.length - 1, a + 1));
+                      moveTo(active + 1);
                     } else if (e.key === 'ArrowUp') {
                       e.preventDefault();
-                      setActive((a) => Math.max(0, a - 1));
+                      moveTo(active - 1);
                     } else if (e.key === 'Tab') {
                       // The search box is all there is to tab to in the list, so
                       // Tab would go round in it for ever: close the list instead.
                       e.preventDefault();
                       setOpen(false);
                       setQuery('');
-                    } else if (e.key === 'Enter' && offered[active]) {
+                    } else if (e.key === 'Enter' && places[active]) {
                       e.preventDefault();
-                      add(offered[active].name);
+                      add(...places[active]);
                     }
                   }}
                   placeholder={t('Find a variable')}
@@ -154,30 +199,34 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
                 />
               </div>
               <ul id={listId} role="listbox" aria-label={t('Variables for {slot}', { slot: tr(slot.label) })} className="max-h-72 overflow-y-auto p-1">
-                {offered.map((v, i) => (
-                  <li
-                    key={v.name}
-                    id={`${listId}-${v.name}`}
-                    role="option"
-                    aria-selected={i === active}
-                    onMouseEnter={() => setActive(i)}
-                    onClick={() => add(v.name)}
-                    className={cx('flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm', i === active && 'bg-accent-soft')}
-                  >
-                    <MeasureIcon measure={v.measure} />
-                    {/* A survey's question leads where there is one, with the short name under it (#277). */}
-                    {v.label && v.label !== v.name ? (
-                      <span className="flex min-w-0 flex-1 flex-col" title={`${v.label} (${v.name})`}>
-                        <span className="line-clamp-2 font-medium">{v.label}</span>
-                        <span className="truncate text-xs text-muted">{v.name}</span>
-                      </span>
-                    ) : (
-                      <span className="min-w-0 flex-1 truncate font-medium" title={v.name}>
-                        {v.name}
-                      </span>
-                    )}
-                  </li>
-                ))}
+                {folders.map((f) =>
+                  foldered ? (
+                    <li key={f.name ?? ''} role="group" aria-label={f.name ?? t('In no folder')}>
+                      <ul role="none">
+                        {f.whole !== null ? (
+                          <li
+                            id={place(f.whole)}
+                            role="option"
+                            aria-selected={f.whole === active}
+                            onMouseEnter={() => setActive(f.whole)}
+                            onClick={() => add(...places[f.whole!]!)}
+                            className={cx('flex cursor-pointer items-baseline justify-between gap-2.5 rounded-md px-2.5 pt-2.5 pb-1 text-xs', f.whole === active && 'bg-accent-soft')}
+                          >
+                            <span className="min-w-0 truncate font-semibold">{f.name}</span>{' '}
+                            <span className="shrink-0 font-medium text-accent">{t('Add all {n}', { n: f.variables.length })}</span>
+                          </li>
+                        ) : (
+                          <li aria-hidden="true" className="truncate px-2.5 pt-2.5 pb-1 text-xs font-semibold">
+                            {f.name ?? t('In no folder')}
+                          </li>
+                        )}
+                        {f.variables.map((v, i) => option(v, f.from + i))}
+                      </ul>
+                    </li>
+                  ) : (
+                    f.variables.map((v, i) => option(v, f.from + i))
+                  ),
+                )}
                 {offered.length === 0 && <li className="px-2.5 py-3 text-sm text-muted">{query.trim() ? t('No variable here matches “{query}”.', { query: query.trim() }) : t('No variable left that fits.')}</li>}
               </ul>
               {left > 0 && (

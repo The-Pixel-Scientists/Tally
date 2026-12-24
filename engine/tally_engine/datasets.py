@@ -336,11 +336,20 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
         matched = clean_matched(k.get("matched")) if kind == "number" else None
         if matched:
             v["matched"] = matched
+        folder = clean_folder(k.get("folder"))
+        if folder:
+            v["folder"] = folder
         made = clean_sorted(k.get("sorted_from")) if kind == "number" else None
         if made:
             v["sorted_from"] = made
         out.append(v)
     return out
+
+
+def clean_folder(raw) -> str:
+    """The folder a variable is listed in. Folders have no list of their own:
+    one is there while a variable names it."""
+    return clean_name(raw, 60) if isinstance(raw, str) else ""
 
 
 def clean_sorted(raw) -> dict | None:
