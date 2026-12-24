@@ -111,15 +111,23 @@ def weights_note(ctx, n: int, w=None, what: str = "counts and percentages are we
 SMALL_BASE = 30         # a group with fewer cases than this is flagged: a figure on so few is not one to rely on
 
 
-def small_base_notice(res, ctx, name: str, labels: list, cases: list) -> None:
-    """Say which groups of a variable rest on few cases."""
+def small_base_notice(res, ctx, name: str, labels: list, cases: list, worth: list | None = None) -> None:
+    """Say which groups of a variable rest on few cases. worth: what each
+    group's cases are worth once weighted, where a weight is on."""
     small = [str(l) for l, n in zip(labels, cases) if 0 < n < SMALL_BASE]
-    if not small:
-        return
-    names = ", ".join(f"“{l}”" for l in small[:5]) + (f" and {len(small) - 5} more" if len(small) > 5 else "")
-    one = len(small) == 1
-    res.notice(f"{len(small)} group{'' if one else 's'} of {ctx.short(name)} {'has' if one else 'have'} fewer than {SMALL_BASE} cases ({names}). "
-               f"A percentage or an average on so few is too uncertain to rely on.", "warn")
+    uneven = [str(l) for l, n, e in zip(labels, cases, worth if worth is not None else cases) if n >= SMALL_BASE > e and e < 0.5 * n]
+
+    def names(some: list[str]) -> str:
+        return ", ".join(f"“{l}”" for l in some[:5]) + (f" and {len(some) - 5} more" if len(some) > 5 else "")
+
+    if small:
+        one = len(small) == 1
+        res.notice(f"{len(small)} group{'' if one else 's'} of {ctx.short(name)} {'has' if one else 'have'} fewer than {SMALL_BASE} cases ({names(small)}). "
+                   f"A percentage or an average on so few is too uncertain to rely on.", "warn")
+    if uneven:
+        one = len(uneven) == 1
+        res.notice(f"{len(uneven)} group{'' if one else 's'} of {ctx.short(name)} {'is' if one else 'are'} worth fewer than {SMALL_BASE} cases once weighted ({names(uneven)}), because the weights in {'it' if one else 'them'} are very uneven. "
+                   f"A percentage or an average on so few is too uncertain to rely on.", "warn")
 
 
 def _marked_words(ctx, name: str) -> str:
@@ -227,7 +235,7 @@ def _most_common(ctx, name: str, sums) -> tuple[str, list[str]]:
     if len(tops) == 1:
         return f"The most common answer for {short} was “{tops[0]}”, given by", tops
     if len(tops) == len(sums):
-        return f"All {len(tops)} answers for {short} were equally common, each given by", tops
+        return f"{'Both' if len(tops) == 2 else f'All {len(tops)}'} answers for {short} were equally common, each given by", tops
     if len(tops) <= 3:
         return f"The most common answers for {short} were " + _and(tops) + ", each given by", tops
     return f"{len(tops)} answers tied as the most common for {short}, each given by", tops
@@ -237,7 +245,7 @@ def _most_common_headline(short: str, tops: list[str], answers: int) -> str:
     if len(tops) == 1:
         return f"“{tops[0]}” was the most common answer for {short}"
     if len(tops) == answers:
-        return f"All {answers} answers for {short} were equally common"
+        return f"{'Both' if answers == 2 else f'All {answers}'} answers for {short} were equally common"
     if len(tops) <= 3:
         return _and(tops) + f" tied as the most common answers for {short}"
     return f"{len(tops)} answers tied as the most common for {short}"
@@ -390,7 +398,7 @@ def descriptives(ctx, slots, o):
     res.table("Descriptive statistics", cols, rows, notes)
     if rows and rows[0].get("n"):
         r = rows[0]
-        res.sentence(f"{r['variable']} had a mean of {fmt_num(r['mean'])} (SD = {fmt_num(r['sd'])}, N = {fmt_n(r['n'])})" + (f", as did {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''} shown in the table." if len(rows) > 1 else "."))
+        res.sentence(f"{r['variable']} had a mean of {fmt_num(r['mean'])} (SD = {fmt_num(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
     if o.get("chart") and shown:
         top = max(shown, key=lambda r: r["mean"])
@@ -787,11 +795,13 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     coded = any(ctx.is_marked(n, lev).any() for n, lev in ((rname, rlev), (cname, clev)) if n in counted)
     # The base of each group the percentages are within: its cases, and what they are worth under the weights.
     notes = [weights_note(ctx, len(df), w), ctx.base_note([rname, cname])]
-    if ctx.weighted and o.get("bases", True):
+    eff_r = eff_c = None
+    if ctx.weighted:
         squares = np.zeros((R, C))
         np.add.at(squares, (ri, ci), np.asarray(w, dtype="float64") ** 2)
         with np.errstate(divide="ignore", invalid="ignore"):
             eff_r, eff_c, eff_all = rt ** 2 / squares.sum(axis=1), ct ** 2 / squares.sum(axis=0), tot ** 2 / squares.sum()
+    if ctx.weighted and o.get("bases", True):
         if within_rows:
             cols += [col("base_n", "Cases", "int"), col("base_eff", "Effective n", "int")]
             for i, k in enumerate(starts):                      # the first line of each row's block carries its base
@@ -810,9 +820,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         notes.append(letters_note(ctx, len(size), o["letters"]))
     res.table(title, cols, rows, notes, spanner=ctx.short(cname))
     if within_rows:
-        small_base_notice(res, ctx, rname, rl, counts.sum(axis=1))
+        small_base_notice(res, ctx, rname, rl, counts.sum(axis=1), eff_r)
     else:
-        small_base_notice(res, ctx, cname, cl, counts.sum(axis=0))
+        small_base_notice(res, ctx, cname, cl, counts.sum(axis=0), eff_c)
     if chi is None:
         res.notice("A test needs at least two rows and two columns with cases in them.")
         return
@@ -1137,6 +1147,9 @@ def tables(ctx, slots, o):
 
     drawn = next((s for s in ("mean", "median", "colpct", "rowpct") if s in chosen), chosen[0])        # the figure a chart of the table shows
     rows, charts = [], []
+    if cname and set(chosen) & {"colpct", "mean", "median"}:
+        parts = [base[base[cname] == c].dropna(subset=[sname] if sname and "colpct" not in chosen else []) for c in clev]
+        small_base_notice(res, ctx, cname, clabels, [len(p) for p in parts], [survey.kish_n(ctx.w(p)) if len(p) else 0 for p in parts] if ctx.weighted else None)
     for rname in slots["rows"]:
         df = base.dropna(subset=[rname])
         rlev = ctx.levels(rname, df[rname])
@@ -1144,6 +1157,9 @@ def tables(ctx, slots, o):
             raise Problem(f"{rname} has {len(rlev)} groups; a table takes up to {MOST_ROWS} rows per variable.")
         col_parts = [df[df[cname] == c] if cname else df for c in clev] + ([df] if o["total"] and cname else [])
         col_totals = [float(p[W].sum()) for p in col_parts]
+        if set(chosen) & {"rowpct", "mean", "median"}:
+            parts = [df[df[rname] == r].dropna(subset=[sname] if sname and "rowpct" not in chosen else []) for r in rlev]
+            small_base_notice(res, ctx, rname, ctx.level_labels(rname, rlev), [len(p) for p in parts], [survey.kish_n(ctx.w(p)) if len(p) else 0 for p in parts] if ctx.weighted else None)
         blocks = [(ctx.vlabel(rname, r), df[df[rname] == r]) for r in rlev] + ([("Total", df)] if o["total"] else [])
         rows.append({"row": ctx.short(rname), "stat": "", "_section": True})
         first = len(rows)

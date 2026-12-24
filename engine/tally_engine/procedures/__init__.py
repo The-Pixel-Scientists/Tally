@@ -46,7 +46,7 @@ import pandas as pd
 from .. import survey
 from ..datasets import Problem, apply_missing, base_of_file, code_key, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
-from ..results import Result, stamp_charts
+from ..results import ENOUGH, Result, resting, stamp_charts
 
 FAMILIES = [
     ("describe", "Describe"),
@@ -543,7 +543,9 @@ class Ctx:
                 keep &= self._extra.reindex(df.index, fill_value=False)
             if self.weight:
                 w = pd.to_numeric(df[self.weight], errors="coerce")
-                keep &= w.notna() & (w > 0)
+                without = keep & ~(w > 0) & ~((w == 0) & self.counted)      # a count of nought is nobody, not a slip
+                self.shared.setdefault("no_weight", {})[self.group_note] = (int(without.sum()), int(keep.sum()))
+                keep &= w > 0
                 df = df.assign(**{WEIGHT_COL: w})
             else:
                 df = df.assign(**{WEIGHT_COL: 1.0})
@@ -587,6 +589,10 @@ class Ctx:
                 raise Problem(f"{n} is {'a date' if self.var(n)['type'] == 'date' else 'text'}, and this needs a number.")
         if drop:
             df = df.dropna(subset=list(dict.fromkeys(names)))
+        if self.shared.get("weighs") and len(df) >= self.shared.get("rests", {}).get("cases", 1):
+            w = df[WEIGHT_COL].to_numpy(dtype="float64")
+            self.shared["rests"] = {"cases": len(df), "worth": survey.kish_n(w), "top": float(w.max() / w.sum())}
+            resting.set(self.shared["rests"])
         return df
 
     def n_total(self) -> int:
@@ -834,6 +840,27 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
     return done
 
 
+def weight_warning(ctx: Ctx, lost_only: bool = False) -> list[str]:
+    """What a weighted result has to say of the weight before anything else:
+    that cases were left out for want of one, and that so few cases carry it
+    that a test means nothing."""
+    out = []
+    lost, asked = (ctx.shared.get("no_weight") or {}).get(ctx.group_note, (0, 0))
+    if lost:
+        out.append(f"{lost:,} of {asked:,} cases {'has' if lost == 1 else 'have'} no weight above zero ({ctx.weight}), so {'it is' if lost == 1 else 'they are'} not in this result.")
+    rests = ctx.shared.get("rests") if not lost_only else None
+    if rests and rests["worth"] < ENOUGH and rests["worth"] < 0.5 * rests["cases"]:
+        out.append(f"Do not rely on this result. The weight is so uneven that {rests['cases']:,} cases are worth about {max(1, round(rests['worth'])):,}"
+                   + (f", and one case carries {100 * rests['top']:.0f}% of it" if rests["top"] >= 0.1 else "") + ". Check the weight for a slip, or trim it, before you use any figure or test here.")
+    return out
+
+
+def few_warning(ctx: Ctx) -> list[str]:
+    """The groups of a model with too few cases to say much of (models._few)."""
+    return [f"{ctx.short(name)} has fewer than 10 cases in {', '.join(few[:5])}{f' and {len(few) - 5} more' if len(few) > 5 else ''}. What the model says of {'that group' if len(few) == 1 else 'those groups'} is too uncertain to rely on, however small its p."
+            for name, few in (ctx.shared.get("few") or {}).items()]
+
+
 def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:
     """Run one analysis and return its result as JSON-ready data. With a
     split on the file, it runs once per group and the results follow one
@@ -856,9 +883,16 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
 
     def one(c):
         # With strata, clusters or known population figures on, an estimate made without them stops the analysis (engine/survey.py).
+        rests = resting.set(None)
+        for said in ("rests", "few"):               # what the last group of a split file had to say
+            shared.pop(said, None)
+        shared["weighs"] = c is not None and c.weighted and proc.weights == "survey"
         guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
-            return proc.fn(c, spec["slots"], spec["options"])
+            r = proc.fn(c, spec["slots"], spec["options"])
+            if c is not None:                       # first, before any figure they bear on
+                r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in [*few_warning(c), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]]
+            return r
         except Problem:
             raise
         except FormulaError as e:
@@ -869,6 +903,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             raise Problem("This analysis needs more memory than this computer has free for it. Try fewer variables or a sample of cases.", 413)
         finally:
             survey.expects_design.reset(guard)
+            resting.reset(rests)
 
     split = [s for s in (meta.get("split") or [])] if (meta and proc.split and proc.needs_file) else []
     if not split:
@@ -900,6 +935,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             result.extend(r)
         if result is None:
             raise Problem("No cases are left once the split variables' missing values are set aside.")
+        if base.weight and proc.weights != "none":              # a case with no weight is in none of the groups
+            result.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in weight_warning(base, lost_only=True)]
     result.procedure = proc.id
     result.code = finish(proc, ctx, spec["slots"], result.unsaid, result.code) if proc.needs_file else result.code
     # Every variable the person's choices name: in a box, or as the value of an option. How the file was read is

@@ -117,6 +117,8 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
         d.reference[f] = levels[-1] if reference == "last" else levels[0]
         codes = df[f].map({l: i for i, l in enumerate(levels)}).to_numpy()
         k = len(levels)
+        if f not in many:
+            _few(ctx, f, levels, np.bincount(codes, minlength=k))
         if coding == "sum":
             block = np.zeros((n, k - 1))
             for j in range(k - 1):
@@ -166,6 +168,22 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     return d
 
 
+FEW = 10                # a group with fewer cases than this has an effect too uncertain to read
+
+
+def _few(ctx, factor: str, levels: list, cases: np.ndarray) -> None:
+    """Note a factor's groups of very few cases, for the result to warn of
+    (procedures.run). One case alone is refused with a weight on: a standard
+    error made from how far its group's cases are from one another is then
+    nought, and any difference comes out beyond doubt."""
+    alone = [ctx.vlabel(factor, l) for l, n in zip(levels, cases) if n == 1]
+    if alone and ctx.shared.get("weighs"):
+        raise Problem(f"“{alone[0]}” has only one case in {ctx.short(factor)}, which a weighted model cannot judge: it would call any difference certain. Join it with another group, or leave it out with a filter.")
+    few = [f"“{ctx.vlabel(factor, l)}” ({n})" for l, n in zip(levels, cases) if n < FEW]
+    if few:
+        ctx.shared.setdefault("few", {})[factor] = few
+
+
 @dataclass
 class Fit:
     beta: np.ndarray
@@ -191,6 +209,8 @@ class Fit:
         return 1 - self.sse / self.sst if self.sst > 0 else float("nan")
 
     def t_test(self, j: int) -> tuple[float, float]:
+        if self.se[j] == 0:                     # nothing varies, so nothing can be tested
+            return math.nan, math.nan
         t = self.beta[j] / self.se[j]
         return float(t), float(2 * stats.t.sf(abs(t), self.df_resid))
 
@@ -211,6 +231,14 @@ class Fit:
         return float(L @ self.beta), float(math.sqrt(max(L @ self.cov @ L, 0.0)))
 
 
+def must_vary(ctx, df: pd.DataFrame, names: list[str]) -> None:
+    """Refuse an outcome that is the same for every case. Its sums come to
+    rounding divided by rounding, which can call any effect significant."""
+    for n in names:
+        if len(df) and np.ptp(df[n].to_numpy(dtype="float64")) == 0:
+            raise Problem(f"{ctx.short(n)} is the same for every case used, so there is nothing to explain or compare.")
+
+
 def fit_ols(y: np.ndarray, X: np.ndarray, w: np.ndarray | None = None) -> Fit:
     """Least squares. w given: weighted, with the linearisation covariance."""
     y = np.asarray(y, dtype="float64")
@@ -229,6 +257,9 @@ def fit_ols(y: np.ndarray, X: np.ndarray, w: np.ndarray | None = None) -> Fit:
     xtwx_inv = np.linalg.inv(X.T @ (w[:, None] * X))
     beta = xtwx_inv @ X.T @ (w * y)
     resid = y - X @ beta
+    # A group whose cases all gave the same answer has no spread. What the sums leave of it, one part in 10^15, is
+    # rounding, and a standard error made of rounding calls the very same mean in two groups a certain difference.
+    resid[np.abs(resid) <= 1e-12 * np.abs(y).max(initial=0.0)] = 0.0
     scores = X * (w * resid)[:, None]
     meat = design.total_cov(scores) if design is not None else n / (n - 1) * (scores.T @ scores)
     cov = xtwx_inv @ meat @ xtwx_inv

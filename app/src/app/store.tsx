@@ -159,12 +159,18 @@ interface Store {
   retryLoad: () => void;
 }
 
+/** The words for a file just read, and what the engine had to settle to read it, such as which way round its dates were. */
+function withNotes(words: string, file: DataFile): string {
+  const [first, ...more] = file.source.notes ?? [];
+  return [words, first, more.length ? t('There is more under Data check.') : null].filter(Boolean).join(' ');
+}
+
 /** What opening a file says. A file from jamovi or a saved project may come with a filter on. */
 function opened(name: string, file: DataFile): string {
   const size = { name, cases: plural(file.rows, '{n} case', '{n} cases'), variables: plural(file.variables.length, '{n} variable', '{n} variables') };
-  return file.filter
+  return withNotes(file.filter
     ? t('Opened {name}: {cases} and {variables}. It came with a filter ({filter}), so analyses use only the cases that pass it.', { ...size, filter: file.filter.expr })
-    : t('Opened {name}: {cases} and {variables}.', size);
+    : t('Opened {name}: {cases} and {variables}.', size), file);
 }
 
 const StoreContext = createContext<Store | null>(null);
@@ -596,7 +602,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setFile(next);
         setResults([]);
         setWorkspace('data');
-        say(t('Made {name} from the clipboard: {cases} and {variables}.', { name: next.name, cases: plural(next.rows, '{n} case', '{n} cases'), variables: plural(next.variables.length, '{n} variable', '{n} variables') }), 'success');
+        say(withNotes(t('Made {name} from the clipboard: {cases} and {variables}.', { name: next.name, cases: plural(next.rows, '{n} case', '{n} cases'), variables: plural(next.variables.length, '{n} variable', '{n} variables') }), next), 'success');
       } catch (error) {
         fail(error);
       }

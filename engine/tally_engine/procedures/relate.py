@@ -11,7 +11,8 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, scatter_chart, significant, size_word, told
+from ..models import must_vary
+from ..results import ENOUGH, Result, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, resting, scatter_chart, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 R_CUTS = (0.1, 0.3, 0.5)
@@ -107,6 +108,9 @@ def correlations(ctx, slots, o):
         part = df[[a, b, W]].dropna()
         c = one_r(part[a].to_numpy(dtype="float64"), part[b].to_numpy(dtype="float64"), method, ctx.w(part) if weighted else None)
         cells[(a, b)] = cells[(b, a)] = c
+    flat = [n for n in names if not df[n].nunique() > 1]
+    if flat:
+        res.notice(f"{', '.join(ctx.short(n, 40) for n in flat)} {'is' if len(flat) == 1 else 'are'} the same for every case, so {'it has' if len(flat) == 1 else 'they have'} no correlation with anything.", "warn")
     labels = {n: ctx.short(n, 30) for n in names}
     rows = []
     for a in names:
@@ -148,15 +152,21 @@ def correlations(ctx, slots, o):
         sig = [t for t in found if significant(t[3]["p"])]
         if found:
             top = found[0]
-            res.plain(f"The closest link of the {len(found)} pairs is between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)}: cases higher on one tended to be "
+            one = len(found) == 1
+            shaky = (resting.get() or {}).get("worth", ENOUGH) < ENOUGH
+            how_many = f"{len(sig) or 'None'} of the {len(found)}"
+            # One pair in twenty passes a test at 5% when nothing is related at all, so among many pairs a few always do.
+            beyond = len(found) < 30 or len(sig) > len(found) / 15 or (sig and top[3]["p"] < 0.05 / len(found))
+            by_luck = f" With so many pairs, about {len(found) / 20:.0f} would do so if nothing were related." if len(found) >= 30 and sig else ""
+            res.plain(f"{'The link' if one else f'The closest link of the {len(found)} pairs'} is between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)}: cases higher on one tended to be "
                       f"{'higher' if top[0] > 0 else 'lower'} on the other ({fmt_num(top[0])}, where 0 is no link). "
-                      f"{len(sig)} of the {len(found)} links {'is' if len(sig) == 1 else 'are'} larger than chance would easily give.")
-            res.sentence(f"{len(sig)} of the {len(found)} pairs were significantly related (p < .05). The strongest was between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)} "
-                         f"({SYMBOL[method]} = {fmt_num(top[0])}, {fmt_p(top[3]['p'])}), a {strength(top[0])} {'positive' if top[0] > 0 else 'negative'} relationship.")
+                      + (chance(top[3]["p"], "link") if one or shaky else f"{how_many} links {'is' if len(sig) == 1 else 'are'} larger than chance would easily give." + by_luck))
+            res.sentence((f"The pair was {'' if sig else 'not '}significantly related: " if one else f"{how_many} pairs {'was' if len(sig) == 1 else 'were'} significantly related (p < .05). The strongest was between ")
+                         + f"{ctx.short(top[1], 40)} and {ctx.short(top[2], 40)} ({SYMBOL[method]} = {fmt_num(top[0])}, {fmt_p(top[3]['p'])}), a {strength(top[0])} {'positive' if top[0] > 0 else 'negative'} relationship.")
         if o["chart"]:
             res.chart(told(heat_chart(NAMES[method], [labels[n] for n in names], [labels[n] for n in names], [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names])
                            | ({"marks": "circles"} if o["circles"] else {}),
-                           headline=(f"{ctx.short(sig[0][1], 40)} and {ctx.short(sig[0][2], 40)} were the most closely related" if sig else f"No pair of the {len(names)} variables was clearly related"),
+                           headline=(f"{ctx.short(sig[0][1], 40)} and {ctx.short(sig[0][2], 40)} were the most closely related" if sig and beyond else f"No pair of the {len(names)} variables was clearly related"),
                            description=f"A grid of the {SYMBOL[method]} between each pair of {len(names)} variables, from −1 to 1. "
                                        + (f"{len(sig)} of the {len(found)} pairs were significantly related; the strongest, between {ctx.short(found[0][1], 40)} and {ctx.short(found[0][2], 40)}, was {fmt_num(found[0][0])}." if found else ""),
                            n=len(df) if o["missing"] != "pairwise" else None))
@@ -192,6 +202,7 @@ def partial_correlation(ctx, slots, o):
     k = len(controls)
     if n < k + 4:
         raise Problem("There are too few complete cases for this many control variables.")
+    must_vary(ctx, df, names)
     Z = np.column_stack([np.ones(n), df[controls].to_numpy(dtype="float64")])
     resid = {}
     for v in names:

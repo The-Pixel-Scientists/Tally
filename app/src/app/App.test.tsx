@@ -472,6 +472,24 @@ describe('Tally', () => {
     expect(await screen.findByRole('heading', { name: 'huge', level: 1 })).toBeTruthy();
   });
 
+  it('says what the engine had to settle to read a file', async () => {
+    const user = userEvent.setup();
+    const base = recordedEngine(recording as unknown as Recording);
+    let notes = ['Dates in “seen” have the month first, as American dates do, and were read that way.'];
+    const upload = vi.fn(async (file: File) => {
+      const got = await base.upload(file);
+      return { ...got, source: { ...got.source, notes } };
+    });
+    const { container } = render(<App engine={{ ...base, upload }} />);
+    await screen.findByRole('grid');
+    const open = (name: string) => user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!, new File(['a,b\n1,2\n'], name, { type: 'text/csv' }));
+    await open('dates.csv');
+    expect(await screen.findByText(/^Opened dates\.csv: 1 case and 2 variables\. Dates in “seen” have the month first, as American dates do, and were read that way\.$/)).toBeTruthy();
+    notes = [...notes, '“31/02/2026” in “seen” is not a date, so it counts as missing.'];
+    await open('more.csv');
+    expect(await screen.findByText(/^Opened more\.csv: .* read that way\. There is more under Data check\.$/)).toBeTruthy();
+  });
+
   it('asks which table of a Fairfold snapshot to open', async () => {
     const user = userEvent.setup();
     const base = recordedEngine(recording as unknown as Recording);

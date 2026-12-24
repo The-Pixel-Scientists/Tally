@@ -12,6 +12,7 @@ it in a form a separate charting tool can open.
 from __future__ import annotations
 
 import math
+from contextvars import ContextVar
 
 import numpy as np
 import pandas as pd
@@ -121,6 +122,12 @@ def significant(p, alpha: float = 0.05) -> bool:
     return p is not None and not (isinstance(p, float) and math.isnan(p)) and p < alpha
 
 
+# What is known of the weight of the analysis under way (procedures.run): {"worth": effective sample size, ...}.
+# Read by chance(), so that no analysis calls a finding real when a case or two carry the weight.
+resting: ContextVar[dict | None] = ContextVar("resting", default=None)
+ENOUGH = 30             # an effective sample smaller than this carries no claim about chance, whatever p is
+
+
 def chance(p, what: str = "difference") -> str:
     """Whether a finding is likely to be chance, in everyday words, for
     Basic's first sentence (#275). It says nothing about size, which p does
@@ -128,6 +135,9 @@ def chance(p, what: str = "difference") -> str:
     tiny one between very many is not."""
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return ""
+    worth = (resting.get() or {}).get("worth")
+    if worth is not None and worth < ENOUGH:
+        return f"So few cases carry the weight that nobody can say whether this {what} is chance."
     return f"This {what} is unlikely to be chance alone." if significant(p) else f"This {what} could easily be chance."
 
 

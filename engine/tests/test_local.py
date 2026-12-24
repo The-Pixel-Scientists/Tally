@@ -351,7 +351,7 @@ def test_a_text_file_is_split_at_the_right_character(tmp_path):
     """The separator is found from the file's first lines, among the usual
     ones. A one-column file stays one column: pandas' own guess split a
     header such as "Country" at its "y"."""
-    from tally_engine.datasets import _read_text_table
+    from tally_engine.textfiles import look_at_file
 
     cases = {
         "one.csv": ("Country\nWales\nPeru\n", ["Country"]),
@@ -363,9 +363,9 @@ def test_a_text_file_is_split_at_the_right_character(tmp_path):
     for name, (text, columns) in cases.items():
         path = tmp_path / name
         path.write_text(text, encoding="utf-8")
-        df = _read_text_table(str(path), name.rsplit(".", 1)[-1])
+        df = look_at_file(str(path), name.rsplit(".", 1)[-1]).read()
         assert list(df.columns) == columns, name
-    assert _read_text_table(str(tmp_path / "semi.csv"), "csv")["a"].tolist() == ["1,5", "2,5"]
+    assert look_at_file(str(tmp_path / "semi.csv"), "csv").read()["a"].tolist() == ["1,5", "2,5"]
 
 
 def test_a_csv_download_read_from_disk_in_batches_matches_the_whole_file(client, store, monkeypatch):

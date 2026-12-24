@@ -16,7 +16,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import duck, survey, syntax
+from . import duck, survey, syntax, textfiles
 from .datasets import BASES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
@@ -844,6 +844,21 @@ def as_numbers(meta, df, o):
     return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers." + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
 
 
+def swap_dates(meta, df, o):
+    """Give each date its day for its month and its month for its day: for
+    dates typed one way round and read the other."""
+    names = _need(meta, o.get("vars"))
+    if not names or any(_vars(meta)[n]["type"] != "date" for n in names):
+        raise Problem("Choose the dates whose day and month are the wrong way round.")
+    out, known = df.copy(), {}
+    for n in names:
+        if (pd.to_datetime(df[n]).dropna().dt.day > 12).any():
+            raise Problem(f"{n} has days after the 12th, which cannot be months, so its days and months are already the right way round.")
+        out[n] = textfiles.swap_day_and_month(df[n])
+        known[n] = {k: v for k, v in _vars(meta)[n].items() if k != "either_way"}
+    return {"df": out, "known": known, "say": f"Day and month swapped in {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}."}
+
+
 def tidy_text(meta, df, o):
     """Give each answer of a text variable one spelling: the commonest of
     those that differ only in capitals and spaces."""
@@ -872,13 +887,13 @@ OPS = {
     "count": count_values, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates,
     "base": base_for_percentages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "dummies", "as_numbers", "tidy_text"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "dummies", "as_numbers", "tidy_text", "swap_dates"}
 
 
 def _named(value) -> list[str]:

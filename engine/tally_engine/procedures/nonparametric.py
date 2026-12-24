@@ -303,6 +303,9 @@ def mann_whitney(ctx, slots, o):
         x1, x2 = df.loc[df[by] == a, name].to_numpy(dtype="float64"), df.loc[df[by] == b, name].to_numpy(dtype="float64")
         if min(len(x1), len(x2)) < 2:
             raise Problem("Each group needs at least two cases.")
+        if np.ptp(np.r_[x1, x2]) == 0:
+            res.notice(f"{ctx.short(name)} has the same value for every case, so there is nothing to compare.")
+            continue
         n1, n2 = len(x1), len(x2)
         ranks = stats.rankdata(np.r_[x1, x2])
         t = stats.mannwhitneyu(x1, x2, alternative="two-sided", method="asymptotic", use_continuity=True)
@@ -385,6 +388,9 @@ def kruskal_wallis(ctx, slots, o):
         groups = [df.loc[df[by] == l, name].to_numpy(dtype="float64") for l in levels]
         ranks = stats.rankdata(np.concatenate(groups))
         bounds = np.cumsum([0] + [len(g) for g in groups])
+        if np.ptp(ranks) == 0:
+            res.notice(f"{ctx.short(name)} has the same value for every case, so there is nothing to compare.")
+            continue
         t = stats.kruskal(*groups)
         H, p, N, k = float(t.statistic), float(t.pvalue), len(ranks), len(levels)
         eps = H / ((N * N - 1) / (N + 1))

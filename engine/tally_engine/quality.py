@@ -31,10 +31,11 @@ import pandas as pd
 
 from .datasets import apply_missing, code_key, json_value
 from .survey import kish_n
+from .textfiles import could_be_swapped, short_codes
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 2
+RULES = 3
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -58,7 +59,7 @@ def signature(meta: dict) -> str:
     """Changes whenever the data or anything the check reads about the
     variables does, so a kept answer is reused only while it still holds."""
     seen = [meta.get("tag") or meta.get("changed_at"), meta.get("rows"), meta.get("weight"), meta.get("design"),
-            [[v["name"], v["type"], v.get("measure"), v.get("values"), v.get("missing"), v.get("missing_range")] for v in meta["variables"]]]
+            [[v["name"], v["type"], v.get("measure"), v.get("values"), v.get("missing"), v.get("missing_range"), v.get("either_way")] for v in meta["variables"]]]
     return hashlib.sha256(json.dumps(seen, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
@@ -67,18 +68,41 @@ def signature(meta: dict) -> str:
 _THOUSANDS = re.compile(r"^-?\d{1,3}(,\d{3})+(\.\d+)?$")
 _DECIMAL_COMMA = re.compile(r"^-?\d+,\d+$")
 _LEADING_ZERO = re.compile(r"^-?0\d")
+_IN_BRACKETS = re.compile(r"^\((\d[\d.,]*)\)$")
+# A comma that can only be a decimal one ("3,5", "0,125", "1.234,50"), one that can only be between thousands or
+# beside a decimal point ("1,234,567", "1,250.5", "3.5"), and one that could be either ("2,125").
+_ONLY_COMMA = re.compile(r"^-?(\d+,(\d{1,2}|\d{4,})|0,\d+|\d{4,},\d+|\d{1,3}(\.\d{3})+,\d+)$")
+_ONLY_POINT = re.compile(r"^-?(\d{1,3}(,\d{3})*\.(\d{1,2}|\d{4,})|\d{4,}\.\d+|0?\.\d+|\d{1,3}(,\d{3}){2,}|\d{1,3}(,\d{3})+\.\d+)$")
+_EITHER = re.compile(r"^-?[1-9]\d{0,2},\d{3}$")
 
 
-def _as_number(text):
+def _bare(text) -> str:
+    """A number as typed, less its currency sign, percent sign and spaces,
+    with brackets or a typeset minus made an ordinary minus."""
+    s = "".join(str(text).split()).replace("\u2212", "-").lstrip("£$€").rstrip("%")
+    return _IN_BRACKETS.sub(r"-\1", s)
+
+
+def comma_is_decimal(answers) -> bool:
+    """Whether a column writes 3,5 for three and a half, as most of Europe
+    does, judged on all of its answers: "2,125" beside "3,5" is just over
+    two, and beside "12,500" it is two thousand."""
+    seen = [_bare(a) for a in answers]
+    sure = sum(1 for s in seen if _ONLY_COMMA.match(s))
+    return sure > 0 and not any(_ONLY_POINT.match(s) for s in seen) and sure >= sum(1 for s in seen if _EITHER.match(s))
+
+
+def _as_number(text, decimal_comma: bool = False):
     """One cell of text as a number, or None: "1,250", "12,5", "£40" and
     "35%" read as numbers, as a person would read them."""
     if text is None or text != text:
         return None
-    s = str(text).strip().replace(" ", "").replace(" ", "")
-    s = s.lstrip("£$€").rstrip("%")
+    s = _bare(text)
     if not s:
         return None
-    if _THOUSANDS.match(s):
+    if decimal_comma:
+        s = s.replace(".", "").replace(",", ".")
+    elif _THOUSANDS.match(s):
         s = s.replace(",", "")
     elif _DECIMAL_COMMA.match(s):
         s = s.replace(",", ".")
@@ -92,7 +116,9 @@ def _as_number(text):
 def to_numbers(series: pd.Series) -> pd.Series:
     """A text column read as numbers; what does not read as one is missing.
     Each different value is read once, however many cases hold it."""
-    table = {v: _as_number(v) for v in series.dropna().unique()}
+    seen = series.dropna().unique()
+    comma = comma_is_decimal(seen)
+    table = {v: _as_number(v, comma) for v in seen}
     return pd.Series([np.nan if v is None or v != v or table.get(v) is None else table[v] for v in series], index=series.index, dtype="float64")
 
 
@@ -117,6 +143,10 @@ def _show(value) -> str:
     if isinstance(value, float):
         return f"{value:,.2f}".rstrip("0").rstrip(".")
     return f"“{value}”"
+
+
+def _day(when: pd.Timestamp) -> str:
+    return f"{when.day} {when:%B %Y}"
 
 
 def _list(words: list[str]) -> str:
@@ -375,7 +405,7 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates = [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either = [], [], [], [], [], [], [], [], [], [], []
     code_fix, blank_fix = [], []
     today = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     by_name = {v["name"]: v for v in variables}
@@ -427,12 +457,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             # "NA" among two-letter country codes is Namibia, and among other short codes is one of them: where
             # nearly every answer is a short code in capitals, a placeholder spelt the same way is read as a code too.
             short = sum(1 for x in spell if _SHORT_CODE.match(x.strip()))
-            if blank_at and len(spell) >= 10 and short / len(spell) >= 0.9:
+            if blank_at and (len(spell) >= 10 and short / len(spell) >= 0.9 or short_codes(f"{name} {v.get('label') or ''}", [x for x in spell if x.strip() != "NA"])):
                 blank_at = [i for i in blank_at if not _SHORT_CODE.match(spell[i].strip())]
             real_at = [i for i in range(len(keys)) if i not in set(blank_at)]
             blank = sorted(spell[i] for i in blank_at)
             real = sum(cases[i] for i in real_at)
-            nums = {i: _as_number(spell[i]) for i in real_at}
+            comma = comma_is_decimal([spell[i] for i in real_at])
+            nums = {i: _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
@@ -455,6 +486,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
 
         elif kind == "date":
             when = pd.to_datetime(s, errors="coerce").dropna()
+            if v.get("either_way") and could_be_swapped(when):
+                either.append({"name": name, "note": f"read as {_day(when.min())} to {_day(when.max())}"})
             if len(when):
                 early = int((when < pd.Timestamp(1900, 1, 1)).sum())
                 late = int((when > pd.Timestamp(today) + pd.Timedelta(days=366)).sum())
@@ -473,7 +506,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         blanks.sort(key=lambda i: -i["_cases"])
         out.append(_finding(
             "no_answer_text", "fix", "Placeholders for “no answer” counted as answers",
-            f"{_n(len(blanks), 'text variable')} {'holds' if len(blanks) == 1 else 'hold'} a placeholder such as “NA” or “-” that is being read as an answer of its own.",
+            f"{_n(len(blanks), 'text variable')} {'holds' if len(blanks) == 1 else 'hold'} a placeholder such as “NA” or “-” that is being read as an answer of its own."
+            + (" “None” may be a real answer, as to “Which of these do you use?”: if it is, leave it." if any("none" in text_key(c).split() for f in blank_fix for c in f["codes"]) else ""),
             blanks, fix={"label": "Mark these as missing", "op": "missing_codes", "args": {"items": blank_fix}}))
     if as_text:
         out.append(_finding(
@@ -507,6 +541,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "far_out", "look", "Values far from the rest",
             f"{_n(len(far), 'measure')} {'has' if len(far) == 1 else 'have'} values a long way outside the range of most cases. They may be real, a slip of a decimal point, or a missing code. A few of them can move a mean or a regression a good deal.",
             far))
+    if either:
+        out.append(_finding(
+            "dates_either_way", "look", "Dates that could have day and month swapped",
+            f"Nothing in {'this variable says' if len(either) == 1 else 'these variables says'} whether 03/04/2026 is 3 April or 4 March. Tally read the day first. If the first and last dates here are not when they should be, swap them.",
+            either, fix={"label": "Swap day and month", "op": "swap_dates", "args": {"vars": [i["name"] for i in either]}}))
     if dates:
         out.append(_finding("odd_dates", "look", "Dates that look wrong", f"{_n(len(dates), 'date variable')} {'holds' if len(dates) == 1 else 'hold'} dates before 1900 or more than a year from now.", dates))
     if constant:
@@ -521,13 +560,19 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     return out
 
 
+def _opening(meta: dict) -> list[dict]:
+    """What Tally had to settle, or could not hold, when it read the file."""
+    said = [str(n) for n in (meta.get("source") or {}).get("notes") or []]
+    return [_finding("opening", "note", "What Tally did when it opened this file", " ".join(said))] if said else []
+
+
 def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     """Every finding for a file, the heaviest first. df: the file's table,
     or a Columns that reads it a batch of variables at a time."""
     if not isinstance(df, Columns):
         df = Columns.of(df)
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
-    findings = _cases(df, variables) + _weight(df, meta) + _variables(df, meta, variables, meta.get("weight"))
+    findings = _opening(meta) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, variables, meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

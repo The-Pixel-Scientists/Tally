@@ -32,6 +32,20 @@ A jamovi file (.omv) brings its data, with computed variables as they stood and
 any filter still on. Its analyses stay behind, so run those again in Tally. If
 the file has a weight, switch it on again under **Change**, **Weight cases**.
 
+A CSV or a pasted table does not say how it is meant to be read, so Tally
+settles that from the whole file and tells you when there is something to know:
+
+- **Dates** are read one way round for the whole column. If any date can only be
+  American (12/25/2026), all of them are. If none settles it, the day comes
+  first, and **Data check** offers to swap day and month.
+- **No answer** is an empty cell, and NA or N/A among numbers, dates or words.
+  “None” among words stays an answer, and NA among two-letter country codes
+  stays Namibia.
+- **A Qualtrics export** has two extra rows under its headings. The question
+  wording becomes each variable's label, and neither row is read as a case.
+- **Numbers with more than about 15 digits**, such as some IDs, are kept as text
+  so that no two of them become the same.
+
 To try Tally before using your own data, choose **Try the sample survey**. It is
 600 made-up respondents to a clinic survey, with labels on every question.
 

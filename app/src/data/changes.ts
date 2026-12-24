@@ -465,6 +465,15 @@ export const CHANGES: Change[] = [
     verb: msg('Tidy'),
   },
   {
+    op: 'swap_dates',
+    title: msg('Swap day and month'),
+    group: 'Tidy',
+    about: msg('Turns dates round that were read the wrong way, such as 4 March for 3 April. Only for dates that could be either.'),
+    fields: [{ kind: 'vars', id: 'vars', label: msg('Dates'), min: 1, max: null, types: ['date'] }],
+    body: (v) => ({ vars: many(v, 'vars') }),
+    verb: msg('Swap'),
+  },
+  {
     op: 'delete_variables',
     title: msg('Delete variables'),
     group: 'Tidy',

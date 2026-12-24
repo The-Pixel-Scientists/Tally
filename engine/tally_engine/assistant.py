@@ -85,6 +85,7 @@ CHANGES = {
     "dummies": ("A 0 or 1 variable for each category", {"var": "gender"}),
     "as_numbers": ("Text that holds numbers, read as numbers", {"vars": ["word"]}),
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
+    "swap_dates": ("Swap day and month in dates read the wrong way round", {"vars": ["seen"]}),
     "variable": ("A variable's label, measure (nominal, ordinal, scale), value labels or missing codes", {"name": "age", "label": "Age in years", "measure": "scale", "missing": [99]}),
     "missing_codes": ("Mark codes as missing in several variables at once", {"items": [{"name": "q1", "codes": [9]}, {"name": "q2", "codes": [9]}]}),
     "select": ("Filter the cases in use (kept in the file), or a random sample; mode all uses every case again", {"mode": "filter", "expr": "age >= 30"}),
