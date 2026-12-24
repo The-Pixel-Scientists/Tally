@@ -12,14 +12,14 @@ import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Measure, Variable } from '../engine/types.ts';
 import { Icon, useMeasureWords } from '../ui/icons.tsx';
+import { missingWords, parseMissing } from './missing.ts';
 import { t } from '../i18n/index.ts';
 
 const field = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
 
-/** "8, 9, -1" or "refused; don't know" back to the codes they name. */
-export function parseCodes(text: string, numeric: boolean): (string | number)[] {
-  const parts = text.split(numeric ? /[,;\s]+/ : /[,;]/).map((p) => p.trim()).filter(Boolean);
-  return parts.map((p) => (numeric && Number.isFinite(Number(p)) ? Number(p) : p));
+/** "refused; don't know" back to the codes they name, for a text variable (parseMissing reads a number's). */
+export function parseCodes(text: string): string[] {
+  return text.split(/[,;]/).map((p) => p.trim()).filter(Boolean);
 }
 
 export function VariableEditor({ variable, onClose }: { variable: Variable; onClose: () => void }) {
@@ -31,12 +31,16 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
   const [measure, setMeasure] = useState<Measure>(variable.measure);
   const [type, setType] = useState(variable.type);
   const [values, setValues] = useState<[string, string][]>(Object.entries(variable.values));
-  const [missing, setMissing] = useState(variable.missing.join(', '));
-  const [saving, setSaving] = useState(false);
+  const asKept = missingWords(variable);
+  const [missing, setMissing] = useState(asKept);
   const numeric = variable.type === 'number';
+  const typed = numeric ? parseMissing(missing) : { missing: parseCodes(missing), ranges: [] };
+  const twoRanges = typed.ranges.length > 1;
+  const [saving, setSaving] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (twoRanges) return document.getElementById(`${id}-codes`)?.focus();
     setSaving(true);
     const ok = await transform({
       op: 'variable',
@@ -47,7 +51,7 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
       ...(type !== variable.type ? { type } : {}),
       values: Object.fromEntries(values.filter(([k, l]) => k.trim() && l.trim()).map(([k, l]) => [k.trim(), l.trim()])),
       // Sent only when it was typed in: a long list, or a code with a comma in it, would not come back the same.
-      ...(missing !== variable.missing.join(', ') ? { missing: parseCodes(missing, numeric) } : {}),
+      ...(missing !== asKept ? { missing: typed.missing, ...(typed.ranges[0] || variable.missing_range ? { missing_range: typed.ranges[0] ?? null } : {}) } : {}),
     });
     setSaving(false);
     if (ok) onClose();
@@ -136,9 +140,14 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
 
         <label className="grid gap-1 text-sm font-semibold">
           {t('Missing codes')}
-          <input value={missing} onChange={(e) => setMissing(e.target.value)} className={field} spellCheck={false} aria-describedby={`${id}-missing`} />
+          <input id={`${id}-codes`} value={missing} onChange={(e) => setMissing(e.target.value)} className={field} spellCheck={false} aria-invalid={twoRanges || undefined} aria-describedby={`${id}-missing`} />
           <span id={`${id}-missing`} className="text-xs font-normal text-muted">
-            {numeric ? t('Values that mean no answer, such as 8, 9. Separate them with commas.') : t('Values that mean no answer, such as 8, 9. Separate them with commas or semicolons.')}
+            {twoRanges ? (
+              <span className="text-danger">{t('A variable can have one range set as missing. Give the other values one by one.')}</span>
+            ) : numeric ? (
+              t('Values that mean no answer, such as 8, 9. Separate them with commas. One range can be among them: 90 to 99, or 98 and above.')
+            ) : (t('Values that mean no answer, such as 8, 9. Separate them with commas or semicolons.')
+            )}
           </span>
         </label>
       </form>

@@ -1583,6 +1583,7 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     elif "df" in res:
         meta = files.save(meta, res["df"], known=res.get("known"), step=step)
     else:
+        files.count_said(meta)
         files.record_step(meta, step)
         files.write_meta(meta)
     out["meta"] = meta

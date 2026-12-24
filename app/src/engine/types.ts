@@ -149,7 +149,7 @@ export interface Variable {
   /** Null at an end that is open, as in "99 and above". */
   missing_range: [number | null, number | null] | null;
   decimals: number;
-  stats: { valid: number; distinct: number; /** The different values less those that stand for no answer; only where there are few. */ answers?: number; min?: number; max?: number };
+  stats: { valid: number; distinct: number; /** The different values less those that stand for no answer; only where there are few. */ answers?: number; min?: number; max?: number; /** The same less every case whose value is set as missing; only for a variable that has such codes. */ said?: { valid: number; distinct: number; min?: number; max?: number } };
 }
 
 export interface DataFile {

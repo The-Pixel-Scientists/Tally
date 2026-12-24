@@ -489,6 +489,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if 2 <= len(covs) + len(facs) <= 15:
                 add("key_drivers", "Which of them go furthest to explain it? This shares out what they explain together, which coefficients cannot do when the predictors overlap.", {"dependent": [y], **base})
             st = variables[y].get("stats") or {}
+            st = st.get("said") or st           # -9 for no answer does not make a count of visits negative
             if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0:
                 add("glm", "If the outcome is a count (0, 1, 2 ...), a Poisson or negative binomial model fits it better.", {"dependent": [y], **base, "exposure": []}, {"family": "poisson"})
             if len(covs) == 2 and not facs:
@@ -614,6 +615,7 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
     """What to say of a variable that numbers or names the cases instead of
     saying something about them, chosen by a slip; empty for any other."""
     stats, name = v.get("stats") or {}, v.get("label") or v["name"]
+    stats = stats.get("said") or stats
     valid, distinct = stats.get("valid", 0), stats.get("distinct", 0)
     if valid < MOST_LIKE_NUMBERS or distinct < 0.9 * valid:
         return ""

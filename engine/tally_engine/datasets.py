@@ -265,8 +265,18 @@ def count_answers(var: dict) -> None:
     changes and the data is not read."""
     stats = var.get("stats") or {}
     stats.pop("answers", None)
+    stats.pop("said", None)             # what it had to say of other codes (Files.count_said)
     if "few" in stats:
         stats["answers"] = len(without_codes(pd.Series(stats["few"], dtype="float64"), var))
+
+
+def says(var: dict, series: pd.Series) -> None:
+    """Note a variable's counts less every case it sets as missing, which is
+    what people are shown and what every analysis uses (#393). The plain
+    counts stay beside them, for the checks that ask what is in the file."""
+    if var.get("stats") is not None and (var.get("missing") or var.get("missing_range")):
+        told = column_stats(series[~missing_mask(series, var)], var["type"])
+        var["stats"]["said"] = {k: v for k, v in told.items() if k != "few"}
 
 
 def column_stats(series: pd.Series, kind: str) -> dict:
@@ -320,6 +330,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             "stats": stats,
         }
         count_answers(v)
+        says(v, s)
         if kind == "date" and k.get("either_way") is True:       # nothing in the file said whether its day or its month came first
             v["either_way"] = True
         matched = clean_matched(k.get("matched")) if kind == "number" else None
@@ -1274,6 +1285,15 @@ class Files:
     def can_undo(self, file_id: str) -> bool:
         return bool(self._snapshots(file_id))
 
+    def count_said(self, meta: dict) -> bool:
+        """Count what each variable's missing codes leave, where only the
+        codes have changed since its data was read (says). True when there
+        was something to count."""
+        due = [v for v in meta["variables"] if (v.get("missing") or v.get("missing_range")) and "said" not in (v.get("stats") or {"said": None})]
+        for v in due:                   # a column at a time, so that a wide file is never all in memory
+            says(v, self.read_frame(meta, [v["name"]])[v["name"]])
+        return bool(due)
+
     def opened(self, meta: dict) -> dict:
         """Note when the file was last opened, for the list of recent files:
         at most once an hour, so reading a file does not rewrite it every
@@ -1282,6 +1302,7 @@ class Files:
             try:
                 with self.changing(meta["id"], wait=0):
                     meta = {**self.read_meta(meta["id"]), "opened_at": iso()}
+                    self.count_said(meta)       # a file described before this was counted
                     self.write_meta(meta)
             except (Problem, OSError):      # it is being changed, or the disk is full: neither should keep the person from reading it
                 pass
