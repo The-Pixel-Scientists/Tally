@@ -30,6 +30,7 @@ export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string
   { format: 'html', label: msg('Web page'), ext: 'html', kind: msg('Web page'), about: msg('One file for any browser, in light or dark to suit the reader.') },
   { format: 'tex', label: msg('LaTeX source'), ext: 'zip', kind: msg('Zip archive'), about: msg('report.tex and its figures, to typeset with your own LaTeX.') },
   { format: 'pictures', label: msg('Slide pictures'), ext: 'zip', kind: msg('Zip archive'), about: msg('Every chart at 1920 by 1080, with each one\'s description.') },
+  { format: 'figures', label: msg('Figures for Quoin'), ext: 'json', kind: msg('Figures for Quoin'), about: msg('For a writer who should not have the data. A saved project gives Quoin the same figures.') },
   { format: 'py', label: msg('Python script'), ext: 'py', kind: msg('Python script'), about: msg('Works every result out again from the data.') },
   { format: 'pyzip', label: msg('Python script with the engine'), ext: 'zip', kind: msg('Zip archive'), about: msg('The script and what it needs, to run anywhere.') },
 ];
@@ -58,7 +59,7 @@ export function ExportMenu() {
         if (told) say(made.missed.length ? `${told} ${plural(made.missed.length, 'One chart could not be drawn: {names}.', '{n} charts could not be drawn: {names}.', { names: made.missed.join(', ') })}` : told, made.missed.length ? 'neutral' : 'success');
         return;
       }
-      const name = `${base} output.${choice.ext}`;
+      const name = `${base} ${choice.format === 'figures' ? 'figures' : 'output'}.${choice.ext}`;
       // The chosen theme colours the charts here and the words in the engine (#102); Fairfold is said outright, as null.
       const look = exportLook(chosen);
       const path = await pickSavePath(name, { name: tr(choice.kind), extensions: [choice.ext] });

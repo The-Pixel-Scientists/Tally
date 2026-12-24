@@ -270,6 +270,10 @@ Open the project again and its Report and the list of its steps are as you left
 them. The steps are kept as a record: undo starts afresh each time a project is
 opened.
 
+A report written in Quoin can take its numbers, tables and charts from the saved
+project, and offers the new ones each time you save. See
+[Figures that stay up to date in a document](guide/reports.md#figures-that-stay-up-to-date-in-a-document).
+
 ## When something goes wrong
 
 Tally keeps its own copy of every file you open, with its Report, and updates it

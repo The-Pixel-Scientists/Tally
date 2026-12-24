@@ -232,7 +232,7 @@ def partial_correlation(ctx, slots, o):
     matrix(f"Partial correlations, allowing for {ctl}", cells, f"{n:,} cases with every variable.")
     if o["zero"]:
         matrix("Plain correlations (nothing allowed for)", plain, "Pearson's r on the same cases.")
-    for a, b in itertools.combinations(names[:4], 2):
+    for a, b in res.each(itertools.combinations(names[:4], 2), lambda pair: " and ".join(ctx.short(n) for n in pair)):
         c, z = cells[(a, b)], plain[(a, b)]
         change = "about the same as" if abs(abs(c["r"]) - abs(z["r"])) < 0.05 else "weaker than" if abs(c["r"]) < abs(z["r"]) else "stronger than"
         res.sentence(f"Allowing for {ctl}, {ctx.short(a, 40)} and {ctx.short(b, 40)} were {'significantly' if significant(c['p']) else 'not significantly'} related, partial r({dfree}) = {fmt_num(c['r'])}, {fmt_p(c['p'])}; "

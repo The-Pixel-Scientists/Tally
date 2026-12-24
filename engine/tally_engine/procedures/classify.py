@@ -415,7 +415,7 @@ def roc(ctx, slots, o):
     tests, state = slots["tests"], slots["state"][0]
     res = Result("ROC curve")
     rows, curves, areas = [], [], []
-    for name in tests:
+    for name in res.each(tests, ctx.short):
         df = ctx.frame([name, state], numeric=[name])
         y, yes, no = binary_outcome(ctx, df, state, o["event"])
         s = df[name].to_numpy(dtype="float64")

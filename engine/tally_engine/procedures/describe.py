@@ -286,7 +286,7 @@ def _and(labels: list[str]) -> str:
 def frequencies(ctx, slots, o):
     res = Result("Frequencies")
     scale, held = [], []          # for a scale chart: each item's answers, and its own chart should the items not match
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         var = ctx.var(name)
         counted = ctx.counted_codes([name])           # the file's base is everyone asked: its marked codes are answers here
         df = ctx.frame([name], drop=False, codes=counted)
@@ -485,7 +485,7 @@ def explore(ctx, slots, o):
 
     res = Result("Explore")
     by = slots["by"][0] if slots["by"] else None
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name] + ([by] if by else []), numeric=[name])
         if not len(df):
             res.notice(f"{name} has no valid values.", "warn")
@@ -723,7 +723,7 @@ def crosstabs(ctx, slots, o):
     pairs = [(r, c) for r in slots["rows"] for c in slots["cols"]]
     if len(pairs) > 40:
         raise Problem("That is more than 40 tables. Choose fewer row or column variables.")
-    for rname, cname in pairs:
+    for rname, cname in res.each(pairs, lambda pair: " by ".join(ctx.short(n) for n in pair)):
         if rname == cname:
             continue
         names_ = [rname, cname] + ([layer] if layer else [])
@@ -789,6 +789,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     np.add.at(counts, (ri, ci), 1.0)
     rl, cl = ctx.level_labels(rname, rlev), ctx.level_labels(cname, clev)
     title = f"{ctx.short(rname)} by {ctx.short(cname)}" + (f" ({layer_note})" if layer_note else "")
+    res.about = title
     if o.get("hide") and len(df) < o["hide"]:
         res.notice(f"{title} has fewer than {o['hide']:g} cases, so nothing is shown.", "warn")
         return
@@ -848,7 +849,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     by_row, by_col = (f"% within {ctx.short(v, WHOLE_LABEL)}" for v in (rname, cname))
     rests = {by_row: no_row, by_col: no_col if by_col != by_row else no_row | no_col, "Expected count": no_row | no_col, "Adjusted residual": no_row | no_col,
              **dict.fromkeys(("95% CI from", "to", HIGHER), no_row if within_rows else no_col)}
-    cols = [col("row", ctx.short(rname), "text", merge=True), col("stat", "", "text")] + [col(f"c{j}", heads[j], "auto") for j in range(C)] + [col("total", "Total", "auto")]
+    cols = [col("row", ctx.short(rname), "text", merge=True), col("stat", "", "text")] + [col(f"c{j}", heads[j], "auto", plain=cl[j]) for j in range(C)] + [col("total", "Total", "auto")]
     rows, starts = [], []
     for i in range(R + 1):
         starts.append(len(rows))
@@ -856,6 +857,8 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             if i == R and (label == HIGHER or label in ("95% CI from", "to") and not within_rows):
                 continue                # the Total row's column percentages are all 100: nothing to put an interval on, or to compare
             row = {"row": sides[i] if i < R else "Total", "stat": label, "_format": fmt, "_total": i == R}
+            if given and within_rows and i < R:
+                row["_plain"] = rl[i]
             gone = veil[i] | rests[label][i] if label in rests else veil[i]
             for j in range(C):
                 row[f"c{j}"] = (cells[i, j] if i < R else ctot[j]) if not gone[j] else "" if label == HIGHER else STAR
@@ -1255,7 +1258,7 @@ def tables(ctx, slots, o):
     # Each question's groups are lettered from A: they are set against each other, and never against another question's.
     letter = {j: chr(65 + n) for c in by_letter for n, j in enumerate(of[c])}
     heads = [f"{l} ({letter[j]})" if j in letter else l for j, l in enumerate(clabels)]
-    figures = [col(k, l, "auto") for k, l in zip(ckeys, heads)]
+    figures = [col(k, l, "auto", plain=p) for k, l, p in zip(ckeys, heads, clabels)]
     if many and o["total"]:             # everyone first, then the questions
         figures = [figures[-1], *figures[:-1]]
     cols = [col("row", "", "text", merge=True), col("stat", "", "text")] + figures
@@ -1485,7 +1488,7 @@ def multiple_response(ctx, slots, o):
         parts = [(df[by] == b).to_numpy() & any_answer for b in blev]
         marked = o.get("letters", "none") != "none" and lettered(res, ctx, by, bl)
         size = [survey.kish_n(w[g]) if w[g].sum() > 0 else 0.0 for g in parts]
-        cols = ([col("option", "", "text", merge=True), col("stat", "", "text")] if marked else [col("option", "", "text")]) + [col(f"g{j}", f"{l} ({chr(65 + j)})" if marked else l, "pct") for j, l in enumerate(bl)]
+        cols = ([col("option", "", "text", merge=True), col("stat", "", "text")] if marked else [col("option", "", "text")]) + [col(f"g{j}", f"{l} ({chr(65 + j)})" if marked else l, "pct", plain=l) for j, l in enumerate(bl)]
         g_rows, lines = [], []
         for label, m in options:
             row = {"option": label}

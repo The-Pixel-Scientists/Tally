@@ -99,7 +99,28 @@ In the desktop app you choose where it is saved; in a browser it downloads.
 | Slides | A 16:9 deck: a slide for each heading of your own, one for what each result found, and one for each chart and table, with short tables together and long ones split. A chart has its headline as the title, and its description and data in the speaker notes. It uses nothing that only PowerPoint has, so it opens the same in Keynote, Google Slides and LibreOffice. |
 | Web page | One file that opens in any browser. Charts and colours follow the reader's light or dark setting, and print in light. |
 | Slide pictures | A zip of every chart as a 1920 by 1080 picture, numbered in the Report's order, with a text file of each picture's description to use as its alternative text. For a slide tool that does not open a deck. |
+| Figures for Quoin | Every number, table and chart by name, without the data, for a document that keeps up with your results. See [below](#figures-that-stay-up-to-date-in-a-document). |
 | Python script | A script that works every result out again from the data, using Tally's engine. **Python script with the engine** packs the two together to run anywhere. |
+
+### Figures that stay up to date in a document
+
+If you write your report in [Quoin](https://github.com/The-Pixel-Scientists/Quoin),
+there is nothing to copy across. Save your project in Tally, then in Quoin
+choose **Data** and **From Tally**, and pick the numbers, tables and charts you
+want. When the data changes:
+
+1. In Tally, choose **Run again** on the results that say they are out of date.
+2. Save the project.
+3. Go back to Quoin. It lists the figures that have changed, old beside new,
+   and changes them when you say so.
+
+Give a result **Run again** rather than running it afresh from Analyse, which
+makes a new result that your document knows nothing about.
+
+To write with someone who should not have the data, choose **Download** and
+then **Figures for Quoin**, and send them that file. Results you have left out
+of the report are in neither. [Figures for a document](../FIGURES.md) describes
+the file, and how to check a figure against its data.
 
 ### One file for each group
 

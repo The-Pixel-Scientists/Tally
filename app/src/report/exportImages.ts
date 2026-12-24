@@ -8,6 +8,7 @@
 import { applyEdits, chartTable, describeChart, drawChart, themeFromCss } from '@tally/charts';
 import type { Chart, ChartTable, ChartTheme, LegendEntry } from '@tally/charts';
 
+import type { ChartDrawings } from '../engine/client.ts';
 import type { Result } from '../engine/types.ts';
 import { inDesktop, svgToPngNative } from '../shell/desktop.ts';
 
@@ -197,6 +198,31 @@ export function chartSvgs(results: Result[], look?: { light: ChartTheme; dark: C
       }
     }
   return out;
+}
+
+/**
+ * What a document that takes figures from this Report needs of its charts
+ * (#407): the picture of each as the Report has it, in the light colours, and
+ * its words. Sent with every save, so results left out of the report, which
+ * no document sees, are not drawn.
+ */
+export function chartDrawings(results: Result[], look: { light: ChartTheme; lightPaper: string }): ChartDrawings {
+  const shown = results.filter((r) => !r.left_out && r.blocks.some((b) => b.type === 'chart'));
+  const charts: ChartDrawings['charts'] = {};
+  const drawings: ChartDrawings['drawings'] = {};
+  for (const result of shown)
+    for (const [i, block] of result.blocks.entries()) {
+      if (block.type !== 'chart') continue;
+      const chart = shownChart(result, i, block.chart);
+      charts[`${result.id}/${i}`] = { description: describeChart(chart), table: null };
+      try {
+        const picture = chartPicture(chart, look.light, WIDTH, look.lightPaper);
+        if (picture) drawings[`${result.id}/${i}`] = picture.svg;
+      } catch {
+        // Its numbers and words still go; a document is told there is no picture.
+      }
+    }
+  return { charts, drawings };
 }
 
 /** What an export says about each chart, keyed as the pictures are: the text description and the data behind it, as the app shows them under the chart (#80). */

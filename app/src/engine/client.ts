@@ -75,7 +75,13 @@ export type PluginFile = File | { path: string };
 
 export const isPlugin = (procedure: string) => procedure.startsWith('plugin:');
 
-export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'tex' | 'py' | 'pyzip';
+/** What the page adds to the figures a document takes from a Report (#407): what it says of each chart, and its drawing as SVG, by "<result id>/<block>". */
+export interface ChartDrawings {
+  charts: Record<string, { description: string; table: ChartTable | null }>;
+  drawings: Record<string, string>;
+}
+
+export type ExportFormat = 'docx' | 'xlsx' | 'pptx' | 'html' | 'tex' | 'py' | 'pyzip' | 'figures';
 
 /** The output as the blocks of a laid-out report, for the shell's PDF export (#96). A chart block comes with its key and an empty svg for the page to fill. */
 /** One scheme of a theme. The charts' colours go too, for a project to keep and for charts added to the slides later. */
@@ -197,7 +203,7 @@ export interface Engine {
   restoreResult(id: string, resultId: string): Promise<OutputItem[]>;
   /** The kept results as a file: Word, Excel, a web page, a Python script, or the script zipped with the engine. Charts go as PNG pictures keyed "<result id>/<block number>". */
   /** With a path (the desktop app's save dialog), the engine writes the file there and answers with the path it saved to. */
-  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme | null; path?: string; made?: string }): Promise<Blob | string>;
+  exportOutput(id: string, request: { format: ExportFormat; only?: string; images?: Record<string, string>; pictures?: Record<string, { light: string; dark: string }>; drawings?: ChartDrawings['drawings']; charts?: Record<string, { description: string; table: ChartTable | null }>; theme?: EngineTheme | null; path?: string; made?: string }): Promise<Blob | string>;
   /** The groups of a variable among the cases selected, to make a report for each. */
   groups(id: string, variable: string): Promise<{ title: string; groups: Group[] }>;
   /** Runs the Report again on one group's cases. `made` names it for exportOutput and reportBlocks, null when nothing ran; the file's own Report stays as it is. */
@@ -225,8 +231,8 @@ export interface Engine {
   paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;
   duplicateFile(id: string): Promise<FileSummary>;
-  /** Saves the file, its results and steps as a .tally project: to path, or where it was last saved. over: even when the project there has changed or gone since. */
-  saveProject(id: string, path?: string, over?: boolean): Promise<DataFile>;
+  /** Saves the file, its results and steps as a .tally project: to path, or where it was last saved. over: even when the project there has changed or gone since. drawn: its charts, for the documents that take figures from it. */
+  saveProject(id: string, path?: string, over?: boolean, drawn?: ChartDrawings): Promise<DataFile>;
   /** The MCP server's settings (#128). */
   assistant(): Promise<Assistant>;
   /** Turns the connection, or the assistant's leave to change data, on or off. Turning the connection off also takes that leave back. */
