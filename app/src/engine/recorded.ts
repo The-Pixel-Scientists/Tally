@@ -250,6 +250,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       }
       return copy(item);
     },
+    // The recorded sample's data does not change, so no result is ever out of date.
+    changedSince: async () => ({}),
+    runAgain: async (id) => ({ results: copy(results.get(id) ?? []), skipped: [], ran: 0 }),
     replayOutput: async (id, from, ids) => {
       const file = find(id);
       find(from);

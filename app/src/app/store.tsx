@@ -137,6 +137,10 @@ interface Store {
   moveReportSection: (id: string, to: 'up' | 'down') => Promise<void>;
   /** Runs another file's Report on the open file. */
   replayReport: (from: string) => Promise<void>;
+  /** The results the file has moved on from since they ran, by id, each with what has changed. Asked for while the Report is shown (#399). */
+  outOfDate: Record<string, string>;
+  /** Runs these results again on the file as it is now, each in its place. */
+  runAgain: (ids: string[]) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
   transform: (body: Record<string, unknown>) => Promise<boolean>;
   /** The changes made to the open file, oldest first. */
@@ -960,6 +964,44 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, files, fail, say, showOutput],
   );
 
+  const [changedSince, setChangedSince] = useState<{ of: string; by: Record<string, string> } | null>(null);
+  const ranLast = results.map((r) => `${r.id} ${r.again ?? ''}`).join();
+  useEffect(() => {
+    if (!engine || !file || workspace !== 'report' || !ranLast) return;
+    let current = true;
+    engine.changedSince(file.id).then(
+      (by) => current && setChangedSince({ of: file.id, by }),
+      () => undefined, // the results are as good as they were: only the word on them is missing
+    );
+    return () => {
+      current = false;
+    };
+  }, [engine, file, workspace, ranLast]);
+  const outOfDate = useMemo(() => (changedSince && changedSince.of === file?.id ? changedSince.by : {}), [changedSince, file?.id]);
+
+  const runAgain = useCallback(
+    async (ids: string[]) => {
+      if (!engine || !file) return;
+      const of = file.id;
+      const settled = (items: OutputItem[]) => {
+        showOutput(of, items);
+        return engine.changedSince(of).then((by) => setChangedSince({ of, by }), () => undefined);
+      };
+      try {
+        const { results: items, skipped, ran = 0 } = await engine.runAgain(of, ids);
+        await settled(items);
+        const not = skipped.length > 0 ? t('Not run, and left as it was: {list}.', { list: skipped.map((k) => `${k.title} (${k.reason.replace(/\.$/, '')})`).join('; ') }) : '';
+        if (ran === 0) return void say(not || t('Those results have already gone.'), 'danger');
+        say([plural(ran, 'Ran {n} analysis again.', 'Ran {n} analyses again.'), not].filter(Boolean).join(' '), not ? 'neutral' : 'success', {
+          action: { label: t('Undo'), run: () => void engine.runAgain(of, 'undo').then((back) => settled(back.results), fail) },
+        });
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, file, fail, say, showOutput],
+  );
+
   // The changes made to each file. An engine that keeps its own history (#14)
   // sends it as file.steps; until then the steps of this session are kept here.
   const [kept, setKept] = useState<Record<string, Step[]>>({});
@@ -1096,8 +1138,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, fileId, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

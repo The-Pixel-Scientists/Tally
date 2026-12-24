@@ -631,6 +631,8 @@ class Paths:
     @property
     def removed(self): return f"{self.base}/removed.json"
     @property
+    def rerun(self): return f"{self.base}/rerun.json"
+    @property
     def check(self): return f"{self.base}/check.json"
 
     def order(self, tag: str | None, name: str, desc: bool) -> str:
@@ -1375,6 +1377,18 @@ class Files:
 
     def write_removed(self, file_id: str, items: list[dict]) -> None:
         self.store.write(self.paths(file_id).removed, json.dumps(items, ensure_ascii=False).encode("utf-8"), "application/json")
+
+    def read_rerun(self, file_id: str) -> list[dict]:
+        """The results as they were before the last of them were run again,
+        for its Undo, each {"item", "again": the mark of the one in its place}."""
+        raw = self.store.read(self.paths(file_id).rerun)
+        try:
+            return json.loads(raw) if raw else []
+        except ValueError:
+            return []
+
+    def write_rerun(self, file_id: str, items: list[dict]) -> None:
+        self.store.write(self.paths(file_id).rerun, json.dumps(items, ensure_ascii=False).encode("utf-8"), "application/json")
 
     def read_check(self, file_id: str) -> dict | None:
         """The data check's last answer for this file, kept beside the data

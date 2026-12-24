@@ -45,7 +45,7 @@ import sys
 import time
 from typing import Any
 
-from . import __version__
+from . import __version__, fresh
 from .datasets import Files, Problem, json_value
 from .saving import in_the_store
 
@@ -264,11 +264,13 @@ class Tools:
     def read_results(self, args: dict) -> dict:
         meta = self.file(args)
         kept = []
-        for item in self.files.read_output(meta["id"]):
+        items = self.files.read_output(meta["id"])
+        old = fresh.out_of_date(self.files, meta, items)
+        for item in items:
             if item.get("kind") in ("heading", "note"):
                 kept.append({"type": item["kind"], "text": item.get("text", "")})
             elif item.get("blocks") is not None:
-                kept.append(summary_of(item) | ({"note": item["note"]} if item.get("note") else {}))
+                kept.append(summary_of(item) | ({"note": item["note"]} if item.get("note") else {}) | ({"out_of_date": old[item["id"]]} if item.get("id") in old else {}))
         return {"file": meta["id"], "name": meta["name"], "results": kept}
 
 

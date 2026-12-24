@@ -281,10 +281,10 @@ def open_project(files: Files, path: str) -> dict:
 def fingerprint(files: Files, meta: dict, output: list[dict] | None = None) -> str:
     """What a project would hold if saved now, in a few characters: the
     data's tag (new at every change to the data), the description and the
-    results kept, in their order, with the person's headings and notes,
+    results kept, in their order and as last run (#399), with the person's headings and notes,
     their changes to charts, what is left out of the report, and the
     report's theme (#98). output: the results, when they are already read."""
-    kept = [[r.get("id"), r.get("text"), r.get("note"), r.get("chart_edits"), r.get("left_out")] for r in (files.read_output(meta["id"]) if output is None else output)]
+    kept = [[r.get("id"), r.get("text"), r.get("note"), r.get("chart_edits"), r.get("left_out"), *([r["again"]] if r.get("again") else [])] for r in (files.read_output(meta["id"]) if output is None else output)]
     described = {k: meta.get(k) for k in KEPT}
     described["report"] = (meta.get("report") or {}).get("theme")       # Fairfold chosen, or never changed from: the same report
     seen = json.dumps([meta.get("tag"), described, kept], sort_keys=True, default=str)

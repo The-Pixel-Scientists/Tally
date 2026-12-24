@@ -35,8 +35,9 @@ export const FORMATS: { format: ExportFormat | 'pdf' | 'pictures'; label: string
 ];
 
 export function ExportMenu() {
-  const { engine, file, results, say, keepWriting } = useStore();
+  const { engine, file, results, say, keepWriting, outOfDate } = useStore();
   const { chosen } = themesFor(file, useThemes());
+  const old = results.filter((r) => outOfDate[r.id] && !r.left_out).length;
   const [grouping, setGrouping] = useState(false);
   const [busy, setBusy] = useState<(typeof FORMATS)[number]['format'] | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -87,6 +88,11 @@ export function ExportMenu() {
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content collisionPadding={8} align="end" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+            {old > 0 && (
+              <DropdownMenu.Label className="mb-1 rounded-sm bg-warning-soft px-2.5 py-1.5 text-xs text-ink">
+                {plural(old, '{n} result here is out of date. It goes in as it is, unless you run it again first.', '{n} results here are out of date. They go in as they are, unless you run them again first.')}
+              </DropdownMenu.Label>
+            )}
             {FORMATS.filter((f) => !f.desktop || inDesktop()).map((f) => (
               <DropdownMenu.Item
                 key={f.format}

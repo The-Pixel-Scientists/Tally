@@ -30,13 +30,13 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
     return () => clearTimeout(t);
   }, [held, toast.tone, toast.action, toast.text]);
   return (
-    <li
+    <div
       onMouseEnter={() => setHeld(true)}
       onMouseLeave={() => setHeld(false)}
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
       className={cx(
-        'flex w-[min(28rem,calc(100vw-2rem))] animate-rise items-start gap-3 rounded-lg border bg-surface p-3.5 text-sm shadow-(--shadow-overlay)',
+        'pointer-events-auto flex w-[min(28rem,calc(100vw-2rem))] animate-rise items-start gap-3 rounded-lg border bg-surface p-3.5 text-sm shadow-(--shadow-overlay)',
         toast.tone === 'danger' ? 'border-danger/40' : 'border-divider',
       )}
     >
@@ -56,7 +56,7 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
         <Icon name="close" className="size-3.5" />
         <span className="sr-only">{t('Dismiss')}</span>
       </button>
-    </li>
+    </div>
   );
 }
 
@@ -81,19 +81,19 @@ export function Toasts() {
   return (
     <div
       data-placement={dialogOpen ? 'top' : 'bottom'}
-      className={cx('pointer-events-none fixed right-5 z-[60] flex flex-col items-end gap-2 [&_li]:pointer-events-auto', dialogOpen ? 'top-5' : 'bottom-5')}
+      className={cx('pointer-events-none fixed right-5 z-[60] flex flex-col items-end gap-2', dialogOpen ? 'top-5' : 'bottom-5')}
     >
       {/* aria-live is said outright although the roles imply it: an open dialog hides everything else from a screen reader but what has it. */}
-      <ul role="alert" aria-live="assertive" className="flex flex-col gap-2">
+      <div role="alert" aria-live="assertive" className="flex flex-col gap-2">
         {failures.map((t) => (
           <One key={t.id} toast={t} onDone={() => dismiss(t.id)} onAct={() => act(t.id)} />
         ))}
-      </ul>
-      <ul role="status" aria-live="polite" className="flex flex-col gap-2">
+      </div>
+      <div role="status" aria-live="polite" className="flex flex-col gap-2">
         {others.map((t) => (
           <One key={t.id} toast={t} onDone={() => dismiss(t.id)} onAct={() => act(t.id)} />
         ))}
-      </ul>
+      </div>
     </div>
   );
 }

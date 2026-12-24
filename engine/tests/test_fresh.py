@@ -1,0 +1,122 @@
+"""A result says when its file has moved on, and is run again in its place (fresh.py, issue #399)."""
+
+import pytest
+
+from conftest import data
+from test_bygroup import ran, report_on, tables
+from test_engine import client, upload  # noqa: F401  (client is a fixture)
+
+
+def told(client, url):
+    return client.get(f"{url}/output/changed").json()["changed"]
+
+
+def change(client, url, **o):
+    r = client.post(f"{url}/transform", json=o)
+    assert r.status_code == 200, r.text
+
+
+@pytest.fixture
+def kept(client):
+    url = report_on(client)
+    means = ran(client, url, "means", vars=["score1"], by=["region"])
+    counts = ran(client, url, "frequencies", vars=["gender"])
+    return url, means["id"], counts["id"]
+
+
+SINCE = "The file has changed since this was run: "
+
+
+def test_a_change_the_result_does_not_use_leaves_it_alone(client, kept):
+    url, *_ = kept
+    assert told(client, url) == {}
+    change(client, url, op="compute", target="double", expr="score2 * 2")
+    change(client, url, op="cells", cells=[{"row": 0, "var": "score2", "value": 1}])
+    change(client, url, op="sort", by=[{"var": "age", "dir": "desc"}])
+    change(client, url, op="variable", name="score2", label="Second score")
+    assert told(client, url) == {}
+
+
+def test_each_change_that_matters_is_said_and_undo_takes_it_back(client, kept):
+    url, means, counts = kept
+    for o, says in (
+        ({"op": "select", "expr": "age >= 30"}, {means: "the filter is now age >= 30.", counts: "the filter is now age >= 30."}),
+        ({"op": "weight", "var": "wt"}, {means: "the weight is now wt.", counts: "the weight is now wt."}),
+        ({"op": "split", "vars": ["clinic"]}, {means: "the file is now split by clinic.", counts: "the file is now split by clinic."}),
+        ({"op": "base", "base": "asked"}, {counts: "percentages are now of everyone asked."}),
+        ({"op": "cells", "cells": [{"row": 0, "var": "score1", "value": 1}]}, {means: "“score1” has other values."}),
+        ({"op": "variable", "name": "region", "label": "Region", "values": {"1": "North", "2": "South", "3": "East", "4": "Wales"}}, {means: "“Region” has other labels."}),
+        ({"op": "variable", "name": "region", "missing": [4]}, {means: "“Region” has other missing codes."}),
+        ({"op": "delete_cases", "rows": [0]}, {means: "the file has 599 cases, and had 600.", counts: "the file has 599 cases, and had 600."}),
+        ({"op": "delete_variables", "vars": ["gender"]}, {counts: "“gender” is no longer in the file."}),
+    ):
+        change(client, url, **o)
+        assert told(client, url) == {k: SINCE + v for k, v in says.items()}, o
+        assert client.post(f"{url}/undo").status_code == 200
+        assert told(client, url) == {}, f"undone: {o}"
+
+
+def test_the_same_values_with_other_cases_are_told(client, kept):
+    url, means, _ = kept
+    d = data("study")
+    i = next(i for i in range(1, 600) if d.region[i] != d.region[0] and d.score1[i] != d.score1[0])
+    change(client, url, op="cells", cells=[{"row": 0, "var": "region", "value": int(d.region[i])}, {"row": i, "var": "region", "value": int(d.region[0])}])
+    assert told(client, url) == {means: SINCE + "the values are with other cases."}
+
+
+def test_an_analysis_with_no_weighted_form_does_not_mind_the_weight(client):
+    url = report_on(client)
+    ranks = ran(client, url, "mann_whitney", vars=["score1"], by=["gender"])["id"]
+    change(client, url, op="weight", var="wt")
+    assert told(client, url) == {}
+    change(client, url, op="weight", var="wt", kind="frequency")
+    assert list(told(client, url)) == ([ranks] if client.get(url).json()["file"]["weight"] else [])
+
+
+def test_run_again_keeps_the_place_and_what_the_person_wrote(client, kept):
+    url, means, counts = kept
+    quoted = client.get(f"{url}/output").json()["results"][1]
+    chart = next(i for i, b in enumerate(quoted["blocks"]) if b["type"] == "chart")
+    client.patch(f"{url}/output/{counts}", json={"note": "Mostly even."})
+    client.patch(f"{url}/output/{counts}", json={"chart": chart, "edits": {"headline": "Even"}})
+    client.post(f"{url}/output", json={"kind": "heading", "text": "Who"})
+    change(client, url, op="select", expr="age >= 30")
+    before = client.get(f"{url}/output").json()["results"]
+    got = client.post(f"{url}/output/again", json={"ids": [means, counts]}).json()
+    assert got["ran"] == 2 and got["skipped"] == [] and told(client, url) == {}
+    after = client.get(f"{url}/output").json()["results"]
+    assert after == got["results"] and [r["id"] for r in after] == [r["id"] for r in before]
+    assert after[1]["note"] == "Mostly even." and after[1]["chart_edits"][str(chart)]["headline"] == "Even"
+    assert after[1]["context"]["filter"] == "age >= 30"
+    assert tables(after[1])[0]["rows"] == tables(ran(client, url, "frequencies", vars=["gender"]))[0]["rows"] != tables(before[1])[0]["rows"]
+
+    client.patch(f"{url}/output/{counts}", json={"note": "Written since."})
+    back = client.post(f"{url}/output/again", json={"undo": True}).json()["results"]
+    assert tables(back[1])[0] == tables(before[1])[0] and back[1]["note"] == "Written since." and len(back) == 4
+    assert set(told(client, url)) == {means, counts}
+    assert client.post(f"{url}/output/again", json={"undo": True}).status_code == 404
+
+
+def test_what_cannot_run_again_stays_and_says_why(client, kept):
+    url, means, counts = kept
+    change(client, url, op="delete_variables", vars=["gender"])
+    got = client.post(f"{url}/output/again", json={"ids": [counts]}).json()
+    assert got["ran"] == 0 and got["skipped"][0]["title"] == "Frequencies" and "gender" in got["skipped"][0]["reason"]
+    assert [r["id"] for r in got["results"]] == [means, counts]
+    assert client.post(f"{url}/output/again", json={"ids": []}).status_code == 400
+
+
+def test_a_result_that_weights_the_file_is_not_out_of_date_for_it(client):
+    url = report_on(client)
+    r = ran(client, url, "rake", {"targets": [{"vars": ["gender"], "cells": [{"at": ["1"], "share": 60}, {"at": ["2"], "share": 40}]}]}, vars=["gender"])
+    assert client.get(url).json()["file"]["weight"] and told(client, url) == {}, r
+
+
+def test_results_kept_before_this_was_noted_still_tell_of_the_filter(client, kept, monkeypatch):
+    url, means, _ = kept
+    from tally_engine.fresh import changed
+
+    item = client.get(f"{url}/output").json()["results"][0]
+    item.pop("seen")
+    meta = {**client.get(url).json()["file"], "filter": {"expr": "age > 3"}}
+    assert changed(None, meta, item) == ["the filter is now age > 3"]

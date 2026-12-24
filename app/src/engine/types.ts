@@ -281,6 +281,10 @@ export interface Result {
   context?: ResultContext;
   /** The person's own note under the result. */
   note?: string;
+  /** The plugin it came from. */
+  plugin?: { name: string };
+  /** Set anew each time it is run again in its place (#399). */
+  again?: string;
   /** Kept in the Report but out of every download (#93). */
   left_out?: boolean;
   /** The person's changes to its charts, by the chart's block number (#87). */
