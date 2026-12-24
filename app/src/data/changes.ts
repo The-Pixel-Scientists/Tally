@@ -16,8 +16,6 @@ export type Field =
   | { kind: 'choice'; id: string; label: string; options: { value: string; label: string; hint?: string }[] }
   | { kind: 'list'; id: string; label: string; hint?: string; numeric?: boolean }
   | { kind: 'rules'; id: string; label: string }
-  /** Another open file. */
-  | { kind: 'file'; id: string; label: string; hint?: string }
   /** Summaries to make: a variable and a summary of it, as many as wanted. */
   | { kind: 'measures'; id: string; label: string };
 
@@ -284,28 +282,6 @@ export const CHANGES: Change[] = [
     verb: msg('Select'),
   },
   {
-    op: 'merge',
-    title: msg('Add cases or variables from another file'),
-    group: 'Cases',
-    about: msg('Adds another open file’s cases below these, or its variables beside them, matching cases on a key such as an ID.'),
-    start: { how: 'add_cases' },
-    fields: [
-      { kind: 'file', id: 'other', label: msg('From'), hint: msg('Open the other file first; it stays as it is.') },
-      {
-        kind: 'choice',
-        id: 'how',
-        label: msg('Add'),
-        options: [
-          { value: 'add_cases', label: msg('Its cases, below these'), hint: msg('Variables with the same name line up; others are missing where a file lacks them.') },
-          { value: 'add_variables', label: msg('Its variables, beside these'), hint: msg('Each case here gets the values of the case there with the same key.') },
-        ],
-      },
-      { kind: 'vars', id: 'keys', label: msg('Match cases on'), hint: msg('In both files, with the same name.'), min: 1, max: 3, when: (v) => one(v, 'how') === 'add_variables' },
-    ],
-    body: (v) => ({ other: text(v, 'other'), how: one(v, 'how'), ...(one(v, 'how') === 'add_variables' ? { keys: many(v, 'keys') } : {}) }),
-    verb: msg('Add'),
-  },
-  {
     op: 'aggregate',
     title: msg('Summarise by group into a new file'),
     group: 'Cases',
@@ -490,7 +466,6 @@ export function needs(field: Field, v: Values): string | null {
   if (field.kind === 'vars') return many(v, field.id).length < field.min ? (field.max === 1 ? t('Choose a variable for {field}.', { field: tr(field.label) }) : t('Choose at least one variable for {field}.', { field: tr(field.label) })) : null;
   if (field.kind === 'text' && field.required && !text(v, field.id)) return t('Fill in {field}.', { field: tr(field.label) });
   if (field.kind === 'rules' && !rulesOf(v).some((r) => r.from.trim() && r.to.trim())) return t('Add at least one rule: an old value and its new value.');
-  if (field.kind === 'file' && !text(v, field.id)) return t('Choose the file to add from.');
   if (field.kind === 'measures' && !measuresOf(v, field.id).some((m) => m.var && m.fn)) return t('Choose at least one variable to summarise.');
   return null;
 }

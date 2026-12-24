@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // The Change menu on the Data workspace: every change in changes.ts, in its
-// group, each opening its dialog, and SPSS syntax, which has one of its own.
+// group, each opening its dialog, and the two with a dialog of their own:
+// SPSS syntax and adding from another file.
 
 import { DropdownMenu } from 'radix-ui';
 import { useRef, useState } from 'react';
@@ -10,6 +11,7 @@ import { buttonClassName } from '../fairfold/Button.tsx';
 import type { DataFile } from '../engine/types.ts';
 import { useFocusBack } from '../ui/focusBack.ts';
 import { Icon } from '../ui/icons.tsx';
+import { AddFileDialog } from './AddFileDialog.tsx';
 import { ChangeDialog } from './ChangeDialog.tsx';
 import { CHANGES } from './changes.ts';
 import type { Change } from './changes.ts';
@@ -20,7 +22,7 @@ const GROUPS = [msg('Make variables'), msg('Cases'), msg('How the file is read')
 const itemClassName = 'flex cursor-default items-center rounded-sm px-2.5 py-1.5 text-sm outline-none select-none data-highlighted:bg-sunken';
 
 export function ChangeMenu({ file }: { file: DataFile }) {
-  const [open, setOpen] = useState<Change | 'syntax' | null>(null);
+  const [open, setOpen] = useState<Change | 'syntax' | 'add' | null>(null);
   // The dialog opens from a menu item that is gone by the time it closes, so
   // focus goes back to the Change button rather than to the page.
   const trigger = useRef<HTMLButtonElement>(null);
@@ -44,6 +46,11 @@ export function ChangeMenu({ file }: { file: DataFile }) {
                     {tr(c.title)}…
                   </DropdownMenu.Item>
                 ))}
+                {group === 'Cases' && (
+                  <DropdownMenu.Item onSelect={() => setOpen('add')} className={itemClassName}>
+                    {t('Add cases or variables from another file')}…
+                  </DropdownMenu.Item>
+                )}
                 {group === 'How the file is read' && (
                   <DropdownMenu.Item onSelect={() => setOpen('syntax')} className={itemClassName}>
                     {t('Use SPSS syntax')}…
@@ -55,7 +62,8 @@ export function ChangeMenu({ file }: { file: DataFile }) {
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       {open === 'syntax' && <SyntaxDialog file={file} onClose={close} />}
-      {open && open !== 'syntax' && <ChangeDialog key={open.title} change={open} file={file} onClose={close} />}
+      {open === 'add' && <AddFileDialog file={file} onClose={close} />}
+      {open && typeof open !== 'string' && <ChangeDialog key={open.title} change={open} file={file} onClose={close} />}
     </>
   );
 }

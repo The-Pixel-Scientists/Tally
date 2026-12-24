@@ -375,6 +375,28 @@ export interface SpecWarning extends Caution {
   slot?: string;
 }
 
+/** How another file would line up with this one: what a person must settle (or may want to), and what will be done, in words. */
+export interface LineUp {
+  shared: number;
+  asks: LineUpAsk[];
+  notes: string[];
+  /** How many cases the file will have. */
+  rows: number;
+}
+
+/** A variable the two files hold differently: other words for the question, or another label on the same code. */
+export interface LineUpAsk {
+  var: string;
+  /** The question's wording in this file, and in the added one. */
+  here: string;
+  there: string;
+  reworded: boolean;
+  /** Nothing is added until it is answered. */
+  must: boolean;
+  options: ('same' | 'different' | 'apart')[];
+  answers: { code: string; here: string; there: string }[];
+}
+
 /** What SPSS syntax would do to a file: the commands Tally reads, and what it leaves out and why, each by its line. */
 export interface SyntaxLook {
   done: { line: number; command: string; say: string }[];

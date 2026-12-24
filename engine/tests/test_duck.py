@@ -129,7 +129,7 @@ def two_files(files):
     rng = np.random.default_rng(11)
     n = 900
     person = np.arange(n, dtype=float)
-    person[5] = np.nan                  # one case with no key: it matches the visits with none
+    person[5] = np.nan                  # one case with no key: it matches nothing, not the visits with none
     area = rng.choice(["A", "B", "C"], n).astype(object)
     area[[3, 9]] = None
     people = pd.DataFrame({"person": person, "area": area, "age": rng.integers(18, 90, n).astype(float)})
@@ -188,7 +188,5 @@ def test_merge_refuses_alike_in_both_ways(files, monkeypatch):
     for how in ("never", "always"):
         with pytest.raises(transforms.Problem, match="person is number in one file and text in the other"):
             merged(files, people, texts, how, {"how": "add_variables", "keys": ["person"]}, monkeypatch)
-        with pytest.raises(transforms.Problem, match="person is number in one file and text in the other"):
-            merged(files, people, texts, how, {"how": "add_cases"}, monkeypatch)
         with pytest.raises(transforms.Problem, match="no variables this one lacks"):
             merged(files, people, same, how, {"how": "add_variables", "keys": ["person"]}, monkeypatch)

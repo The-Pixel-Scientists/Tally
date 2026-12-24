@@ -74,9 +74,7 @@ describe('The changes', () => {
     expect(change('Weight cases').now!({ ...file, weight: null })).toEqual({});
   });
 
-  it('builds merge, aggregate and restructure bodies', () => {
-    expect(change('Add cases or variables from another file').body({ other: 'F2', how: 'add_cases', keys: ['id'] })).toEqual({ other: 'F2', how: 'add_cases' });
-    expect(change('Add cases or variables from another file').body({ other: 'F2', how: 'add_variables', keys: ['id'] })).toEqual({ other: 'F2', how: 'add_variables', keys: ['id'] });
+  it('builds aggregate and restructure bodies', () => {
     expect(
       change('Summarise by group into a new file').body({ by: ['region'], measures: JSON.stringify([{ var: 'income', fn: 'mean' }, { var: '', fn: 'sum' }]), name: '' }),
     ).toEqual({ by: ['region'], measures: [{ var: 'income', fn: 'mean' }] });
@@ -96,7 +94,7 @@ describe('The changes', () => {
   });
 
   it('names every change once, and only engine changes', () => {
-    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'merge', 'aggregate', 'restructure', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'swap_dates', 'base']);
+    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'swap_dates', 'base']);
     expect(CHANGES.every((c) => ops.has(c.op))).toBe(true);
     expect(new Set(CHANGES.map((c) => c.title)).size).toBe(CHANGES.length);
   });

@@ -16,7 +16,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import duck, survey, syntax, textfiles
+from . import duck, survey, syntax, textfiles, waves
 from .datasets import BASES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
 from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
 from .procedures import MOST_COUNTED, design_of_file
@@ -561,50 +561,48 @@ def response_sets(meta, df, o):
 
 # ---------------------------------------------------------------- changes that bring in or make another file
 
-def merge_plan(meta, other_meta, o) -> dict:
-    """What Merge will do, from the two files' descriptions alone: the
-    checks that need no data, shared by the pandas way and the DuckDB
-    add-on (duck.py). how is add_cases (with the variables new to this
-    file) or add_variables (with the keys and the variables to add)."""
-    how = o.get("how") or "add_cases"
-    names = [v["name"] for v in meta["variables"]]
-    other_names = [v["name"] for v in other_meta["variables"]]
-    info, other_info = _vars(meta), {v["name"]: v for v in other_meta["variables"]}
-    if how == "add_cases":
-        for c in [c for c in names if c in other_info]:
-            if info[c]["type"] != other_info[c]["type"]:
-                raise Problem(f"{c} is {info[c]['type']} in one file and {other_info[c]['type']} in the other.")
-        return {"how": how, "new": [c for c in other_names if c not in info], "other_info": other_info}
-    keys = _need(meta, o.get("keys") or [])
-    if not keys:
-        raise Problem("Choose the key variable that matches cases in the two files.")
-    for k in keys:
-        if k not in other_info:
-            raise Problem(f"{other_meta['name']} has no variable called {k}.")
-        if info[k]["type"] != other_info[k]["type"]:        # a number never matches text
-            raise Problem(f"{k} is {info[k]['type']} in one file and {other_info[k]['type']} in the other.")
-    return {"how": how, "keys": keys, "add": [c for c in other_names if c not in info], "other_info": other_info}
-
-
-def merge(meta, df, o, other_meta=None, other_df=None):
-    """Add another file's cases (rows) or variables (columns, matched on keys)."""
+def merge(meta, df, o, other_meta=None, other_df=None, read=None):
+    """Add another file's cases (rows) or variables (columns, matched on
+    keys). What goes where is worked out in waves.py, as it is for the
+    DuckDB add-on (duck.py)."""
     if other_df is None:
         raise Problem("Choose the file to add.")
-    plan = merge_plan(meta, other_meta, o)
-    other_info = plan["other_info"]
-    if plan["how"] == "add_cases":
-        new_cols = plan["new"]
-        out = pd.concat([df, other_df], ignore_index=True, sort=False)[list(df.columns) + new_cols]
-        known = {c: other_info[c] for c in new_cols}
-        return {"df": out, "known": known, "say": f"{len(other_df):,} cases added from {other_meta['name']}; the file now has {len(out):,}."}
-    keys, add = plan["keys"], plan["add"]
-    if other_df.duplicated(keys).any() and df.duplicated(keys).any():
+    if (o.get("how") or "add_cases") == "add_cases":
+        plan = cases_plan(meta, other_meta, o, read or (lambda m, names: (other_df if m is other_meta else df)[names]))
+        mine = df.assign(**{plan.mark["name"]: plan.mark["here"]}) if plan.mark and plan.mark["here"] is not None else df
+        out = pd.concat([mine, waves.shaped(other_df, plan)], ignore_index=True, sort=False)
+        return {"df": out[merged_columns(meta, plan)], "known": plan.known, "say": cases_said(meta, other_meta, len(other_df), plan)}
+    plan = waves.beside(meta, other_meta, o)
+    keys = plan["keys"]
+    theirs = other_df[keys + [c.there for c in plan["add"]]].dropna(subset=keys)       # no key matches nothing, not another case with none
+    if theirs.duplicated(keys).any() and df.dropna(subset=keys).duplicated(keys).any():
         raise Problem("Both files have more than one case with the same key, so cases cannot be matched one to one or one to many.")
-    if not add:
-        raise Problem("The other file has no variables this one lacks.")
-    out = df.merge(other_df[keys + add], on=keys, how="left", sort=False)
-    matched = int(df[keys].merge(other_df[keys].drop_duplicates(), on=keys, how="inner").shape[0])
-    return {"df": out, "known": {c: other_info[c] for c in add}, "say": f"{len(add)} variables added from {other_meta['name']}; {matched:,} of {len(df):,} cases found a match."}
+    theirs.columns = keys + [c.name for c in plan["add"]]
+    out = df.merge(theirs, on=keys, how="left", sort=False)
+    matched = int(df[keys].merge(theirs[keys].drop_duplicates(), on=keys, how="inner").shape[0])
+    return {"df": out, "known": plan["known"], "say": waves.beside_said(plan, other_meta["name"], len(df), matched, len(out))}
+
+
+def cases_plan(meta, other_meta, o, read) -> waves.Plan:
+    """How the other file's cases line up with these, with nothing left to ask."""
+    plan = waves.line_up(meta, other_meta, o, read)
+    open_ = waves.unsettled(plan, o.get("answers"))
+    if open_:
+        raise Problem(f"The same code has another label in the two files: {waves.named(open_)}. Say for each whether the answers are the same.")
+    return plan
+
+
+def merged_columns(meta, plan: waves.Plan) -> list[str]:
+    names = [v["name"] for v in meta["variables"]] + [c.name for c in plan.new]
+    return names + ([plan.mark["name"]] if plan.mark and plan.mark["name"] not in names else [])
+
+
+def cases_said(meta, other_meta, added: int, plan: waves.Plan) -> str:
+    say = f"{added:,} cases added from {other_meta['name']}; the file now has {int(meta.get('rows') or 0) + added:,}."
+    if plan.mark:
+        said = " and ".join(f"“{x}”" for x in plan.mark["said"])
+        say += f" {plan.mark['name']} tells {said} apart." if len(plan.mark["said"]) == 2 else f" They are {said} in {plan.mark['name']}."
+    return say
 
 
 AGG = {
@@ -975,7 +973,7 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     if way == "duckdb":
         res = duck.merge(files, meta, other_meta, o) if op == "merge" else duck.aggregate(files, meta, o)
     elif op == "merge":
-        res = merge(meta, df, o, other_meta, files.read_frame(other_meta))
+        res = merge(meta, df, o, other_meta, files.read_frame(other_meta), files.read_frame)
     elif df is None and op in ("variable",):
         res = edit_variable(meta, pd.DataFrame(columns=[v["name"] for v in meta["variables"]]), o)
     else:
