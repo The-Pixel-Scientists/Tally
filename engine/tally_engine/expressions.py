@@ -452,6 +452,9 @@ def evaluate(text: str, df: pd.DataFrame):
     def compare(a, b, op):
         a_s = isinstance(a, pd.Series)
         b_s = isinstance(b, pd.Series)
+        for when, other in ((a, b), (b, a)):
+            if _is_date(when) and not _is_date(other) and (isinstance(other, (int, float)) and not _gone(other) or isinstance(other, pd.Series) and pd.api.types.is_numeric_dtype(other)):
+                raise FormulaError("A date cannot be compared with a number. Write the other date in quotes, as '2024-01-31'.")
         if a_s and pd.api.types.is_datetime64_any_dtype(a) and isinstance(b, str):
             b = pd.Timestamp(b)
         if b_s and pd.api.types.is_datetime64_any_dtype(b) and isinstance(a, str):

@@ -13,6 +13,7 @@ whole file or, to show what would happen, on its first cases.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 
@@ -20,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from .datasets import NAME_RE, Problem, apply_missing, build_variables, clean_name, code_key, count_answers, missing_mask, safe_var_name
-from .expressions import FormulaError, evaluate
+from .expressions import FormulaError, evaluate, parse
 from .expressions import mask as formula_mask
 
 MOST_TEXT = 4 * 1024 * 1024
@@ -253,13 +254,14 @@ WORDS = {"AND": "and", "OR": "or", "NOT": "not", "EQ": "=", "NE": "!=", "LT": "<
 SIGNS = {"=": "=", "<>": "!=", "~=": "!=", "~": "not", "&": "and", "|": "or", **{s: s for s in ("<", ">", "<=", ">=", "+", "-", "*", "/", "**", "(", ")", ",")}}
 
 
-MOST_REPEATED = 5000        # commands a DO REPEAT may come to
+MOST_REPEATED = 5000        # commands all the DO REPEATs of one syntax may come to, one inside another included
 
 
-def repeated(c: dict, body: list[dict], among) -> list[list[dict]]:
+def repeated(c: dict, body: list[dict], among, most: int = MOST_REPEATED) -> list[list[dict]]:
     """The commands of a DO REPEAT, once for each round, with its stand-ins
     replaced: DO REPEAT v = q1 TO q3 /n = 1 TO 3. among(names): the variables
-    of the file from one to another, or None when there are none so called."""
+    of the file from one to another, or None when there are none so called.
+    most: how many commands it may come to."""
     r, stands = Reader(c["rest"]), {}
     while r:
         if r.sign("/"):
@@ -292,7 +294,7 @@ def repeated(c: dict, body: list[dict], among) -> list[list[dict]]:
     rounds = {len(g) for g in stands.values()}
     if len(rounds) != 1 or not min(rounds):
         raise NotRead("Its lists are not the same length." if stands else "It repeats over nothing.")
-    if len(body) * max(rounds) > MOST_REPEATED:
+    if len(body) * max(rounds) > most:
         raise NotRead("It comes to more commands than Tally can do at once.")
 
     def put(text: str, n: int) -> str:
@@ -315,6 +317,7 @@ class Work:
         self.mine: set[str] = set()             # variables this syntax made, whose measure and decimals follow their values ...
         self.said: set[tuple[str, str]] = set() # ... unless it has said what they are: (variable, "measure" or "decimals")
         self.by = (meta.get("filter") or {}).get("expr")        # the filter FILTER BY sets and FILTER OFF clears
+        self.repeats = 0                        # how many commands DO REPEAT has come to so far
         self.where: pd.Series | None = None     # inside DO IF: the cases its commands are for
         self.kept: list[dict] = []              # what SELECT IF has kept, which nothing brings back
         self.done: list[dict] = []
@@ -338,8 +341,9 @@ class Work:
                 return lower[wanted.lower()]
         return None
 
-    def expand(self, names: list[str]) -> tuple[list[str], list[str]]:
-        """(the variables a list means, the names that are not in the file). "a TO c" is every variable from a to c."""
+    def expand(self, names: list[str], again: bool = False) -> tuple[list[str], list[str]]:
+        """(the variables a list means, the names that are not in the file). "a TO c" is every variable from a to c.
+        again: one that is named twice is there twice."""
         order, found, absent = [v for v in self.variables if v not in self.scratch], [], []
         i = 0
         while i < len(names):
@@ -359,7 +363,7 @@ class Work:
             else:
                 absent.append(names[i])
             i += 1
-        return list(dict.fromkeys(found)), absent
+        return found if again else list(dict.fromkeys(found)), absent
 
     def every(self, names: list[str]) -> list[str]:
         """The variables of a list that must all be there."""
@@ -509,8 +513,12 @@ class Work:
     def do_do_repeat(self, c: dict, body: list[dict]) -> None:
         """Each round's commands, one round after another, and then said once
         for each line of the syntax rather than once for each round."""
+        def among(names):
+            found, absent = self.expand(names, again=True)
+            return None if absent else [self.scratch.get(n, n) for n in found]      # a #name as the syntax has it
         try:
-            rounds = repeated(c, body, lambda names: None if self.expand(names)[1] else self.expand(names)[0])
+            rounds = repeated(c, body, among, MOST_REPEATED - self.repeats)
+            self.repeats += len(rounds) * len(body)
         except NotRead as e:
             return self.leave(c, f"{e} Nothing inside is done.")
         done, left, self.done, self.left = self.done, self.left, [], []
@@ -803,7 +811,19 @@ class Work:
             raise NotRead("The formula could not be read. Check its brackets.")
         if until:
             r.need(until)
-        return " ".join(out), used
+        words = " ".join(out)
+        self.no_sums_with_dates(words, used)
+        return words, used
+
+    def no_sums_with_dates(self, words: str, used: list[str]) -> None:
+        """SPSS holds a date as seconds, so (b - a) / 86400 is the days
+        between two; Tally's b - a is days already. One date may be compared
+        with another, or be there or not, which comes to the same in both."""
+        dates = {u for u in used if self.variables[u]["type"] == "date"}
+        for n in ast.walk(parse(words)) if dates else ():
+            into = [n.left, n.right] if isinstance(n, ast.BinOp) else [n.operand] if isinstance(n, ast.UnaryOp) else n.args if isinstance(n, ast.Call) and n.func.id not in ("missing", "nvalid", "nmiss", "any", "range") else []
+            if any(isinstance(x, ast.Name) and x.id in dates for x in into):
+                raise NotRead("SPSS counts a date in seconds, and Tally does not, so a formula with a date is left out.")
 
     def call(self, name: str, r: Reader) -> tuple[str, list[str]]:
         """A function and what is in its brackets, already open."""

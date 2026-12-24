@@ -237,6 +237,26 @@ def test_what_do_repeat_did_is_said_once_for_each_line():
     assert [(x["line"], x["command"]) for x in w.left] == [(2, "COMPUTE"), (3, "VARIABLE LABELS")] and told(w, "a")["label"] == "It is n, not v", "nothing in quotes is a stand-in"
 
 
+def test_do_repeat_takes_its_lists_as_they_are():
+    pairs = used("COMPUTE same = 0.\nDO REPEAT a = q1 q1 q2 /b = q2 q3 q3 /k = 1 2 4.\nIF (a = b) same = same + k.\nEND REPEAT.", pd.DataFrame({"q1": [1.0, 1, 1, 2], "q2": [1.0, 2, 3, 1], "q3": [1.0, 1, 3, 1]}))
+    assert column(pairs, "same") == [7, 2, 4, 4] and not pairs.left, "a variable named twice is there twice"
+    w = used("COMPUTE #a = 0.\nCOMPUTE #b = 0.\nDO REPEAT s = #a #b /v = id sex.\nCOMPUTE s = v * 2.\nEND REPEAT.\nCOMPUTE t = #a + #b.")
+    assert column(w, "t") == [4, 8, 10, 10, 28, None] and [v for v in w.variables if "scratch" in v] == [], "a #name is the one made before"
+    w = used("DO REPEAT i = 1 TO 1000.\nDO REPEAT j = 1 TO 4000.\nCOMPUTE x = j.\nEND REPEAT.\nEND REPEAT.")
+    assert all("more commands" in x["why"] for x in w.left) and len(w.done) <= 1, "one inside another counts too"
+
+
+def test_sums_with_dates_are_left_out_and_the_rest_is_not():
+    """(b - a) / 86400 is days in SPSS, which counts a date in seconds. Tally's b - a is days already."""
+    df = pd.DataFrame({"a": pd.to_datetime(["2024-01-31", "2024-02-01", None]), "b": pd.to_datetime(["2024-02-29", "2024-01-01", "2024-01-01"]), "q": [1.0, 2, 3]})
+    for text in ("COMPUTE x = (b - a) / 86400.", "COMPUTE x = b - a.", "IF b - a > 2592000 x = 1.", "IF (q = 1) x = b - a.", "COMPUTE x = MAX(a, b).", "COMPUTE x = -a.", "DO IF (b - a) > 5.\nCOMPUTE x = 1.\nEND IF.", "SELECT IF (b - a > 2592000)."):
+        w = used(text, df)
+        assert "counts a date in seconds" in w.left[0]["why"] and "x" not in w.variables and w.meta["filter"] is None, text
+    assert "compared with a number" in used("IF a > 13000000000 x = 1.", df).left[0]["why"]
+    w = used("COMPUTE late = (b > a).\nCOMPUTE none = MISSING(a).\nCOMPUTE n = NVALID(a, b, q).", df)
+    assert (column(w, "late"), column(w, "none"), column(w, "n")) == ([1, 0, None], [0, 0, 1], [3, 3, 2]) and not w.left
+
+
 def test_recode_adds_to_a_variable_made_in_the_same_syntax():
     """IBM's reference: for one that is there already, what no rule names is not changed."""
     assert column(used("RECODE q1 (1=1) (2=2) INTO r.\nRECODE q2 (1=9) (2=8) INTO r."), "r") == [1, 2, None, 8, 9, None]
