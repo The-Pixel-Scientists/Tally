@@ -11,7 +11,8 @@ import * as Plot from '@observablehq/plot';
 import { describeChart } from './describe.ts';
 import { fixed } from './number.ts';
 import type { ChartTheme } from './theme.ts';
-import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
+import { clearSpot, flowLayout, throughPoints } from './flow.ts';
+import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, FlowChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart } from './types.ts';
 
 export interface LegendEntry {
   name: string;
@@ -1118,6 +1119,58 @@ function factors(c: FactorsChart, p: ChartTheme, width: number): Built {
   return { plot: out, legend: values.some((v) => v < 0) ? [{ name: 'Goes with', colour: p.ink, line: 'solid' }, { name: 'Goes against', colour: p.ink, line: 'dashed' }] : [] };
 }
 
+function flow(c: FlowChart, p: ChartTheme, width: number): Built {
+  const doc = target ?? document;
+  const el = (tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const e = doc.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const L = flowLayout(c, width);
+  const out = el('svg', { width: L.w, height: L.h, viewBox: `0 0 ${L.w} ${L.h}` }) as SVGSVGElement;
+  const head = `tally-arrow-${++arrows}`;
+  const defs = el('defs', {});
+  const marker = el('marker', { id: head, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 9, markerHeight: 9, markerUnits: 'userSpaceOnUse', orient: 'auto' });
+  marker.append(el('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: p.ink }));
+  defs.append(marker);
+  const links = el('g', { fill: 'none', stroke: p.muted });
+  const lines = el('g', { fill: 'none', stroke: p.ink });
+  const words = el('g', { 'font-size': 12, 'font-weight': 600, fill: p.ink, stroke: p.surface, 'stroke-width': 6, 'stroke-linejoin': 'round', 'paint-order': 'stroke', 'text-anchor': 'middle' });
+  const shapes = el('g', { 'text-anchor': 'middle' });
+  out.append(defs, links, lines, words, shapes);
+  const unclear = (pv: number | null) => pv !== null && pv >= 0.05;
+  const line = (size: number, pv: number | null) => ({ 'stroke-width': 1 + 2.5 * Math.min(1, Math.abs(size)), 'stroke-dasharray': unclear(pv) ? '5 4' : '' });
+  for (const curve of L.curves) {
+    const l = c.links[curve.link]!;
+    const bow = curve.x + curve.side * curve.out * (4 / 3);
+    links.append(el('path', { d: `M ${curve.x} ${curve.from} C ${bow} ${curve.from} ${bow} ${curve.to} ${curve.x} ${curve.to}`, ...line(l.r, l.p) }));
+    words.append(el('text', { x: curve.x + curve.side * curve.out, y: (curve.from + curve.to) / 2 + 4, 'font-weight': 400, fill: p.muted }, fixed(l.r, c.decimals)));
+  }
+  // The strongest get the middle of their arrows, and the rest what is left.
+  const taken: { x: number; y: number }[] = [];
+  for (const k of c.paths.map((_, i) => i).toSorted((a, b) => Math.abs(c.paths[b]!.std) - Math.abs(c.paths[a]!.std))) {
+    const spot = clearSpot(L.lines[k]!, taken);
+    taken.push(spot);
+    words.append(el('text', { x: spot.x, y: spot.y + 4 }, fixed(c.paths[k]!.std, c.decimals)));
+  }
+  c.paths.forEach((path, k) => lines.append(el('path', { d: throughPoints(L.lines[k]!), ...line(path.std, path.p), 'marker-end': `url(#${head})` })));
+  c.things.forEach((x, i) => {
+    const { cx, cy } = L.things[i]!;
+    shapes.append(
+      x.factor
+        ? el('ellipse', { cx, cy, rx: L.box.w / 2, ry: L.box.h / 2, fill: p.surface, stroke: p.mark, 'stroke-width': 2 })
+        : el('rect', { x: cx - L.box.w / 2, y: cy - L.box.h / 2, width: L.box.w, height: L.box.h, rx: 5, fill: p.surface, stroke: p.muted, 'stroke-width': 1.5 }),
+    );
+    const said = twoLines(x.name, Math.max(3, Math.floor((L.box.w - (x.factor ? 26 : 14)) / 6.6)));
+    const rows = said.length + (x.r2 === null ? 0 : 1);
+    said.forEach((t, k) => shapes.append(el('text', { x: cx, y: cy + 4 + (k - (rows - 1) / 2) * 13, fill: p.ink, 'font-size': 12, 'font-weight': 600 }, t)));
+    if (x.r2 !== null) shapes.append(el('text', { x: cx, y: cy + 4 + ((rows - 1) / 2) * 13, fill: p.muted, 'font-size': 11 }, `R² ${fixed(x.r2, c.decimals)}`));
+  });
+  const drawn = [...c.paths, ...L.curves.map((x) => c.links[x.link]!)];
+  return { plot: out, legend: drawn.some((x) => unclear(x.p)) ? [{ name: 'Clear of nought', colour: p.ink, line: 'solid' }, { name: 'Not clear of nought', colour: p.ink, line: 'dashed' }] : [] };
+}
+
 function survival(c: SurvivalChart, p: ChartTheme, width: number): Built {
   const doc = target ?? document;
   const NS = 'http://www.w3.org/2000/svg';
@@ -1470,6 +1523,8 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
       return residuals(chart, palette, width);
     case 'factors':
       return factors(chart, palette, width);
+    case 'flow':
+      return flow(chart, palette, width);
     case 'paths':
       return paths(chart, palette, width);
     case 'splom':

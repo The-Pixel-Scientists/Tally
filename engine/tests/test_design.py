@@ -351,6 +351,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "glm": ({"family": "poisson"}, {"dependent": ["visits"], "covariates": ["age"], "factors": ["gender"]}),
         "moderation": ({}, {"x": ["age"], "w": ["income"], "y": ["score1"], "covariates": ["score2"]}),
         "cfa": ({}, {"items": ["q1", "q2", "q3"]}),
+        "path_model": ({"paths": [{"to": "Factor 1", "from": ["age"]}, {"to": "score1", "from": ["Factor 1", "age"]}]}, {"items": ["q1", "q2", "q3"], "used": ["age", "score1"]}),
         "reliability": ({"reverse": "q4", "chart": True}, {"items": ["q1", "q2", "q3", "q4"]}),
         "latent_class": ({"most": 3}, {"vars": ["q1", "q2", "q3", "satisfied"]}),
         "correspondence": ({}, {"row": ["region"], "column": ["worry"]}),

@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { flowLayout } from './flow.ts';
 import type { Chart, DotChart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
 import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay, factorLayout, twoLines, onLines, under, beside } from './draw.ts';
@@ -45,6 +46,7 @@ const charts: Chart[] = [
   { kind: 'survival', title: 'Survival', x_label: 'Months', y_label: 'Surviving', times: [0, 5, 10], groups: [{ name: 'A', steps: [[0, 100, 100, 100], [3, 80, 60, 92], [12, 80, 60, 92]], censored: [[6, 80]], at_risk: [10, 6, 1] }, { name: 'B', steps: [[0, 100, 100, 100], [8, 50, 30, 70], [9, 50, 30, 70]], censored: [], at_risk: [8, 7, 0] }] },
   { kind: 'tree', title: 'Tree', what: 'x', classify: true, root: { rule: '', n: 100, pct: 100, label: 'Yes', share: 60, children: [{ rule: 'age ≤ 40', n: 70, pct: 70, label: 'Yes', share: 75, children: [] }, { rule: 'age > 40', n: 30, pct: 30, label: 'No', share: 75, children: [] }] } },
   { kind: 'splom', title: 'Scatterplot matrix', variables: ['a', 'b', 'c'], rows: [[1, 2, 3], [2, 3, 1], [3, 1, 2]], r: [[1, 0.5, -0.5], [0.5, 1, -0.5], [-0.5, -0.5, 1]], symbol: 'r' },
+  { kind: 'flow', title: 'Path model', things: [{ name: 'Trust in others', factor: true, r2: null }, { name: 'age', factor: false, r2: null }, { name: 'Worry', factor: true, r2: 0.12 }, { name: 'vote', factor: false, r2: 0.3 }], paths: [{ from: 0, to: 2, std: -0.31, p: 0.001 }, { from: 1, to: 2, std: 0.04, p: 0.4 }, { from: 2, to: 3, std: 0.5, p: 0.001 }, { from: 1, to: 3, std: 0.2, p: 0.01 }], links: [{ a: 0, b: 1, r: 0.1, p: 0.02 }], decimals: 2 },
   { kind: 'mosaic', title: 'Mosaic', x_label: 'gender', y_label: '% within gender', rows: ['North', 'South'], cols: ['Men', 'Women'], widths: [40, 60], heights: [[25, 75], [50, 50]], decimals: 1 },
   { kind: 'diverging', title: 'Scale', x_label: '% of cases with an answer', categories: ['Disagree', 'Neither', 'Agree'], items: [{ name: 'q1', values: [20, 30, 50] }, { name: 'q2', values: [40, 40, 20] }], neutral: 1, decimals: 1 },
 ];
@@ -241,6 +243,37 @@ describe('charts', () => {
     expect(ys.at(-1)).toBeLessThanOrEqual(L.h - L.oval.h / 2);
     expect(L.curves).toEqual([]);
     expect(twoLines('Confidence in the institutions of government', 17)).toEqual(['Confidence in the', 'institutions of…']);
+  });
+
+  it('lays a path model out from what leads to what, with no arrow through a box', () => {
+    const c = charts.find((x) => x.kind === 'flow')!;
+    if (c.kind !== 'flow') throw new Error('no path model');
+    const L = flowLayout(c, 640);
+    expect(L.things.map((x) => x.column)).toEqual([0, 0, 1, 2]);
+    // The arrow from age to vote passes Worry's column clear of Worry.
+    const past = L.lines[3]!.filter((x) => Math.abs(x.x - L.things[2]!.cx) <= L.box.w / 2 + 1);
+    expect(past.length).toBe(2);
+    for (const x of past) expect(Math.abs(x.y - L.things[2]!.cy)).toBeGreaterThan(L.box.h / 2);
+    const built = build(c, palette, 640);
+    expect([...built.plot!.querySelectorAll('path[marker-end]')].map((x) => x.getAttribute('stroke-dasharray'))).toEqual(['', '5 4', '', '']);
+    expect(built.legend.map((l) => l.name)).toEqual(['Clear of nought', 'Not clear of nought']);
+    expect(chartTable(c)?.rows).toContainEqual(['Trust in others', 'age (go together, with no arrow)', '0.10']);
+    expect(describeChart({ ...c, description: undefined })).toMatch(/Trust in others to Worry -0.31.*Trust in others with age 0.10\.$/);
+  });
+
+  it('keeps every box of a crowded path model apart and inside the picture', () => {
+    const things = Array.from({ length: 14 }, (_, i) => ({ name: `thing ${i}`, factor: i % 2 === 0, r2: null }));
+    const paths = things.flatMap((_, to) => things.flatMap((__, from) => (from < to && (from * 7 + to * 3) % 4 === 0 && Math.floor(from / 4) < Math.floor(to / 4) ? [{ from, to, std: 0.2, p: 0.01 }] : [])));
+    for (const width of [340, 640, 1200]) {
+      const L = flowLayout({ kind: 'flow', title: '', things, paths, links: [], decimals: 2 }, width);
+      for (const [i, a] of L.things.entries()) {
+        expect(a.cx - L.box.w / 2).toBeGreaterThanOrEqual(0);
+        expect(a.cx + L.box.w / 2).toBeLessThanOrEqual(L.w);
+        expect(a.cy - L.box.h / 2).toBeGreaterThanOrEqual(0);
+        expect(a.cy + L.box.h / 2).toBeLessThanOrEqual(L.h);
+        for (const b of L.things.slice(i + 1)) expect(a.column !== b.column || Math.abs(a.cy - b.cy) >= L.box.h + 15).toBe(true);
+      }
+    }
   });
 
   it('draws a scatterplot matrix with scatters below the diagonal and coefficients above', () => {

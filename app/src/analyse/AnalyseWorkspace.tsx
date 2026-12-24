@@ -18,8 +18,9 @@ import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
 import { GroupsField } from './GroupsField.tsx';
+import { PathsField } from './PathsField.tsx';
 import { TargetsField } from './TargetsField.tsx';
-import { crossed, defaults, emptySlot, missing, RECORDED, shown, toRun } from './spec.ts';
+import { crossed, defaults, emptySlot, heldPaths, missing, RECORDED, shown, thingsOf, toRun, withoutFactor } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 import { SpecWarnings } from './SpecWarnings.tsx';
@@ -331,7 +332,27 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
                     />
                   );
                 if (option.type === 'groups')
-                  return <GroupsField key={option.id} option={option} value={options[option.id] ?? null} vars={slots[option.of ?? ''] ?? []} onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))} />;
+                  return (
+                    <GroupsField
+                      key={option.id}
+                      option={option}
+                      value={options[option.id] ?? null}
+                      vars={slots[option.of ?? ''] ?? []}
+                      onChange={(v, removed) =>
+                        setOptions((o) => {
+                          // The paths to and from the factors keep to them.
+                          const paths = procedure.options.filter((x) => x.type === 'paths' && x.with === option.id);
+                          const kept = paths.map((x) => {
+                            const held = heldPaths(o[x.id], thingsOf(procedure, x, slots, o));
+                            return [x.id, removed === undefined ? held : withoutFactor(held, removed)] as const;
+                          });
+                          return { ...o, [option.id]: v, ...Object.fromEntries(kept) };
+                        })
+                      }
+                    />
+                  );
+                if (option.type === 'paths')
+                  return <PathsField key={option.id} option={option} value={options[option.id] ?? null} things={thingsOf(procedure, option, slots, options)} onChange={(v) => setOptions((o) => ({ ...o, [option.id]: v }))} />;
                 const levelsName = option.levels_of ? slots[option.levels_of]?.[0] : undefined;
                 return (
                   <OptionField

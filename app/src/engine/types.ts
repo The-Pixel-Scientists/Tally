@@ -46,12 +46,18 @@ export interface VariableGroup {
   items: string[];
 }
 
-export type OptionValue = string | number | boolean | string[] | Targets[] | VariableGroup[] | null;
+/** What leads to one thing in a path model, by name: a variable, or a factor. */
+export interface VariablePaths {
+  to: string;
+  from: string[];
+}
+
+export type OptionValue = string | number | boolean | string[] | Targets[] | VariableGroup[] | VariablePaths[] | null;
 
 export interface ProcedureOption {
   id: string;
   label: string;
-  type: 'select' | 'check' | 'checks' | 'number' | 'text' | 'targets' | 'groups';
+  type: 'select' | 'check' | 'checks' | 'number' | 'text' | 'targets' | 'groups' | 'paths';
   default: OptionValue;
   choices: { value: string; label: string }[];
   hint: string;
@@ -61,8 +67,9 @@ export interface ProcedureOption {
   show_if: Record<string, OptionValue[]> | null;
   /** The id of a slot whose chosen variable's values the answer should be one of. */
   levels_of: string;
-  /** For groups: the slot whose variables are sorted into them. For targets: the slot whose variables have the categories, when it is their combinations that are asked for, and the slot with the weight to start from. */
+  /** For groups: the slot whose variables are sorted into them. For paths: the slot whose variables lead to one another, and the groups option whose groups can too. For targets: the slot whose variables have the categories, when it is their combinations that are asked for, and the slot with the weight to start from. */
   of?: string;
+  with?: string;
   crossed_when?: Record<string, OptionValue[]>;
   start_from?: string;
   /** For a number only the person can decide on: what to say until it is given. It has no default. */

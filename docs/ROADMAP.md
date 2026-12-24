@@ -95,7 +95,7 @@ at a gate as the ones above do.
 | Slides and themes | 31 May to 2 July 2027 | Slides with charts as pictures, theme files and report templates | v1.3 | Decks open clean in PowerPoint, Keynote and LibreOffice |
 
 The plan was for only the groundwork to come before v1.0. All three were
-built in December 2026 instead: a chart for each of the 74 analyses, which a
+built in December 2026 instead: a chart for each of the 75 analyses, which a
 test now holds every new one to; the editor; the report builder; and exports
 to a web page, tagged PDF, Word, slides and LaTeX, with
 [themes](THEMES.md) and templates. What is left of the gates is opening the
@@ -106,7 +106,7 @@ decks in each program (#104).
 Work with surveys needs more than a list of tests. These were built on 23 and
 24 December 2026, after v0.1.1, and will be in the next test version:
 
-- **Bringing data in:** jamovi and R files, a workbook's sheets by name,
+- **Bringing data in:** jamovi and R files, SQLite databases, a workbook's sheets by name,
   [SPSS syntax](guide/from-spss.md), awkward
   CSVs and sheets read as they were meant, and a
   [new wave](GETTING-STARTED.md#adding-another-file-such-as-a-new-wave) lined up
@@ -116,7 +116,8 @@ Work with surveys needs more than a list of tests. These were built on 23 and
   sorted into categories by hand, and a data check that knows the weights,
   strata and clusters of large published surveys.
 - **New analyses:** Question grid, Net score, Change between waves, two
-  equivalence tests and latent class analysis. Crosstabs, Tables and Multiple response can show
+  equivalence tests, latent class analysis and path models (structural equation
+  models). Crosstabs, Tables and Multiple response can show
   letters for which groups are higher, and Tables sets several questions side
   by side across the top.
 - **From answers to findings:** one score from several questions, a check for

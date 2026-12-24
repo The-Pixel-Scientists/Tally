@@ -24,7 +24,8 @@ under the sampling design (survey.py), so strata and clusters count.
 
 Cases with gaps in their answers, and several groups that share some of
 their parameters, are fitted by Joint, on the likelihood in gaps.py. The
-dialog and its words are in procedures/confirm.py.
+dialog and its words are in procedures/confirm.py. Models in which one thing
+leads to another are in pathways.py, fitted by what is here.
 """
 
 from __future__ import annotations
@@ -60,6 +61,9 @@ class Shape:
 
     def links(self) -> list[tuple[int, int]]:
         return [(j, k) for j in range(self.m) for k in range(j + 1, self.m)] if self.free else []
+
+    def fit(self, C: np.ndarray) -> "Model":
+        return fit(C, self)
 
 
 class Model:
@@ -483,7 +487,7 @@ def analyse(X: np.ndarray, shape: Shape, robust: bool, w=None) -> Fitted:
         plain = np.asarray(weights)
         Y = X - plain @ X / n
         C = (Y * plain[:, None]).T @ Y / n
-    f = fit(C, shape)
+    f = shape.fit(C)
     _, inv, W = f.slopes(C)
     logdet = np.linalg.slogdet(C)[1]
     chi = max(n * (2 * f.loss(C) - logdet - p), 0.0)
@@ -786,7 +790,7 @@ class Cases:
         means = np.array([mean for mean, _, _ in self.free])
         none = np.zeros((len(self.rows), self.shape.m))
         if not self.own:
-            self.own = [fit(C, self.shape) for _, C, _ in self.free]
+            self.own = [self.shape.fit(C) for _, C, _ in self.free]
         own = self.own
         if level == "form":
             return [Joint(self, level, own, means, none)]
