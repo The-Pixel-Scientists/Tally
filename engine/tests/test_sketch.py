@@ -89,6 +89,7 @@ RUNS = {
     "meta_analysis": {"effect": ["effect"], "se": ["error"]},
     "propensity": {"treatment": ["satisfied"], "covariates": ["age"], "factors": ["gender"], "outcome": ["score3"]},
     "rake": ({"vars": ["gender"]}, {"targets": [{"vars": ["gender"], "cells": [{"at": ["1"], "share": 50}, {"at": ["2"], "share": 50}]}]}),
+    "nonresponse": {"answered": ["satisfied"], "factors": ["region"], "covariates": ["age"], "start": ["wt"]},
     "cfa": {"items": ITEMS[:3]},
     "path_model": ({"used": ["age", "score1", "score2", "score3"]}, {"paths": [{"to": "score1", "from": ["age"]}, {"to": "score2", "from": ["score1"]}, {"to": "score3", "from": ["score2"]}]}),
 }

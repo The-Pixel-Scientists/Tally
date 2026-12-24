@@ -36,6 +36,7 @@ export const ALSO_CALLED: Record<string, string> = {
   latent_class: msg('lca segmentation segments mixture'),
   tree: msg('chaid cart segmentation'),
   rake: msg('raking rim weighting post-stratification calibration'),
+  nonresponse: msg('non-response nonresponse adjustment response rate propensity weighting'),
   power: msg('margin of error'),
   missing_analysis: msg('non-response gaps mcar'),
   multiple_imputation: msg('mice imputation'),

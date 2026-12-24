@@ -84,6 +84,8 @@ CASES = {
         {"vars": ["agree"], "cells": [{"at": [a], "share": s} for a, s in (("Agree", 30), ("Disagree", 25), ("Neither", 25), ("Strongly agree", 20))]}]}, {}),
     "matching every combination": ("rake", {"vars": ["gender", "satisfied"]}, {"method": "cells", "targets": [
         {"vars": ["gender", "satisfied"], "cells": [{"at": [g, s], "share": n} for g, s, n in (("1", "0", 30), ("1", "1", 20), ("2", "0", 32), ("2", "1", 18))]}]}, {}),
+    "non-response, each alone": ("nonresponse", {"answered": ["satisfied"], "factors": ["region"], "covariates": ["age"], "start": ["wt"]}, {"method": "each"}, {}),
+    "non-response in groups": ("nonresponse", {"answered": ["satisfied"], "factors": ["gender", "region"], "covariates": ["score1"], "start": ["wt"]}, {"groups": 4, "event": "0"}, {}),
     "careless, with the time taken": ("careless", {"vars": ITEMS, "time": ["time"]}, {"run": 3, "blank": 20}, {}),
     "power, cases needed": ("power", {}, {"test": "ttest_ind", "effect": 0.35, "deff": 1.4}, {}),
     "power, of an anova": ("power", {}, {"test": "anova", "solve": "power", "effect": 0.2, "n": 60, "groups": 4}, {}),

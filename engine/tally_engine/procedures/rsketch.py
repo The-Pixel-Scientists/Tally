@@ -1080,6 +1080,54 @@ def rake(c: Lines):
     return None
 
 
+@maker("nonresponse")
+def nonresponse(c: Lines):
+    who, factors, covs, start = c.one("answered"), c.slots["factors"], c.slots["covariates"], c.one("start")
+    if c.ctx.weight:
+        return False
+    given = c.ctx.frame([who, *factors, *covs, *([start] if start else [])])
+    if start:
+        given = given[given[start] > 0]
+    yes = c.level(who, c.o["event"])
+    base = given[start].to_numpy(dtype="float64") if start else None
+    c.complete(who, *factors, *covs, *([start] if start else []))
+    if start:
+        c.add(f"df <- df[df${name(start)} > 0, ]")
+    here, said = c.new("answered"), " + ".join(name(v) for v in [*covs, *factors])
+    c.add(f"df${here} <- as.numeric(df${name(who)} == {value(yes)})")
+    c.groups(*factors)
+    c.add(f"base <- {f'df${name(start)}' if start else 'rep(1, nrow(df))'}")
+    if start:
+        c.use("survey")
+        c.add(f"design <- svydesign(ids = ~1, weights = ~{name(start)}, data = df)", f"model <- svyglm({here} ~ {said}, design = design, family = quasibinomial())")
+    else:
+        c.add(f"model <- glm({here} ~ {said}, data = df, family = binomial())")
+    if c.o["model"]:
+        c.add("print(coef(summary(model)), digits = 6)", "print(exp(cbind(odds = coef(model), confint(model))), digits = 6)" if start else "print(exp(cbind(odds = coef(model), confint.default(model))), digits = 6)")
+    c.add("chance <- as.numeric(fitted(model))")
+    if c.o["method"] == "groups":
+        import numpy as np
+
+        from ..models import build_design, fit_glm
+        from .replies import grouped
+
+        answered = (given[who] == yes).to_numpy()
+        f = fit_glm(answered.astype(float), build_design(c.ctx, given, factors=factors, covariates=covs).X, "logit", base / base.mean() if start else None)
+        if grouped(f.mu, answered, np.ones(len(given)) if base is None else base, int(c.o["groups"]))[1]:
+            return False                        # groups were joined, in rounds of its own
+        k = int(c.o["groups"])
+        c.add(f"group <- findInterval(round(chance, 10), unique(round(quantile(round(chance, 10), 1:{k - 1} / {k}), 10)), left.open = TRUE)",
+              f"rate <- (tapply(base * df${here}, group, sum) / tapply(base, group, sum))[as.character(group)]; print(100 * tapply(rate, group, mean), digits = 6); print(tapply(1 / rate, group, mean), digits = 6)")
+    else:
+        c.add("rate <- chance")
+    c.add(f"kept <- df${here} == 1; w <- (base / rate)[kept]; w <- w / mean(w)",
+          *(f"print(cbind(rate = 100 * tapply(base * df${here}, df${name(v)}, sum) / tapply(base, df${name(v)}, sum), everybody = 100 * tapply(base, df${name(v)}, sum) / sum(base), answered = 100 * tapply(base[kept], df${name(v)}[kept], sum) / sum(base[kept]), weighted = 100 * tapply(w, df${name(v)}[kept], sum) / sum(w)), digits = 6)" for v in factors),
+          *(f"print(c(everybody = weighted.mean(df${name(v)}, base), answered = weighted.mean(df${name(v)}[kept], base[kept]), weighted = weighted.mean(df${name(v)}[kept], w)), digits = 6)" for v in covs),
+          "print(quantile(w), digits = 6); print(c(design_effect = length(w) * sum(w^2) / sum(w)^2, effective_size = sum(w)^2 / sum(w^2)), digits = 6)",
+          "print(c(r_indicator = 1 - 2 * sqrt(weighted.mean((chance - weighted.mean(chance, base))^2, base))), digits = 6)")
+    return None
+
+
 def _code(c: Lines, v: str, at: str) -> object:
     """A category as the file holds it, from the text the population figures name it by."""
     return next((l for l in c.ctx.levels(v, c.ctx.frame([v])[v]) if str(plain_code(l)) == str(at)), at)

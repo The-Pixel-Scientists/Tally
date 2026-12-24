@@ -10,6 +10,7 @@ The rest of this guide is in the [index](README.md).
 - Meta-analysis gives random effects by REML or DerSimonian-Laird, and the fixed effect. It reports tau squared, I squared, H squared, Cochran's Q, a prediction interval and Egger's test, checked against metafor.
 - Propensity score matching estimates each case's score by logistic regression. It matches one to one by nearest neighbour without reuse, largest score first, within a caliper in standard deviations of the score, as MatchIt does. It shows standardised mean differences before and after matching.
 - Weights to match a population come from raking (each variable's shares on their own) or post-stratification (the share of every combination), starting from equal weights or from a design weight. A cap is kept to while the weights are worked out, not cut in afterwards, so the population's shares still hold; if no weights can do both, it says what the lowest workable cap is. Checked against rake, postStratify and calibrate in R's survey package.
+- Weights for people who did not answer need a case for everybody who was asked. A logit model gives each person's chance of answering from what was known about them all. People are cut into groups of a similar chance, and each group's weight is one over the share of it that answered (Little 1986), or each person can have one over their own chance. The R-indicator says how alike those who answered are to everybody. Checked against glm, svyglm and quantile in R.
 - The design effect shown is Kish's, from how much the weights vary. Later analyses take the weights as fixed, which usually makes their standard errors a little too large rather than too small. When the population figures are known for certain, from a census say, tick “These figures are known for certain”: later analyses then take out the part those figures explain, as calibrate does in R's survey package. The share of cases with no answer on a raked variable is never taken as known, since it is this sample's own. A result says when the figures have been allowed for.
 - With a weight on, power, meta-analysis and matching run unweighted; matching says so on its result.
 
@@ -107,6 +108,32 @@ Its options:
 - **These figures are known for certain**: off to start with. Margins of error then allow for it, and are narrower for anything related to them. Right for a census or a register; leave it off when the figures are estimates, such as another survey's.
 - **Chart of the sample beside the population**: on to start with.
 - **Histogram of the weights**: off to start with.
+
+The weight on the file plays no part in it, unless you name it.
+
+### Weights for people who did not answer
+
+*How should those who answered count, to stand for those who did not?*
+
+For a survey that some people did not answer. Uses what you knew about everybody who was asked to see who was less likely to answer, and lets those like them who did answer count for more. To match figures for a whole population as well, start “Weights to match a population” from this weight.
+
+What goes in its boxes:
+
+- **Whether they answered (two categories)** (one): any measure, numbers or text. The file needs a case for everybody who was asked, whether they answered or not.
+- **Known about everybody: groups** (optional, up to 12): nominal or ordinal measures, numbers or text. Such as region or type of customer, from the list the sample was drawn from.
+- **Known about everybody: measures** (optional, up to 12): ordinal or scale measures, numbers only. Such as age, or years as a customer.
+- **Weight to start from** (optional): any measure, numbers only. A design weight, when some people were more likely to be chosen than others. Empty: everybody starts equal.
+
+Its options:
+
+- **Category that means they answered (empty: the higher one)**: text.
+- **Weight by**: “Groups of people with a similar chance of answering” (to start with) or “Each person's own chance of answering”. Groups keep a few unlikely people from counting for a great deal.
+- **How many groups**: a number from 2 to 20; 5 to start with.
+- **Add the weight to the file**: on to start with.
+- **Name of the weight**: text; “reply_weight” to start with.
+- **Weight the file by it from now on**: on to start with.
+- **Chart of everybody beside those who answered**: on to start with.
+- **What goes with answering**: on to start with.
 
 The weight on the file plays no part in it, unless you name it.
 
