@@ -64,6 +64,9 @@ reading it, and you choose whether to go ahead.
   heading, or press Alt+Up or Alt+Down in it, to sort the view.
 - **Variables** lists every variable. Choose one to change its name, label,
   measure (nominal, ordinal or scale), value labels and missing-value codes.
+  To describe several at once, tick them (Shift takes a run): **Use the labels
+  of…** copies one variable's labels and missing codes to the rest, and
+  **Describe them…** sets what you choose and leaves the rest alone.
 - **Data check** lists what is worth a look before you analyse, such as codes
   that look like missing values or a variable read as text. It knows the names
   large surveys give their weights, strata and clusters, and says so when they

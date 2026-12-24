@@ -90,6 +90,7 @@ CHANGES = {
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
     "swap_dates": ("Swap day and month in dates read the wrong way round", {"vars": ["seen"]}),
     "variable": ("A variable's label, measure (nominal, ordinal, scale), value labels or missing codes", {"name": "age", "label": "Age in years", "measure": "scale", "missing": [99]}),
+    "variables": ("The same measure, value labels or missing codes for several variables, or with like the value labels and missing codes of another", {"vars": ["q2", "q3"], "like": "q1"}),
     "missing_codes": ("Mark codes as missing in several variables at once", {"items": [{"name": "q1", "codes": [9]}, {"name": "q2", "codes": [9]}]}),
     "select": ("Filter the cases in use (kept in the file), or a random sample; mode all uses every case again", {"mode": "filter", "expr": "age >= 30"}),
     "weight": ("Weight cases by a variable; no var turns the weight off", {"var": "wt"}),

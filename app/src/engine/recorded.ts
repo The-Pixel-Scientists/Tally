@@ -319,6 +319,13 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       }
       if (op === 'cells') return { file: setCells(id, file, body['cells']), say: `${(body['cells'] as unknown[]).length === 1 ? '1 value' : `${(body['cells'] as unknown[]).length} values`} changed.` };
       if (op === 'variable') return editVariable(id, file, body);
+      if (op === 'variables') {
+        const { vars, like, ...rest } = body as { vars: string[]; like?: string };
+        const from = file.variables.find((v) => v.name === like);
+        const which = vars.filter((name) => name !== like);
+        for (const name of which) editVariable(id, file, { ...(from ? { values: from.values, missing: from.missing } : {}), ...rest, name });
+        return { file: copy(file), say: `${which.length} variables updated.` };
+      }
       if (op === 'weight') {
         file.weight = typeof body['var'] === 'string' && body['var'] ? body['var'] : null;
         const kind = body['kind'] === 'frequency' ? 'frequency' : 'survey';
