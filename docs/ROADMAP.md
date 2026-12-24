@@ -40,6 +40,26 @@ Last updated 24 December 2026.
 | Decks opened in PowerPoint, Keynote and Google Slides | [#104](https://github.com/The-Pixel-Scientists/Tally/issues/104) | Someone with each program |
 | Store listings | [#33](https://github.com/The-Pixel-Scientists/Tally/issues/33) | The certificates and v1.0 |
 
+### Before the beta
+
+The beta is due on 12 February 2027. These come first; the rest of the table
+can wait for v1.0.
+
+Only the maintainer can do these:
+
+1. **Apply for the signing certificates** (#10). The identity checks can take
+   weeks, so this one sets the date. Without them, Windows and macOS warn
+   people off the installer.
+2. **Check the name** (#3), before it is on an installer that strangers download.
+3. **Settle the licence of the engine package** (#2).
+4. **Push the tags** for two signed test releases, so that an update can be
+   tried from one to the other (#27).
+5. **An hour on a real Windows computer**, with files saved by SPSS, jamovi and
+   Word, which the tests here can only imitate.
+
+The project can do these once the first signed release is out: try a plugin on
+Windows and macOS (#304), and try the update itself (#27).
+
 ## Phases
 
 Each phase ends at a gate. Work on the phases runs side by side, but no
