@@ -1327,6 +1327,20 @@ def test_a_report_with_headings_of_its_own_is_laid_out_by_them(client):
     assert blocks["title"] == "Tally output" and blocks["blocks"][0]["text"] == "Who answered"
 
 
+def test_each_chart_on_a_slide_keeps_its_own_line_on_how_cases_were_counted():
+    """Two charts with nothing said between them: the second's subtitle is
+    under the second, not in what is said about the first."""
+    from tally_engine.export import slide_parts, to_blocks
+
+    def chart(n):
+        return {"type": "chart", "chart": {"headline": f"Chart {n}", "subtitle": f"weighted by w{n}", "source": "survey"}}
+    said = {"description": "Bars.", "table": {"caption": "Data", "columns": ["a"], "rows": [["1"]], "note": ""}}
+    items = [{"id": "r", "title": "Crosstabs", "blocks": [chart(1), chart(2), {"type": "notice", "text": "Mind this."}, chart(3)]}]
+    blocks = to_blocks(items, {"name": "f"}, {f"r/{i}": said for i in (0, 1, 3)}, marked=True)["blocks"]
+    seen = [x for p in slide_parts(blocks) for x in p["seen"]]
+    assert [(x["caption"], f"weighted by w{n}" in x["source"], x["say"]) for n, x in enumerate(seen, 1)] == [(f"Chart {n}", True, ["Data\na: 1"]) for n in (1, 2, 3)]
+
+
 def test_a_long_table_carries_on_at_the_start_of_a_group():
     from tally_engine.export import slide_rows
 

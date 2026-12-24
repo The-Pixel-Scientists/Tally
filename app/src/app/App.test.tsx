@@ -873,12 +873,17 @@ describe('Tally', () => {
     await screen.findByRole('grid');
     act(() => listeners.forEach((l) => l({ state: 'restarting' })));
     expect(screen.getByRole('grid')).toBeTruthy();
+    // Half a heading, which is nowhere but in the box it is being written in.
+    await userEvent.keyboard('{Control>}3{/Control}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Heading' }));
+    await userEvent.type(screen.getByLabelText('New heading'), 'Half a thought');
     act(() => listeners.forEach((l) => l({ state: 'failed' })));
     expect(await screen.findByText('Your files and Reports are as they were.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(restart).toHaveBeenCalled();
     act(() => listeners.forEach((l) => l({ state: 'ready' })));
-    expect(await screen.findByRole('grid')).toBeTruthy();
+    expect(screen.queryByText('The engine is not running')).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('New heading').value).toBe('Half a thought');
   });
 
   it('says when the engine failed, and offers to try again', async () => {

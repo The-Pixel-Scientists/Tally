@@ -276,8 +276,9 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
     and the PDF export refuses such a chart in plain words rather than
     claim it can be read out (docs/STUDIO.md).
     marked: say too whose each block is ("of"), which the slides are laid
-    out by: "person" for a heading or a note of their own, "chart" for what
-    goes with the chart before or after it, "context" for the line on when
+    out by: "person" for a heading or a note of their own, "subtitle" for the
+    line of the chart that comes next, "chart" for what goes with the one
+    before, "context" for the line on when
     a result was made and with what weight."""
     figure = figure or figures_of(items)
     blocks: list[dict] = []
@@ -320,7 +321,7 @@ def to_blocks(items, meta, charts, pictures=None, figure=None, marked=False) -> 
                 if not (said and said["description"]) and chart.get("description"):
                     said = {"description": chart["description"], "table": (said or {}).get("table")}
                 if chart.get("subtitle"):
-                    blocks.append({"kind": "note", "text": chart["subtitle"], **whose("chart")})
+                    blocks.append({"kind": "note", "text": chart["subtitle"], **whose("subtitle")})
                 blocks.append({"kind": "chart", "key": key, "svg": ((pictures or {}).get(key) or {}).get("light", ""), "description": (said or {}).get("description") or "",
                                "caption": chart.get("headline") or "", "source": source_line(chart)})
                 t, instead = printed_data(said and said["table"])
@@ -666,31 +667,27 @@ def slide_parts(blocks: list[dict]) -> list[dict]:
     for b in blocks:
         kind, of = b["kind"], b.get("of")
         if kind == "heading" and b["level"] == 1:
-            heading, chart = b["text"], None
+            heading = b["text"]
             part(heading, of == "person")
         elif kind == "heading":
             part(f"{heading}: {b['text']}")
-        elif of == "chart" and kind == "note" and chart is None:
+        elif of == "subtitle":
             subtitle = b["text"]
         elif of == "chart" and kind == "note":
             chart["say"].append(b["text"])
-        elif of == "chart" and chart is not None:
+        elif of == "chart":
             chart["say"].append("\n".join([b["caption"], *(", ".join(f"{c}: {v}" for c, v in zip(b["columns"], line)) for line in b["rows"]), *([b["note"]] if b["note"] else [])]))
         elif kind in ("chart", "table"):
             seen = {**b, "say": []}
             if kind == "chart":
                 seen["source"], subtitle = " · ".join(x for x in (b["source"], subtitle) if x), ""
                 chart = seen
-            else:
-                chart = None
             (parts or [part(heading)])[-1]["seen"].append(seen)
         else:
             at = parts[-1] if parts else None
             if at is None or (of == "person") != at["own"]:         # the person's words between two results are a part of their own
                 at = part(next((p["title"] for p in reversed(parts) if p["own"]), ""), of == "person")
             at["words"].append(b)
-            if kind != "note":
-                chart = None
     for p in parts:
         p["words"].sort(key=lambda w: w["kind"] == "note")          # what was found, before the small print
         if p["seen"] and not p["own"] and all(w["kind"] == "note" for w in p["words"]):

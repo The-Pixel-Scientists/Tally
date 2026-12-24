@@ -173,14 +173,12 @@ function Window() {
   return (
     <>
       <Shell onPalette={() => setPalette(true)} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
-        {loading || engineState === 'failed' ? (
-          <EngineWait />
-        ) : workspace === 'data' ? (
-          <DataWorkspace onOpenFile={openFile} />
-        ) : workspace === 'analyse' ? (
-          <AnalyseWorkspace />
-        ) : (
-          <ReportWorkspace />
+        {(loading || engineState === 'failed') && <EngineWait />}
+        {!loading && (
+          // Out of sight and not gone when the engine will not start: a note half written is still there after "Try again".
+          <div className={engineState === 'failed' ? 'hidden' : 'contents'}>
+            {workspace === 'data' ? <DataWorkspace onOpenFile={openFile} /> : workspace === 'analyse' ? <AnalyseWorkspace /> : <ReportWorkspace />}
+          </div>
         )}
       </Shell>
       <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)} />

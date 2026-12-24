@@ -83,6 +83,24 @@ def test_a_project_saved_while_tallys_own_disk_is_full_is_saved_and_says_so(clie
     assert client.post("/files/open", json={"path": str(tmp_path / "Kept.tally")}).status_code == 200
 
 
+def test_a_save_that_could_not_be_noted_is_not_taken_for_someone_elses(client, tmp_path, monkeypatch):
+    from tally_engine import project
+    from tally_engine.storage import LocalStore
+
+    times = iter(f"2027-02-12T09:00:0{i}Z" for i in range(9))
+    monkeypatch.setattr(project, "iso", lambda: next(times))
+    fid, _ = worked_on(client)
+    path = str(tmp_path / "Mine.tally")
+    assert client.post(f"/files/{fid}/save", json={"path": path}).status_code == 200
+
+    def full(*_a, **_k):
+        raise OSError(errno.ENOSPC, "full")
+    with monkeypatch.context() as m:
+        m.setattr(LocalStore, "write", full)
+        assert client.post(f"/files/{fid}/save", json={}).status_code == 507
+    assert client.post(f"/files/{fid}/save", json={}).status_code == 200, "nobody else has touched it"
+
+
 def test_the_engine_starts_when_its_folder_cannot_be_made(tmp_path):
     from fastapi.testclient import TestClient
     from tally_engine.app import create_app
@@ -201,6 +219,18 @@ def test_a_file_whose_every_description_was_damaged_keeps_its_cases(client, tmp_
     got, output, rows = everything(client, f["id"])
     assert got["rows"] == 600 and got["name"] == "Recovered file" and len(rows["rows"]) == 50 and "Every case is here" in output["results"][0]["text"]
     assert client.post(f"/files/{f['id']}/transform", json={"op": "compute", "target": "twice", "expr": "age * 2"}).status_code == 200
+
+
+def test_a_description_is_mended_when_there_is_room_for_it(client, tmp_path, disk):
+    fid, _ = worked_on(client)
+    (folder_of(tmp_path, fid) / "meta.json").write_bytes(b"")
+    disk("full")
+    for _ in range(2):
+        assert [f["id"] for f in client.get("/files").json()["files"]] == [fid], "it can be used meanwhile"
+    assert (folder_of(tmp_path, fid) / "meta.json").exists()
+    disk(None)
+    f, output, _ = everything(client, fid)
+    assert f["variables"] and "was damaged" in output["results"][0]["text"] and len(output["results"]) == 2, "said once"
 
 
 @pytest.mark.parametrize("keep", [0, 0.5])

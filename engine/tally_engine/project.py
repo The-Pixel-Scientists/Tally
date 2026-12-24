@@ -99,7 +99,7 @@ def _save(files: Files, file_id: str, path: str | None, over: bool) -> dict:
         if not os.path.exists(target):
             raise Problem(f"{os.path.basename(target)} is no longer where it was last saved. It may have been moved, renamed or deleted, and saving it there again could leave you with two.", 409, elsewhere=True, over="gone")
         there = saved_when(target)
-        if there and there != last["saved_at"]:
+        if there and there not in (last["saved_at"], files.unnoted.get((file_id, os.path.normcase(target)))):
             raise Problem(f"{os.path.basename(target)} has been saved by someone else, or from another copy of Tally, since you last opened or saved it here. Saving over it would lose what they did.", 409, elsewhere=True, over="changed")
     files.check_data(meta)              # never a damaged file over a good project
     saved_at = iso()
@@ -120,6 +120,7 @@ def _save(files: Files, file_id: str, path: str | None, over: bool) -> dict:
     try:
         files.write_meta(meta)
     except OSError as e:
+        files.unnoted[file_id, os.path.normcase(target)] = saved_at         # or the next save would take it for someone else's
         raise Problem("The project is saved. But Tally could not note that in its own folder, so it will still ask you to save: its disk may be full, or that folder read-only.", 507) from e
     return meta
 

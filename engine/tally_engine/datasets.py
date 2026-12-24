@@ -704,6 +704,7 @@ class Files:
     def __init__(self, store):
         self.store = store
         self.root = "files"
+        self.unnoted: dict[tuple[str, str], str] = {}         # when a project was last saved, where a full disk kept that out of its description
 
     def paths(self, file_id: str) -> Paths:
         if not ID_RE.match(file_id or ""):
@@ -765,18 +766,22 @@ class Files:
                         pq_rows(self.local_parquet(before))
                     meta, said = {**before, "id": file_id}, "Tally has gone back to how it was before the last change."
                 except (ValueError, Problem):
-                    self.store.delete_prefix(key)
+                    continue                        # damaged too: it goes with the other steps below
             if meta is None:
                 meta, said = self._described_afresh(file_id), "Tally has described the file afresh from its data. Every case is here, but the labels, missing codes and weight are lost. If you saved the file as a project, open that instead."
             else:
                 undoable(meta, len(kept))
-            self.store.move(p.meta, f"{p.base}/meta-damaged-{new_id()[:12]}.json")
-            self.write_meta(meta)
-            for key in self._snapshots(file_id)[len(kept):]:
-                self.store.delete_prefix(key)
-            with self.changing_output(file_id):
-                self.write_output(file_id, [{"id": secrets.token_hex(6), "kind": "note", "at": iso(),
-                                             "text": f"The description kept with this file (its variables, labels and settings) was damaged and could not be read. {said}"}, *self.read_output(file_id)])
+            try:
+                # The damaged one stays in its place until the new one takes it, so a full disk leaves it to be mended next time.
+                self.store.keep_copy(p.meta, f"{p.base}/meta-damaged-{hashlib.sha256(raw).hexdigest()[:12]}.json")
+                self.write_meta(meta)
+                for key in self._snapshots(file_id)[len(kept):]:
+                    self.store.delete_prefix(key)
+                with self.changing_output(file_id):
+                    self.write_output(file_id, [{"id": secrets.token_hex(6), "kind": "note", "at": iso(),
+                                                 "text": f"The description kept with this file (its variables, labels and settings) was damaged and could not be read. {said}"}, *self.read_output(file_id)])
+            except OSError:
+                pass                    # the file can be used meanwhile
             return meta
 
     def _described_afresh(self, file_id: str) -> dict:
