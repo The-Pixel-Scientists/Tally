@@ -12,6 +12,8 @@ import { App } from '../app/App.tsx';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import type { DataFile, OpenAnswers, Variable } from '../engine/types.ts';
+import { draftOf, followRenames, keepDraft } from './sortDrafts.ts';
+import type { Draft } from './sortDrafts.ts';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -53,7 +55,7 @@ async function opened(look = PLAIN) {
   const file = { ...(base.file as unknown as DataFile), id: `SORT${++made}` };
   file.variables = [...file.variables.filter((v) => v.type !== 'text'), why];
   const engine = recordedEngine({ ...base, file } as unknown as Recording);
-  const answers = vi.spyOn(engine, 'answers').mockResolvedValue(look);
+  const answers = vi.spyOn(engine, 'answers').mockImplementation(async (_id, { into }) => (into || !look.into ? look : { ...look, into: null, many: false, categories: [], answers: look.answers.map((a) => ({ ...a, codes: [] })) }));
   const transform = vi.spyOn(engine, 'transform').mockImplementation(async (_id, body) => {
     const done: OpenAnswers = { ...look, behind: 0, into: String(body['into']), sortings: [{ into: String(body['into']), many: Boolean(body['many']) }], many: Boolean(body['many']), categories: body['categories'] as OpenAnswers['categories'], answers: look.answers.map((a) => ({ ...a, codes: (body['answers'] as Record<string, number[]>)[a.key] ?? [] })) };
     answers.mockResolvedValue(done);
@@ -67,7 +69,8 @@ async function opened(look = PLAIN) {
   const add = async (label: string) => {
     await user.type(screen.getByRole('textbox', { name: 'New category' }), `${label}{Enter}`);
   };
-  return { user, answers, transform, add };
+  const undo = vi.spyOn(engine, 'undo').mockImplementation(async () => ({ file: { ...file }, say: 'Undone.' }));
+  return { user, answers, transform, undo, add, file };
 }
 const box = (name: RegExp) => screen.getByRole('checkbox', { name });
 
@@ -91,6 +94,7 @@ it('sorts by ticking and by number, and saves it as one change', async () => {
     op: 'sort_answers',
     var: 'why',
     into: 'why_sorted',
+    new: true,
     many: false,
     categories: [{ code: 1, label: 'Cost' }, { code: 2, label: 'Distance' }],
     answers: { 'too dear': [1], 'cost and distance': [1], 'miles away': [2] },
@@ -152,20 +156,53 @@ it('keeps work that is not saved when the person goes elsewhere and comes back',
   expect(screen.getByText('2 answers left to sort, from 3 cases.')).toBeTruthy();
 });
 
-it('keeps the sorting to be saved again when the save is undone', async () => {
-  const { user, answers, add } = await opened();
+it('keeps the work to be saved again when a save is undone, the first or a later one', async () => {
+  const { user, answers, transform, add } = await opened();
+  const save = async () => {
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
+  };
   await add('Cost');
   await user.click(box(/Too dear/));
   await user.click(screen.getByRole('button', { name: 'Put 1 answer in Cost' }));
-  await user.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(screen.queryByText('Not saved yet')).toBeNull());
-  // The file is as it was: the sorting is no longer in it.
+  await save();
+  // The file is as it was before the save: this sorting is no longer in it.
   answers.mockResolvedValue(PLAIN);
-  await user.click(screen.getByRole('button', { name: 'Close' }));
-  await user.click(screen.getByRole('button', { name: 'Change' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Sort open-text answers…' }));
+  await user.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1)!);
   expect(await screen.findByText('Not saved yet')).toBeTruthy();
   expect(screen.getByText('2 answers left to sort, from 3 cases.')).toBeTruthy();
+  await save();
+
+  const first = await answers.mock.results.at(-1)!.value;
+  await user.click(box(/Miles away/));
+  await user.click(screen.getByRole('button', { name: 'Put 1 answer in Cost' }));
+  await save();
+  expect(transform.mock.calls.at(-1)![1]).toMatchObject({ into: 'why_sorted', new: false });
+  answers.mockResolvedValue(first);
+  await user.click(screen.getAllByRole('button', { name: 'Undo' }).at(-1)!);
+  expect(await screen.findByText('Not saved yet')).toBeTruthy();
+  expect(screen.getByText('1 answer left to sort, from 2 cases.')).toBeTruthy();
+});
+
+it('gives a second sorting a name of its own', async () => {
+  const { user } = await opened({ ...PLAIN, into: 'why_sorted', many: true, sortings: [{ into: 'why_sorted', many: true }], categories: [{ code: 1, label: 'Cost' }] });
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Sorting' }), 'A new one');
+  expect(((await screen.findByRole('textbox', { name: 'Save as' })) as HTMLInputElement).value).toBe('why_sorted2');
+});
+
+it('takes the work along when the question is renamed, and when the sorting is', () => {
+  const v = (...names: string[]) => names.map((name) => ({ name }) as Variable);
+  const draft = { name: 'why_sorted', changed: true, look: { ...PLAIN, into: 'why_sorted' } } as unknown as Draft;
+  keepDraft('RENAMED', 'why', draft);
+  followRenames('RENAMED', v('id', 'why', 'why_sorted'), v('id', 'reason', 'why_sorted'));
+  expect(draftOf('RENAMED', 'why')).toBeUndefined();
+  expect(draftOf('RENAMED', 'reason')).toMatchObject({ look: { var: 'reason', into: 'why_sorted' }, changed: true });
+  followRenames('RENAMED', v('id', 'reason', 'why_sorted'), v('id', 'reason', 'main_reason'));
+  expect(draftOf('RENAMED', 'reason')).toMatchObject({ name: 'main_reason', look: { into: 'main_reason' } });
+  // Variables put in another order are not renamed ones.
+  followRenames('RENAMED', v('id', 'reason'), v('reason', 'id'));
+  expect(draftOf('RENAMED', 'reason')).toBeDefined();
+  keepDraft('RENAMED', 'reason', { ...draft, changed: false });
 });
 
 it('has nothing to save once every move is taken back', async () => {

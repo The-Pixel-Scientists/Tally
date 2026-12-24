@@ -39,6 +39,20 @@ def made_from(meta: dict, var: str) -> dict[str, dict]:
     return out
 
 
+def came_with(var: dict, names: dict[str, str], meta: dict) -> dict:
+    """A variable another file brings, as it is described here. It is still
+    the sorting of a question only when that question came with it, under the
+    same names, and joins no other sorting of this file's. Otherwise it is a
+    variable like any other: nobody sorted these answers into it."""
+    made = var.get("sorted_from")
+    if not made:
+        return var
+    mine = made_from(meta, made["var"]).get(made["into"])
+    if names.get(made["var"]) == made["var"] and names.get(var["name"]) == var["name"] and (mine is None or (mine["many"] and made.get("many"))):
+        return var
+    return {k: x for k, x in var.items() if k != "sorted_from"}
+
+
 def _source(meta: dict, name) -> dict:
     var = next((v for v in meta["variables"] if v["name"] == name), None)
     if var is None:
@@ -53,6 +67,11 @@ def answers_of(s: pd.Series, var: dict) -> pd.Series:
     keys = s.map(text_key, na_action="ignore").astype("object")
     gone = {text_key(c) for c in var.get("missing") or []}
     return keys.where(keys.notna() & (keys != "") & ~keys.isin(gone), None)
+
+
+def _waiting(v: dict) -> list[float]:
+    """The code of a sorted variable that says "Not sorted yet"."""
+    return [float(c) for c, label in (v.get("values") or {}).items() if label == WAITING]
 
 
 def _codes(made: dict) -> list[tuple[int, dict]]:
@@ -96,7 +115,12 @@ def look(files, meta: dict, o: dict) -> dict:
     spelled = pd.DataFrame({"k": keys, "t": df[var["name"]].map(lambda t: " ".join(str(t).split()), na_action="ignore")}).dropna().value_counts(sort=True).reset_index().drop_duplicates("k").set_index("k")["t"]
     into_codes = _sorted_already(df, keys, made) if made else {}
     # Cases that came after it was saved, as with a new wave, have an answer and nothing in the sorting.
-    behind = int((keys.notna() & df[[v["name"] for v in made["vars"]]].isna().any(axis=1)).sum()) if made else 0
+    # Or they came from a file where their answer was waiting, though it is sorted here.
+    behind = 0
+    if made:
+        held = df[[v["name"] for v in made["vars"]]]
+        left = pd.DataFrame({v["name"]: held[v["name"]].isin(_waiting(v)) for v in made["vars"]}).any(axis=1)
+        behind = int((keys.notna() & (held.isna().any(axis=1) | (left & keys.isin(list(into_codes))))).sum())
     if made and made["many"]:
         categories = [{"code": c, "label": v.get("label") or v["name"]} for c, v in _codes(made)]
     elif made:
@@ -148,6 +172,8 @@ def sort_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
                 raise Problem("An answer is in more than one category. Choose “As many as fit”, or take it out of all but one.")
             put[str(k)] = some
     made = made_from(meta, var["name"]).get(into)
+    if made and o.get("new") is True:
+        raise Problem(f"These answers already have a sorting called {into}. Choose it under Sorting to go on with it, or give this one another name.")
     old = {v["name"]: v for v in made["vars"]} if made else {}
     others = {n.lower() for n in df.columns if n not in old} | {s["name"].lower() for s in meta.get("sets") or [] if s["name"] != into}
     names = {c["code"]: f"{into}_{c['code']}" for c in categories} if many else {None: into}
@@ -163,21 +189,35 @@ def sort_answers(meta: dict, df: pd.DataFrame, o: dict) -> dict:
     waiting = float(99 if max(codes) < 99 else 999 if max(codes) < 999 else 9999)
     asked = keys.notna()
     is_sorted = keys.isin(list(put))
-    label = clean_name(o.get("label") or var.get("label") or var["name"], 200)
+    # What someone has since called the result, or said about its measure, stands.
+    before = next((s for s in meta.get("sets") or [] if s["name"] == into), {}) if many else old.get(into) or {}
+    label = clean_name(o.get("label") or before.get("label") or var.get("label") or var["name"], 200)
+
+    def measure(name: str) -> str:
+        return (old.get(name) or {}).get("measure") or "nominal"
     columns, known = {}, {}
 
     def kept(name: str, real: set) -> list:
         """The missing codes a person marked themselves, for categories still there."""
         return [m for m in (old.get(name) or {}).get("missing") or [] if m in real]
+    # A case can hold a sorting and no answer here: its answer came with another file, under another name.
+    no_text = df[var["name"]].map(text_key, na_action="ignore").fillna("") == ""
+
+    def with_theirs(values: pd.Series, name: str, real: list) -> pd.Series:
+        if name not in old:
+            return values
+        return values.where(~(no_text & df[name].isin(real)), df[name])
     if many:
         for c in categories:
             name, inside = names[c["code"]], {k for k, some in put.items() if c["code"] in some}
             columns[name] = keys.isin(list(inside)).astype("float64").where(is_sorted, waiting).where(asked)
-            known[name] = {"label": c["label"], "values": {"0": "Not mentioned", "1": "Mentioned", code_key(waiting): WAITING}, "measure": "nominal", "missing": [int(waiting)],
+            columns[name] = with_theirs(columns[name], name, [0, 1])
+            known[name] = {"label": c["label"], "values": {"0": "Not mentioned", "1": "Mentioned", code_key(waiting): WAITING}, "measure": measure(name), "missing": [int(waiting)],
                            "sorted_from": {"var": var["name"], "into": into, "many": True, "code": c["code"]}}
     else:
         columns[into] = keys.map({k: float(some[0]) for k, some in put.items()}).astype("float64").where(is_sorted, waiting).where(asked)
-        known[into] = {"label": label, "values": {**{str(c["code"]): c["label"] for c in categories}, code_key(waiting): WAITING}, "measure": "nominal",
+        columns[into] = with_theirs(columns[into], into, codes)
+        known[into] = {"label": label, "values": {**{str(c["code"]): c["label"] for c in categories}, code_key(waiting): WAITING}, "measure": measure(into),
                        "missing": [*kept(into, set(codes)), int(waiting)], "sorted_from": {"var": var["name"], "into": into, "many": False}}
     left = [n for n in df.columns if n not in old or n in columns]
     out = df[left].copy()

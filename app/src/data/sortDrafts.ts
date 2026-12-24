@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-import type { OpenAnswers } from '../engine/types.ts';
+import type { OpenAnswers, Variable } from '../engine/types.ts';
 
 export interface Category {
   code: number;
@@ -16,6 +16,7 @@ export interface Category {
 export type Sorted = Record<string, number[]>;
 
 interface Work {
+  many: boolean;
   categories: Category[];
   sorted: Sorted;
 }
@@ -24,12 +25,13 @@ export interface Draft extends Work {
   look: OpenAnswers;
   /** What the sorted answers will be called. */
   name: string;
-  many: boolean;
-  /** As the file has it, or null when the file no longer has this sorting. */
+  /** As the file has it, or null when the file no longer has what was saved. */
   base: Work | null;
   /** What there was before each move, newest last, to take a slip back. */
   before: Work[];
   changed: boolean;
+  /** A change to the file was undone since the answers were last read, and it may have been the saving of these. */
+  undone?: boolean;
 }
 
 const drafts = new Map<string, { file: string; question: string; draft: Draft }>();
@@ -51,6 +53,32 @@ export function keepDraft(file: string, question: string, draft: Draft) {
 function listen(tell: () => void) {
   listeners.add(tell);
   return () => void listeners.delete(tell);
+}
+
+/** The question last worked on in a file. */
+export const lastQuestion = new Map<string, string>();
+
+/** A change to this file was undone. */
+export function markUndone(file: string) {
+  for (const d of drafts.values()) if (d.file === file) d.draft = { ...d.draft, undone: true };
+}
+
+/** A renamed question takes its work along, and so does a renamed sorting. The same goes for undoing a rename. */
+export function followRenames(file: string, before: Variable[], after: Variable[]) {
+  if (before.length !== after.length) return;
+  const was = new Set(before.map((v) => v.name));
+  const is = new Set(after.map((v) => v.name));
+  before.forEach((v, i) => {
+    const to = after[i]!.name;
+    if (v.name === to || is.has(v.name) || was.has(to)) return;
+    if (lastQuestion.get(file) === v.name) lastQuestion.set(file, to);
+    const of = drafts.get(key(file, v.name));
+    if (of) {
+      drafts.delete(key(file, v.name));
+      keepDraft(file, to, { ...of.draft, look: { ...of.draft.look, var: to } });
+    }
+    for (const d of drafts.values()) if (d.file === file && d.draft.look.into === v.name && !d.draft.look.many) d.draft = { ...d.draft, name: to, look: { ...d.draft.look, into: to } };
+  });
 }
 
 /** Every sorting with work in it that is not saved in its file yet. */

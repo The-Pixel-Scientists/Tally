@@ -14,6 +14,7 @@ import { movedSection } from '../report/sections.ts';
 import { chosenTheme, engineTheme } from '../report/theme.ts';
 import type { ReportTheme } from '../report/theme.ts';
 import { isPluginFile, usePlugins } from '../plugins/usePlugins.ts';
+import { followRenames, markUndone } from '../data/sortDrafts.ts';
 import type { PluginStore } from '../plugins/usePlugins.ts';
 import type { Engine } from '../engine/index.ts';
 import type { EngineState, SnapshotTable, TablePick } from '../engine/client.ts';
@@ -211,7 +212,10 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const showOutput = useCallback((id: string, items: OutputItem[]) => {
     if (shownFile.current === id) setResults(items);
   }, []);
+  const fileNow = useRef<DataFile | null>(null);
+  fileNow.current = file;
   const showChanged = useCallback((changed: DataFile) => {
+    if (fileNow.current?.id === changed.id) followRenames(changed.id, fileNow.current.variables, changed.variables);
     setFile((open) => (open?.id === changed.id ? changed : open));
     // The Files list says how big each file is, so a change that adds a variable or drops cases shows there too.
     setFiles((all) => all.map((f) => (f.id === changed.id ? { ...f, rows: changed.rows, variables: changed.variables.length } : f)));
@@ -828,6 +832,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           const at = to ? list.findIndex((st) => st.id === to) : list.length - 1;
           return { ...all, [id]: at < 0 ? list : list.slice(0, at) };
         });
+        markUndone(id);
         showChanged(back);
         say(words, 'success');
       } catch (error) {

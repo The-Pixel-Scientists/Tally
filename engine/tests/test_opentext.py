@@ -124,3 +124,72 @@ def test_undo_takes_it_back(files, why):
 def test_a_marked_answer_is_no_answer(files):
     meta = files.create("S", pd.DataFrame({"why": ["Refused", "Cost"]}), {"why": {"missing": ["Refused"]}}, {"kind": "made"})
     assert [a["text"] for a in opentext.look(files, meta, {"var": "why"})["answers"]] == ["Cost"]
+
+
+def second_wave(files):
+    """Another file whose answers were sorted there, into categories of its own."""
+    new = files.create("Wave 2", pd.DataFrame({"id": [1.0, 2], "why": ["Too expensive", "Moved house"]}), None, {"kind": "made"})
+    return new, {"too expensive": [2], "moved house": [1]}, [{"code": 1, "label": "Moved"}, {"code": 2, "label": "Money"}]
+
+
+@pytest.mark.parametrize("many", [False, True])
+def test_a_sorting_added_beside_is_not_mixed_with_this_one(files, why, many):
+    _, _, _, after = sort(files, why, {"too expensive": [1], "too far away": [2]}, many=many)
+    new, answers, categories = second_wave(files)
+    sort(files, new, answers, categories=categories, many=many)
+    transforms.apply(files, why["id"], "merge", {"other": new["id"], "how": "add_variables", "keys": ["id"], "ending": "_w2"})
+    meta = files.read_meta(why["id"])
+    was = files.read_frame(meta)
+    theirs = [c for c in was.columns if c.endswith("_w2") and c != "why_w2"]
+    assert theirs and list(opentext.made_from(meta, "why")) == ["why_sorted"]
+    look = opentext.look(files, meta, {"var": "why", "into": "why_sorted"})
+    assert look["behind"] == 0 and [c["label"] for c in look["categories"]] == ["Cost", "Distance"]
+    _, _, df, _ = sort(files, meta, {a["key"]: a["codes"] for a in look["answers"]}, many=many)
+    assert df[theirs].equals(was[theirs])
+
+
+def test_a_sorting_only_the_added_file_has_is_not_taken_for_one_of_these_answers(files, why):
+    new, answers, categories = second_wave(files)
+    sort(files, new, answers, categories=categories)
+    out = transforms.apply(files, why["id"], "merge", {"other": new["id"], "how": "add_variables", "keys": ["id"]})
+    assert "why_sorted" in {v["name"] for v in out["meta"]["variables"]} and opentext.made_from(out["meta"], "why") == {}
+
+
+def test_a_sorting_comes_with_its_question(files):
+    """Cases added with a sorted question this file lacks: it can be taken up here."""
+    here = files.create("Wave 1", pd.DataFrame({"id": [7.0, 8]}), None, {"kind": "made"})
+    new, answers, categories = second_wave(files)
+    sort(files, new, answers, categories=categories)
+    out = transforms.apply(files, here["id"], "merge", {"other": new["id"], "how": "add_cases"})
+    assert opentext.look(files, out["meta"], {"var": "why", "into": "why_sorted"})["categories"] == categories
+
+
+def test_added_answers_that_were_waiting_there_are_waiting_to_be_saved(files, why):
+    _, _, _, after = sort(files, why, {"too expensive": [1]})
+    new = files.create("Wave 2", pd.DataFrame({"id": [9.0, 10], "why": ["too expensive", "Moved house"]}), None, {"kind": "made"})
+    sort(files, new, {"moved house": [1]})
+    transforms.apply(files, why["id"], "merge", {"other": new["id"], "how": "add_cases"})
+    look = opentext.look(files, files.read_meta(why["id"]), {"var": "why", "into": "why_sorted"})
+    assert look["behind"] == 1
+
+
+def test_a_sorting_whose_answer_is_under_another_name_is_left_alone(files, why):
+    """The case came with another file, where its answers were kept apart."""
+    sort(files, why, {"too expensive": [1]})
+    transforms.apply(files, why["id"], "cells", {"cells": [{"row": 4, "var": "why_sorted", "value": 2}]})
+    _, _, df, _ = sort(files, files.read_meta(why["id"]), {"too expensive": [1], "too far away": [2]})
+    assert df["why_sorted"].tolist()[:5] == [1.0, 1.0, 2.0, 99.0, 2.0]
+
+
+@pytest.mark.parametrize("many", [False, True])
+def test_a_new_sorting_never_takes_the_place_of_one_there_is(files, why, many):
+    sort(files, why, {"too expensive": [1]}, many=many, new=True)
+    with pytest.raises(Problem, match="already have a sorting called why_sorted"):
+        sort(files, files.read_meta(why["id"]), {}, many=many, new=True)
+
+
+def test_saving_again_keeps_what_the_result_has_been_called(files, why):
+    sort(files, why, {"too expensive": [1]})
+    transforms.apply(files, why["id"], "variable", {"name": "why_sorted", "label": "Main reason", "measure": "ordinal"})
+    _, by, _, _ = sort(files, files.read_meta(why["id"]), {"too expensive": [1], "too far away": [2]})
+    assert (by["why_sorted"]["label"], by["why_sorted"]["measure"]) == ("Main reason", "ordinal")

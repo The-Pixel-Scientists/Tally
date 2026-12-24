@@ -16,28 +16,32 @@ import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Icon } from '../ui/icons.tsx';
 import { plural, t } from '../i18n/index.ts';
-import { draftOf, keepDraft } from './sortDrafts.ts';
+import { draftOf, keepDraft, lastQuestion } from './sortDrafts.ts';
 import type { Category, Draft, Sorted } from './sortDrafts.ts';
 
 const DRAWN = 200; // answers drawn at first, and with each "Show more"
 const input = 'min-h-control rounded-md border border-edge bg-surface px-2.5 text-sm font-normal';
 
-const lastQuestion = new Map<string, string>();
-
 function start(look: OpenAnswers, file: DataFile): Draft {
-  const taken = new Set(file.variables.map((v) => v.name.toLowerCase()));
+  const taken = new Set([...file.variables, ...look.sortings.map((s) => ({ name: s.into }))].map((v) => v.name.toLowerCase()));
   let name = `${look.var.slice(0, 50)}_sorted`;
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${look.var.slice(0, 50)}_sorted${n}`;
-  const base = { categories: look.categories, sorted: Object.fromEntries(look.answers.filter((a) => a.codes.length > 0).map((a) => [a.key, a.codes])) };
+  const base = { many: look.many, categories: look.categories, sorted: Object.fromEntries(look.answers.filter((a) => a.codes.length > 0).map((a) => [a.key, a.codes])) };
   return {
     look,
     name: look.into ?? name,
-    many: look.many,
     ...base,
     base,
     before: [],
     changed: false,
   };
+}
+
+/** Whether the file holds this sorting as it was saved. */
+function asSaved(look: OpenAnswers, base: Draft['base']) {
+  if (!base || look.many !== base.many || JSON.stringify(look.categories) !== JSON.stringify(base.categories)) return false;
+  const codes = (some: number[] = []) => [...some].sort((a, b) => a - b).join();
+  return look.answers.every((a) => codes(a.codes) === codes(base.sorted[a.key]));
 }
 
 export function SortAnswers({ file, onClose }: { file: DataFile; onClose: () => void }) {
@@ -75,10 +79,10 @@ export function SortAnswers({ file, onClose }: { file: DataFile; onClose: () => 
       const there = plain.sortings.some((s) => s.into === wanted);
       const look = there ? await engine.answers(file.id, { var: name, into: wanted }) : plain;
       if (turn !== asked.current) return;
-      // A saved sorting that has gone was undone, and undoing the change is not a wish to lose the work.
-      const undone = kept !== undefined && kept.look.into !== null && !there;
       const now = draftOf(file.id, name);
-      const next = now && choose === undefined && (now.changed || undone) ? { ...now, look, changed: true, ...(undone ? { base: null } : {}) } : start(look, file);
+      // Undoing a save is not a wish to lose the work: it stays here, to be saved again.
+      const taken = now !== undefined && ((now.undone && !asSaved(look, now.base)) || (now.look.into !== null && !there));
+      const next = now && choose === undefined && (now.changed || (now.undone && taken)) ? { ...now, look, changed: true, undone: false, ...(taken ? { base: null } : {}) } : start(look, file);
       keepDraft(file.id, name, next);
       setDraft({ at: place, is: next });
     } catch (e) {
@@ -90,12 +94,14 @@ export function SortAnswers({ file, onClose }: { file: DataFile; onClose: () => 
   function saved(sent: Draft, into: string) {
     const now = draftOf(file.id, question);
     if (!now) return;
-    keep({ ...now, look: { ...now.look, into }, base: { categories: sent.categories, sorted: sent.sorted }, changed: now.sorted !== sent.sorted || now.categories !== sent.categories || now.many !== sent.many });
+    keep({ ...now, look: { ...now.look, into }, base: { many: sent.many, categories: sent.categories, sorted: sent.sorted }, changed: now.sorted !== sent.sorted || now.categories !== sent.categories || now.many !== sent.many });
     void read(question);
   }
 
   // Read again whenever the file changes: cases may have been added, or a save undone.
   useEffect(() => {
+    const last = lastQuestion.get(file.id);
+    if (question && last && last !== question && !questions.some((v) => v.name === question)) return setQuestion(last); // renamed
     if (!question) return;
     lastQuestion.set(file.id, question);
     const kept = draftOf(file.id, question);
@@ -191,7 +197,7 @@ function Save({ draft, question, onSaved }: { draft: Draft; question: string; on
     if (!ready || saving) return;
     setSaving(true);
     const name = draft.name.trim();
-    const ok = await transform({ op: 'sort_answers', var: question, into: name, many: draft.many, categories: draft.categories, answers: draft.sorted });
+    const ok = await transform({ op: 'sort_answers', var: question, into: name, new: draft.look.into === null, many: draft.many, categories: draft.categories, answers: draft.sorted });
     setSaving(false);
     if (ok) onSaved(draft, name);
   }
@@ -235,7 +241,7 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
   });
 
   function change(next: { categories?: Category[]; sorted?: Sorted }, words: string) {
-    keep({ ...draft, ...next, before: [...draft.before.slice(-49), { categories, sorted }], changed: true });
+    keep({ ...draft, ...next, before: [...draft.before.slice(-49), { many, categories, sorted }], changed: true });
     setSaid(words);
   }
 
@@ -263,8 +269,8 @@ function Board({ draft, keep }: { draft: Draft; keep: (d: Draft) => void }) {
   function takeBack() {
     const last = draft.before.at(-1);
     if (!last) return;
-    const asSaved = last.sorted === draft.base?.sorted && last.categories === draft.base.categories && many === look.many;
-    keep({ ...draft, ...last, before: draft.before.slice(0, -1), changed: !asSaved });
+    const asSaved = last.sorted === draft.base?.sorted && last.categories === draft.base.categories && many === draft.base.many;
+    keep({ ...draft, categories: last.categories, sorted: last.sorted, before: draft.before.slice(0, -1), changed: !asSaved });
     setSaid(t('Taken back.'));
   }
 
