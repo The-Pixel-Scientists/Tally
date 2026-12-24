@@ -907,9 +907,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         deleted while they were worked out."""
         with files.changing_output(file_id):
             files.read_meta(file_id)
-            items = files.read_output(file_id)
-            room_for(items, len(new))
-            files.write_output(file_id, items + new)
+            if new:
+                files.add_to_output(file_id, new, lambda items: room_for(items, len(new)))
 
     def one_again(files: Files, meta: dict, item: dict) -> dict:
         """A result made afresh on a file, with its own variables and

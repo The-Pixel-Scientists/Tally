@@ -182,6 +182,9 @@ words. The **Data check** finds both. Press **Make a tick for each answer** ther
   answers, choose **Change**, **Variables**, **Split several answers in one cell**.
 - The columns they came from stay as they were.
 
+The multiple response sets in an SPSS file come with it, and are offered as one
+question too. A set that counts a word and not a number is left out.
+
 ### Sorting answers given in people's own words
 
 Choose **Change**, **Values**, **Sort open-text answers**, then the question.

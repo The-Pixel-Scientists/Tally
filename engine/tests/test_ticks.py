@@ -6,15 +6,17 @@ made into a tick for each answer."""
 import csv
 import io
 import json
+import struct
 
 import numpy as np
 import openpyxl
 import pandas as pd
+import pyreadstat
 import pytest
 from conftest import Study
 
 from tally_engine import chooser, textfiles, ticks
-from tally_engine.datasets import Problem, read_upload
+from tally_engine.datasets import Problem, read_in_pieces, read_upload
 from tally_engine.quality import check
 from tally_engine.transforms import apply
 
@@ -94,7 +96,7 @@ def test_a_question_is_compared_between_groups_in_one_table(files):
     marks = [r for r in table("sex")["rows"] if r["stat"] == "Higher than"]
     assert marks[0]["option"] == "Bus" and "A" in marks[0].values() and len(marks) < 3, "only an option that differs has a line of letters"
     assert "stat" not in table("coin")["rows"][0] and "No group has a higher figure" in table("coin")["footnotes"][0]
-    assert "No option sets the groups of coin apart by more than chance could explain." in said("coin")
+    assert "No option clearly sets the groups of coin apart." in said("coin")
 
 
 def test_answers_one_person_typed_are_put_together_unless_they_are_wanted(files):
@@ -216,3 +218,72 @@ def test_the_time_google_forms_writes_is_a_date():
     s = pd.Series([f"2025/11/{d:02d} 9:00:11 {half} {zone}" for d, half, zone in [(1, "am", "GMT"), (2, "pm", "GMT+1"), (3, "am", "GMT-5:30")]])
     got, _, _ = textfiles.dates(s)
     assert [str(x) for x in got] == ["2025-11-01 09:00:11", "2025-11-02 21:00:11", "2025-11-03 09:00:11"], "as the clock on the wall said it"
+
+@pytest.mark.parametrize("name, write", [("m.csv", as_csv), ("m.xlsx", as_xlsx)])
+def test_few_questions_over_many_answers_are_not_taken_for_a_title(tmp_path, name, write):
+    ways = ["Email", "Phone", "Post", "Letter", "Text", "Fax", "Shop"]
+    rows = [["Respondent ID", "How many calls did you make?", "How did you reach us?", *[""] * 6], ["", "Response", *ways]]
+    rows += [[str(100 + i), str(i % 7), *[w if (i + k) % 3 else "" for k, w in enumerate(ways)]] for i in range(40)]
+    assert textfiles.headings_at(rows) == 1, "the first row alone looks like one"
+    (tmp_path / name).write_bytes(write(rows))
+    df, known, details = read_upload(str(tmp_path / name), name)
+    assert len(df) == 40 and df.shape[1] == 9 and details["notes"] == [textfiles.TWO_ROWS]
+    assert [known[c]["label"] for c in df.columns[2:4]] == ["How did you reach us?: Email", "How did you reach us?: Phone"]
+
+
+# ---------------------------------------------------------------- the question, once some of its answers are left out, and between groups
+
+def test_somebody_whose_only_answer_is_left_out_still_answered(files, tmp_path, monkeypatch):
+    people = [["Bus", "Walking"]] + [["Bus"]] * 39 + [["Train"]] * 30 + [["Walking"]] * 30 + [[]] * 10
+    s = Study(files, pd.DataFrame({"way": [";".join(p) or None for p in people], "sex": ["a", "b"] * 55}))
+    apply(files, s.meta["id"], "split_answers", {"vars": ["way"], "sep": ";"})
+    meta = files.read_meta(s.meta["id"])
+    vs = meta["sets"][0]["vars"]
+    files.read_frame(meta).to_csv(tmp_path / "your-file.csv", index=False)
+    monkeypatch.chdir(tmp_path)
+    for kept in (vs, vs[1:]):
+        out = s.run("multiple_response", {"counted": "1"}, vars=kept, by=["sex"])
+        rows = {r["option"]: r for r in out.tables()[0]["rows"]}
+        assert rows["Train"]["pct_cases"] == pytest.approx(30.0) and "100 cases gave at least one answer; 10 gave none" in out.tables()[0]["footnotes"][0]
+        assert next(r for r in out.tables()[1]["rows"] if r["option"] == "Train")["g0"] == pytest.approx(30.0), "and so between groups"
+        said = {}
+        exec(out.result["code"].replace("print(ticked.sum()", "said['shares'] = 100 * ticked.mean()\nprint(ticked.sum()"), {"said": said})
+        assert said["shares"]["way_Train"] == pytest.approx(30.0), "the short Python says the same"
+        asked = s.run("multiple_response", {"counted": "1"}, vars=kept).result["r"]
+        assert ("asked <-" in asked) == (kept is not vs), "and the R keeps them too"
+
+
+def test_the_sentence_and_the_letters_do_not_deny_each_other(files):
+    # Two groups of 100, and six options: on the first the gap has p = .02, enough for a letter on its own line and too little for six lines.
+    n = 100
+    d = pd.DataFrame({"sex": ["m"] * n + ["w"] * n, **{f"q{k}": [1.0] * (46 if k == 0 else 50) + [0.0] * (n - (46 if k == 0 else 50)) + [1.0] * (30 if k == 0 else 50) + [0.0] * (n - (30 if k == 0 else 50)) for k in range(5)}, "all": 1.0})
+    s = Study(files, d)
+    out = s.run("multiple_response", {"counted": "1", "letters": "bonferroni"}, vars=[*(f"q{k}" for k in range(5)), "all"], by=["sex"])
+    said = " ".join(b["text"] for b in out.result["blocks"] if b["type"] == "sentence")
+    table = out.tables()[1]
+    assert [r["option"] for r in table["rows"] if r.get("stat") == "Higher than"] == ["q0"]
+    assert "furthest apart on “q0”: 46.0% of m chose it and 30.0% of w. With 6 options looked at, chance alone could leave one gap as wide." in said
+    assert "not adjusted for the 6 options" in " ".join(table["footnotes"])
+
+
+# ---------------------------------------------------------------- the sets an SPSS file holds
+
+def with_sets(path, text):
+    """SPSS's record of multiple response sets, put before the one that ends a file's dictionary; pyreadstat reads it and cannot write it."""
+    raw, body = path.read_bytes(), text.encode()
+    at = raw.index(struct.pack("<ii", 999, 0))
+    path.write_bytes(raw[:at] + struct.pack("<iiii", 7, 7, 1, len(body)) + body + raw[at:])
+
+
+def test_the_sets_in_an_spss_file_are_kept(files, tmp_path):
+    path = tmp_path / "ways.sav"
+    pyreadstat.write_sav(pd.DataFrame({"To": [1.0, 0, 1], "train": [0.0, 1, 1], "first": [1.0, 2, 3], "second": [2.0, 1, 1], "a": ["Y", "N", "Y"], "b": ["N", "N", "Y"]}), str(path), column_labels={"To": "Bus"})
+    with_sets(path, "$ways=D1 1 18 How do you travel? to train\n$rank=C 0  first second\n$word=D1 Y 5 Words a b\n$gone=D1 1 4 Gone train nobody\n")
+    df, known, details = read_upload(str(path), "ways.sav")
+    pieces = read_in_pieces(str(path), "ways.sav")
+    for meta in (files.adopt("w", df, known, {"kind": "upload", **details}), files.adopt("w", pieces, pieces.known, {"kind": "upload", **pieces.details})):
+        names = [v["name"] for v in meta["variables"]]
+        assert meta["sets"] == [{"name": "ways", "label": "How do you travel?", "kind": "dichotomy", "vars": names[:2], "counted": 1},
+                                {"name": "rank", "label": "rank", "kind": "category", "vars": names[2:4], "counted": None}]
+        assert "sets" not in meta["source"]
+        assert chooser.fitting(meta, "describe", {"vars": names[:2]})[0]["options"]["counted"] == "1"

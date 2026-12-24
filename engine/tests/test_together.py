@@ -161,15 +161,15 @@ def test_a_file_deleted_as_a_result_is_kept_goes_whole(client, store, file_id, m
     """The deletion comes between the result's look at the file and its writing."""
     ask = saver(monkeypatch, lambda: None)
     ask["spec"]["options"]["save"] = False
-    write, others = Files.write_output, []
+    write, others = Files.add_to_output, []
 
-    def slowly(self, fid, items):
+    def slowly(self, fid, *rest):
         others.append(threading.Thread(target=files.delete, args=(fid,)))
         others[0].start()
         others[0].join(0.3)
-        write(self, fid, items)
+        write(self, fid, *rest)
 
-    monkeypatch.setattr(Files, "write_output", slowly)
+    monkeypatch.setattr(Files, "add_to_output", slowly)
     client.post(f"/files/{file_id}/run", json=ask)
     others[0].join(10)
     assert not store.list(f"files/{file_id}")
@@ -297,6 +297,17 @@ def test_a_full_report_refuses_a_new_result_and_keeps_every_old_one(client, file
     # A preview keeps nothing, so it needs no room.
     ask["spec"]["options"]["save"] = False
     assert client.post(f"/files/{file_id}/run", json={**ask, "keep": False}).status_code == 200
+
+
+def test_a_result_goes_after_what_is_kept_as_it_is(client, store, files, file_id):
+    """The results there already are not written out afresh, however they were written."""
+    key, ask = f"files/{file_id}/output.json", {"procedure": "frequencies", "spec": {"slots": {"vars": ["gender"]}, "options": {}}, "keep": True}
+    for there in (None, b"[]", b"[ ]\n", '[{"id": "a", "kind": "note", "text": "Café ]"}]\n '.encode()):
+        store.write(key, there) if there is not None else files.write_output(file_id, [])
+        before = files.read_output(file_id)
+        made = [client.post(f"/files/{file_id}/run", json=ask).json()["result"]["id"] for _ in range(2)]
+        now = files.read_output(file_id)
+        assert now[: len(before)] == before and [r["id"] for r in now[len(before):]] == made
 
 
 def test_a_damaged_report_does_not_keep_the_person_from_their_data(client, store, file_id):

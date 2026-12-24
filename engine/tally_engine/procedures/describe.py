@@ -1443,6 +1443,7 @@ def widest_gap(ctx, rows: list[dict], size: list[float]):
     that says it, or None where no two groups can be compared. Every pair of
     groups on every option is looked at, so that many are allowed for."""
     groups, best = len(size), None
+    pairs = groups * (groups - 1) / 2
     for row in rows:
         share = np.array([np.nan if row[f"g{j}"] is None else row[f"g{j}"] / 100 for j in range(groups)])
         p = shares_p(share, size)
@@ -1455,7 +1456,7 @@ def widest_gap(ctx, rows: list[dict], size: list[float]):
     if best is None:
         return None
     p, option, high, low, share = best
-    sure = significant(p * len(rows) * groups * (groups - 1) / 2)
+    sure, marked = significant(p * len(rows) * pairs), significant(p * pairs)
 
     def say(by: str, labels: list[str]) -> str:
         by = f"“{by}”" if "?" in by else by           # a question in the middle of a sentence
@@ -1464,7 +1465,9 @@ def widest_gap(ctx, rows: list[dict], size: list[float]):
             return f"The groups of {by} are furthest apart on “{option}”: {shares}."
         if sure:
             return f"The groups of {by} are furthest apart on “{option}”: {shares}, a gap wider than chance would explain."
-        return f"No option sets the groups of {by} apart by more than chance could explain. The nearest to it is “{option}”: {shares}."
+        if marked:                  # letters are given a line at a time, so one can be there without this
+            return f"The groups of {by} are furthest apart on “{option}”: {shares}. With {len(rows)} options looked at, chance alone could leave one gap as wide."
+        return f"No option clearly sets the groups of {by} apart. The nearest to it is “{option}”: {shares}."
 
     return say
 
@@ -1483,9 +1486,12 @@ def multiple_response(ctx, slots, o):
     res = Result("Multiple response")
     names = slots["vars"]
     # A question the file knows as one says which it was; the variables themselves are called after its answers.
-    asked = next((s.get("label") or "" for s in ctx.meta.get("sets") or [] if set(names) <= set(s.get("vars") or [])), "")
+    known = next((s for s in ctx.meta.get("sets") or [] if set(names) <= set(s.get("vars") or [])), None)
+    asked = (known.get("label") or "") if known else ""
+    # Somebody whose only answer is one left out here did answer the question, so they stay in what the percentages are of.
+    left_out = [v for v in known["vars"] if v not in names and v in ctx.vars] if known else []
     by = slots["by"][0] if slots["by"] else None
-    df = ctx.frame(names + ([by] if by else []), drop=False)
+    df = ctx.frame(names + left_out + ([by] if by else []), drop=False)
     if by:
         df = df.dropna(subset=[by])
     w = ctx.w(df)
@@ -1502,7 +1508,8 @@ def multiple_response(ctx, slots, o):
         if len(levels) > 100:
             raise Problem("These variables hold more than 100 different options.")
         options = [(ctx.vlabel(names[0], lv), np.logical_or.reduce([(df[n] == lv).to_numpy() for n in names])) for lv in levels]
-    any_answer = np.logical_or.reduce([m for _, m in options]) if options else np.zeros(len(df), dtype=bool)
+    also = [(df[n] == counted).to_numpy() if o["kind"] == "dichotomy" else df[n].notna().to_numpy() for n in left_out]
+    any_answer = np.logical_or.reduce([*(m for _, m in options), *also]) if options else np.zeros(len(df), dtype=bool)
     cases, answered = float(w[any_answer].sum()), int(any_answer.sum())     # weighted, and as counted
     if cases <= 0:
         raise Problem("No case ticked any of these. Check “the value that means ticked”.")
@@ -1530,7 +1537,7 @@ def multiple_response(ctx, slots, o):
             for row in g_rows:
                 share = [math.nan if row[f"g{j}"] is None else row[f"g{j}"] / 100 for j in range(len(blev))]
                 higher.append(letters_higher(share, shares_p(share, size), o["letters"]))
-            note = letters_note(ctx, len(blev), o["letters"])
+            note = letters_note(ctx, len(blev), o["letters"]) + (f" It is not adjusted for the {len(options)} options." if len(options) > 1 else "")
         marked = any(any(line) for line in higher)
         if higher and not marked:
             note = "No group has a higher figure than another by more than chance would explain at the 5% level (a two-proportion z-test for each pair of groups" + (", adjusted for the number of pairs)." if o["letters"] == "bonferroni" and len(blev) > 2 else ").")
@@ -1556,5 +1563,7 @@ def multiple_response(ctx, slots, o):
     except ValueError:
         pass
     ticked = f"df[{names!r}].eq({counted!r})" if o["kind"] == "dichotomy" else f"pd.get_dummies(df[{names!r}].stack()).groupby(level=0).any()"
-    res.code = ctx.code_intro(names) + f"ticked = {ticked}\nticked = ticked[ticked.any(axis=1)]  # the cases that answered\nprint(ticked.sum(), 100 * ticked.mean())  # % of cases\n"
+    whole = [*names, *left_out]
+    answered_by = "ticked" if not left_out else f"df[{whole!r}].eq({counted!r})" if o["kind"] == "dichotomy" else f"df[{whole!r}].notna()"
+    res.code = ctx.code_intro(whole) + f"ticked = {ticked}\nticked = ticked[{answered_by}.any(axis=1)]  # the cases that answered\nprint(ticked.sum(), 100 * ticked.mean())  # % of cases\n"
     return res

@@ -369,7 +369,8 @@ def look(open_: Callable, ext: str = "csv") -> Table:
         rows = _rows(f, sep, skip)
     if not rows:
         raise ReadError("That file is empty.")
-    above = headings_at(rows)
+    # Many answers under few questions leave a row of questions with little in it, like a title.
+    above = 0 if two_rows(rows) else headings_at(rows)
     if above:
         skip += _lines_before(open_, sep, skip, above)
         rows = rows[above:]

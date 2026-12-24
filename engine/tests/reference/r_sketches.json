@@ -85,10 +85,12 @@
   ]
  },
  "multiple_response": {
-  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nm <- df[c(\"satisfied\", \"event\")] == 1\nm <- m[rowSums(!is.na(m)) > 0, ]\nn <- colSums(m, na.rm = TRUE)\nprint(cbind(n, percent_of_responses = 100 * n / sum(n), percent_of_cases = 100 * n / nrow(m)))\n",
-  "said": "            n percent_of_responses percent_of_cases\nsatisfied 175          26.59574468      29.16666667\nevent     483          73.40425532      80.50000000\n",
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nm <- df[c(\"satisfied\", \"event\")] == 1\nm <- m[rowSums(m, na.rm = TRUE) > 0, ]\nn <- colSums(m, na.rm = TRUE)\nprint(cbind(n, percent_of_responses = 100 * n / sum(n), percent_of_cases = 100 * n / nrow(m)))\n",
+  "said": "            n percent_of_responses percent_of_cases\nsatisfied 175          26.59574468      34.31372549\nevent     483          73.40425532      94.70588235\n",
   "held": [
+   "Responses/0/pct_cases",
    "Responses/0/pct_resp",
+   "Responses/1/pct_cases",
    "Responses/1/pct_resp"
   ]
  },

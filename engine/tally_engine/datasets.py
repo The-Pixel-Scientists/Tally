@@ -463,6 +463,19 @@ def _described(m) -> dict[str, dict]:
     return known
 
 
+def _asked_as_one(m) -> list[dict]:
+    """The multiple response sets an SPSS file holds, with the file's own
+    variable names. One counted by a word is left out, because the reader
+    does not say which word."""
+    sets = []
+    for name, s in (getattr(m, "mr_sets", None) or {}).items():
+        names = list(dict.fromkeys(v for v in s.get("variable_list") or [] if v in m.column_names))
+        ticks = bool(s.get("is_dichotomy"))
+        if len(names) >= 2 and not (ticks and s.get("counted_value") is None):
+            sets.append({"name": name, "label": s.get("label") or "", "kind": "dichotomy" if ticks else "category", "vars": names, "counted": s["counted_value"] if ticks else None})
+    return sets
+
+
 @dataclass
 class Pieces:
     """A data file read a batch of columns at a time, for a file too large
@@ -507,6 +520,7 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
             _, m = reader(path, apply_value_formats=False, metadataonly=True, **kwargs)
             columns = list(m.column_names)
             known = _described(m)
+            details["sets"] = _asked_as_one(m)
             notes = [PORTABLE] if ext == "por" else []
 
             def take(names):
@@ -532,7 +546,8 @@ def _settled(df: pd.DataFrame) -> pd.DataFrame:
 
 def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
-    above = textfiles.headings_at(pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist())
+    first = pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist()
+    above = 0 if textfiles.two_rows(first) else textfiles.headings_at(first)
     if above:
         return _settled(pd.read_excel(book, skiprows=above, **how)), {}, [textfiles.title_note(above)]
     df = pd.read_excel(book, **how)
@@ -646,6 +661,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             reader, kwargs = _stats_reader(ext)
             df, m = reader(path, apply_value_formats=False, **kwargs)
             known = _described(m)
+            details["sets"] = _asked_as_one(m)
             if ext == "por":
                 details["notes"] = [PORTABLE]
     except Problem:
@@ -1286,14 +1302,17 @@ class Files:
             else:
                 variables[at]["either_way"] = True
         notes = [*(df.notes if isinstance(df, Pieces) else (source or {}).get("notes") or []), *textfiles.date_notes(told)]
-        source = {k: v for k, v in (source or {"kind": "made"}).items() if k != "notes"} | ({"notes": notes} if notes else {})
+        named, held_sets, taken_sets = dict(zip(original, names)), [], set()
+        for s in (source or {}).get("sets") or []:
+            held_sets.append({**s, "name": safe_var_name(s["name"], taken_sets), "label": clean_name(s["label"] or s["name"], 200), "vars": [named[v] for v in s["vars"]]})
+        source = {k: v for k, v in (source or {"kind": "made"}).items() if k not in ("notes", "sets")} | ({"notes": notes} if notes else {})
         table = pa.Table.from_arrays(arrays, names=names)
         table = table.replace_schema_metadata(pa.Table.from_pandas(pd.DataFrame(empties), preserve_index=False).schema.metadata)
         t = iso()
         meta = {
             "id": new_id(), "name": clean_name(name) or "Untitled",
             "created_at": t, "opened_at": t, "changed_at": t,
-            "source": source, "variables": variables, "weight": None, "design": None, "filter": None, "split": [], "sets": [],
+            "source": source, "variables": variables, "weight": None, "design": None, "filter": None, "split": [], "sets": held_sets,
             "rows": int(rows), "tag": new_id()[:12], "steps": [],
         }
         meta["bytes"] = self.store.write_with(self.paths(meta["id"]).data_for(meta["tag"]), lambda path: write_table(table, path))
@@ -1467,6 +1486,18 @@ class Files:
 
     def write_output(self, file_id: str, items: list[dict]) -> None:
         self.store.write(self.paths(file_id).output, json.dumps(items, ensure_ascii=False).encode("utf-8"), "application/json")
+
+    def add_to_output(self, file_id: str, new: list[dict], room) -> None:
+        """New results after those kept, which room(items) may refuse. What is
+        there already is not written out afresh: in a Report of hundreds of
+        results that took longer than the analysis."""
+        key = self.paths(file_id).output
+        with self.changing_output(file_id):
+            kept = self.read_output(file_id)
+            room(kept)
+            raw = (self.store.read(key) or b"[]").rstrip()
+            more = json.dumps(new, ensure_ascii=False).encode("utf-8")
+            self.store.write(key, raw[:-1] + (b", " if kept else b"") + more[1:], "application/json")
 
     def read_removed(self, file_id: str) -> list[dict]:
         """What was last taken out of the Report, so that Undo can put it
