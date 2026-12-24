@@ -39,6 +39,7 @@ RUNS = {
     "correlations": ({"vars": ["age", *SCORES]}, {"missing": "listwise"}),
     "partial_correlation": {"vars": ["score1", "score2"], "controls": ["age"]},
     "regression_linear": {"dependent": ["score1"], **MODEL},
+    "key_drivers": {"dependent": ["score1"], "covariates": ["age", "score2", "score3"], "factors": ["gender"]},
     "regression_logistic": {"dependent": ["satisfied"], **MODEL},
     "glm": {"dependent": ["visits"], **MODEL},
     "regression_multinomial": {"dependent": ["transport"], "covariates": ["age"], "factors": ["gender"]},

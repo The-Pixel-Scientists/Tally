@@ -63,7 +63,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "grid", "change", "careless", "compare", "equivalence", "relate", "predict", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm"]
+MODULES = ["describe", "grid", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"

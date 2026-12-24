@@ -604,6 +604,27 @@
   "checked_by": "engine/tests/test_other_families.py::test_kaplan_meier"
  },
  {
+  "procedure": "key_drivers",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "dependent": [
+    "score1"
+   ],
+   "covariates": [
+    "age",
+    "score2",
+    "score3"
+   ],
+   "factors": [
+    "region"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_drivers.py::test_the_parts_are_r_s"
+ },
+ {
   "procedure": "kmeans",
   "file": "study.csv",
   "known": true,

@@ -86,8 +86,6 @@ def careless(ctx, slots, o):
     rows += [{"sign": "At least one of these", "n": int(any_.sum()), "pct": 100 * float(any_.mean()), "_total": True}, {"sign": "More than one", "n": int(several.sum()), "pct": 100 * float(several.mean())}]
     if ctx.weighted:
         notes.append("People are counted as they are here, without the weight.")
-    res.table("Signs of careless answers", [col("sign", "", "text"), col("n", "People", "int"), col("pct", "% of all", "pct")], rows, [f"{fmt_n(n)} cases and {k} questions.", *notes])
-
     told_of = [f"{fmt_n(r['n'])} {what}" for (key, _, _), r in zip(signs, rows) if r["n"]
                for what in [{"same": "gave the same answer to every question" if o["run"] is None else f"gave the same answer {int(o['run'])} or more times in a row",
                              "blank": f"left {o['blank']:g}% or more unanswered", "fast": f"took less than {PART[o['fast']][1]} of the usual time"}[key]]]
@@ -96,7 +94,9 @@ def careless(ctx, slots, o):
         res.sentence(f"Of {fmt_n(n)} people, {fmt_n(any_.sum())} ({fmt_num(100 * any_.mean(), 1)}%) showed at least one sign of careless answers: {listed}." + (f" {fmt_n(several.sum())} showed more than one." if several.any() else ""))
         res.notice("A sign is not proof. Look at these people's answers before you leave them out, and say in your report how many you left out and why.")
     else:
-        res.sentence(f"None of the {fmt_n(n)} people showed any of these signs of careless answers.")
+        res.sentence(f"Nobody among the {fmt_n(n)} people showed any of these signs of careless answers.")
+
+    res.table("Signs of careless answers", [col("sign", "", "text"), col("n", "People", "int"), col("pct", "% of all", "pct")], rows, [f"{fmt_n(n)} cases and {k} questions.", *notes])
 
     # -- how far the same answer throughout can be believed
     if same.any():

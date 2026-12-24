@@ -486,6 +486,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("regression_linear", "If the answers in order have five or more points and you are content to treat them as numbers, linear regression is simpler to read.", {"dependent": [y], **base})
         elif not cluster or ly <= 2:
             add("regression_linear", "The outcome is a number, so linear regression gives the change in it for each unit of a predictor.", {"dependent": [y], **base})
+            if 2 <= len(covs) + len(facs) <= 15:
+                add("key_drivers", "Which of them go furthest to explain it? This shares out what they explain together, which coefficients cannot do when the predictors overlap.", {"dependent": [y], **base})
             st = variables[y].get("stats") or {}
             if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0:
                 add("glm", "If the outcome is a count (0, 1, 2 ...), a Poisson or negative binomial model fits it better.", {"dependent": [y], **base, "exposure": []}, {"family": "poisson"})

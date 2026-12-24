@@ -118,7 +118,7 @@ def test_awkward_files_are_answered_in_words(study):
     d = survey_of()
     clean = d.iloc[40:].reset_index(drop=True)
     out = study(clean, known=RATED).run("careless", vars=ITEMS)
-    assert "None of the 360 people showed any" in " ".join(out.sentences()) and signs(out)["At least one of these"] == 0
+    assert "Nobody among the 360 people showed any" in " ".join(out.sentences()) and signs(out)["At least one of these"] == 0
     every = study(d.assign(**dict.fromkeys(ITEMS, 3.0)), known=RATED).run("careless", vars=ITEMS)
     assert "Everyone shows at least one" in notices(every)
     with pytest.raises(Problem, match="None of these questions has an answer"):

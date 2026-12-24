@@ -343,6 +343,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "anova_oneway": ({"posthoc": "bonferroni"}, {"vars": ["score1"], "by": ["worry"]}),
         "anova_factorial": ({"interactions": True, "emm": True, "posthoc": True}, {"dependent": ["score1"], "factors": ["gender", "worry"], "covariates": ["age"]}),
         "correlations": ({}, {"vars": ["score1", "score2", "age"]}),
+        "key_drivers": ({}, {"dependent": ["score1"], "covariates": ["age", "score2"], "factors": ["worry"]}),
         "regression_linear": ({"diagnostics": True}, {"dependent": ["score1"], "covariates": ["age", "income"], "factors": ["gender", "worry"]}),
         "regression_logistic": ({}, {"dependent": ["satisfied"], "covariates": ["age"], "factors": ["gender"]}),
         "glm": ({"family": "poisson"}, {"dependent": ["visits"], "covariates": ["age"], "factors": ["gender"]}),
