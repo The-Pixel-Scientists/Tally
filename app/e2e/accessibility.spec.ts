@@ -120,6 +120,36 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     });
 
+    test('Every menu stays inside the smallest window, at the largest text size', async ({ page }) => {
+      await page.setViewportSize({ width: 960, height: 600 });
+      await page.keyboard.press('Control+,');
+      await page.getByRole('dialog', { name: 'Preferences' }).getByRole('radio', { name: 'Largest' }).check({ force: true });
+      await page.keyboard.press('Escape');
+      const fits = async (where: string) => {
+        const triggers = page.locator('main button[aria-haspopup="menu"]');
+        const n = await triggers.count();
+        expect(n, where).toBeGreaterThan(0);
+        for (let i = 0; i < n; i++) {
+          const name = `${where}: ${await triggers.nth(i).innerText()}`;
+          await triggers.nth(i).scrollIntoViewIfNeeded();
+          await triggers.nth(i).click();
+          const last = page.getByRole('menu').locator('[role^=menuitem]').last();
+          await page.getByRole('menu').waitFor();
+          const box = (await page.getByRole('menu').boundingBox())!;
+          expect(box.y, name).toBeGreaterThanOrEqual(0);
+          expect(box.y + box.height, name).toBeLessThanOrEqual(600);
+          // Its last entry can be reached, and nothing lies over it (a message in the corner did, #353).
+          await page.keyboard.press('End');
+          expect(await last.evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), name).toBe(true);
+          await page.keyboard.press('Escape');
+        }
+      };
+      await fits('Data');
+      await page.keyboard.press('Control+3');
+      await page.locator('article').first().waitFor();
+      await fits('Report');
+    });
+
     test('At 320 pixels wide, every view of the file and the palette fit', async ({ page }) => {
       // 1280 pixels at 400% zoom: content reflows rather than scrolling sideways (WCAG 1.4.10).
       await page.setViewportSize({ width: 320, height: 640 });

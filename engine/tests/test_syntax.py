@@ -94,6 +94,32 @@ RECODE town ('L'='Leeds') ('Y'='York').""")
     assert column(w, "r2") == [1, None, None, None, 5, None] and len(w.left) == 5 and "z" not in w.variables
 
 
+def test_count():
+    w = used("""COUNT low = q1 TO q3 (1, 2) sex (1) / high = q1 q2 (4 THRU HI).
+COUNT gaps = q1 q2 q3 (MISSING) /blank = q1 q2 q3 (SYSMIS) /codes = q1 (99) q2 (98) /leeds = town ('L' 'Y').
+COUNT q3 = q3 (2).""", q1={"missing": [99]}, q2={"missing": [98]})
+    assert not w.left and column(w, "low") == [3, 2, 1, 2, 1, 0], "never blank"
+    assert column(w, "high") == [1, 1, 0, 1, 1, 2], "a range takes in missing codes"
+    assert column(w, "gaps") == [0, 0, 1, 1, 0, 2] and column(w, "blank") == [0, 0, 1, 1, 0, 0] and column(w, "codes") == [0, 0, 0, 0, 0, 2]
+    assert column(w, "leeds") == [1, 1, 1, 0, 0, 0] and column(w, "q3") == [1, 1, 1, 0, 0, 0]
+    assert told(w, "low")["measure"] == "scale" and told(w, "low")["decimals"] == 0
+    assert w.done[0]["say"] == "low, high counted."
+
+
+def test_autorecode():
+    df = study().assign(name=["b", "A", "a ", "", None, "B"])
+    w = used("""AUTORECODE VARIABLES=q1 name /INTO q1r TO q1r.
+AUTORECODE q1 name /INTO q1r namer /PRINT.
+AUTORECODE VARIABLES = q2 name /INTO q2r down /DESCENDING.
+AUTORECODE name /INTO tight /BLANK=MISSING.""", df, q1={"missing": [2], "values": {"1": "Low"}, "label": "How"})
+    assert len(w.left) == 1
+    assert column(w, "q1r") == [1, 6, 2, 3, 4, 5], "missing codes come after the rest"
+    assert told(w, "q1r")["missing"] == [6] and told(w, "q1r")["label"] == "How" and told(w, "q1r")["values"] == {"1": "Low", "2": "3", "3": "4", "4": "5", "5": "99", "6": "2"}
+    assert column(w, "namer") == [5, 2, 3, None, None, 4], "SPSS gives an empty text 1, and has a capital just before the same small letter"
+    assert "1 is left free for them in namer" in w.done[0]["say"] and "blank" not in w.done[1]["say"]
+    assert column(w, "q2r") == [2, 3, None, 4, 5, 1] and column(w, "down") == [1, 4, 3, None, None, 2] and column(w, "tight") == [4, 1, 2, None, None, 3]
+
+
 def test_compute_and_if():
     w = used("""MISSING VALUES q1 q2 q3 (98, 99).
 COMPUTE total = SUM(q1 TO q3).
@@ -123,7 +149,10 @@ FILTER BY filter_$.""")
 @pytest.mark.parametrize("command, why", [
     ("COMPUTE x = CFVAR(q1, q2).", "no function that does what CFVAR does"), ("COMPUTE x = q9.", "There is no q9"), ("COMPUTE x = SYSMIS(q1).", "q1 has missing codes"),
     ("COMPUTE x = (q1.", "Check its brackets"), ("COMPUTE town = 1.", "is text"), ("COMPUTE x = day.", "SPSS counts a date in seconds"), ("COMPUTE x = RND(q1, 0.5).", "one value"),
-    ("IF q1 = 1 x = 2.", "not in brackets"), ("WEIGHT BY q1.", "Weight cases"), ("FREQUENCIES VARIABLES=q1.", "An analysis"), ("AUTORECODE q1 /INTO x.", "does not read this command"),
+    ("IF q1 = 1 x = 2.", "not in brackets"), ("WEIGHT BY q1.", "Weight cases"), ("FREQUENCIES VARIABLES=q1.", "An analysis"), ("RANK q1 /RANK INTO x.", "does not read this command"),
+    ("AUTORECODE q1 q2 /INTO x.", "not the same length"), ("AUTORECODE q1 /INTO q2.", "q2 is in this file already"), ("AUTORECODE q1 /INTO x /GROUP.", "begins GROUP"), ("AUTORECODE day /INTO x.", "day is a date"),
+    ("COUNT x = q1 q9 (1).", "There is no q9"), ("COUNT x = q1 (1", "values to count"), ("COUNT x = q1 ().", "values to count"), ("COUNT x = q1 ('a').", "the old values are texts"), ("COUNT x = town (1 THRU 3).", "no ranges"),
+    ("COUNT x = q1.", "expected “(”"), ("COUNT x = .", "does not say what to count"), ("COUNT town = q1 (1).", "cannot hold a count"),
     ("DO IF (q1 = 1).\nCOMPUTE x = 1.\nEND IF.", "nothing inside is done"), ("TEMPORARY.\nCOMPUTE x = 1.", "next analysis")])
 def test_what_is_left_out_is_said_and_changes_nothing(command, why):
     w = used(command + "\nVARIABLE LABELS q3 'After'.", q1={"missing": [99]})

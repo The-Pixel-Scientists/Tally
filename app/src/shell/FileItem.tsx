@@ -127,7 +127,7 @@ export function FileItem({ f, all }: { f: FileSummary; all: FileSummary[] }) {
             <span className="sr-only">{t('More for {name}', { name: f.name })}</span>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="start" sideOffset={4} className="z-50 min-w-44 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+            <DropdownMenu.Content collisionPadding={8} align="start" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto min-w-44 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
               <DropdownMenu.Item className={item} onSelect={startRename}>
                 {t('Rename')}
                 <span className="ml-auto text-xs text-muted">F2</span>

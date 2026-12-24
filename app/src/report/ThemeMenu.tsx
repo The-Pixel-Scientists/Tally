@@ -67,7 +67,7 @@ export function ThemeMenu() {
           <Icon name="chevron" className="rotate-90" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content align="end" sideOffset={4} className="z-50 w-72 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+          <DropdownMenu.Content collisionPadding={8} align="end" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto w-72 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
             <DropdownMenu.Label className="px-2.5 py-1 text-xs text-muted">{t('Colours, type and logo of every download')}</DropdownMenu.Label>
             <DropdownMenu.RadioGroup value={chosen?.name ?? FAIRFOLD} onValueChange={(name) => choose(themes.find((theme) => theme.name === name))}>
               {[undefined, ...themes].map((theme) => (

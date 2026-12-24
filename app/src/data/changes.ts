@@ -4,7 +4,7 @@
 // described once: what to ask, and the body to send. The Change menu and its
 // dialog are drawn from this list, so a new change is one entry here.
 
-import type { Measure, VariableType } from '../engine/types.ts';
+import type { DataFile, Measure, VariableType } from '../engine/types.ts';
 import { msg, t, tr } from '../i18n/index.ts';
 
 export type Values = Record<string, string | string[]>;
@@ -31,6 +31,8 @@ export interface Change {
   fields: (Field & { when?: (v: Values) => boolean })[];
   /** Starting values. */
   start?: Values;
+  /** What the file has already, so that a setting is changed rather than typed again. */
+  now?: (file: DataFile) => Values;
   body: (v: Values) => Record<string, unknown>;
   /** The button that makes the change. */
   verb: string;
@@ -263,6 +265,7 @@ export const CHANGES: Change[] = [
     group: 'Cases',
     about: msg('Uses only some cases in analyses, or deletes the rest.'),
     start: { mode: 'filter', percent: '10' },
+    now: (f): Values => (f.filter ? { expr: f.filter.expr } : {}),
     fields: [
       {
         kind: 'choice',
@@ -382,6 +385,7 @@ export const CHANGES: Change[] = [
     group: 'How the file is read',
     about: msg('Weights every analysis by a variable, and says how the sample was drawn. To make a weight from population figures, run Weights to match a population under Analyse.'),
     start: { kind: 'survey' },
+    now: (f): Values => (f.weight ? { var: [f.weight], kind: f.design?.kind ?? 'survey', strata: f.design?.strata ? [f.design.strata] : [], cluster: f.design?.cluster ? [f.design.cluster] : [] } : {}),
     fields: [
       { kind: 'vars', id: 'var', label: msg('Weight'), min: 1, max: 1, ...NUMBERS },
       {
@@ -404,6 +408,7 @@ export const CHANGES: Change[] = [
     title: msg('Split the output'),
     group: 'How the file is read',
     about: msg('Runs each analysis once for every group, such as once per region. Up to three variables of up to 50 values each.'),
+    now: (f) => ({ vars: f.split }),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Split by'), min: 1, max: 3, ...CATEGORIES }],
     body: (v) => ({ vars: many(v, 'vars') }),
     verb: msg('Split##verb'),
@@ -414,6 +419,7 @@ export const CHANGES: Change[] = [
     group: 'How the file is read',
     about: msg('Says what percentages in Frequencies, Crosstabs and Tables are out of.'),
     start: { base: 'valid' },
+    now: (f): Values => (f.base ? { base: f.base } : {}),
     fields: [
       {
         kind: 'choice',

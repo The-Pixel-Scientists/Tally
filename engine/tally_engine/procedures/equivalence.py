@@ -23,10 +23,11 @@ from .describe import describe_numbers, weights_note
 
 NO_MARGIN = "Say how big a difference would still count as the same: a number above zero."
 SETTINGS = [
-    Opt("margin", "How big a difference still counts as the same", "number", 0.5, required=NO_MARGIN, hint="The margin. Choose it from what would matter in practice, before you look at the result."),
+    Opt("margin", "How big a difference still counts as the same", "number", None, required=NO_MARGIN, above=0,        # no start of its own: it decides the answer, so it is the person's to choose (#346)
+        hint="The margin. Choose it from what would matter in practice. Nothing is worked out until you do, so that the result cannot sway the choice."),
     Opt("units", "That is in", "select", "sd", (("sd", "Standard deviations"), ("raw", "The measure's own units"))),
-    Opt("side", "What to look for", "select", "both", (("both", "The two are the same: neither higher nor lower by more than that"), ("lower", "The first is not lower than the second by more than that"),
-                                                      ("higher", "The first is not higher than the second by more than that"))),
+    Opt("side", "What to look for", "select", "both", (("both", "The same: no bigger gap either way"), ("lower", "Not lower: the first against the second"), ("higher", "Not higher: the first against the second")),
+        hint="By more than the margin, that is."),
     Opt("level", "Chance of a wrong yes", "select", "0.05", (("0.05", "5% (a 90% interval)"), ("0.025", "2.5% (a 95% interval), usual in medical trials")),
         hint="How often two means that differ by the whole margin would still be called the same."),
     Opt("chart", "Chart of the difference and its interval, against the margin", "check", True),
@@ -134,11 +135,6 @@ class Judged:
                                 f"The interval {where} the shaded margin ({ends}). A dashed line marks no difference.")
 
 
-def asked(o: dict) -> None:
-    if not o["margin"] or o["margin"] <= 0:
-        raise Problem(NO_MARGIN)
-
-
 def code_tests(o: dict, tests: tuple[str, str]) -> str:
     return "".join(f"print({t})\n" for t, side in zip(tests, ("lower", "higher")) if o["side"] in ("both", side))
 
@@ -150,7 +146,6 @@ def code_tests(o: dict, tests: tuple[str, str]) -> str:
     about="Shows that two groups are alike, which a t-test that finds no difference does not. You say how big a difference would still count as the same, and it tests whether the real difference is smaller than that.",
 )
 def equivalence_independent(ctx, slots, o):
-    asked(o)
     res = Result("Equivalence test, two groups")
     by, pair = slots["by"][0], None
     for name in slots["vars"]:
@@ -200,7 +195,6 @@ def equivalence_independent(ctx, slots, o):
     about="Shows that two occasions or two measures are alike for the same people, which a paired t-test that finds no difference does not. You say how big a difference would still count as the same.",
 )
 def equivalence_paired(ctx, slots, o):
-    asked(o)
     res = Result("Equivalence test, paired")
     a, b = slots["first"][0], slots["second"][0]
     if a == b:
@@ -222,7 +216,7 @@ def equivalence_paired(ctx, slots, o):
     res.plain(f"For the same {fmt_n(len(diff))} cases, the average was {j.num(da['mean'])} for {first} and {j.num(db['mean'])} for {second}. {j.answer(first, second)}")
     res.sentence(j.formal(f"{first} (M = {j.num(da['mean'])}, SD = {j.num(da['sd'])})", f"{second} (M = {j.num(db['mean'])}, SD = {j.num(db['sd'])})"))
     if o["chart"]:
-        res.chart(j.chart(f"{sa} and {sb}: the difference against the margin", f"{sa} minus {sb}", sa, sb, "means", len(diff)))
+        res.chart(j.chart(f"{sa} and {sb}: the difference against the margin", " minus ".join(ctx.short_pair(a, b, 24)), sa, sb, "means", len(diff)))
     margin = f"margin = {o['margin']!r}" + (" * diff.std()" if o["units"] == "sd" else "")
     res.code = ctx.code_intro([a, b]) + (
         f"from scipy import stats\npair = df[[{a!r}, {b!r}]].dropna()\ndiff = pair[{a!r}] - pair[{b!r}]\n{margin}\n"

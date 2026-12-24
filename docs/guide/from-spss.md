@@ -28,6 +28,8 @@ all back.
 | `FORMATS` | Sets the number of decimals |
 | `RENAME VARIABLES` | Renames variables, two that swap names included |
 | `RECODE` | Recodes into the same variables or new ones |
+| `AUTORECODE` | Turns answers into codes in order, with the old answers as labels |
+| `COUNT` | Counts how many variables hold one of the values you list |
 | `COMPUTE`, `IF` | Makes or changes a variable |
 | `SELECT IF` | Sets the file's filter. No case is deleted, and as in SPSS no later command brings one back |
 | `FILTER BY`, `FILTER OFF`, `USE ALL` | Sets or clears the rest of the filter |

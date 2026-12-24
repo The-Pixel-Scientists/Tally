@@ -46,6 +46,12 @@ def two_groups(ctx, df, by, g1, g2):
         if a == b:
             raise Problem("Choose two different groups.")
         return a, b
+    if (str(g1).strip() or str(g2).strip()) and len(levels) >= 2:
+        named = find(g1 if str(g1).strip() else g2)
+        if len(levels) > 2:
+            raise Problem(f"Name both groups to compare, or neither: only “{ctx.vlabel(by, named)}” is named, and {ctx.short(by)} has {len(levels)} groups.")
+        other = next(l for l in levels if l != named)       # there is only one it can be
+        return (named, other) if str(g1).strip() else (other, named)
     if len(levels) != 2:
         raise Problem(f"{ctx.short(by)} has {len(levels)} groups, and this test compares two. Name the two to compare under Options, or use a one-way ANOVA to compare them all.")
     return levels[0], levels[1]
@@ -89,19 +95,33 @@ def means(ctx, slots, o):
         cols = ([col(f"g{i}", ctx.short(b), "text", merge=(i == 0 and len(by) > 1)) for i, b in enumerate(by)] + [col("n", "N", "int")] + ([col("eff", "Effective n", "int")] if ctx.weighted else [])
                 + [col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
         res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
+        # Whether the groups differ at all: for the table when it is asked for, and for what the chart may claim.
+        levels = ctx.levels(by[0], df[by[0]])
+        enough = len(levels) > 1 and (survey.design_df(ctx.w(df)) if ctx.weighted else len(df) - 1) >= len(levels)
+        a = oneway_anova(df[name].to_numpy(dtype="float64"), df[by[0]].to_numpy(), None) if enough else None
+        varies = bool(a and a["ssb"] + a["ssw"] > 0)
+        found = weighted_test(ctx, df, name, by[0]) if ctx.weighted and varies and len(levels) <= 50 else None
+        p = found[2][3] if found else a["p"] if varies and not ctx.weighted else math.nan
         if o["anova"]:
-            a = oneway_anova(df[name].to_numpy(dtype="float64"), df[by[0]].to_numpy(), None)
-            if a["ssb"] + a["ssw"] == 0:
+            if not enough:
+                res.notice(f"No ANOVA: {ctx.short(by[0])} has {'only one group' if len(levels) < 2 else 'too many groups for so few cases'} here, so there is nothing to compare.")
+            elif not varies:
                 # Nothing varies, so there is no F to show: say so rather than print an empty table.
                 res.notice(f"No ANOVA: {ctx.short(name)} has the same value for every case here, so there is nothing for a test to work with.")
+            elif found:
+                weighted_test_table(res, f"{ctx.short(name)}: do the groups differ?", found)
+            elif ctx.weighted:
+                res.notice(f"No ANOVA: {ctx.short(by[0])} has {len(levels)} groups, and with a weight on this takes up to 50.")
             else:
-                res.table(f"{ctx.short(name)}: ANOVA table", ANOVA_COLS, anova_rows(a), ["Unweighted." if ctx.weighted else "", f"Eta squared = {a['eta2']:.3f}"])
+                res.table(f"{ctx.short(name)}: ANOVA table", ANOVA_COLS, anova_rows(a), [f"Eta squared = {a['eta2']:.3f}"])
         if o["chart"] and len(by) == 1 and len(rows) <= 31:
             shown = [r for r in rows[:-1] if r.get("mean") is not None and r["mean"] == r["mean"]]
-            top = max(shown, key=lambda r: r["mean"]) if shown else None
+            top, low = (max(shown, key=lambda r: r["mean"]), min(shown, key=lambda r: r["mean"])) if shown else (None, None)
             res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],
                                      y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
-                           headline=(f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1
+                           headline=(f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
+                                     else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by[0])}" if len(shown) > 1 and p == p
+                                     else f"The mean of {ctx.short(name)} ran from {fmt_num(low['mean'], 2)} for “{low['g0']}” to {fmt_num(top['mean'], 2)} for “{top['g0']}”" if len(shown) > 1
                                      else f"The mean of {ctx.short(name)} was {fmt_num(top['mean'], 2)} for “{top['g0']}”" if top
                                      else f"No group had a mean of {ctx.short(name)}"),
                            description=f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: "
@@ -321,6 +341,22 @@ def oneway_anova(y, g, w=None) -> dict:
             "eta2": float(ssb / (ssb + ssw)) if ssb + ssw > 0 else float("nan"), "omega2": float((ssb - dfb * ssw / dfw) / (ssb + ssw + ssw / dfw)) if dfw > 0 else float("nan")}
 
 
+def weighted_test(ctx, df: pd.DataFrame, name: str, by: str):
+    """What takes a one-way ANOVA's place with a weight on: a Wald test of
+    the groups in a weighted regression (R: survey::regTermTest on svyglm).
+    -> (the design matrix, the fit, (F, df1, df2, p))."""
+    d = build_design(ctx, df, factors=[by], coding="sum")
+    f = fit_ols(df[name].to_numpy(dtype="float64"), d.X, ctx.w(df))
+    return d, f, f.wald(d.terms[0].cols)
+
+
+def weighted_test_table(res, title: str, found) -> None:
+    _, f, (F, q, dfe, p) = found
+    res.table(title, [col("test", "", "text"), col("F", "F"), col("df1", "df1", "int"), col("df2", "df2", "int"), col("p", "p", "p"), col("r2", "R squared", "num3")],
+              [{"test": "Design-based Wald F", "F": F, "df1": q, "df2": dfe, "p": p, "r2": f.r2}],
+              ["With a weight on, the groups are compared by a weighted regression with standard errors that allow for the weighting (R: survey::regTermTest on svyglm)."])
+
+
 def anova_rows(a) -> list[dict]:
     return [{"source": "Between groups", "ss": a["ssb"], "df": a["dfb"], "ms": a["ssb"] / a["dfb"], "F": a["F"], "p": a["p"], "eta": a["eta2"]},
             {"source": "Within groups", "ss": a["ssw"], "df": a["dfw"], "ms": a["ssw"] / a["dfw"] if a["dfw"] else None},
@@ -422,12 +458,8 @@ def anova_oneway(ctx, slots, o):
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to")], rows, [weights_note(ctx, len(df))])
         hi, lo = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
         if ctx.weighted:
-            d = build_design(ctx, df, factors=[by], coding="sum")
-            f = fit_ols(df[name].to_numpy(dtype="float64"), d.X, ctx.w(df))
-            F, q, dfe, p = f.wald(d.terms[0].cols)
-            res.table("Test", [col("test", "", "text"), col("F", "F"), col("df1", "df1", "int"), col("df2", "df2", "int"), col("p", "p", "p"), col("r2", "R squared", "num3")],
-                      [{"test": "Design-based Wald F", "F": F, "df1": q, "df2": dfe, "p": p, "r2": f.r2}],
-                      ["With a weight on, the groups are compared by a weighted regression with standard errors that allow for the weighting (R: survey::regTermTest on svyglm)."])
+            found = d, f, (F, q, dfe, p) = weighted_test(ctx, df, name, by)
+            weighted_test_table(res, "Test", found)
             means_ = emm(d, f, df, [by], ctx.w(df))
             pairs = pairwise(f, means_) if o["posthoc"] != "none" and len(levels) <= 12 else []
             post_hoc_name = "Bonferroni-adjusted comparisons from the weighted model"

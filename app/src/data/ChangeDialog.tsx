@@ -33,7 +33,7 @@ const slotOf = (f: Extract<Field, { kind: 'vars' }>): Slot => ({
 export function ChangeDialog({ change, file, onClose }: { change: Change; file: DataFile; onClose: () => void }) {
   const { transform } = useStore();
   const id = useId();
-  const [values, setValues] = useState<Values>(change.start ?? {});
+  const [values, setValues] = useState<Values>(() => ({ ...change.start, ...change.now?.(file) }));
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
   const set = (key: string, value: string | string[]) => setValues((v) => ({ ...v, [key]: value }));

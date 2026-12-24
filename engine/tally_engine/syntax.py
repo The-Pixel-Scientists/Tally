@@ -1,6 +1,6 @@
 """SPSS syntax used on the open file: the commands that describe data (labels,
 missing codes, measures, names) and the plain ones that change it (RECODE,
-COMPUTE, IF, SELECT IF, FILTER).
+AUTORECODE, COUNT, COMPUTE, IF, SELECT IF, FILTER).
 
 Data archives send a plain data file with a page of syntax that labels it, and
 people who move from SPSS have years of their own. What Tally reads it does as
@@ -31,7 +31,7 @@ MACRO = "!ENDDEFINE"
 RAW = [("BEGIN DATA", "END DATA"), ("BEGIN PROGRAM", "END PROGRAM"), ("BEGIN GPL", "END GPL"), ("DEFINE", MACRO)]
 BLOCKS = {"DO IF": "END IF", "DO REPEAT": "END REPEAT", "LOOP": "END LOOP", "INPUT PROGRAM": "END INPUT PROGRAM", "MATRIX": "END MATRIX"}
 READS = ("VARIABLE LABELS", "VALUE LABELS", "ADD VALUE LABELS", "MISSING VALUES", "VARIABLE LEVEL", "RENAME VARIABLES", "FORMATS", "PRINT FORMATS",
-         "RECODE", "COMPUTE", "IF", "SELECT IF", "FILTER", "USE ALL", "NUMERIC", "STRING")
+         "RECODE", "AUTORECODE", "COUNT", "COMPUTE", "IF", "SELECT IF", "FILTER", "USE ALL", "NUMERIC", "STRING")
 DESCRIBES = {"VARIABLE LABELS", "VALUE LABELS", "ADD VALUE LABELS", "MISSING VALUES", "VARIABLE LEVEL", "FORMATS", "PRINT FORMATS"}     # and leave the data alone
 # Nothing here changes a result, so nothing is said of it.
 QUIET = ("EXECUTE", "TITLE", "SUBTITLE", "SET", "SHOW", "PRESERVE", "RESTORE", "WRITE FORMATS", "VARIABLE WIDTH", "VARIABLE ALIGNMENT", "VARIABLE ROLE",
@@ -48,7 +48,7 @@ ELSEWHERE = {
 ANALYSES = ("FREQUENCIES", "DESCRIPTIVES", "CROSSTABS", "MEANS", "T-TEST", "ONEWAY", "UNIANOVA", "GLM", "ANOVA", "CORRELATIONS", "NONPAR CORR", "NPAR TESTS", "REGRESSION",
             "LOGISTIC REGRESSION", "NOMREG", "PLUM", "GENLIN", "MIXED", "FACTOR", "RELIABILITY", "CTABLES", "TABLES", "EXAMINE", "GRAPH", "GGRAPH", "CLUSTER", "QUICK CLUSTER",
             "TWOSTEP CLUSTER", "DISCRIMINANT", "KM", "COXREG", "MULT RESPONSE", "PARTIAL CORR", "SUMMARIZE", "REPORT", "LIST", "ROC", "CSDESCRIPTIVES", "CSTABULATE", "CODEBOOK", "NPTESTS")
-EVERY = sorted({*READS, *QUIET, *OPENS, *MOVES, *ELSEWHERE, *ANALYSES, *BLOCKS, *BLOCKS.values(), *(a for a, _ in RAW), "TEMPORARY", "AUTORECODE", "COUNT", "RANK", "VECTOR", "LEAVE",
+EVERY = sorted({*READS, *QUIET, *OPENS, *MOVES, *ELSEWHERE, *ANALYSES, *BLOCKS, *BLOCKS.values(), *(a for a, _ in RAW), "TEMPORARY", "RANK", "VECTOR", "LEAVE",
                 "ELSE IF", "ELSE", "COMMENT", "MRSETS", "DATASET ACTIVATE", "VARIABLE ATTRIBUTE", "DATAFILE ATTRIBUTE", "APPLY DICTIONARY", "SAMPLE", "N OF CASES", "MVA", "WRITE", "PRINT", "INCLUDE", "INSERT"},
                key=lambda c: -len(c.split()))
 
@@ -822,14 +822,24 @@ class Work:
     def rule(self, r: Reader) -> tuple[list, object]:
         """One rule, its bracket already open: ([what to look for], the new value).
         What to look for: a value, (lo, hi), "MISSING", "SYSMIS" or "ELSE"."""
+        look = self.looked_for(r, "=")
+        new = ("SYSMIS",) if r.word("SYSMIS") else ("COPY",) if r.word("COPY") else r.value()
+        if new is None:
+            raise NotRead("A rule could not be read as old values, an equals sign and a new value.")
+        r.need(")")
+        return look, new
+
+    def looked_for(self, r: Reader, end: str) -> list:
+        """The old values of a rule, or the values COUNT counts, up to the sign that ends them."""
+        wrong = "A rule could not be read as old values, an equals sign and a new value." if end == "=" else "The values to count could not be read."
         look: list = []
-        while not r.sign("="):
+        while not r.sign(end):
             if r.sign(","):
                 continue
-            if r.word("CONVERT"):
+            if end == "=" and r.word("CONVERT"):
                 raise NotRead("Tally does not read CONVERT. Use Change, Read text as numbers.")
             word = str(r.peek()[1]).upper() if r.peek()[0] == "name" else ""
-            if word in ("MISSING", "SYSMIS", "ELSE"):
+            if word in ("MISSING", "SYSMIS") or (word == "ELSE" and end == "="):
                 r.take()
                 look.append((word,))
                 continue
@@ -840,27 +850,45 @@ class Work:
                     raise NotRead("A range runs between two numbers.")
                 look.append((lo, hi))
             elif lo is None or lo == -np.inf:
-                raise NotRead("A rule could not be read as old values, an equals sign and a new value.")
+                raise NotRead(wrong)
             else:
                 look.append(lo)
-        new = ("SYSMIS",) if r.word("SYSMIS") else ("COPY",) if r.word("COPY") else r.value()
-        if new is None:
-            raise NotRead("A rule could not be read as old values, an equals sign and a new value.")
-        r.need(")")
-        return look, new
+        if not look:
+            raise NotRead(wrong)
+        return look
+
+    def held(self, name: str, look: list) -> pd.Series:
+        """Which cases hold one of these values. As in SPSS, a value or a
+        range takes in missing codes, and a range does not take in blanks."""
+        s, v = self.df[name], self.variables[name]
+        text = v["type"] == "text"
+        if v["type"] == "date":
+            raise NotRead(f"{name} is a date.")
+        if any(isinstance(x, str) != text for x in look if not isinstance(x, tuple)):
+            raise NotRead(f"{name} is {'text, and the old values are numbers' if text else 'a number, and the old values are texts'}.")
+        if text and any(len(x) == 2 for x in look if isinstance(x, tuple)):
+            raise NotRead(f"{name} is text, which has no ranges.")
+        hit = pd.Series(False, index=s.index)
+        for x in look:
+            if x == ("ELSE",):
+                hit |= True
+            elif x == ("SYSMIS",):
+                hit |= s.isna()
+            elif x == ("MISSING",):
+                hit |= s.isna() | missing_mask(s, v)
+            elif isinstance(x, tuple):
+                hit |= (s >= x[0]) & (s <= x[1])
+            else:
+                hit |= (s.str.rstrip() == x) if text and s.notna().any() else (s == x)
+        return hit.fillna(False).astype(bool)
 
     def recoded(self, name: str, rules: list, kept: bool) -> pd.Series:
         """The new values, each case by the first rule it meets. As in SPSS,
         a range takes in missing codes but not blanks, and ELSE takes in both.
         kept: a value no rule names stays as it is, and is otherwise blank."""
-        s, v = self.df[name], self.variables[name]
-        if v["type"] == "date":
-            raise NotRead(f"{name} is a date.")
-        text = v["type"] == "text"
-        if any(isinstance(x, str) != text for look, _ in rules for x in look if not isinstance(x, tuple)):
-            raise NotRead(f"{name} is {'text, and the old values are numbers' if text else 'a number, and the old values are texts'}.")
-        if text and any(len(x) == 2 for look, _ in rules for x in look if isinstance(x, tuple)):
-            raise NotRead(f"{name} is text, which has no ranges.")
+        s = self.df[name]
+        text = self.variables[name]["type"] == "text"
+        hits = [self.held(name, look) for look, _ in rules]
         new = [n for _, n in rules if not isinstance(n, tuple)]
         copies = kept or any(n == ("COPY",) for _, n in rules)
         to_text = any(isinstance(n, str) for n in new) or (not new and text)
@@ -868,23 +896,95 @@ class Work:
             raise NotRead("Its new values are partly texts and partly numbers.")
         out = s.copy() if kept else pd.Series([None if to_text else np.nan] * len(s), index=s.index, dtype="object" if to_text else "float64")
         done = pd.Series(False, index=s.index)
-        for look, to in rules:
-            hit = pd.Series(False, index=s.index)
-            for x in look:
-                if x == ("ELSE",):
-                    hit |= True
-                elif x == ("SYSMIS",):
-                    hit |= s.isna()
-                elif x == ("MISSING",):
-                    hit |= s.isna() | missing_mask(s, v)
-                elif isinstance(x, tuple):
-                    hit |= (s >= x[0]) & (s <= x[1])
-                else:
-                    hit |= (s.str.rstrip() == x) if text and s.notna().any() else (s == x)
-            hit = hit.fillna(False).astype(bool) & ~done
+        for hit, (_, to) in zip(hits, rules):
+            hit = hit & ~done
             done |= hit
             out = out.where(~hit, s if to == ("COPY",) else (None if to_text else np.nan) if to == ("SYSMIS",) else to)
         return out
+
+    # -- counting and coding
+
+    def do_count(self, c):
+        """COUNT made = q1 TO q5 (1, 2) q6 (LO THRU 3) /next = ...
+        How many of the variables hold one of the values: never blank, and a
+        missing code counts when it is one of them."""
+        r, ready = Reader(c["rest"]), []
+        while r:
+            if r.sign("/"):
+                continue
+            kind, target = r.take()
+            if kind != "name":
+                raise NotRead("It does not name the variable to make.")
+            r.need("=")
+            total = pd.Series(0.0, index=self.df.index)
+            asked = 0
+            while r and not r.sign("/"):
+                names = self.every(r.names())
+                r.need("(")
+                look = self.looked_for(r, ")")
+                for name in names:
+                    total += self.held(name, look)
+                asked += 1
+            if not asked:
+                raise NotRead("It does not say what to count.")
+            into = self.find(str(target))
+            if into and self.variables[into]["type"] != "number":
+                raise NotRead(f"{target} is not a number, so it cannot hold a count.")
+            ready.append((into, str(target), total))
+        for into, target, total in ready:
+            self.put(into or self.find(target) or self.new_name(target), total, decimals=0, measure="scale")
+        return f"{listed([self.shown(self.find(target)) for _, target, _ in ready])} counted."
+
+    def do_autorecode(self, c):
+        """AUTORECODE VARIABLES = a b /INTO x y [/DESCENDING]: the answers in
+        order as 1, 2, 3 and on, missing codes after the rest, and the old
+        answers as labels."""
+        r, names, into, down, blank = Reader(c["rest"]), [], [], False, True
+        while r:
+            if r.sign("/"):
+                continue
+            if r.word("INTO"):
+                into = _stretch(r.names())
+            elif r.word("DESCENDING"):
+                down = True
+            elif r.word("PRINT"):
+                pass
+            elif r.word("BLANK"):
+                r.need("=")
+                blank = not r.word("MISSING")
+                if blank and not r.word("VALID"):
+                    raise NotRead("BLANK is either VALID or MISSING.")
+            elif names:
+                raise NotRead(f"Tally does not read the part that begins {r.take()[1]}.")
+            else:
+                if r.word("VARIABLES"):
+                    r.need("=")
+                names = self.every(r.names())
+        if not names or len(names) != len(into):
+            raise NotRead("The two lists of variables are not the same length.")
+        clash = [i for i in into if self.find(i)]
+        if clash:
+            raise NotRead(f"{listed(clash)} {'is' if len(clash) == 1 else 'are'} in this file already.")
+        shifted = []
+        for name, target in zip(names, into):
+            s, v = self.df[name], self.variables[name]
+            if v["type"] == "date":
+                raise NotRead(f"{name} is a date.")
+            away = missing_mask(s, v)
+            if v["type"] == "text" and s.notna().any():     # as SPSS compares texts, the spaces at the end are nothing
+                s = s.str.rstrip().where(lambda t: t != "")
+            # SPSS has capitals just before the same small letters.
+            order = lambda x: sorted(pd.unique(x.dropna()), key=(lambda t: (t.casefold(), t)) if v["type"] == "text" else None, reverse=down)
+            valid, codes = order(s[~away]), order(s[away])
+            # An empty text is a value in SPSS, and the first in order. Tally has it as blank, so only its code is kept free.
+            free = int(v["type"] == "text" and blank and not down and s.isna().any())
+            shifted += [target] * free
+            coded = {x: float(i) for i, x in enumerate(valid + codes, 1 + free)}
+            labels = v.get("values") or {}
+            self.put(self.new_name(target), s.map(coded).astype("float64"), label=v.get("label") or name, measure="nominal", decimals=0,
+                     values={code_key(i): labels.get(code_key(x), code_key(x)) for x, i in coded.items()}, missing=[coded[x] for x in codes])
+        return f"{several(len(into))} made: the answers in order as codes, with the old answers as labels." + (
+            f" Blank texts stay blank, and 1 is left free for them in {listed(shifted)}, so the codes are SPSS's." if shifted else "")
 
 
 def _stretch(names: list[str]) -> list[str]:

@@ -276,7 +276,7 @@ function SaveChart({ chart, size }: { chart: Chart; size?: ChartEdits['size'] })
         <Icon name="chevron" className="size-3.5 rotate-90" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} className="z-50 w-64 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+        <DropdownMenu.Content collisionPadding={8} align="start" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto w-64 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
           <DropdownMenu.Item onSelect={() => void save('svg')} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
             <span className="text-sm">
               {t('SVG picture')} <span className="text-muted">.svg</span>

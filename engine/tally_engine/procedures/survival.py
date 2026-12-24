@@ -14,7 +14,7 @@ from ..models import build_design, check_settled
 from ..results import Result, col, fmt_num, fmt_p, forest_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .sketch import target, terms
-from .predict import large_units, ratios, reference_note
+from .predict import fmt_ratio, large_units, ratios, reference_note
 
 NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
@@ -216,7 +216,7 @@ def cox(ctx, slots, o):
         rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), **ratios(name, beta[j], beta[j] - 1.959964 * se[j], beta[j] + 1.959964 * se[j])})
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("exp", "Hazard ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
               ["A hazard ratio above 1 means the event comes sooner as the predictor rises; below 1, later.", reference_note(d)])
-    sig = [f"{x['term']} (hazard ratio {fmt_num(x['exp'])}, {fmt_p(x['p'])})" for x in rows if significant(x["p"])]
+    sig = [f"{x['term']} (hazard ratio {fmt_ratio(x['exp'])}, {fmt_p(x['p'])})" for x in rows if significant(x["p"])]
     plr = float(stats.chi2.sf(lr, p))
     res.sentence(f"The model was {'significant' if significant(plr) else 'not significant'}, likelihood-ratio χ²({p}) = {fmt_num(lr)}, {fmt_p(plr)}, concordance = {fmt_num(conc, 3)}. " + ("Significant predictors: " + "; ".join(sig[:6]) + "." if sig else "No single predictor was significant on its own."))
     if o["chart"]:

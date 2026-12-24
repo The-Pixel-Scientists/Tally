@@ -65,6 +65,10 @@ export interface ProcedureOption {
   of?: string;
   crossed_when?: Record<string, OptionValue[]>;
   start_from?: string;
+  /** For a number only the person can decide on: what to say until it is given. It has no default. */
+  required?: string;
+  /** The number it must be more than. */
+  above?: number | null;
 }
 
 export interface Procedure {
@@ -331,6 +335,8 @@ export interface Suggestion {
   best: boolean;
   /** Why it will not run on these variables as they are; it comes last and is never the best. */
   refused?: string;
+  /** A number to ask for before it is run, with words on how to choose it and, when one is known, a figure to start from. */
+  ask?: { option: string; text: string; start?: number };
 }
 
 export interface RunRequest {

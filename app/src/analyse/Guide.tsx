@@ -15,10 +15,11 @@ import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
 import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
-import type { Caution, Check, Goal, Measure, Slot, Suggestion, Variable } from '../engine/types.ts';
+import type { Caution, Check, Goal, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
-import { defaults, missing, RECORDED } from './spec.ts';
+import { OptionField } from './OptionField.tsx';
+import { defaults, missing, RECORDED, undecided } from './spec.ts';
 import { SlotPicker } from './SlotPicker.tsx';
 import { ENGINE_LANGUAGE, fromEngine, locale, msg, t, tr } from '../i18n/index.ts';
 
@@ -363,6 +364,10 @@ function Choose({ goal }: { goal: Goal }) {
   const found = useSuggestions(goal);
   const [picked, setPicked] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  // What the person has decided for each test that asks first, such as an equivalence test's margin (#346).
+  const [given, setGiven] = useState<Record<string, OptionValue>>({});
+  const [tried, setTried] = useState(false);
+  const asking = useRef<HTMLDivElement>(null);
 
   const featured = useMemo(() => found?.find((s) => s.procedure === picked) ?? found?.find((s) => s.best) ?? found?.[0] ?? null, [found, picked]);
   if (!catalogue) return null;
@@ -379,11 +384,16 @@ function Choose({ goal }: { goal: Goal }) {
   }
 
   const procedure = catalogue.procedures.find((p) => p.id === featured.procedure)!;
-  const options = { ...defaults(procedure), ...featured.options };
+  const ask = featured.ask ?? null;
+  const asked = ask ? procedure.options.find((o) => o.id === ask.option) : undefined;
+  const chosen = { ...featured.options, ...(asked && procedure.id in given ? { [asked.id]: given[procedure.id]! } : {}) };
+  const options = { ...defaults(procedure), ...chosen };
   const needs = missing(procedure, featured.slots, options);
+  const waiting = asked !== undefined && undecided(asked, options);
+  const decide = (value: OptionValue) => setGiven((g) => ({ ...g, [procedure.id]: value }));
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
   const expert = (s: Suggestion) => {
-    chooseProcedure(s.procedure, { slots: s.slots, options: s.options });
+    chooseProcedure(s.procedure, { slots: s.slots, options: s === featured ? chosen : s.options });
   };
   const others = found.filter((s) => s !== featured);
   const lists = [
@@ -411,12 +421,32 @@ function Choose({ goal }: { goal: Goal }) {
             {t('The recorded answers cannot run this. In the desktop app it runs on this computer.')}
           </Notice>
         )}
+        {ask && asked && (
+          <div ref={asking} className="flex flex-col gap-2 rounded-lg bg-sunken p-4">
+            <OptionField option={{ ...asked, hint: ask.text }} value={options[asked.id] ?? null} onChange={decide} />
+            {ask.start !== undefined && waiting && (
+              <Button className="self-start" onClick={() => decide(ask.start!)}>
+                {t('Use {n}', { n: ask.start.toLocaleString(locale(), { maximumSignificantDigits: 6 }) })}
+              </Button>
+            )}
+            {tried && waiting && (
+              <p role="alert" className="text-sm font-medium">
+                {needs}
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2 pt-1">
-          {needs === null ? (
+          {needs === null || waiting ? (
             <Button
               variant="primary"
-              aria-disabled={running || undefined}
+              aria-disabled={running || waiting || undefined}
               onClick={async () => {
+                if (waiting) {
+                  setTried(true);
+                  asking.current?.querySelector('input')?.focus();
+                  return;
+                }
                 if (running) return;
                 setRunning(true);
                 await run({ procedure: procedure.id, slots: featured.slots, options });
@@ -432,7 +462,7 @@ function Choose({ goal }: { goal: Goal }) {
             </Button>
           )}
           <Button onClick={() => expert(featured)}>{t('Adjust its settings')}</Button>
-          {needs && <span className="text-sm text-muted">{needs}</span>}
+          {needs && !waiting && <span className="text-sm text-muted">{needs}</span>}
         </div>
       </section>
       {lists.map(({ id, title, tests }) => (
@@ -447,7 +477,7 @@ function Choose({ goal }: { goal: Goal }) {
                   <span className="font-semibold">{tr(s.title)}</span>
                   <span className="text-sm text-muted" {...fromEngine(s.refused ?? s.why)} />
                 </div>
-                <Button onClick={() => setPicked(s.procedure)}>{t('Use this instead')}</Button>
+                <Button onClick={() => (setPicked(s.procedure), setTried(false))}>{t('Use this instead')}</Button>
               </li>
             ))}
           </ul>

@@ -182,9 +182,9 @@ Its options:
 
 - **First group (leave empty if there are only two)**: text.
 - **Second group**: text.
-- **How big a difference still counts as the same**: a number; 0.5 to start with. The margin. Choose it from what would matter in practice, before you look at the result.
+- **How big a difference still counts as the same**: a number. The margin. Choose it from what would matter in practice. Nothing is worked out until you do, so that the result cannot sway the choice.
 - **That is in**: “Standard deviations” (to start with) or “The measure's own units”.
-- **What to look for**: “The two are the same: neither higher nor lower by more than that” (to start with), “The first is not lower than the second by more than that” or “The first is not higher than the second by more than that”.
+- **What to look for**: “The same: no bigger gap either way” (to start with), “Not lower: the first against the second” or “Not higher: the first against the second”. By more than the margin, that is.
 - **Chance of a wrong yes**: “5% (a 90% interval)” (to start with) or “2.5% (a 95% interval), usual in medical trials”. How often two means that differ by the whole margin would still be called the same.
 - **Chart of the difference and its interval, against the margin**: on to start with.
 
@@ -203,9 +203,9 @@ What goes in its boxes:
 
 Its options:
 
-- **How big a difference still counts as the same**: a number; 0.5 to start with. The margin. Choose it from what would matter in practice, before you look at the result.
+- **How big a difference still counts as the same**: a number. The margin. Choose it from what would matter in practice. Nothing is worked out until you do, so that the result cannot sway the choice.
 - **That is in**: “Standard deviations” (to start with) or “The measure's own units”.
-- **What to look for**: “The two are the same: neither higher nor lower by more than that” (to start with), “The first is not lower than the second by more than that” or “The first is not higher than the second by more than that”.
+- **What to look for**: “The same: no bigger gap either way” (to start with), “Not lower: the first against the second” or “Not higher: the first against the second”. By more than the margin, that is.
 - **Chance of a wrong yes**: “5% (a 90% interval)” (to start with) or “2.5% (a 95% interval), usual in medical trials”. How often two means that differ by the whole margin would still be called the same.
 - **Chart of the difference and its interval, against the margin**: on to start with.
 

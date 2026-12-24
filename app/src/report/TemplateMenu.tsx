@@ -39,7 +39,7 @@ export function TemplateMenu({ onAdded }: { onAdded?: (firstId: string) => void 
         <Icon name="chevron" className="rotate-90" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} className="z-50 w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+        <DropdownMenu.Content collisionPadding={8} align="end" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
           <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">{t('Headings and notes to start a report, added at the end')}</DropdownMenu.Label>
           {TEMPLATES.map((template) => (
             <DropdownMenu.Item key={template.id} disabled={busy} onSelect={() => void use(template)} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">

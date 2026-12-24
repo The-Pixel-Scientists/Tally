@@ -184,3 +184,12 @@ def test_a_quoted_figure_keeps_to_its_own_row_and_column():
             rows += [{"row": name, "_section": True}, *({"row": a} for a in answers)]
         return {"columns": [{"key": "row", "label": "", "format": "text"}, {"key": "n", "label": "n", "format": "n"}], "rows": rows}
     assert same_cell(stacked(("Q1", ["Yes", "Total"]), ("Q2", ["Yes", "Total"])), stacked(("Q1", ["Total"]), ("Q2", ["Yes", "Total"])), 5, "n") == (4, "n")
+
+
+def test_a_small_effect_is_not_written_as_none():
+    from tally_engine.procedures.predict import changed, fmt_ratio
+    from tally_engine.results import fmt_effect
+
+    assert [fmt_effect(x) for x in (12.345, 0.123, -0.0034, 0.0996, 1.94e-5, 1.94e-7, 0, None)] == ["12.35", "0.12", "-0.0034", "0.100", "0.000019", "1.9e-07", "0.00", "not available"]
+    assert [fmt_ratio(x) for x in (1.27, 1.04, 1.0041, 0.99966, 0.0123, 1.0)] == ["1.27", "1.04", "1.0041", "0.99966", "0.012", "1.00"]
+    assert [changed(x) for x in (1.27, 1.0041, 0.99966, 0.5, 1)] == ["27% higher", "0.41% higher", "0.034% lower", "50% lower", "0% higher"]

@@ -37,7 +37,13 @@ export interface Drawn {
 
 // The document of the drawing in progress. Drawing is synchronous, so one at a time.
 let target: Document | undefined;
-const render = (options: Plot.PlotOptions) => Plot.plot(target ? { ...options, document: target } : options);
+/** Below the drawing: a row for the ticks and one for the axis's name. Plot's own 30 pixels let the two touch. */
+const BELOW = 40;
+const render = (options: Plot.PlotOptions) => {
+  const named = options.marginBottom === undefined && options.x?.label && options.x.axis !== 'top';
+  const o = named ? { ...options, marginBottom: BELOW, ...(options.height === undefined ? {} : { height: options.height + BELOW - 30 }) } : options;
+  return Plot.plot(target ? { ...o, document: target } : o);
+};
 
 type Built = { plot: (Element & { legend?: unknown }) | null; legend: LegendEntry[] };
 

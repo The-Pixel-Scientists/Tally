@@ -85,6 +85,56 @@ def test_group_means(sd):
         close(row["mean"], mean); close(row["se"], se)
 
 
+def test_means_with_an_anova_tests_the_weighted_means(sd, study):
+    out = sd.run("means", {"anova": True}, vars=["score1"], by=["worry"])
+    row, r = out.table("do the groups differ?")["rows"][0], R["anova_oneway"]
+    close(row["F"], r["F"]); close(row["p"], r["p"])
+    assert (row["df1"], row["df2"]) == (r["df1"], r["df2"])
+    assert not any("ANOVA table" in t["title"] for t in out.tables()) and "Unweighted" not in json.dumps(out.result["blocks"])
+    one = study(data("study"), known=KNOWN, weight="wt", filter={"expr": "gender = 1"}).run("means", {"anova": True}, vars=["score1"], by=["gender"])
+    assert any("only one group" in n for n in one.notices())
+    many = study(data("study"), known=KNOWN, weight="wt", design=DESIGN).run("means", {"anova": True}, vars=["score1"], by=["id"])
+    assert any("too many groups for so few cases" in n for n in many.notices())
+
+
+def test_a_crosstabs_headline_follows_its_test(study, sd):
+    """Whether or not the test's own table is asked for, and never by a
+    group too small to go by (#348)."""
+    head = lambda s, options, **slots: next(b["chart"]["headline"] for b in s.run("crosstabs", options, **slots).result["blocks"] if b["type"] == "chart")
+    plain = study(data("study"), known=KNOWN)
+    for options in ({}, {"chi": False}):
+        assert head(plain, options, rows=["satisfied"], cols=["gender"]).startswith("The share answering “"), "p = .001"
+        assert head(sd, options, rows=["satisfied"], cols=["gender"]).startswith("No clear difference in "), "p = .071 with the design (R: svychisq)"
+        assert head(plain, options, rows=["transport"], cols=["region"]).startswith("No clear difference in ")
+    few = data("study").assign(group=lambda d: d["gender"].where(d.index > 4, 3), satisfied=lambda d: d["satisfied"].where(d.index > 4, 1))
+    assert "“3”" not in head(study(few), {}, rows=["satisfied"], cols=["group"])
+
+
+def test_a_tables_headline_gives_both_ends(sd):
+    out = sd.run("tables", {"chart": True, "stats": ["mean"]}, rows=["gender"], summary=["score1"])
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert chart["headline"] == "Mean of score1: from 58.64 for “Women” to 61.43 for “Men”"
+
+
+@pytest.mark.parametrize("figures, design", [("reliability_design", DESIGN), ("reliability_weighted", None)])
+def test_reliability_with_a_survey_weight(study, figures, design):
+    out, r = study(data("study"), known=KNOWN, weight="wt", design=design).run("reliability", items=["q1", "q2", "q3", "q4"]), R[figures]
+    row = out.table("Reliability")["rows"][0]
+    assert row["n"] == r["n"]
+    for key in ("alpha", "lo", "hi", "rbar", "mean", "sd"):
+        close(row[key], r[key])
+    close(row["alpha"], r["svycralpha"])
+    for item, rest, without in zip(out.table("What each item adds")["rows"], r["rest"], r["without"]):
+        close(item["r"], rest); close(item["alpha"], without)
+    assert not any("no weighted form" in n for n in out.notices()) and "Weighted by wt" in json.dumps(out.result["blocks"])
+
+
+def test_multiple_response_counts_the_cases_that_answered(sd):
+    out = sd.run("multiple_response", {"counted": "1"}, vars=["satisfied", "event"])
+    n = int((data("study")[["satisfied", "event"]] == 1).any(axis=1).sum())
+    assert f"of the {n:,} cases that answered" in json.dumps(out.result, ensure_ascii=False) and f"{n:,} cases gave at least one answer; {600 - n:,} gave none" in json.dumps(out.result)
+
+
 def test_a_weight_alone_takes_groups_as_domains_of_the_whole_sample(study):
     """With only a weight, each case is its own cluster in one stratum. A
     missing value, a filter, a split and a group leave cases out, but the
@@ -232,8 +282,8 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "ttest_one": ({"value": 60}, {"vars": ["score1", "score2"]}),
         "ttest_independent": ({}, {"vars": ["score1", "score2"], "by": ["gender"]}),
         "ttest_paired": ({}, {"first": ["score1"], "second": ["score2"]}),
-        "equivalence_independent": ({}, {"vars": ["score1", "score2"], "by": ["gender"]}),
-        "equivalence_paired": ({}, {"first": ["score1"], "second": ["score2"]}),
+        "equivalence_independent": ({"margin": 0.5}, {"vars": ["score1", "score2"], "by": ["gender"]}),
+        "equivalence_paired": ({"margin": 0.5}, {"first": ["score1"], "second": ["score2"]}),
         "anova_oneway": ({"posthoc": "bonferroni"}, {"vars": ["score1"], "by": ["worry"]}),
         "anova_factorial": ({"interactions": True, "emm": True, "posthoc": True}, {"dependent": ["score1"], "factors": ["gender", "worry"], "covariates": ["age"]}),
         "correlations": ({}, {"vars": ["score1", "score2", "age"]}),
@@ -242,6 +292,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "glm": ({"family": "poisson"}, {"dependent": ["visits"], "covariates": ["age"], "factors": ["gender"]}),
         "moderation": ({}, {"x": ["age"], "w": ["income"], "y": ["score1"], "covariates": ["score2"]}),
         "cfa": ({}, {"items": ["q1", "q2", "q3"]}),
+        "reliability": ({"reverse": "q4", "chart": True}, {"items": ["q1", "q2", "q3", "q4"]}),
         "latent_class": ({"most": 3}, {"vars": ["q1", "q2", "q3", "satisfied"]}),
         "correspondence": ({}, {"row": ["region"], "column": ["worry"]}),
         "regression_multinomial": ({"reference": "Walk"}, {"dependent": ["transport"], "covariates": ["age"], "factors": ["gender"]}),
