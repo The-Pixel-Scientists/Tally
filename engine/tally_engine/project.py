@@ -51,7 +51,7 @@ import zlib
 import pandas as pd
 
 from . import __version__, figures, fresh
-from .datasets import BASES, MOST_EARLIER, UPLOAD_LIMIT, Files, Problem, clean_name, iso, new_id
+from .datasets import BASES, MOST_EARLIER, UPLOAD_LIMIT, Files, Problem, clean_name, iso, new_id, raised_at
 from .saving import whole
 from .theme import kept_theme, read_theme
 
@@ -155,7 +155,8 @@ def _figures(files: Files, meta: dict, output: list[dict], charts, drawings, dat
     try:
         return figures.packed({**figures.build(meta, output, fresh.out_of_date(files, meta, output), charts, drawings, data), "saved_at": saved_at})
     except Exception as e:      # a project from anyone can hold a result of any shape
-        log.exception("The figures for documents could not be written with the project")
+        # never the error's own words, which can hold someone's data: people send the log with a report
+        log.error("The figures for documents could not be written with the project: %s at %s", type(e).__name__, raised_at(e))
         why = str(e) if isinstance(e, Problem) else "Tally could not write the figures of this project for a document."
         return figures.packed({**figures.build(meta, []), "saved_at": saved_at, "problem": why})
 

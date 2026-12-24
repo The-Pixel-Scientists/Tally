@@ -213,7 +213,7 @@ def headline(yes: str, no: str, unsure: str):
 def bayes_ttest_one(ctx, slots, o):
     res = Result("Bayesian one-sample t-test")
     mu = o["value"]
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         x = ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64")
         if len(x) < 2 or np.ptp(x) == 0:
             res.notice(f"{ctx.short(name)} needs at least two cases that differ.", "warn")
@@ -258,7 +258,7 @@ def bayes_ttest_independent(ctx, slots, o):
 
     res = Result("Bayesian independent-samples t-test")
     by, pair = slots["by"][0], None
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
         x1, x2 = (df.loc[df[by] == g, name].to_numpy(dtype="float64") for g in (a, b))
@@ -337,7 +337,7 @@ def bayes_ttest_paired(ctx, slots, o):
 def bayes_anova(ctx, slots, o):
     res = Result("Bayesian one-way ANOVA")
     by = slots["by"][0]
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
         labels, label = ctx.level_labels(by, levels), ctx.short(name)
@@ -504,7 +504,7 @@ def bayes_correlation(ctx, slots, o):
 def bayes_crosstab(ctx, slots, o):
     res = Result("Bayesian crosstab")
     c, a = slots["cols"][0], o["prior"]
-    for r in slots["rows"]:
+    for r in res.each(slots["rows"], ctx.short):
         if r == c:
             raise Problem("Choose different variables for the rows and the columns.")
         df = ctx.frame([r, c])
@@ -571,7 +571,7 @@ def bayes_crosstab(ctx, slots, o):
 def bayes_proportion(ctx, slots, o):
     res = Result("Bayesian test of a share")
     p0, side, counted = o["proportion"], o["side"], None
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name])
         levels, label = ctx.levels(name, df[name]), ctx.short(name)
         if len(levels) != 2:

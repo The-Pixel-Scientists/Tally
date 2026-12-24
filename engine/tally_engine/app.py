@@ -74,7 +74,6 @@ import secrets
 import tempfile
 import time
 import sys
-import traceback
 from urllib.parse import quote
 
 from fastapi import FastAPI, Request
@@ -83,7 +82,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from starlette.concurrency import run_in_threadpool
 
 from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
-from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
+from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
                        read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
 from .preview import Previews
@@ -145,14 +144,6 @@ def write_to(path, ext: str, fill, keep_out: str | None = None) -> str:
     with saving.whole(target) as f:
         fill(f)
     return target
-
-
-def raised_at(e: BaseException) -> str:
-    """Where an error came from: the last few steps inside this code, as
-    file:line (function), innermost first."""
-    frames = traceback.extract_tb(e.__traceback__)
-    ours = [f for f in frames if "/engine/" in f.filename.replace("\\", "/")] or list(frames)
-    return " < ".join(f"{os.path.basename(f.filename)}:{f.lineno} ({f.name})" for f in reversed(ours[-4:])) or "an unknown place"
 
 
 # The interface's own addresses: the Tauri web view on each system, and Vite's

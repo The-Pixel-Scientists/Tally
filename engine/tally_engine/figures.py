@@ -13,7 +13,9 @@ The format is written down for other programs in docs/FIGURES.md.
   - Every figure has a name made of words: the result's id, which running
     it again keeps, then the table, the row and the column. When one of
     them goes, its name goes, and a document can say so. Were they counted
-    instead, a new row would put another number in an old one's place.
+    instead, a new row would put another number in an old one's place. Where
+    two are called the same, each says how many there are, so both names go
+    when one of them does.
   - Each result says how it was made: the analysis, the choices, how the
     file was read, and a mark for the data it was read from. With the
     project it came from, that is enough to work it out again and compare.
@@ -27,6 +29,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from collections import Counter
 
 from . import __version__
 from .datasets import Problem, iso
@@ -41,15 +45,40 @@ MOST_PICTURE = 2_000_000        # characters of one chart's picture
 NAMING = ("text", "auto")       # the formats of a first column that names its rows: words, or codes and times
 
 
-def _name(words: str, taken: dict) -> str:
-    """Words as a name nothing else there has. The second of a kind is
-    "North (2)"."""
-    words = " ".join(str(words).split()) or "(no name)"
-    name, n = words, 1
-    while name in taken:
-        n += 1
-        name = f"{words} ({n})"
-    return name
+def _names(said: list[str | None]) -> list[str | None]:
+    """Words as names that nothing else there has, None where there are none.
+    Two of a kind are "North (1 of 2)" and "North (2 of 2)": were the first
+    plain "North", the second would take its name when the first is gone."""
+    words = [None if s is None else " ".join(str(s).split()) or "(no name)" for s in said]
+    taken = set(words)
+    of, seen = Counter(words), Counter()
+    out: list[str | None] = []
+    for w in words:
+        if w is None or of[w] == 1:
+            out.append(w)
+            continue
+        seen[w] += 1
+        name = f"{w} ({seen[w]} of {of[w]})"
+        while name in taken:        # words that end so themselves
+            name += "*"
+        taken.add(name)
+        out.append(name)
+    return out
+
+
+def _headings(said: list[str]) -> list[str]:
+    """The headings of a printed table, no two the same, since a document
+    finds a printed column by its heading. One with no words, as the one over
+    the names of the rows is, is spaces, which print as nothing."""
+    out: list[str] = []
+    for h in said:
+        words = name = " ".join(str(h).split())
+        n = 1
+        while name in out:
+            n += 1
+            name = f"{words} ({n})" if words else name + " "
+        out.append(name)
+    return out
 
 
 def _rows(block: dict) -> tuple[list[str | None], list[int]]:
@@ -59,16 +88,16 @@ def _rows(block: dict) -> tuple[list[str | None], list[int]]:
     down beside it. Rows that would be called the same are told apart by the
     next column of words, then by one such as a time. A figure is never part
     of a name, since it changes with the data and the row would be lost: the
-    rows of a table that begins with one are counted."""
+    rows of a table that begins with one are counted, and say of how many."""
     cols, sections = block["columns"], set(section_rows(block))
     if not cols or not (cols[0].get("format") in NAMING or any(isinstance(row.get(cols[0]["key"]), str) for row in block["rows"])):
-        return [None if i in sections else f"Row {i + 1}" for i in range(len(block["rows"]))], []
+        return [None if i in sections else "Row" for i in range(len(block["rows"]))], []
     names = [0, *(j for j, c in enumerate(cols) if j and c.get("merge"))]
     further = [j for j, c in enumerate(cols) if j not in names and c.get("format") == "text"] + [j for j, c in enumerate(cols) if j == 1 and c.get("format") == "auto"]
     within, first = "", ""
     heads: list[tuple[str, str] | None] = []
     for i, row in enumerate(block["rows"]):
-        said = cell_text(row, cols[0])
+        said = row.get("_plain") or cell_text(row, cols[0])
         if i in sections:
             within, first = said, ""
             heads.append(None)
@@ -88,36 +117,15 @@ def _table(block: dict) -> dict:
     they are read, and "cells" leads by a row's name and a column's to one
     figure. "rows" and "columns" say what each printed one is called there,
     None for one that holds no figures of its own."""
-    cols, heads = block["columns"], column_names(block)
+    cols = block["columns"]
     said, naming = _rows(block)
-    columns: dict[str, int] = {}
-    for j, h in enumerate(heads):
-        if j not in naming:
-            columns[_name(h, columns)] = j
-    cells: dict[str, dict[str, str]] = {}
-    rows: list[str | None] = []
-    for row, name in zip(block["rows"], said):
-        if name is None:
-            rows.append(None)
-            continue
-        name = _name(name, cells)
-        cells[name] = {c: text for c, j in columns.items() if (text := cell_text(row, cols[j]))}
-        rows.append(name)
-    # A document finds a printed column by its heading, so no two are the same.
-    printed: dict[str, bool] = {}
-    for h in heads:
-        printed[_name(h, printed) if h else _blank(printed)] = True
-    places = {j: c for c, j in columns.items()}
-    return {"title": block.get("title") or "", "rows": rows, "columns": [places.get(j) for j in range(len(cols))], "cells": cells,
-            "print": [list(printed), *table_cells(block)], "notes": [str(n) for n in block.get("footnotes") or []]}
-
-
-def _blank(taken: dict) -> str:
-    """A heading for a column with none, as the one that names the rows has: spaces, which print as nothing."""
-    name = ""
-    while name in taken:
-        name += " "
-    return name
+    rows = _names(said)
+    plain = column_names({**block, "columns": [{**c, "label": c.get("plain") or c.get("label")} for c in cols]})
+    columns = _names([None if j in naming else h for j, h in enumerate(plain)])
+    cells = {name: {c: text for c, col in zip(columns, cols) if c is not None and (text := cell_text(row, col))}
+             for name, row in zip(rows, block["rows"]) if name is not None}
+    return {"title": block.get("title") or "", "rows": rows, "columns": columns, "cells": cells,
+            "print": [_headings(column_names(block)), *table_cells(block)], "notes": [str(n) for n in block.get("footnotes") or []]}
 
 
 def made(result: dict) -> dict:
@@ -131,29 +139,29 @@ def made(result: dict) -> dict:
 
 
 def _result(result: dict, words: dict[str, dict], pictures: dict[str, str]) -> dict:
-    tables: dict[str, dict] = {}
-    charts: dict[str, dict] = {}
-    sentences: dict[str, str] = {}
-    part = ""                   # the group of a split file, or the measure, the blocks are about
-
-    def called(name: str) -> str:
-        return f"{part}: {name}" if part else name
-
+    found: dict[str, list[tuple[str, object]]] = {"sentence": [], "table": [], "chart": []}
+    part = ""                   # the group of a split file the blocks are about
     for i, block in in_reading_order(result):
         kind = block.get("type")
         if kind == "heading":
             part = block.get("text") or ""
-        elif kind == "table":
-            tables[_name(called(block.get("title") or "Table"), tables)] = _table(block)
-        elif kind == "sentence":
-            sentences[_name(called("Finding"), sentences)] = block.get("text") or ""
-        elif kind == "chart":
-            chart, key = block["chart"], f"{result.get('id')}/{i}"
-            svg = pictures.get(key)
-            charts[_name(called(chart.get("title") or "Chart"), charts)] = {
-                "title": chart.get("title") or "", "headline": chart.get("headline") or "",
-                "description": (words.get(key) or {}).get("description") or chart.get("description") or "",
-                "source": source_line(chart), "svg": svg if svg and len(svg) <= MOST_PICTURE else None}
+        elif kind in found:
+            chart = block.get("chart") or {}
+            name = "Finding" if kind == "sentence" else (chart if kind == "chart" else block).get("title") or kind.capitalize()
+            about = block.get("about") or ""            # the measure it is of, unless its title says so
+            name = ": ".join(w for w in (part, "" if re.search(rf"(?<!\w){re.escape(about)}(?!\w)", name) else about, name) if w)
+            if kind == "sentence":
+                shown = block.get("text") or ""
+            elif kind == "table":
+                shown = _table(block)
+            else:
+                key = f"{result.get('id')}/{i}"
+                svg = pictures.get(key)
+                shown = {"title": chart.get("title") or "", "headline": chart.get("headline") or "",
+                         "description": (words.get(key) or {}).get("description") or chart.get("description") or "",
+                         "source": source_line(chart), "svg": svg if svg and len(svg) <= MOST_PICTURE else None}
+            found[kind].append((name, shown))
+    sentences, tables, charts = (dict(zip(_names([n for n, _ in of]), [shown for _, shown in of])) for of in found.values())
     return {"title": result.get("title") or "Result", "sentences": sentences, "tables": tables, "charts": charts}
 
 

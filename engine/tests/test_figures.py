@@ -53,7 +53,7 @@ def test_every_figure_is_named_in_words_and_reads_as_the_report_has_it(client, s
             if name and column and text:
                 assert table["cells"][name][column] == text
     assert len(set(table["print"][0])) == len(table["print"][0]), "a document finds a column by its heading"
-    assert shown["sentences"]["Finding"] == next(b["text"] for b in result["blocks"] if b["type"] == "sentence" and not b.get("plain"))
+    assert shown["sentences"]["Region by Gender: Finding"] == next(b["text"] for b in result["blocks"] if b["type"] == "sentence" and not b.get("plain"))
 
 
 def test_a_new_answer_never_puts_another_number_in_an_old_ones_place(client, survey):
@@ -68,6 +68,50 @@ def test_a_new_answer_never_puts_another_number_in_an_old_ones_place(client, sur
     assert now["South, Count"] == was["South, Count"]
     assert before["mark"] != after["mark"]
     assert after["made"]["in_words"] == "cases selected: region != 1"
+
+
+TWO_MEASURES = {"procedure": "ttest_independent", "spec": {"slots": {"vars": ["q1", "income"], "by": ["gender"]}}}
+
+
+def test_a_measure_that_cannot_be_tested_this_time_leaves_its_names_to_nobody(client, survey):
+    """Each measure has a "Test" and an "Effect size". When the first one's
+    are gone, a document must not be given the second one's for them."""
+    for name, label in (("q1", "Score"), ("income", "Income")):
+        assert client.post(f"{survey}/transform", json={"op": "variable", "name": name, "label": label}).status_code == 200
+    first = run(client, survey, TWO_MEASURES)
+    was = downloaded(client, survey)["results"][first["id"]]
+    assert {"Score: Test", "Income: Test", "Score: Effect size", "Income: Effect size", "Income by Gender"} <= set(was["tables"])
+    assert set(was["sentences"]) == {"Score: Finding", "Income: Finding"}
+    # everyone has the same score now, so it cannot be tested
+    assert client.post(f"{survey}/transform", json={"op": "select", "expr": "q1 == 3"}).status_code == 200
+    assert client.post(f"{survey}/output/again", json={"ids": [first["id"]]}).status_code == 200
+    now = downloaded(client, survey)["results"][first["id"]]
+    assert "Income: Test" in now["tables"] and not any(name.startswith(("Score: ", "Test", "Effect size")) for name in now["tables"])
+
+
+def test_two_of_the_same_name_are_never_taken_for_one_another():
+    """For what does not say what it is of, as a plugin's may not: when one goes, so do both names."""
+    def named(*texts):
+        return set(figures.build({}, [{"id": "a", "blocks": [{"type": "sentence", "text": t} for t in texts]}])["results"]["a"]["sentences"])
+    assert not named("One.", "Two.") & named("Two.")
+    assert not named("One.", "Two.", "Three.") & named("Two.", "Three.")
+
+
+@pytest.mark.parametrize("slots, percentages, table", [
+    ({"rows": ["gender"], "cols": ["region"]}, ["col"], "Gender by Region"),
+    ({"rows": ["region"], "cols": ["gender"]}, ["row"], "Region by Gender"),
+])
+def test_a_letter_put_to_a_group_is_no_part_of_its_name(client, survey, slots, percentages, table):
+    """Letters go by place, so with a region gone the others have new ones, and are still found."""
+    first = run(client, survey, {"procedure": "crosstabs", "spec": {"slots": slots, "options": {"percentages": percentages, "letters": "bonferroni"}}})
+    was = downloaded(client, survey)["results"][first["id"]]["tables"][table]
+    assert "South (B)" in json.dumps(was["print"])
+    assert client.post(f"{survey}/transform", json={"op": "select", "expr": "region != 1"}).status_code == 200
+    assert client.post(f"{survey}/output/again", json={"ids": [first["id"]]}).status_code == 200
+    now = downloaded(client, survey)["results"][first["id"]]["tables"][table]
+    assert "South (A)" in json.dumps(now["print"])
+    cell = (lambda t: t["cells"]["Women, Count"]["South"]) if percentages == ["col"] else (lambda t: t["cells"]["South, Count"]["Women"])
+    assert cell(was) == cell(now)
 
 
 def test_a_result_the_file_has_moved_on_from_says_so(client, survey):
@@ -130,17 +174,18 @@ def test_a_project_carries_its_figures_and_they_can_be_worked_out_again(client, 
     assert client.post("/files/open", json={"path": str(tmp_path / "Older.tally")}).status_code == 200
 
 
-def test_figures_that_cannot_be_made_never_stop_a_save(client, survey, tmp_path, monkeypatch):
+def test_figures_that_cannot_be_made_never_stop_a_save(client, survey, tmp_path, monkeypatch, caplog):
     run(client, survey)
 
     def fails(*a, **k):
-        raise KeyError("columns")
+        raise KeyError("Harbour Street")
     monkeypatch.setattr(figures, "_result", fails)
     assert client.post(f"{survey}/save", json={"path": str(tmp_path / "Clinic.tally")}).status_code == 200
     with zipfile.ZipFile(tmp_path / "Clinic.tally") as z:
         got = json.loads(z.read("figures.json"))
         assert json.loads(z.read("output.json")), "the results are in the project"
     assert got["results"] == {} and "could not write" in got["problem"]
+    assert "KeyError" in caplog.text and "Harbour Street" not in caplog.text, "people send the log with a bug report"
 
 
 def test_pictures_go_first_when_there_is_too_much(monkeypatch):
@@ -156,7 +201,7 @@ def test_pictures_go_first_when_there_is_too_much(monkeypatch):
 
 @pytest.mark.parametrize("block, rows", [
     # a table that begins with a figure: the figure changes, so it names nothing
-    ({"columns": [{"key": "f", "label": "F", "format": "num"}, {"key": "p", "label": "p", "format": "p"}], "rows": [{"f": 2.1, "p": 0.2}]}, ["Row 1"]),
+    ({"columns": [{"key": "f", "label": "F", "format": "num"}, {"key": "p", "label": "p", "format": "p"}], "rows": [{"f": 2.1, "p": 0.2}]}, ["Row"]),
     # a name that runs down, left empty under itself, and one that has to be told apart
     ({"columns": [{"key": "a", "label": "", "format": "text"}, {"key": "b", "label": "", "format": "text"}, {"key": "n", "label": "N", "format": "int"}],
       "rows": [{"a": "Men", "b": "Yes", "n": 1}, {"a": "", "b": "No", "n": 2}]}, ["Men, Yes", "Men, No"]),
@@ -164,7 +209,8 @@ def test_pictures_go_first_when_there_is_too_much(monkeypatch):
     ({"columns": [{"key": "a", "label": "", "format": "text"}, {"key": "n", "label": "N", "format": "int"}],
       "rows": [{"a": "Age", "_section": True}, {"a": "Total", "n": 1}, {"a": "Sex", "_section": True}, {"a": "Total", "n": 2}]}, [None, "Age, Total", None, "Sex, Total"]),
     # the same in every way: the second says it is
-    ({"columns": [{"key": "a", "label": "", "format": "text"}, {"key": "n", "label": "N", "format": "int"}], "rows": [{"a": "x", "n": 1}, {"a": "x", "n": 2}]}, ["x", "x (2)"]),
+    ({"columns": [{"key": "a", "label": "", "format": "text"}, {"key": "n", "label": "N", "format": "int"}], "rows": [{"a": "x", "n": 1}, {"a": "x", "n": 2}]}, ["x (1 of 2)", "x (2 of 2)"]),
+    ({"columns": [{"key": "f", "label": "F", "format": "num"}], "rows": [{"f": 2.1}, {"f": 3.1}]}, ["Row (1 of 2)", "Row (2 of 2)"]),
 ])
 def test_what_rows_are_called(block, rows):
     assert figures._table({"title": "T", **block})["rows"] == rows

@@ -40,8 +40,8 @@ Each result holds:
 | Key | What it holds |
 | --- | --- |
 | `title` | Its title, such as `"Crosstabs"`. |
-| `sentences` | What was found, in words, by name: `"Finding"`, then `"Finding (2)"`. |
-| `tables` | Its tables, by title. |
+| `sentences` | What was found, in words, by name: `"Finding"`, or `"Income: Finding"` when the analysis takes several variables in turn. |
+| `tables` | Its tables, by title. One whose title does not say which variable it is of has that first: `"Income: Effect size"`. |
 | `charts` | Its charts, by title. |
 | `mark` | A SHA-256 of the title, sentences and tables. Two results with the same mark say the same. |
 | `out_of_date` | What has changed in the file since the analysis was run, in a sentence, or `null`. |
@@ -73,9 +73,16 @@ in the file.
 **A figure is found by name, never by place.** Names are made of words the
 reader can see. When a region drops out of the data its name goes too, and a
 document can say that the figure is no longer there. Counting places instead
-would put the next region's number in the sentence. The exception is a table
-with no names for its rows, such as a test on one line, whose rows are
-`"Row 1"`, `"Row 2"` and so on.
+would put the next region's number in the sentence.
+
+Where two have the same name, each says how many there are: `"North (1 of 2)"`
+and `"North (2 of 2)"`. If one goes, both names go, so neither is taken for the
+other. The rows of a table that has no names for them, such as a test on one
+line, are `"Row"`, or `"Row (1 of 2)"` and so on.
+
+Some names are Tally's own numbers, such as `"Cluster 1"`. Run again on other
+data, the first cluster can be a different group of people. Read those figures
+again when they change.
 
 ## Where a figure came from
 

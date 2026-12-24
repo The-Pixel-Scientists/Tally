@@ -24,7 +24,12 @@ FORMATS = ("text", "int", "n", "num", "num1", "num2", "num3", "num4", "pct", "p"
 
 
 def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
+    """plain: the label without a letter that was put to it. The letter goes
+    by place, so a document cannot know the column by it (figures.py). A row
+    has the same under "_plain"."""
     assert fmt in FORMATS, fmt
+    if extra.get("plain") == label:
+        del extra["plain"]
     return {"key": key, "label": label, "format": fmt, **extra}
 
 
@@ -171,6 +176,23 @@ class Result:
         # ({name, frame, known}).
         self.save: list[dict] = []
         self.new_file: dict | None = None
+        self.about = ""             # what the blocks written now are of, when an analysis takes several things in turn (each)
+
+    def each(self, things, called):
+        """Goes through what an analysis takes in turn, its measures say, and
+        notes on every block which one it is of. "Test" and "Effect size" are
+        written once for each, and one that cannot be worked out this time
+        must not leave its names to the next (figures.py)."""
+        try:
+            for thing in things:
+                self.about = called(thing)
+                yield thing
+        finally:
+            self.about = ""
+
+    def _add(self, block: dict) -> Result:
+        self.blocks.append({**block, "about": self.about} if self.about else block)
+        return self
 
     # -- blocks
     def heading(self, text: str) -> Result:
@@ -178,13 +200,11 @@ class Result:
         return self
 
     def table(self, title: str, columns: list[dict], rows: list[dict], footnotes: list[str] | None = None, **extra) -> Result:
-        self.blocks.append({"type": "table", "title": title, "columns": columns, "rows": clean(rows), "footnotes": [f for f in (footnotes or []) if f], **extra})
-        return self
+        return self._add({"type": "table", "title": title, "columns": columns, "rows": clean(rows), "footnotes": [f for f in (footnotes or []) if f], **extra})
 
     def sentence(self, text: str) -> Result:
         """The finding in plain words, written from a template."""
-        self.blocks.append({"type": "sentence", "text": text})
-        return self
+        return self._add({"type": "sentence", "text": text})
 
     def plain(self, text: str) -> Result:
         """The answer in everyday words, with the counts that carry it, for
@@ -205,8 +225,7 @@ class Result:
         return self
 
     def chart(self, chart: dict) -> Result:
-        self.blocks.append({"type": "chart", "chart": clean(chart)})
-        return self
+        return self._add({"type": "chart", "chart": clean(chart)})
 
     def extend(self, other: Result) -> Result:
         self.blocks.extend(other.blocks)

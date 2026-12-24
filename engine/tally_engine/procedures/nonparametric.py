@@ -108,7 +108,7 @@ def parse_numbers(text: str) -> list[float]:
 )
 def chisquare_gof(ctx, slots, o):
     res = Result("Chi-square goodness of fit")
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name])
         levels = ctx.levels(name, df[name])
         if len(levels) < 2:
@@ -162,7 +162,7 @@ def chisquare_gof(ctx, slots, o):
 def binomial_test(ctx, slots, o):
     res = Result("Binomial test")
     rows, counted = [], None
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name])
         levels = ctx.levels(name, df[name])
         if len(levels) != 2:
@@ -210,7 +210,7 @@ RUN_DRAWN = 200         # a runs chart shows this many cases: more, and a run is
 def runs_test(ctx, slots, o):
     res = Result("Runs test")
     rows = []
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         x = ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64")
         cut = float(np.median(x) if o["cut"] == "median" else x.mean())
         above = x >= cut
@@ -254,7 +254,7 @@ def normality(ctx, slots, o):
 
     res = Result("Tests of normality")
     rows = []
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         x = ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64")
         if len(x) < 4 or np.ptp(x) == 0:
             res.notice(f"{name} needs at least four cases that differ.", "warn")
@@ -272,7 +272,7 @@ def normality(ctx, slots, o):
     res.blocks.insert(0, Result("").table("Tests of normality", [col("variable", "", "text"), col("n", "N", "int"), col("ks", "Kolmogorov-Smirnov D", "num4"), col("ks_p", "p", "p"), col("sw", "Shapiro-Wilk W", "num4"), col("sw_p", "p", "p"), col("skew", "Skewness"), col("kurt", "Kurtosis")], rows,
                                           ["Kolmogorov-Smirnov p values use Lilliefors' correction and are not reported below .001 or above .2 exactly.", "Shapiro-Wilk is given for up to 5,000 cases."]).blocks[0])
     if o["chart"]:
-        for name in slots["vars"][:6]:
+        for name in res.each(slots["vars"][:6], ctx.short):
             x = ctx.frame([name], numeric=[name])[name].to_numpy(dtype="float64")
             h = histogram(ctx.short(name), x, x_label=ctx.short(name))
             if h:
@@ -296,7 +296,7 @@ def normality(ctx, slots, o):
 def mann_whitney(ctx, slots, o):
     res = Result("Mann-Whitney U test")
     by, pair = slots["by"][0], None
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         a, b = two_groups(ctx, df, by, o["group1"], o["group2"])
         pair = pair or (plain_code(a), plain_code(b))       # for the code, which shows the first measure
@@ -377,7 +377,7 @@ def dunn(groups: list[np.ndarray]) -> list[dict]:
 def kruskal_wallis(ctx, slots, o):
     res = Result("Kruskal-Wallis test")
     by = slots["by"][0]
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
         if len(levels) < 2:
@@ -442,7 +442,7 @@ def kruskal_wallis(ctx, slots, o):
 def median_test(ctx, slots, o):
     res = Result("Median test")
     by = slots["by"][0]
-    for name in slots["vars"]:
+    for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
         if not 2 <= len(levels) <= 50:
