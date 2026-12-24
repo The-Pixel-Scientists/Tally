@@ -30,6 +30,9 @@ The figures every analysis is checked against, and the R script that worked them
 - `make_classes_reference.R` and `classes_reference.json`: latent class analysis (flexmix, and the
   likelihood written out and climbed with `optim` where flexmix has no form for it), which
   `../test_latent.py` reads. Run on its own, like the design script. It takes about three minutes.
+- `make_syntax_reference.py` and `syntax_reference.json`: what PSPP, a free program that also reads
+  SPSS syntax, makes of the same commands on the same made-up answers, which `../test_syntax.py`
+  reads. Run with Python; needs `pspp` 2.0 (Ubuntu and Debian have it).
 
 R is needed only to run the script again. The tests themselves, on GitHub and on your computer, read
 `reference.json` and need no R.

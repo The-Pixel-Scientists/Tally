@@ -1,6 +1,9 @@
 """SPSS syntax used on the open file (syntax.py). The expected values are
 worked out by hand from IBM's Command Syntax Reference."""
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -29,6 +32,20 @@ def told(work, name):
 
 def column(work, name):
     return [None if pd.isna(x) else x for x in work.df[name]]
+
+
+REFERENCE = json.loads((Path(__file__).parent / "reference" / "syntax_reference.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("script", REFERENCE["scripts"], ids=lambda s: s["name"])
+def test_a_script_gives_what_pspp_gives(script):
+    """Every case of every variable, against another program that reads SPSS syntax (reference/make_syntax_reference.py)."""
+    w = used(script["text"], pd.DataFrame(REFERENCE["data"]), **{k: {"missing": v} for k, v in REFERENCE["missing"].items()})
+    assert not w.left and [n.lower() for n in w.df.columns] == [n.lower() for n in script["names"]]
+    for name, theirs in ({**REFERENCE["data"], **script["changed"]}).items():
+        if name in script["names"]:
+            ours = [None if x == "" else x for x in column(w, w.find(name))]
+            assert ours == [x if x is None or isinstance(x, str) else pytest.approx(x, abs=1e-8) for x in theirs], name
 
 
 def test_the_commands_of_a_page_of_syntax():
@@ -148,12 +165,15 @@ FILTER BY filter_$.""")
 
 @pytest.mark.parametrize("command, why", [
     ("COMPUTE x = CFVAR(q1, q2).", "no function that does what CFVAR does"), ("COMPUTE x = q9.", "There is no q9"), ("COMPUTE x = SYSMIS(q1).", "q1 has missing codes"),
-    ("COMPUTE x = (q1.", "Check its brackets"), ("COMPUTE town = 1.", "is text"), ("COMPUTE x = day.", "SPSS counts a date in seconds"), ("COMPUTE x = RND(q1, 0.5).", "one value"),
-    ("IF q1 = 1 x = 2.", "not in brackets"), ("WEIGHT BY q1.", "Weight cases"), ("FREQUENCIES VARIABLES=q1.", "An analysis"), ("RANK q1 /RANK INTO x.", "does not read this command"),
+    ("COMPUTE x = (q1.", "Check its brackets"), ("COMPUTE town = 1.", "is text"), ("COMPUTE x = day.", "SPSS counts a date in seconds"), ("COMPUTE x = RND(q1, 0.5, 2).", "another number of values"),
+    ("IF q1 = 1.", "a condition and what to do"), ("IF q1 = x = 2.", "a condition and what to do"), ("WEIGHT BY q1.", "Weight cases"), ("FREQUENCIES VARIABLES=q1.", "An analysis"), ("RANK q1 /RANK INTO x.", "does not read this command"),
     ("AUTORECODE q1 q2 /INTO x.", "not the same length"), ("AUTORECODE q1 /INTO q2.", "q2 is in this file already"), ("AUTORECODE q1 /INTO x /GROUP.", "begins GROUP"), ("AUTORECODE day /INTO x.", "day is a date"),
     ("COUNT x = q1 q9 (1).", "There is no q9"), ("COUNT x = q1 (1", "values to count"), ("COUNT x = q1 ().", "values to count"), ("COUNT x = q1 ('a').", "the old values are texts"), ("COUNT x = town (1 THRU 3).", "no ranges"),
     ("COUNT x = q1.", "expected “(”"), ("COUNT x = .", "does not say what to count"), ("COUNT town = q1 (1).", "cannot hold a count"),
-    ("DO IF (q1 = 1).\nCOMPUTE x = 1.\nEND IF.", "nothing inside is done"), ("TEMPORARY.\nCOMPUTE x = 1.", "next analysis")])
+    ("LOOP #i = 1 TO 3.\nCOMPUTE x = 1.\nEND LOOP.", "nothing inside is done"), ("DO IF (q9 = 1).\nCOMPUTE x = 1.\nEND IF.", "There is no q9 in this file. Nothing from here to END IF is done."),
+    ("DO IF q1 = 1.\nSELECT IF q2 = 1.\nEND IF.", "no place inside DO IF"), ("DO REPEAT v = q1 q2 /n = x.\nCOMPUTE n = v.\nEND REPEAT.", "not the same length"), ("DO REPEAT v = ALL.\nCOMPUTE x = v.\nEND REPEAT.", "over ALL"),
+    ("DO REPEAT v = 1 TO 1.5.\nCOMPUTE x = v.\nEND REPEAT.", "whole number"), ("DO REPEAT v = 1 TO 4000.\nCOMPUTE x = v.\nCOMPUTE x = v.\nEND REPEAT.", "more commands"), ("DO REPEAT.\nCOMPUTE x = 1.\nEND REPEAT.", "over nothing"),
+    ("TEMPORARY.\nDO IF q1 = 1.\nCOMPUTE x = 1.\nEND IF.", "next analysis"), ("TEMPORARY.\nCOMPUTE x = 1.", "next analysis")])
 def test_what_is_left_out_is_said_and_changes_nothing(command, why):
     w = used(command + "\nVARIABLE LABELS q3 'After'.", q1={"missing": [99]})
     assert any(why in x["why"] for x in w.left), w.left
@@ -201,13 +221,45 @@ def test_a_scratch_variable_is_never_a_real_one():
 
 
 def test_blocks_inside_blocks_and_macros_on_one_line():
-    w = used("DO IF (q1 = 1).\nDO IF (q2 = 1).\nCOMPUTE x = 1.\nEND IF.\nCOMPUTE y = 2.\nEND IF.\nCOMPUTE z = 3.")
+    w = used("LOOP #i = 1 TO 2.\nLOOP #j = 1 TO 2.\nCOMPUTE x = 1.\nEND LOOP.\nCOMPUTE y = 2.\nEND LOOP.\nCOMPUTE z = 3.")
     assert "z" in w.variables and not {"x", "y"} & set(w.variables)
     assert "z" in used("DEFINE !path () 'C:\\data' !ENDDEFINE.\nCOMPUTE z = 3.").variables
     assert "z" in used("DEFINE !two ()\nCOMPUTE x = 1.\nCOMPUTE y = 1. !ENDDEFINE.\nCOMPUTE z = 3.").variables
     for never in ("DO IF (q1 = 1).\nCOMPUTE x = 1.", "DEFINE !m ()\nCOMPUTE x = 1."):
         w = used("VAR LAB q1 'One'.\n" + never)
         assert "everything after it is left out" in w.left[-1]["why"] and w.left[-1]["line"] == 2 and "x" not in w.variables
+
+
+def test_what_do_repeat_did_is_said_once_for_each_line():
+    w = used("DO REPEAT v = q1 q2 q9 /n = a b c.\nCOMPUTE n = v * 2.\nVARIABLE LABELS n 'It is n, not v'.\nEND REPEAT.\nDO IF q1 = 1.\nCOMPUTE one = 1.\nEND IF.")
+    assert [(x["line"], x["say"]) for x in w.done] == [(2, "a made. And 1 more like it, from DO REPEAT."), (3, "1 variable labelled. And 1 more like it, from DO REPEAT."),
+                                                      (6, "one made. Only for the cases that DO IF chooses.")]
+    assert [(x["line"], x["command"]) for x in w.left] == [(2, "COMPUTE"), (3, "VARIABLE LABELS")] and told(w, "a")["label"] == "It is n, not v", "nothing in quotes is a stand-in"
+
+
+def test_do_repeat_takes_its_lists_as_they_are():
+    pairs = used("COMPUTE same = 0.\nDO REPEAT a = q1 q1 q2 /b = q2 q3 q3 /k = 1 2 4.\nIF (a = b) same = same + k.\nEND REPEAT.", pd.DataFrame({"q1": [1.0, 1, 1, 2], "q2": [1.0, 2, 3, 1], "q3": [1.0, 1, 3, 1]}))
+    assert column(pairs, "same") == [7, 2, 4, 4] and not pairs.left, "a variable named twice is there twice"
+    w = used("COMPUTE #a = 0.\nCOMPUTE #b = 0.\nDO REPEAT s = #a #b /v = id sex.\nCOMPUTE s = v * 2.\nEND REPEAT.\nCOMPUTE t = #a + #b.")
+    assert column(w, "t") == [4, 8, 10, 10, 28, None] and [v for v in w.variables if "scratch" in v] == [], "a #name is the one made before"
+    w = used("DO REPEAT i = 1 TO 1000.\nDO REPEAT j = 1 TO 4000.\nCOMPUTE x = j.\nEND REPEAT.\nEND REPEAT.")
+    assert all("more commands" in x["why"] for x in w.left) and len(w.done) <= 1, "one inside another counts too"
+
+
+def test_sums_with_dates_are_left_out_and_the_rest_is_not():
+    """(b - a) / 86400 is days in SPSS, which counts a date in seconds. Tally's b - a is days already."""
+    df = pd.DataFrame({"a": pd.to_datetime(["2024-01-31", "2024-02-01", None]), "b": pd.to_datetime(["2024-02-29", "2024-01-01", "2024-01-01"]), "q": [1.0, 2, 3]})
+    for text in ("COMPUTE x = (b - a) / 86400.", "COMPUTE x = b - a.", "IF b - a > 2592000 x = 1.", "IF (q = 1) x = b - a.", "COMPUTE x = MAX(a, b).", "COMPUTE x = -a.", "DO IF (b - a) > 5.\nCOMPUTE x = 1.\nEND IF.", "SELECT IF (b - a > 2592000)."):
+        w = used(text, df)
+        assert "counts a date in seconds" in w.left[0]["why"] and "x" not in w.variables and w.meta["filter"] is None, text
+    assert "compared with a number" in used("IF a > 13000000000 x = 1.", df).left[0]["why"]
+    w = used("COMPUTE late = (b > a).\nCOMPUTE none = MISSING(a).\nCOMPUTE n = NVALID(a, b, q).", df)
+    assert (column(w, "late"), column(w, "none"), column(w, "n")) == ([1, 0, None], [0, 0, 1], [3, 3, 2]) and not w.left
+
+
+def test_recode_adds_to_a_variable_made_in_the_same_syntax():
+    """IBM's reference: for one that is there already, what no rule names is not changed."""
+    assert column(used("RECODE q1 (1=1) (2=2) INTO r.\nRECODE q2 (1=9) (2=8) INTO r."), "r") == [1, 2, None, 8, 9, None]
 
 
 def test_a_variable_made_in_steps_is_described_by_what_it_ends_as():

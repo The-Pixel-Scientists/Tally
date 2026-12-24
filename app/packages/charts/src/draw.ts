@@ -62,10 +62,16 @@ const NARROWEST = 7;
 const LEAN = 65;
 const LEANT = 20;
 
+/** A word in pieces of at most this many letters. */
+function pieces(word: string, most: number): string[] {
+  const letters = [...word];
+  return Array.from({ length: Math.ceil(letters.length / most) }, (_, i) => letters.slice(i * most, (i + 1) * most).join(''));
+}
+
 /** Words on lines of at most this many letters; a word too long for a line is broken. */
 function wrap(name: string, most: number): string[] {
   const lines = [''];
-  for (const word of name.split(' ').flatMap((w) => w.match(new RegExp(`.{1,${most}}`, 'gu')) ?? [])) {
+  for (const word of name.split(' ').flatMap((w) => pieces(w, most))) {
     const last = lines.at(-1)!;
     if (last && last.length + 1 + word.length > most) lines.push(word);
     else lines[lines.length - 1] = last ? `${last} ${word}` : word;

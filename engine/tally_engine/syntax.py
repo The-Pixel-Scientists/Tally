@@ -13,6 +13,7 @@ whole file or, to show what would happen, on its first cases.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 
@@ -20,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from .datasets import NAME_RE, Problem, apply_missing, build_variables, clean_name, code_key, count_answers, missing_mask, safe_var_name
-from .expressions import FormulaError, evaluate
+from .expressions import FormulaError, evaluate, parse
 from .expressions import mask as formula_mask
 
 MOST_TEXT = 4 * 1024 * 1024
@@ -154,7 +155,7 @@ def read(text) -> list[dict]:
 
 def needs_data(commands: list[dict]) -> bool:
     """Whether any command reads or writes the data, and not only what is said of it."""
-    return any(c["name"] in READS and c["name"] not in DESCRIBES for c in commands)
+    return any(c["name"] == "DO IF" or c["name"] in READS and c["name"] not in DESCRIBES for c in commands)
 
 
 # ---------------------------------------------------------------- a command as its words
@@ -248,9 +249,60 @@ def several(n: int, thing: str = "variable") -> str:
 
 FUNCTIONS = {"ABS": "abs", "SQRT": "sqrt", "EXP": "exp", "LN": "ln", "LG10": "log10", "TRUNC": "trunc", "MIN": "min", "MAX": "max", "MEAN": "mean", "SUM": "sum", "SD": "sd",
              "MEDIAN": "median", "NVALID": "nvalid", "NMISS": "nmiss", "MISSING": "missing", "ANY": "any", "RANGE": "range"}
-ONE = {"ABS", "SQRT", "EXP", "LN", "LG10", "TRUNC", "MISSING", "SYSMIS", "RND"}         # take one value here: a second means something else in SPSS
+ONE = {"ABS", "SQRT", "EXP", "LN", "LG10", "MISSING", "SYSMIS"}         # take one value here: a second means something else in SPSS
 WORDS = {"AND": "and", "OR": "or", "NOT": "not", "EQ": "=", "NE": "!=", "LT": "<", "LE": "<=", "GT": ">", "GE": ">="}
 SIGNS = {"=": "=", "<>": "!=", "~=": "!=", "~": "not", "&": "and", "|": "or", **{s: s for s in ("<", ">", "<=", ">=", "+", "-", "*", "/", "**", "(", ")", ",")}}
+
+
+MOST_REPEATED = 5000        # commands all the DO REPEATs of one syntax may come to, one inside another included
+
+
+def repeated(c: dict, body: list[dict], among, most: int = MOST_REPEATED) -> list[list[dict]]:
+    """The commands of a DO REPEAT, once for each round, with its stand-ins
+    replaced: DO REPEAT v = q1 TO q3 /n = 1 TO 3. among(names): the variables
+    of the file from one to another, or None when there are none so called.
+    most: how many commands it may come to."""
+    r, stands = Reader(c["rest"]), {}
+    while r:
+        if r.sign("/"):
+            continue
+        kind, name = r.take()
+        if kind != "name" or str(name).upper() in stands:
+            raise NotRead("What stands for what could not be read.")
+        r.need("=")
+        given: list[str] = []
+        while r and not r.sign("/"):
+            if r.sign(","):
+                continue
+            if r.peek()[0] == "name":
+                names = r.names()
+                if [n.upper() for n in names] == ["ALL"]:
+                    raise NotRead("Tally does not repeat over ALL. List the variables.")
+                given += among(names) or _stretch(names)
+                continue
+            v = r.value()
+            if v is None:
+                raise NotRead("What stands for what could not be read.")
+            if isinstance(v, float) and r.word("TO"):
+                last = r.value()
+                if not isinstance(last, float) or not (v.is_integer() and last.is_integer() and 0 <= last - v < MOST_REPEATED):
+                    raise NotRead("A run of numbers goes from one whole number up to another.")
+                given += [str(n) for n in range(int(v), int(last) + 1)]
+            else:
+                given.append(code_key(v) if isinstance(v, float) else "'" + v.replace("'", "''") + "'")
+        stands[str(name).upper()] = given
+    rounds = {len(g) for g in stands.values()}
+    if len(rounds) != 1 or not min(rounds):
+        raise NotRead("Its lists are not the same length." if stands else "It repeats over nothing.")
+    if len(body) * max(rounds) > most:
+        raise NotRead("It comes to more commands than Tally can do at once.")
+
+    def put(text: str, n: int) -> str:
+        def swap(m: re.Match) -> str:
+            bare = m[0].rstrip(".") or m[0]
+            return stands[bare.upper()][n] + m[0][len(bare):] if m.lastgroup == "name" and bare.upper() in stands else m[0]
+        return TOKEN.sub(swap, text)
+    return [[{**x, "rest": put(x["rest"], n)} for x in body] for n in range(max(rounds))]
 
 
 class Work:
@@ -265,6 +317,8 @@ class Work:
         self.mine: set[str] = set()             # variables this syntax made, whose measure and decimals follow their values ...
         self.said: set[tuple[str, str]] = set() # ... unless it has said what they are: (variable, "measure" or "decimals")
         self.by = (meta.get("filter") or {}).get("expr")        # the filter FILTER BY sets and FILTER OFF clears
+        self.repeats = 0                        # how many commands DO REPEAT has come to so far
+        self.where: pd.Series | None = None     # inside DO IF: the cases its commands are for
         self.kept: list[dict] = []              # what SELECT IF has kept, which nothing brings back
         self.done: list[dict] = []
         self.left: list[dict] = []
@@ -287,8 +341,9 @@ class Work:
                 return lower[wanted.lower()]
         return None
 
-    def expand(self, names: list[str]) -> tuple[list[str], list[str]]:
-        """(the variables a list means, the names that are not in the file). "a TO c" is every variable from a to c."""
+    def expand(self, names: list[str], again: bool = False) -> tuple[list[str], list[str]]:
+        """(the variables a list means, the names that are not in the file). "a TO c" is every variable from a to c.
+        again: one that is named twice is there twice."""
         order, found, absent = [v for v in self.variables if v not in self.scratch], [], []
         i = 0
         while i < len(names):
@@ -308,7 +363,7 @@ class Work:
             else:
                 absent.append(names[i])
             i += 1
-        return list(dict.fromkeys(found)), absent
+        return found if again else list(dict.fromkeys(found)), absent
 
     def every(self, names: list[str]) -> list[str]:
         """The variables of a list that must all be there."""
@@ -386,9 +441,11 @@ class Work:
         self.finish()
 
     def each(self, commands: list[dict]) -> None:
-        opened, block, depth, briefly, dataset = False, None, 0, False, None
-        for c in commands:
+        opened, block, depth, briefly, dataset, past = False, None, 0, False, None, 0
+        for at, c in enumerate(commands):
             name = c["name"]
+            if at < past:
+                continue
             if block:
                 depth += (name == block["name"]) - (name == BLOCKS[block["name"]])
                 block = block if depth else None
@@ -396,6 +453,10 @@ class Work:
             if c.get("open"):
                 self.leave(c, f"Nothing says where it ends ({dict(RAW)[name]}), so everything after it is left out.")
                 return
+            if name in ("DO IF", "DO REPEAT") and not briefly and (end := self.end_of(commands, at)):
+                opened, past = True, end + 1
+                (self.do_do_if if name == "DO IF" else self.do_do_repeat)(c, commands[at + 1:end])
+                continue
             if name in BLOCKS and name not in OPENS:
                 block, depth = c, 1
                 self.leave(c, f"Commands between {name} and {BLOCKS[name]} are not read, so nothing inside is done.")
@@ -425,17 +486,93 @@ class Work:
                 self.leave(c, "It holds only for the next analysis (TEMPORARY).")
             elif name in ELSEWHERE:
                 self.leave(c, ELSEWHERE[name])
+            elif self.where is not None and name in ("SELECT IF", "FILTER", "USE ALL", "AUTORECODE", "RENAME VARIABLES"):
+                self.leave(c, "SPSS does this to every case or none, so it has no place inside DO IF.")
             elif name in READS:
                 try:
                     say = getattr(self, "do_" + name.lower().replace(" ", "_"))(c)
                     if say:
-                        self.done.append({"line": c["line"], "command": name, "say": say})
+                        self.done.append({"line": c["line"], "command": name, "say": say if self.where is None or name not in ("COMPUTE", "IF", "RECODE", "COUNT") else f"{say} Only for the cases that DO IF chooses."})
                 except (NotRead, FormulaError, Problem) as e:
                     self.leave(c, str(e))
             else:
                 self.leave(c, "Tally does not read this command.")
         if block:
             self.leave(block, f"Nothing says where it ends ({BLOCKS[block['name']]}), so everything after it is left out.")
+
+    @staticmethod
+    def end_of(commands: list[dict], at: int) -> int | None:
+        """Where the block that opens at this command ends, others like it inside it counted."""
+        first, last, depth = commands[at]["name"], BLOCKS[commands[at]["name"]], 0
+        for i in range(at, len(commands)):
+            depth += (commands[i]["name"] == first) - (commands[i]["name"] == last)
+            if not depth:
+                return i
+        return None
+
+    def do_do_repeat(self, c: dict, body: list[dict]) -> None:
+        """Each round's commands, one round after another, and then said once
+        for each line of the syntax rather than once for each round."""
+        def among(names):
+            found, absent = self.expand(names, again=True)
+            return None if absent else [self.scratch.get(n, n) for n in found]      # a #name as the syntax has it
+        try:
+            rounds = repeated(c, body, among, MOST_REPEATED - self.repeats)
+            self.repeats += len(rounds) * len(body)
+        except NotRead as e:
+            return self.leave(c, f"{e} Nothing inside is done.")
+        done, left, self.done, self.left = self.done, self.left, [], []
+        for commands in rounds:
+            self.each(commands)
+        for before, now in ((done, self.done), (left, self.left)):
+            lines: dict[tuple, list[dict]] = {}
+            for x in now:
+                lines.setdefault((x["line"], x["command"]), []).append(x)
+            for alike in lines.values():
+                key = "say" if "say" in alike[0] else "why"
+                more = len(alike) - 1
+                before.append({**alike[0], key: alike[0][key] + (f" And {more:,} more like it, from DO REPEAT." if more else "")})
+        self.done, self.left = done, left
+
+    def do_do_if(self, c: dict, body: list[dict]) -> None:
+        """DO IF, ELSE IF and ELSE: each case goes to the first whose
+        condition holds. As in SPSS, a case whose condition cannot be told,
+        because an answer in it is missing, goes to none of them."""
+        parts, depth = [(c, [])], 0
+        for x in body:
+            depth += (x["name"] == "DO IF") - (x["name"] == "END IF")
+            if not depth and x["name"] in ("ELSE IF", "ELSE"):
+                parts.append((x, []))
+            else:
+                parts[-1][1].append(x)
+        outer = self.where
+        waiting = outer if outer is not None else pd.Series(True, index=self.df.index)
+        for i, (head, commands) in enumerate(parts):
+            try:
+                if head["name"] == "ELSE":
+                    here = waiting
+                    waiting = pd.Series(False, index=waiting.index)
+                else:
+                    r = Reader(head["rest"])
+                    words, used = self.formula(r)
+                    if r:
+                        raise NotRead("The condition could not be read. Check its brackets.")
+                    said = pd.to_numeric(evaluate(words, self.data(used)).astype("float64"), errors="coerce")
+                    here = waiting & said.notna() & (said != 0)
+                    waiting = waiting & (said == 0)
+            except (NotRead, FormulaError, Problem, ValueError, TypeError) as e:
+                self.leave(head, f"{e} Nothing from here to END IF is done.")
+                break
+            self.where = here
+            self.each(commands)
+            self.where = outer
+        self.where = outer
+
+    def only_here(self, new: pd.Series, name: str | None) -> pd.Series:
+        """New values for the cases DO IF chose; the others keep what they had, or nothing."""
+        if self.where is None:
+            return new
+        return new.where(self.where, self.df[name] if name else np.nan if pd.api.types.is_numeric_dtype(new) else None)
 
     def leave(self, c: dict, why: str) -> None:
         self.left.append({"line": c["line"], "command": c["name"], "why": self.shown(why)})
@@ -649,6 +786,11 @@ class Work:
                 if v not in SIGNS:
                     raise NotRead(f"“{v}” has no meaning here that Tally knows.")
                 deep += (v == "(") - (v == ")")
+                if v == "**":           # 2 ** 3 ** 2 goes from left to right in SPSS, and the other way here
+                    at = _operand(out)
+                    if at and out[at - 1] == "**":
+                        out.insert(_operand(out[:at - 1]), "(")
+                        out.append(")")
                 out.append(SIGNS[v])
             elif r.peek() == ("sign", "(") and str(v).upper() not in WORDS:
                 r.take()
@@ -669,12 +811,24 @@ class Work:
             raise NotRead("The formula could not be read. Check its brackets.")
         if until:
             r.need(until)
-        return " ".join(out), used
+        words = " ".join(out)
+        self.no_sums_with_dates(words, used)
+        return words, used
+
+    def no_sums_with_dates(self, words: str, used: list[str]) -> None:
+        """SPSS holds a date as seconds, so (b - a) / 86400 is the days
+        between two; Tally's b - a is days already. One date may be compared
+        with another, or be there or not, which comes to the same in both."""
+        dates = {u for u in used if self.variables[u]["type"] == "date"}
+        for n in ast.walk(parse(words)) if dates else ():
+            into = [n.left, n.right] if isinstance(n, ast.BinOp) else [n.operand] if isinstance(n, ast.UnaryOp) else n.args if isinstance(n, ast.Call) and n.func.id not in ("missing", "nvalid", "nmiss", "any", "range") else []
+            if any(isinstance(x, ast.Name) and x.id in dates for x in into):
+                raise NotRead("SPSS counts a date in seconds, and Tally does not, so a formula with a date is left out.")
 
     def call(self, name: str, r: Reader) -> tuple[str, list[str]]:
         """A function and what is in its brackets, already open."""
         plain, _, least = name.partition(".")
-        if plain not in FUNCTIONS and plain not in ("RND", "MOD", "SYSMIS") or least and (not least.isdigit() or plain not in ("MEAN", "SUM", "SD", "MIN", "MAX", "MEDIAN")):
+        if plain not in FUNCTIONS and plain not in ("RND", "MOD", "SYSMIS", "VARIANCE") or least and (not least.isdigit() or plain not in ("MEAN", "SUM", "SD", "VARIANCE", "MIN", "MAX", "MEDIAN")):
             raise NotRead(f"Tally has no function that does what {name} does.")
         given, used = [], []
         while not r.sign(")"):
@@ -698,11 +852,16 @@ class Work:
                 raise NotRead("The formula could not be read. Check its brackets.")
             given.append(words)
             used += more
-        if not given or (plain in ONE and len(given) != 1) or (plain == "RANGE" and len(given) != 3) or (plain == "MOD" and len(given) != 2):
+        if not given or (plain in ONE and len(given) != 1) or (plain == "RANGE" and (len(given) < 3 or len(given) % 2 == 0)) or (plain in ("RND", "TRUNC") and len(given) > 2) or (plain == "MOD" and len(given) != 2):
             raise NotRead(f"Tally reads {plain} only with {'one value' if plain in ONE else 'another number of values'} in its brackets.")
         x = given[0]
-        if plain == "RND":              # halves go away from nought in SPSS
-            return f"if(({x}) < 0, -round(-({x})), round({x}))", used
+        if plain in ("RND", "TRUNC"):   # a second value is what to round to a multiple of
+            by = given[1] if len(given) == 2 else ""
+            x = f"({x}) / ({by})" if by else x
+            whole = f"{'round' if plain == 'RND' else 'trunc'}({x})"
+            return f"({whole} * ({by}))" if by else whole, used
+        if plain == "RANGE" and len(given) > 3:
+            return "(" + " or ".join(f"range({x}, {lo}, {hi})" for lo, hi in zip(given[1::2], given[2::2])) + ")", used
         if plain == "MOD":              # and what is left over keeps the sign of what was divided
             return f"if(({x}) < 0, -mod(-({x}), {given[1]}), mod({x}, {given[1]}))", used
         if plain == "SYSMIS":
@@ -710,7 +869,7 @@ class Work:
             if v is None or v.get("missing") or v.get("missing_range"):
                 raise NotRead(f"SYSMIS tells a blank from a missing code, and a formula in Tally does not. {x} has missing codes.")
             return f"missing({x})", used
-        inside = f"{FUNCTIONS[plain]}({', '.join(given)})"
+        inside = f"(sd({', '.join(given)}) ** 2)" if plain == "VARIANCE" else f"{FUNCTIONS[plain]}({', '.join(given)})"
         if least and int(least) > 1:
             return f"if(nvalid({', '.join(given)}) >= {int(least)}, {inside})", used
         return inside, used
@@ -738,6 +897,7 @@ class Work:
             raise NotRead("SPSS counts a date in seconds, and Tally does not, so a formula with a date is left out.")
         if (was["type"] == "text") != text if was else text:
             raise NotRead(f"{target} {'is not a text variable' if text else 'is text'}, so it cannot hold the result.")
+        value = self.only_here(value, into)
         if condition:
             value = value.where(formula_mask(condition[0], self.data(condition[1])), self.df[into] if into else np.nan)
         self.put(into or self.new_name(str(target)), value, decimals=None)
@@ -746,10 +906,23 @@ class Work:
         return f"{self.shown(into or self.made[str(target).lower()])} {'changed' if was else 'made'}{' where the condition holds' if condition else ''}."
 
     def do_if(self, c):
+        """IF condition target = value. The brackets round the condition may
+        be left out, so it ends where a name follows something that is whole
+        already, with an equals sign after it."""
         r = Reader(c["rest"])
-        if r.sign("("):
-            return self.do_compute(c, self.formula(r, ")"), r)
-        raise NotRead("The condition is not in brackets.")
+
+        def whole(kind, v) -> bool:
+            return kind in ("number", "text") or (kind, v) == ("sign", ")") or kind == "name" and str(v).upper() not in WORDS
+        end = next((i for i in range(1, len(r.all) - 1) if r.all[i][0] == "name" and str(r.all[i][1]).upper() not in WORDS
+                    and r.all[i + 1] == ("sign", "=") and whole(*r.all[i - 1])), None)
+        if end is None:
+            raise NotRead("It could not be read as a condition and what to do.")
+        first, r.at = Reader(""), end
+        first.all = r.all[:end]
+        condition = self.formula(first)
+        if first:
+            raise NotRead("The condition could not be read. Check its brackets.")
+        return self.do_compute(c, condition, r)
 
     # -- which cases
 
@@ -804,18 +977,18 @@ class Work:
             found = self.every(names)
             if not rules or into and len(into) != len(found):
                 raise NotRead("It has no rules." if not rules else "The two lists of variables are not the same length.")
-            clash = [i for i in into if self.find(i) and self.find(i) not in self.empty]
+            clash = [i for i in into if self.find(i) and self.find(i) not in self.empty | self.mine]        # one made here can be added to
             if clash:
                 raise NotRead(f"{listed(clash)} {'is' if len(clash) == 1 else 'are'} in this file already.")
             for i, name in enumerate(found):
                 target = into[i] if into else None
                 given = self.find(target) if target else name
-                out = self.recoded(name, rules, kept=not target)
+                out = self.recoded(name, rules, kept=not target, into=self.df[given] if target and given else None)
                 if not target or given:
                     kind = self.variables[given]["type"]
                     if (kind == "text") == pd.api.types.is_numeric_dtype(out):
                         raise NotRead(f"{given} is {'text' if kind == 'text' else 'a number'}, and the new values are not.")
-                ready.append((given, target, out))
+                ready.append((given, target, self.only_here(out, given)))
         for given, target, out in ready:
             self.put(given or self.new_name(target), out)
         new = sum(1 for _, target, _ in ready if target)
@@ -884,10 +1057,11 @@ class Work:
                 hit |= (s.str.rstrip() == x) if text and s.notna().any() else (s == x)
         return hit.fillna(False).astype(bool)
 
-    def recoded(self, name: str, rules: list, kept: bool) -> pd.Series:
+    def recoded(self, name: str, rules: list, kept: bool, into: pd.Series | None = None) -> pd.Series:
         """The new values, each case by the first rule it meets. As in SPSS,
         a range takes in missing codes but not blanks, and ELSE takes in both.
-        kept: a value no rule names stays as it is, and is otherwise blank."""
+        kept: a value no rule names stays as it is, and is otherwise blank, or
+        what into has when that variable is there already."""
         s = self.df[name]
         text = self.variables[name]["type"] == "text"
         hits = [self.held(name, look) for look, _ in rules]
@@ -897,6 +1071,8 @@ class Work:
         if any(isinstance(n, str) != to_text for n in new) or (copies and to_text != text):
             raise NotRead("Its new values are partly texts and partly numbers.")
         out = s.copy() if kept else pd.Series([None if to_text else np.nan] * len(s), index=s.index, dtype="object" if to_text else "float64")
+        if into is not None and pd.api.types.is_numeric_dtype(into) != to_text:
+            out = into.copy()
         done = pd.Series(False, index=s.index)
         for hit, (_, to) in zip(hits, rules):
             hit = hit & ~done
@@ -932,7 +1108,7 @@ class Work:
             into = self.find(str(target))
             if into and self.variables[into]["type"] != "number":
                 raise NotRead(f"{target} is not a number, so it cannot hold a count.")
-            ready.append((into, str(target), total))
+            ready.append((into, str(target), self.only_here(total, into)))
         for into, target, total in ready:
             self.put(into or self.find(target) or self.new_name(target), total, decimals=0, measure="scale")
         return f"{listed([self.shown(self.find(target)) for _, target, _ in ready])} counted."
@@ -987,6 +1163,16 @@ class Work:
                      values={code_key(i): labels.get(code_key(x), code_key(x)) for x, i in coded.items()}, missing=[coded[x] for x in codes])
         return f"{several(len(into))} made: the answers in order as codes, with the old answers as labels." + (
             f" Blank texts stay blank, and 1 is left free for them in {listed(shifted)}, so the codes are SPSS's." if shifted else "")
+
+
+def _operand(out: list[str]) -> int:
+    """Where the last whole value of a formula, in words, begins."""
+    deep = 0
+    for i in range(len(out) - 1, -1, -1):
+        deep += (out[i] == ")") - (out[i] == "(")
+        if not deep:
+            return i
+    return 0
 
 
 def _stretch(names: list[str]) -> list[str]:

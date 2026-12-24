@@ -80,6 +80,34 @@ def test_a_test_on_a_missing_value_is_missing():
         assert not mask(formula, df)[2], f"Select cases must not pick up a case that {formula} cannot be said of"
 
 
+def test_one_of_a_list_that_holds_variables():
+    df = pd.DataFrame({"q1": [1.0, 2, 3, None, 5], "q2": [1.0, 1, None, 1, None], "q3": [0.0, 2, 4, 1, None], "t": ["a", "b", "c", None, "e"], "u": ["a", "x", None, "d", "e"]})
+    for formula, want in (("any(q1, q2, q3)", [1, 1, 0, None, None]), ("q1 in (q2, q3)", [1, 1, 0, None, None]), ("q1 not in (q2, q3)", [0, 0, 1, None, None]), ("any(1, q1, q2, q3)", [1, 1, 0, 1, 0]),
+                          ("q1 in (q2, 3)", [1, 0, 1, None, 0]), ("t in (u, 'b')", [1, 1, 0, None, 1]), ("any('a', t, u)", [1, 0, 0, 0, 0]), ("range(q1, q2, q3)", [0, 1, None, None, None]), ("any(2, 1, 2)", [1] * 5)):
+        assert [None if pd.isna(v) else v for v in evaluate(formula, df)] == want, formula
+
+
+def test_a_formula_with_dates_counts_days_or_says_no():
+    df = pd.DataFrame({"a": pd.to_datetime(["2024-01-31", "2023-12-25", None]), "b": pd.to_datetime(["2024-02-29", None, "2024-01-01"]), "n": [1.0, 2, None], "t": ["a", None, "bc"], "u": ["A", "x", "d"]})
+    for formula, want in (("b - a", [29, None, None]), ("days_between(a, b)", [29, None, None]), ("range(a, '2024-01-01', '2024-12-31')", [1, 0, None]), ("a in ('2024-01-31', b)", [1, 0, None]), ("nvalid(a, b, n, t)", [4, 2, 2]),
+                          ("nmiss(a, b, n, t)", [0, 2, 2]), ("contains(u, t)", [1, None, 0]), ("n in (2)", [0, 1, None]), ("(-8) ** (1 / 3)", [None] * 3), ("ln(0)", [None] * 3), ("if(missing(n / 0), 5, 1)", [5, 5, 5])):
+        assert [None if pd.isna(v) else v for v in evaluate(formula, df)] == want, formula
+    for formula, why in (("b + 1", "days_between"), ("mean(a, b)", "days_between"), ("round(a)", "days_between"), ("not a", "days_between"), ("number(a)", "days_between"), ("year(n)", "where a date is needed"), ("days_between(n, a)", "where a date is needed"),
+                         ("ntile(n, 0)", "at least one group"), ("lag(3)", "give it one"), ("substr(t, 0, 2)", "from 1"), ("mean()", "wrong number of values")):
+        with pytest.raises(FormulaError, match=why):
+            evaluate(formula, df)
+
+
+def test_rounding_is_what_a_person_would_do():
+    """Halves go away from nought, as in SPSS and Excel, and a sum the computer holds a hair short of a whole number has reached it."""
+    df = pd.DataFrame({"x": [0.58, 1.005, -2.5, 2.5, -0.3, 57.9999, 9007199254740991, 4503599627370497, np.nan, np.inf]})
+    long = [9007199254740991, 4503599627370497, None, None]
+    for formula, want in (("round(x)", [1, 1, -3, 3, 0, 58, *long]), ("trunc(x)", [0, 1, -2, 2, 0, 57, *long]), ("trunc(x * 100)", [58, 100, -250, 250, -30, 5799]), ("round(x, 2)", [0.58, 1.01, -2.5, 2.5, -0.3, 58])):
+        got = [None if pd.isna(v) else v for v in evaluate(formula, df)]
+        assert got[: len(want)] == want, formula
+    assert not np.signbit(evaluate("round(x)", df)[4]), "nought has no minus"
+
+
 @pytest.mark.parametrize("bad", ["__import__('os').system('id')", "a.real", "(lambda: 1)()", "a[0]", "[x for x in a]", "open('f')", "a; b", "f'{a}'", "exec('1')", "nosuch + 1"])
 def test_formulas_refuse_anything_but_arithmetic(bad):
     with pytest.raises(FormulaError):

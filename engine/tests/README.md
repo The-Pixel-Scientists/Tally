@@ -66,6 +66,9 @@ a minute and need no R.
   weight) get none; each remedy puts its finding right and is undone like any change; the answer is
   kept until the file changes; nothing the check reads reaches a log; and a file read a few
   variables at a time gets the findings the same file gets held whole.
+- `test_syntax.py`: SPSS syntax used on a file, against figures worked out by hand from IBM's reference
+  and, case by case, against PSPP (`reference/syntax_reference.json`, written by
+  `reference/make_syntax_reference.py`). Also what is left out, and that it says why.
 - `test_replay.py`: the Python script a result is downloaded as. It comes with every result; run on
   its own, in a fresh Python, against the Parquet download, it prints the page's figures; one script
   for several results runs each as the file was being read at the time; and no file name, label or
