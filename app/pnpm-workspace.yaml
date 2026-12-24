@@ -3,3 +3,14 @@
 packages:
   - .
   - packages/*
+
+# Against packages that turn out to be malicious: none under seven days old,
+# as in .github/dependabot.yml (a security fix that cannot wait goes under
+# minimumReleaseAgeExclude); none whose publisher proves less about where it
+# came from than before (which says nothing of a version that has been out for
+# a year); and none fetched from anywhere but the registry by
+# another package.
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
+trustPolicyIgnoreAfter: 525600
+blockExoticSubdeps: true
