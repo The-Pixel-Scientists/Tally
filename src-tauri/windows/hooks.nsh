@@ -11,8 +11,40 @@
   Pop $0
 !macroend
 
+; Version 0.1.1 and earlier were called Tally, and Tauri's installer finds an
+; older copy by its name. Take that copy out first: left in place, it would
+; offer the same update again, and uninstalling it later would take this one
+; out of "Open with". People's files are not in its folder and stay. Other
+; programs are called Tally too, so only a folder with our pyembed counts.
+!macro TALLY_REMOVE_FORMER
+  Push $R0
+  Push $R1
+  ReadRegStr $R0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tally" "InstallLocation"
+  StrCpy $R1 $R0 1
+  ${If} $R1 == "$\""
+    StrCpy $R0 $R0 -1 1
+  ${EndIf}
+  ${If} $R0 != ""
+  ${AndIf} ${FileExists} "$R0\pyembed\*.*"
+  ${AndIf} ${FileExists} "$R0\uninstall.exe"
+    ; _?= keeps it in its folder, so that ExecWait waits for the end of it
+    ExecWait '"$R0\uninstall.exe" /S _?=$R0' $R1
+    ${If} $R1 = 0
+      Delete "$R0\uninstall.exe"
+      RMDir /r "$R0\pyembed"
+      RMDir "$R0"
+      ; An update makes no shortcuts, because it expects to find the old ones
+      StrCpy $UpdateMode 0
+    ${EndIf}
+    SetOutPath $INSTDIR
+  ${EndIf}
+  Pop $R1
+  Pop $R0
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro TALLY_STOP_ENGINE
+  !insertmacro TALLY_REMOVE_FORMER
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

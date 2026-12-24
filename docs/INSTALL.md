@@ -70,8 +70,9 @@ certificate. An update installs without the warnings above, unless Smart App Con
 is on. The `.deb` and `.rpm` do not update themselves: download the next one.
 [Updates](../src-tauri/UPDATES.md) says how to switch the check off.
 
-If you tried version 0.1.1 or earlier, uninstall it first. It was called Tally, so
-Windows and macOS would keep both. Your projects and settings stay.
+If you tried version 0.1.1 or earlier, it was called Tally. On Windows and Linux the
+new one takes its place. On a Mac, move the old **Tally** from **Applications** to the
+Bin. Your projects and settings stay either way.
 
 ## Check the file
 

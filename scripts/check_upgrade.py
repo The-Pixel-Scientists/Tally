@@ -36,6 +36,8 @@ from pathlib import Path
 IDENTIFIER = "org.thepixelscientists.tally"
 PRODUCT = "Fairfold Tally"
 PACKAGE = "fairfold-tally"
+# What version 0.1.1 and earlier were called: a copy left behind counts as a second one
+FORMER = ("Tally", "tally")
 MARKER = "upgrade-marker.txt"
 
 
@@ -77,7 +79,7 @@ def windows_entries(hives) -> list[dict[str, str]]:
                         display = winreg.QueryValueEx(entry, "DisplayName")[0]
                     except OSError:
                         continue
-                    if display != PRODUCT:
+                    if display not in (PRODUCT, FORMER[0]):
                         continue
                     try:
                         version = winreg.QueryValueEx(entry, "DisplayVersion")[0]
@@ -106,12 +108,14 @@ def registered(fmt: str) -> list[str]:
             with open(app / "Contents" / "Info.plist", "rb") as handle:
                 versions.append(plistlib.load(handle)["CFBundleShortVersionString"])
         return versions
-    if fmt == "deb":
-        out = subprocess.run(["dpkg-query", "-W", "-f", "${Version}\n", PACKAGE], capture_output=True, text=True)
-        return [line for line in out.stdout.split() if line]
-    if fmt == "rpm":
-        out = subprocess.run(["rpm", "-q", "--qf", "%{VERSION}\n", PACKAGE], capture_output=True, text=True)
-        return [line for line in out.stdout.split() if line]
+    if fmt in ("deb", "rpm"):
+        ask = ["dpkg-query", "-W", "-f", "${Version}\n"] if fmt == "deb" else ["rpm", "-q", "--qf", "%{VERSION}\n"]
+        versions = []
+        for package in (PACKAGE, FORMER[1]):
+            out = subprocess.run([*ask, package], capture_output=True, text=True)
+            if out.returncode == 0:
+                versions += out.stdout.split()
+        return versions
     raise SystemExit(f"unknown format {fmt}")
 
 

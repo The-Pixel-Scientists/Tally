@@ -70,8 +70,9 @@ app data and config folders), never in the install folder, so every
 upgrade keeps them.
 
 Version 0.1.1 and earlier were called Tally, not Fairfold Tally. The MSI, `.deb`
-and `.rpm` replace them. The NSIS installer and the DMG put the new one beside the
-old, so those copies are to be uninstalled first.
+and `.rpm` replace them, and `windows/hooks.nsh` has the NSIS installer uninstall
+them first. The upgrade job checks all four against the published 0.1.1. The DMG
+puts the new app beside the old, which is to be moved to the Bin by hand.
 
 | Installer | How it upgrades | A running Tally |
 | --- | --- | --- |
