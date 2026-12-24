@@ -981,6 +981,7 @@ def edit_variable(meta, df, o):
     codes, decimals; and its name."""
     n = _one(meta, o.get("name"))
     var = _vars(meta)[n]
+    _can_hold(var, o)
     if "label" in o:
         var["label"] = clean_name(o["label"], 400)
     if o.get("measure") in ("nominal", "ordinal", "scale"):
@@ -1043,6 +1044,24 @@ def edit_variable(meta, df, o):
             say = f"{n} is now text."
         return {"df": out, "known": {n: var}, "say": say}
     return {"say": f"{n} updated."}
+
+
+def _can_hold(var, o) -> None:
+    """Stops at labels or codes that this variable could never use, so that
+    they are not taken and then lost at the next change. What it has already
+    can stay."""
+    n, kind = var["name"], o["type"] if o.get("type") in ("number", "text") else var["type"]
+    labels = o["values"] if isinstance(o.get("values"), dict) else {}
+    codes, between = o.get("missing") or [], o.get("missing_range")
+    ends = any(x not in (None, "") for x in between) if isinstance(between, (list, tuple)) else bool(between)
+    if kind == "date" and (any(str(k).strip() and clean_name(v, 200) for k, v in labels.items()) or codes or ends):
+        raise Problem(f"{n} holds dates, which take no value labels or missing codes.")
+    if kind == "text" and ends:
+        raise Problem(f"{n} holds text, and a range of missing codes is for numbers. Give its missing codes one by one.")
+    if kind == var["type"] == "number":
+        for m in map(_value, codes):
+            if isinstance(m, str) and m not in var["missing"]:
+                raise Problem(f"{n} holds numbers, so \u201c{clean_name(m, 60)}\u201d cannot be one of its missing codes.")
 
 
 def _unfit(var, o, like) -> str | None:
@@ -1468,7 +1487,7 @@ def missing_codes(meta, df, o):
     known, done = _vars(meta), 0
     for item in (o.get("items") or [])[:5000]:
         var = known.get(str((item or {}).get("name")))
-        if not var:
+        if not var or var["type"] == "date":
             continue
         have = list(var.get("missing") or [])
         for raw in (item.get("codes") or [])[:20]:

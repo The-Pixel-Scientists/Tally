@@ -96,7 +96,22 @@ def test_a_range_of_missing_codes_has_two_ends(files, ends, op, which):
 def test_a_labelled_answer_with_a_character_excel_cannot_hold(files):
     d = pd.DataFrame({"x": ["one\x0bline", "two"]})
     meta = Study(files, d, known={"x": {"values": {"one\x0bline": "One"}, "missing": ["one\x0bline"]}}).meta
-    for labels in (True, False):
+    for labels, says in ((True, ["One", "two"]), (False, ["one line", "two"])):
         data = export_frame(files.read_frame(meta), meta, "xlsx", labels)[0]
+        assert pd.read_excel(io.BytesIO(data), sheet_name="Data")["x"].tolist() == says
     about = pd.read_excel(io.BytesIO(data), sheet_name="Variables")
     assert "one line = One" in about.iloc[0].tolist()
+
+
+def test_labels_and_codes_a_variable_cannot_hold_are_not_taken_and_then_lost(files):
+    s = Study(files, pd.DataFrame({"day": pd.to_datetime(["2026-01-01", "2026-01-02"]), "said": ["a", "refused"], "x": [1.0, 99]}), known={"x": {"missing": ["old"]}})
+    fid = s.meta["id"]
+    for o, why in [({"name": "day", "values": {"1": "One"}}, "holds dates"), ({"name": "day", "missing": ["2026-01-01"]}, "holds dates"), ({"name": "day", "missing_range": [1, None]}, "holds dates"),
+                   ({"name": "said", "missing_range": [1, 2]}, "one by one"), ({"name": "x", "missing": ["refused"]}, "cannot be one of its missing codes")]:
+        with pytest.raises(Problem, match=why):
+            apply(files, fid, "variable", o)
+    with pytest.raises(Problem, match="nothing to mark"):
+        apply(files, fid, "missing_codes", {"items": [{"name": "day", "codes": ["2026-01-01"]}]})
+    apply(files, fid, "variable", {"name": "day", "label": "Day of the visit", "values": {}, "missing": [], "missing_range": [None, None]})
+    apply(files, fid, "variable", {"name": "x", "missing": ["old", 99]})        # what came with the file can stay
+    apply(files, fid, "variable", {"name": "said", "type": "number", "missing_range": [90, None]})     # a number from now on

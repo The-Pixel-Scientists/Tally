@@ -1706,10 +1706,10 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
         df = df.copy()
         for col in df.columns:
             values = by_name[col].get("values") or {}
-            if by_name[col]["type"] == "text":      # a character Excel cannot hold would stop the whole file
-                df[col] = df[col].map(lambda x: NOT_IN_XML.sub(" ", x) if isinstance(x, str) else x)
-            if labels and values:
+            if labels and values:       # first, by the answer as it is
                 df[col] = with_labels(df[col], values)
+            if by_name[col]["type"] == "text" or (labels and values):      # a character Excel cannot hold would stop the whole file
+                df[col] = df[col].map(lambda x: NOT_IN_XML.sub(" ", x) if isinstance(x, str) else x)
     if fmt == "parquet":
         # An exact copy: every number, and which columns are text and which are dates. What a script that
         # runs an analysis again reads (replay.py).
