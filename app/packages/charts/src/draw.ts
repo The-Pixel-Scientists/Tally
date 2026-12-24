@@ -304,7 +304,11 @@ function heatCircles(c: HeatChart, p: ChartTheme, width: number): Built {
 function heat(c: HeatChart, p: ChartTheme, width: number): Built {
   if (c.marks === 'circles' && c.rows.length === c.cols.length) return heatCircles(c, p, width);
   const cells = c.rows.flatMap((r, i) => c.cols.map((col, j) => ({ r, col, v: c.values[i]?.[j] ?? null })));
-  const size = Math.min(64, Math.max(36, (width - 120) / c.cols.length));
+  const left = beside(c.rows);
+  const margin = Math.max(110, left.margin);
+  const size = Math.min(64, Math.max(36, (width - margin - 10) / c.cols.length));
+  // A long list, such as every answer to every question, takes flatter rows so that it can be read in one look.
+  const tall = c.rows.length > 12 && c.rows.length > c.cols.length ? Math.min(size, 28) : size;
   const sequential = c.scale === 'sequential';
   const mid = (c.min + c.max) / 2;
   const half = (c.max - c.min) / 2 || 1;
@@ -315,14 +319,14 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
   const top = (lean ? Math.min(120, 14 + longest * 4.2) : 30) + (c.x_label ? 18 : 6);
   const right = lean ? Math.min(90, longest * 5.5) : 20;
   const plot = render({
-    width: Math.min(width, 120 + right + size * c.cols.length),
-    height: top + 4 + size * c.rows.length,
-    marginLeft: 110,
+    width: Math.min(width, margin + 10 + right + size * c.cols.length),
+    height: top + 4 + tall * c.rows.length,
+    marginLeft: margin,
     marginTop: top,
     marginRight: right,
     style: { color: p.muted, background: 'transparent' },
     x: { axis: 'top', label: c.x_label || null, labelAnchor: 'center', labelArrow: 'none', domain: c.cols, tickRotate: lean ? -30 : 0 },
-    y: { label: c.y_label || null, labelAnchor: 'center', labelArrow: 'none', domain: c.rows },
+    y: { label: c.y_label || null, labelAnchor: 'center', labelArrow: 'none', domain: c.rows, tickFormat: left.label },
     color: sequential
       ? { type: 'linear', domain: [c.min, c.max], range: [p.diverge[1], p.diverge[2]], interpolate: 'rgb' }
       : { type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' },

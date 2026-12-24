@@ -50,7 +50,7 @@ the trademark check and testing on real Linux graphics hardware.
 | Phase | Dates | What it delivers | Release | Gate |
 | --- | --- | --- | --- | --- |
 | Foundations | 20 December 2026 to 22 January 2027 | The engine as a package of its own with local storage, the Tauri shell, the runtime locked with uv, and signed installers that open a file and show it in a grid | v0.0, internal | Installs clean on all three systems |
-| Interface | 20 December 2026 to 8 January 2027 | The Data, Analyse and Report workspaces in the Fairfold style: variables, data changes, data check, test chooser, dialogs drawn from the engine, results and charts | v0.5, internal | All the analyses run and match R (55 when this was set, 67 now) |
+| Interface | 20 December 2026 to 8 January 2027 | The Data, Analyse and Report workspaces in the Fairfold style: variables, data changes, data check, test chooser, dialogs drawn from the engine, results and charts | v0.5, internal | All the analyses run and match R (55 when this was set, 68 now) |
 | Desktop depth | 20 December 2026 to 12 February 2027 | Project files, files larger than memory, more formats, chart and PDF export, several windows, native menus, the updater, scripts that run with `uv run` | v0.9, public beta | Large files stay responsive |
 | Polish and release | 15 February to 19 March 2027 | Independent accessibility and security testing, performance, user guides and sample data, store listings | v1.0 | Accessibility and security audits pass |
 
@@ -76,7 +76,7 @@ at a gate as the ones above do.
 | Slides and themes | 31 May to 2 July 2027 | Slides with charts as pictures, theme files and report templates | v1.3 | Decks open clean in PowerPoint, Keynote and LibreOffice |
 
 The plan was for only the groundwork to come before v1.0. All three were
-built in December 2026 instead: a chart for each of the 67 analyses, which a
+built in December 2026 instead: a chart for each of the 68 analyses, which a
 test now holds every new one to; the editor; the report builder; and exports
 to a web page, tagged PDF, Word, slides and LaTeX, with
 [themes](THEMES.md) and templates. What is left of the gates is opening the

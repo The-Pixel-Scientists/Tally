@@ -63,7 +63,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "compare", "equivalence", "relate", "predict", "nonparametric", "bayes", "scale", "classify", "survival", "series", "missing", "plan", "weighting", "confirm"]
+MODULES = ["describe", "compare", "equivalence", "relate", "predict", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
@@ -167,6 +167,7 @@ class Procedure:
     slots: list = field(default_factory=list)
     options: list = field(default_factory=list)
     weights: str = "survey"
+    margins: bool = True                # it gives margins of error, so a weighted result says what they follow
     needs_file: bool = True
     split: bool = True                  # may be run once per split-file group
     about: str = ""
@@ -184,10 +185,10 @@ ONE_PREDICTOR = [(("covariates", "factors"), "Add at least one predictor.")]
 REGISTRY: dict[str, Procedure] = {}
 
 
-def procedure(id: str, family: str, title: str, question: str, *, slots=(), options=(), weights="survey", needs_file=True, split=True, about="", one_of=()):
+def procedure(id: str, family: str, title: str, question: str, *, slots=(), options=(), weights="survey", margins=True, needs_file=True, split=True, about="", one_of=()):
     def wrap(fn):
         REGISTRY[id] = Procedure(id=id, family=family, title=title, question=question, fn=fn, slots=list(slots), options=list(options),
-                                 weights=weights, needs_file=needs_file, split=split, about=about, one_of=list(one_of))
+                                 weights=weights, margins=margins, needs_file=needs_file, split=split, about=about, one_of=list(one_of))
         return fn
     return wrap
 
@@ -918,9 +919,9 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"This analysis has no weighted form, so the weight ({ctx.weight}) was not used here" + (", nor the strata and clusters." if ctx.complex else ".")})
     if counts and proc.needs_file:
         result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
-    elif ctx is not None and ctx.complex and proc.weights == "survey" and not shared.get("said_design"):
+    elif ctx is not None and ctx.complex and proc.weights == "survey" and proc.margins and not shared.get("said_design"):
         result.notice(ctx.design_note())
-    if ctx is not None and ctx.matched and proc.weights == "survey":
+    if ctx is not None and ctx.matched and proc.weights == "survey" and proc.margins:
         result.notice(ctx.known_note())
     out = result.to_dict()
     out["spec"] = spec

@@ -7,10 +7,12 @@ The rest of this guide is in the [index](README.md).
 ## Method notes
 
 - K-means and hierarchical clustering work on standardised variables, so a measure in larger units does not swamp the rest. K-means keeps the best of ten starts from a seed you can set. Hierarchical clustering offers Ward's method, average, complete and single linkage. The within-cluster sums of squares and cluster sizes are checked against R's `kmeans` and `hclust(method = "ward.D2")`.
+- Latent class analysis finds kinds of case from questions with a few answers each. It is fitted by maximum likelihood (EM) from 24 random starts, and says so when only one of the best starts found the answer it gives. "Choose for me" takes the number of classes with the lowest BIC, the usual choice; AIC, the adjusted BIC and entropy are beside it. A case that skipped a question counts for what it did answer unless you say otherwise. Inside a class the answers are taken to have nothing to do with each other, and an option lists the pairs of questions for which that does not hold. Where nobody skipped a question, chi-square tests against every possible set of answers are given too, unless there are over a thousand sets for each case, when they would say nothing. It is checked against R's flexmix package, and against the likelihood climbed directly in R for gaps, weights and questions with more than two answers.
+- A weight on the file is used in latent class analysis: the classes and their shares are the weighted ones, and AIC, BIC and entropy are then a guide only. It gives no standard errors, so strata and clusters change nothing. There is no bootstrap test of the number of classes yet.
 - Discriminant analysis is linear (LDA). It gives Wilks' lambda, accuracy on the cases themselves and leave-one-out accuracy, checked against `MASS::lda`.
 - The decision tree is CART, from scikit-learn. Its accuracy is also checked on cases held back from building the tree. It has no R figures to compare with, so its tests check that it behaves as it should.
 - ROC curves give the area under the curve with DeLong's standard error, checked against pROC.
-- With a weight on, these run unweighted and say so.
+- With a weight on, all but latent class analysis run unweighted and say so.
 
 ## The analyses
 
@@ -115,6 +117,30 @@ Its options:
 - **ROC curve**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Latent class analysis
+
+*Do the cases fall into a few kinds, by how they answered a set of questions?*
+
+Looks for kinds of case that nobody asked about, from the pattern of their answers: k-means for answers in groups. Each kind is described by how likely it is to give each answer.
+
+What goes in its boxes:
+
+- **Questions** (three to 60): nominal or ordinal measures, numbers or text. Questions with a few answers each, such as yes or no.
+
+Its options:
+
+- **Number of classes**: “Choose for me (the lowest BIC)” (to start with) or “This many”.
+- **How many**: a number from 1 to 10; 3 to start with.
+- **Try up to**: a number from 1 to 10; 6 to start with. The table of fit compares every number of classes from one to this.
+- **Cases that skipped some of the questions**: “Count them for what they did answer” (to start with) or “Leave them out”. Counting them assumes nobody skipped a question because of what they would have answered, beyond what their other answers show.
+- **Pairs of questions the classes do not explain**: off to start with. Inside a class the answers should have nothing to do with each other. This shows the pairs that still go together.
+- **Random seed**: a number from 0 to 999999; 1 to start with.
+- **Save each case's class, and how sure it is, as new variables**: off to start with.
+- **Chart of the answers in each class**: on to start with.
+- **Chart of the BIC for each number of classes**: off to start with.
+
+With a weight on, it gives weighted figures. It gives no margins of error, so strata and clusters change nothing.
 
 <!-- End of the analyses. -->
 

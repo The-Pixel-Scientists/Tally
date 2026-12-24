@@ -27,6 +27,9 @@ The figures every analysis is checked against, and the R script that worked them
 - `make_equivalence_reference.R` and `equivalence_reference.json`: the equivalence tests (base R's
   one-sided `t.test`, and survey with a weight on), which `../test_equivalence.py` reads. Run on its
   own, like the design script.
+- `make_classes_reference.R` and `classes_reference.json`: latent class analysis (flexmix, and the
+  likelihood written out and climbed with `optim` where flexmix has no form for it), which
+  `../test_latent.py` reads. Run on its own, like the design script. It takes about three minutes.
 
 R is needed only to run the script again. The tests themselves, on GitHub and on your computer, read
 `reference.json` and need no R.
