@@ -61,7 +61,7 @@ def grouped(chance: np.ndarray, answered: np.ndarray, base: np.ndarray, wanted: 
              Opt("keep", "Add the weight to the file", "check", True), Opt("name", "Name of the weight", "text", "reply_weight", show_if={"keep": True}), Opt("use", "Weight the file by it from now on", "check", True, show_if={"keep": True}),
              Opt("chart", "Chart of everybody beside those who answered", "check", True), Opt("model", "What goes with answering", "check", True)],
     weights="none", split=False,
-    one_of=[(("factors", "covariates"), "Name at least one thing known about everybody who was asked.")],
+    one_of=[(("covariates", "factors"), "Name at least one thing known about everybody who was asked.")],
     about="For a survey that some people did not answer. Uses what you knew about everybody who was asked to see who was less likely to answer, and lets those like them who did answer count for more. To match figures for a whole population as well, start “Weights to match a population” from this weight.",
 )
 def nonresponse(ctx, slots, o):

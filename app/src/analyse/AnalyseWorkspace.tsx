@@ -16,7 +16,7 @@ import { useNarrow } from '../app/narrow.ts';
 import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
-import { ALSO_CALLED } from './alsoCalled.ts';
+import { ALSO_CALLED, inAPlugin } from './alsoCalled.ts';
 import { OptionField } from './OptionField.tsx';
 import { GroupsField } from './GroupsField.tsx';
 import { PathsField } from './PathsField.tsx';
@@ -125,6 +125,8 @@ export function AnalyseWorkspace() {
       </div>
     );
 
+  const nothing = inAPlugin(query) ?? t('No analysis matches “{query}”.', { query });
+
   return (
     <div className="flex min-h-0 flex-1">
       <nav aria-label={t('Analyses')} className={cx('flex flex-col border-divider bg-canvas/40', narrow ? 'min-w-0 flex-1' : 'w-72 shrink-0 border-r')}>
@@ -137,7 +139,7 @@ export function AnalyseWorkspace() {
         </div>
         <p role="status" className="sr-only">
           {best && plural(listed.length, '{n} analysis found. Enter opens {name}.', '{n} analyses found. Enter opens {name}.', { name: tr(best.title) })}
-          {words && !best && t('No analysis matches “{query}”.', { query })}
+          {words && !best && nothing}
         </p>
         <div ref={list} onKeyDown={onListKey} className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
           {groups.map(({ family, procedures }) => (
@@ -187,7 +189,7 @@ export function AnalyseWorkspace() {
               </ul>
             </section>
           ))}
-          {groups.length === 0 && <p className="px-2.5 text-sm text-muted">{t('No analysis matches “{query}”.', { query })}</p>}
+          {groups.length === 0 && <p className="px-2.5 text-sm break-words text-muted">{nothing}</p>}
         </div>
       </nav>
       {!narrow && <div className="flex min-h-0 min-w-0 flex-1 flex-col">{procedure ? <ProcedureDialog key={`${file?.id ?? ''}/${procedure.id}`} procedure={procedure} /> : <Overview />}</div>}

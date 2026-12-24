@@ -10,7 +10,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { setSchemeChoice } from '../fairfold/scheme/colourScheme.ts';
-import { ALSO_CALLED } from '../analyse/alsoCalled.ts';
+import { ALSO_CALLED, inAPlugin } from '../analyse/alsoCalled.ts';
 import { useStore } from '../app/store.tsx';
 import { CHANGES, OWN } from '../data/changes.ts';
 import { Icon, Kbd, MeasureIcon } from '../ui/icons.tsx';
@@ -224,7 +224,7 @@ export function CommandPalette({ open, onOpenChange, onOpenFile, onShortcuts, on
                 </li>
               );
             })}
-            {shown.length === 0 && <li className="px-3 py-8 text-center text-muted">{t('Nothing matches “{query}”.', { query })}</li>}
+            {shown.length === 0 && <li className="px-3 py-8 text-center break-words text-muted">{inAPlugin(query) ?? t('Nothing matches “{query}”.', { query })}</li>}
           </ul>
         </Dialog.Content>
       </Dialog.Portal>
