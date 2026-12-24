@@ -57,7 +57,7 @@ ROW_GROUP = 20_000
 MAX_VARIABLES = 5000
 MOST_MISSING = readers.MOST_MISSING     # codes a variable can have for "missing"
 OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), jamovi (.omv), Stata (.dta), "
-         "SAS (.sas7bdat, .xpt), R (.rds, .RData), Parquet and JSON files, and Fairfold's warehouse snapshot (.sql).")
+         "SAS (.sas7bdat, .xpt), R (.rds, .RData), Parquet, JSON and SQLite (.sqlite, .db) files, and Fairfold's warehouse snapshot (.sql).")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 UNDO_RE = re.compile(r"^\d{6}\.json$")
@@ -71,6 +71,7 @@ FILE_TYPES = {
     "sas7bdat": "SAS", "xpt": "SAS transport", "parquet": "Parquet",
     "ods": "OpenDocument spreadsheet", "json": "JSON", "jsonl": "JSON Lines", "ndjson": "JSON Lines",
     "sql": "Fairfold snapshot", "rds": "R", "rdata": "R", "rda": "R",
+    "sqlite": "SQLite database", "sqlite3": "SQLite database", "db": "SQLite database", "db3": "SQLite database",
 }
 
 
@@ -562,7 +563,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
     """A data file in any format Tally opens, as (data, what is known
     of each variable by its original name, details for the file's source).
     A file that holds several tables (a workbook's sheets, the data frames
-    in an .RData, a Fairfold snapshot), read without one named, stops with
+    in an .RData, a database, a Fairfold snapshot), read without one named, stops with
     409 and what there is to choose from: the first is not opened as if it
     were all there is."""
     ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
@@ -596,6 +597,17 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             held = rfiles.frames(path)
             use, asked = _which(table, [_offered(n, x.words("names"), rfiles.size(x)) for n, x in held.items()], "frame")
             df, known, details["notes"] = rfiles.to_frame(held[use])
+            if asked:
+                details["table"] = use
+        elif FILE_TYPES[ext] == "SQLite database":
+            from .databases import Database         # nor this
+
+            with Database(path) as db:
+                use, asked = _which(table, [_offered(n, cols, rows, about) for n, cols, rows, about in db.holds()], "table")
+                if use is None:
+                    raise Problem("That database has no tables.")
+                df, details["notes"] = db.read(use)
+            df = _settled(df)
             if asked:
                 details["table"] = use
         elif ext in ("json", "jsonl", "ndjson"):

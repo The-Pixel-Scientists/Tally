@@ -454,7 +454,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
                     store.delete_prefix(f"staging/{upload}")
         return await run_in_threadpool(work)
 
-    TYPELESS = ("CSV", "tab-separated text", "text", "Excel", "OpenDocument spreadsheet", "JSON", "JSON Lines")     # dates are found in these
+    TYPELESS = ("CSV", "tab-separated text", "text", "Excel", "OpenDocument spreadsheet", "JSON", "JSON Lines", "SQLite database")     # dates are found in these
 
     def table_asked(data: dict) -> tuple[str | None, bool]:
         """The table of a Fairfold snapshot to open, and whether with every

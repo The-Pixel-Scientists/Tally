@@ -24,7 +24,7 @@ You can change this at any time in Preferences (Ctrl+,).
 
 Choose **Open a file…** (Ctrl+O), drop a file on the window, or paste a table
 copied from a spreadsheet. Tally reads CSV and other text files, Excel,
-OpenDocument, SPSS, jamovi, Stata, SAS, R, Parquet and JSON, and Fairfold's
+OpenDocument, SPSS, jamovi, Stata, SAS, R, Parquet, JSON and SQLite, and Fairfold's
 [warehouse snapshot](guide/fairfold-snapshot.md). Variable and value labels come
 across from SPSS, jamovi and Stata files, and missing-value codes from SPSS and
 jamovi.
@@ -35,6 +35,10 @@ file of its own, so open the workbook again for another.
 An R file (.rds, or .RData with several data frames to choose from) brings its
 data frames. A factor's answers keep their order, and labels and missing codes
 from the haven package come across. Tally never runs anything in the file.
+
+An SQLite database (.sqlite, .db), as survey apps and field collection tools keep
+their answers in, asks which of its tables to open. A saved query can be opened
+as well. Tally reads the file and never writes to it.
 
 A jamovi file (.omv) brings its data, with computed variables as they stood and
 any filter still on. Its analyses stay behind, so run those again in Tally. If

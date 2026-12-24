@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // One file can hold many tables: a workbook's sheets, the data frames R saved
-// together, or the awards, applications and so on of Fairfold's warehouse
+// together, the tables of a database, or the awards, applications and so on of Fairfold's warehouse
 // snapshot. The person says which to open, by name; the engine then reads
 // that one. A snapshot's tables with nothing in them are counted, not listed.
 
@@ -26,6 +26,12 @@ const WORDS = {
     about: msg('{name} holds more than one data frame. Each opens as a file of its own. Open it again for another.'),
     all: msg('Data frames'),
     open: msg('Open data frame'),
+  },
+  table: {
+    title: msg('Choose a table to open'),
+    about: msg('{name} is a database. Each of its tables opens as a file of its own. Open it again for another.'),
+    all: msg('Tables'),
+    open: msg('Open table'),
   },
 };
 
