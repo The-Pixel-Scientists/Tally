@@ -24,7 +24,11 @@ the interface can tell an unsaved change (unsaved()).
 A project may come from someone else, so opening one trusts nothing in it:
 the members are read with size limits, only the parts of the description
 Tally knows are kept, the variables are described again from the data, and
-the results must be a list of objects. The data check's answer is not
+the results must each have the shape of one. A project that was damaged
+(each member carries a checksum) opens with whatever can still be read, as
+long as its data can: it says what is missing, and forgets the path, so
+that Save does not write over the damaged one. One that was saved
+somewhere else since it was opened here is not saved over without asking. The data check's answer is not
 saved but worked out again. Nor are the copies Undo goes back to, so the
 changes in a project are listed when it is opened, and cannot be undone.
 """
@@ -35,14 +39,15 @@ import hashlib
 import io
 import json
 import os
-import tempfile
+import struct
 import zipfile
+import zlib
 
 import pandas as pd
 
 from . import __version__
 from .datasets import BASES, MOST_EARLIER, UPLOAD_LIMIT, Files, Problem, clean_name, iso, new_id
-from .storage import give_mode
+from .saving import whole
 from .theme import kept_theme, read_theme
 
 FORMAT = "tally-project"
@@ -59,15 +64,29 @@ def is_project(path: str) -> bool:
     return path.lower().endswith(EXTENSION)
 
 
-def save(files: Files, file_id: str, path: str | None) -> dict:
+def save(files: Files, file_id: str, path: str | None, over: bool = False) -> dict:
     """Write the file out as a project, to path or to where it was last
     saved. Written beside the target first and then moved into place, so a
-    failed save never leaves half a project where a whole one was."""
+    failed save never leaves half a project where a whole one was.
+    over: save where it was last saved even when someone else has saved
+    there since, or the project has gone from there. Both are refused
+    otherwise, with "over" saying which, so that the person can choose."""
     with files.changing(file_id):
-        return _save(files, file_id, path)
+        return _save(files, file_id, path, over)
 
 
-def _save(files: Files, file_id: str, path: str | None) -> dict:
+def saved_when(path: str) -> str | None:
+    """When the project at path was saved, as it says itself; None when
+    there is none, or it does not say."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            said = _json(z, "tally.json").get("saved_at")
+    except (Problem, AttributeError, *UNREADABLE):
+        return None
+    return said if isinstance(said, str) else None
+
+
+def _save(files: Files, file_id: str, path: str | None, over: bool) -> dict:
     meta = files.read_meta(file_id)
     target = path or (meta.get("project") or {}).get("path")
     if not target:
@@ -75,12 +94,14 @@ def _save(files: Files, file_id: str, path: str | None) -> dict:
     target = os.path.abspath(os.path.expanduser(target))
     if not is_project(target):
         target += EXTENSION
-    folder = os.path.dirname(target)
-    if not os.path.isdir(folder):
-        raise Problem("That folder is not there. Choose another.", 404)
-    p = files.paths(file_id)
-    if files.store.size(files.data_key(meta)) is None:
-        raise Problem("That file's data is not here.", 404)
+    last = meta.get("project") or {}
+    if not over and last.get("saved_at") and os.path.isdir(os.path.dirname(target)) and os.path.normcase(last.get("path") or "") == os.path.normcase(target):
+        if not os.path.exists(target):
+            raise Problem(f"{os.path.basename(target)} is no longer where it was last saved. It may have been moved, renamed or deleted, and saving it there again could leave you with two.", 409, elsewhere=True, over="gone")
+        there = saved_when(target)
+        if there and there != last["saved_at"]:
+            raise Problem(f"{os.path.basename(target)} has been saved by someone else, or from another copy of Tally, since you last opened or saved it here. Saving over it would lose what they did.", 409, elsewhere=True, over="changed")
+    files.check_data(meta)              # never a damaged file over a good project
     saved_at = iso()
     output = files.read_output(file_id)
     described = {k: meta.get(k) for k in KEPT if k in meta}
@@ -89,24 +110,17 @@ def _save(files: Files, file_id: str, path: str | None) -> dict:
     if len(results) > MOST_JSON:        # it would save, and then not open
         raise Problem(f"This Report is too large to save in a project ({len(results) // 2 ** 20:,} MB of results; the most is {MOST_JSON // 2 ** 20:,} MB). Remove some results with large charts or tables first.")
     head = {"format": FORMAT, "version": VERSION, "engine": __version__, "saved_at": saved_at}
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tally-", suffix=".part")
-    os.close(fd)
-    try:
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("tally.json", json.dumps(head, indent=2))
-            z.writestr("meta.json", json.dumps(described, ensure_ascii=False))
-            with z.open(zipfile.ZipInfo("data.parquet", date_time=_now_tuple()), "w", force_zip64=True) as out:   # stored: Parquet is compressed already
-                files.store.copy_into(files.data_key(meta), out)
-            z.writestr("output.json", results)
-        give_mode(tmp, target)
-        os.replace(tmp, target)
-    except PermissionError:
-        raise Problem("Tally may not write there. Choose another folder, or close the project in any other program.", 403) from None
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    with whole(target) as f, zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("tally.json", json.dumps(head, indent=2))
+        z.writestr("meta.json", json.dumps(described, ensure_ascii=False))
+        with z.open(zipfile.ZipInfo("data.parquet", date_time=_now_tuple()), "w", force_zip64=True) as out:   # stored: Parquet is compressed already
+            files.store.copy_into(files.data_key(meta), out)
+        z.writestr("output.json", results)
     meta["project"] = {"path": target, "saved_at": saved_at, "print": fingerprint(files, meta, output)}
-    files.write_meta(meta)
+    try:
+        files.write_meta(meta)
+    except OSError as e:
+        raise Problem("The project is saved. But Tally could not note that in its own folder, so it will still ask you to save: its disk may be full, or that folder read-only.", 507) from e
     return meta
 
 
@@ -116,15 +130,29 @@ def _now_tuple():
     return time.localtime()[:6]
 
 
+# What Python raises for a zip whose bytes were changed: its checksum, its
+# packing, or a field that now asks for a password or an unknown method.
+UNREADABLE = (zipfile.BadZipFile, zlib.error, struct.error, EOFError, NotImplementedError, RuntimeError, ValueError, OSError)
+
+
+class Damaged(Problem):
+    """A part of a project that is not there or cannot be read."""
+
+
 def _member(z: zipfile.ZipFile, name: str, most: int) -> bytes:
     try:
         info = z.getinfo(name)
     except KeyError:
-        raise Problem(f"That project is missing a part ({name}). It may be damaged.") from None
+        raise Damaged(f"That project is missing a part ({name}). It may be damaged.") from None
     if info.file_size > most:
         raise Problem("That project is larger than Tally can open.")
-    with z.open(info) as f:
-        data = f.read(most + 1)
+    try:
+        with z.open(info) as f:
+            data = f.read(most + 1)
+    except MemoryError:
+        raise
+    except UNREADABLE:
+        raise Damaged(f"That project is damaged: a part of it ({name}) cannot be read. Look for an earlier copy of it in your backups, or in your cloud folder's version history.") from None
     if len(data) > most:
         raise Problem("That project is larger than Tally can open.")
     return data
@@ -133,8 +161,8 @@ def _member(z: zipfile.ZipFile, name: str, most: int) -> bytes:
 def _json(z: zipfile.ZipFile, name: str):
     try:
         return json.loads(_member(z, name, MOST_JSON))
-    except (ValueError, UnicodeDecodeError):
-        raise Problem(f"That project's {name} cannot be read. It may be damaged.") from None
+    except (ValueError, RecursionError):
+        raise Damaged(f"That project's {name} cannot be read. It may be damaged.") from None
 
 
 def read_steps(given) -> list[dict]:
@@ -148,8 +176,38 @@ def read_steps(given) -> list[dict]:
     return steps[-MOST_EARLIER:]
 
 
+def _code(v) -> bool:
+    return isinstance(v, (str, int, float)) and not isinstance(v, bool)
+
+
+def read_variable(given: dict) -> dict:
+    """What a project says of a variable, with anything that is not of the
+    kind it should be left out: datasets.build_variables fills those in."""
+    out = dict(given)
+    values = given.get("values")
+    out["values"] = {k: str(v) for k, v in values.items() if _code(v)} if isinstance(values, dict) else {}
+    out["missing"] = [c for c in given["missing"] if _code(c)] if isinstance(given.get("missing"), list) else []
+    ends = given.get("missing_range")
+    whole_range = isinstance(ends, list) and len(ends) == 2 and all(e is None or _code(e) and not isinstance(e, str) for e in ends)
+    out["missing_range"] = ends if whole_range else None
+    if not isinstance(given.get("label"), str):
+        out["label"] = ""
+    return out
+
+
+def read_result(given) -> bool:
+    """Whether this is an item of a Report as Tally writes them."""
+    if not isinstance(given, dict) or not isinstance(given.get("id"), str):
+        return False
+    if given.get("kind") in ("heading", "note"):
+        return isinstance(given.get("text"), str)
+    blocks = given.get("blocks")
+    return isinstance(given.get("title"), str) and isinstance(given.get("at", ""), str) and isinstance(blocks, list) and all(isinstance(b, dict) and isinstance(b.get("type"), str) for b in blocks)
+
+
 def open_project(files: Files, path: str) -> dict:
     """A project read into a new file of Tally's."""
+    lost = []                           # what could not be read, in words
     try:
         z = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError):
@@ -160,18 +218,30 @@ def open_project(files: Files, path: str) -> dict:
             raise Problem("That is not a Tally project.")
         if not isinstance(head.get("version"), int) or head["version"] > VERSION:
             raise Problem("That project was saved by a newer Tally. Update Tally to open it.")
-        given = _json(z, "meta.json")
-        output = _json(z, "output.json")
         raw = _member(z, "data.parquet", UPLOAD_LIMIT)
-    if not isinstance(given, dict) or not isinstance(given.get("variables"), list):
-        raise Problem("That project's description cannot be read. It may be damaged.")
-    if not isinstance(output, list) or not all(isinstance(r, dict) for r in output):
-        raise Problem("That project's results cannot be read. It may be damaged.")
+        try:
+            given = _json(z, "meta.json")
+            if not isinstance(given, dict) or not isinstance(given.get("variables"), list):
+                raise Damaged("not a description")
+        except Damaged:
+            given = {"variables": []}
+            lost.append("its labels, missing codes, weight and filter")
+        try:
+            output = _json(z, "output.json")
+            if not isinstance(output, list):
+                raise Damaged("not a Report")
+        except Damaged:
+            output = []
+            lost.append("its Report")
+    sound = [r for r in output if read_result(r)]
+    if len(sound) < len(output):
+        lost.append("part of its Report")
+        output = sound
     try:
         df = pd.read_parquet(io.BytesIO(raw))
     except Exception:
         raise Problem("That project's data cannot be read. It may be damaged.") from None
-    known = {v["name"]: v for v in given["variables"] if isinstance(v, dict) and isinstance(v.get("name"), str)}
+    known = {v["name"]: read_variable(v) for v in given["variables"] if isinstance(v, dict) and isinstance(v.get("name"), str)}
     extra = {}
     if isinstance(given.get("weight"), str):
         extra["weight"] = given["weight"]
@@ -182,7 +252,7 @@ def open_project(files: Files, path: str) -> dict:
     if isinstance(given.get("split"), list):
         extra["split"] = [s for s in given["split"] if isinstance(s, str)]
     if isinstance(given.get("sets"), list):
-        extra["sets"] = [s for s in given["sets"] if isinstance(s, dict) and isinstance(s.get("vars"), list)]
+        extra["sets"] = [s for s in given["sets"] if isinstance(s, dict) and isinstance(s.get("name"), str) and isinstance(s.get("vars"), list) and all(isinstance(v, str) for v in s["vars"])]
     if given.get("base") in BASES:
         extra["base"] = given["base"]
     if steps := read_steps(given.get("steps")):
@@ -194,12 +264,16 @@ def open_project(files: Files, path: str) -> dict:
         except Problem:
             pass                                    # a theme that fails the checks is left behind; the report keeps Fairfold
     name = clean_name(given.get("name")) or clean_name(os.path.splitext(os.path.basename(path))[0]) or "Untitled"
-    meta = files.create(name, df, known, {"kind": "project", "file_name": os.path.basename(path)}, **extra)
+    source = {"kind": "project", "file_name": os.path.basename(path)}
+    if lost:
+        source["notes"] = [f"That project was damaged, so {' and '.join(lost)} could not be read. Everything else is here. Save it under a new name to keep it."]
+    meta = files.create(name, df, known, source, **extra)
     if output:
         files.write_output(meta["id"], output[-MOST_RESULTS:])
-    meta["project"] = {"path": os.path.abspath(path), "saved_at": head.get("saved_at") if isinstance(head.get("saved_at"), str) else None,
-                       "print": fingerprint(files, meta)}
-    files.write_meta(meta)
+    if not lost:
+        meta["project"] = {"path": os.path.abspath(path), "saved_at": head.get("saved_at") if isinstance(head.get("saved_at"), str) else None,
+                           "print": fingerprint(files, meta)}
+        files.write_meta(meta)
     return meta
 
 

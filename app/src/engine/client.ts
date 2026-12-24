@@ -88,6 +88,18 @@ export class EngineError extends Error {
   }
 }
 
+/** A project that could not be saved where it was asked to be, when another place would do. over: what is wrong with saving there anyway, when that can be done. */
+export interface NotSaved {
+  why: string;
+  over: 'changed' | 'gone' | null;
+}
+
+export function notSaved(error: unknown): NotSaved | null {
+  if (!(error instanceof EngineError) || error.detail['elsewhere'] !== true) return null;
+  const over = error.detail['over'];
+  return { why: error.message, over: over === 'changed' || over === 'gone' ? over : null };
+}
+
 export type EngineState = 'starting' | 'ready' | 'restarting' | 'failed' | 'stopped';
 
 export interface EngineLife {
@@ -175,8 +187,8 @@ export interface Engine {
   paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;
   duplicateFile(id: string): Promise<FileSummary>;
-  /** Saves the file, its results and steps as a .tally project: to path, or where it was last saved. */
-  saveProject(id: string, path?: string): Promise<DataFile>;
+  /** Saves the file, its results and steps as a .tally project: to path, or where it was last saved. over: even when the project there has changed or gone since. */
+  saveProject(id: string, path?: string, over?: boolean): Promise<DataFile>;
   /** The MCP server's settings (#128). */
   assistant(): Promise<Assistant>;
   /** Turns the connection, or the assistant's leave to change data, on or off. Turning the connection off also takes that leave back. */

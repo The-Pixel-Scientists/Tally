@@ -27,12 +27,14 @@ system's usual place for an application's data (platformdirs):
 Nothing is deleted behind the person's back: a file stays until they
 delete it. Every write goes to a ".part" file of its own first and is then
 moved into place, so a crash mid-write leaves the old copy whole, and two
-writes at once leave one or the other and never a mixture.
+writes at once leave one or the other and never a mixture. It is put on the
+disk itself before it is moved (settle), so a power cut does no more.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import hashlib
 import os
 import re
@@ -71,6 +73,19 @@ def give_mode(tmp: str, target: str) -> None:
     except FileNotFoundError:
         mode = 0o666 & ~UMASK
     os.chmod(tmp, mode)
+
+
+def settle(f) -> None:
+    """Everything written to the open file f put on the disk itself, before
+    the file takes the place of another. Without it a power cut soon after
+    can leave an empty file under the old one's name. A disk that has no
+    such thing (some network folders) is taken at its word."""
+    f.flush()
+    try:
+        os.fsync(f.fileno())
+    except OSError as e:
+        if e.errno not in (errno.EINVAL, errno.ENOTSUP, errno.ENOSYS):
+            raise
 
 
 def check_key(key: str) -> str:
@@ -153,7 +168,10 @@ class LocalStore:
 
     def __init__(self, folder: str | os.PathLike):
         self.dir = Path(folder).resolve()
-        self.dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.dir.mkdir(parents=True, exist_ok=True)
+        except OSError:         # the engine starts all the same, and says so when it is asked to keep something (saving.py)
+            pass
         self._turns = [threading.RLock() for _ in range(2 * LOCKS)]
         self._held = [0] * 2 * LOCKS        # how many times over the thread that has the turn has taken it
 
@@ -175,16 +193,17 @@ class LocalStore:
         try:
             if not self._held[i]:
                 p = self._path(f"locks/{i:03d}")
-                p.parent.mkdir(parents=True, exist_ok=True)
-                f = open(p, "a+b")
                 try:
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    f = open(p, "a+b")
                     while not _try_lock(f):
                         if time.monotonic() >= until:
                             f.close()
                             raise Busy(name)
                         time.sleep(0.02)
-                except OSError:         # a disk with no locks (some network folders): turns are kept within this process only
-                    f.close()
+                except OSError:         # a disk with no locks (some network folders), or one with no room for them: turns are kept within this process only
+                    if f is not None:
+                        f.close()
                     f = None
             self._held[i] += 1
             try:
@@ -226,7 +245,9 @@ class LocalStore:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = part(p)
         try:
-            tmp.write_bytes(data)
+            with open(tmp, "wb") as f:
+                f.write(data)
+                settle(f)
             _patiently(lambda: tmp.replace(p))
         finally:
             tmp.unlink(missing_ok=True)
@@ -257,6 +278,8 @@ class LocalStore:
         tmp = part(p)
         try:
             fill(str(tmp))
+            with open(tmp, "r+b") as f:
+                settle(f)
             size = tmp.stat().st_size
             _patiently(lambda: tmp.replace(p))
         finally:
@@ -277,8 +300,11 @@ class LocalStore:
             os.link(a, b)
         except OSError:
             tmp = part(b)
-            shutil.copyfile(a, tmp)
-            _patiently(lambda: tmp.replace(b))
+            try:
+                shutil.copyfile(a, tmp)
+                _patiently(lambda: tmp.replace(b))
+            finally:
+                tmp.unlink(missing_ok=True)
         return True
 
     def local_path(self, key: str) -> Path:

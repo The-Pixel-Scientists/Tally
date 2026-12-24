@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { connectEngine } from '../engine/index.ts';
-import { isPlugin, tablesToChoose, tooBig } from '../engine/client.ts';
+import { isPlugin, notSaved, tablesToChoose, tooBig } from '../engine/client.ts';
 import { addRecentFile, inDesktop } from '../shell/desktop.ts';
 import { pickSavePath } from '../report/saveFile.ts';
 import { movedSection } from '../report/sections.ts';
@@ -17,7 +17,7 @@ import { isPluginFile, usePlugins } from '../plugins/usePlugins.ts';
 import { followRenames, markUndone } from '../data/sortDrafts.ts';
 import type { PluginStore } from '../plugins/usePlugins.ts';
 import type { Engine } from '../engine/index.ts';
-import type { EngineState, SnapshotTable, TablePick } from '../engine/client.ts';
+import type { EngineState, NotSaved, SnapshotTable, TablePick } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
 import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Result, RunRequest, Step } from '../engine/types.ts';
 import type { ChartEdits } from '@tally/charts';
@@ -108,6 +108,9 @@ interface Store {
   /** A file the engine warned may not fit in memory, waiting for the person to say. */
   tooBig: TooBig | null;
   answerTooBig: (open: boolean) => void;
+  /** A Save that did not work out, waiting for the person to say what to do instead. */
+  notSaved: NotSaved | null;
+  answerNotSaved: (answer: 'elsewhere' | 'over' | null) => void;
   tableChoice: TableChoice | null;
   /** The table to open, or null to open none. */
   answerTable: (pick: TablePick | null) => void;
@@ -173,6 +176,10 @@ function opened(name: string, file: DataFile): string {
     ? t('Opened {name}: {cases} and {variables}. It came with a filter ({filter}), so analyses use only the cases that pass it.', { ...size, filter: file.filter.expr })
     : t('Opened {name}: {cases} and {variables}.', size), file);
 }
+
+/** A file's data and description, to tell whether they have changed. */
+const asKept = (f: DataFile) => JSON.stringify([f.name, f.changed_at, f.rows, f.variables, f.weight, f.design, f.filter, f.split, f.base, f.steps?.length]);
+const reportAsKept = (items: OutputItem[]) => JSON.stringify(items.map((r) => (isResult(r) ? [r.id, r.note, r.chart_edits, r.left_out] : [r.id, r.text, r.left_out])));
 
 const StoreContext = createContext<Store | null>(null);
 
@@ -432,6 +439,68 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     };
   }, [engine, ready, tries]);
 
+  // Changes to the Report go to the engine one at a time, in the order they
+  // were made, so that each is made to the Report the last one left.
+  const reportQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const mine = reportQueue.current.then(work);
+    reportQueue.current = mine.catch(() => undefined);
+    return mine;
+  }, []);
+
+  // Moves can come faster than React draws: each one starts from the order
+  // the last move left, the engine hears them one at a time and in turn, and
+  // only the answer to the latest one is shown.
+  const latestOutput = useRef(output);
+  useEffect(() => {
+    latestOutput.current = output;
+  }, [output]);
+
+  // A file can be changed from outside this window: in another window, or by
+  // a connected assistant. So when the person comes back to this one it
+  // catches up, before a cell or a result they see is no longer the one they
+  // would be changing. What they do meanwhile here comes first.
+  const seen = useRef(0);
+  useEffect(() => {
+    seen.current += 1;
+  }, [file, output]);
+  const catchUp = useCallback(async () => {
+    const before = fileNow.current;
+    if (!engine || !loaded.current) return;
+    const mine = choice.current;
+    try {
+      const list = await listFiles(engine);
+      if (mine !== choice.current) return;
+      setFiles(list);
+      if (!before || removing.current.has(before.id)) return;
+      if (!list.some((f) => f.id === before.id)) {
+        say(t('{file} was removed in another window.', { file: before.name }));
+        if (list[0]) await openFile(list[0].id);
+        else {
+          setFile(null);
+          setResults([]);
+        }
+        return;
+      }
+      const at = seen.current;
+      const [next, items] = await Promise.all([engine.file(before.id), inTurn(() => engine.output(before.id))]);
+      if (at !== seen.current || fileNow.current?.id !== before.id) return;
+      const changed = asKept(next) !== asKept(fileNow.current);
+      if (changed || next.project?.path !== fileNow.current.project?.path) showChanged(next);
+      if (changed) {
+        say(t('{file} was changed outside this window. This is how it stands now.', { file: next.name }));
+      }
+      if (reportAsKept(items) !== reportAsKept(latestOutput.current)) setResults(items);
+    } catch {
+      // Whatever they do next says what is wrong, if it still is.
+    }
+  }, [engine, listFiles, openFile, say, showChanged, inTurn]);
+  useEffect(() => {
+    const back = () => void catchUp();
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
+  }, [catchUp]);
+
   // Several files dropped at once can each have a question. They are asked one at a time, in turn.
   const [waiting, setWaiting] = useState<TooBig[]>([]);
   const answerTooBig = useCallback(
@@ -536,13 +605,23 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
    * last saved, or asks where the first time; Save As asks every time,
    * unless the shell's own Save As dialog already gave the path.
    */
+  const [notSavedYet, setNotSavedYet] = useState<(NotSaved & { answer: (what: 'elsewhere' | 'over' | null) => void }) | null>(null);
+  const answerNotSaved = useCallback(
+    (answer: 'elsewhere' | 'over' | null) => {
+      setNotSavedYet(null);
+      notSavedYet?.answer(answer);
+    },
+    [notSavedYet],
+  );
   const saveProject = useCallback(
-    async (how: { as?: boolean; path?: string } = {}) => {
+    async (how: { as?: boolean; path?: string; over?: boolean } = {}): Promise<boolean> => {
       if (!engine || !file) {
         say(t('Open a file first, then save it as a project.'));
         return false;
       }
       let path = how.path ?? (how.as ? undefined : file.project?.path);
+      // A place just chosen in a dialog, which asks before it replaces anything itself.
+      let chosen = how.path !== undefined;
       if (!path) {
         const picked = await pickSavePath(`${file.name}.tally`, { name: t('Tally project'), extensions: ['tally'] }).catch((e: unknown) => {
           fail(e);
@@ -554,24 +633,34 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         }
         if (!picked) return false;
         path = picked;
+        chosen = true;
       }
       try {
         // The first save records the theme the report has had so far, so it opens in it elsewhere (#98).
         const theme = file.project || file.report ? undefined : chosenTheme();
         if (theme) await engine.setReportTheme(file.id, await engineTheme(theme));
-        const next = await engine.saveProject(file.id, path);
+        const next = await engine.saveProject(file.id, chosen ? path : undefined, chosen || how.over);
+        path = next.project?.path ?? path;
         showChanged(next);
         setFiles(await listFiles(engine));
         if (inDesktop()) void addRecentFile(path).catch(() => undefined);
         say(t('Saved {name}.', { name: path.split(/[\\/]/).at(-1) ?? path }), 'success');
         return true;
       } catch (error) {
-        fail(error);
-        return false;
+        const stuck = inDesktop() ? notSaved(error) : null;
+        if (!stuck) {
+          fail(error);
+          return false;
+        }
+        const answer = await new Promise<'elsewhere' | 'over' | null>((resolve) => setNotSavedYet({ ...stuck, answer: resolve }));
+        if (answer === null) return false;
+        return again.current(answer === 'elsewhere' ? { as: true } : { over: true });
       }
     },
     [engine, file, fail, say, listFiles, showChanged],
   );
+  const again = useRef(saveProject);
+  again.current = saveProject;
 
   const setReportTheme = useCallback(
     async (theme: ReportTheme | undefined) => {
@@ -665,15 +754,6 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail, say, listFiles, openFile, showChanged],
   );
 
-  // Changes to the Report go to the engine one at a time, in the order they
-  // were made, so that each is made to the Report the last one left.
-  const reportQueue = useRef<Promise<unknown>>(Promise.resolve());
-  const inTurn = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
-    const mine = reportQueue.current.then(work);
-    reportQueue.current = mine.catch(() => undefined);
-    return mine;
-  }, []);
-
   const deleteResult = useCallback(
     async (id: string) => {
       if (!engine || !file) return;
@@ -734,13 +814,6 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail],
   );
 
-  // Moves can come faster than React draws: each one starts from the order
-  // the last move left, the engine hears them one at a time and in turn, and
-  // only the answer to the latest one is shown.
-  const latestOutput = useRef(output);
-  useEffect(() => {
-    latestOutput.current = output;
-  }, [output]);
   const moves = useRef(0);
   // Moves can come faster than the engine answers: each starts from the order
   // the last one left, and only the answer to the latest is shown.
@@ -936,8 +1009,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, transform, steps, undoChange, toasts, say, act, dismiss, loading, life, opening, retryLoad, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

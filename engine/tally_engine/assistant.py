@@ -47,6 +47,7 @@ from typing import Any
 
 from . import __version__
 from .datasets import Files, Problem, json_value
+from .saving import in_the_store
 
 MODERN = ("2026-07-28",)
 HANDSHAKE = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
@@ -125,7 +126,10 @@ def note(store, tool: str, arguments: dict, outcome: str) -> None:
     The newest ACTIVITY_KEPT are kept."""
     entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tool": tool, "arguments": arguments, "outcome": outcome}
     lines = activity(store, ACTIVITY_KEPT - 1, raw=True) + [json.dumps(entry, ensure_ascii=False)]
-    store.write(ACTIVITY, ("\n".join(lines) + "\n").encode("utf-8"), "application/x-ndjson")
+    try:
+        store.write(ACTIVITY, ("\n".join(lines) + "\n").encode("utf-8"), "application/x-ndjson")
+    except OSError:         # a full disk: the call itself is still answered
+        pass
 
 
 def activity(store, most: int = 200, raw: bool = False) -> list:
@@ -367,8 +371,9 @@ class Server:
             note(store, name, args, f"refused: {e}")
             return {"content": [{"type": "text", "text": str(e)}], "isError": True}
         except Exception as e:  # noqa: BLE001 -- an analysis that failed is said, and the connection goes on
+            said = in_the_store(e) if isinstance(e, OSError) else None
             note(store, name, args, "failed")
-            return {"content": [{"type": "text", "text": f"Tally could not do that ({type(e).__name__})."}], "isError": True}
+            return {"content": [{"type": "text", "text": str(said) if said else f"Tally could not do that ({type(e).__name__})."}], "isError": True}
         note(store, name, args, "done")
         return {"content": [{"type": "text", "text": json.dumps(got, ensure_ascii=False)}], "structuredContent": got}
 

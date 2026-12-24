@@ -189,6 +189,28 @@ Open the project again and its Report and the list of its steps are as you left
 them. The steps are kept as a record: undo starts afresh each time a project is
 opened.
 
+## When something goes wrong
+
+Tally keeps its own copy of every file you open, with its Report, and updates it
+as you go. So if Tally or the computer stops, open Tally again and carry on from
+your last change. Only a project (.tally) needs saving by you.
+
+- **The engine stops part way through an analysis.** Tally starts it again by
+  itself, and that analysis is not done: run it once more.
+- **The disk is full, or a folder may not be written to.** Tally says so, leaves
+  the older copy as it was, and offers to save somewhere else.
+- **Someone else has saved the project**, in a shared or synced folder. Tally
+  asks before it saves over their work. Save yours under another name to keep
+  both.
+- **A project was moved or renamed.** Tally asks where to save rather than make
+  a second one quietly.
+- **A project was damaged**, by a disk or a sync that broke off. Tally opens
+  what can still be read, tells you what is missing, and leaves the damaged one
+  as it was. If the data itself cannot be read, look for an earlier copy in your
+  backups or your cloud folder's version history.
+- **The same file is open in two windows.** Each window catches up with the
+  other when you come back to it.
+
 ## Make Tally fit you
 
 In Preferences (Ctrl+,):

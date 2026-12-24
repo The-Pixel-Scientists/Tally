@@ -25,7 +25,13 @@ export async function connectEngine(): Promise<Engine> {
     info ??= asked;
     const now = () => info ?? asked;
     return {
-      ...httpEngine(now),
+      ...httpEngine(now, () => new Promise((change) => {
+        const once = () => {
+          listeners.delete(once);
+          change();
+        };
+        listeners.add(once);
+      })),
       cancel: () => invoke<void>('engine_cancel'),
       life: {
         current: now,

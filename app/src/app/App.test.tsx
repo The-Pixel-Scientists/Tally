@@ -855,6 +855,32 @@ describe('Tally', () => {
     expect(screen.getByRole('navigation', { name: 'Analyses' })).toBeTruthy();
   });
 
+  it('offers to start the engine again when it gives up part way through the work', async () => {
+    const listeners = new Set<(now: { state: EngineState }) => void>();
+    const restart = vi.fn(async () => undefined);
+    const engine: Engine = {
+      ...recordedEngine(recording as unknown as Recording),
+      life: {
+        current: () => ({ state: 'ready' }),
+        watch: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        restart,
+      },
+    };
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    act(() => listeners.forEach((l) => l({ state: 'restarting' })));
+    expect(screen.getByRole('grid')).toBeTruthy();
+    act(() => listeners.forEach((l) => l({ state: 'failed' })));
+    expect(await screen.findByText('Your files and Reports are as they were.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(restart).toHaveBeenCalled();
+    act(() => listeners.forEach((l) => l({ state: 'ready' })));
+    expect(await screen.findByRole('grid')).toBeTruthy();
+  });
+
   it('says when the engine failed, and offers to try again', async () => {
     const restart = vi.fn(async () => undefined);
     const engine: Engine = {

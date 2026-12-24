@@ -164,3 +164,22 @@ def test_an_option_of_several_parts_says_what_it_takes():
     assert takes - {"check", "select", "number", "text", "checks"} == set(FORMS)
     said = next(o for o in assistant.Tools.describe_analysis(None, {"analysis": "cfa"})["options"] if o["id"] == "factors")
     assert said["slot"] == "items" and json.loads(said["form"].split("]: ")[0] + "]")[0] == {"name": "Trust", "items": ["q1", "q2", "q3"]}
+
+
+def test_a_full_disk_is_said_to_the_assistant_too(tally, monkeypatch):
+    import errno
+
+    from tally_engine.datasets import Files
+
+    store, client, _ = tally
+    server = assistant.Server(Files(store))
+    client.put("/assistant", json={"enabled": True, "changes": True})
+
+    def full(*_a, **_k):
+        raise OSError(errno.ENOSPC, "full")
+    monkeypatch.setattr(LocalStore, "write", full)
+    listed = server.call("list_files", {})
+    assert not listed.get("isError"), "asking needs no room"
+    file = listed["structuredContent"]["files"][0]["file"]
+    changed = server.call("change_data", {"file": file, "change": "compute", "options": {"target": "twice", "expr": "age * 2"}})
+    assert changed.get("isError") and "is full" in changed["content"][0]["text"], changed

@@ -26,10 +26,30 @@ export interface EngineInfo {
 
 const CHUNK = 8 * 1024 * 1024;
 
-export function httpEngine(info: () => EngineInfo): Engine {
+/** How long a request waits for an engine that is on its way before it says so. */
+const PATIENCE = 20_000;
+
+/** settled: resolves at the engine's next change of state, where the shell tells of them. */
+export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>): Engine {
+  /**
+   * The engine, once it is there to answer. It starts again by itself after an
+   * analysis is stopped or it falls over, which takes a second or two, and what
+   * is asked meanwhile waits for it: nobody has to ask twice.
+   */
+  async function answering(): Promise<EngineInfo> {
+    const until = performance.now() + PATIENCE;
+    const coming = () => ['starting', 'restarting'].includes(info().state);
+    while (settled && coming() && performance.now() < until) {
+      let timer: ReturnType<typeof setTimeout>;
+      await Promise.race([settled(), new Promise<void>((late) => (timer = setTimeout(late, until - performance.now())))]).finally(() => clearTimeout(timer));
+    }
+    const now = info();
+    if (now.state === 'ready') return now;
+    throw new EngineError(coming() ? t('The engine is starting. Try again in a moment.') : t('The engine has stopped and could not start again. Your files are as they were. Choose Try again to start it.'), 503);
+  }
+
   async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
-    const { state, baseUrl, token } = info();
-    if (state !== 'ready') throw new EngineError(t('The engine is starting. Try again in a moment.'), 503);
+    const { baseUrl, token } = await answering();
     const init: RequestInit = { method, headers: { Authorization: `Bearer ${token}`, ...headers } };
     if (body instanceof Blob) init.body = body;
     else if (body !== undefined) {
@@ -40,7 +60,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
     try {
       response = await fetch(baseUrl + path, init);
     } catch {
-      throw new EngineError(t('The engine stopped before it answered. It restarts by itself.'), 0);
+      throw new EngineError(t('The engine stopped before it could answer, so that was not done. Your files are as they were. It starts again by itself: then try once more.'), 0);
     }
     const data = (await response.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
     // 308 is the engine's "send the rest" during an upload.
@@ -53,13 +73,12 @@ export function httpEngine(info: () => EngineInfo): Engine {
   const download = async (path: string, body: unknown): Promise<Blob> => (await sent(path, { method: 'POST', body: JSON.stringify(body) })).blob();
 
   async function sent(path: string, request: { method: string; body?: string }): Promise<Response> {
-    const { state, baseUrl, token } = info();
-    if (state !== 'ready') throw new EngineError(t('The engine is starting. Try again in a moment.'), 503);
+    const { baseUrl, token } = await answering();
     let response: Response;
     try {
       response = await fetch(baseUrl + path, { ...request, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
     } catch {
-      throw new EngineError(t('The engine stopped before it answered. It restarts by itself.'), 0);
+      throw new EngineError(t('The engine stopped before it could answer, so that was not done. Your files are as they were. It starts again by itself: then try once more.'), 0);
     }
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string };
@@ -158,7 +177,7 @@ export function httpEngine(info: () => EngineInfo): Engine {
       const { activity } = await call<{ activity: AssistantCall[] }>('GET', '/assistant/activity');
       return [...activity].reverse();
     },
-    saveProject: async (id, path) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, path ? { path } : {})).file,
+    saveProject: async (id, path, over) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, { ...(path ? { path } : {}), ...(over ? { over } : {}) })).file,
     setReportTheme: async (id, theme) => (await call<{ file: DataFile }>('PUT', `${f(id)}/report`, { theme })).file,
     duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
     deleteFile: async (id) => {

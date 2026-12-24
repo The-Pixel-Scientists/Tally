@@ -30,7 +30,8 @@ export function EngineWait() {
   if (engineState === 'failed' || engineState === 'stopped') {
     return (
       <div className="m-auto flex max-w-md flex-col items-center gap-3 text-center" role="alert">
-        <p className="font-semibold">{t('The engine could not start')}</p>
+        <p className="font-semibold">{t('The engine is not running')}</p>
+        <p className="text-sm">{t('Your files and Reports are as they were.')}</p>
         <p className="text-sm text-muted">{engineMessage ?? t('Tally’s statistics engine stopped before it was ready.')}</p>
         {engine?.life && (
           <div className="flex flex-wrap justify-center gap-2">

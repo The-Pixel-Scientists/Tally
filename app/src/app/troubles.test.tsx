@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// A Save that does not work out, and a file changed outside this window.
+
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import recording from '../../fixtures/recorded-engine.json';
+import { EngineError } from '../engine/client.ts';
+import type { Engine } from '../engine/index.ts';
+import { recordedEngine } from '../engine/recorded.ts';
+import type { Recording } from '../engine/recorded.ts';
+import type { DataFile } from '../engine/types.ts';
+import { NotSavedDialog } from '../shell/NotSavedDialog.tsx';
+import { StoreProvider, useStore } from './store.tsx';
+
+const picked = vi.hoisted(() => vi.fn());
+vi.mock('../report/saveFile.ts', async (real) => ({ ...(await real<object>()), pickSavePath: picked }));
+vi.mock('../shell/desktop.ts', async (real) => ({ ...(await real<object>()), inDesktop: () => true, addRecentFile: () => Promise.resolve() }));
+
+let store: ReturnType<typeof useStore>;
+function Probe() {
+  store = useStore();
+  return <p data-testid="toasts">{store.toasts.map((x) => x.text).join(' | ')}</p>;
+}
+const toasts = () => screen.getByTestId('toasts').textContent;
+
+let engine: Engine;
+beforeEach(async () => {
+  engine = recordedEngine(recording as unknown as Recording);
+  render(
+    <StoreProvider engine={engine}>
+      <Probe />
+      <NotSavedDialog />
+    </StoreProvider>,
+  );
+  await waitFor(() => expect(store.file).toBeTruthy());
+});
+afterEach(() => vi.restoreAllMocks());
+
+/** An engine that saves where it is told, but for the first time, when it refuses. */
+function refusesOnce(message: string, detail: Record<string, unknown>) {
+  let first = true;
+  return vi.spyOn(engine, 'saveProject').mockImplementation(async (id, path) => {
+    if (first) {
+      first = false;
+      throw new EngineError(message, 507, { error: message, elsewhere: true, ...detail });
+    }
+    return { ...(await engine.file(id)), project: { path: path ?? '/work/Work.tally', saved_at: '' } } as DataFile;
+  });
+}
+
+it('offers another place when a project will not save where it was asked to', async () => {
+  const user = userEvent.setup();
+  picked.mockResolvedValueOnce('/full/Work.tally').mockResolvedValueOnce('/other/Work.tally');
+  const save = refusesOnce('There is no room left on that disk.', {});
+  let done: Promise<boolean>;
+  act(() => void (done = store.saveProject()));
+  expect(await screen.findByText('There is no room left on that disk. Your work is still in Tally.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Replace theirs' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Save somewhere else…' }));
+  await act(async () => expect(await done!).toBe(true));
+  expect(save).toHaveBeenLastCalledWith(store.file!.id, '/other/Work.tally', true);
+  expect(toasts()).toContain('Saved Work.tally.');
+});
+
+it('asks before it saves over what someone else saved', async () => {
+  const user = userEvent.setup();
+  picked.mockResolvedValueOnce('/work/Work.tally');
+  let save = refusesOnce('Not used.', {});
+  save.mockImplementation(async (id) => ({ ...(await engine.file(id)), project: { path: '/work/Work.tally', saved_at: '' } }) as DataFile);
+  await act(async () => void (await store.saveProject()));
+  save.mockRestore();
+  save = refusesOnce('Work.tally has been saved by someone else.', { over: 'changed' });
+  let done: Promise<boolean>;
+  act(() => void (done = store.saveProject()));
+  await user.click(await screen.findByRole('button', { name: 'Replace theirs' }));
+  await act(async () => expect(await done!).toBe(true));
+  expect(save.mock.calls.map((c) => c.slice(1))).toEqual([
+    [undefined, undefined],
+    [undefined, true],
+  ]);
+});
+
+it('is not saved when the person cancels', async () => {
+  const user = userEvent.setup();
+  picked.mockResolvedValueOnce('/full/Work.tally');
+  refusesOnce('There is no room left on that disk.', {});
+  let done: Promise<boolean>;
+  act(() => void (done = store.saveProject()));
+  await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+  await act(async () => expect(await done!).toBe(false));
+  expect(toasts()).toBe('');
+});
+
+const comeBack = () => act(async () => void window.dispatchEvent(new Event('focus')));
+
+it('catches up with a change made in another window when the person comes back to this one', async () => {
+  const before = store.file!;
+  await comeBack();
+  expect(toasts()).toBe('');
+  expect(store.file).toBe(before);
+  await engine.renameFile(before.id, 'Renamed elsewhere');
+  await engine.deleteResult(before.id, store.output[0]!.id);
+  const left = store.output.length - 1;
+  await comeBack();
+  await waitFor(() => expect(store.file!.name).toBe('Renamed elsewhere'));
+  expect(store.files.some((f) => f.name === 'Renamed elsewhere')).toBe(true);
+  expect(store.output).toHaveLength(left);
+  expect(toasts()).toBe('Renamed elsewhere was changed outside this window. This is how it stands now.');
+});
+
+it('goes to another file when the one on show was removed in another window', async () => {
+  const gone = store.file!;
+  const other = await engine.upload(new File(['a,b\n1,2\n3,4\n'], 'other.csv'));
+  await engine.deleteFile(gone.id);
+  await comeBack();
+  await waitFor(() => expect(store.file!.id).toBe(other.id));
+  expect(toasts()).toBe(`${gone.name} was removed in another window.`);
+});
+
+it('leaves what the person did meanwhile alone', async () => {
+  const before = store.file!;
+  let answer = () => {};
+  const real = engine.file.bind(engine);
+  vi.spyOn(engine, 'file').mockImplementationOnce(async (id) => {
+    const old = structuredClone(await real(id));
+    await new Promise<void>((go) => (answer = go));
+    return { ...old, name: 'An old answer' };
+  });
+  await comeBack();
+  await act(() => store.renameFile(before.id, 'Mine'));
+  await act(async () => answer());
+  expect(store.file!.name).toBe('Mine');
+});
