@@ -59,6 +59,8 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const asked = useRef(new Set<string>());
   const [active, setActive] = useState<[number, number]>([0, 0]);
   const [editing, setEditing] = useState<{ text: string; /** Come to by Tab: what is typed takes its place. */ whole?: boolean } | null>(null);
+  const typing = useRef(editing !== null);
+  typing.current = editing !== null;
   // Typed and on their way to the engine, by row and column: shown at once, so that typing never waits.
   const [typed, setTyped] = useState<Map<string, string>>(new Map());
   const sending = useRef<{ last: Promise<unknown>; left: number }>({ last: Promise.resolve(), left: 0 });
@@ -301,8 +303,9 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
           active={active}
           sort={sort}
           onFound={(place) => {
+            // An answer that comes while a cell is being typed in leaves it alone: nothing typed is lost to a search.
+            if (typing.current) return;
             tabbedFrom.current = null;
-            setEditing(null);
             goTo(place);
           }}
           onClose={() => {

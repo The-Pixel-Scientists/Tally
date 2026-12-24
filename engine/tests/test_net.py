@@ -98,6 +98,27 @@ def test_an_answer_nobody_gave_keeps_its_place(study):
     assert (row["good"], row["between"], row["bad"]) == (75, 25, 0)
 
 
+def test_a_filter_or_a_group_does_not_shorten_the_scale(study):
+    d = ten(mood=[1, 2, 3, 4, 5] * 20)
+    bare = {"rec": {"measure": "ordinal"}, "mood": {"measure": "ordinal"}}
+    row = lambda q, **how: study(d, known=bare, **how).run("net_score", vars=[q])
+    d["here"] = ((d.rec > 0) & (d.mood > 1)).astype(int)
+    part = d[d.here == 1]
+    rec, mood = row("rec", filter={"expr": "here = 1"}), row("mood", filter={"expr": "here = 1"})
+    close(rec.table("Net scores")["rows"][0]["net"], 100 * ((part.rec >= 9).mean() - (part.rec <= 6).mean()))
+    close(mood.table("Net scores")["rows"][0]["net"], 100 * ((part.mood >= 4).mean() - (part.mood <= 2).mean()))
+    assert any("no label at one or both ends" in n for n in mood.notices()) and not any("no label" in n for n in rec.notices())
+    split = study(d, known=bare, split=["here"]).run("net_score", vars=["rec"])
+    assert json.dumps(split.result, ensure_ascii=False).count("less the % answering “0 to 6”") == 2, "every group is counted alike"
+
+
+def test_what_a_filter_on_the_question_leaves_out_is_not_on_the_scale(study):
+    d = pd.DataFrame({"q": [1, 2, 3, 4, 5, 8] * 5})
+    out = study(d, known={"q": {"measure": "ordinal"}}, filter={"expr": "q < 6"}).run("net_score", vars=["q"])
+    row = out.table("Net scores")["rows"][0]
+    assert (row["good"], row["bad"]) == (40, 40)
+
+
 def test_groups_nobody_can_test_are_named_and_not_tested(study):
     d = pd.DataFrame({"q": [5] * 10 + [1, 5, 3, 4] * 3, "g": [1] * 10 + [2] * 12})
     known = {"q": {"label": "The staff", "measure": "ordinal", "values": AGREE}}

@@ -56,7 +56,7 @@ def places(files, meta: dict, text: str, columns: list[int], sort: int | None, d
     known, wide = meta["variables"], len(meta["variables"])
     number = _number(text)
     look = [(c, what) for c in columns if (what := _sought(known[c], text, number)) is not None]
-    key = (meta["id"], meta.get("tag"), meta["rows"], wide, tuple((known[c]["name"], c, what) for c, what in look), sort, desc)
+    key = (meta["id"], meta.get("tag"), meta["rows"], wide, tuple((known[c]["name"], c, known[c].get("decimals"), what) for c, what in look), sort, desc)
     with _lock:
         if key in _kept:
             return _kept[key]

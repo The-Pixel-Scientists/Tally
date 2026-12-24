@@ -96,7 +96,7 @@ def test_between(ctx, df, name: str, by: str) -> dict:
 def net_score(ctx, slots, o):
     by, res = (slots["by"] or [None])[0], Result("Net score")
     counted = ctx.counted_codes(slots["vars"])                  # with everyone asked as the base, a "don't know" is one of those in between
-    questions = []
+    questions, unsure = [], []
     for name in slots["vars"]:
         if ctx.var(name)["type"] != "number":
             raise Problem(f"{ctx.short(name)} holds text, and text has no order from low to high. Recode it into numbers first, under Data, Change.")
@@ -116,6 +116,7 @@ def net_score(ctx, slots, o):
             if codes[0] < 0 or codes[-1] > 10 or codes[-1] < 9:
                 raise Problem(f"{ctx.short(name)} has answers from {codes[0]:g} to {codes[-1]:g}, and a Net Promoter Score is for a question from 0 to 10. Choose another way to count, or leave it out.")
             res.notice(f"{ctx.short(name)} is counted as a question from 0 to 10, though its answers and labels here go from {codes[0]:g} to {codes[-1]:g}. If it went from 1 to 10, it is not a Net Promoter Score.", "warn")
+        unsure += [name] if not from_nought_to_ten(codes) and any(label == f"{c:g}" for c, label in ((codes[0], labels[0]), (codes[-1], labels[-1]))) else []
         high, low = sides(codes, count)
         if count == "two" and len(high) < 2:
             res.notice(f"{ctx.short(name)} has {len(codes)} answers, so only the highest and the lowest are counted: two of each would count one twice.")
@@ -130,6 +131,10 @@ def net_score(ctx, slots, o):
         questions.append(found)
     if not questions:
         raise Problem("There are no answers here to take a net score of: choose a question that people answered.")
+
+    if unsure:
+        names = " and ".join(f"“{ctx.short(n)}”" for n in unsure) if len(unsure) < 3 else f"“{ctx.short(unsure[0])}” and {len(unsure) - 1} others"
+        res.notice(f"{names} {'has' if len(unsure) == 1 else 'have'} no label at one or both ends, so the lowest and highest answers anybody in the file gave are taken as the ends of the scale. If people could choose lower or higher ones, label those answers first, under Data, Variables: where the middle falls depends on it.")
 
     def line(q, df) -> dict:
         s, w = df["_net"].to_numpy(), ctx.w(df) if ctx.weighted else df[W].to_numpy(dtype="float64")
@@ -215,7 +220,7 @@ def _groups(ctx, res, questions, whole, by, o, figures, line, said_of) -> None:
                    f"Corrected by Holm's method for the {len(sure)} questions tested." if len(sure) > 1 else ""])
     untested = [ctx.short(t["_q"]["name"]) for t in tests if "p" not in t]
     if untested:
-        res.notice(f"There is no test for {together([f'“{u}”' for u in untested[:5]])}{f' and {len(untested) - 5} more' if len(untested) > 5 else ''}: in one of the groups there is a single case, or everybody is on the same side.")
+        res.notice(f"There is no test for {', '.join(f'“{u}”' for u in untested[:5])}{f' and {len(untested) - 5} more' if len(untested) > 5 else ''}: in one of the groups there is a single case, or everybody is on the same side.")
 
     def gap(t):
         top, low = max(t["_found"], key=lambda f: f[1]["net"]), min(t["_found"], key=lambda f: f[1]["net"])

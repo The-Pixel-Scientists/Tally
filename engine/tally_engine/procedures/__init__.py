@@ -380,6 +380,22 @@ class Ctx:
             return []
         return [n for n in dict.fromkeys(names) if n and n in self.vars and (self.vars[n].get("missing") or self.vars[n].get("missing_range"))]
 
+    def whole_scale(self, name: str) -> list[float]:
+        """The answers a number question has in the whole file, whoever is in
+        use, where they could be points of one scale: a filter or a group in
+        which nobody gave the lowest answer does not make the scale shorter.
+        None when the filter is on the question itself: what it leaves out
+        was meant to go."""
+        kept = self.shared.setdefault("whole_scales", {})
+        if name not in kept:
+            try:
+                chosen = bool(self.filter) and name in names_used(self.filter)
+            except FormulaError:
+                chosen = False
+            df = pd.DataFrame() if chosen else apply_missing(self.files.read_frame(self.meta, [name]), self.meta)
+            kept[name] = [] if chosen else [float(c) for c in np.sort(df[name].dropna().unique())]
+        return kept[name]
+
     def is_marked(self, name: str, values) -> np.ndarray:
         """True where a value is one of the variable's marked codes."""
         s = values if isinstance(values, pd.Series) else pd.Series(list(values), dtype="float64" if self.var(name)["type"] == "number" else "object")

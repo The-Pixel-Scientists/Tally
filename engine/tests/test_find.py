@@ -83,6 +83,11 @@ def test_one_variable_a_case_number_and_what_is_not_there(held):
 def test_a_change_to_the_data_or_its_labels_is_looked_at_again(held):
     fid = held.meta["id"]
     look = lambda text: find.find(held.files, held.files.read_meta(fid), {"text": text, "go": "here"})
+    near = round(float(held.files.read_frame(held.meta)["score"].iloc[0]), 1)
+    assert look(str(near))["total"] > 1
+    transforms.apply(held.files, fid, "syntax", {"text": "FORMATS score (F8.3)."})
+    exact = held.files.read_frame(held.files.read_meta(fid))
+    assert look(str(near))["total"] == int((exact.score == near).sum()), "shown to three decimals, 4.912 no longer reads as 4.9"
     before = look("Agree")["total"]
     transforms.apply(held.files, fid, "variable", {"name": "agree", "values": {"1": "No", "2": "Neither", "3": "Yes"}})
     assert before and look("Agree")["total"] == 0
