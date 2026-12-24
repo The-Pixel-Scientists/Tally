@@ -54,7 +54,17 @@ def test_questions_with_several_answers_some_skipped_match_r(s):
 def test_with_a_weight_on_it_matches_r(study):
     out = study(data("study"), known=KNOWN, weight="wt").run("latent_class", {"how": "fixed", "k": 3, "most": 3}, vars=ITEMS)
     held(out, R["five_weighted"], out.table("How many")["rows"][2], 3)
-    assert "a guide only" in out.table("How many")["footnotes"][-1]
+    note = out.table("How many")["footnotes"][-1]
+    assert "a guide only" in note and "percentages are weighted" in note and "counts" not in note
+    assert "cases put in it is unweighted" in out.table("Class sizes")["footnotes"][0]
+
+
+def test_more_sets_of_answers_than_could_be_counted_leave_out_the_test_over_them(study):
+    rng = np.random.default_rng(4)
+    low = rng.random(400) < 0.5
+    d = pd.DataFrame({f"r{j}": np.where(low, rng.integers(1, 4, 400), rng.integers(3, 6, 400)).astype(float) for j in range(30)})
+    out = study(d, known={c: {"measure": "ordinal"} for c in d}).run("latent_class", {"most": 2}, vars=list(d))
+    assert out.table("How many")["rows"][1]["k"] == "2 (shown below)" and not any("every possible" in t["title"] for t in out.tables())
 
 
 def test_yes_or_no_questions_match_flexmix(study):

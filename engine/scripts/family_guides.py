@@ -96,6 +96,7 @@ def fmt(x) -> str:
 
 WEIGHTS = {
     "survey": "With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.",
+    "no margins": "With a weight on, it gives weighted figures. It gives no margins of error, so strata and clusters change nothing.",
     "ignored": "It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.",
     "none": "It reads no cases, so a weight makes no difference.",
 }
@@ -138,7 +139,7 @@ def pages() -> dict[Path, str]:
 
     every = [p.to_dict() for p in load_all().values()]
     for d, p in zip(every, load_all().values()):
-        d["weights"] = p.weights
+        d["weights"] = p.weights if p.margins else "no margins"
     want = {}
     for fid, label in FAMILIES:
         path = GUIDE / f"{slug(label)}.md"

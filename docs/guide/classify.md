@@ -7,7 +7,7 @@ The rest of this guide is in the [index](README.md).
 ## Method notes
 
 - K-means and hierarchical clustering work on standardised variables, so a measure in larger units does not swamp the rest. K-means keeps the best of ten starts from a seed you can set. Hierarchical clustering offers Ward's method, average, complete and single linkage. The within-cluster sums of squares and cluster sizes are checked against R's `kmeans` and `hclust(method = "ward.D2")`.
-- Latent class analysis finds kinds of case from questions with a few answers each. It is fitted by maximum likelihood (EM) from 24 random starts, and says so when only one of the best starts found the answer it gives. "Choose for me" takes the number of classes with the lowest BIC, the usual choice; AIC, the adjusted BIC and entropy are beside it. A case that skipped a question counts for what it did answer unless you say otherwise. Inside a class the answers are taken to have nothing to do with each other, and an option lists the pairs of questions for which that does not hold. It is checked against R's flexmix package, and against the likelihood climbed directly in R for gaps, weights and questions with more than two answers.
+- Latent class analysis finds kinds of case from questions with a few answers each. It is fitted by maximum likelihood (EM) from 24 random starts, and says so when only one of the best starts found the answer it gives. "Choose for me" takes the number of classes with the lowest BIC, the usual choice; AIC, the adjusted BIC and entropy are beside it. A case that skipped a question counts for what it did answer unless you say otherwise. Inside a class the answers are taken to have nothing to do with each other, and an option lists the pairs of questions for which that does not hold. Where nobody skipped a question, chi-square tests against every possible set of answers are given too, unless there are over a thousand sets for each case, when they would say nothing. It is checked against R's flexmix package, and against the likelihood climbed directly in R for gaps, weights and questions with more than two answers.
 - A weight on the file is used in latent class analysis: the classes and their shares are the weighted ones, and AIC, BIC and entropy are then a guide only. It gives no standard errors, so strata and clusters change nothing. There is no bootstrap test of the number of classes yet.
 - Discriminant analysis is linear (LDA). It gives Wilks' lambda, accuracy on the cases themselves and leave-one-out accuracy, checked against `MASS::lda`.
 - The decision tree is CART, from scikit-learn. Its accuracy is also checked on cases held back from building the tree. It has no R figures to compare with, so its tests check that it behaves as it should.
@@ -140,7 +140,7 @@ Its options:
 - **Chart of the answers in each class**: on to start with.
 - **Chart of the BIC for each number of classes**: off to start with.
 
-With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+With a weight on, it gives weighted figures. It gives no margins of error, so strata and clusters change nothing.
 
 <!-- End of the analyses. -->
 

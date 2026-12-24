@@ -35,6 +35,7 @@ UNEXPLAINED = 4.0               # a pair of questions left with more than this s
              Opt("save", "Save each case's class, and how sure it is, as new variables", "check", False),
              Opt("chart", "Chart of the answers in each class", "check", True), Opt("curve", "Chart of the BIC for each number of classes", "check", False)],
     about="Looks for kinds of case that nobody asked about, from the pattern of their answers: k-means for answers in groups. Each kind is described by how likely it is to give each answer.",
+    margins=False,
 )
 def latent_class(ctx, slots, o):
     names = slots["vars"]
@@ -76,12 +77,11 @@ def latent_class(ctx, slots, o):
     for x in fits:
         rows.append({"k": f"{x.k}{' (shown below)' if x is f else ''}", "ll": x.loglik, "par": x.parameters, "aic": x.aic(), "bic": x.bic(n), "abic": x.adjusted_bic(n), "ent": classes.entropy(a, x), "small": 100 * float(x.share.min())})
     more = max(int(o["most"]), wanted) > len(tried)
-    ctx.shared["said_design"] = True            # it gives no margins of error, so the strata and clusters have nothing to change
     res.table("How many classes", [col("k", "Classes", "text"), col("bic", "BIC", "num1"), col("aic", "AIC", "num1"), col("abic", "Adjusted BIC", "num1"), col("ent", "Entropy", "num3"),
                                    col("small", "Smallest class", "pct"), col("ll", "Log-likelihood", "num2"), col("par", "Parameters", "int")], rows,
               ["A lower AIC or BIC is a better balance of fit and simplicity. Entropy runs from 0 to 1: near 1, almost every case is clearly in one class.",
                f"These questions cannot tell more than {len(tried)} class{'es' if len(tried) != 1 else ''} apart." if more else "",
-               weights_note(ctx, n, w) + " AIC, BIC and entropy are then a guide only." if ctx.weighted else ""])
+               weights_note(ctx, n, w, "the classes and their percentages are weighted") + " AIC, BIC and entropy are then a guide only." if ctx.weighted else ""])
     skipped = asked - n
     if skipped:
         res.notice(f"{fmt_n(skipped)} case{'s were' if skipped != 1 else ' was'} left out for lack of {'any answer' if o['gaps'] == 'use' else 'an answer to every question'}.")
@@ -91,7 +91,7 @@ def latent_class(ctx, slots, o):
     if f.k > 1:
         res.table("Class sizes", [col("cls", "", "text"), col("share", "Share of cases", "pct"), col("n", "Cases put in it", "int"), col("sure", "How sure, on average", "pct")],
                   [{"cls": h, "share": 100 * float(f.share[c]), "n": int((put == c).sum()), "sure": 100 * float(sure[put == c, c].mean()) if (put == c).any() else None} for c, h in enumerate(heads)],
-                  ["The share is the model's. A case is put in the class it most likely belongs to, and how sure is the average chance that it does."])
+                  ["The share is the model's. A case is put in the class it most likely belongs to, and how sure is the average chance that it does." + (" The number of cases put in it is unweighted." if ctx.weighted else "")])
     overall = fits[0].chance[:, 0]
     item = a.item
     said = [(j, ctx.vlabel(names[j], v)) for j, found in enumerate(levels) for v in found]

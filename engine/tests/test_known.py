@@ -217,6 +217,7 @@ def test_every_weighted_analysis_takes_it(weighted):
         if procs[c["procedure"]].weights != "survey":
             continue
         out = run(c["procedure"], {"slots": c["slots"], "options": c["options"]}, s.files, s.files.read_meta(s.meta["id"]))
-        assert any("Margins of error allow" in b.get("text", "") for b in out["blocks"]), c["procedure"]
+        said = any("argins of error" in b.get("text", "") for b in out["blocks"])
+        assert said == procs[c["procedure"]].margins, c["procedure"]
         seen += 1
     assert seen > 15

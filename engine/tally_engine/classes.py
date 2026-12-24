@@ -25,6 +25,7 @@ MOST_STEPS = 3000
 MOST_WORK = 5e9                                 # answers times classes times steps for one number of classes: ten to twenty seconds on a laptop
 SAMPLE = 4000                                   # sets of answers the random starts are tried on
 FLOOR = 1e-12                                   # a chance of nought, kept off nought for its logarithm
+MOST_SETS = 1000                                # possible sets of answers for each case, above which a test over them all says nothing
 SAME = 0.01                                     # two fits whose log-likelihoods are this close are one
 
 
@@ -198,13 +199,14 @@ def entropy(a: Answers, f: Fit) -> float | None:
 
 def against_all_sets(a: Answers, f: Fit) -> dict | None:
     """The likelihood-ratio and Pearson chi-squares over every possible set
-    of answers. None when somebody skipped a question, or when no degrees of
-    freedom are left."""
+    of answers. None when somebody skipped a question, when no degrees of
+    freedom are left, or when nearly every set was given by nobody: twenty
+    five-point questions have a hundred million million of them."""
     if a.X.nnz != a.X.shape[0] * len(a.sizes):
         return None
     cells = math.prod(int(s) for s in a.sizes)
     df = cells - 1 - f.parameters
-    if df < 1:
+    if df < 1 or cells > MOST_SETS * a.n:
         return None
     L = a.X @ np.log(np.maximum(f.chance, FLOOR)) + np.log(np.maximum(f.share, FLOOR))
     expected = a.n * np.exp(logsumexp(L, axis=1))

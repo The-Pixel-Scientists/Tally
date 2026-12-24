@@ -98,14 +98,14 @@ def logit_ci(p: float, se: float, df: float, level: float = 0.95) -> tuple[float
     return 1 / (1 + math.exp(-(logit - t * s))), 1 / (1 + math.exp(-(logit + t * s)))
 
 
-def weights_note(ctx, n: int, w=None) -> str:
+def weights_note(ctx, n: int, w=None, what: str = "counts and percentages are weighted") -> str:
     """The line under a weighted table. Given the cases' weights it adds
     their effective sample size (Kish): what the cases are worth once the
     weights are unequal, and the number to judge a small group by."""
     if not ctx.weighted:
         return ""
     eff = f" (effective sample size {survey.kish_n(w):,.0f})" if w is not None and len(w) > 1 else ""
-    return f"Weighted by {ctx.weight_words()}: counts and percentages are weighted; {n:,} cases were used{eff}."
+    return f"Weighted by {ctx.weight_words()}: {what}; {n:,} cases were used{eff}."
 
 
 SMALL_BASE = 30         # a group with fewer cases than this is flagged: a figure on so few is not one to rely on
