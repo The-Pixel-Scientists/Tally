@@ -58,7 +58,7 @@ class Lines:
 
     def __init__(self, ctx, slots: dict, options: dict):
         self.ctx, self.slots, self.o = ctx, slots, options
-        self.weighted = bool(ctx.weighted)
+        self.weighted = bool(ctx is not None and ctx.weighted)
         self.out: list[str] = []
         self.packages: list[str] = []
         self.unsaid: list[str] = []
@@ -138,9 +138,11 @@ def opening(ctx, names: list[str]) -> list[str]:
 def write(proc, ctx, slots: dict, options: dict) -> str:
     """The lines for this result, or nothing where there are none yet."""
     make = MAKERS.get(proc.id)
-    if make is None or ctx is None:
+    if make is None or ctx is None and proc.needs_file:
         return ""
     c = Lines(ctx, slots, options)
+    if not proc.needs_file:                     # no data to open first
+        return "" if make(c) is False else "\n".join([*(f"library({p})" for p in c.packages), "", *c.out]) + "\n"
     before = dict(ctx.shared)           # a maker reads the file for its answers, which must not change what the result says it rests on
     rests = resting.set(resting.get())
     try:
@@ -156,7 +158,7 @@ def write(proc, ctx, slots: dict, options: dict) -> str:
     left = [n for n in chosen if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(n)}(?![A-Za-z0-9_])", bare)]
     unsaid = list(c.unsaid)
     if ctx.weighted and proc.weights == "survey":
-        if "design" not in bare:
+        if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(ctx.weight)}(?![A-Za-z0-9_])", bare):
             unsaid.insert(0, f"the weight ({ctx.weight})" + (" and the sample's strata and clusters" if ctx.complex else ""))
         elif ctx.matched:
             unsaid.append("the population figures the weight was matched to")
@@ -231,6 +233,42 @@ def multiple_response(c: Lines):
     if not re.fullmatch(r"-?\d+(\.\d+)?", yes):
         return False
     c.add(f"m <- df[{vector(vs)}] == {yes}", "m <- m[rowSums(!is.na(m)) > 0, ]", "n <- colSums(m, na.rm = TRUE)", "print(cbind(n, percent_of_responses = 100 * n / sum(n), percent_of_cases = 100 * n / nrow(m)))")
+
+
+@maker("tables", survey=True)
+def tables(c: Lines):
+    rows, cols, m, some = c.slots["rows"], c.slots["cols"], c.one("summary"), c.o["stats"] or ["count"]
+    said = [s for s in ("mean", "median", "sd", "min", "max", "sum") if s in some] if m else []
+    if m and not said and "validn" not in some:
+        said = ["mean"]
+    if c.ctx.shared.get("codes_counted") or c.weighted and (set(said) - {"mean"} or "validn" in some and m):
+        return False
+    c.groups(*dict.fromkeys(rows + cols))
+    if c.weighted:
+        c.design()
+
+    def of_measure(by: str) -> str:
+        if c.weighted:
+            return f"print(svyby(~{name(m)}, ~{by}, design, svymean, na.rm = TRUE), digits = 7)"
+        return f"print(aggregate({name(m)} ~ {by}, df, function(x) c({', '.join([f'{s} = {s}(x)' for s in said] + ['n = length(x)'])})), digits = 7)"
+
+    for k in cols or [None]:
+        for r in rows:
+            by = f"{name(r)} + {name(k)}" if k else name(r)
+            if set(some) & {"count", "colpct", "rowpct"} or not m:
+                c.add(f"t <- {f'svytable(~{by}, design)' if c.weighted else 'table(' + ', '.join(f'df${name(x)}' for x in (r, k) if x) + ')'}; print(addmargins(t), digits = 7)",
+                      f"print(100 * prop.table(t{', 2' if k else ''}), digits = 7){'  # column percentages' if k else ''}" if "colpct" in some else "",
+                      "print(100 * prop.table(t, 1), digits = 7)  # row percentages" if k and "rowpct" in some else "",
+                      "print(100 * prop.table(rowSums(t)), digits = 7)  # the total's column" if k and "colpct" in some else "")
+            if m:
+                c.add(of_measure(by))
+    if m and cols:
+        c.add("# the totals", *(of_measure(name(x)) for x in dict.fromkeys(rows + cols)))
+    if c.o.get("letters", "none") != "none":
+        c.unsaid.append("the letters")
+    if c.o.get("hide"):
+        c.unsaid.append("hiding small counts")
+    return None
 
 
 @maker("question_grid")
@@ -662,3 +700,399 @@ def cfa(c: Lines):
     c.use("lavaan")
     c.add(f"model <- \"factor =~ {' + '.join(c.slots['items'])}\"", f"fit <- cfa(model, df, estimator = \"{'MLR' if c.o['method'] == 'robust' else 'ML'}\"{', missing = ' + value('fiml') if c.o['gaps'] == 'use' else ''})", "print(summary(fit, fit.measures = TRUE, standardized = TRUE))")
     return None
+
+
+# ---------------------------------------------------------------- scores, waves and near enough the same
+
+@maker("net_score", survey=True)
+def net_score(c: Lines):
+    from .describe import shared_answers
+    from .net import from_nought_to_ten, sides
+
+    by, counted, net = c.one("by"), c.ctx.shared.get("codes_counted") or (), c.new("net")
+    if any(v in counted for v in c.slots["vars"]):      # an answer that is no answer is neither high nor low, and stays in
+        return False
+    if by:
+        c.groups(by)
+        if len(c.slots["vars"]) > 1:
+            c.unsaid.append("Holm's correction of p for the number of questions")
+    if c.weighted:
+        c.design()
+    c.add("# 100 for a high answer, -100 for a low one and nought between: the mean is the net score")
+    for v in c.slots["vars"]:
+        given = c.ctx.frame([v])[v].unique()
+        codes = shared_answers(c.ctx, {v: sorted(float(x) for x in given)})[0] if len(given) else []
+        if len(codes) < 2:
+            continue
+        count = c.o["count"] if c.o["count"] != "auto" else "promoters" if from_nought_to_ten(codes) else "middle"
+        high, low = sides(codes, count)
+        if c.o["best"] == "low":
+            high, low = low, high
+        made = f"ifelse(is.na({name(v)}), NA, 100 * ({name(v)} %in% {vector(high)}) - 100 * ({name(v)} %in% {vector(low)}))"
+        c.add(f"design <- update(design, {net} = {made})" if c.weighted else f"df${net} <- with(df, {made})")
+        if c.weighted:
+            c.add(f"print(100 * coef(svymean(~factor({net}), design, na.rm = TRUE)), digits = 7); score <- svymean(~{net}, design, na.rm = TRUE); print(score); print(confint(score, df = degf(design)), digits = 7)")
+            if by:
+                c.add(f"print(100 * prop.table(svytable(~{net} + {name(by)}, design), 2), digits = 7); each <- svyby(~{net}, ~{name(by)}, design, svymean, na.rm = TRUE); print(each); print(confint(each, df = degf(design)), digits = 7)", f"print(regTermTest(svyglm({net} ~ {name(by)}, design), ~{name(by)}))")
+            continue
+        c.add(f"print(100 * prop.table(table(df${net})), digits = 7); print(t.test(df${net}))")
+        if by:
+            c.add(f"print(100 * prop.table(table(df${net}, df${name(by)}), 2), digits = 7); print(tapply(df${net}, df${name(by)}, function(x) t.test(x)[c(\"estimate\", \"conf.int\")]))", f"print(oneway.test({net} ~ {name(by)}, df))  # Welch's")
+    return None
+
+
+@maker("equivalence_independent", "equivalence_paired", survey=True)
+def equivalence(c: Lines):
+    side, alpha, sd = c.o["side"], float(c.o["level"]), c.o["units"] == "sd"
+    given, level = value(c.o["margin"]), f"{1 - 2 * alpha:g}"
+    if c.weighted:
+        return False
+    tests = [("-margin", "greater", "lower")] if side != "higher" else []
+    tests += [("margin", "less", "higher")] if side != "lower" else []
+
+    def ask(x: str) -> list[str]:
+        return [*(f"print(t.test({x}, mu = {at}, alternative = \"{way}\"))  # not {what} by more than the margin" for at, way, what in tests), f"print(t.test({x}, conf.level = {level}))  # any difference, and the {float(level) * 100:g}% interval"]
+
+    if "first" in c.slots:
+        a, b = name(c.one("first")), name(c.one("second"))
+        c.add(f"gap <- na.omit(df${a} - df${b})", f"margin <- {given}{' * sd(gap)' if sd else ''}", *ask("gap"))
+        return None
+    by = c.one("by")
+    two = _two(c, by)
+    if two is None:
+        return False
+    for v in c.slots["vars"]:
+        c.add(*(f"{x} <- na.omit(df${name(v)}[df${name(by)} %in% {value(g)}])" for x, g in zip("xy", two)),
+              f"margin <- {given}{' * sqrt(((length(x) - 1) * var(x) + (length(y) - 1) * var(y)) / (length(x) + length(y) - 2))  # in pooled standard deviations' if sd else ''}", "print(c(difference = mean(x) - mean(y), margin = margin), digits = 7)", *ask("x, y"))
+    return None
+
+
+@maker("wave_change", survey=True)
+def wave_change(c: Lines):
+    from . import WEIGHT_COL as W
+    from .change import followed, in_order, one_spelling
+
+    by, wave, hit = c.one("by"), c.new("wave"), c.new("counts")
+    vs = [v for v in c.slots["vars"] if v != by]
+    if c.ctx.shared.get("codes_counted"):
+        return False
+    frames = {v: c.ctx.frame([v, by]) for v in vs}
+    if any(one_spelling(f[v], c.ctx.vars[v])[1] for v, f in frames.items() if c.ctx.vars[v]["type"] == "text"):
+        return False
+    waves = in_order(c.ctx, by, {w for f in frames.values() for w in f[by].unique()})
+    c.add(f"df${wave} <- factor(df${name(by)}, levels = {vector(waves)})")
+    if c.weighted:
+        c.design()
+        c.add("follow <- function(design, change) {", f"  each <- svyby(~{hit}, ~{wave}, design, svymean, na.rm = TRUE, covmat = TRUE); print(each, digits = 7)",
+              "  change <- svycontrast(each, change); print(change); print(confint(change, df = degf(design)), digits = 7)", "  2 * pt(-abs(coef(change) / SE(change)), degf(design))", "}")
+    else:
+        c.add("wilson <- function(x) 100 * prop.test(sum(x > 0), length(x), correct = FALSE)$conf.int", "follow <- function(x, before, share) {", f"  print(tapply(x, df${wave}, mean, na.rm = TRUE), digits = 7)",
+              f"  a <- na.omit(x[df${wave} %in% before]); b <- na.omit(x[df${wave} %in% {value(waves[-1])}]); change <- mean(b) - mean(a)",
+              "  if (!share) { test <- t.test(b, a); print(c(change, test$conf.int), digits = 7); return(test$p.value) }",
+              "  print(c(change, change - sqrt((mean(b) - wilson(b)[1])^2 + (wilson(a)[2] - mean(a))^2), change + sqrt((wilson(b)[2] - mean(b))^2 + (mean(a) - wilson(a)[1])^2)), digits = 7)  # Newcombe's interval",
+              "  t <- table(c(a, b), rep(1:2, c(length(a), length(b)))); test <- suppressWarnings(chisq.test(t, correct = FALSE))", "  if (any(test$expected < 5)) fisher.test(t)$p.value else test$p.value", "}")
+    c.add("p <- c()")
+    tests = 0
+    for v, f in frames.items():
+        asked = [w for w in waves if (f[by] == w).any()]
+        if waves[-1] not in asked or len(asked) < 2:
+            continue
+        before, given = asked[-2] if c.o["since"] == "previous" else asked[0], c.ctx.levels(v, f[v])
+        kind, answers, _ = followed(c.ctx, v, given, [f.loc[f[v] == g, W].sum() for g in given], c.o["follow"])
+        for words, codes in answers or [("the mean", None)]:
+            tests += 1
+            made = name(v) if codes is None else f"ifelse(is.na({name(v)}), NA, 100 * ({name(v)} {f'== {value(codes[0])}' if len(codes) == 1 else f'%in% {vector(codes)}'}))"
+            c.add((f"p <- c(p, follow(update(design, {hit} = {made}), {vector(int(w == waves[-1]) - int(w == before) for w in asked)}))" if c.weighted
+                   else f"p <- c(p, follow(with(df, {made}), {value(before)}, share = {'FALSE' if codes is None else 'TRUE'}))") + f"  # {' '.join(f'{c.ctx.short(v)}: {words}'.split())}")
+    c.add("print(p.adjust(p, \"holm\"), digits = 6)" if tests else "")
+    return None if tests else False
+
+
+@maker("key_drivers", survey=True)
+def key_drivers(c: Lines):
+    y, factors = c.one("dependent"), c.slots["factors"]
+    vs = c.slots["covariates"] + factors
+    c.groups(*factors)
+    c.complete(y, *vs)
+    c.add(f"predictors <- {vector(name(v) for v in vs)}",
+          f"r2 <- function(terms) if (length(terms)) summary(lm(reformulate(terms, {value(name(y))}), df{', weights = ' + name(c.ctx.weight) if c.weighted else ''}))$r.squared else 0",
+          "# what each adds to R squared, on average over every order they could be put in",
+          "part <- sapply(predictors, function(p) {", "  others <- setdiff(predictors, p)",
+          "  mean(sapply(0:length(others), function(k) mean(sapply(combn(others, k, simplify = FALSE), function(s) r2(c(s, p)) - r2(s)))))", "})",
+          "print(cbind(share = 100 * part / sum(part), part, alone = sapply(predictors, r2), last = r2(predictors) - sapply(predictors, function(p) r2(setdiff(predictors, p)))), digits = 6)")
+    c.unsaid.append("the intervals")
+
+
+@maker("moderation", survey=True)
+def moderation(c: Lines):
+    x, w, y, covs = c.one("x"), c.one("w"), c.one("y"), c.slots["covariates"]
+    two = len(c.ctx.frame([x, w, y] + covs)[w].unique()) == 2
+    new = {n: c.new(n) for n in ("cause", "level")}
+    if c.weighted:
+        c.design()
+        c.add(f"design <- subset(design, complete.cases(df[{vector([x, w, y, *covs])}]))")
+    else:
+        c.complete(x, w, y, *covs)
+    if c.weighted:
+        c.add(f"middle <- coef(svymean(~{name(x)} + {name(w)}, design)); spread <- sqrt(coef(svyvar(~{name(w)}, design)))")
+    else:
+        c.add(f"middle <- c(mean(df${name(x)}), mean(df${name(w)})); spread <- sd(df${name(w)})")
+    data = "design" if c.weighted else "df"
+    f = formula(name(y), [f"{new['cause']} * {new['level']}"] + [name(v) for v in covs])
+
+    def fit(at: str) -> str:
+        made = f"{new['cause']} = {name(x)} - middle[1], {new['level']} = {name(w)} - {at}"
+        return f"svyglm({f}, update(design, {made}))" if c.weighted else f"lm({f}, transform({data}, {made}))"
+
+    c.add(f"model <- {fit('middle[2]')}  # both centred on their means", "print(summary(model)); print(confint(model))")
+    c.add(f"for (at in {f'sort(unique(df${name(w)}))' if two else 'middle[2] + c(-1, 0, 1) * spread'}) {{  # the effect at {'each of its two values' if two else 'a low, an average and a high level'}",
+          f"  model <- {fit('at')}", f"  print(c(at = at, summary(model)$coefficients[2, ], confint(model)[2, ]), digits = 7)", "}")
+    if c.o.get("jn"):
+        c.unsaid.append("the effect at every value of the moderator")
+
+
+@maker("mediation")
+def mediation(c: Lines):
+    x, m, y, covs = c.one("x"), c.one("m"), c.one("y"), c.slots["covariates"]
+    c.complete(x, m, y, *covs)
+    also = [name(v) for v in covs]
+    c.add(f"to_m <- lm({formula(name(m), [name(x)] + also)}, df); to_y <- lm({formula(name(y), [name(x), name(m)] + also)}, df); total <- lm({formula(name(y), [name(x)] + also)}, df)",
+          "for (model in list(to_m, to_y, total)) { print(summary(model)); print(confint(model)) }",
+          "a <- summary(to_m)$coefficients[2, ]; b <- summary(to_y)$coefficients[3, ]",
+          "z <- a[[1]] * b[[1]] / sqrt(a[[1]]^2 * b[[2]]^2 + b[[1]]^2 * a[[2]]^2)",
+          "print(c(indirect = a[[1]] * b[[1]], sobel_z = z, sobel_p = 2 * pnorm(-abs(z)), share = 100 * a[[1]] * b[[1]] / coef(total)[[2]]), digits = 7)",
+          f"set.seed({int(c.o['seed'])})  # R draws other samples than Tally does, so this interval differs a little",
+          f"draws <- replicate({int(c.o['samples'])}, {{ d <- df[sample(nrow(df), replace = TRUE), ]; coef(update(to_m, data = d))[[2]] * coef(update(to_y, data = d))[[3]] }})",
+          "print(quantile(draws, c(0.025, 0.975)))")
+
+
+@maker("runs_test")
+def runs_test(c: Lines):
+    c.use("tseries")
+    c.add(*each(c.slots["vars"], ["x <- na.omit(df[[v]])", f"print(runs.test(factor(x >= {c.o['cut']}(x))))"]))
+
+
+# ---------------------------------------------------------------- Bayes
+
+@maker("bayes_anova")
+def bayes_anova(c: Lines):
+    by = c.one("by")
+    c.use("BayesFactor")
+    c.groups(by)
+    for v in c.slots["vars"]:
+        c.add(f"d <- na.omit(df[c({value(v)}, {value(by)})])", f"print(anovaBF({name(v)} ~ {name(by)}, d, rscaleFixed = \"{c.o['prior']}\", progress = FALSE))")
+        if c.o["posthoc"]:
+            c.add(f"for (two in combn(levels(d${name(by)}), 2, simplify = FALSE)) {{ cat(two, \"\\n\"); print(ttestBF(d${name(v)}[d${name(by)} == two[1]], d${name(v)}[d${name(by)} == two[2]], rscale = \"{c.o['prior']}\")) }}")
+    c.unsaid.append("the estimates and their intervals")
+
+
+@maker("bayes_correlation")
+def bayes_correlation(c: Lines):
+    if c.o["side"] != "either":
+        return False
+    vs = c.slots["vars"]
+    c.use("BayesFactor")
+    c.add(*(f"d <- na.omit(df[{vector([a, b])}]); print(cor(d), digits = 6); print(correlationBF(d[[1]], d[[2]], rscale = \"{c.o['prior']}\"))" for i, a in enumerate(vs) for b in vs[i + 1:]))
+    c.unsaid.append("the estimates and their intervals")
+    return None
+
+
+@maker("bayes_crosstab")
+def bayes_crosstab(c: Lines):
+    c.use("BayesFactor")
+    how = {"total": 'sampleType = "jointMulti"', "cols": 'sampleType = "indepMulti", fixedMargin = "cols"', "rows": 'sampleType = "indepMulti", fixedMargin = "rows"'}[c.o["fixed"]]
+    c.add(*(f"t <- table(df${name(r)}, df${name(k)}); print(t); print(contingencyTableBF(t, {how}, priorConcentration = {value(c.o['prior'])}))" for r in c.slots["rows"] for k in c.slots["cols"]))
+    c.unsaid.append("the percentages with their intervals")
+
+
+@maker("bayes_proportion")
+def bayes_proportion(c: Lines):
+    if c.o["side"] != "either":
+        return False
+    c.use("BayesFactor")
+    for v in c.slots["vars"]:
+        c.add(f"x <- na.omit(df${name(v)}); yes <- sum(x == {value(c.level(v, c.o['category'], first=True))})", f"print(c(yes = yes, n = length(x), percent = 100 * yes / length(x)), digits = 7); print(proportionBF(yes, length(x), p = {value(c.o['proportion'])}, rscale = \"{c.o['prior']}\"))")
+    c.unsaid.append("the estimate and its interval")
+    return None
+
+
+@maker("bayes_regression")
+def bayes_regression(c: Lines):
+    y, vs = c.one("dependent"), c.slots["covariates"]
+    c.use("BayesFactor")
+    c.complete(y, *vs)
+    wide = f"rscaleCont = \"{c.o['prior']}\""
+    c.add(f"all <- lmBF({formula(name(y), [name(v) for v in vs])}, df, {wide}, progress = FALSE); print(all)")
+    if len(vs) > 1:
+        c.add("# each predictor: the model with every one, against the model without it", *(f"print(all / lmBF({formula(name(y), [name(o) for o in vs if o != v])}, df, {wide}, progress = FALSE))" for v in vs))
+    c.unsaid.append("the estimates and their intervals")
+
+
+# ---------------------------------------------------------------- kinds of case
+
+@maker("correspondence")
+def correspondence(c: Lines):
+    a, b = c.one("row"), c.one("column")
+    if c.weighted:
+        return False
+    c.use("FactoMineR")
+    c.add(f"t <- table(df${name(a)}, df${name(b)}); print(chisq.test(t, correct = FALSE))", "map <- CA(unclass(t), graph = FALSE)", "print(sqrt(map$eig[, 1]), digits = 6); print(map$eig, digits = 6)",
+          "print(cbind(mass = map$call$marge.row, map$row$coord), digits = 6); print(cbind(mass = map$call$marge.col, map$col$coord), digits = 6)")
+    return None
+
+
+@maker("kmeans", "hierarchical")
+def clusters(c: Lines):
+    vs, k = c.slots["vars"], int(c.o["k"])
+    c.complete(*vs)
+    c.add(f"x <- {'scale(' if c.o['standardise'] else 'as.matrix('}df[{vector(vs)}])")
+    if "method" in c.o:
+        c.add(f"tree <- hclust(dist(x), method = \"{'ward.D2' if c.o['method'] == 'ward' else c.o['method']}\"); print(rev(tail(tree$height, 12)), digits = 6)", f"cluster <- cutree(tree, {k})")
+    else:
+        c.add(f"set.seed({int(c.o['seed'])}); cluster <- kmeans(x, {k}, nstart = 50, iter.max = 100)$cluster  # the best of 50 starts, which can put a few cases elsewhere than Tally's best of 10")
+    c.add("print(table(cluster)); print(100 * prop.table(table(cluster)), digits = 6)",
+          f"print(aggregate(df[{vector(vs)}], list(cluster = cluster), mean), digits = 7)", f"for (v in {vector(vs)}) print(summary(aov(df[[v]] ~ factor(cluster))))")
+
+
+@maker("discriminant")
+def discriminant(c: Lines):
+    g, vs = c.one("group"), c.slots["vars"]
+    c.use("MASS")
+    c.complete(g, *vs)
+    c.groups(g)
+    f = formula(name(g), [name(v) for v in vs])
+    c.add(f"fit <- lda({f}, df); print(fit$means, digits = 7)", "g <- length(fit$counts); n <- fit$N; eigenvalue <- fit$svd^2 * (g - 1) / (n - g)",
+          "wilks <- rev(cumprod(rev(1 / (1 + eigenvalue)))); at <- seq_along(eigenvalue)", f"chi <- -(n - 1 - ({len(vs)} + g) / 2) * log(wilks); free <- ({len(vs)} - at + 1) * (g - at)",
+          "print(cbind(eigenvalue, percent = 100 * eigenvalue / sum(eigenvalue), canonical = sqrt(eigenvalue / (1 + eigenvalue)), wilks, chi, free, p = pchisq(chi, free, lower.tail = FALSE)), digits = 6)",
+          f"within <- sapply(df[{vector(vs)}], function(x) summary(lm(x ~ df${name(g)}))$sigma); print(fit$scaling * within, digits = 6)  # standardised coefficients",
+          f"guess <- predict(fit)$class; t <- table(actual = df${name(g)}, guess); print(t); print(100 * diag(t) / rowSums(t), digits = 6)",
+          f"left_out <- lda({f}, df, CV = TRUE)$class; print(100 * mean(left_out == df${name(g)}), digits = 6)  # each case left out in turn")
+
+
+@maker("missing_analysis")
+def missing_analysis(c: Lines):
+    vs = c.slots["vars"]
+    c.add(f"gaps <- is.na(df[{vector(vs)}])", "print(cbind(missing = colSums(gaps), percent = 100 * colMeans(gaps)), digits = 6)", "print(sort(table(apply(gaps, 1, function(g) paste(ifelse(g, \"-\", \"x\"), collapse = \" \"))), decreasing = TRUE))  # x given, - missing")
+    c.unsaid.append("Little's test of whether the gaps fall at random")
+
+
+@maker("propensity")
+def propensity(c: Lines):
+    t, vs, cut = c.one("treatment"), predictors(c), float(c.o["caliper"])
+    yes, out = c.new("treated"), c.one("outcome")
+    c.use("MatchIt")
+    c.complete(t, *c.slots["covariates"], *c.slots["factors"], *(c.slots["outcome"]))
+    c.groups(*c.slots["factors"])
+    c.add(f"df${yes} <- as.integer(df${name(t)} == {value(c.level(t, c.o['treated']))})", f"matched <- matchit({formula(yes, vs)}, df, method = \"nearest\", distance = \"glm\", m.order = \"largest\"{f', caliper = {cut:g}' if cut > 0 else ''})", "print(summary(matched), digits = 6)")
+    if out:
+        c.add("# where several cases are equally near, R may take another than Tally does", f"pairs <- match.data(matched); pairs <- pairs[order(pairs$subclass, -pairs${yes}), ]", f"print(t.test(pairs${name(out)}[pairs${yes} == 1], pairs${name(out)}[pairs${yes} == 0], paired = TRUE))")
+
+
+# ---------------------------------------------------------------- over time
+
+def _series(c: Lines, frequency: bool) -> None:
+    at, y, period = c.one("time"), c.one("series"), int(c.o.get("period") or 1)
+    if at:
+        c.add(f"df <- df[order(df${name(at)}), ]")
+    c.add(f"y <- ts(na.omit(df${name(y)}){f', frequency = {period}' if frequency and period > 1 else ''})" if not at else f"y <- ts(df${name(y)}[complete.cases(df[{vector([y, at])}])]{f', frequency = {period}' if frequency and period > 1 else ''})")
+
+
+@maker("autocorrelation")
+def autocorrelation(c: Lines):
+    _series(c, False)
+    lags = int(c.o["lags"])
+    c.add("y <- diff(y)" if c.o["difference"] else "", f"lags <- min({lags}, length(y) %/% 2 - 1)", "print(cbind(lag = 1:lags, acf = acf(y, lags, plot = FALSE)$acf[-1], pacf = pacf(y, lags, plot = FALSE)$acf), digits = 6)",
+          "for (k in 1:lags) print(Box.test(y, k, type = \"Ljung-Box\"))")
+
+
+@maker("decomposition")
+def decomposition(c: Lines):
+    _series(c, True)
+    c.add(f"parts <- decompose(y, \"{c.o['model']}\"); print(parts$figure, digits = 7); plot(parts)")
+
+
+@maker("arima")
+def arima(c: Lines):
+    o = c.o
+    seasonal = any(int(o[k]) for k in ("sp", "sd", "sq"))
+    _series(c, seasonal)
+    c.add(f"fit <- arima(y, order = {vector(int(o[k]) for k in 'pdq')}{', seasonal = ' + vector(int(o[k]) for k in ('sp', 'sd', 'sq')) if seasonal else ''}, method = \"ML\"); print(fit)",
+          "z <- coef(fit) / sqrt(diag(vcov(fit))); print(cbind(estimate = coef(fit), se = sqrt(diag(vcov(fit))), z, p = 2 * pnorm(-abs(z))), digits = 6)",
+          f"ahead <- predict(fit, {int(o['horizon'])}); print(cbind(forecast = ahead$pred, from = ahead$pred - 1.959964 * ahead$se, to = ahead$pred + 1.959964 * ahead$se), digits = 6)")
+
+
+# ---------------------------------------------------------------- weights
+
+@maker("rake")
+def rake(c: Lines):
+    vs, start, cells = c.slots["vars"], c.one("start"), c.o["method"] == "cells" and len(c.slots["vars"]) > 1
+    everyone = len(c.ctx.frame(vs, drop=False))
+    if c.ctx.weight or c.o["limit"] or c.o["missing"] == "keep" and len(c.ctx.frame(vs)) < everyone:
+        return False                            # a gap is matched as a category of its own, and a cap in rounds of its own
+    c.use("survey")
+    c.complete(*vs, *([start] if start else []))
+    if start:
+        c.add(f"df <- df[df${name(start)} > 0, ]")
+    c.add(f"design <- svydesign(ids = ~1, weights = ~{name(start) if start else 1}, data = df)", "# each category's share of the population")
+    shares = []
+    for t in c.o["targets"] or []:
+        total = sum(float(x["share"] or 0) for x in t["cells"])
+        given = [x for x in t["cells"] if x["share"]]
+        columns = [f"{name(v)} = {vector(_code(c, v, x['at'][i]) for x in given)}" for i, v in enumerate(t["vars"])]
+        shares.append((t["vars"], f"data.frame({', '.join(columns)}, Freq = nrow(df) * {vector(float(x['share']) for x in given)} / {total:g}{', check.names = FALSE' if any(name(v) != v for v in t['vars']) else ''})"))
+    if cells:
+        found = next((s for v, s in shares if set(v) == set(vs)), None)
+        if not found:
+            return False
+        c.add(f"matched <- postStratify(design, ~{' + '.join(name(v) for v in vs)}, {found})")
+    else:
+        each_ = {v[0]: s for v, s in shares if len(v) == 1}
+        if set(vs) - set(each_):
+            return False
+        c.add(f"matched <- rake(design, list({', '.join(f'~{name(v)}' for v in vs)}), list({', '.join(each_[v] for v in vs)}), control = list(maxit = 500, epsilon = 1e-9))")
+    c.add("w <- weights(matched) / mean(weights(matched))", *(f"print(100 * prop.table(svytable(~{name(v)}, design)), digits = 6); print(100 * prop.table(svytable(~{name(v)}, matched)), digits = 6); print(tapply(w, df${name(v)}, mean), digits = 6)" for v in vs),
+          "print(quantile(w), digits = 6); print(c(design_effect = length(w) * sum(w^2) / sum(w)^2, effective_size = sum(w)^2 / sum(w^2)), digits = 6)")
+    return None
+
+
+def _code(c: Lines, v: str, at: str) -> object:
+    """A category as the file holds it, from the text the population figures name it by."""
+    return next((l for l in c.ctx.levels(v, c.ctx.frame([v])[v]) if str(plain_code(l)) == str(at)), at)
+
+
+# ---------------------------------------------------------------- planning a study
+
+@maker("power")
+def power(c: Lines):
+    o, test, deff, ratio = c.o, c.o["test"], float(c.o.get("deff") or 1), float(c.o["ratio"])
+    solve, shares = o["solve"], o["p1"] is not None and o["p2"] is not None
+    if ratio != 1 and test in ("ttest_ind", "proportions"):
+        return False
+    call, size, n = {"ttest_ind": ("pwr.t.test", "d", "n"), "ttest_paired": ("pwr.t.test", "d", "n"), "correlation": ("pwr.r.test", "r", "n"), "anova": ("pwr.anova.test", "f", "n"),
+                     "proportions": ("pwr.2p.test", "h", "n"), "chisquare": ("pwr.chisq.test", "w", "N")}[test]
+    c.use("pwr")
+    more = {"ttest_ind": ", type = \"two.sample\"", "ttest_paired": ", type = \"paired\"", "anova": f", k = {int(o['groups'])}", "chisquare": f", df = {int(o['df'])}"}.get(test, "")
+    effect = f"abs(ES.h({value(o['p1'])}, {value(o['p2'])}))" if test == "proportions" and shares else value(o["effect"])
+    cases, wanted = f"{n} = {value(o['n'])}{f' / {deff:g}' if deff != 1 else ''}", f"power = {value(o['power'])}"
+    given = {"n": [f"{size} = {effect}", wanted], "power": [f"{size} = {effect}", cases], "effect": [cases, wanted]}[solve]
+    c.add(f"found <- {call}({', '.join(given)}, sig.level = {value(o['alpha'])}{more}); print(found, digits = 7)")
+    if solve == "n":
+        c.add(f"cases <- ceiling(found${n}{f' * {deff:g}' if deff != 1 else ''}); print(cases){f'  # for a design effect of {deff:g}' if deff != 1 else ''}",
+              f"print({call}({size} = {effect}, {n} = cases{f' / {deff:g}' if deff != 1 else ''}, sig.level = {value(o['alpha'])}{more})$power, digits = 7)  # the power that many give")
+    return None
+
+
+@maker("careless")
+def careless(c: Lines):
+    from .careless import PART
+
+    vs, time, run = c.slots["vars"], c.one("time"), c.o["run"]
+    k = len(vs)
+    c.add(f"answers <- df[{vector(vs)}]", "answered <- rowSums(!is.na(answers))", "longest <- apply(answers, 1, function(x) max(0, rle(x[!is.na(x)])$lengths))  # the most times one answer was given in a row",
+          f"same <- longest == answered & answered >= {max(3, k / 2):g}" if run is None else f"same <- longest >= {int(run)}", f"blank <- answered <= {k * (1 - c.o['blank'] / 100):g}")
+    signs = ["same", "blank"]
+    if time:
+        c.add(f"fast <- (df${name(time)} < median(df${name(time)}, na.rm = TRUE) / {round(1 / PART[c.o['fast']][0])}) %in% TRUE")
+        signs.append("fast")
+    c.add(f"signs <- cbind({', '.join(signs)}); print(cbind(n = colSums(signs), percent = 100 * colMeans(signs)), digits = 7)", "print(table(rowSums(signs))); print(100 * c(any = mean(rowSums(signs) > 0), several = mean(rowSums(signs) > 1)), digits = 7)",
+          "print(cbind(all = colMeans(answers, na.rm = TRUE), without = colMeans(answers[rowSums(signs) == 0, ], na.rm = TRUE)), digits = 7)")

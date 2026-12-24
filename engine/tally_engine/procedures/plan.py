@@ -427,6 +427,10 @@ def propensity(ctx, slots, o):
             {"what": "Before matching (all cases)", "treated": float(yv[t].mean()), "control": float(yv[~t].mean()), "diff": float(raw)},
             {"what": "After matching (pairs)", "treated": float(yv[mt].mean()), "control": float(yv[mc].mean()), "diff": float(diff.mean()), "lo": float(diff.mean() - h), "hi": float(diff.mean() + h), "t": tval, "p": p}],
             ["The matched difference is tested as a paired t-test. It estimates the effect on the treated, if everything that matters has been balanced."])
+        spare = set(np.round(ps[~t & ~matched], 12).tolist())                 # scores that an untreated case left over has too
+        tied = sum(s in spare for s in np.round(ps[mc], 12).tolist())
+        if tied >= 0.1 * len(pairs):
+            res.notice(f"For {tied:,} of the {len(pairs):,} pairs there were other untreated cases exactly as near, and the first in the file was taken. Others would balance the groups just as well and give {ctx.short(out_name, 40)} a somewhat different gap, so do not lean on a small one. Balancing on more things, or on a measure in finer steps, leaves fewer ties.")
         text += f" Among matched pairs, {ctx.short(out_name, 40)} was {fmt_num(abs(diff.mean()))} {'higher' if diff.mean() > 0 else 'lower'} for the treated ({fmt_p(p)}), against a raw gap of {fmt_num(raw)}."
     res.sentence(text)
     if o["chart"]:

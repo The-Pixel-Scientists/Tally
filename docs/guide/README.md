@@ -44,10 +44,11 @@ To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
   a bootstrap or an imputation, takes a seed that you can set. **The method
   in Python or R**, under the result, is a shorter version for reading: a few
   lines of pandas, SciPy or statsmodels, with a note of anything they leave
-  out, such as a weight. Most analyses have the same in R, for a team that
+  out, such as a weight. Nearly every analysis has the same in R, for a team that
   works in it. With a survey weight on, the R uses the survey package and
   the sample's design where Tally does. It has been run in R for each of
-  those analyses, and gives Tally's figures.
+  those analyses, and gives Tally's figures. Where a method draws at random,
+  R draws differently, and the lines say so.
 
 ## How these pages are kept
 

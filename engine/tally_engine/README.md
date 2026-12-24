@@ -21,6 +21,7 @@ is the map of the engine as a whole; this note says which file does what.
 | `results.py` | What an analysis hands back (tables, charts, sentences, notices) and how a number is rounded for each kind of column. |
 | `project.py` | Project files (`.tally`): saving a file with its description and results to one zip, and opening one, someone else's included, without trusting anything in it. |
 | `readers.py` | The formats read without a library: OpenDocument spreadsheets (odfpy is LGPL, so the standard library reads them), JSON and JSON Lines, and a table pasted from the clipboard. |
+| `databases.py` | A table or a saved query out of an SQLite database, opened for reading alone, so neither it nor its folder is changed. |
 | `rfiles.py` | Data frames R saved (.rds, .RData), read from R's own layout. Functions and environments beside them are stepped over, and nothing in the file is run. |
 | `snapshot.py` | Fairfold's warehouse snapshot (`.sql`): checked line by line against the layout Fairfold writes and read as text, never run as SQL. Lists its tables, and reads one with the names its ids point to beside it and its amounts in pounds. |
 | `plugins.py`, `room/` | Plugins, the analyses other people write. The engine reads a plugin's file, hands over only the variables chosen for it and rebuilds its answer from parts Tally knows. It never runs a plugin's code: the interface's sealed room does, with `room/tally_plugin.py` beside it. [docs/PLUGINS.md](../../docs/PLUGINS.md) is for people writing one. |

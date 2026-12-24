@@ -57,6 +57,36 @@ CASES = {
     "weighted linear": ("regression_linear", MODEL, {}, WEIGHTED),
     "weighted logistic": ("regression_logistic", YES, {}, WEIGHTED),
     "weighted counts": ("glm", VISITS, {"family": "poisson"}, WEIGHTED),
+    "net score, promoters the wrong way round": ("net_score", {"vars": ITEMS[:2], "by": ["region"]}, {"count": "two", "best": "low"}, {}),
+    "weighted net score": ("net_score", {"vars": ITEMS[:2], "by": ["gender"]}, {}, WEIGHTED),
+    "waves, by their means": ("wave_change", {"vars": ["worry", "score1", "transport"], "by": ["region"]}, {"since": "first", "follow": "mean"}, {}),
+    "weighted waves": ("wave_change", {"vars": ["worry", "score1", "transport", "satisfied"], "by": ["region"]}, {}, {"weight": "wt"}),
+    "equivalence, one side": ("equivalence_independent", {"vars": ["score1"], "by": ["gender"]}, {"margin": 3, "units": "raw", "side": "lower", "level": "0.025"}, {}),
+    "weighted key drivers": ("key_drivers", {"dependent": ["score1"], "covariates": ["age", "score2"], "factors": ["gender"]}, {}, {"weight": "wt"}),
+    "weighted moderation": ("moderation", {"x": ["age"], "w": ["satisfied"], "y": ["score1"], "covariates": ["score2"]}, {}, WEIGHTED),
+    "runs about the mean": ("runs_test", {"vars": ["score1", "age"]}, {"cut": "mean"}, {}),
+    "bayes regression, three": ("bayes_regression", {"dependent": ["score1"], "covariates": ["age", "visits", "score3"]}, {"prior": "wide"}, {}),
+    "clusters by average linkage": ("hierarchical", {"vars": ["score1", "score2", "score3"]}, {"method": "average", "k": 4, "standardise": False}, {}),
+    "autocorrelations of the differences": ("autocorrelation", {"series": ["value"], "time": ["when"]}, {"difference": True, "lags": 6}, {}),
+    "a multiplying season": ("decomposition", {"series": ["value"], "time": ["when"]}, {"model": "multiplicative"}, {}),
+    "a seasonal arima": ("arima", {"series": ["value"], "time": ["when"]}, {"p": 0, "d": 0, "q": 1, "sp": 1, "horizon": 4}, {}),
+    "tables, by a banner": ("tables", {"rows": ["region", "transport"], "cols": ["gender", "worry"]}, {"stats": ["count", "colpct", "rowpct"]}, {}),
+    "tables, of a measure": ("tables", {"rows": ["region"], "cols": ["gender"], "summary": ["score1"]}, {"stats": ["mean", "median", "sd", "min", "max"]}, {}),
+    "tables, weighted": ("tables", {"rows": ["agree"], "cols": ["place"]}, {}, WEIGHTED),
+    "tables, weighted means": ("tables", {"rows": ["region"], "cols": ["gender"], "summary": ["score1"]}, {"stats": ["mean"]}, WEIGHTED),
+    "raking on two": ("rake", {"vars": ["gender", "agree"], "start": ["wt"]}, {"targets": [
+        {"vars": ["gender"], "cells": [{"at": ["1"], "share": 51}, {"at": ["2"], "share": 49}]},
+        {"vars": ["agree"], "cells": [{"at": [a], "share": s} for a, s in (("Agree", 30), ("Disagree", 25), ("Neither", 25), ("Strongly agree", 20))]}]}, {}),
+    "matching every combination": ("rake", {"vars": ["gender", "satisfied"]}, {"method": "cells", "targets": [
+        {"vars": ["gender", "satisfied"], "cells": [{"at": [g, s], "share": n} for g, s, n in (("1", "0", 30), ("1", "1", 20), ("2", "0", 32), ("2", "1", 18))]}]}, {}),
+    "careless, with the time taken": ("careless", {"vars": ITEMS, "time": ["time"]}, {"run": 3, "blank": 20}, {}),
+    "power, cases needed": ("power", {}, {"test": "ttest_ind", "effect": 0.35, "deff": 1.4}, {}),
+    "power, of an anova": ("power", {}, {"test": "anova", "solve": "power", "effect": 0.2, "n": 60, "groups": 4}, {}),
+    "power, of two shares": ("power", {}, {"test": "proportions", "p1": 0.4, "p2": 0.52, "power": 0.9}, {}),
+    "power, the least correlation": ("power", {}, {"test": "correlation", "solve": "effect", "n": 120}, {}),
+    "power, of a paired test": ("power", {}, {"test": "ttest_paired", "solve": "power", "effect": 0.3, "n": 80}, {}),
+    "power, of a chi-square": ("power", {}, {"test": "chisquare", "solve": "power", "effect": 0.15, "n": 400, "df": 3}, {}),
+    "gaps in several": ("missing_analysis", {"vars": ["repeat", "score3", "income"]}, {}, {}),
     "clusters in the design": ("regression_linear", MODEL, {}, {"weight": "wt", "design": {"kind": "survey", "strata": None, "cluster": "clinic"}}),
     "a frequency weight": ("ttest_one", {"vars": ["score1"]}, {"value": 60}, {"weight": "clinic", "design": {"kind": "frequency"}}),
     # awkward names, words for codes, and missing codes
@@ -114,11 +144,12 @@ def result(case: str) -> dict:
 NUMBER = re.compile(r"(?<![A-Za-z_.\d])-?\d+(?:\.(\d+))?(?:e([-+]\d+))?")
 
 
-def held(out: dict, said: str) -> tuple[list, list]:
+def held(out: dict, said: str, near: float = 5e-5) -> tuple[list, list]:
     """The figures of a result that R printed, to as many digits as it
     printed, and those it did not: every number with a fraction in the
     tables, whichever way round its sign. A 1 that one computer works out as
-    0.9999999999 is a whole number all the same."""
+    0.9999999999 is a whole number all the same. near is how far apart two
+    figures that a search arrived at may be, as a share of them."""
     printed = []
     for m in NUMBER.finditer(said):
         if m.group(1) or m.group(2):
@@ -131,11 +162,14 @@ def held(out: dict, said: str) -> tuple[list, list]:
             continue
         for i, row in enumerate(block["rows"]):
             for key, v in row.items():
+                own = 0.0                   # how far Tally's own figure is rounded, where a table gives it in words
+                if isinstance(v, str) and (words := re.fullmatch(r"(\d+\.\d+)( \(.+\))?", v)):      # "0.2523 (small)"
+                    v, own = float(words[1]), 0.6 * 10.0 ** -len(words[1].partition(".")[2])
                 if isinstance(v, float) and v and math.isfinite(v) and not (round(v) and abs(v - round(v)) <= 1e-9 * abs(v)):
-                    near = any(
-                        abs(x - w) <= max(slack, 5e-5 * x) and slack <= 0.02 * w or w < 1e-4 and x < 1e-3 and slack < 1e-3
+                    same = any(
+                        abs(x - w) <= max(slack, near * x, own) and slack <= 0.02 * w or w < 1e-4 and x < 1e-3 and slack < 1e-3
                         for w in (abs(v), abs(v) / 100)   # R gives a share where Tally gives a percentage
                         for x, slack in printed
                     )
-                    (there if near else gone).append(f"{block['title'][:18]}/{i}/{key}={v:.6g}")
+                    (there if same else gone).append(f"{block['title'][:18]}/{i}/{key}={v:.6g}")
     return there, gone

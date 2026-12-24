@@ -9,6 +9,7 @@ person, survey or grant is in any of these files.
   `../reference/make_clustered_reference.R`.
 - `answers.rds` and `workspace.RData`: a data frame with every kind of column, and several objects saved
   together, written by `../reference/make_r_files.R`.
+- `clinic.db`: an SQLite database of two made-up tables and a saved query.
 - `study50.ods`: the first 50 cases of `study.csv`, saved by LibreOffice Calc, so the OpenDocument
   reader is tested on the layout a real spreadsheet program writes.
 - `binary.csv`, `gaps.csv`, `series.csv`, `studies.csv`: smaller sets for the analyses that need

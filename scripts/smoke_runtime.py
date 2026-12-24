@@ -67,6 +67,18 @@ fit = sm.OLS(np.array(y), sm.add_constant(np.array(x, dtype=float))).fit()
 assert math.isclose(fit.params[1], slope, rel_tol=1e-10), (fit.params[1], slope)
 assert math.isclose(fit.params[0], intercept, rel_tol=1e-9, abs_tol=1e-12), (fit.params[0], intercept)
 
+# SQLite comes with Python, and a runtime built without it would open no database.
+import os, sqlite3, tempfile
+from tally_engine.databases import Database
+path = os.path.join(tempfile.mkdtemp(), "a.db")
+made = sqlite3.connect(path)
+made.execute("CREATE TABLE a (x)")
+made.execute("INSERT INTO a VALUES (4)")
+made.commit()
+made.close()
+with Database(path) as db:
+    assert db.read("a")[0]["x"].tolist() == [4]
+
 print(f"Python {sys.version.split()[0]} at {sys.executable}")
 print(f"Welch t = {result.statistic:.4f}, df = {result.df:.2f}, p = {result.pvalue:.5f}")
 print(f"OLS slope = {fit.params[1]:.4f}, intercept = {fit.params[0]:.4f}")
