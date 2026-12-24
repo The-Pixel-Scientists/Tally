@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { Chart } from './types.ts';
+import type { Chart, DotChart } from './types.ts';
 import { chartFooter, chartTable, describeChart, TABLE_ROWS } from './describe.ts';
 import { build, divergingSegments, drawChart, estimationLayout, heatHalf, pathLayout, treeLayout, arrowLabels, residualPanels, logTicks, mosaicTiles, slopeWay, factorLayout, twoLines, onLines, under, beside } from './draw.ts';
 import type { ChartTheme } from './theme.ts';
@@ -34,6 +34,7 @@ const charts: Chart[] = [
   { kind: 'rain', title: 'Rain', x_label: 'income', y_label: 'region', groups: [{ name: 'North', n: 3, q1: 1, median: 2, q3: 3, lo: 1, hi: 3, mean: 2, density: [[0, 0.1], [2, 0.3], [4, 0.1]], points: [1, 2, 3] }, { name: 'South', n: 2, q1: 2, median: 3, q3: 4, lo: 2, hi: 4, mean: 3, density: [[1, 0.2], [3, 0.4], [5, 0.2]], points: [2, 4] }] },
   { kind: 'dots', title: 'Means', x_label: 'Mean', rows: [{ label: 'q1', est: 3.1, lo: 3.0, hi: 3.2, n: 600 }, { label: 'q2', est: 2.9, lo: 2.8, hi: 3.0 }], decimals: 2 },
   { kind: 'dots', title: 'Mean against 3', x_label: 'Mean', rows: [{ label: 'q1', est: 3.6, lo: 3.5, hi: 3.7 }], decimals: 2, ref: { value: 3, label: '3, the value tested against' } },
+  { kind: 'dots', title: 'Against the margin', x_label: 'Difference', rows: [{ label: 'Women minus Men', est: -2.78, lo: -3.91, hi: -1.65, n: 600 }], decimals: 2, ref: { value: 0, label: 'No difference' }, band: { lo: -3, hi: 3, label: 'Margin: −3.00 to 3.00' }, level: 90 },
   { kind: 'estimation', title: 'Estimation', y_label: 'score', groups: [{ name: 'Men', n: 3, mean: 6, lo: 4, hi: 8, points: [5, 6, 7] }, { name: 'Women', n: 3, mean: 4, lo: 3, hi: 5, points: [3, 4, 5] }], difference: { label: 'Men minus Women', est: 2, lo: 0.5, hi: 3.5 }, decimals: 2 },
   { kind: 'slope', title: 'Slope', y_label: 'Value', labels: ['before', 'after'], pairs: [[1, 2], [3, 2], [2, 2]], means: [{ mean: 2, lo: 1, hi: 3 }, { mean: 2, lo: 1.5, hi: 2.5 }], counts: { up: 1, down: 1, same: 1 }, decimals: 2 },
   { kind: 'residuals', title: 'Checks of the model', points: [[1, 0.5, 0.6, 0.1, 0.01, -1], [2, -0.4, -0.5, 0.2, 0.02, 0], [3, 0.1, 0.2, 0.3, 0.05, 1]], smooth: { fitted: [[1, 0], [3, 0]], scale: [[1, 0.6], [3, 0.6]] }, contours: [{ cook: 0.5, points: [[0.1, 3], [0.3, 1.5]] }, { cook: 1, points: [[0.1, 4], [0.3, 2]] }], n: 3, summary: { beyond3: 0, max_cook: 0.05, max_leverage: 0.3 } },
@@ -327,6 +328,14 @@ describe('charts', () => {
     const dots = charts.find((c) => c.kind === 'dots')!;
     expect(build(dots, palette, 600).legend.at(-1)?.name).toBe('95% confidence interval');
     expect(build({ ...dots, credible: true } as Chart, palette, 600).legend.at(-1)?.name).toBe('95% credible interval');
+    const margin = charts.find((c) => c.title === 'Against the margin') as DotChart;
+    expect(build(margin, palette, 600).legend.map((l) => l.name)).toEqual(['90% confidence interval', 'Margin: −3.00 to 3.00', 'No difference']);
+    expect(chartTable(margin)?.columns[2]).toBe('90% CI from');
+    expect(describeChart({ ...margin, description: undefined })).toMatch(/its 90% confidence interval.*Shaded: Margin: −3\.00 to 3\.00\. A dashed line marks No difference\.$/);
+    // Open at one end, the band runs past every figure to the edge of the chart.
+    const open = build({ ...margin, band: { ...margin.band!, hi: null } }, palette, 600).plot;
+    const edge = Math.max(...[...open!.querySelectorAll('rect')].map((r) => Number(r.getAttribute('x')) + Number(r.getAttribute('width'))));
+    expect(edge).toBeGreaterThan(560);
     expect(describeChart(bar)).toMatch(/A line through each bar shows its confidence interval\.$/);
     expect(build(charts[0]!, palette, 600).legend).toEqual([]);
     expect(describeChart(charts[0]!)).not.toMatch(/interval/);

@@ -758,9 +758,9 @@ def test_on_a_weighted_file_the_chooser_prefers_what_can_use_the_weight(files):
     order = lambda meta, **slots: [s["procedure"] for s in chooser.suggest(meta, "groups", slots)]
     assert order(weighted, outcome=["worry"], groups=["gender"]) == ["crosstabs", "ttest_independent", "means", "mann_whitney"]
     assert order(weighted, outcome=["worry"], groups=["region"]) == ["crosstabs", "anova_oneway", "means", "kruskal_wallis"]
-    assert order(weighted, outcome=["score1"], groups=["gender"]) == ["ttest_independent", "means", "mann_whitney", "bayes_ttest_independent"]
+    assert order(weighted, outcome=["score1"], groups=["gender"]) == ["ttest_independent", "means", "equivalence_independent", "mann_whitney", "bayes_ttest_independent"]
     assert order(plain, outcome=["worry"], groups=["gender"]) == ["mann_whitney", "ttest_independent", "means", "crosstabs"], "with no weight the textbook order stands, and the crosstab is offered last"
-    assert order(plain, outcome=["score1"], groups=["gender"]) == ["ttest_independent", "mann_whitney", "means", "bayes_ttest_independent"]
+    assert order(plain, outcome=["score1"], groups=["gender"]) == ["ttest_independent", "mann_whitney", "means", "equivalence_independent", "bayes_ttest_independent"]
     procs = load_all()
     slots = {"vars": ["score1", "worry"], "outcome": ["worry"], "groups": ["gender"], "measures": ["q1", "q2", "q3"], "predictors": ["age", "gender"], "items": ["q1", "q2", "q3"],
              "time": ["time"], "event": ["event"], "by": ["gender"], "series": ["score1"]}

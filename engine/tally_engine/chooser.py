@@ -343,6 +343,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("kruskal_wallis", f"Checks whether some of the {k or 'several'} groups of {label(g)} tend to give higher answers than others, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
                     add("anova_oneway", "If you are content to treat the answers in order as numbers, one-way ANOVA compares their means.", {"vars": ordi, "by": [g]})
             add("means", "Just the table of means by group, with no test.", {"vars": measures, "by": [g]})
+            if num and k == 2:
+                add("equivalence_independent", "Checks whether the two averages are close enough to count as the same, which finding no difference does not show. You say how close is close enough.", {"vars": num, "by": [g]})
             if num:
                 add("bayes_ttest_independent" if k == 2 else "bayes_anova", f"{BAYES} no difference.", {"vars": num, "by": [g]})
             if shares and not weighted:
@@ -365,6 +367,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if scale:
                 add("ttest_paired", "Works out how much each person changed, and checks whether the average change is bigger than chance would give.", {"first": ms[:1], "second": ms[1:2]})
                 add("wilcoxon", "The same comparison on ranks. Use it if the differences bunch at one end or a few are far from the rest.", {"first": ms[:1], "second": ms[1:2]})
+                add("equivalence_paired", "Checks whether the two averages are close enough to count as the same, which finding no change does not show. You say how close is close enough.", {"first": ms[:1], "second": ms[1:2]})
                 add("bayes_ttest_paired", f"{BAYES} no change.", {"first": ms[:1], "second": ms[1:2]})
             else:
                 add("wilcoxon", "Counts how many people's answers went up or down, and checks whether that is more than chance would give.", {"first": ms[:1], "second": ms[1:2]})
@@ -583,7 +586,7 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
 # Which variables an analysis reads together, for check_spec. Most read every one given, and leave out a case that
 # lacks any. These take the variables of a slot one at a time, each with its own cases...
 ONE_AT_A_TIME = {
-    **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
+    **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "equivalence_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
                      "mann_whitney", "kruskal_wallis", "median_test", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
     "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }

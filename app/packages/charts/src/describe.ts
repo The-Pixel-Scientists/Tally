@@ -127,7 +127,7 @@ export function chartTable(chart: Chart): ChartTable | null {
     case 'dots':
       return {
         caption: chart.title,
-        columns: ['', chart.x_label || 'Estimate', chart.credible ? '95% credible interval from' : '95% CI from', 'to', ...(chart.rows.some((r) => r.n !== undefined) ? ['N'] : [])],
+        columns: ['', chart.x_label || 'Estimate', `${chart.level ?? 95}% ${chart.credible ? 'credible interval' : 'CI'} from`, 'to', ...(chart.rows.some((r) => r.n !== undefined) ? ['N'] : [])],
         rows: chart.rows.map((r) => [r.label, num(r.est, chart.decimals), num(r.lo, chart.decimals), num(r.hi, chart.decimals), ...(chart.rows.some((x) => x.n !== undefined) ? [r.n === undefined ? '' : r.n.toLocaleString('en-GB')] : [])]),
       };
     case 'estimation': {
@@ -286,7 +286,7 @@ export function describeChart(chart: Chart): string {
     case 'rain':
       return `Raincloud plot of ${chart.x_label || 'values'}${chart.groups.length > 1 ? ` for ${plural(chart.groups.length, 'group')}` : ''}: for each, a curve for the shape of the spread, a box for the middle half of the cases with a line at the median (${list(chart.groups.map((g) => `${g.name}, ${auto(g.median)}`))}), and the cases as points.${chart.note ? ` ${chart.note}` : ''}`;
     case 'dots':
-      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its 95% ${chart.credible ? 'credible' : 'confidence'} interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.${chart.ref ? ` A dashed line marks ${chart.ref.label}.` : ''}`;
+      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its ${chart.level ?? 95}% ${chart.credible ? 'credible' : 'confidence'} interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.${chart.band ? ` Shaded: ${chart.band.label}.` : ''}${chart.ref ? ` A dashed line marks ${chart.ref.label}.` : ''}`;
     case 'estimation': {
       const d = chart.difference;
       const zero = d.lo > 0 || d.hi < 0 ? 'does not include zero' : 'includes zero';

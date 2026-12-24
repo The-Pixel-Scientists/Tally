@@ -343,6 +343,10 @@ export interface DotChart {
   decimals: number;
   /** The figure the estimates are read against, such as the value a mean is tested against: a dashed line. */
   ref?: { value: number; label: string };
+  /** The range the estimates are read against, such as an equivalence test's margin: shaded, and open at an end that is null. */
+  band?: { lo: number | null; hi: number | null; label: string };
+  /** The intervals' level when it is not 95, such as an equivalence test's 90. */
+  level?: number;
 }
 
 /**
