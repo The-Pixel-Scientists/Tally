@@ -39,14 +39,13 @@ import hashlib
 import io
 import json
 import os
-import struct
 import zipfile
-import zlib
 
 import pandas as pd
 
 from . import __version__
 from .datasets import BASES, MOST_EARLIER, UPLOAD_LIMIT, Files, Problem, clean_name, iso, new_id
+from .readers import UNREADABLE
 from .saving import whole
 from .theme import kept_theme, read_theme
 
@@ -131,11 +130,6 @@ def _now_tuple():
     return time.localtime()[:6]
 
 
-# What Python raises for a zip whose bytes were changed: its checksum, its
-# packing, or a field that now asks for a password or an unknown method.
-UNREADABLE = (zipfile.BadZipFile, zlib.error, struct.error, EOFError, NotImplementedError, RuntimeError, ValueError, OSError)
-
-
 class Damaged(Problem):
     """A part of a project that is not there or cannot be read."""
 
@@ -211,7 +205,7 @@ def open_project(files: Files, path: str) -> dict:
     lost = []                           # what could not be read, in words
     try:
         z = zipfile.ZipFile(path)
-    except (zipfile.BadZipFile, OSError):
+    except UNREADABLE:
         raise Problem("That is not a Tally project, or it is damaged.") from None
     with z:
         head = _json(z, "tally.json")
