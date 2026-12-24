@@ -64,6 +64,16 @@ describe('The changes', () => {
     expect(change('Delete copies of cases').body({})).toEqual({ what: 'duplicates' });
   });
 
+  it('starts from what the file has already', () => {
+    const file = { weight: 'wt', design: null, base: 'asked', filter: { expr: 'age >= 18' }, split: ['region'] } as unknown as DataFile;
+    expect(change('Weight cases').now!(file)).toEqual({ var: ['wt'], kind: 'survey', strata: [], cluster: [] });
+    expect(change('Weight cases').now!({ ...file, design: { kind: 'frequency', strata: null, cluster: null } })).toMatchObject({ kind: 'frequency' });
+    expect(change('Select cases').now!(file)).toEqual({ expr: 'age >= 18' });
+    expect(change('Split the output').now!(file)).toEqual({ vars: ['region'] });
+    expect(change('Base for percentages').now!(file)).toEqual({ base: 'asked' });
+    expect(change('Weight cases').now!({ ...file, weight: null })).toEqual({});
+  });
+
   it('builds merge, aggregate and restructure bodies', () => {
     expect(change('Add cases or variables from another file').body({ other: 'F2', how: 'add_cases', keys: ['id'] })).toEqual({ other: 'F2', how: 'add_cases' });
     expect(change('Add cases or variables from another file').body({ other: 'F2', how: 'add_variables', keys: ['id'] })).toEqual({ other: 'F2', how: 'add_variables', keys: ['id'] });
@@ -180,6 +190,15 @@ describe('Changing the file', () => {
     expect(await screen.findByText('Weight wt (strata region)')).toBeTruthy();
     // The menu item that opened the dialog is gone, so focus goes back to the Change button.
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Change/));
+
+    // Opened again, it starts from what is set: clusters are added without choosing the weight again.
+    await user.click(screen.getByRole('button', { name: /^Change/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Weight cases…' }));
+    dialog = await screen.findByRole('dialog', { name: 'Weight cases' });
+    await user.click(within(dialog).getByRole('button', { name: 'Add a variable to Clusters' }));
+    await user.keyboard('clinic{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Weight' }));
+    expect(await screen.findByText('Weight wt (strata region, clusters clinic)')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: /^Change/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Base for percentages…' }));

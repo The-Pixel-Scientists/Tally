@@ -796,7 +796,8 @@ def test_every_suggestion_runs(files):
         suggestions = chooser.suggest(st.meta, goal, slots)
         assert suggestions, (goal, slots)
         for s in suggestions:
-            out = run(s["procedure"], {"slots": s["slots"], "options": {**s["options"], "samples": 200, "m": 3}}, files, st.meta)
+            asked = {s["ask"]["option"]: s["ask"].get("start", 1)} if "ask" in s else {}        # what the guide asks the person for first
+            out = run(s["procedure"], {"slots": s["slots"], "options": {**s["options"], **asked, "samples": 200, "m": 3}}, files, st.meta)
             assert out["blocks"], s["procedure"]
             json.dumps(out)
             ran += 1
@@ -963,7 +964,10 @@ def test_each_chart_says_its_finding_who_was_counted_and_where_it_came_from(clie
     spread = chart("frequencies", vars=["age"])
     assert spread["kind"] == "hist" and "from 18 to 80." in spread["description"] and spread["footer"]["n"] == 592
     cross = chart("crosstabs", rows=["transport"], cols=["region"])
-    assert cross["headline"] == "The share answering “Walk” was highest among “3” and lowest among “1”" and "22.0% among “3” against 12.1% among “1”" in cross["description"]
+    assert cross["headline"] == "No clear difference in transport between the groups of region" and "22.0% among “3” against 12.1% among “1”" in cross["description"]
+    assert chart("crosstabs", rows=["satisfied"], cols=["gender"])["headline"].startswith("The share answering “")
+    assert chart("means", vars=["score1"], by=["region"])["headline"] == "score1 was highest on average for “4”"
+    assert chart("means", vars=["score1"], by=["worry"])["headline"] == "No clear difference in score1 between the groups of worry"
     two = chart("ttest_independent", vars=["score1"], by=["gender"])
     assert two["headline"] == "score1 was lower for “1” than for “2”" and "(p < .001)" in two["description"]
     many = chart("anova_oneway", vars=["score1"], by=["region"])

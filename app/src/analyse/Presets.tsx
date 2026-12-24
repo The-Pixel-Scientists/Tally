@@ -33,7 +33,7 @@ export function Presets({ procedure, options, onUse }: { procedure: Procedure; o
           <Icon name="chevron" className="rotate-90" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content align="end" side="top" sideOffset={4} className="z-50 w-72 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+          <DropdownMenu.Content collisionPadding={8} align="end" side="top" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto w-72 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
             {presets.length > 0 ? (
               <>
                 <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">{t('Use saved settings')}</DropdownMenu.Label>

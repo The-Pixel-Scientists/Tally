@@ -9,20 +9,52 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from .. import survey
 from ..datasets import Problem
 from ..results import Result, col, fmt_num, fmt_p, heat_chart, line_chart, scatter_chart, significant, told
 from . import Opt, Slot, procedure
+from .describe import weights_note
 
 NUM = ("scale", "ordinal")
 
 
 # ---------------------------------------------------------------- reliability
 
-def cronbach(X: np.ndarray) -> float:
-    k = X.shape[1]
-    item_var = X.var(axis=0, ddof=1).sum()
-    total_var = X.sum(axis=1).var(ddof=1)
-    return float(k / (k - 1) * (1 - item_var / total_var)) if total_var > 0 else float("nan")
+def spread(X: np.ndarray, w=None) -> tuple[np.ndarray, np.ndarray]:
+    """The items' means and their covariance matrix. w: survey weights, for
+    the population the cases stand for (survey::svyvar)."""
+    if w is None:
+        return X.mean(axis=0), np.cov(X, rowvar=False)
+    n, p = len(X), np.asarray(w, dtype="float64") / np.sum(w)
+    m = (p[:, None] * X).sum(axis=0)
+    D = X - m
+    return m, n / (n - 1) * (D * p[:, None]).T @ D
+
+
+def together(S: np.ndarray) -> float:
+    """The variance of the items' total, from their covariance matrix. Items
+    that cancel each other out, as an item and its own reverse, leave a total
+    that never varies: exactly 0, not what rounding makes of it."""
+    total = float(S.sum())
+    return total if total > 1e-12 * float(np.trace(S)) else 0.0
+
+
+def cronbach(S: np.ndarray) -> float:
+    """Cronbach's alpha from the items' covariance matrix."""
+    k, total = len(S), together(S)
+    return float(k / (k - 1) * (1 - np.trace(S) / total)) if total > 0 else float("nan")
+
+
+def alpha_se(X: np.ndarray, w) -> float:
+    """The linearised standard error of a weighted alpha: how each case moves
+    the ratio of the items' variances to the total's, given the sampling
+    design (R: survey::svycontrast on svyvar)."""
+    k, p = X.shape[1], np.asarray(w, dtype="float64") / np.sum(w)
+    D = X - (p[:, None] * X).sum(axis=0)
+    own, whole = (D ** 2).sum(axis=1), D.sum(axis=1) ** 2
+    ratio, total = (p * own).sum() / (p * whole).sum(), (p * whole).sum()
+    moved = p * (own - ratio * whole) / total
+    return float(k / (k - 1) * math.sqrt(max(survey.total_cov(moved[:, None], w)[0, 0], 0.0)))
 
 
 def alpha_word(a: float) -> str:
@@ -33,8 +65,7 @@ def alpha_word(a: float) -> str:
     "reliability", "scale", "Reliability analysis", "Do a set of questions hang together as one scale?",
     slots=[Slot("items", "Items in the scale", measures=NUM, two=True, min=2, max=200)],
     options=[Opt("reverse", "Items to reverse-score first (names, separated by commas)", "text", "", hint="For items worded the other way round"), Opt("chart", "Chart of the correlations between items", "check", False)],
-    weights="ignored",
-    about="Cronbach's alpha with a confidence interval, the standardised alpha, split-half reliability, and what each item adds.",
+    about="Cronbach's alpha with a confidence interval, the standardised alpha, split-half reliability, and what each item adds. With a survey weight they describe the population, and the interval allows for the weighting and the file's strata and clusters.",
 )
 def reliability(ctx, slots, o):
     names = slots["items"]
@@ -52,28 +83,36 @@ def reliability(ctx, slots, o):
         X[:, j] = X[:, j].max() + X[:, j].min() - X[:, j]
     if np.any(X.var(axis=0, ddof=1) == 0):
         raise Problem(f"{names[int(np.argmin(X.var(axis=0, ddof=1)))]} is the same for every case, so it cannot be part of a scale.")
-    alpha = cronbach(X)
-    R = np.corrcoef(X, rowvar=False)
+    w = ctx.w(df) if ctx.weighted else None
+    means, S = spread(X, w)
+    if not together(S):
+        raise Problem("These items cancel each other out: their total is the same for every case, so they cannot form a scale. An item and its own reverse do this. Take one of the pair out.")
+    alpha = cronbach(S)
+    sds = np.sqrt(np.diag(S))
+    R = S / np.outer(sds, sds)
     rbar = (R.sum() - k) / (k * (k - 1))
     std_alpha = k * rbar / (1 + (k - 1) * rbar)
-    # Feldt's interval for alpha
-    f_lo, f_hi = stats.f.ppf(0.975, n - 1, (n - 1) * (k - 1)), stats.f.ppf(0.025, n - 1, (n - 1) * (k - 1))
-    lo, hi = 1 - (1 - alpha) * f_lo, 1 - (1 - alpha) * f_hi
-    total = X.sum(axis=1)
-    summary = {"alpha": alpha, "lo": lo, "hi": hi, "std": std_alpha, "k": k, "n": n, "rbar": rbar, "mean": float(total.mean()), "sd": float(total.std(ddof=1))}
+    if w is None:       # Feldt's interval
+        f_lo, f_hi = stats.f.ppf(0.975, n - 1, (n - 1) * (k - 1)), stats.f.ppf(0.025, n - 1, (n - 1) * (k - 1))
+        lo, hi = 1 - (1 - alpha) * f_lo, 1 - (1 - alpha) * f_hi
+    else:               # on the log of 1 - alpha, so that it cannot pass 1
+        half = stats.t.ppf(0.975, survey.design_df(w)) * alpha_se(X, w) / (1 - alpha) if survey.design_df(w) > 0 else float("nan")
+        lo, hi = 1 - (1 - alpha) * math.exp(half), 1 - (1 - alpha) * math.exp(-half)
+    summary = {"alpha": alpha, "lo": lo, "hi": hi, "std": std_alpha, "k": k, "n": n, "rbar": rbar, "mean": float(means.sum()), "sd": math.sqrt(together(S))}
     if k >= 4:
-        a, b = X[:, 0::2].sum(axis=1), X[:, 1::2].sum(axis=1)
-        r_half = float(np.corrcoef(a, b)[0, 1])
+        halves = together(S[0::2, 0::2]) * together(S[1::2, 1::2])
+        r_half = float(S[0::2, 1::2].sum() / math.sqrt(halves)) if halves > 0 else float("nan")
         summary["split"] = 2 * r_half / (1 + r_half)
     res.table("Reliability", [col("alpha", "Cronbach's alpha", "num"), col("lo", "95% CI from"), col("hi", "to"), col("std", "Standardised alpha"), col("split", "Split-half (Spearman-Brown)"), col("rbar", "Mean correlation between items", "num3"), col("k", "Items", "int"), col("n", "N", "int"), col("mean", "Scale mean"), col("sd", "Scale SD")],
-              [summary], [f"{n:,} cases with every item." + (f" Reversed first: {', '.join(rev)}." if rev else ""), "Split-half compares the odd-numbered items with the even-numbered ones." if k >= 4 else ""])
+              [summary], [f"{n:,} cases with every item." + (f" Reversed first: {', '.join(rev)}." if rev else ""), "Split-half compares the odd-numbered items with the even-numbered ones." if k >= 4 else "",
+                          weights_note(ctx, n, what="every figure but N is weighted")])
     rows, worse = [], []
     for j, name in enumerate(names):
-        rest = np.delete(X, j, axis=1)
-        rest_total = rest.sum(axis=1)
-        r_it = float(np.corrcoef(X[:, j], rest_total)[0, 1])
+        others = np.arange(k) != j
+        rest = S[np.ix_(others, others)]
+        r_it = float(S[j, others].sum() / math.sqrt(S[j, j] * together(rest))) if together(rest) > 0 else float("nan")
         a_del = cronbach(rest) if k > 2 else None
-        rows.append({"item": ctx.short(name, 50), "mean": float(X[:, j].mean()), "sd": float(X[:, j].std(ddof=1)), "r": r_it, "alpha": a_del})
+        rows.append({"item": ctx.short(name, 50), "mean": float(means[j]), "sd": float(sds[j]), "r": r_it, "alpha": a_del})
         if a_del is not None and a_del > alpha + 0.005:
             worse.append((a_del, name))
         if r_it < 0:
@@ -92,7 +131,9 @@ def reliability(ctx, slots, o):
                        f"The {k} items formed a scale of {alpha_word(alpha)} reliability (α = {fmt_num(alpha)})",
                        f"A grid of the correlation between each pair of the {k} items, from {fmt_num(float(off.min()))} to {fmt_num(float(off.max()))}"
                        f" (average {fmt_num(rbar)}). Items that belong together correlate positively.", n=n))
-    res.code = ctx.code_intro(names) + f"items = df[{names!r}].dropna()\n" + "".join(f"items[{r!r}] = items[{r!r}].max() + items[{r!r}].min() - items[{r!r}]  # reversed\n" for r in rev) + "k = items.shape[1]\nalpha = k / (k - 1) * (1 - items.var(ddof=1).sum() / items.sum(axis=1).var(ddof=1))\nprint(alpha)\n"
+    res.code = (ctx.code_intro(names) + f"items = df[{names!r}].dropna()\n" + "".join(f"items[{r!r}] = items[{r!r}].max() + items[{r!r}].min() - items[{r!r}]  # reversed\n" for r in rev)
+                + ("spread = items.cov()\n" if w is None else "spread = np.cov(items, rowvar=False, aweights=w[items.index])  # weighted\n")
+                + "k = items.shape[1]\nalpha = k / (k - 1) * (1 - np.trace(spread) / np.sum(np.asarray(spread)))\nprint(alpha)\n")
     return res
 
 

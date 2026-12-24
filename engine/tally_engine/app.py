@@ -83,6 +83,7 @@ from . import addons, assistant, bygroup, chooser, codebook, export as exporting
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        maybe_dates, read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
+from .preview import Previews
 from .procedures import FAMILIES, load_all, run as run_procedure
 from . import __version__
 from .storage import create_store, give_mode
@@ -244,6 +245,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     store.clear_parts()
     the_files = Files(store)
     the_plugins = plugins.Plugins(store)
+    previews = Previews()
     for_groups = bygroup.Held()
     if token:
         app.add_middleware(Guard, token=token, port=port)
@@ -937,9 +939,15 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             if data.get("keep", True):              # before the work, and before it saves anything to the file
                 room_for(files.read_output(file_id))
             started = time.monotonic()
-            result = stamp(run_procedure(str(data.get("procedure") or ""), data.get("spec") or {}, files, meta, keep=bool(data.get("keep", True))), meta["name"])
+            asked = str(data.get("procedure") or ""), data.get("spec") or {}
+            keeping = bool(data.get("keep", True))
+            if keeping:
+                result = previews.take(meta, *asked) or run_procedure(*asked, files, meta, keep=True)
+            else:
+                result = previews.show(meta, *asked, lambda offers: run_procedure(*asked, files, meta, offers=offers))
+            result = stamp(result, meta["name"])
             result["seconds"] = round(time.monotonic() - started, 2)
-            if data.get("keep", True):
+            if keeping:
                 add_results(files, file_id, [result])
             out = {"result": result}
             if result.get("saved"):                 # the analysis added variables: the page needs the file again

@@ -224,7 +224,10 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
             if enough.is_set():
                 break
             try:
-                run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
+                if "ask" in s:
+                    s["ask"].update(starting_margin(run(p.id, {"slots": s["slots"], "options": {**s["options"], "margin": 0.5, "units": "sd"}}, files, meta), s))
+                else:
+                    run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
             except Problem as e:
                 s["refused"] = str(e)
             except Exception:       # noqa: BLE001 — trying must never stop the guide; running it will say what went wrong
@@ -235,6 +238,21 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
             _tried[key] = ranked(found)
             while len(_tried) > 20:
                 _tried.popitem(last=False)
+
+
+def starting_margin(result: dict, s: dict) -> dict:
+    """For an equivalence test, a margin to start from: half a standard
+    deviation, in the measure's own units when there is one measure. It is
+    offered in words and never filled in, because the margin decides the
+    answer and only the person knows what would matter (#346)."""
+    if s["options"].get("units") != "raw":
+        return {}
+    half = next(b["rows"][0]["margin"] for b in result["blocks"] if b.get("title") == "Difference and margin")
+    start = float(f"{half:.2g}")
+    return {"start": start, "text": f"{MARGIN_ASKED} As a guide, {start:g} would be half the usual spread of {'the changes' if 'first' in s['slots'] else 'the answers'} (half a standard deviation), where people often start when they know nothing better."}
+
+
+MARGIN_ASKED = "A gap no bigger than this counts as the same. It decides the answer, so choose it from what would matter in practice, before you see the result."
 
 
 def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
@@ -344,7 +362,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("anova_oneway", "If you are content to treat the answers in order as numbers, one-way ANOVA compares their means.", {"vars": ordi, "by": [g]})
             add("means", "Just the table of means by group, with no test.", {"vars": measures, "by": [g]})
             if num and k == 2:
-                add("equivalence_independent", "Checks whether the two averages are close enough to count as the same, which finding no difference does not show. You say how close is close enough.", {"vars": num, "by": [g]})
+                add("equivalence_independent", "Checks whether the two averages are close enough to count as the same, which finding no difference does not show. You say how close is close enough.", {"vars": num, "by": [g]}, {"units": "raw" if len(num) == 1 else "sd"})
+                out[-1]["ask"] = {"option": "margin", "text": MARGIN_ASKED} if len(num) == 1 else {
+                    "option": "margin", "start": 0.5, "text": f"{MARGIN_ASKED} It is in standard deviations, each one the usual spread of that measure's answers. As a guide, people often start from 0.5 when they know nothing better."}
             if num:
                 add("bayes_ttest_independent" if k == 2 else "bayes_anova", f"{BAYES} no difference.", {"vars": num, "by": [g]})
             if shares and not weighted:
@@ -367,7 +387,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             if scale:
                 add("ttest_paired", "Works out how much each person changed, and checks whether the average change is bigger than chance would give.", {"first": ms[:1], "second": ms[1:2]})
                 add("wilcoxon", "The same comparison on ranks. Use it if the differences bunch at one end or a few are far from the rest.", {"first": ms[:1], "second": ms[1:2]})
-                add("equivalence_paired", "Checks whether the two averages are close enough to count as the same, which finding no change does not show. You say how close is close enough.", {"first": ms[:1], "second": ms[1:2]})
+                add("equivalence_paired", "Checks whether the two averages are close enough to count as the same, which finding no change does not show. You say how close is close enough.", {"first": ms[:1], "second": ms[1:2]}, {"units": "raw"})
+                out[-1]["ask"] = {"option": "margin", "text": MARGIN_ASKED}
                 add("bayes_ttest_paired", f"{BAYES} no change.", {"first": ms[:1], "second": ms[1:2]})
             else:
                 add("wilcoxon", "Counts how many people's answers went up or down, and checks whether that is more than chance would give.", {"first": ms[:1], "second": ms[1:2]})

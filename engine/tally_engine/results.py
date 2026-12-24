@@ -51,6 +51,22 @@ def fmt_num(v, d: int = 2) -> str:
     return "0" + out[2:] if out.startswith("-0") and float(out) == 0 else out
 
 
+def fmt_effect(v, d: int = 2, about: float = 0.0, small: float | None = None) -> str:
+    """An effect in a sentence, with d decimal places, or enough to tell it
+    from none: a slope of -0.0034 a year is "-0.0034", not "0.00", and a
+    ratio of 1.0041 is not "1.00". about: the value that means no effect.
+    small: how near that two figures of the difference are written (as near
+    as d places can show only one)."""
+    if v is None or not math.isfinite(v) or v == about:
+        return fmt_num(v, d)
+    away = abs(v - about)
+    if away >= (10.0 ** (1 - d) if small is None else small):
+        return fmt_num(v, d)
+    if away < 1e-6 and about == 0:
+        return f"{v:.1e}"       # as a table has it
+    return fmt_num(v, min(12, 1 - math.floor(math.log10(away))))
+
+
 COUNT_WHOLE_FROM = 100      # a weighted count this large is written whole: a tenth of a person in 2,311,442,019.7 says nothing
 
 

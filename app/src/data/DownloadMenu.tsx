@@ -115,7 +115,7 @@ export function DownloadMenu({ file }: { file: DataFile }) {
         <Icon name="chevron" className="rotate-90" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} className="z-50 max-h-(--radix-dropdown-menu-content-available-height) w-80 overflow-y-auto rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
+        <DropdownMenu.Content collisionPadding={8} align="end" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) w-80 overflow-y-auto rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
           {group(t('The data'), t('Every case, with any filter left aside.'), DATA, false)}
           <DropdownMenu.Separator className="my-1 h-px bg-divider" />
           {group(t('Codebook'), t('Every variable, its labels and its counts.'), CODEBOOK, true)}

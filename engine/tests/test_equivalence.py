@@ -39,7 +39,7 @@ def test_two_groups_and_pairs_match_r(s):
     held(s.run("equivalence_independent", {"margin": 0.2}, **GROUPS), R["groups_sd"])
     held(s.run("equivalence_paired", {"margin": 2, "units": "raw"}, first=["score1"], second=["score2"]), R["paired_raw"])
     held(s.run("equivalence_paired", {"margin": 0.3}, **PAIR), R["paired_sd"])
-    row = s.run("equivalence_independent", {"level": "0.025"}, **GROUPS).table("Difference and margin")["rows"][0]
+    row = s.run("equivalence_independent", {"margin": 0.5, "level": "0.025"}, **GROUPS).table("Difference and margin")["rows"][0]
     close(row["lo"], R["groups_95"]["lo"]); close(row["hi"], R["groups_95"]["hi"])
 
 
@@ -95,13 +95,17 @@ def test_the_margin_is_written_as_typed_and_never_like_the_end_it_is_judged_by(s
 
 
 def test_what_cannot_be_tested_is_said(study, s):
-    for bad in (0, -1, None, ""):
+    for bad in ({"margin": 0}, {"margin": -1}, {"margin": None}, {"margin": ""}, {}):       # and none is ever filled in for the person (#346)
         with pytest.raises(Problem, match="a number above zero"):
-            s.run("equivalence_paired", {"margin": bad}, **PAIR)
+            s.run("equivalence_paired", bad, **PAIR)
+    with pytest.raises(Problem, match="Name both groups to compare, or neither: only “North” is named, and Region has 4 groups"):
+        s.run("equivalence_independent", {"margin": 1, "group1": "North"}, vars=["score1"], by=["region"])
+    first = lambda **o: s.run("equivalence_independent", {"margin": 1, **o}, **GROUPS).table("Difference and margin")["rows"][0]["diff_of"]
+    assert first(group1="Women") == first(group2="Men") == "“Women” minus “Men”" and first(group2="Women") == first(group1="Men") == "“Men” minus “Women”", "one of two names both"
     with pytest.raises(Problem, match="two different variables"):
-        s.run("equivalence_paired", first=["score1"], second=["score1"])
+        s.run("equivalence_paired", {"margin": 1}, first=["score1"], second=["score1"])
     df = pd.DataFrame({"same": [1.0, 2.0] * 6, "lone": [1.0] + [np.nan] * 11, "g": ["a", "b"] * 6})
-    out = study(df, known={"same": {"measure": "scale"}, "lone": {"measure": "scale"}}).run("equivalence_independent", vars=["same"], by=["g"])
+    out = study(df, known={"same": {"measure": "scale"}, "lone": {"measure": "scale"}}).run("equivalence_independent", {"margin": 1}, vars=["same"], by=["g"])
     assert "nothing for a test to work with" in out.notices()[0] and not out.tables()
 
 
@@ -110,3 +114,17 @@ def test_basic_offers_it_after_the_tests_of_a_difference(s):
                              (chooser.suggest(s.meta, "repeated", {"measures": ["score1", "score2"]}), "equivalence_paired", "ttest_paired")):
         order = [x["procedure"] for x in got]
         assert order.index(after) < order.index(proc)
+
+
+def test_basic_asks_for_the_margin_and_offers_a_start_in_words(s, study):
+    """It used to run on half a standard deviation and say that the person
+    had allowed it (#346)."""
+    pick = lambda st, goal, proc, slots: next(x for x in chooser.suggest_tried(st.files, st.meta, goal, slots) if x["procedure"] == proc)
+    got = pick(s, "groups", "equivalence_independent", {"outcome": ["score1"], "groups": ["gender"]})
+    half = s.run("equivalence_independent", {"margin": 0.5}, **GROUPS).table("Difference and margin")["rows"][0]["margin"]
+    assert "refused" not in got and got["options"] == {"units": "raw"}, "nothing is filled in"
+    assert got["ask"]["option"] == "margin" and got["ask"]["start"] == pytest.approx(half, rel=0.05) and f"{got['ask']['start']:g} would be half" in got["ask"]["text"]
+    got = pick(s, "repeated", "equivalence_paired", {"measures": ["score1", "score2"]})
+    assert got["ask"]["start"] > 0 and "spread of the changes" in got["ask"]["text"]
+    got = pick(s, "groups", "equivalence_independent", {"outcome": ["score1", "score2"], "groups": ["gender"]})
+    assert got["options"] == {"units": "sd"} and got["ask"]["start"] == 0.5 and "in standard deviations" in got["ask"]["text"]

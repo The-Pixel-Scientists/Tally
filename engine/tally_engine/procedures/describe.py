@@ -769,14 +769,16 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             _compare_groups(ctx, res, title, table.T, counts.sum(axis=1), ri, w, cname, rname, cl, rl)
         else:
             _compare_groups(ctx, res, title, table, counts.sum(axis=0), ci, w, rname, cname, rl, cl)
+    small = int((chi["expected"] < 5).sum())
+    rs = survey.rao_scott(None, ri, ci, w, R, C) if ctx.weighted else None
+    exact = R == 2 and C == 2 and small and not ctx.weighted
+    p_main = rs["p"] if ctx.weighted else float(stats.fisher_exact(table)[1]) if exact else chi["p"]      # the test the words go by
     if o["chi"]:
-        small = int((chi["expected"] < 5).sum())
         test_rows = []
         if ctx.weighted:
-            rs = survey.rao_scott(None, ri, ci, w, R, C)
             test_rows.append({"test": "Rao-Scott adjusted F", "value": rs["F"], "df": f"{rs['df1']:.2f}, {rs['df2']:.1f}", "p": rs["p"]})
             test_rows.append({"test": "Pearson chi-square, before adjustment", "value": rs["pearson"], "df": str(chi["df"]), "p": None})
-            p_main, stat_text = rs["p"], f"Rao-Scott F({rs['df1']:.2f}, {rs['df2']:.1f}) = {fmt_num(rs['F'])}"
+            stat_text = f"Rao-Scott F({rs['df1']:.2f}, {rs['df2']:.1f}) = {fmt_num(rs['F'])}"
             notes = ["With a weight on, the chi-square is corrected for the weighting by Rao and Scott's second-order method and read against an F distribution."]
         else:
             test_rows.append({"test": "Pearson chi-square", "value": chi["pearson"], "df": str(chi["df"]), "p": chi["p"]})
@@ -790,10 +792,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
                 r = float(np.corrcoef(df[rname].to_numpy(dtype="float64"), df[cname].to_numpy(dtype="float64"))[0, 1])
                 lbl = (n - 1) * r * r
                 test_rows.append({"test": "Linear-by-linear association", "value": lbl, "df": "1", "p": float(stats.chi2.sf(lbl, 1))})
-            p_main, stat_text = chi["p"], f"χ²({chi['df']}, N = {fmt_n(n)}) = {fmt_num(chi['pearson'])}"
-            if R == 2 and C == 2 and small:
-                p_main = float(stats.fisher_exact(table)[1])
-                stat_text = "Fisher's exact test"
+            stat_text = "Fisher's exact test" if exact else f"χ²({chi['df']}, N = {fmt_n(n)}) = {fmt_num(chi['pearson'])}"
             notes = [f"{small} cell{'s' if small != 1 else ''} ({100 * small / (R * C):.0f}%) {'have' if small != 1 else 'has'} an expected count below 5; the smallest is {chi['expected'].min():.2f}."
                      + (" With many such cells the chi-square p value is unreliable: merge categories, or for a 2 by 2 table read Fisher's exact test." if small / (R * C) > 0.2 else "")]
         test_rows.append({"test": "Number of valid cases", "value": n, "df": "", "p": None, "_format": "int"})
@@ -825,7 +824,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             res.sentence(f"There was no significant association between {ctx.short(rname)} and {ctx.short(cname)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)}.")
     m_rows = []
     if "nominal" in o["measures"]:
-        p_use = survey.rao_scott(None, ri, ci, w, R, C)["p"] if ctx.weighted else chi["p"]
+        p_use = rs["p"] if ctx.weighted else chi["p"]
         if R == 2 and C == 2:
             sign = 1 if table[0, 0] * table[1, 1] - table[0, 1] * table[1, 0] >= 0 else -1
             m_rows.append({"measure": "Phi", "value": sign * math.sqrt(chi["pearson"] / chi["n"]), "p": p_use})
@@ -887,13 +886,13 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         errors = [[[100 * ci_lo[i, j], 100 * ci_hi[i, j]] for i in range(R)] for j in range(C)] if o.get("ci") else None      # design-based with a weight on
         res.chart(told(bar_chart(title, rl, [{"name": cl[j], "values": [float(share[i, j]) for i in range(R)]} for j in range(C)], y_label=f"% within {ctx.short(cname, 30)}", suffix="%",
                                  horizontal=max(len(x) for x in rl) > 18, errors=errors),
-                       **crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), float(counts.sum()))))
+                       **crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), counts.sum(axis=0), p_main)))
     if o.get("mosaic") and R <= 8 and C <= 12 and table.sum() > 0:
         with np.errstate(divide="ignore", invalid="ignore"):
             share = 100 * table / ct[None, :]
         widths = [float(100 * ct[j] / table.sum()) for j in range(C)]
         heights = [[float(share[i, j]) if ct[j] > 0 else 0.0 for i in range(R)] for j in range(C)]
-        words = crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), float(counts.sum()))
+        words = crosstab_words(share, rl, cl, ctx.short(rname), ctx.short(cname), counts.sum(axis=0), p_main)
         words["description"] = (f"A mosaic of {ctx.short(rname)} by {ctx.short(cname)}: a column for each of {len(cl)} groups, as wide as its share of the cases ("
                                 + listed([(c, w) for c, w in zip(cl, widths)], most=len(cl)) + "), split into the % giving each of "
                                 + f"{len(rl)} answers within it.")
@@ -927,15 +926,20 @@ def column_intervals(ctx, ri, ci, w, table, counts) -> tuple[np.ndarray, np.ndar
     return lo, hi
 
 
-def crosstab_words(share, rl: list[str], cl: list[str], rname: str, cname: str, n: float) -> dict:
+def crosstab_words(share, rl: list[str], cl: list[str], rname: str, cname: str, cases, p: float) -> dict:
     """A crosstab's chart in words: the answer whose share differs most
-    between the groups, where it was highest and where lowest."""
-    spread = [(float(np.nanmax(row) - np.nanmin(row)), i) for i, row in enumerate(share) if np.isfinite(row).any()]
-    out = {"n": n, "description": f"Grouped bars: the % giving each answer for {rname}, within each group of {cname} ({len(cl)} groups, {len(rl)} answers)."}
+    between the groups, where it was highest and where lowest. cases: how
+    many are in each group; one of under SMALL_BASE is not the example while
+    two larger ones can be. p: the table's own test, because a headline must
+    not claim a difference the test has not found (#348)."""
+    out = {"n": float(cases.sum()), "description": f"Grouped bars: the % giving each answer for {rname}, within each group of {cname} ({len(cl)} groups, {len(rl)} answers)."}
+    ok = cases >= SMALL_BASE if (cases >= SMALL_BASE).sum() >= 2 else cases > 0
+    seen = np.where(ok[None, :], share, np.nan)
+    spread = [(float(np.nanmax(row) - np.nanmin(row)), i) for i, row in enumerate(seen) if np.isfinite(row).any()]
     if spread and len(cl) > 1:
         _, i = max(spread)
-        hi, lo = int(np.nanargmax(share[i])), int(np.nanargmin(share[i]))
-        out["headline"] = f"The share answering “{rl[i]}” was highest among “{cl[hi]}” and lowest among “{cl[lo]}”"
+        hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
+        out["headline"] = f"The share answering “{rl[i]}” was highest among “{cl[hi]}” and lowest among “{cl[lo]}”" if significant(p) else f"No clear difference in {rname} between the groups of {cname}"
         out["description"] += f" The biggest difference is for “{rl[i]}”: {fmt_num(float(share[i, hi]), 1)}% among “{cl[hi]}” against {fmt_num(float(share[i, lo]), 1)}% among “{cl[lo]}”."
     return out
 
@@ -1108,13 +1112,14 @@ def tables(ctx, slots, o):
                 series = [{"name": l if cname else name, "values": [r[k] for r in mine]} for k, l in zip(ckeys, clabels) if k != "total"]
                 found = [(r["row"], s["name"], v) for s in series for r, v in zip(mine, s["values"]) if v is not None and v == v]
                 if found:
-                    top = max(found, key=lambda t: t[2])
-                    where = f"“{top[0]}”" + (f" in “{top[1]}”" if cname else "")
+                    # No test stands behind a table, so its headline gives both ends and leaves the reader to judge.
+                    top, low = max(found, key=lambda t: t[2]), min(found, key=lambda t: t[2])
+                    (where, lowest), figure = (f"“{t[0]}”" + (f" in “{t[1]}”" if cname else "") for t in (top, low)), lambda v: fmt_n(v) if drawn in ("count", "validn") else f"{fmt_num(v, 1 if share else 2)}{'%' if share else ''}"
                     charts.append(told(bar_chart(f"{name} by {ctx.short(rname, 30)}" + (f" and {ctx.short(cname, 30)}" if cname else ""), [r["row"] for r in mine], series, x_label="" if len(mine) > 6 else ctx.short(rname), y_label=name,
                                                  suffix="%" if share else "", decimals=1 if share else 0 if drawn in ("count", "validn") else 2, horizontal=len(mine) > 6),
-                                       headline=f"{name} was highest for {where}",
+                                       headline=f"{name}: from {figure(low[2])} for {lowest} to {figure(top[2])} for {where}" if top[2] > low[2] else f"{name}: {figure(top[2])} throughout",
                                        description=f"Bars for the {name[0].lower() + name[1:]} of each group of {ctx.short(rname)}" + (f", side by side for each group of {ctx.short(cname)}" if cname else "")
-                                                   + f". The highest is {fmt_num(top[2], 1 if share else 2)}{'%' if share else ''}, for {where}.",
+                                                   + f". The highest is {figure(top[2])}, for {where}.",
                                        n=int(df[sname].notna().sum()) if sname and drawn not in ("count", "colpct", "rowpct") else len(df)))
     title = (f"{ctx.short(sname)} by " if sname else "") + ", ".join(ctx.short(r, 30) for r in slots["rows"]) + (f" and {ctx.short(cname, 30)}" if cname else "")
     res.table(title, cols, rows, [weights_note(ctx, len(base)), ctx.base_note(groups_)] + ([letters_note(ctx, len(clev), o["letters"], "mean" in marked, "colpct" in marked)] if marked else []),
@@ -1158,16 +1163,16 @@ def multiple_response(ctx, slots, o):
             raise Problem("These variables hold more than 100 different options.")
         options = [(ctx.vlabel(names[0], lv), np.logical_or.reduce([(df[n] == lv).to_numpy() for n in names])) for lv in levels]
     any_answer = np.logical_or.reduce([m for _, m in options]) if options else np.zeros(len(df), dtype=bool)
-    cases = float(w[any_answer].sum())
+    cases, answered = float(w[any_answer].sum()), int(any_answer.sum())     # weighted, and as counted
     if cases <= 0:
         raise Problem("No case ticked any of these. Check “the value that means ticked”.")
     responses = sum(float(w[m].sum()) for _, m in options)
     rows = [{"option": label, "n": float(w[m].sum()), "pct_resp": 100 * float(w[m].sum()) / responses, "pct_cases": 100 * float(w[m].sum()) / cases} for label, m in options]
     rows.append({"option": "Total", "n": responses, "pct_resp": 100.0, "pct_cases": 100 * responses / cases, "_total": True})
     res.table("Responses", [col("option", "", "text"), col("n", "Responses", "n"), col("pct_resp", "% of responses", "pct"), col("pct_cases", "% of cases", "pct")], rows,
-              [f"{fmt_n(cases)} cases gave at least one answer; {fmt_n(float(w.sum()) - cases)} gave none and are left out.", "% of cases adds to more than 100 because a case can tick several options.", weights_note(ctx, len(df))])
+              [f"{answered:,} cases gave at least one answer; {len(df) - answered:,} gave none and are left out.", "% of cases adds to more than 100 because a case can tick several options.", weights_note(ctx, len(df))])
     top = max(rows[:-1], key=lambda r: r["n"])
-    res.sentence(f"The option chosen most often was “{top['option']}”, by {fmt_num(top['pct_cases'], 1)}% of the {fmt_n(cases)} cases that answered.")
+    res.sentence(f"The option chosen most often was “{top['option']}”, by {fmt_num(top['pct_cases'], 1)}% of the {answered:,} cases that answered.")
     if by:
         blev = ctx.levels(by, df[by])
         if len(blev) > 20:
@@ -1196,7 +1201,7 @@ def multiple_response(ctx, slots, o):
         ranked = sorted(((r["option"], r["pct_cases"]) for r in rows[:-1]), key=lambda x: -(x[1] or 0))
         res.chart(told(bar_chart("% of cases choosing each option", [r["option"] for r in rows[:-1]], [{"name": "% of cases", "values": [r["pct_cases"] for r in rows[:-1]]}], y_label="% of cases", suffix="%", horizontal=True),
                        headline=f"“{top['option']}” was chosen most often",
-                       description=f"A bar chart of the % of the {fmt_n(cases)} cases that answered choosing each option: {listed(ranked)}.", n=int(any_answer.sum())))
+                       description=f"A bar chart of the % of the {answered:,} cases that answered choosing each option: {listed(ranked)}.", n=int(any_answer.sum())))
     counted = (o["counted"] or "1").strip()
     try:
         counted = plain_code(float(counted))

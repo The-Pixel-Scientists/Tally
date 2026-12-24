@@ -2,9 +2,10 @@
 //
 // The dialog's result, worked out again as the person changes their choices
 // (#16). Only for small files, where an answer comes back at once; only when
-// nothing would be saved; and never kept in the Report. A run that takes
-// more than a moment stops the preview for that dialog, so a slow analysis
-// does not run over and over.
+// nothing would be saved; and never kept in the Report. One at a time: a
+// change made while one is being worked out waits for it, or a slow analysis
+// would be running several times over at once. A run that takes more than a
+// moment stops the preview for that dialog.
 
 import { useEffect, useRef, useState } from 'react';
 
@@ -43,6 +44,8 @@ export function usePreview(args: {
   const [preview, setPreview] = useState<Preview>({ state: 'off', why: null });
   const [slow, setSlow] = useState(false);
   const asked = useRef(0);
+  const working = useRef(false);
+  const [turn, setTurn] = useState(0);
   const shown = useRef<Result | null>(null);
 
   const choices = JSON.stringify({ slots, options });
@@ -61,34 +64,39 @@ export function usePreview(args: {
   const off = !engine || !file || needs !== null || cannotRun || running || why !== null;
 
   useEffect(() => {
+    const mine = ++asked.current; // an answer still on its way is not wanted
     if (off) {
-      asked.current += 1; // an answer still on its way is not wanted
       shown.current = null;
       setPreview({ state: 'off', why });
       return;
     }
     setPreview({ state: 'working', result: shown.current });
+    if (working.current) return; // when it ends, this is done again
     const timer = setTimeout(() => {
-      const mine = ++asked.current;
       const started = performance.now();
       const { slots: s, options: o } = JSON.parse(choices) as { slots: Record<string, string[]>; options: Record<string, OptionValue> };
+      working.current = true;
       engine!
         .run(file!.id, { procedure, slots: s, options: o, keep: false })
         .then(({ result }) => {
           if (mine !== asked.current) return;
           shown.current = result;
           setPreview({ state: 'ready', result });
-          if (performance.now() - started > PREVIEW_SLOW) setSlow(true);
         })
         .catch((error: unknown) => {
           if (mine !== asked.current) return;
           shown.current = null;
           setPreview({ state: 'failed', message: error instanceof Error ? error.message : String(error) });
+        })
+        .finally(() => {
+          working.current = false;
+          if (performance.now() - started > PREVIEW_SLOW) setSlow(true);
+          if (mine !== asked.current) setTurn((n) => n + 1);
         });
     }, PREVIEW_WAIT);
     return () => clearTimeout(timer);
     // The file's identity and its last change decide whether the data moved under the preview.
-  }, [off, why, engine, file?.id, file?.changed_at, procedure, choices]);
+  }, [off, why, engine, file?.id, file?.changed_at, procedure, choices, turn]);
 
   return preview;
 }

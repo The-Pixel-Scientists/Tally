@@ -81,6 +81,13 @@ function untyped(option: ProcedureOption, slots: Record<string, string[]>, value
   return null;
 }
 
+/** Whether a number that only the person can decide on is still to be given. */
+export const undecided = (option: ProcedureOption, values: Record<string, OptionValue>): boolean => {
+  if (option.type !== 'number' || !option.required || !shown(option, values)) return false;
+  const value = values[option.id];
+  return typeof value !== 'number' || (typeof option.above === 'number' && value <= option.above);
+};
+
 /** What still stops the analysis running, in words, or nothing when it can run. */
 export function missing(p: Procedure, slots: Record<string, string[]>, options: Record<string, OptionValue> = {}): string | null {
   for (const slot of p.slots) {
@@ -96,6 +103,7 @@ export function missing(p: Procedure, slots: Record<string, string[]>, options: 
     if (rule.slots.every((id) => (slots[id]?.length ?? 0) === 0)) return tr(rule.message);
   }
   for (const option of p.options) {
+    if (undecided(option, options)) return tr(option.required!);
     const more = option.type === 'targets' ? untyped(option, slots, options) : option.type === 'groups' ? unsorted(option, slots, options) : null;
     if (more) return more;
   }

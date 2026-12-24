@@ -138,13 +138,14 @@ class Opt:
     # (and of a groups option, which sorts that slot's variables into named groups, clean_groups)
     crossed_when: dict | None = None
     start_from: str = ""
-    required: str = ""                  # for a number the person has to decide on: what to say when its box is emptied, where others go back to the default
+    required: str = ""                  # for a number the person has to decide on: what to say while its box is empty, where others go back to the default
+    above: float | None = None          # and the number it must be more than
 
     def to_dict(self):
         more = {"of": self.of, "crossed_when": {k: [v] for k, v in (self.crossed_when or {}).items()}, "start_from": self.start_from} if self.type == "targets" else {"of": self.of} if self.type == "groups" else {}
         return {"id": self.id, "label": self.label, "type": self.type, "default": self.default,
                 "choices": [{"value": v, "label": l} for v, l in self.choices], "hint": self.hint, "min": self.min, "max": self.max,
-                "show_if": self.shown_when(), "levels_of": self.levels_of, **more}
+                "show_if": self.shown_when(), "levels_of": self.levels_of, **({"required": self.required, "above": self.above} if self.required else {}), **more}
 
     def shown_when(self) -> dict | None:
         """show_if in the one form the page reads: {option id: [values]},
@@ -764,6 +765,8 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
                     v = float(v)
                 except (TypeError, ValueError):
                     raise Problem(f"“{o.label}” needs a number.")
+                if o.above is not None and not v > o.above:
+                    raise Problem(o.required)
                 if o.min is not None and v < o.min or o.max is not None and v > o.max:
                     raise Problem(f"“{o.label}” must be between {o.min:g} and {o.max:g}." if o.min is not None and o.max is not None else f"“{o.label}” is out of range.")
         elif o.type == "select":
@@ -831,11 +834,12 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
     return done
 
 
-def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False) -> dict:
+def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:
     """Run one analysis and return its result as JSON-ready data. With a
     split on the file, it runs once per group and the results follow one
     another under a heading each. keep: also save the new variables or the
-    new file the analysis offers (never with a split on)."""
+    new file the analysis offers (never with a split on). offers: a list
+    that is given what the analysis had to save, when keep is off."""
     from .sketch import finish
 
     procs = load_all()
@@ -904,6 +908,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     reading = reading_of(meta, used, named) if meta is not None else None
     counts = ctx is not None and ctx.counted and proc.weights != "none"       # "none": it read the file with its weight set aside
     effects = {}
+    if offers is not None and (result.save or result.new_file):
+        offers.append("variables" if result.save else "file")
     if keep and meta is not None and (result.save or result.new_file):
         if split:
             result.notice("Nothing was saved, because the file is split into groups. Turn the split off under Data to save.", "warn")

@@ -21,7 +21,7 @@ The rest of this guide is in the [index](README.md).
 
 *Do a set of questions hang together as one scale?*
 
-Cronbach's alpha with a confidence interval, the standardised alpha, split-half reliability, and what each item adds.
+Cronbach's alpha with a confidence interval, the standardised alpha, split-half reliability, and what each item adds. With a survey weight they describe the population, and the interval allows for the weighting and the file's strata and clusters.
 
 What goes in its boxes:
 
@@ -32,7 +32,7 @@ Its options:
 - **Items to reverse-score first (names, separated by commas)**: text. For items worded the other way round.
 - **Chart of the correlations between items**: off to start with.
 
-It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
 ### Factor analysis and principal components
 

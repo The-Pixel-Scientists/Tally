@@ -277,5 +277,26 @@ exact <- ordinal::clm(worryf ~ genderf + age + score2, data = d, weights = wt, l
 q <- 3; back <- c(length(coef(exact)) - (q - 1):0, 1:(length(coef(exact)) - q))      # clm lists the thresholds first
 ref$ordinal_exact <- list(b = num(coef(exact))[back], bread = num(sqrt(diag(vcov(exact)[back, back]))), bread_cross = num(vcov(exact)[back, back][1, ]))
 
+# ------------------------------------------------------------------ reliability
+# Cronbach's alpha from the weighted covariance matrix, as svycralpha has it,
+# with a standard error by the delta method on the weighted moments.
+items <- c("q1", "q2", "q3", "q4")
+scale_of <- function(design) {
+  use <- subset(design, complete.cases(d[, items]))
+  own <- Reduce(`+`, lapply(items, function(v) use$variables[[v]]^2)); all <- Reduce(`+`, use$variables[items])
+  use <- update(use, own = own, all = all, all2 = all^2)
+  a <- svycontrast(svymean(~q1 + q2 + q3 + q4 + own + all + all2, use),
+                   quote(4 / 3 * (1 - (own - q1^2 - q2^2 - q3^2 - q4^2) / (all2 - all^2))))
+  V <- as.matrix(svyvar(~q1 + q2 + q3 + q4, use)); attr(V, "var") <- NULL; V <- V[1:4, 1:4]; C <- cov2cor(V)
+  without <- sapply(1:4, function(j) 3 / 2 * (1 - sum(diag(V[-j, -j])) / sum(V[-j, -j])))
+  rest <- sapply(1:4, function(j) sum(V[j, -j]) / sqrt(V[j, j] * sum(V[-j, -j])))
+  half <- qt(0.975, degf(use)) * num(SE(a)) / (1 - num(coef(a)))
+  list(n = nrow(use$variables), alpha = num(coef(a)), svycralpha = num(svycralpha(~q1 + q2 + q3 + q4, use)), se = num(SE(a)), df = degf(use),
+       lo = 1 - (1 - num(coef(a))) * exp(half), hi = 1 - (1 - num(coef(a))) * exp(-half), rbar = mean(C[upper.tri(C)]),
+       mean = num(coef(svymean(~all, use))), sd = sqrt(num(coef(svyvar(~all, use)))), rest = rest, without = without)
+}
+ref$reliability_design <- scale_of(des)
+ref$reliability_weighted <- scale_of(wo)
+
 write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE), "design_reference.json")
 cat("Wrote design_reference.json:", length(ref), "sets of figures\n")

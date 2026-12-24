@@ -14,6 +14,7 @@ import pytest
 
 from conftest import HERE, data, figures_only
 from tally_engine import survey
+from tally_engine.datasets import Problem
 from tally_engine.procedures import load_all
 from test_compare import KNOWN, close
 from test_predict import coefs, same_coefficients
@@ -83,6 +84,90 @@ def test_group_means(sd):
     rows = sd.run("ttest_independent", vars=["score1"], by=["gender"]).table("by Gender")["rows"]
     for row, mean, se in zip(rows, r["mean"], r["se"]):
         close(row["mean"], mean); close(row["se"], se)
+
+
+def test_means_with_an_anova_tests_the_weighted_means(sd, study):
+    out = sd.run("means", {"anova": True}, vars=["score1"], by=["worry"])
+    row, r = out.table("do the groups differ?")["rows"][0], R["anova_oneway"]
+    close(row["F"], r["F"]); close(row["p"], r["p"])
+    assert (row["df1"], row["df2"]) == (r["df1"], r["df2"])
+    assert not any("ANOVA table" in t["title"] for t in out.tables()) and "Unweighted" not in json.dumps(out.result["blocks"])
+    one = study(data("study"), known=KNOWN, weight="wt", filter={"expr": "gender = 1"}).run("means", {"anova": True}, vars=["score1"], by=["gender"])
+    assert any("only one group" in n for n in one.notices())
+    many = study(data("study"), known=KNOWN, weight="wt", design=DESIGN).run("means", {"anova": True}, vars=["score1"], by=["id"])
+    assert any("too many groups for so few cases" in n for n in many.notices())
+
+
+@pytest.mark.parametrize("alone", ["one case each", "one answer each"])
+def test_groups_with_no_spread_leave_the_means_without_a_test(study, alone):
+    """Nothing says how far two such groups are apart, and F would be made of rounding (PR 359's review)."""
+    df = data("study").dropna(subset=["score1"]).reset_index(drop=True)
+    df["place"] = np.where(np.arange(len(df)) % 2, "A", "B")
+    few = 1 if alone == "one case each" else 6
+    for i, name in enumerate(("C", "D")):
+        rows = df.index[i * few: (i + 1) * few]
+        df.loc[rows, ["place", "score1"]] = [name, 71.3 + i / 3]
+    st = study(df, known=KNOWN, weight="wt")
+    out = st.run("means", {"anova": True}, vars=["score1"], by=["place"])
+    assert len(out.tables()[0]["rows"]) == 5 and any(n.startswith("There is no test of") for n in out.notices())
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert chart["headline"].startswith("The mean of ")
+    with pytest.raises(Problem, match="Combine small groups first|at least two cases"):
+        st.run("anova_oneway", vars=["score1"], by=["place"])
+
+
+@pytest.mark.parametrize("weight", [None, "wt"])
+def test_items_that_cancel_out_are_no_scale(study, weight):
+    df = data("study")
+    for i in range(1, 5):
+        df[f"r{i}"] = 6.1 - df[f"q{i}"] * 1.1
+        df[f"p{i}"] = df[f"q{i}"] * 1.1
+    st = study(df, known=KNOWN, weight=weight)
+    for n in (1, 2, 4):
+        with pytest.raises(Problem, match="cancel each other out"):
+            st.run("reliability", items=[x for i in range(1, n + 1) for x in (f"p{i}", f"r{i}")])
+    # The odd-numbered items cancel out, and the whole scale does not: no split half, the rest as usual.
+    row = st.run("reliability", items=["p1", "q2", "r1", "q3"]).table("Reliability")["rows"][0]
+    assert row["split"] is None or np.isnan(row["split"])
+    assert np.isfinite(row["alpha"]) and row["sd"] > 0
+
+
+def test_a_crosstabs_headline_follows_its_test(study, sd):
+    """Whether or not the test's own table is asked for, and never by a
+    group too small to go by (#348)."""
+    head = lambda s, options, **slots: next(b["chart"]["headline"] for b in s.run("crosstabs", options, **slots).result["blocks"] if b["type"] == "chart")
+    plain = study(data("study"), known=KNOWN)
+    for options in ({}, {"chi": False}):
+        assert head(plain, options, rows=["satisfied"], cols=["gender"]).startswith("The share answering “"), "p = .001"
+        assert head(sd, options, rows=["satisfied"], cols=["gender"]).startswith("No clear difference in "), "p = .071 with the design (R: svychisq)"
+        assert head(plain, options, rows=["transport"], cols=["region"]).startswith("No clear difference in ")
+    few = data("study").assign(group=lambda d: d["gender"].where(d.index > 4, 3), satisfied=lambda d: d["satisfied"].where(d.index > 4, 1))
+    assert "“3”" not in head(study(few), {}, rows=["satisfied"], cols=["group"])
+
+
+def test_a_tables_headline_gives_both_ends(sd):
+    out = sd.run("tables", {"chart": True, "stats": ["mean"]}, rows=["gender"], summary=["score1"])
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert chart["headline"] == "Mean of score1: from 58.64 for “Women” to 61.43 for “Men”"
+
+
+@pytest.mark.parametrize("figures, design", [("reliability_design", DESIGN), ("reliability_weighted", None)])
+def test_reliability_with_a_survey_weight(study, figures, design):
+    out, r = study(data("study"), known=KNOWN, weight="wt", design=design).run("reliability", items=["q1", "q2", "q3", "q4"]), R[figures]
+    row = out.table("Reliability")["rows"][0]
+    assert row["n"] == r["n"]
+    for key in ("alpha", "lo", "hi", "rbar", "mean", "sd"):
+        close(row[key], r[key])
+    close(row["alpha"], r["svycralpha"])
+    for item, rest, without in zip(out.table("What each item adds")["rows"], r["rest"], r["without"]):
+        close(item["r"], rest); close(item["alpha"], without)
+    assert not any("no weighted form" in n for n in out.notices()) and "Weighted by wt" in json.dumps(out.result["blocks"])
+
+
+def test_multiple_response_counts_the_cases_that_answered(sd):
+    out = sd.run("multiple_response", {"counted": "1"}, vars=["satisfied", "event"])
+    n = int((data("study")[["satisfied", "event"]] == 1).any(axis=1).sum())
+    assert f"of the {n:,} cases that answered" in json.dumps(out.result, ensure_ascii=False) and f"{n:,} cases gave at least one answer; {600 - n:,} gave none" in json.dumps(out.result)
 
 
 def test_a_weight_alone_takes_groups_as_domains_of_the_whole_sample(study):
@@ -232,8 +317,8 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "ttest_one": ({"value": 60}, {"vars": ["score1", "score2"]}),
         "ttest_independent": ({}, {"vars": ["score1", "score2"], "by": ["gender"]}),
         "ttest_paired": ({}, {"first": ["score1"], "second": ["score2"]}),
-        "equivalence_independent": ({}, {"vars": ["score1", "score2"], "by": ["gender"]}),
-        "equivalence_paired": ({}, {"first": ["score1"], "second": ["score2"]}),
+        "equivalence_independent": ({"margin": 0.5}, {"vars": ["score1", "score2"], "by": ["gender"]}),
+        "equivalence_paired": ({"margin": 0.5}, {"first": ["score1"], "second": ["score2"]}),
         "anova_oneway": ({"posthoc": "bonferroni"}, {"vars": ["score1"], "by": ["worry"]}),
         "anova_factorial": ({"interactions": True, "emm": True, "posthoc": True}, {"dependent": ["score1"], "factors": ["gender", "worry"], "covariates": ["age"]}),
         "correlations": ({}, {"vars": ["score1", "score2", "age"]}),
@@ -242,6 +327,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
         "glm": ({"family": "poisson"}, {"dependent": ["visits"], "covariates": ["age"], "factors": ["gender"]}),
         "moderation": ({}, {"x": ["age"], "w": ["income"], "y": ["score1"], "covariates": ["score2"]}),
         "cfa": ({}, {"items": ["q1", "q2", "q3"]}),
+        "reliability": ({"reverse": "q4", "chart": True}, {"items": ["q1", "q2", "q3", "q4"]}),
         "latent_class": ({"most": 3}, {"vars": ["q1", "q2", "q3", "satisfied"]}),
         "correspondence": ({}, {"row": ["region"], "column": ["worry"]}),
         "regression_multinomial": ({"reference": "Walk"}, {"dependent": ["transport"], "covariates": ["age"], "factors": ["gender"]}),

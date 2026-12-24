@@ -14,7 +14,7 @@ from scipy.special import expit
 from .. import survey
 from ..datasets import Problem
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
-from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, bar_chart, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, literal, target, terms
 from .describe import weights_note
@@ -202,6 +202,15 @@ def coefficient_rows(d, f, exp: bool = False, std: np.ndarray | None = None, vif
     return rows
 
 
+def fmt_ratio(r) -> str:
+    return fmt_effect(r, about=1.0, small=0.01) if r > 0.1 else fmt_effect(r)
+
+
+def changed(ratio: float) -> str:
+    """A ratio as a change: "12% higher"."""
+    return f"{fmt_effect(abs(ratio - 1) * 100, 0, small=1.0)}% {'higher' if ratio >= 1 else 'lower'}"
+
+
 def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
     """Which predictors matter, in plain words."""
     said = []
@@ -210,10 +219,10 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
             continue
         if exp:
             ratio = r["exp"]
-            change = f"{(ratio - 1) * 100:,.0f}% higher" if ratio >= 1 else f"{(1 - ratio) * 100:,.0f}% lower"
-            said.append(f"{r['term']} ({change}, ratio {fmt_num(ratio)}, {fmt_p(r['p'])})")
+            change = changed(ratio)
+            said.append(f"{r['term']} ({change}, ratio {fmt_ratio(ratio)}, {fmt_p(r['p'])})")
         else:
-            said.append(f"{r['term']} (B = {fmt_num(r['b'])}, {fmt_p(r['p'])})")
+            said.append(f"{r['term']} (B = {fmt_effect(r['b'])}, {fmt_p(r['p'])})")
     if not said:
         return "No single predictor was significant on its own."
     more = len(said) - limit
@@ -238,13 +247,13 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None) -> str:
             against = f"“{d.labels[f][d.reference[f]]}”"
     if odds_of is not None:
         ratio = r["exp"]
-        change = f"{(ratio - 1) * 100:,.0f}% higher" if ratio >= 1 else f"{(1 - ratio) * 100:,.0f}% lower"
+        change = changed(ratio)
         said = (f"the odds of “{odds_of}” were {change} for “{group}” than for {against}" if group
                 else f"each one more of it goes with {change} odds of “{odds_of}”")
     else:
         b = r["b"]
-        said = (f"{outcome} was {fmt_num(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
-                else f"each one more of it goes with {outcome} {fmt_num(abs(b))} {'higher' if b > 0 else 'lower'}")
+        said = (f"{outcome} was {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
+                else f"each one more of it goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
     return f"The clearest link is with {name}: {said}, other things held steady."
 
 
@@ -781,7 +790,7 @@ def regression_multinomial(ctx, slots, o):
             res.chart(predicted_shares(ctx, d, f, df, w, c, y_name, [ctx.vlabel(y_name, l) for l in order], chances, n))
     hit = f.mu.argmax(axis=1) == codes
     right = float(np.average(hit, weights=None if w is None else np.asarray(w)) * 100)
-    sig = [f"{x['term']} for “{x['outcome']}” (ratio {fmt_num(x['exp'])}, {fmt_p(x['p'])})" for x in rows if "exp" in x and significant(x["p"])]
+    sig = [f"{x['term']} for “{x['outcome']}” (ratio {fmt_ratio(x['exp'])}, {fmt_p(x['p'])})" for x in rows if "exp" in x and significant(x["p"])]
     res.sentence(fit_text + f", and put {right:.1f}% of cases in the right category. "
                  + ("Compared with “" + ctx.vlabel(y_name, refl) + "”, significant predictors were: " + "; ".join(sig[:6]) + (f"; and {len(sig) - 6} more." if len(sig) > 6 else ".") if sig else "No single predictor was significant on its own."))
     res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].map({{{', '.join(f'{literal(l)}: {i}' for i, l in enumerate(order))}}})  # 0 is the category the others are compared with\nprint(smf.mnlogit('outcome ~ {terms(covs, factors)}', data=d).fit().summary())\n"
@@ -1238,7 +1247,7 @@ def ratio_words(rows: list[dict], ratio_name: str, what: str, n: int) -> dict:
                                   f"and a line at 1, where a term makes no difference. {len(found)} of the {terms.split()[0]} intervals miss 1."}
     if len(found) == 1:
         r = found[0]
-        out["headline"] = f"{r['term']} {'raised' if r['exp'] > 1 else 'lowered'} {what} ({ratio_name.lower()} {fmt_num(r['exp'])})"
+        out["headline"] = f"{r['term']} {'raised' if r['exp'] > 1 else 'lowered'} {what} ({ratio_name.lower()} {fmt_ratio(r['exp'])})"
     elif found:
         up = [r["term"] for r in found if r["exp"] > 1]
         down = [r["term"] for r in found if r["exp"] < 1]

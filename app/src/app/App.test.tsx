@@ -598,6 +598,43 @@ describe('Tally', () => {
     expect(within(nearest).getByRole('button', { name: 'Run One-way ANOVA' })).toBeTruthy();
   });
 
+  it('asks for the number only the person can decide on before it runs a test in Basic', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const engine = { ...recordedEngine(recording as unknown as Recording), kind: 'engine' as const };
+    const text = 'A gap no bigger than this counts as the same.';
+    vi.spyOn(engine, 'suggest').mockResolvedValue([
+      { procedure: 'equivalence_independent', title: 'Equivalence test, two groups', why: 'Checks whether they are close enough.', slots: { vars: ['score1'], by: ['gender'] }, options: { units: 'raw' }, best: true, ask: { option: 'margin', text, start: 4.2 } },
+    ]);
+    vi.spyOn(engine, 'cautions').mockResolvedValue([]);
+    const run = vi.spyOn(engine, 'run').mockRejectedValue(new Error('stop here'));
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare groups/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to What you measured' }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Add a variable to The groups' }));
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    const margin = await screen.findByRole('spinbutton', { name: 'How big a difference still counts as the same' });
+    expect((margin as HTMLInputElement).value).toBe('');
+    expect(screen.getByText(text)).toBeTruthy();
+    const go = screen.getByRole('button', { name: 'Run Equivalence test, two groups' });
+    await user.click(go);
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.getByText(/a number above zero/).getAttribute('role')).toBe('alert');
+    expect(document.activeElement).toBe(margin);
+    // The start is offered, and it is the person who takes it.
+    await user.click(screen.getByRole('button', { name: 'Use 4.2' }));
+    expect(screen.queryByRole('button', { name: 'Use 4.2' })).toBeNull();
+    await user.clear(margin);
+    await user.type(margin, '3');
+    await user.click(go);
+    expect(run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ procedure: 'equivalence_independent', options: expect.objectContaining({ margin: 3, units: 'raw' }) }));
+  });
+
   it("warns in Expert's dialog about variables that don't suit the analysis, and still runs it", async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);
