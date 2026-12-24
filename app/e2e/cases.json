@@ -1241,6 +1241,28 @@
   "checked_by": "engine/tests/test_compare.py::test_paired_t"
  },
  {
+  "procedure": "wave_change",
+  "file": "study.csv",
+  "known": true,
+  "weight": "wt",
+  "slots": {
+   "vars": [
+    "q1",
+    "q2",
+    "q3",
+    "q4"
+   ],
+   "by": [
+    "worry"
+   ]
+  },
+  "options": {
+   "since": "first",
+   "follow": "share"
+  },
+  "checked_by": "engine/tests/test_change.py::test_weighted_shares_since_the_first_wave_match_r"
+ },
+ {
   "procedure": "wilcoxon",
   "file": "study.csv",
   "known": true,

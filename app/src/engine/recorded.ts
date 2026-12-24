@@ -295,6 +295,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       find(id);
       return [];
     },
+    lineUp: async () => {
+      throw cannot('compare two files');
+    },
     lookAtSyntax: async () => {
       throw cannot('read SPSS syntax');
     },

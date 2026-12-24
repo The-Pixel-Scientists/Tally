@@ -16,7 +16,7 @@ import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
 import { SUMMARIES, measuresOf, needs, rulesOf } from './changes.ts';
 import type { Change, Field, Rule, Summary, Values } from './changes.ts';
-import { plural, t, tr } from '../i18n/index.ts';
+import { t, tr } from '../i18n/index.ts';
 
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
 
@@ -133,41 +133,9 @@ function FieldInput({ field, file, values, set, id }: { field: Field; file: Data
       );
     case 'rules':
       return <RulesInput rules={rulesOf(values)} onChange={(rules) => set(field.id, JSON.stringify(rules))} />;
-    case 'file':
-      return <FileInput field={field} file={file} value={str} onChange={(next) => set(field.id, next)} id={id} />;
     case 'measures':
       return <SummariesInput variables={file.variables} summaries={measuresOf(values, field.id)} onChange={(list) => set(field.id, JSON.stringify(list))} />;
   }
-}
-
-function FileInput({ field, file, value, onChange, id }: { field: Extract<Field, { kind: 'file' }>; file: DataFile; value: string; onChange: (id: string) => void; id: string }) {
-  const { files } = useStore();
-  const others = files.filter((f) => f.id !== file.id);
-  if (others.length === 0)
-    return (
-      <div className="grid gap-1 text-sm">
-        <span className="font-semibold">{tr(field.label)}</span>
-        <p className="text-muted">{t('No other file is open. Open the file to add from, then come back here.')}</p>
-      </div>
-    );
-  return (
-    <label className="grid gap-1 text-sm font-semibold">
-      {tr(field.label)}
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={input} aria-describedby={field.hint ? `${id}-hint` : undefined}>
-        <option value="">{t('Choose a file')}</option>
-        {others.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.name} ({plural(f.rows, '{n} case', '{n} cases')}, {plural(f.variables, '{n} variable', '{n} variables')})
-          </option>
-        ))}
-      </select>
-      {field.hint && (
-        <span id={`${id}-hint`} className="text-xs font-normal text-muted">
-          {tr(field.hint)}
-        </span>
-      )}
-    </label>
-  );
 }
 
 function SummariesInput({ variables, summaries, onChange }: { variables: Variable[]; summaries: Summary[]; onChange: (list: Summary[]) => void }) {

@@ -317,5 +317,30 @@ grid_of <- function(design, by) {
 ref$grid_design <- grid_of(des, "gender")
 ref$grid_weighted <- grid_of(wo, "worry")
 
+# ------------------------------------------------------------------ the change between waves
+# The share of high answers and the mean in each group taken as a wave, and
+# the last against the one before and against the first, over every case that
+# answered: the groups are domains of one sample.
+change_of <- function(design, by) {
+  asked <- c("q1", "q2", "q3", "q4")
+  one <- function(y, use) {
+    m <- svyby(as.formula(paste0("~", y)), ~group, use, svymean, covmat = TRUE)
+    k <- nrow(m); df <- degf(use)
+    against <- function(base) {
+      put <- rep(0, k); put[k] <- 1; put[base] <- -1
+      s <- svycontrast(m, setNames(put, names(coef(m)))); half <- qt(.975, df) * num(SE(s))
+      list(d = num(coef(s)), lo = num(coef(s)) - half, hi = num(coef(s)) + half, p = 2 * pt(-abs(num(coef(s)) / num(SE(s))), df))
+    }
+    list(each = num(coef(m)), previous = against(k - 1), first = against(1))
+  }
+  lapply(asked, function(q) {
+    use <- subset(design, !is.na(d[[q]]))
+    use <- update(use, high = as.numeric(use$variables[[q]] >= 4), group = factor(use$variables[[by]]))
+    list(share = one("high", use), mean = one(q, use))
+  })
+}
+ref$change_design <- change_of(des, "worry")
+ref$change_weighted <- change_of(wo, "worry")
+
 write(toJSON(ref, auto_unbox = TRUE, digits = NA, pretty = TRUE), "design_reference.json")
 cat("Wrote design_reference.json:", length(ref), "sets of figures\n")

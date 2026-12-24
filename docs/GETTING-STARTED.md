@@ -15,7 +15,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 69 analyses, with every setting in view.
+- **Expert** lists all 70 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -72,9 +72,37 @@ desktop app. [The data itself](guide/reports.md#the-data-itself) and
 
 The **Change** menu holds the rest: compute a variable, recode values, cut into
 bands, select or sort cases, weight cases (with a survey design if you have
-one), split the output by group, merge files, summarise by group and
+one), split the output by group, add another file, summarise by group and
 restructure. It can also
 [use SPSS syntax](guide/from-spss.md#spss-syntax) that labels a data file.
+
+### Adding another file, such as a new wave
+
+Open both files, then choose **Change**, **Add cases or variables from another
+file**. The dialog says what will happen before it does.
+
+**Its cases, below these** is for other people asked the same questions.
+
+- Variables with the same name are lined up, and their answers are matched by
+  their labels. If 1 is “Very good” in one file and “Very bad” in the other,
+  the added codes are changed to the ones here. Words such as “Female” take the
+  code that has that label.
+- Where the same code has two labels, such as 3 for “Other” here and “Rather
+  not say” there, Tally asks: the same answers in other words, different
+  answers, or another question. Questions worded differently are listed, so you
+  can keep one apart if it asks something else.
+- A variable that cannot be lined up, such as numbers here and words there,
+  comes in under a name of its own.
+- A code that means no answer in one file and not in the other is mentioned,
+  also when it changes what counts as an answer for the cases already here.
+- **Telling the two apart** makes a variable, `wave`, that says which file each
+  case came from. **Change between waves** in the Analyse workspace then shows
+  what moved. Add a third wave to the same file and it joins the others.
+
+**Its variables, beside these** is for more about the same people. Choose the
+variable that identifies them in both files, such as an ID. To bring in
+questions both files have, give them an ending such as `_2`. Cases with no ID are
+matched to nothing.
 
 ## The Analyse workspace (Ctrl+2)
 

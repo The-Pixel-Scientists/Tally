@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Another open file's cases or variables added to this one, such as a new
+// wave of a survey. The engine lines the two up by what their answers mean
+// (engine/tally_engine/waves.py). The dialog shows what that will do before
+// it is done, and asks what only a person can say.
+
+import { useEffect, useId, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+
+import { useStore } from '../app/store.tsx';
+import { SlotPicker } from '../analyse/SlotPicker.tsx';
+import type { DataFile, LineUp, LineUpAsk } from '../engine/types.ts';
+import { Button } from '../fairfold/Button.tsx';
+import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { msg, plural, t, tr } from '../i18n/index.ts';
+
+const PAUSE = 300; // after the last change, before the engine is asked
+const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm font-normal';
+
+const ANSWERS = {
+  same: msg('The same answers in other words'),
+  different: msg('Different answers: give the added ones codes of their own'),
+  apart: msg('Another question: keep it apart, as a variable of its own'),
+};
+
+export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () => void }) {
+  const { engine, files, transform } = useStore();
+  const id = useId();
+  const others = files.filter((f) => f.id !== file.id);
+  const [other, setOther] = useState('');
+  const [how, setHow] = useState<'add_cases' | 'add_variables'>('add_cases');
+  const [mark, setMark] = useState('wave');
+  const [here, setHere] = useState(file.name);
+  const [there, setThere] = useState('');
+  const [keys, setKeys] = useState<string[]>([]);
+  const [ending, setEnding] = useState('');
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [look, setLook] = useState<{ of: string; found?: LineUp; problem?: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const chosen = others.find((f) => f.id === other);
+  const marked = file.variables.some((v) => v.name.toLowerCase() === mark.trim().toLowerCase());
+  const body =
+    how === 'add_cases'
+      ? { other, how, answers, ...(mark.trim() ? { mark: mark.trim(), here: here.trim(), there: there.trim() } : {}) }
+      : { other, how, keys, ...(ending.trim() ? { ending: ending.trim() } : {}) };
+  const sent = JSON.stringify(body);
+  const enough = other !== '' && (how === 'add_cases' || keys.length > 0);
+  const current = look?.of === sent ? look : null;
+  const asks = how === 'add_cases' && enough ? (look?.found?.asks ?? []) : [];
+  const open = asks.filter((a) => a.must && !a.options.includes(answers[a.var] as never));
+  const ready = enough && current?.found !== undefined && open.length === 0;
+
+  useEffect(() => {
+    if (!engine || !enough) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      engine.lineUp(file.id, JSON.parse(sent) as Record<string, unknown>).then(
+        (found) => !stale && setLook({ of: sent, found }),
+        (error: unknown) => !stale && setLook({ of: sent, problem: error instanceof Error ? error.message : t('The files could not be compared.') }),
+      );
+    }, PAUSE);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [engine, file.id, sent, enough]);
+
+  function choose(next: string) {
+    setOther(next);
+    setAnswers({});
+    setLook(null);
+    setThere(others.find((f) => f.id === next)?.name ?? '');
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!ready || saving) return;
+    setSaving(true);
+    const ok = await transform({ op: 'merge', ...body });
+    setSaving(false);
+    if (ok) onClose();
+  }
+
+  const must = asks.filter((a) => a.must);
+  const reworded = asks.filter((a) => !a.must);
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => !next && onClose()}
+      title={t('Add cases or variables from another file')}
+      description={t('A new wave of a survey, say, or more about the same people. Answers are matched by their labels, and what will happen is shown here first.')}
+      wide
+      actions={
+        <>
+          <Button onClick={onClose}>{t('Cancel')}</Button>
+          <Button variant="primary" type="submit" form={`${id}-form`} aria-disabled={!ready || saving || undefined}>
+            {saving ? t('Working…') : t('Add')}
+          </Button>
+        </>
+      }
+    >
+      <form id={`${id}-form`} onSubmit={(e) => void submit(e)} className="grid gap-5" noValidate>
+        {others.length === 0 ? (
+          <p className="text-sm text-muted">{t('No other file is open. Open the file to add from, then come back here.')}</p>
+        ) : (
+          <>
+            <Labelled label={t('From')}>
+              <select value={other} onChange={(e) => choose(e.target.value)} className={input}>
+                <option value="">{t('Choose a file')}</option>
+                {others.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name} ({plural(f.rows, '{n} case', '{n} cases')}, {plural(f.variables, '{n} variable', '{n} variables')})
+                  </option>
+                ))}
+              </select>
+            </Labelled>
+            <fieldset className="grid gap-2">
+              <legend className="mb-1 text-sm font-semibold">{t('Add')}</legend>
+              <Way name={id} on={how === 'add_cases'} choose={() => setHow('add_cases')} label={t('Its cases, below these')} hint={t('Other people asked the same questions, such as a new wave.')} />
+              <Way name={id} on={how === 'add_variables'} choose={() => setHow('add_variables')} label={t('Its variables, beside these')} hint={t('More about the same people. Each case here gets the values of the case there with the same key.')} />
+            </fieldset>
+            {how === 'add_cases' ? (
+              <fieldset className="grid gap-3">
+                <legend className="mb-1 text-sm font-semibold">{t('Telling the two apart')}</legend>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Labelled label={t('Variable')} hint={t('Compare by this one afterwards. Leave it empty for none.')}>
+                    <input value={mark} onChange={(e) => setMark(e.target.value)} spellCheck={false} className={input} />
+                  </Labelled>
+                  {mark.trim() !== '' && !marked && (
+                    <Labelled label={t('Cases here are')}>
+                      <input value={here} onChange={(e) => setHere(e.target.value)} className={input} />
+                    </Labelled>
+                  )}
+                  {mark.trim() !== '' && (
+                    <Labelled label={t('Added cases are')} {...(marked ? { hint: t('They join the ones already in {name}.', { name: mark.trim() }) } : {})}>
+                      <input value={there} onChange={(e) => setThere(e.target.value)} className={input} />
+                    </Labelled>
+                  )}
+                </div>
+              </fieldset>
+            ) : (
+              <>
+                <SlotPicker
+                  slot={{ id: 'keys', label: t('Match cases on'), hint: t('In both files, with the same name.'), min: 1, max: 3, measures: ['nominal', 'ordinal', 'scale'], types: ['number', 'text', 'date'] }}
+                  variables={file.variables}
+                  chosen={keys}
+                  onChange={setKeys}
+                />
+                <Labelled label={t('Ending for variables both files have')} hint={t('Such as _2, to bring them in beside these. Left empty, they stay as they are here.')}>
+                  <input value={ending} onChange={(e) => setEnding(e.target.value)} spellCheck={false} className="min-h-control w-32 rounded-md border border-edge bg-surface px-2.5 text-sm font-normal" />
+                </Labelled>
+              </>
+            )}
+            {must.length > 0 && (
+              <Asks title={t('The same code, another label')} about={t('Say what each of these is before the cases are added.')} asks={must} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
+            )}
+            {reworded.length > 0 && (
+              <Asks title={t('Worded differently')} about={t('Lined up by name. Check that they ask the same thing.')} asks={reworded} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
+            )}
+            <div aria-live="polite" className="grid gap-2 text-sm">
+              {enough && !current && <p className="text-muted">{t('Comparing the files…')}</p>}
+              {enough && current?.problem && <p className="rounded-md bg-warning-soft px-3 py-2 text-ink">{current.problem}</p>}
+              {current?.found && chosen && (
+                <>
+                  <h3 className="font-semibold">{t('What will happen')}</h3>
+                  <ul className="grid list-disc gap-1 pl-5">
+                    {how === 'add_cases' && (
+                      <li>
+                        {plural(chosen.rows, '{n} case is added, and the file will have {total}.', '{n} cases are added, and the file will have {total}.', { total: current.found.rows.toLocaleString() })}{' '}
+                        {plural(current.found.shared, '{n} variable lines up.', '{n} variables line up.')}
+                      </li>
+                    )}
+                    {current.found.notes.map((note) => (
+                      <li key={note}>{note}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </form>
+    </Dialog>
+  );
+}
+
+function Labelled({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="grid content-start gap-1 text-sm font-semibold">
+      {label}
+      {children}
+      {hint && <span className="text-xs font-normal text-muted">{hint}</span>}
+    </label>
+  );
+}
+
+function Way({ name, on, choose, label, hint }: { name: string; on: boolean; choose: () => void; label: string; hint: string }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+      <input type="radio" name={name} checked={on} onChange={choose} className="mt-0.5 size-4 accent-(--color-accent)" />
+      <span>
+        {label}
+        <span className="block text-xs text-muted">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
+function Asks({ title, about, asks, answers, onAnswer }: { title: string; about: string; asks: LineUpAsk[]; answers: Record<string, string>; onAnswer: (name: string, to: string) => void }) {
+  return (
+    <section>
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <p className="mb-1.5 text-xs text-muted">{about}</p>
+      {/* A long list scrolls by itself, so it is a stop of its own for the keyboard. */}
+      <div role="region" aria-label={title} tabIndex={0} className="max-h-72 overflow-y-auto rounded-md border border-divider">
+        <ul className="divide-y divide-divider">
+          {asks.map((a) => (
+            <li key={a.var} className="grid gap-1.5 px-3 py-2 text-sm">
+              <span className="font-semibold">{a.var}</span>
+              {(a.reworded || a.answers.length > 0) && (
+                <dl className="grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-0.5">
+                  <dt className="text-muted">{t('Here')}</dt>
+                  <dd>
+                    {a.reworded && a.here} <Codes list={a.answers.map((x) => ({ code: x.code, label: x.here }))} />
+                  </dd>
+                  <dt className="text-muted">{t('Added')}</dt>
+                  <dd>
+                    {a.reworded && a.there} <Codes list={a.answers.map((x) => ({ code: x.code, label: x.there }))} />
+                  </dd>
+                </dl>
+              )}
+              <select aria-label={t('What {name} is', { name: a.var })} value={answers[a.var] ?? (a.must ? '' : 'same')} onChange={(e) => onAnswer(a.var, e.target.value)} className={input}>
+                {a.must && <option value="">{t('Choose')}</option>}
+                {a.options.map((o) => (
+                  <option key={o} value={o}>
+                    {!a.must && o === 'same' ? t('The same question') : tr(ANSWERS[o])}
+                  </option>
+                ))}
+              </select>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function Codes({ list }: { list: { code: string; label: string }[] }) {
+  return <span>{list.map((x) => `${x.code} = ${x.label}`).join(', ')}</span>;
+}

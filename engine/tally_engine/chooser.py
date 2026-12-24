@@ -64,6 +64,15 @@ GOALS = [
 ]
 
 
+WAVES = re.compile(r"(^|[^a-z])(waves?|rounds?|years?|quarters?|sweeps?)([^a-z]|$)", re.IGNORECASE)
+
+
+def waves(var: dict) -> bool:
+    """A variable that says which wave of a survey a case is from, by its
+    name or its label. Not a number of years, which has more values."""
+    return bool(WAVES.search(f"{var['name'].replace('_', ' ')} {var.get('label') or ''}")) and 2 <= groups_in(var) <= 12 and var["type"] == "number"
+
+
 BAYES = "The same question, answered by how strong the evidence is. Unlike the usual test, it can also find evidence of"
 
 
@@ -320,6 +329,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         same = {json.dumps(sorted((variables[n].get("values") or {}).items())) for n in rated}
         if len(rated) >= 3 and len(same) == 1 and same != {"[]"} and len(rated) == len(cat):
             add("question_grid", "These questions share the same answers, so one table and one chart can hold them all" + (f", with the groups of {label(by[0])} side by side." if by else "."), {"vars": rated, "by": by})
+        if by and waves(variables[by[0]]):
+            add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
@@ -376,6 +387,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("crosstabs", f"Or compare the share giving each answer in each group of {label(g)}, with a chi-square test.", {"rows": shares, "cols": [g]})
         if cat and len(gs) == 1 and not allow:
             add("bayes_crosstab", f"{BAYES} no difference.", {"rows": cat, "cols": [g]})
+        if len(gs) == 1 and not allow and waves(variables[g]):
+            add("wave_change", f"{label(g)} looks like the waves of a survey. This has a line for each question, with the change since the wave before and whether it is more than chance would easily give.", {"vars": ys, "by": [g]})
         if len(measures) >= 2:
             add("manova", "Several numbers taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": gs, "covariates": allow})
     elif goal == "repeated":
@@ -617,7 +630,7 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
 # lacks any. These take the variables of a slot one at a time, each with its own cases...
 ONE_AT_A_TIME = {
     **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "equivalence_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
-                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
+                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "wave_change", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
     "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...

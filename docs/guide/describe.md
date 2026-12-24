@@ -12,6 +12,7 @@ The rest of this guide is in the [index](README.md).
 - Crosstabs, Tables and Multiple response can give each group a letter and list, under a figure, the letters of the groups it is higher than, as SPSS's custom tables do. Percentages are compared with a two-proportion z-test and means with Welch's t test, two-sided at the 5% level, with or without Bonferroni's adjustment for the pairs of groups on each line. With a weight on, each group counts for its effective sample size. The p values are checked against R's `pairwise.prop.test` and `pairwise.t.test`. SPSS leaves out a group in which nobody, or everybody, gave the answer; Tally compares it like any other.
 - With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
 - Question grid needs questions with the same answers, labelled alike. An answer nobody gave keeps its place, so the middle of the scale does not move. Each question's p comes from the test Crosstabs or Means would give it, corrected by Holm's method because several questions are tested at once. The weighted figures are checked against R (`svymean`, `svyciprop`, `svychisq`, `regTermTest`).
+- Change between waves follows a rating by its high answers (those above the middle), a choice by each answer (or one of two) and a number by its mean, and tests the last wave against the one before it, or against the first. Without a weight the interval for a share is Newcombe's and its p comes from the test Crosstabs would give; a mean has Welch's t test. With a weight both come from the linearised standard error of the difference between the two waves, as R's `svycontrast` gives it. The ps are corrected by Holm's method for every figure in the result. A question the wave before did not ask is compared with the last wave that did, and the result says so. Waves held as words need a number in each to say their order, as “Wave 2” has. The waves are taken to be different people: to compare people with themselves, put their answers side by side and use a test for paired answers. To make a file of several waves, see [Adding another file](../GETTING-STARTED.md#adding-another-file-such-as-a-new-wave).
 - Confidence intervals for percentages use Wilson's method without a weight, and design-based intervals on the logit scale with one.
 
 ## The analyses
@@ -163,6 +164,25 @@ Its options:
 - **95% confidence interval for the share of high answers**: off to start with.
 - **Order of the questions**: “As you listed them” (to start with) or “Most high answers first”.
 - **Compare the groups by**: “Their share of high answers” (to start with), “Their mean answer” or “Both”.
+- **Charts**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Change between waves
+
+*What has changed since the last wave of a survey?*
+
+One table with a line for each question and a column for each wave, the change to the latest wave with its 95% interval, and whether it is more than chance would easily give. A rating is followed by its high answers, a choice by each answer and a number by its mean.
+
+What goes in its boxes:
+
+- **Questions to follow** (one to 60): any measure, numbers or text. Of any kind: ratings, choices or numbers.
+- **Waves** (one): nominal or ordinal measures, numbers or text. The variable that says which wave a case is from, in order.
+
+Its options:
+
+- **Change since**: “The wave before” (to start with) or “The first wave”.
+- **In a rating, follow**: “The share of high answers” (to start with), “The mean answer” or “Every answer”.
 - **Charts**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.

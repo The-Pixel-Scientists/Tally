@@ -1,0 +1,161 @@
+"""Change between waves (procedures/change.py). The weighted figures are held
+to R's survey package (tests/reference/make_design_reference.R), the rest to
+scipy and to Newcombe's own worked example."""
+
+import numpy as np
+import pandas as pd
+import pytest
+from conftest import data
+from scipy import stats
+from test_compare import KNOWN, close
+from test_design import DESIGN, R
+from test_grid import AGREE, agreed, chart
+
+from tally_engine import chooser
+from tally_engine.datasets import Problem
+from tally_engine.models import holm
+
+ITEMS = ["q1", "q2", "q3", "q4"]
+WAVES = {"wave": {"measure": "ordinal", "values": {"1": "2024", "2": "2025", "3": "2026"}}}
+
+
+def said(out):
+    return " ".join(b["text"] for b in out.result["blocks"] if b["type"] in ("sentence", "notice"))
+
+
+def surveyed(n=900, **more):
+    r = np.random.default_rng(5)
+    wave = np.repeat([1.0, 2, 3], n // 3)
+    return pd.DataFrame({"wave": wave, "sat": np.clip(np.round(r.normal(2.4 + 0.4 * wave, 1)), 1, 5), "use": r.integers(1, 3, n).astype(float), "why": r.integers(1, 4, n).astype(float),
+                         "age": np.round(r.normal(45, 15, n)), **more})
+
+
+FOLLOWED = {**WAVES, "sat": {"measure": "ordinal", "values": AGREE}, "use": {"measure": "nominal", "values": {"1": "No", "2": "Yes"}}, "why": {"measure": "nominal", "values": {"1": "Cost", "2": "Time", "3": "Other"}},
+            "age": {"measure": "scale"}}
+
+
+def test_each_kind_of_question_is_followed_as_it_should_be(study):
+    d = surveyed()
+    out = study(d, known=FOLLOWED).run("wave_change", {}, vars=["sat", "use", "why", "age"], by=["wave"])
+    shares, means = out.table("Shares in each wave"), out.table("Means in each wave")
+    assert [(r["question"], r.get("answer")) for r in shares["rows"][:-1]] == [("sat", "Agree or Strongly agree"), ("use", "Yes"), ("why", "Cost"), ("why", "Time"), ("why", "Other")]
+    assert shares["title"] == "Shares in each wave, and the change since 2025" and [c["label"] for c in shares["columns"][2:5]] == ["2024", "2025", "2026"]
+    a, b = d.sat[d.wave == 2] >= 4, d.sat[d.wave == 3] >= 4
+    row, age = shares["rows"][0], means["rows"][0]
+    close(row["g1"], 100 * a.mean()); close(row["change"], 100 * (b.mean() - a.mean()))
+    ps = [stats.chi2_contingency(pd.crosstab(d[q][d.wave > 1] >= c if q == "sat" else d[q][d.wave > 1] == c, d.wave[d.wave > 1]), correction=False)[1] for q, c in (("sat", 4), ("use", 2), ("why", 1), ("why", 2), ("why", 3))]
+    welch = stats.ttest_ind(d.age[d.wave == 3], d.age[d.wave == 2], equal_var=False)
+    for r, p in zip([*shares["rows"][:-1], age], holm([*ps, welch.pvalue])):
+        close(r["p"], p)
+    close(age["lo"], welch.confidence_interval().low); close(age["hi"], welch.confidence_interval().high)
+    assert row["moved"] == "Up" and age["moved"] == "No clear change"
+    assert "“sat” (Agree or Strongly agree) went up" in said(out) and "sat" in chart(out, "dots")["headline"]
+    assert [len(s["values"]) for s in chart(out, "line")["series"]] == [3] * 5
+
+
+@pytest.mark.parametrize("labels, high", [
+    (["Cost", "Time", "Other", "Rather not say"], None), (["18 to 34", "35 to 54", "55 to 74", "75 or over"], None),
+    (["Never", "Sometimes", "Often", "Always"], "Often or Always"), (["Very poor", "Poor", "Good", "Very good"], "Good or Very good"), (["Not at all", "", "", "Completely"], "3 or Completely"),
+])
+def test_only_a_rating_has_high_answers(study, labels, high):
+    """Any question with a few labelled codes opens as ordinal, a choice too."""
+    d = pd.DataFrame({"wave": np.repeat([1.0, 2], 200), "q": np.tile([1.0, 2, 3, 4], 100)})
+    q = {"q": {"measure": "ordinal", "values": {str(i + 1): x for i, x in enumerate(labels) if x}}}
+    rows = study(d, known={**WAVES, **q}).run("wave_change", {}, vars=["q"], by=["wave"]).table("Shares")["rows"][:-1]
+    assert [r["answer"] for r in rows] == ([high] if high else labels)
+
+
+def test_newcombes_example(study):
+    """56 of 70 against 48 of 80: 0.2000, 0.0524 to 0.3339 (Newcombe 1998, method 10)."""
+    d = pd.DataFrame({"wave": [1.0] * 80 + [2.0] * 70, "use": [2.0] * 48 + [1.0] * 32 + [2.0] * 56 + [1.0] * 14})
+    row = study(d, known=FOLLOWED).run("wave_change", {}, vars=["use"], by=["wave"]).table("Shares")["rows"][0]
+    assert [round(row[k], 2) for k in ("change", "lo", "hi")] == [20.0, 5.24, 33.39]
+
+
+@pytest.mark.parametrize("since", ["previous", "first"])
+@pytest.mark.parametrize("name, design", [("change_weighted", {}), ("change_design", {"design": DESIGN})])
+def test_a_weighted_change_matches_r(study, name, design, since):
+    s = study(data("study"), known=agreed(), weight="wt", **design)
+    for follow, kind, unit in (("share", "Shares", 100), ("mean", "Means", 1)):
+        rows = s.run("wave_change", {"since": since, "follow": follow}, vars=ITEMS, by=["worry"]).table(kind)["rows"]
+        ref = [r["share" if follow == "share" else "mean"] for r in R[name]]
+        for row, r in zip(rows, ref):
+            for g, v in enumerate(r["each"]):
+                close(row[f"g{g}"], unit * v)
+            for mine, theirs in (("change", "d"), ("lo", "lo"), ("hi", "hi")):
+                close(row[mine], unit * r[since][theirs])
+        for row, p in zip(rows, holm([r[since]["p"] for r in ref])):
+            close(row["p"], p)
+
+
+def test_weighted_shares_since_the_first_wave_match_r(study):
+    rows = study(data("study"), known=KNOWN, weight="wt").run("wave_change", {"since": "first", "follow": "share"}, vars=ITEMS, by=["worry"]).table("Shares")["rows"]
+    for row, r in zip(rows, R["change_weighted"]):
+        close(row["change"], 100 * r["share"]["first"]["d"]); close(row["lo"], 100 * r["share"]["first"]["lo"])
+
+
+def test_a_question_some_waves_did_not_ask(study):
+    """It is compared with the last wave that did, and one the last wave
+    dropped is left out, and both are said."""
+    d = surveyed()
+    d.loc[d.wave == 2, "use"] = np.nan
+    d.loc[d.wave == 3, "why"] = np.nan
+    out = study(d, known=FOLLOWED).run("wave_change", {}, vars=["sat", "use", "why"], by=["wave"])
+    use = out.table("Shares")["rows"][1]
+    assert use["g1"] is None
+    close(use["change"], use["g2"] - use["g0"])
+    assert "Not asked in 2025, so the change is from the last wave that did: use (2024)" in said(out)
+    assert "Not asked in both 2026 and an earlier wave, so left out: why" in said(out)
+
+
+def test_nothing_changed_is_not_said_to_be_no_change(study):
+    d = surveyed()
+    d["sat"] = np.tile([1.0, 2, 3, 4, 5], 180)
+    out = study(d, known=FOLLOWED).run("wave_change", {}, vars=["sat"], by=["wave"])
+    assert "did not clearly move since 2025" in said(out) and "how large a change could have been missed" in said(out)
+    assert chart(out, "dots")["headline"] == "No clear change since 2025"
+
+
+@pytest.mark.parametrize("weight", [None, "wt"])
+def test_answers_that_never_vary_have_no_test(study, weight):
+    d = surveyed(sat=4.0, age=30.0, wt=np.tile([0.5, 1, 1.5], 300))
+    out = study(d, known=FOLLOWED, weight=weight).run("wave_change", {}, vars=["sat", "age"], by=["wave"])
+    assert "No change since 2025 could be tested" in said(out) and all(r["p"] is None and r["moved"] == "" for r in out.table("Shares")["rows"][:-1])
+
+
+def test_what_is_not_a_wave_is_refused(study):
+    s = study(surveyed(), known=FOLLOWED)
+    with pytest.raises(Problem):
+        s.run("wave_change", {}, vars=["sat"], by=["age"])
+    with pytest.raises(Problem, match="besides the waves"):
+        s.run("wave_change", {}, vars=["wave"], by=["wave"])
+
+
+def test_waves_in_words_are_never_put_in_the_order_of_the_alphabet(study):
+    d = surveyed()
+    s = study(d.assign(wave=d.wave.map({1.0: "Spring 2025", 2.0: "Autumn 2025", 3.0: "Spring 2026"})), known={k: v for k, v in FOLLOWED.items() if k != "wave"})
+    with pytest.raises(Problem, match="nothing in them says which wave came first"):
+        s.run("wave_change", {}, vars=["sat"], by=["wave"])
+    s = study(d.assign(wave=d.wave.map({1.0: "Wave 2", 2.0: "Wave 9", 3.0: "Wave 10"})), known={k: v for k, v in FOLLOWED.items() if k != "wave"})
+    assert [c["label"] for c in s.run("wave_change", {}, vars=["sat"], by=["wave"]).table("Shares")["columns"][2:5]] == ["Wave 2", "Wave 9", "Wave 10"]
+
+
+def test_one_question_with_too_many_answers_does_not_stop_the_rest(study):
+    d = surveyed(ten=np.tile([*range(11), 99.0], 75))
+    out = study(d, known={**FOLLOWED, "ten": {"measure": "ordinal", "values": {**{str(i): str(i) for i in range(11)}, "99": "Don't know"}}}).run("wave_change", {}, vars=["ten", "sat"], by=["wave"])
+    rows = out.table("Shares")["rows"]
+    assert len([r for r in rows if r["question"] == "ten"]) == 12 and [r for r in rows if r["question"] == "sat"]
+    assert "mark it as missing and run this again" in said(out)
+
+
+def test_a_thin_wave_is_said(study):
+    d = surveyed()
+    assert "fewer than 30 cases (“2026”)" in said(study(d[(d.wave < 3) | (d.index > 880)], known=FOLLOWED).run("wave_change", {}, vars=["sat"], by=["wave"]))
+
+
+def test_basic_offers_it_for_waves_only(study):
+    s = study(surveyed(years=np.arange(900.0) % 40), known=FOLLOWED)
+    first = chooser.suggest(s.meta, "describe", {"vars": ["sat", "use"], "by": ["wave"]})[0]
+    assert first["procedure"] == "wave_change" and first["slots"] == {"vars": ["sat", "use"], "by": ["wave"]}
+    assert "wave_change" in [x["procedure"] for x in chooser.suggest(s.meta, "groups", {"outcome": ["sat"], "groups": ["wave"], "allow": []})]
+    assert "wave_change" not in [x["procedure"] for x in chooser.suggest(s.meta, "describe", {"vars": ["sat"], "by": ["use"]})]
