@@ -28,7 +28,7 @@ import threading
 from collections import OrderedDict
 
 from .datasets import Problem
-from .procedures import design_of_file, load_all, run
+from .procedures import NUMBER_THEM, design_of_file, load_all, run
 
 
 def role(id, label, min=1, max=None, hint=""):
@@ -103,7 +103,7 @@ def refusal(procedure: str, slots: dict, variables: dict, count=None) -> str:
         for n in slots.get(slot.id) or []:
             v = variables[n]
             if slot.types and v["type"] not in slot.types:
-                return f"{v.get('label') or n} holds {'text' if v['type'] == 'text' else v['type'] + 's'}, and “{slot.label}” takes {' or '.join(t if t == 'text' else t + 's' for t in slot.types)}."
+                return f"{v.get('label') or n} holds {'text' if v['type'] == 'text' else v['type'] + 's'}, and “{slot.label}” takes {' or '.join(t if t == 'text' else t + 's' for t in slot.types)}." + (f" {NUMBER_THEM}" if v["type"] == "text" and "number" in slot.types else "")
     said = next(crowded(proc, slots, variables, count), None)
     return f"{said[2]}. {COMBINE}" if said else ""
 

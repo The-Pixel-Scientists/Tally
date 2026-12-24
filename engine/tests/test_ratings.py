@@ -1,0 +1,159 @@
+"""Answers held as words: the order the words run in (ratings.py), tables in
+that order, and numbering them (#387). The alphabet puts Agree before
+Disagree, and a mean of codes given in that order means nothing."""
+
+import random
+
+import numpy as np
+import pandas as pd
+import pytest
+from conftest import Study, figures_only, same_figures
+from test_sketch import RUNS, frame, same_model, shown  # noqa: F401  (frame is the study data)
+
+from tally_engine import quality, transforms
+from tally_engine.datasets import Problem
+from tally_engine.ratings import in_order
+
+AGREE = ["Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree"]
+
+
+@pytest.mark.parametrize("scale", [line for line in """
+Strongly disagree;Disagree;Neither;Agree;Strongly agree
+Strongly disagree;Disagree;Neither agree nor disagree;Agree;Strongly agree;Don't know
+Completely disagree;Mostly disagree;Slightly disagree;Slightly agree;Mostly agree;Completely agree
+Disagree a lot;Disagree a little;Agree a little;Agree a lot
+Very dissatisfied;Fairly dissatisfied;Neither satisfied nor dissatisfied;Fairly satisfied;Very satisfied
+Not at all satisfied;Not very satisfied;Fairly satisfied;Very satisfied;Prefer not to say
+Not at all;Slightly;Moderately;Very;Extremely
+Not important;Slightly important;Moderately important;Important;Very important
+Never;Rarely;Sometimes;Often;Always
+Never;Less than once a month;Monthly;Weekly;Daily
+Not at all;Several days;More than half the days;Nearly every day
+Very poor;Poor;Fair;Good;Very good;Excellent
+Much worse;A little worse;About the same;A little better;Much better
+Definitely disagree;Tend to disagree;Tend to agree;Definitely agree
+Not at all proud;Not very proud;Fairly proud;Very proud
+Very difficult;Difficult;Neither easy nor difficult;Easy;Very easy
+Under 18;18 to 24;25-34;35 - 44;45 to 64;65 or over
+Less than £10,000;£10,000 to £19,999;£20,000 to £99,999;£100,000 or more;Refused
+Never;Less than 5 times;5 to 9 times;10 or more times
+1 - Strongly disagree;2;3;4;5 - Strongly agree
+Decreased a lot;Decreased a little;Stayed the same;Increased a little;Increased a lot
+""".strip().splitlines()])
+def test_the_words_say_their_order(scale):
+    words = scale.split(";")
+    mixed = random.Random(4).sample(words, len(words))
+    order = in_order(mixed)
+    assert [*order.steps, *order.beside] == words
+
+
+@pytest.mark.parametrize("words", ["Yes;No", "Male;Female;Other", "Bath;York", "Car;Bus;Train;None", "Red;Very red", "Poor;Bad;Good", "Very good;Very bad;Cost", "Not employed;Employed", "Full time;Part time;Not working",
+                                   "Wave 1;Wave 2;Wave 10", "1 High Street;2 Low Road;3 Mill Lane", "Often;Weekly;Red", "White;Black;Mixed", "High Wycombe;Low Fell"])
+def test_words_that_do_not_say_are_left_alone(words):
+    assert in_order(words.split(";")) is None
+
+
+def test_two_spellings_are_one_step():
+    assert in_order(["agree ", "Agree", "disagree"]).steps == ("disagree", "Agree", "agree ")
+
+
+def answers(n=300, seed=2):
+    r = np.random.default_rng(seed)
+    d = pd.DataFrame({f"q{i}": r.choice(AGREE, n, p=[.1, .2, .2, .3, .2]) for i in range(1, 4)})
+    d["often"] = r.choice(["Never", "Sometimes", "Always", "Don't know"], n)
+    d["town"] = r.choice(["York", "Bath", "Leeds"], n)
+    return d
+
+
+def change(df, meta=None, **o):
+    from tally_engine.datasets import build_variables
+    m = {"variables": build_variables(df), "rows": len(df), "sets": [], "filter": None, "weight": None, **(meta or {})}
+    return transforms.autorecode(m, df, o)
+
+
+def test_a_table_has_the_answers_in_their_own_order(study):
+    d = answers()
+    table = study(d).run("frequencies", {}, vars=["q1", "often", "town"]).tables()
+    rows = [[r["value"] for r in t["rows"]] for t in table if "value" in t["rows"][0]]
+    assert rows[0][:5] == AGREE and rows[1][:4] == ["Never", "Sometimes", "Always", "Don't know"] and rows[2][:3] == ["Bath", "Leeds", "York"]
+
+
+def test_several_questions_are_numbered_at_once_with_the_same_codes():
+    d = answers()
+    d.loc[d.q2 == "Neither", "q2"] = "Agree"            # nobody took the middle one here
+    d["q3"] = "Agree"                                   # and here everyone said the same
+    got = change(d, vars=["q1", "q2", "q3", "often", "town"])
+    out, known = got["df"], got["known"]
+    assert known["q1_n"]["values"] == known["q2_n"]["values"] == known["q3_n"]["values"] == {str(i + 1): w for i, w in enumerate(AGREE)}
+    for n in ("q1", "q2", "q3"):
+        assert (out[f"{n}_n"] == d[n].map({w: i + 1 for i, w in enumerate(AGREE)})).all() and known[f"{n}_n"]["measure"] == "ordinal"
+    assert known["often_n"]["values"] == {"1": "Never", "2": "Sometimes", "3": "Always", "4": "Don't know"} and known["often_n"]["missing"] == [4.0]
+    assert known["town_n"]["measure"] == "nominal" and known["town_n"]["values"] == {"1": "Bath", "2": "Leeds", "3": "York"}
+    assert "q1_n, q2_n and q3_n are numbered from 1 (Strongly disagree) to 5 (Strongly agree)." in got["say"]
+    assert "The words in town_n do not say which is lowest" in got["say"] and "“Don't know” comes last and counts as no answer." in got["say"]
+    assert (out["q1"] == d["q1"]).all()
+
+
+def test_the_data_check_offers_it_once_and_question_grid_then_works(study):
+    d = answers()
+    s = study(d)
+    finding = next(f for f in quality.check(s.meta, d)["findings"] if f["id"] == "ratings_as_words")
+    assert [v["name"] for v in finding["vars"]] == ["q1", "q2", "q3", "often"] and finding["vars"][0]["note"] == "Strongly disagree to Strongly agree"
+    with pytest.raises(Problem, match="Number the categories"):
+        s.run("question_grid", {}, vars=["q1", "q2", "q3"], by=[])
+    out = transforms.apply(s.files, s.meta["id"], finding["fix"]["op"], finding["fix"]["args"])
+    after = {v["name"]: v for v in out["meta"]["variables"]}
+    assert after["q1"]["type"] == "number" and after["q1"]["measure"] == "ordinal" and list(after) == list(d)
+    grid = s.run("question_grid", {}, vars=["q1", "q2", "q3"], by=[])
+    assert [c["label"] for c in grid.tables()[0]["columns"]][1:6] == AGREE
+    assert not any(f["id"] == "ratings_as_words" for f in quality.check(out["meta"], s.files.read_frame(out["meta"]))["findings"])
+
+
+def test_words_something_else_goes_by_are_not_replaced():
+    d = answers()
+    with pytest.raises(Problem, match="The filter goes by the words in q1"):
+        change(d, {"filter": {"expr": 'q1 == "Agree"'}}, vars=["q1"], replace=True)
+    with pytest.raises(Problem, match="part of the multiple response set used"):
+        change(d, {"sets": [{"name": "used", "vars": ["q1", "q2"]}]}, vars=["q1"], replace=True)
+
+
+# ---------------------------------------------------------------- every analysis
+
+STEPS = {"gender": ["Very little", "A lot"], "region": ["Never", "Sometimes", "Often", "Always"]}
+
+
+@pytest.mark.parametrize("proc", [p for p, r in RUNS.items() if set(STEPS) & {n for s in (r[0] if isinstance(r, tuple) else r).values() for n in s}])
+def test_an_analysis_of_words_is_the_analysis_of_their_codes(files, frame, proc):
+    """The same groups held as words and as labelled codes give the same
+    tables in the same order: no label ends on another group's figures. The
+    alphabet has Always before Never, so a part of an analysis that still
+    went by it would show."""
+    slots, options = RUNS[proc] if isinstance(RUNS[proc], tuple) else (RUNS[proc], {})
+    words = frame.copy()
+    for n, steps in STEPS.items():
+        words[n] = frame[n].map({float(i + 1): w for i, w in enumerate(steps)})
+    coded = Study(files, frame, known={n: {"label": n, "measure": "nominal", "values": {str(i + 1): w for i, w in enumerate(steps)}} for n, steps in STEPS.items()})
+    if proc == "rake":
+        options = {"targets": [{"vars": ["gender"], "cells": [{"at": ["Very little"], "share": 50}, {"at": ["A lot"], "share": 50}]}]}
+        numbers = {"targets": [{"vars": ["gender"], "cells": [{"at": ["1"], "share": 50}, {"at": ["2"], "share": 50}]}]}
+    else:
+        numbers = options
+    if proc == "wave_change":               # words that are waves need numbers, so here only the question is in words
+        words["region"] = frame["region"]
+    a = Study(files, words).run(proc, options, **slots)
+    b = coded.run(proc, numbers, **slots)
+    if proc == "crosstabs":                 # a trend across the rows needs numbers
+        tests = b.table("Tests")["rows"]
+        tests[:] = [r for r in tests if "trend" not in r["test"].lower() and "linear" not in r["test"].lower()]
+    if proc == "wave_change":
+        coded.meta["variables"] = [{**v, "values": {}} if v["name"] == "region" else v for v in files.read_meta(coded.meta["id"])["variables"]]
+        files.write_meta(coded.meta)
+        b = coded.run(proc, numbers, **slots)
+    for r in (a, b):                        # the value a group is held as, which no one is shown
+        for row in (row for t in r.tables() for row in t["rows"]):
+            row.pop("_level", None)
+    assert same_figures(figures_only(a.result["blocks"]), figures_only(b.result["blocks"])) is None
+    said, space = shown(a, words)
+    assert said.strip()
+    if proc in ("regression_linear", "regression_logistic", "glm"):         # the lines shown leave out the same group as the result does
+        same_model(a.table("Coefficients")["rows"], space["model"], 2e-3)

@@ -180,7 +180,7 @@ def wave_change(ctx, slots, o):
         base = max(earlier) if o["since"] == "previous" else min(earlier)
         if base != aim:
             other_base.append((name, base))
-        given = sorted(set(x[own]), key=lambda v: (isinstance(v, str), v))
+        given = ctx.levels(name, df[name][own])
         for g in (base, G - 1):                 # a file of many waves can hold a question not asked in one as everyone's No
             there = x[own & (group == g)]
             if len(given) > 1 and len(there) >= SMALL_BASE and all(v == there[0] for v in there):

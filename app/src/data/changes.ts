@@ -184,12 +184,22 @@ export const CHANGES: Change[] = [
     op: 'autorecode',
     title: msg('Number the categories'),
     group: 'Make variables',
-    about: msg('Makes a variable of codes 1, 2, 3 from text or from numbers with gaps, keeping the old values as labels.'),
+    about: msg('Gives answers the codes 1, 2, 3, keeping the words as labels. Words that run from low to high, such as “Strongly disagree” to “Strongly agree”, are numbered in that order, and questions with the same answers get the same codes.'),
+    start: { how: 'new', ending: '_n' },
     fields: [
-      { kind: 'vars', id: 'var', label: msg('Variable'), min: 1, max: 1 },
-      { kind: 'text', id: 'into', label: msg('New variable'), required: true, name: true },
+      { kind: 'vars', id: 'vars', label: msg('Variables'), min: 1, max: null },
+      {
+        kind: 'choice',
+        id: 'how',
+        label: msg('Put the numbers'),
+        options: [
+          { value: 'new', label: msg('In new variables, beside these') },
+          { value: 'replace', label: msg('In the same variables, in place of the words'), hint: msg('Tables look the same, because the words stay as labels. Only for variables that hold words.') },
+        ],
+      },
+      { kind: 'text', id: 'ending', label: msg('Ending for the new names'), hint: msg('Added to each name, so that q1 gives q1_n.'), required: true, when: (v) => text(v, 'how') !== 'replace' },
     ],
-    body: (v) => ({ var: one(v, 'var'), into: text(v, 'into') }),
+    body: (v) => ({ vars: many(v, 'vars'), ...(text(v, 'how') === 'replace' ? { replace: true } : { ending: text(v, 'ending') }) }),
     verb: msg('Number them'),
   },
   {

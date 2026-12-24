@@ -46,6 +46,7 @@ import pandas as pd
 from .. import survey
 from ..datasets import Problem, apply_missing, base_of_file, code_key, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
+from ..ratings import sort_words
 from ..results import ENOUGH, Result, resting, stamp_charts
 
 FAMILIES = [
@@ -257,6 +258,9 @@ def cut_apart(text: str, others: list[str], limit: int = 60) -> str:
     return whole if len(whole) <= limit else whole[: limit - 1].rstrip() + "…"
 
 
+NUMBER_THEM = "If its answers run from low to high, give them numbers first (Data, Change, Number the categories)."
+
+
 class Ctx:
     """One file, read for analysis: the variables' own missing codes set
     aside, the filter applied and the weight alongside."""
@@ -282,6 +286,7 @@ class Ctx:
         self._extra = extra_mask
         self.group_note = group_note
         self.group = group                            # one group of a split file: the split variables and their values here
+        self.worded: dict[str, list] = {}             # text whose answers were put in the order they run in (levels)
         self._cache: dict[tuple, pd.DataFrame] = {}
 
     @property
@@ -318,12 +323,26 @@ class Ctx:
         return values.get(key, key)
 
     def levels(self, name: str, series: pd.Series) -> list:
-        """The distinct values of a grouping variable, in order."""
+        """The distinct values of a variable, in order: words in the order
+        they run in where they say it ("Never" before "Always"), and in the
+        order of the alphabet where they do not."""
         vals = list(pd.unique(series.dropna()))
+        if vals and len(vals) <= 120 and all(isinstance(v, str) for v in vals):
+            found = sort_words(vals)
+            if found != sorted(vals):
+                self.worded[name] = found
+            return found
         try:
             return sorted(vals)
         except TypeError:
             return sorted(vals, key=str)
+
+    def parts(self, df: pd.DataFrame, by) -> list[tuple]:
+        """The cases of each group, as df.groupby(by) gives them, with the
+        groups in the order of levels()."""
+        names = [by] if isinstance(by, str) else list(by)
+        at = [{v: i for i, v in enumerate(self.levels(n, df[n]))} for n in names]
+        return sorted(df.groupby(by, sort=True), key=lambda part: [place[k] for place, k in zip(at, part[0] if isinstance(part[0], tuple) else (part[0],))])
 
     def level_labels(self, name: str, levels: list) -> list[str]:
         return [self.vlabel(name, v) for v in levels]
@@ -620,6 +639,8 @@ class Ctx:
             if v.get("missing_range"):
                 lo, hi = v["missing_range"]
                 lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({lo!r}, {hi!r}))  # its missing range")
+            if n in self.worded:
+                lines.append(f"df[{n!r}] = pd.Categorical(df[{n!r}], categories={self.worded[n]!r}, ordered=True)  # the order its words run in")
         if self.filter:
             lines.append(f"# Select cases first, which these lines do not do: {' '.join(str(self.filter).split())}")
         if self.within:
@@ -756,7 +777,7 @@ def clean_spec(proc: Procedure, spec: dict, ctx: Ctx | None) -> dict:
                 v = ctx.var(n)
                 if v["type"] not in s.types:
                     kind = {"number": "a number", "text": "text", "date": "a date"}[v["type"]]
-                    raise Problem(f"{n} is {kind}, which “{s.label}” cannot take.")
+                    raise Problem(f"{n} is {kind}, which “{s.label}” cannot take." + (f" {NUMBER_THEM}" if v["type"] == "text" and "number" in s.types else ""))
         slots[s.id] = names
     options = {}
     for o in proc.options:
@@ -915,7 +936,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         groups_df = base.frame(split, drop=True)
         result = None
         seen = 0
-        for key, part in groups_df.groupby(split, sort=True):
+        for key, part in base.parts(groups_df, split):
             key = key if isinstance(key, tuple) else (key,)
             seen += 1
             if seen > 50:

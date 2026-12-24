@@ -25,7 +25,7 @@ ETA_CUTS = (0.01, 0.06, 0.14)
 def group_table(ctx, df, name, by, weighted):
     """N, mean, SD and standard error of `name` in each group of `by`."""
     rows = []
-    for g, part in df.groupby(by, sort=True):
+    for g, part in ctx.parts(df, by):
         d = describe_numbers(part[name].to_numpy(dtype="float64"), ctx.w(part) if weighted else None)
         rows.append({"group": ctx.vlabel(by, g), "_level": g, **d})
     return rows
@@ -83,7 +83,7 @@ def means(ctx, slots, o):
     for name in slots["vars"]:
         df = ctx.frame([name] + by, numeric=[name])
         rows = []
-        for key, part in df.groupby(by, sort=True):
+        for key, part in ctx.parts(df, by):
             key = key if isinstance(key, tuple) else (key,)
             d = describe_numbers(part[name].to_numpy(dtype="float64"), ctx.w(part) if ctx.weighted else None)
             rows.append({**{f"g{i}": ctx.vlabel(b, k) for i, (b, k) in enumerate(zip(by, key))}, **d})
@@ -565,7 +565,7 @@ def anova_factorial(ctx, slots, o):
     w = ctx.w(df) if ctx.weighted else None
     d = build_design(ctx, df, factors=factors, covariates=covs, coding="sum", full_factorial=o["interactions"])
     f = fit_ols(y, d.X, w)
-    cells = df.groupby(factors, sort=True)
+    cells = ctx.parts(df, factors)
     desc = []
     for key, part in cells:
         key = key if isinstance(key, tuple) else (key,)

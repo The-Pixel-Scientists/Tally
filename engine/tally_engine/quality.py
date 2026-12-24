@@ -30,12 +30,14 @@ import numpy as np
 import pandas as pd
 
 from .datasets import apply_missing, code_key, json_value, text_key
+from .expressions import FormulaError, names_used
+from .ratings import in_order
 from .survey import kish_n
 from .textfiles import could_be_swapped, short_codes
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 4
+RULES = 5
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -60,6 +62,7 @@ CLUSTER_NAME = re.compile(r"(^|_)(v?psu|sdmvpsu|secu|clusters?)($|_|\d)", re.I)
 CLUSTER_LABEL = re.compile(r"\bprimary sampling units?\b|\b(sampling|sample|variance|design)\s+(unit|cluster|point)s?\b", re.I)
 NOT_THE_SAMPLES = re.compile(r"k-means|hierarchical|cluster analysis|latent class", re.I)      # groups somebody made from the answers, Tally's own included
 FEWEST_CLUSTERS = 5  # clusters beyond the first in each stratum: on fewer than this no margin of error could be worked out worth having
+RATED = 40           # different spellings of answers that may be a rating in words
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
@@ -448,7 +451,13 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured = [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated = [], [], [], [], [], [], [], [], [], [], [], [], []
+    # words that the filter or a set of tick boxes goes by cannot be numbered in place
+    going_by = (meta.get("filter") or {}).get("expr")
+    try:
+        spoken_for = {*(names_used(going_by) if going_by else []), *(n for r in meta.get("sets") or [] for n in r["vars"])}
+    except FormulaError:
+        spoken_for = {v["name"] for v in meta["variables"]}
     code_fix, blank_fix = [], []
     today = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
     by_name = {v["name"]: v for v in variables}
@@ -522,6 +531,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     hit = sum(cases[i] for i in blank_at)
                     blanks.append({"name": name, "note": f"{', '.join(_show(x) for x in blank[:4])} ({_n(hit, 'case')})", "_cases": hit})
                     blank_fix.append({"name": name, "codes": blank})
+                if distinct <= RATED and name not in spoken_for and (order := in_order(tuple(spell))) and order.rating:
+                    steps = list(dict.fromkeys(text_key(x) for x in order.steps))
+                    ends = [next(x for x in spell if text_key(x) == k) for k in (steps[0], steps[-1])]
+                    rated.append({"name": name, "note": f"{' '.join(ends[0].split())} to {' '.join(ends[1].split())}"})
                 if real and distinct <= 500:
                     groups: dict[str, list[str]] = {}
                     for i in real_at:
@@ -565,6 +578,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "untidy_text", "fix", "The same answer spelt more than one way",
             f"{_n(len(untidy), 'variable')} {'has' if len(untidy) == 1 else 'have'} answers that differ only in capitals or spaces. Each spelling is counted as a separate group.",
             untidy, fix={"label": "Use one spelling for each answer", "op": "tidy_text", "args": {"vars": [i["name"] for i in untidy]}}))
+    if rated:
+        one = len(rated) == 1
+        out.append(_finding(
+            "ratings_as_words", "look", "Ratings held as words",
+            f"The answers to {_n(len(rated), 'variable')} run from low to high, and are held as words and not as numbers. Tables show them in that order. Averages, scales and Question grid need numbers: numbering the answers from the lowest up keeps the words as their labels.",
+            rated, fix={"label": f"Number {'its' if one else 'their'} answers, lowest first", "op": "autorecode", "args": {"vars": [i["name"] for i in rated], "replace": True}}))
     if empty:
         out.append(_finding(
             "empty_variables", "look", "Variables with nothing in them",
