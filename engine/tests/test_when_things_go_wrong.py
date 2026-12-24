@@ -163,6 +163,19 @@ def test_whatever_a_damaged_project_holds_it_opens_or_says_why_not(client, tmp_p
             client.delete(f"/files/{got.json()['file']['id']}")
 
 
+def test_a_damaged_list_of_parts_is_said_to_be_damaged(client, tmp_path):
+    """One wrong byte in a zip's list of what it holds can ask for a version
+    of zip that nobody has, which Python meets as it opens the file."""
+    fid, _ = worked_on(client)
+    path = tmp_path / "Work.tally"
+    client.post(f"/files/{fid}/save", json={"path": str(path)})
+    bad = bytearray(path.read_bytes())
+    bad[bad.index(b"PK\x01\x02") + 6] = 200
+    (tmp_path / "Bad.tally").write_bytes(bytes(bad))
+    got = client.post("/files/open", json={"path": str(tmp_path / "Bad.tally")})
+    assert got.status_code == 400 and "it is damaged" in got.json()["error"], got.text
+
+
 SOUND = {"tally.json": {"format": "tally-project", "version": 1, "saved_at": "2026-01-01T00:00:00Z"}, "meta.json": {"name": "Kept", "variables": [{"name": "age", "label": "Age"}]},
          "output.json": [{"id": "n", "kind": "note", "text": "Mine"}]}
 

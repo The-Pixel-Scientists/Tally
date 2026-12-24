@@ -247,7 +247,7 @@ def open_project(files: Files, path: str) -> dict:
     lost = []                           # what could not be read, in words
     try:
         z = zipfile.ZipFile(path)
-    except (zipfile.BadZipFile, OSError):
+    except UNREADABLE:
         raise Problem("That is not a Tally project, or it is damaged.") from None
     with z:
         head = _json(z, "tally.json")
