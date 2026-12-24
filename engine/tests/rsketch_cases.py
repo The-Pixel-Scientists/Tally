@@ -2,6 +2,7 @@
 reference/make_r_sketches.py, which runs it."""
 
 import functools
+import math
 import re
 import tempfile
 from pathlib import Path
@@ -116,7 +117,8 @@ NUMBER = re.compile(r"(?<![A-Za-z_.\d])-?\d+(?:\.(\d+))?(?:e([-+]\d+))?")
 def held(out: dict, said: str) -> tuple[list, list]:
     """The figures of a result that R printed, to as many digits as it
     printed, and those it did not: every number with a fraction in the
-    tables, whichever way round its sign."""
+    tables, whichever way round its sign. A 1 that one computer works out as
+    0.9999999999 is a whole number all the same."""
     printed = []
     for m in NUMBER.finditer(said):
         if m.group(1) or m.group(2):
@@ -129,7 +131,7 @@ def held(out: dict, said: str) -> tuple[list, list]:
             continue
         for i, row in enumerate(block["rows"]):
             for key, v in row.items():
-                if isinstance(v, float) and v == v and v != round(v):
+                if isinstance(v, float) and v and math.isfinite(v) and not (round(v) and abs(v - round(v)) <= 1e-9 * abs(v)):
                     near = any(
                         abs(x - w) <= max(slack, 5e-5 * x) and slack <= 0.02 * w or w < 1e-4 and x < 1e-3 and slack < 1e-3
                         for w in (abs(v), abs(v) / 100)   # R gives a share where Tally gives a percentage

@@ -684,10 +684,8 @@
   "r": "library(psych)\nlibrary(GPArotation)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"q1\", \"q2\", \"q3\", \"q4\", \"q5\", \"q6\")]), ]\nprint(eigen(cor(df[c(\"q1\", \"q2\", \"q3\", \"q4\", \"q5\", \"q6\")]))$values, digits = 6)\nprint(KMO(df[c(\"q1\", \"q2\", \"q3\", \"q4\", \"q5\", \"q6\")])$MSA, digits = 6)\nloadings <- unclass(fa(df[c(\"q1\", \"q2\", \"q3\", \"q4\", \"q5\", \"q6\")], 2, rotate = \"none\", fm = \"pa\", max.iter = 1000, min.err = 1e-9)$loadings)\nturned <- oblimin(loadings, normalize = TRUE, eps = 1e-8)\nprint(unclass(turned$loadings), digits = 6)\nprint(turned$Phi, digits = 6)  # correlations between factors\n",
   "said": "[1] 2.304916 1.735588 0.592544 0.543428 0.458176 0.365348\n[1] 0.682985\n           PA1         PA2\nq1  0.01160846  0.76352391\nq2  0.00119405  0.69627948\nq3 -0.01061646  0.66119324\nq4  0.84390015  0.00740122\nq5  0.70745204  0.02060829\nq6  0.61668185 -0.02211505\n         PA1      PA2\nPA1 1.000000 0.179619\nPA2 0.179619 1.000000\n",
   "held": [
-   "Correlations betwe/0/f0",
    "Correlations betwe/0/f1",
    "Correlations betwe/1/f0",
-   "Correlations betwe/1/f1",
    "Do the variables s/0/kmo",
    "Pattern matrix/0/f0",
    "Pattern matrix/1/f0",
@@ -702,7 +700,6 @@
    "Variance explained/2/eig",
    "Variance explained/3/eig",
    "Variance explained/4/eig",
-   "Variance explained/5/cum",
    "Variance explained/5/eig"
   ]
  },
@@ -1310,7 +1307,6 @@
    "Variance component/0/var",
    "Variance component/1/sd",
    "Variance component/1/var",
-   "Variance component/2/var",
    "Variance component/3/sd",
    "Variance component/3/var"
   ]
