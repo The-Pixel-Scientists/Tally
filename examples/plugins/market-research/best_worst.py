@@ -6,7 +6,7 @@ chance of being worst goes by its utility turned round."""
 
 import numpy as np
 from answers import counted, listed
-from logit import Z, NoAnswer, fit, shares
+from logit import Z, NoAnswer, OnePerson, fit, shares
 from tally_plugin import Result, Stop
 
 
@@ -50,7 +50,8 @@ def maxdiff(data, options):
     seen, first, last, case = seen[good], first[good], last[good], case[good]
     who = data["person"]
     if who is not None:
-        people = np.array([f"case {c}" if who.values[c] is None else f"= {who.values[c]}" for c in case])
+        copy = data.copy or [0] * data.cases      # with a frequency weight, each copy is another person who answered the same
+        people = np.array([f"case {c}" if who.values[c] is None else f"{copy[c]} = {who.values[c]}" for c in case])
     else:
         people = case
     weights = np.array(data.weight or [1.0] * data.cases, dtype=float)[case]
@@ -65,11 +66,13 @@ def maxdiff(data, options):
     n = len(np.unique(people))
 
     result = Result()
-    model = None
+    model, why = None, "some items always beat the rest, or were never set against them"
     try:
         if not compared(seen, first, last, k):
             raise NoAnswer
         model = utilities(seen, first, last, weights, people, k)
+    except OnePerson:
+        why = "that takes at least two people"
     except NoAnswer:
         pass
     rows = [{"item": names[i], "times": int(times[i]), "best": 100 * liked[i], "worst": 100 * disliked[i], "score": 100 * (liked[i] - disliked[i])} for i in range(k)]
@@ -88,7 +91,7 @@ def maxdiff(data, options):
         rows.sort(key=lambda r: -r["score"])
         a, z = rows[0], rows[-1]
         result.sentence(f"{a['item']} did best, picked as best {a['best']:.0f}% of the times it was shown and as worst {a['worst']:.0f}%. {z['item']} did worst, at {z['best']:.0f}% and {z['worst']:.0f}%.")
-        result.notice("Shares of preference cannot be worked out: some items always beat the rest, or were never set against them. The counts still hold.", warn=True)
+        result.notice(f"Shares of preference cannot be worked out: {why}. The counts still hold.", warn=True)
     if spoilt:
         result.notice(f"{counted(spoilt, 'question')} left out, for a missing pick, a missing or repeated item, or the same item as best and worst.")
     if n < 30:

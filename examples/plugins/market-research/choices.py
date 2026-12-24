@@ -4,7 +4,7 @@ a conditional logit model says what each level of each feature is worth."""
 
 import numpy as np
 from answers import counted, said_yes
-from logit import Z, NoAnswer, fit
+from logit import Z, NoAnswer, OnePerson, fit
 from tally_plugin import Result, Stop
 
 
@@ -13,10 +13,12 @@ def conjoint(data, options):
     taken = said_yes(data["chosen"], box="It should say yes or 1 for the option picked, and no or 0 for the rest.")
 
     # The rows of one question stand together.
-    order = sorted((c for c in range(data.cases) if who.values[c] is not None and question.values[c] is not None), key=lambda c: (str(who.values[c]), str(question.values[c])))
+    # With a frequency weight, each copy of a case is another person who answered the same.
+    copy = data.copy or [0] * data.cases
+    order = sorted((c for c in range(data.cases) if who.values[c] is not None and question.values[c] is not None), key=lambda c: (str(who.values[c]), copy[c], str(question.values[c])))
     asked, before = [], None
     for c in order:
-        key = (who.values[c], question.values[c])
+        key = (who.values[c], copy[c], question.values[c])
         if key != before:
             asked.append([])
             before = key
@@ -44,7 +46,7 @@ def conjoint(data, options):
     empty = np.array([blank[c] for c in rows])
     heads = np.array([one[0] for one in used])
     weights = np.array(data.weight or [1.0] * data.cases, dtype=float)[heads]
-    _, people = np.unique([str(who.values[c]) for c in heads], return_inverse=True)
+    _, people = np.unique([f"{copy[c]} {who.values[c]}" for c in heads], return_inverse=True)
     row_weight = weights[sets]
 
     columns, blocks = [], []                     # blocks: (feature, its levels, where its columns start)
@@ -78,6 +80,8 @@ def conjoint(data, options):
         columns.append(empty.astype(float))
     try:
         got = fit(np.column_stack(columns), sets, chosen, weights, people)
+    except OnePerson:
+        raise Stop("Only one person's choices can be used, and it takes at least two to say how sure any of this is.")
     except NoAnswer:
         raise Stop("The choices do not settle what each feature is worth. Two features may always go together, or one level may always win. Try fewer features, or combine levels.")
     b, cov = got["b"], got["cov"]

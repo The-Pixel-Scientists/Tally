@@ -455,7 +455,8 @@ def hand_over(proc: Procedure, how: dict, spec: dict, files, meta: dict) -> tupl
             raise Problem(f"That is more data than a plugin can be given at once ({MOST_VALUES:,} values). Try fewer variables, or a sample of cases.", 413)
         every.append((note, len(df) > 0))
         if len(df):
-            groups.append({"group": note, "cases": len(df), "weight": df[WEIGHT_COL].astype("float64").tolist() if weighted else None,
+            copy = {"copy": df.groupby(level=0).cumcount().tolist()} if ctx.counted else {}        # the rows of one case share its label
+            groups.append({"group": note, "cases": len(df), "weight": df[WEIGHT_COL].astype("float64").tolist() if weighted else None, **copy,
                            "boxes": {s.id: {"many": s.max != 1, "variables": [_variable(c, n, df[n]) for n in spec["slots"][s.id]]} for s in proc.slots}})
     if not groups:
         raise Problem("No cases are left once missing values and the cases not selected are set aside.")

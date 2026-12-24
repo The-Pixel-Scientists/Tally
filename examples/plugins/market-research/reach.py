@@ -11,7 +11,7 @@ swaps, and the result says so."""
 from heapq import heappush, heapreplace
 
 import numpy as np
-from answers import counted, listed, said_yes
+from answers import counted, listed, only_ticks, said_yes
 from tally_plugin import Result, Stop
 
 KEEP = 10                # combinations listed
@@ -33,8 +33,10 @@ def turf(data, options):
     said = [said_yes(v, options["counts"], "Type the ones that count under the boxes, such as 4, 5.") for v in (*items, *always)]
     given = np.array([[a is not None for a in one] for one in said]).T
     wants = np.array([[bool(a) for a in one] for one in said]).T
-    used = given.any(axis=1)
-    if not used.any():
+    ticks = all(only_ticks(v, one) for v, one in zip((*items, *always), said))
+    empty = int((~given.any(axis=1)).sum())
+    used = given.any(axis=1) | ticks             # in a file of ticks, a person with none was asked and wants nothing
+    if not given.any():
         raise Stop("Nobody has an answer for any of these.")
     if not wants.any():
         raise Stop("Nobody wants any of these, going by the answers that count.")
@@ -73,7 +75,11 @@ def turf(data, options):
             result.text(f"{least} reach very nearly as many.")
     if not every:
         result.notice("There were too many combinations to go through them all, so these were built one item at a time and improved by swaps. A slightly better one may exist.", warn=True)
-    if partly:
+    if ticks and empty:
+        result.notice(f"{counted(empty, 'person', 'people')} ticked nothing, and {'counts' if empty == 1 else 'count'} as wanting none of these. Anybody who was never asked should be left out first, with Select cases under Data.")
+    elif empty:
+        result.notice(f"{counted(empty, 'person has', 'people have')} no answer for any of the items, and {'is' if empty == 1 else 'are'} left out.")
+    if partly and not ticks:
         result.notice(f"{counted(partly, 'person has', 'people have')} no answer for some of the items, and {'counts' if partly == 1 else 'count'} as not wanting those.")
 
     rows = [{"n": 0, "items": "None added", "reach": 100 * already, "often": often}] if told else []

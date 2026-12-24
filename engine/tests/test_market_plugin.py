@@ -108,6 +108,25 @@ def test_turf_says_why_the_most_popular_are_not_the_best_range(ask, new, said):
     assert "A and C reach" in words(result) and f"The 2 most popular on their own, {said}" in words(result)
 
 
+def test_turf_counts_those_who_ticked_nothing(ask):
+    """100 people asked, of whom 40 ticked nothing: a blank is a no there, so all 100 count."""
+    at = np.arange(100)
+    df = pd.DataFrame({"A": np.where(at < 45, 1, np.nan), "B": np.where((at >= 40) & (at < 60), 1, np.nan)})
+    result = ask(df, "turf", {"items": ["A", "B"]}, {"size": 1})
+    assert tables(result)["Each item on its own"][0] == {"items": "A", "reach": pytest.approx(45)}
+    assert "40 people ticked nothing, and count as wanting none of these" in words(result) and "no answer for some" not in words(result)
+    # Where somebody can say no, a person with no answers at all was not asked, and the result says how many.
+    result = ask(df.assign(B=df["B"].where(at != 0, 0)), "turf", {"items": ["A", "B"]}, {"size": 1})
+    assert tables(result)["Each item on its own"][0]["reach"] == pytest.approx(75)
+    assert "40 people have no answer for any of the items, and are left out" in words(result)
+
+
+@pytest.mark.parametrize("answers", [["No", "Don't know", "No", "No"], ["Don't know", None, None, "Don't know"]])
+def test_turf_does_not_take_dont_know_for_a_yes(ask, answers):
+    df = pd.DataFrame({"liked": ["Yes", "No", "Yes", "No"], "disliked": answers})
+    assert "disliked has answers other than yes and no" in ask(df, "turf", {"items": ["liked", "disliked"]}, {"size": 1})
+
+
 def test_turf_says_when_it_did_not_go_through_them_all(ask):
     rng = np.random.default_rng(5)
     names = [f"i{j}" for j in range(50)]
@@ -191,3 +210,37 @@ def test_conjoint_says_what_is_wrong_with_a_file(ask):
     fewer = df[~df["brand"].isna()]
     result = ask(fewer, "conjoint", CONJOINT)
     assert "left out because nothing was chosen" in words(result) and all(x["feature"] != "None of these" for x in tables(result)["What each level is worth"])
+
+
+def test_a_frequency_weight_is_that_many_more_people(ask):
+    """A person who counts three times is the same as three people who answered alike, each with rows of their own."""
+    df = given("conjoint")
+    df["times"] = df["id"] % 3 + 1
+    spread = pd.concat([df[df["times"] > k].assign(id=lambda d, k=k: d["id"] + 10_000 * k) for k in range(3)], ignore_index=True)
+    by_weight = ask(df, "conjoint", CONJOINT, changes=[{"op": "weight", "var": "times", "kind": "frequency"}])
+    by_hand = ask(spread, "conjoint", CONJOINT)
+    assert tables(by_weight).keys() == tables(by_hand).keys() and "left out for" not in words(by_weight)
+    for title, rows in tables(by_hand).items():
+        for a, b in zip(tables(by_weight)[title], rows, strict=True):
+            assert {k: v for k, v in a.items() if isinstance(v, str)} == {k: v for k, v in b.items() if isinstance(v, str)}
+            assert [v for v in a.values() if not isinstance(v, str)] == pytest.approx([v for v in b.values() if not isinstance(v, str)], abs=1e-9)
+
+    # MaxDiff with a row for each question puts a person's rows together in the same way.
+    wide = given("maxdiff")
+    long = pd.concat([wide.assign(who=range(len(wide)))[["who", *(f"q{q}_{i}" for i in range(1, 5)), f"q{q}_best", f"q{q}_worst"]].set_axis(["who", "a", "b", "c", "d", "best", "worst"], axis=1) for q in range(1, 9)], ignore_index=True)
+    long["times"] = long["who"] % 3 + 1
+    spread = pd.concat([long[long["times"] > k].assign(who=lambda d, k=k: d["who"] + 10_000 * k) for k in range(3)], ignore_index=True)
+    slots = {"shown": ["a", "b", "c", "d"], "best": ["best"], "worst": ["worst"], "person": ["who"]}
+    one = tables(ask(long, "maxdiff", slots, changes=[{"op": "weight", "var": "times", "kind": "frequency"}]))["The model’s utilities"]
+    two = tables(ask(spread, "maxdiff", slots))["The model’s utilities"]
+    assert [r["item"] for r in one] == [r["item"] for r in two]
+    assert [(r["u"], r["se"]) for r in one] == [pytest.approx((r["u"], r["se"]), abs=1e-9) for r in two]
+
+
+def test_one_person_alone_gets_no_intervals(ask):
+    rng = np.random.default_rng(2)
+    df = pd.DataFrame({"id": 1, "question": np.repeat(np.arange(40), 2), "brand": np.tile([1, 2], 40), "chosen": np.stack([won := rng.integers(0, 2, 40), 1 - won], axis=1).ravel()})
+    assert "Only one person's choices can be used" in ask(df, "conjoint", {**CONJOINT, "features": ["brand"], "price": []})
+    rows = [dict(zip("abc", ["Tea", "Milk", "Juice"]), best=x[0], worst=x[1], who=1) for x in (rng.permutation(["Tea", "Milk", "Juice"]) for _ in range(30))]
+    result = ask(pd.DataFrame(rows), "maxdiff", {"shown": ["a", "b", "c"], "best": ["best"], "worst": ["worst"], "person": ["who"]})
+    assert "cannot be worked out: that takes at least two people" in words(result) and "What people prefer" not in tables(result)

@@ -16,7 +16,9 @@ range, such as three flavours out of ten. The best three together are often not
 the three most popular, because the same people may like all of those.
 
 - **Items to choose from:** one variable for each item, saying whether the person
-  wants it. Yes and no, 1 and 0, or a tick and a blank are understood.
+  wants it. Yes and no, 1 and 0, or a tick and a blank are understood. Where the
+  answers are ticks and blanks, somebody who ticked nothing counts as wanting
+  nothing, so leave out anybody who was never asked (**Data**, **Select cases**).
 - **Always in the range:** items you have settled on already.
 - **How many to choose:** 3 to start with, up to 10.
 - **Answers that count as wanting it:** for a rating, type the answers that count,

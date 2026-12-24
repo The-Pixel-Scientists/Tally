@@ -4,6 +4,7 @@
 from tally_plugin import Stop
 
 YES = {"yes", "y", "true", "ticked", "checked", "selected", "chosen", "mentioned"}
+UNSURE = {"don't know", "don’t know", "do not know", "dk", "not sure", "unsure", "refused", "prefer not to say", "not applicable", "n/a", "no answer"}
 NO = {"no", "n", "false", "not ticked", "not checked", "unchecked", "not selected", "not chosen", "not mentioned"}
 
 
@@ -20,11 +21,17 @@ def said_yes(variable, counts="", box=""):
         no = {v for v in here if named[v] & NO}
         if not yes and here <= {0, 1}:
             yes = here & {1}
-        elif not yes and len(here - no) == 1:
-            yes = here - no                       # a tick, exported as one value and blanks
+        elif not yes and not no and len(here) == 1 and not named[next(iter(here))] & UNSURE:
+            yes = here                            # a tick, exported as one value and blanks
         elif here - yes - no and not (yes and len(here) == 2):
             raise Stop(f"{variable.label} has answers other than yes and no. {box}")
     return [None if v is None else v in yes for v in variable.values]
+
+
+def only_ticks(variable, said):
+    """Whether a blank can only mean "not ticked": every answer is the same
+    yes, and none of the labels is a no. said: from said_yes."""
+    return all(said[c] for c, v in enumerate(variable.values) if v is not None) and len({v for v in variable.values if v is not None}) <= 1 and not any(str(label).strip().casefold() in NO for label in variable.labels.values())
 
 
 def code(value):

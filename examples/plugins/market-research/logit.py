@@ -15,9 +15,15 @@ class NoAnswer(Exception):
     """The choices do not settle the model: some figure would be endless."""
 
 
+class OnePerson(NoAnswer):
+    """One person's choices cannot say how much people differ."""
+
+
 def fit(x, sets, chosen, weights, people):
     """x: a row for each option. sets: which set each row is in, in order
     from 0. chosen: whether it was. weights, people: one for each set."""
+    if len(set(people.tolist())) < 2:
+        raise OnePerson
     starts = np.flatnonzero(np.r_[True, sets[1:] != sets[:-1]])
     row_weight = weights[sets]
 
@@ -64,7 +70,7 @@ def fit(x, sets, chosen, weights, people):
     each = np.stack([np.bincount(whose, parts[:, j]) for j in range(x.shape[1])], axis=1)
     bread = np.linalg.inv(bend(p, mean))
     n = len(each)
-    cov = bread @ (each.T @ each) @ bread * (n / (n - 1) if n > 1 else np.nan)
+    cov = bread @ (each.T @ each) @ bread * (n / (n - 1))
     best = np.maximum.reduceat(p, starts)
     right = float(weights @ (p[chosen] >= best - 1e-12)) / float(weights.sum())
     return {"b": b, "cov": cov, "loglik": loglik, "chance": chance, "right": right, "people": n}
