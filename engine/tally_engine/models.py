@@ -177,7 +177,7 @@ def _few(ctx, factor: str, levels: list, cases: np.ndarray) -> None:
     error made from how far its group's cases are from one another is then
     nought, and any difference comes out beyond doubt."""
     alone = [ctx.vlabel(factor, l) for l, n in zip(levels, cases) if n == 1]
-    if alone and ctx.weighted:
+    if alone and ctx.shared.get("weighs"):
         raise Problem(f"“{alone[0]}” has only one case in {ctx.short(factor)}, which a weighted model cannot judge: it would call any difference certain. Join it with another group, or leave it out with a filter.")
     few = [f"“{ctx.vlabel(factor, l)}” ({n})" for l, n in zip(levels, cases) if n < FEW]
     if few:

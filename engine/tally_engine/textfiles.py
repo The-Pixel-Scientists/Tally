@@ -56,12 +56,13 @@ def short_codes(name: str, answers) -> bool:
     return bool(answers) and fit >= 0.9 * len(answers) and (len(answers) >= 5 or bool(_COUNTRY.search(str(name))))
 
 
-def settle(name, s: pd.Series) -> pd.Series | None:
+def settle(name, s: pd.Series, typed: bool = False) -> pd.Series | None:
     """A column as pandas read it with only NEVER as empty, its other words
     for "no answer" settled by what the rest of it holds. None when the
     column must be read again as text: pandas reads a long file in pieces,
     and one it took for numbers in one piece and words in another holds both
-    "4" and "4.0" for the same answer."""
+    "4" and "4.0" for the same answer. typed: a sheet's column, whose cells
+    each have a kind of their own, so none is read again."""
     if not (pd.api.types.is_object_dtype(s.dtype) or pd.api.types.is_string_dtype(s.dtype)):
         return s
     have = s.dropna()
@@ -81,11 +82,11 @@ def settle(name, s: pd.Series) -> pd.Series | None:
         numbers = pd.to_numeric(rest, errors="coerce")
         if numbers.notna().all():
             return numbers.astype("float64").reindex(s.index)
-    if not text:
+    if not text and not typed:
         return None
     gone = empty
     different = rest.unique()
-    if not short_codes(name, different):
+    if not short_codes(name, different if text else [v for v in different if isinstance(v, str)]):
         gone = gone | blank
     if len(different) and all(DATE.match(str(v)) for v in different[:LOOK]):
         gone = gone | none
@@ -338,7 +339,8 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
 
     The way round is one for the whole column, "day" or "month", settled by
     any date that can be read only one way; "either" when none can (read as
-    day first), "both" when some can be read only one way and some only the
+    day first; "mixed" if others in the column have the year first or the
+    month in words, so that the column cannot be swapped whole), "both" when some can be read only one way and some only the
     other, and then nothing is changed. Reading each date by itself, as
     pandas does, makes 25 December of 12/25/2026 and 3 April of 03/04/2026
     in the same column."""
@@ -364,7 +366,9 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
 
     if (got := parts(_YEAR_FIRST)) is not None:
         out[got.index] = _made(got[0], got[2], got[3], clock(got, 4))
+    got_last = []
     if left.any() and (got := parts(_YEAR_LAST)) is not None:
+        got_last = got.index
         first, second = pd.to_numeric(got[0]), pd.to_numeric(got[2])
         by_day, by_month = bool(((first > 12) & (first <= 31) & (second <= 12)).any()), bool(((second > 12) & (second <= 31) & (first <= 12)).any())
         if by_day and by_month:
@@ -375,6 +379,8 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     if left.any() and (got := parts(_IN_WORDS)) is not None:
         month = got[1].str.lower().map({m: str(i + 1) for i, m in enumerate(MONTHS)})
         out[got.index] = _made(got[2], month, got[0], clock(got, 3))
+    if way == "either" and out[got_last].notna().sum() < out.notna().sum():
+        way = "mixed"
     lost = seen[out.isna()].tolist()
     if weight[out.notna()].sum() < 0.95 * len(have):
         return None, "", []
@@ -405,7 +411,7 @@ def date_notes(told: dict[str, dict]) -> list[str]:
     {"way": as dates() gives it, "lost": [...], "swap": could be swapped,
     "turned": read month first because the file's other dates are}."""
     out = []
-    ways = {way: [f"“{n}”" for n, d in told.items() if d["way"] == way and (way != "either" or d["swap"] and not d.get("turned"))] for way in ("both", "month", "either")}
+    ways = {way: [f"“{n}”" for n, d in told.items() if d["way"] == way and (way != "either" or d["swap"] and not d.get("turned"))] for way in ("both", "month", "either", "mixed")}
     turned = [f"“{n}”" for n, d in told.items() if d.get("turned")]
 
     def names(some: list[str]) -> str:
@@ -417,6 +423,8 @@ def date_notes(told: dict[str, dict]) -> list[str]:
         out.append(f"Dates in {names(ways['month'] + turned)} have the month first, as American dates do, and were read that way.")
     if ways["either"]:
         out.append(f"Nothing in {names(ways['either'])} says whether the day or the month comes first. The dates were read as day first; Data check can swap them.")
+    if ways["mixed"]:
+        out.append(f"Some dates in {names(ways['mixed'])} do not say whether the day or the month comes first, and were read as day first. If that is wrong, put them right in the file and open it again.")
     for n, d in told.items():
         if d["lost"]:
             one = len(d["lost"]) == 1

@@ -156,7 +156,8 @@ def correlations(ctx, slots, o):
             shaky = (resting.get() or {}).get("worth", ENOUGH) < ENOUGH
             how_many = f"{len(sig) or 'None'} of the {len(found)}"
             # One pair in twenty passes a test at 5% when nothing is related at all, so among many pairs a few always do.
-            by_luck = f" Of so many pairs, about {len(found) / 20:.0f} would be by chance alone." if len(found) >= 30 and sig else ""
+            beyond = len(found) < 30 or len(sig) > len(found) / 15 or (sig and top[3]["p"] < 0.05 / len(found))
+            by_luck = f" With so many pairs, about {len(found) / 20:.0f} would do so if nothing were related." if len(found) >= 30 and sig else ""
             res.plain(f"{'The link' if one else f'The closest link of the {len(found)} pairs'} is between {ctx.short(top[1], 40)} and {ctx.short(top[2], 40)}: cases higher on one tended to be "
                       f"{'higher' if top[0] > 0 else 'lower'} on the other ({fmt_num(top[0])}, where 0 is no link). "
                       + (chance(top[3]["p"], "link") if one or shaky else f"{how_many} links {'is' if len(sig) == 1 else 'are'} larger than chance would easily give." + by_luck))
@@ -165,7 +166,7 @@ def correlations(ctx, slots, o):
         if o["chart"]:
             res.chart(told(heat_chart(NAMES[method], [labels[n] for n in names], [labels[n] for n in names], [[1.0 if a == b else cells[(a, b)]["r"] for b in names] for a in names])
                            | ({"marks": "circles"} if o["circles"] else {}),
-                           headline=(f"{ctx.short(sig[0][1], 40)} and {ctx.short(sig[0][2], 40)} were the most closely related" if len(sig) > (len(found) / 15 if len(found) >= 30 else 0) else f"No pair of the {len(names)} variables was clearly related"),
+                           headline=(f"{ctx.short(sig[0][1], 40)} and {ctx.short(sig[0][2], 40)} were the most closely related" if sig and beyond else f"No pair of the {len(names)} variables was clearly related"),
                            description=f"A grid of the {SYMBOL[method]} between each pair of {len(names)} variables, from −1 to 1. "
                                        + (f"{len(sig)} of the {len(found)} pairs were significantly related; the strongest, between {ctx.short(found[0][1], 40)} and {ctx.short(found[0][2], 40)}, was {fmt_num(found[0][0])}." if found else ""),
                            n=len(df) if o["missing"] != "pairwise" else None))

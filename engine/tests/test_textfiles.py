@@ -233,3 +233,24 @@ def test_the_check_keeps_what_was_said_and_leaves_none_to_the_person(opened, fil
 
 def test_a_column_that_only_starts_like_dates_is_left_alone():
     assert textfiles.dates(pd.Series(["01/02/2026"] + ["see note"] * 9))[0] is None
+
+
+def test_a_sheet_of_real_dates_with_no_answer_in_words(opened):
+    """A cell that says NA must not turn the dates round it into text."""
+    def book(path):
+        w = openpyxl.Workbook()
+        for row in [["d", "n"], [dt.datetime(2026, 1, 2), 1], ["NA", "DK"], [" ", "NA"], [dt.datetime(2026, 1, 25), 2]]:
+            w.active.append(row)
+        w.save(path)
+    got, _ = opened(book, "d.xlsx")
+    assert days(got["d"]) == ["2026-01-02", None, None, "2026-01-25"]
+    assert got["n"][1] == "DK" and got["n"][2] is None
+
+
+@pytest.mark.parametrize("sure", ["2026-05-04", "4 May 2026"])
+def test_a_date_that_was_never_in_doubt_is_not_swapped(opened, sure):
+    """Not with the others in its column when the rest of the file is
+    American, and not from Data check."""
+    got, meta = opened(f"d,e\n03/04/2026,12/25/2026\n{sure},01/02/2026\n05/06/2026,01/03/2026\n")
+    assert days(got["d"]) == ["2026-04-03", "2026-05-04", "2026-06-05"] and days(got["e"])[0] == "2026-12-25"
+    assert not meta["variables"][0].get("either_way") and "Some dates in “d” do not say" in notes(meta)

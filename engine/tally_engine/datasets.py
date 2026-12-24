@@ -453,10 +453,10 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
 
 def _settled(df: pd.DataFrame) -> pd.DataFrame:
     """A sheet's columns with the words that mean "no answer" made missing
-    (textfiles.settle). A cell has a kind of its own, so none is read again."""
+    (textfiles.settle)."""
     for i, col in enumerate(df.columns):
-        s = textfiles.settle(col, df.iloc[:, i])
-        if s is not None and s is not df.iloc[:, i]:
+        s = textfiles.settle(col, df.iloc[:, i], typed=True)
+        if s is not df.iloc[:, i]:
             df.isetitem(i, s)
     return df
 

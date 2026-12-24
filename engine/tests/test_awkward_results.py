@@ -184,4 +184,73 @@ def test_a_few_links_among_many_unrelated_variables_are_put_down_to_chance(files
     r = np.random.default_rng(1)
     st = Study(files, pd.DataFrame({f"q{i}": r.integers(1, 6, 1000) for i in range(30)}).astype("float64"), known={f"q{i}": {"measure": "scale"} for i in range(30)})
     out = result(st, files, "correlations", {"vars": [f"q{i}" for i in range(30)]})
-    assert "Of so many pairs, about 22 would be by chance alone." in said(out) and "No pair of the 30 variables was clearly related" in headlines(out)
+    assert "With so many pairs, about 22 would do so if nothing were related." in said(out) and "No pair of the 30 variables was clearly related" in headlines(out)
+
+
+def test_a_strong_link_among_many_pairs_is_named(files):
+    r = np.random.default_rng(2)
+    df = pd.DataFrame({f"q{i}": r.normal(size=400) for i in range(9)})
+    df["q1"] = df["q0"] + 0.3 * r.normal(size=400)
+    out = result(Study(files, df, known={c: {"measure": "scale"} for c in df}), files, "correlations", {"vars": list(df)})
+    assert "q0 and q1 were the most closely related" in headlines(out)
+
+
+# ---------------------------------------------------------------- a split file: each group speaks for itself
+
+def by_group(out):
+    """The words of each group's result, by its heading."""
+    found, at = {}, None
+    for b in out["blocks"]:
+        if b["type"] == "heading" and b["text"].startswith("part ="):
+            at = found.setdefault(b["text"], [])
+        elif at is not None and b["type"] == "notice":
+            at.append(b["text"])
+    return {k: " ".join(v) for k, v in found.items()}
+
+
+def in_two(df):
+    df["part"] = np.where(np.arange(len(df)) < 260, 1.0, 2.0)
+
+
+def test_each_group_of_a_split_has_its_own_warnings(survey_of, files):
+    """The second group is smaller and its weight rests on one case; the
+    first is fine and says nothing."""
+    def change(df):
+        in_two(df)
+        df["wt"] = 1.0
+        df.loc[399, "wt"] = 5000
+        df.loc[[270, 271], "wt"] = np.nan
+    st = survey_of(change, weight=True)
+    st.meta["split"] = ["part"]
+    out = result(st, files, "ttest_independent", {"vars": ["inc"], "by": ["sex"]})
+    first, second = by_group(out).values()
+    assert "Do not rely" not in first and "Do not rely on this result" in second
+    assert said(out).count("no weight above zero") == 1 and "2 of 400 cases have no weight above zero" in said(out)
+
+
+def test_each_group_of_a_split_names_its_thin_groups(survey_of, files):
+    def change(df):
+        in_two(df)
+        df.loc[(df["part"] == 1) & (df["g"] == 3), "g"] = 1
+        df.loc[[0, 1, 2], "g"] = 3
+    st = survey_of(change)
+    st.meta["split"] = ["part"]
+    first, second = by_group(result(st, files, "regression_linear", {"dependent": ["inc"], "covariates": ["age"], "factors": ["g"]})).values()
+    assert "fewer than 10 cases in “East” (3)" in first and "fewer than 10" not in second
+
+
+def test_a_count_of_nought_is_not_a_case_left_out(survey_of, files):
+    def change(df):
+        df["wt"] = 2.0
+        df.loc[:49, ["wt", "use"]] = [0, 0]
+        df.loc[60, "wt"] = np.nan
+        df.loc[60, "use"] = 1
+    st = survey_of(change, weight=True, design={"kind": "frequency"}, filter={"expr": "use = 1"})
+    text = said(result(st, files, "descriptives", {"vars": ["inc"]}))
+    assert "1 of " in text and "has no weight above zero" in text and "-" not in text.split("no weight above zero")[0][-20:]
+
+
+def test_a_weight_that_is_not_used_does_not_stop_a_model(survey_of, files):
+    st = survey_of(one_person, weight=True)
+    out = result(st, files, "manova", {"dependents": ["sat", "inc"], "factors": ["g"]})
+    assert "fewer than 10 cases" in said(out)

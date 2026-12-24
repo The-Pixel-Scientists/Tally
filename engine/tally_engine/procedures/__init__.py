@@ -543,9 +543,9 @@ class Ctx:
                 keep &= self._extra.reindex(df.index, fill_value=False)
             if self.weight:
                 w = pd.to_numeric(df[self.weight], errors="coerce")
-                asked = int(keep.sum())
-                keep &= w.notna() & (w > 0)
-                self.shared.setdefault("no_weight", {})[self.group_note] = (asked - int((keep | (w == 0) if self.counted else keep).sum()), asked)      # a count of nought is nobody, not a slip
+                without = keep & ~(w > 0) & ~((w == 0) & self.counted)      # a count of nought is nobody, not a slip
+                self.shared.setdefault("no_weight", {})[self.group_note] = (int(without.sum()), int(keep.sum()))
+                keep &= w > 0
                 df = df.assign(**{WEIGHT_COL: w})
             else:
                 df = df.assign(**{WEIGHT_COL: 1.0})
@@ -840,19 +840,25 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
     return done
 
 
-def weight_warning(ctx: Ctx) -> list[str]:
+def weight_warning(ctx: Ctx, lost_only: bool = False) -> list[str]:
     """What a weighted result has to say of the weight before anything else:
     that cases were left out for want of one, and that so few cases carry it
     that a test means nothing."""
     out = []
-    lost, asked = (sum(x) for x in zip(*(ctx.shared.get("no_weight") or {"": (0, 0)}).values()))
+    lost, asked = (ctx.shared.get("no_weight") or {}).get(ctx.group_note, (0, 0))
     if lost:
         out.append(f"{lost:,} of {asked:,} cases {'has' if lost == 1 else 'have'} no weight above zero ({ctx.weight}), so {'it is' if lost == 1 else 'they are'} not in this result.")
-    rests = ctx.shared.get("rests")
+    rests = ctx.shared.get("rests") if not lost_only else None
     if rests and rests["worth"] < ENOUGH and rests["worth"] < 0.5 * rests["cases"]:
         out.append(f"Do not rely on this result. The weight is so uneven that {rests['cases']:,} cases are worth about {max(1, round(rests['worth'])):,}"
                    + (f", and one case carries {100 * rests['top']:.0f}% of it" if rests["top"] >= 0.1 else "") + ". Check the weight for a slip, or trim it, before you use any figure or test here.")
     return out
+
+
+def few_warning(ctx: Ctx) -> list[str]:
+    """The groups of a model with too few cases to say much of (models._few)."""
+    return [f"{ctx.short(name)} has fewer than 10 cases in {', '.join(few[:5])}{f' and {len(few) - 5} more' if len(few) > 5 else ''}. What the model says of {'that group' if len(few) == 1 else 'those groups'} is too uncertain to rely on, however small its p."
+            for name, few in (ctx.shared.get("few") or {}).items()]
 
 
 def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:
@@ -878,10 +884,15 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     def one(c):
         # With strata, clusters or known population figures on, an estimate made without them stops the analysis (engine/survey.py).
         rests = resting.set(None)
+        for said in ("rests", "few"):               # what the last group of a split file had to say
+            shared.pop(said, None)
         shared["weighs"] = c is not None and c.weighted and proc.weights == "survey"
         guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
-            return proc.fn(c, spec["slots"], spec["options"])
+            r = proc.fn(c, spec["slots"], spec["options"])
+            if c is not None:                       # first, before any figure they bear on
+                r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in [*few_warning(c), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]]
+            return r
         except Problem:
             raise
         except FormulaError as e:
@@ -924,6 +935,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             result.extend(r)
         if result is None:
             raise Problem("No cases are left once the split variables' missing values are set aside.")
+        if base.weight and proc.weights != "none":              # a case with no weight is in none of the groups
+            result.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in weight_warning(base, lost_only=True)]
     result.procedure = proc.id
     result.code = finish(proc, ctx, spec["slots"], result.unsaid, result.code) if proc.needs_file else result.code
     # Every variable the person's choices name: in a box, or as the value of an option. How the file was read is
@@ -947,10 +960,6 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
                 result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
     if ctx is not None and proc.weights == "ignored" and ctx.weighted:
         result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"This analysis has no weighted form, so the weight ({ctx.weight}) was not used here" + (", nor the strata and clusters." if ctx.complex else ".")})
-    if ctx is not None and ctx.weight and proc.weights != "none" and (said := weight_warning(ctx)):
-        result.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in said]
-    for name, few in ((ctx.shared.get("few") or {}) if ctx is not None else {}).items():
-        result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"{ctx.short(name)} has fewer than 10 cases in {', '.join(few[:5])}{f' and {len(few) - 5} more' if len(few) > 5 else ''}. What the model says of {'that group' if len(few) == 1 else 'those groups'} is too uncertain to rely on, however small its p."})
     if counts and proc.needs_file:
         result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
     elif ctx is not None and ctx.complex and proc.weights == "survey" and proc.margins and not shared.get("said_design"):
