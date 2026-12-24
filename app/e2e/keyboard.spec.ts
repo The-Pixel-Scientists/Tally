@@ -38,6 +38,8 @@ async function fromMenu(page: Page, menu: RegExp, item: string) {
   await page.keyboard.press('Enter');
   await on(page, /^menuitem/);
   await page.keyboard.type(item, { delay: 20 });
+  // The pattern is made from this test's own names, never from anyone's input.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   await on(page, new RegExp(`^menuitem ${item}`));
   await page.keyboard.press('Enter');
 }

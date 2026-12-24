@@ -48,6 +48,7 @@ export async function runInRoom(page: string, fetchPart: (name: string) => Promi
           opened = true;
           clearTimeout(late);
           // The room has no origin to name, and the frame holds only the page put there above.
+          // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration
           frame.contentWindow!.postMessage({ parts, libraries: work.libraries, files: work.files, request: work.request }, '*', Object.values(parts));
           return;
         }

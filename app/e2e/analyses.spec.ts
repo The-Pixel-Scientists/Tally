@@ -91,6 +91,8 @@ async function openFile(page: Page, c: Case) {
   }
   // Open it from the side column, and wait until it is the open file: the page's own start-up opens
   // the most recent file too, and an analysis chosen before either has finished has no variables yet (#203).
+  // The pattern is made from this test's own names, never from anyone's input.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   const button = page.getByRole('button', { name: new RegExp(`^${escape(name)} \\d`) });
   await button.click();
   await expect(button).toHaveAttribute('aria-current', 'true');
@@ -100,10 +102,14 @@ async function openFile(page: Page, c: Case) {
 async function addVariables(page: Page, label: string, names: string[]) {
   const dialog = page.locator('main');
   for (const name of names) {
+    // The pattern is made from this test's own names, never from anyone's input.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     await dialog.getByRole('button', { name: new RegExp(`^(Add a variable|Add another) to ${escape(label)}$`) }).click();
     await page.keyboard.type(name);
     // An option reads as its measure, any label and its name, such as "Nominal Region region".
     // The slot's own list: the one before may still be closing, which a slow machine shows for a moment.
+    // The pattern is made from this test's own names, never from anyone's input.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     await page.getByRole('listbox', { name: `Variables for ${label}`, exact: true }).getByRole('option', { name: new RegExp(` ${escape(name)}$`) }).click();
     // A slot that takes more than one stays open after a pick: close it, and wait until it has, before the next.
     const list = page.getByRole('listbox', { name: `Variables for ${label}`, exact: true });
@@ -176,6 +182,8 @@ for (const c of CASES) {
     if (c.file) await openFile(page, c);
 
     await page.keyboard.press('Control+2');
+    // The pattern is made from this test's own names, never from anyone's input.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     await page.getByRole('navigation', { name: 'Analyses' }).getByRole('button', { name: new RegExp(`^${escape(p.title)}`) }).first().click();
 
     for (const slot of p.slots) if (c.slots[slot.id]?.length) await addVariables(page, slot.label, c.slots[slot.id]!);

@@ -96,6 +96,8 @@ def fetch(version: str, package: dict, folder: Path) -> None:
     name = package["file_name"]
     if Path(name).name != name or not name.endswith(".whl"):
         raise SystemExit(f"pyodide-lock.json names something other than a wheel: {name}")
+    # SOURCE begins with a fixed https address, and the name was checked above.
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     with urllib.request.urlopen(SOURCE.format(version=version, file=name), timeout=120) as answer:
         data = answer.read()
     digest = hashlib.sha256(data).hexdigest()
