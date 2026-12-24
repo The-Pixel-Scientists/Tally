@@ -35,6 +35,7 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
   const asKept = missingWords(variable);
   const [missing, setMissing] = useState(asKept);
   const numeric = variable.type === 'number';
+  const coded = variable.type !== 'date'; // a date takes no value labels or missing codes
   const typed = numeric ? parseMissing(missing) : { missing: parseCodes(missing), ranges: [] };
   const twoRanges = typed.ranges.length > 1;
   const [saving, setSaving] = useState(false);
@@ -50,7 +51,7 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
       label,
       measure: type === 'text' && measure === 'scale' ? 'nominal' : measure,
       ...(type !== variable.type ? { type } : {}),
-      values: labelsOf(values),
+      ...(coded ? { values: labelsOf(values) } : {}),
       // Sent only when it was typed in: a long list, or a code with a comma in it, would not come back the same.
       ...(missing !== asKept ? { missing: typed.missing, ...(typed.ranges[0] || variable.missing_range ? { missing_range: typed.ranges[0] ?? null } : {}) } : {}),
     });
@@ -112,9 +113,9 @@ return (
           <input value={label} onChange={(e) => setLabel(e.target.value)} className={field} placeholder={t('What the variable records, in words')} />
         </label>
 
-        <ValueLabels values={values} onChange={setValues} numeric={numeric} />
+        {coded && <ValueLabels values={values} onChange={setValues} numeric={numeric} />}
 
-        <label className="grid gap-1 text-sm font-semibold">
+        {coded && <label className="grid gap-1 text-sm font-semibold">
           {t('Missing codes')}
           <input id={`${id}-codes`} value={missing} onChange={(e) => setMissing(e.target.value)} className={field} spellCheck={false} aria-invalid={twoRanges || undefined} aria-describedby={`${id}-missing`} />
           <span id={`${id}-missing`} className="text-xs font-normal text-muted">
@@ -125,7 +126,7 @@ return (
             ) : (t('Values that mean no answer, such as 8, 9. Separate them with commas or semicolons.')
             )}
           </span>
-        </label>
+        </label>}
       </form>
     </Dialog>
   );

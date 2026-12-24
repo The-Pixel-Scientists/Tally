@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,5 +67,17 @@ describe('a range set as missing (#393)', () => {
     await user.type(box, '97 to 99');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(transform.mock.calls[0]![0]).toMatchObject({ op: 'variable', missing: [], missing_range: [97, 99] });
+  });
+
+  it('is not asked for of a date, nor are value labels, which a date cannot keep', async () => {
+    const user = userEvent.setup();
+    const day = { ...satisfaction, name: 'visited', label: '', type: 'date', missing: [], missing_range: null, stats: { valid: 2, distinct: 2, min: '2026-01-01', max: '2026-01-02' } };
+    render(<VariablesView file={{ variables: [day], rows: 2 } as unknown as DataFile} />);
+    await user.click(screen.getByRole('button', { name: /visited/ }));
+    expect(screen.getByRole('textbox', { name: 'Label' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /Missing codes/ })).toBeNull();
+    expect(within(screen.getByRole('dialog')).queryByText(/Value labels/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(transform.mock.lastCall![0]).not.toHaveProperty('values');
   });
 });
