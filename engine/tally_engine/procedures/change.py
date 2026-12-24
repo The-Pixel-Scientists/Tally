@@ -75,6 +75,19 @@ def mean_change(ctx, y: np.ndarray, before: np.ndarray, now: np.ndarray, w) -> t
     return d, d - half, d + half, float(2 * stats.t.sf(abs(d) / se, df))
 
 
+def in_order(ctx, by: str, found: set) -> list:
+    """The waves, earliest first. Codes are taken in order. Words are only
+    where a number in them gives it, as in "Wave 2" and "Wave 10": "Autumn
+    2025" comes before "Spring 2025" in the alphabet and not in the year."""
+    words = [v for v in found if isinstance(v, str)]
+    if not words:
+        return sorted(found)
+    bare = {re.sub(r"\d+", "#", w.strip().casefold()) for w in words}
+    if len(bare) > 1 or not all(len(re.findall(r"\d+", w)) == 1 for w in words):
+        raise Problem(f"{ctx.short(by)} holds words, and nothing in them says which wave came first. Give the waves numbers in order (Data, Change, Recode values), with the words as their labels.")
+    return sorted(words, key=lambda w: int(re.search(r"\d+", w).group()))
+
+
 def a_rating(ctx, name: str, given: list) -> bool:
     """Whether a question's answers run from low to high: at least half of
     its labels say so, or it has some answers without a label, as a scale
@@ -93,7 +106,11 @@ def followed(ctx, name: str, given: list, share: np.ndarray, how: str) -> tuple[
     if v["type"] == "number" and (v["measure"] == "scale" or (how == "mean" and rating)):
         return "mean", [], 0
     if rating and how == "share":
-        codes, labels = shared_answers(ctx, {name: given})
+        try:
+            codes, labels = shared_answers(ctx, {name: given})
+        except Problem:                         # more answers than a rating has, as when a "Don't know" is not marked as missing
+            codes, labels = [], []
+            ctx.shared.setdefault("too_long", []).append(name)
         if len(codes) > 2:
             take = len(codes) // 2
             return "share", [(together(labels[-take:]), codes[-take:])], 0
@@ -123,7 +140,7 @@ def wave_change(ctx, slots, o):
     res = Result("Change between waves")
     counted = ctx.counted_codes(names)
     frames = {n: ctx.frame([n, by], codes=[n] if n in counted else []) for n in names}
-    waves = sorted({v for df in frames.values() for v in df[by].unique()}, key=lambda v: (isinstance(v, str), v))
+    waves = in_order(ctx, by, {v for df in frames.values() for v in df[by].unique()})
     G, title = len(waves), ctx.short(by)
     if G < 2:
         raise Problem(f"{title} has {'only one wave' if G else 'no wave'} here, so there is no change to show.")
@@ -179,6 +196,8 @@ def wave_change(ctx, slots, o):
         res.notice(f"Not asked in both {heads[-1]} and an earlier wave, so left out: {some([ctx.short(n) for n in unasked])}.", "warn")
     if other_base:
         res.notice(f"Not asked in {heads[aim]}, so the change is from the {'last' if o['since'] == 'previous' else 'first'} wave that did: {some([f'{ctx.short(n)} ({heads[g]})' for n, g in other_base])}.")
+    for name in ctx.shared.pop("too_long", []):
+        res.notice(f"{ctx.short(name)} has too many answers to be followed as a rating, so each answer has a line. If one of them means no answer, such as “Don't know”, mark it as missing and run this again.", "warn")
     for name, more in cut:
         res.notice(f"{ctx.short(name)} has {more + MOST_ANSWERS} answers. The {MOST_ANSWERS} most common are shown.")
     anyone = ctx.frame([*names, by], drop=False, codes=counted).dropna(subset=[by]).dropna(subset=names, how="all")

@@ -93,7 +93,8 @@ file**. The dialog says what will happen before it does.
   can keep one apart if it asks something else.
 - A variable that cannot be lined up, such as numbers here and words there,
   comes in under a name of its own.
-- A code that means no answer in one file and not in the other is mentioned.
+- A code that means no answer in one file and not in the other is mentioned,
+  also when it changes what counts as an answer for the cases already here.
 - **Telling the two apart** makes a variable, `wave`, that says which file each
   case came from. **Change between waves** in the Analyse workspace then shows
   what moved. Add a third wave to the same file and it joins the others.

@@ -68,6 +68,14 @@ def test_words_there_and_codes_here(add):
     assert info["sex"]["type"] == "number"
 
 
+def test_numbers_among_the_words_are_the_numbers_they_are(add):
+    here = {"q": {"values": {"1": "Very bad", "4": "Very good"}}}
+    got, info, _ = add({"q": [1.0, 2, 3, 4]}, {"q": ["Very bad", "2", "3", "Very good"]}, here)
+    assert got["q"] == [1, 2, 3, 4, 1, 2, 3, 4] and info["q"]["values"] == here["q"]["values"]
+    got, _, _ = add({"q": [1.0, 2, 3, 4]}, {"q": ["Very bad", "7", "Very good"]}, here)
+    assert got["q"][4:] == [None] * 3 and got["q_2"][4:] == ["Very bad", "7", "Very good"]
+
+
 def test_codes_there_and_words_here(add):
     got, info, _ = add({"sex": ["Male", "Female"]}, {"sex": [2.0, 1, 9]}, None, {"sex": {"values": {"1": "male", "2": "female", "9": "Refused"}, "missing": [9]}})
     assert got["sex"] == ["Male", "Female", "Female", "Male", "Refused"] and info["sex"]["missing"] == ["Refused"]
@@ -106,6 +114,14 @@ def test_what_was_answered_is_done(add, answer, q, labels):
     assert (got["q_2"] == [None, None, 1, 3]) if answer == "apart" else "q_2" not in got
 
 
+@pytest.mark.parametrize("marked", [{"missing_range": [90, None]}, {"missing": [100]}])
+def test_an_answer_never_gets_a_code_that_means_no_answer(add, marked):
+    here = {"q": {"values": {"1": "Yes", "3": "Other", "99": "Refused"}, "missing": [99], **marked}}
+    got, info, _ = add({"q": [1.0, 3, 99]}, {"q": [3.0]}, here, {"q": {"values": {"3": "Never"}}}, answers={"q": "different"})
+    code = got["q"][-1]
+    assert info["q"]["values"][str(int(code))] == "Never" and code != 100 and code < (90 if "missing_range" in marked else 1000)
+
+
 def test_the_same_answer_is_not_offered_where_the_label_is_elsewhere(add):
     """Man and Woman against Female and Man: 1 there is not Man reworded."""
     with pytest.raises(Problem):
@@ -131,8 +147,26 @@ def test_a_missing_code_only_the_other_file_marks(add):
 
 def test_a_missing_code_that_is_an_answer_here_gets_another(add):
     got, info, _ = add({"q": [9.0, 0, 10]}, {"q": [5.0, 9]}, None, {"q": {"missing": [9], "values": {"9": "Refused"}}})
-    assert got["q"] == [9, 0, 10, 5, 99] and info["q"]["missing"] == [99] and info["q"]["values"]["99"] == "Refused"
+    assert got["q"] == [9, 0, 10, 5, 99] and info["q"]["missing"] == [99] and info["q"]["values"] == {"99": "Refused"}, "9 here is not Refused"
     assert "9 is no answer there and an answer here" in told(add)
+
+
+def test_a_missing_code_on_the_scale_nobody_here_gave_is_moved_too(add):
+    got, info, _ = add({"q": [8.0, 0, 10]}, {"q": [5.0, 9]}, None, {"q": {"missing": [9]}})
+    assert got["q"][-1] == 99 and info["q"]["missing"] == [99]
+
+
+def test_an_answer_here_that_becomes_no_answer_is_said(add):
+    known = {"q": {"values": {"1": "Yes", "9": "Don't know"}}}
+    _, info, _ = add({"q": [1.0, 9]}, {"q": [1.0, 9]}, known, {"q": {**known["q"], "missing": [9]}})
+    assert info["q"]["missing"] == [9] and "9 (Don't know) is an answer here and no answer there" in told(add) and "percentages change" in told(add)
+    _, info, _ = add({"s": ["Yes", "Refused"]}, {"s": [1.0, 9]}, None, {"s": {"values": {"1": "Yes", "9": "Refused"}, "missing": [9]}})
+    assert info["s"]["missing"] == ["Refused"] and "“Refused” is an answer here" in told(add)
+
+
+def test_a_number_that_differs_only_in_its_code_for_refused(add):
+    got, info, _ = add({"age": [20.0, 98]}, {"age": [45.0, 60, 99]}, {"age": {"values": {"98": "Refused"}, "missing": [98]}}, {"age": {"values": {"99": "Refused"}, "missing": [99]}})
+    assert got == {"age": [20, 98, 45, 60, 98]} and info["age"]["missing"] == [98]
 
 
 def test_a_missing_code_the_other_file_does_not_mark_is_said(add):

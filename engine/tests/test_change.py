@@ -131,6 +131,23 @@ def test_what_is_not_a_wave_is_refused(study):
         s.run("wave_change", {}, vars=["wave"], by=["wave"])
 
 
+def test_waves_in_words_are_never_put_in_the_order_of_the_alphabet(study):
+    d = surveyed()
+    s = study(d.assign(wave=d.wave.map({1.0: "Spring 2025", 2.0: "Autumn 2025", 3.0: "Spring 2026"})), known={k: v for k, v in FOLLOWED.items() if k != "wave"})
+    with pytest.raises(Problem, match="nothing in them says which wave came first"):
+        s.run("wave_change", {}, vars=["sat"], by=["wave"])
+    s = study(d.assign(wave=d.wave.map({1.0: "Wave 2", 2.0: "Wave 9", 3.0: "Wave 10"})), known={k: v for k, v in FOLLOWED.items() if k != "wave"})
+    assert [c["label"] for c in s.run("wave_change", {}, vars=["sat"], by=["wave"]).table("Shares")["columns"][2:5]] == ["Wave 2", "Wave 9", "Wave 10"]
+
+
+def test_one_question_with_too_many_answers_does_not_stop_the_rest(study):
+    d = surveyed(ten=np.tile([*range(11), 99.0], 75))
+    out = study(d, known={**FOLLOWED, "ten": {"measure": "ordinal", "values": {**{str(i): str(i) for i in range(11)}, "99": "Don't know"}}}).run("wave_change", {}, vars=["ten", "sat"], by=["wave"])
+    rows = out.table("Shares")["rows"]
+    assert len([r for r in rows if r["question"] == "ten"]) == 12 and [r for r in rows if r["question"] == "sat"]
+    assert "mark it as missing and run this again" in said(out)
+
+
 def test_a_thin_wave_is_said(study):
     d = surveyed()
     assert "fewer than 30 cases (“2026”)" in said(study(d[(d.wave < 3) | (d.index > 880)], known=FOLLOWED).run("wave_change", {}, vars=["sat"], by=["wave"]))

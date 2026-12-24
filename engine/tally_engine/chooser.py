@@ -70,7 +70,7 @@ WAVES = re.compile(r"(^|[^a-z])(waves?|rounds?|years?|quarters?|sweeps?)([^a-z]|
 def waves(var: dict) -> bool:
     """A variable that says which wave of a survey a case is from, by its
     name or its label. Not a number of years, which has more values."""
-    return bool(WAVES.search(f"{var['name'].replace('_', ' ')} {var.get('label') or ''}")) and 2 <= groups_in(var) <= 12 and var["type"] != "date"
+    return bool(WAVES.search(f"{var['name'].replace('_', ' ')} {var.get('label') or ''}")) and 2 <= groups_in(var) <= 12 and var["type"] == "number"
 
 
 BAYES = "The same question, answered by how strong the evidence is. Unlike the usual test, it can also find evidence of"

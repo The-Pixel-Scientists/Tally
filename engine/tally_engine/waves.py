@@ -17,6 +17,7 @@ the same plan, so they cannot differ.
 
 from __future__ import annotations
 
+import itertools
 import re
 from dataclasses import dataclass, field
 
@@ -90,8 +91,21 @@ def _only(labels: dict) -> dict:
     return {k: codes[0] for k, codes in found.items() if len(codes) == 1}
 
 
-def _free(taken: set, var: dict, label: str, missing: bool):
-    """A code nothing in either file uses."""
+def _marked(var: dict, code) -> bool:
+    """Whether a code means no answer in this file."""
+    return bool(missing_mask(pd.Series([code]), var).iloc[0])
+
+
+def _number(word: str) -> float | None:
+    try:
+        return float(word)
+    except ValueError:
+        return None
+
+
+def _free(taken: set, var: dict, there: dict, label: str, missing: bool):
+    """A code nothing in either file uses, and, for an answer, one that
+    means no answer in neither."""
     if var["type"] != "number":
         code, k = label, 2
         while code in taken:
@@ -101,7 +115,10 @@ def _free(taken: set, var: dict, label: str, missing: bool):
         for code in NO_ANSWER:
             if all(abs(t) < code for t in taken):
                 return float(code)
-    return float(int(max(taken, default=0)) + 1)
+    top = int(max(taken, default=0)) + 1
+    numbers = [v for v in (var, there) if v["type"] == "number"]
+    return next(float(c) for c in itertools.chain(range(top, top + 100), range(1, 100_000), itertools.count(-1, -1))
+                if c not in taken and (missing or not any(_marked(v, float(c)) for v in numbers)))
 
 
 class _Pair:
@@ -118,6 +135,7 @@ class _Pair:
         self.recoded = False
         self.lost: list = []                # answers there that count as no answer here
         self.moved: list = []               # missing codes there that are answers here
+        self.emptied: list = []             # answers here that will count as no answer from now on
         self.unlabelled = False
         self.scales = ""
         self._line_up()
@@ -156,11 +174,18 @@ class _Pair:
             words = [v for v in self.values("there") if isinstance(v, str) and not missing_mask(pd.Series([v]), t).iloc[0]]
             by_label, by_code = _only(labels), {code_key(c): c for c in labels}
             change = {w: by_label.get(key(w), by_code.get(w.strip())) for w in words}
+            held_here = set(self.values("here")) if labels else set()
+            for w in [w for w in words if change[w] is None]:      # 2 and 3, on a scale with only its ends in words
+                n = _number(w)
+                if n is not None and labels and (n in held_here or min(labels) <= n <= max(labels)):
+                    change[w] = n
+                elif n is not None and labels:
+                    return self._cannot("holds numbers there that are not among the codes here")
             unknown = [w for w in words if change[w] is None]
             if words and labels and len(unknown) * 2 <= len(words):
                 taken = set(labels) | {v for v in self.values("here")}
                 for w in unknown:
-                    change[w] = _free(taken, h, w, False)
+                    change[w] = _free(taken, h, t, w, False)
                     taken.add(change[w])
                     self.known["values"] = {**(self.known.get("values") or {}), code_key(change[w]): w}
                 self.column.change, self.column.numbers, self.recoded = change, True, True
@@ -177,7 +202,8 @@ class _Pair:
                 if all(v in theirs for v in present) and len(met) * 2 >= len(theirs):
                     self.column.change = {c: spelled.get(key(label), label) for c, label in theirs.items()}
                     self.recoded = True
-                    gone = [c for c in theirs if missing_mask(pd.Series([c]), t).iloc[0]]
+                    gone = [c for c in theirs if _marked(t, c)]
+                    self.emptied = [self.column.change[c] for c in gone if self.column.change[c] in spelled.values() and not _marked(h, self.column.change[c])]
                     if gone:
                         self.known["missing"] = [*(self.known.get("missing") or []), *(self.column.change[c] for c in gone if self.column.change[c] not in (self.known.get("missing") or []))]
                     return None
@@ -197,8 +223,8 @@ class _Pair:
         clashes = []
         by_label, met = _only(ours), set()
         unique_there = _only(theirs)
-        gone_there = {c: bool(missing_mask(pd.Series([c]), t).iloc[0]) for c in theirs}
-        gone_here = {c: bool(missing_mask(pd.Series([c]), h).iloc[0]) for c in ours}
+        gone_there = {c: _marked(t, c) for c in theirs}
+        gone_here = {c: _marked(h, c) for c in ours}
         for code, label in theirs.items():
             if code in ours and (key(ours[code]) == key(label)):
                 met.add(code)
@@ -230,7 +256,7 @@ class _Pair:
             if different:
                 taken = {*ours, *theirs, *change.values(), *self._numbers("here"), *self._numbers("there")}
                 for c in different:
-                    change[c] = _free(taken, h, theirs[c], gone_there.get(c, False))
+                    change[c] = _free(taken, h, t, theirs[c], gone_there.get(c, False))
                     taken.add(change[c])
                     added[change[c]] = theirs[c]
                     if gone_there.get(c):
@@ -249,8 +275,8 @@ class _Pair:
         1 to 5 the other way round, or 0 to 4 against 1 to 5. Where they do
         not say, the variable is kept apart."""
         loose = [v for v in self.values("there") if v not in theirs and not missing_mask(pd.Series([v]), self.there).iloc[0]]
-        if not loose:
-            return
+        if not loose or not any(a != b and not _marked(self.there, a) and not _marked(self.here, b) for a, b in change.items()):
+            return                          # nothing moves but what means no answer, so the rest stay as they are
         if self.here["type"] == "number":
             pairs = {c: change.get(c, c) for c in theirs if (c in change or c in ours) and not missing_mask(pd.Series([c]), self.there).iloc[0]}
             for slope in (1, -1):
@@ -285,14 +311,19 @@ class _Pair:
             to = change.get(v, v)
             if missing_mask(pd.Series([to]), self.known).iloc[0]:
                 continue
-            is_answer = to in self.values("here") or (to in ours and v not in change and key(ours[to]) != key(theirs.get(v, "")))
+            real = [x for x in self.values("here") if h["type"] == "number"]
+            on_scale = bool(real) and min(real) <= to <= max(real)
+            is_answer = on_scale or to in self.values("here") or (to in ours and v not in change and key(ours[to]) != key(theirs.get(v, "")))
             if is_answer and key(theirs.get(v, "\0")) != key(ours.get(to, "\1")):
                 taken = {*ours, *theirs, *change.values(), *self.values("here"), *self.values("there")}
-                new = _free(taken, h, theirs.get(v) or "No answer", True)
+                new = _free(taken, h, t, theirs.get(v) or "No answer", True)
                 change[v] = new
-                self.known["values"] = {**(self.known.get("values") or {}), code_key(new): theirs.get(v) or "No answer"}
+                labels = {k: x for k, x in (self.known.get("values") or {}).items() if k != code_key(v) or k in (h.get("values") or {})}     # 9 is not "Refused" for those who said 9 here
+                self.known["values"] = {**labels, code_key(new): theirs.get(v) or "No answer"}
                 self.moved.append((v, new))
                 to = new
+            elif to in self.values("here"):
+                self.emptied.append(to)
             self._now_missing(to)
         for v in present[~gone]:
             to = change.get(v, v)
@@ -375,7 +406,7 @@ def line_up(meta: dict, other_meta: dict, o: dict, read) -> Plan:
     if mark:
         taken.add(mark["name"].lower())
     plan = Plan([], [], known, [], [], mark)
-    apart, recoded, lost, moved, unlabelled, scales = [], [], [], [], [], []
+    apart, recoded, lost, moved, emptied, unlabelled, scales = [], [], [], [], [], [], []
     for there in other_meta["variables"]:
         var = here.get(there["name"].lower())
         if var is None:
@@ -399,13 +430,14 @@ def line_up(meta: dict, other_meta: dict, o: dict, read) -> Plan:
         recoded += [var["name"]] if pair.recoded else []
         lost += [(var["name"], pair.lost)] if pair.lost else []
         moved += [(var["name"], *m) for m in pair.moved]
+        emptied += [(var["name"], pair.emptied)] if pair.emptied else []
         unlabelled += [var["name"]] if pair.unlabelled else []
         scales += [pair.scales] if pair.scales else []
-    _say(plan, meta, other_meta, apart, recoded, lost, moved, unlabelled, scales, read)
+    _say(plan, meta, other_meta, apart, recoded, lost, moved, emptied, unlabelled, scales, read)
     return plan
 
 
-def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, unlabelled, scales, read) -> None:
+def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, emptied, unlabelled, scales, read) -> None:
     say = plan.notes.append
     if not plan.shared:
         say("The two files have no variable that lines up, so nothing in them can be compared.")
@@ -419,6 +451,11 @@ def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, unlabelled, 
         say(f"In {name}, {named([code_key(c) for c in codes])} is no answer here and an answer there. It will be no answer for the added cases too.")
     if len(lost) > NAMED:
         say(f"The same goes for {named([n for n, _ in lost[NAMED:]])}.")
+    for name, codes in emptied[:NAMED]:
+        words = named([f"{code_key(c)} ({label})" if (label := _label(meta, name, c)) else f"“{c}”" if isinstance(c, str) else code_key(c) for c in codes])
+        say(f"In {name}, {words} is an answer here and no answer there. It will be no answer for the cases here too, so their percentages change.")
+    if len(emptied) > NAMED:
+        say(f"The same goes for {named([n for n, _ in emptied[NAMED:]])}, where an answer here becomes no answer.")
     for name, was, now in moved[:NAMED]:
         say(f"In {name}, {code_key(was)} is no answer there and an answer here, so for the added cases it becomes {code_key(now)}.")
     if len(moved) > NAMED:
@@ -441,6 +478,10 @@ def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, unlabelled, 
     same_id = _same_people(plan, meta, other_meta, read)
     if same_id:
         say(f"Most values of {same_id} are in both files. If these are the same people asked again, tests between the files will treat them as different people. To compare each person with themselves, add the variables beside these instead.")
+
+
+def _label(meta: dict, name: str, code) -> str:
+    return next(((v.get("values") or {}).get(code_key(code), "") for v in meta["variables"] if v["name"] == name), "")
 
 
 def _same_people(plan: Plan, meta: dict, other_meta: dict, read) -> str | None:
