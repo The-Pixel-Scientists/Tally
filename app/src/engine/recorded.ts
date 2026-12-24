@@ -311,6 +311,12 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       const file = find(id);
       const op = body['op'];
       before.set(id, { file: copy(file), edits: new Map(edits.get(id)), cols: sampleCols });
+      if (op === 'cells' && body['at']) {
+        const at = body['at'] as { row: number; column: number };
+        const v = file.variables[at.column];
+        if (typeof body['text'] === 'string' || !v || at.row >= file.rows) throw cannot('add cases or variables');
+        return { file: setCells(id, file, [{ row: at.row, var: v.name, value: body['value'] }]), say: '1 value changed.' };
+      }
       if (op === 'cells') return { file: setCells(id, file, body['cells']), say: `${(body['cells'] as unknown[]).length === 1 ? '1 value' : `${(body['cells'] as unknown[]).length} values`} changed.` };
       if (op === 'variable') return editVariable(id, file, body);
       if (op === 'weight') {
@@ -394,6 +400,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       const parsed = parseCsv(await file.text(), file.name, id);
       opened.set(id, parsed);
       return copy(parsed.file);
+    },
+    startEmpty: async () => {
+      throw cannot('start an empty file');
     },
     paste: async (text, name = 'Pasted data') => {
       const id = `Pasted${(++made).toString(16).padStart(16, '0')}`;

@@ -23,6 +23,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/open                       read a file on this computer, by its path, into a file of Tally's; a Fairfold
                                              snapshot answers 409 with its tables until one is named ({path, table, history})
     POST   /files/paste                      a table pasted from the clipboard into a new file
+    POST   /files/new                        an empty file, to type or paste into
     POST   /uploads                          start an upload (for a file the interface holds, not a path)
     PUT    /uploads/<id>/chunk               one piece of it
     POST   /uploads/<id>/finish              read the upload into a file
@@ -81,7 +82,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, chooser, codebook, export as exporting, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
+from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
                        read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -573,6 +574,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             name = clean_name(data.get("name")) or "Pasted data"
             return {"file": summary(files.adopt(name, df, known, {"kind": "pasted", "notes": notes}, dates=True))}
         return await run_in_threadpool(work)
+
+    @app.post("/files/new")
+    async def start_empty(request: Request):
+        """A file to type or paste into (#401): one empty variable and case, which the grid adds to."""
+        files = files_for(request)
+        return await run_in_threadpool(lambda: {"file": summary(files.create("New file", cells.blank_file(), None, {"kind": "blank"}))})
 
     # ------------------------------------------------------------ one file
     def describe(files: Files, meta: dict) -> dict:

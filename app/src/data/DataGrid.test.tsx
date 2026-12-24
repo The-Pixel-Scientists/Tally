@@ -137,6 +137,67 @@ describe('Changing values', () => {
   });
 });
 
+describe('Typing and pasting', () => {
+  it('goes across with Tab and back under where it began with Enter', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    const grid = await screen.findByRole('grid');
+    await loaded();
+    grid.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}31{Tab}');
+    expect(within(grid).getByRole('textbox')).toBe(document.activeElement);
+    expect(within(grid).getByRole('textbox').closest('[role=gridcell]')!.id).toBe('cell-0-4');
+    await user.keyboard('{Enter}');
+    expect(grid.getAttribute('aria-activedescendant')).toBe('cell-1-3');
+    expect(document.activeElement).toBe(grid);
+    await waitFor(() => expect(transform).toHaveBeenCalledTimes(1)); // the cell gone through was left as it was
+    expect(transform).toHaveBeenCalledWith(expect.any(String), { op: 'cells', cells: [{ row: 0, var: 'age', value: '31' }] });
+    await waitFor(() => expect(cellOf(1, 'age').textContent).toBe('31'));
+  });
+
+  it('adds a case and a variable where the empty ones are, and puts the cell back when the engine will not', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, new File(['one,two\n1,2\n3,4\n'], 'small.csv', { type: 'text/csv' }));
+    expect(await screen.findByRole('heading', { name: 'small', level: 1 })).toBeTruthy();
+    await waitFor(() => cellOf(1, 'one'));
+    const grid = screen.getByRole('grid');
+    grid.focus();
+    await user.keyboard('{Control>}{End}{/Control}{ArrowDown}{ArrowDown}');
+    expect(grid.getAttribute('aria-activedescendant')).toBe('cell-2-1'); // the empty case, and none past it
+    await user.keyboard('{ArrowRight}{ArrowRight}5{Enter}');
+    expect(transform).toHaveBeenCalledWith(expect.any(String), { op: 'cells', at: { row: 2, column: 2 }, value: '5' });
+    // The recorded answers cannot add a variable, which stands in for any refusal.
+    expect(await screen.findByText(/add cases or variables/)).toBeTruthy();
+    expect(screen.queryByText('5', { selector: '[role=gridcell] span' })).toBeNull();
+  });
+
+  it('sends a block copied from a spreadsheet to the cell it is on, whole', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    const grid = await screen.findByRole('grid');
+    await loaded();
+    grid.focus();
+    await user.keyboard('{ArrowRight}');
+    await user.paste('1\t2\n3\t4\n');
+    await waitFor(() => expect(transform).toHaveBeenCalledWith(expect.any(String), { op: 'cells', at: { row: 0, column: 1 }, text: '1\t2\n3\t4\n' }));
+  });
+
+  it('has no empty case, and takes no paste, while the cases are sorted', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    const grid = await screen.findByRole('grid');
+    await loaded();
+    const all = Number(grid.getAttribute('aria-rowcount'));
+    await user.click(within(grid).getByRole('button', { name: /^age: sort ascending/ }));
+    await waitFor(() => expect(Number(grid.getAttribute('aria-rowcount'))).toBe(all - 1));
+    grid.focus();
+    await user.paste('1\t2\n');
+    expect(await screen.findByText(/Put the cases back in file order first/)).toBeTruthy();
+    expect(transform).not.toHaveBeenCalled();
+  });
+});
+
 describe('Describing a variable', () => {
   it('renames and labels a variable, adds a value label and missing codes, in one change', async () => {
     const user = userEvent.setup();
@@ -239,7 +300,7 @@ describe('A wide file', () => {
     await waitFor(() => {
       const drawn = [...grid.querySelectorAll('[role=row][aria-rowindex="2"] [role=gridcell]')].map((c) => [Number(c.getAttribute('aria-colindex')) - 1, c.textContent] as const);
       expect(drawn.some(([at]) => at > 200)).toBe(true);
-      for (const [at, text] of drawn) expect(text).toBe(`c${at}v`);
+      for (const [at, text] of drawn) expect(text).toBe(at > 260 ? '' : `c${at}v`); // after the last, the empty one to type in
     });
   });
 });

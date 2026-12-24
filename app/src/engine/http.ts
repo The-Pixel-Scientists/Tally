@@ -219,6 +219,10 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
       const file = (await call<{ file: DataFile }>('GET', f(kept.id))).file;
       return already_open ? { ...file, alreadyOpen: true } : file;
     },
+    startEmpty: async () => {
+      const { file: made } = await call<{ file: { id: string } }>('POST', '/files/new', {});
+      return (await call<{ file: DataFile }>('GET', f(made.id))).file;
+    },
     paste: async (text, name) => {
       const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/paste', name ? { text, name } : { text });
       return (await call<{ file: DataFile }>('GET', f(kept.id))).file;

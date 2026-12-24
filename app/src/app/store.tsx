@@ -104,6 +104,8 @@ interface Store {
   pasteTable: (text: string) => Promise<void>;
   /** Opens the sample survey that comes with the app: 600 made-up respondents, labelled. */
   openSample: () => Promise<void>;
+  /** Makes an empty file and opens it, to type or paste into (#401). */
+  startEmpty: () => Promise<void>;
   renameFile: (id: string, name: string) => Promise<void>;
   duplicateFile: (id: string) => Promise<void>;
   /** Takes a file off the list at once, with Undo; the engine deletes it when the toast closes. */
@@ -142,7 +144,7 @@ interface Store {
   /** Runs these results again on the file as it is now, each in its place. */
   runAgain: (ids: string[]) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
-  transform: (body: Record<string, unknown>) => Promise<boolean>;
+  transform: (body: Record<string, unknown>, how?: { /** Says nothing when it works: a cell filled in shows it well enough. */ quiet?: boolean }) => Promise<boolean>;
   /** The changes made to the open file, oldest first. */
   steps: Step[];
   /** Goes back to just before a step of the open file: the newest by default. */
@@ -762,6 +764,23 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     }
   }, [upload, say]);
 
+  const startEmpty = useCallback(async () => {
+    if (!engine) return;
+    const mine = ++choice.current;
+    try {
+      const next = await engine.startEmpty();
+      setFiles(await listFiles(engine));
+      if (mine !== choice.current) return;
+      setFile(next);
+      setResults([]);
+      setWorkspace('data');
+      // Ready to type in: what asked for the file has gone from the page, and the keyboard with it.
+      setTimeout(() => document.querySelector<HTMLElement>('[role="grid"]')?.focus(), 0);
+    } catch (error) {
+      fail(error);
+    }
+  }, [engine, fail, listFiles]);
+
   const pasteTable = useCallback(
     async (text: string) => {
       if (!engine) return;
@@ -1057,7 +1076,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [say]);
 
   const transform = useCallback(
-    async (body: Record<string, unknown>) => {
+    async (body: Record<string, unknown>, { quiet = false }: { quiet?: boolean } = {}) => {
       if (!engine || !file) return false;
       try {
         const { file: next, say: words, new_file: made, suggest } = await engine.transform(file.id, body);
@@ -1073,7 +1092,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const id = file.id;
         setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: String(body['op'] ?? ''), say: words, at: new Date().toISOString() }] }));
         showChanged(next);
-        say(words, 'success', {
+        // A message about the change before this one would offer to take back this one.
+        if (quiet) setShown(shown.current.filter((toast) => !toast.change));
+        else say(words, 'success', {
           change: true,
           action: {
             label: t('Undo'),
@@ -1093,7 +1114,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return false;
       }
     },
-    [offerDuckdb, engine, file, fail, say, undoChange, openFile, listFiles, showChanged],
+    [offerDuckdb, engine, file, fail, say, undoChange, openFile, listFiles, showChanged, setShown],
   );
 
   const [mode, setModeState] = useState<Mode | null>(readMode);
@@ -1138,8 +1159,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, fileId, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

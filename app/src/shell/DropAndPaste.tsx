@@ -28,11 +28,11 @@ export function DropAndPaste() {
   const [over, setOver] = useState(false);
   const depth = useRef(0);
 
-  // Paste a table anywhere but a text field.
+  // Paste a table anywhere but a text field or the grid, which takes it in at a cell (DataGrid.tsx).
   useEffect(() => {
     if (!engine) return;
     const onPaste = (e: ClipboardEvent) => {
-      if (typing(e.target) || document.querySelector('[role=dialog]')) return;
+      if (e.defaultPrevented || typing(e.target) || document.querySelector('[role=dialog]')) return;
       const text = e.clipboardData?.getData('text/plain') ?? '';
       if (!looksLikeTable(text)) return;
       e.preventDefault();

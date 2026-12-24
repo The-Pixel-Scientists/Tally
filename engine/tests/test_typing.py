@@ -1,0 +1,109 @@
+"""An empty file, and typing and pasting into the grid (#401)."""
+
+import pytest
+from test_engine import client  # noqa: F401  (client is a fixture)
+
+from tally_engine.cells import cells_of
+
+
+@pytest.fixture
+def new(client):
+    r = client.post("/files/new")
+    assert r.status_code == 200, r.text
+    return f"/files/{r.json()['file']['id']}"
+
+
+def put(client, url, row, column, status=200, **o):
+    r = client.post(f"{url}/transform", json={"op": "cells", "at": {"row": row, "column": column}, **o})
+    assert r.status_code == status, r.text
+    return r.json()
+
+
+def held(client, url):
+    """The names, and the cases as the grid gets them."""
+    file = client.get(url).json()["file"]
+    return [v["name"] for v in file["variables"]], client.get(f"{url}/rows", params={"limit": 200}).json()["rows"]
+
+
+def test_a_file_is_started_empty_and_filled_by_typing(client, new):
+    file = client.get(new).json()["file"]
+    assert (file["rows"], [v["name"] for v in file["variables"]]) == (1, ["var1"])
+    assert client.get(f"{new}/check").json()["check"]["findings"] == []            # an empty page is no fault
+    put(client, new, 0, 0, value="34")
+    put(client, new, 0, 1, value="Women")
+    said = put(client, new, 1, 0, value="51")["say"]
+    assert said == "1 case added."
+    assert held(client, new) == (["var1", "var2"], [[34, "Women"], [51, None]])
+    for i in range(12):
+        put(client, new, 2 + i, 0, value=str(20 + i))
+    kinds = {v["name"]: (v["type"], v["measure"]) for v in client.get(new).json()["file"]["variables"]}
+    assert kinds == {"var1": ("number", "scale"), "var2": ("text", "nominal")}         # and not what its first answer looked like
+    assert client.post(f"{new}/undo").status_code == 200
+    assert client.get(new).json()["file"]["rows"] == 13
+
+
+def test_a_value_typed_further_on_makes_what_is_between(client, new):
+    assert put(client, new, 3, 2, value="7")["say"] == "3 cases and 2 variables added."
+    assert held(client, new) == (["var1", "var2", "var3"], [[None] * 3] * 3 + [[None, None, 7]])
+    put(client, new, 1_000_000, 0, status=400, value="1")
+    put(client, new, -1, 0, status=400, value="1")
+
+
+def test_a_block_goes_in_at_a_cell_with_one_undo(client, new):
+    out = put(client, new, 0, 0, text='Age\tWhere they live\tWhen\r\n34\tNorth\t24/12/2026\r\n51\t"South,\neast"\t25/12/2026\r\n\tNorth\t\r\n')
+    assert out["say"] == "Pasted 3 rows of 3 columns. 2 cases and 2 variables added. The first row gave the names."
+    names, rows = held(client, new)
+    assert names == ["Age", "Where_they_live", "When"] and [r[:2] for r in rows] == [[34, "North"], [51, "South,\neast"], [None, "North"]]
+    file = client.get(new).json()["file"]
+    assert [v["type"] for v in file["variables"]] == ["number", "text", "date"] and file["variables"][1]["label"] == "Where they live"
+    # On top of what is there and past its end; the kinds are now settled, so the words are values.
+    out = put(client, new, 2, 0, text="60\tWest\n61\tEast\n")
+    assert out["say"] == "Pasted 2 rows of 2 columns. 1 case added."
+    assert [r[:2] for r in held(client, new)[1]] == [[34, "North"], [51, "South,\neast"], [60, "West"], [61, "East"]]
+    client.post(f"{new}/undo")
+    client.post(f"{new}/undo")
+    assert held(client, new) == (["var1"], [[None]])
+
+
+def test_a_block_that_does_not_fit_changes_nothing(client, new):
+    put(client, new, 0, 0, text="1\n2\n3")
+    before = held(client, new)
+    assert put(client, new, 1, 0, status=400, text="4\nfive\n")["error"] == "Case 3: var1 holds numbers; “five” is not one."
+    put(client, new, 0, 0, status=400, text="\n\n")
+    assert held(client, new) == before
+
+
+def test_a_label_stands_for_its_code(client, new):
+    put(client, new, 0, 0, text="1\n2\n1")
+    client.post(f"{new}/transform", json={"op": "variable", "name": "var1", "values": {"1": "Yes", "2": "No"}})
+    put(client, new, 3, 0, text="no\n2\n")
+    assert [r[0] for r in held(client, new)[1]] == [1, 2, 1, 2, 2]
+    client.post(f"{new}/transform", json={"op": "cells", "cells": [{"row": 0, "var": "var1", "value": "No"}]})
+    assert held(client, new)[1][0] == [2]
+
+
+def test_words_that_could_be_answers_are_not_taken_for_names(client, new):
+    put(client, new, 0, 0, text="Anna\tLeeds\nBob\tYork\nCath\tHull")
+    names, rows = held(client, new)
+    assert names == ["var1", "var2"] and rows[0] == ["Anna", "Leeds"]
+
+
+def test_labels_given_before_the_answers_are_kept(client, new):
+    client.post(f"{new}/transform", json={"op": "variable", "name": "var1", "values": {"1": "Yes", "2": "No"}, "label": "Do you own a car?"})
+    put(client, new, 0, 0, text="Yes\n2\n")
+    v = client.get(new).json()["file"]["variables"][0]
+    assert v["values"] == {"1": "Yes", "2": "No"} and v["label"] == "Do you own a car?" and [r[0] for r in held(client, new)[1]] == [1, 2]
+
+
+def test_a_survey_that_was_opened_grows_the_same_way(client):
+    url = f"/files/{client.post('/files/paste', json={'text': 'q1\tq2\n1\tred\n2\tblue\n5\tred'}).json()['file']['id']}"
+    measure = client.get(url).json()["file"]["variables"][0]["measure"]
+    assert put(client, url, 3, 1, value="green")["say"] == "1 case added."
+    assert put(client, url, 0, 2, text="10\n20\n30\n40")["say"] == "Pasted 4 rows of 1 column. 1 variable added."
+    assert held(client, url) == (["q1", "q2", "var1"], [[1, "red", 10], [2, "blue", 20], [5, "red", 30], [None, "green", 40]])
+    assert client.get(url).json()["file"]["variables"][0]["measure"] == measure
+
+
+def test_cells_are_read_as_a_spreadsheet_copies_them():
+    assert cells_of('a\t"b\tc"\n\t\nd\n') == [["a", "b\tc"], ["", ""], ["d"]]
+    assert cells_of("one, two") == [["one, two"]] and cells_of(" \n") == []

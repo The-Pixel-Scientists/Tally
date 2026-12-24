@@ -16,7 +16,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import duck, opentext, survey, syntax, textfiles, waves
+from . import cells, duck, opentext, survey, syntax, textfiles, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1056,7 +1056,13 @@ def reorder_variables(meta, df, o):
 
 
 def set_cells(meta, df, o):
-    """Typed corrections: [{"row": 0-based, "var": name, "value": ...}]."""
+    """Typed corrections: [{"row": 0-based, "var": name, "value": ...}]. Or
+    at: {"row", "column"}, both 0-based, with a value to type there or text,
+    a block copied from a spreadsheet: what is past the last case or
+    variable is added (cells.py)."""
+    if isinstance(o.get("at"), dict):
+        pasted = isinstance(o.get("text"), str)
+        return cells.put(meta, df, o["at"], cells.cells_of(o["text"]) if pasted else [[str(o.get("value") or "")]], pasted)
     edits = o.get("cells") or []
     if not edits or len(edits) > 5000:
         raise Problem("Nothing to change." if not edits else "Too many changes at once.")
@@ -1066,22 +1072,7 @@ def set_cells(meta, df, o):
         n, row = e.get("var"), e.get("row")
         if n not in info or not isinstance(row, int) or not 0 <= row < len(out):
             raise Problem("That cell is not in this file.")
-        kind = info[n]["type"]
-        raw = e.get("value")
-        if raw is None or str(raw).strip() == "":
-            v = np.nan if kind == "number" else (pd.NaT if kind == "date" else None)
-        elif kind == "number":
-            try:
-                v = float(raw)
-            except (TypeError, ValueError):
-                raise Problem(f"{n} holds numbers; “{raw}” is not one.")
-        elif kind == "date":
-            v = pd.to_datetime(str(raw), errors="coerce", dayfirst=not re.match(r"^\d{4}-", str(raw)))
-            if pd.isna(v):
-                raise Problem(f"“{raw}” is not a date. Write it as 2026-12-08.")
-        else:
-            v = str(raw)
-        out.iloc[row, out.columns.get_loc(n)] = v
+        out.iloc[row, out.columns.get_loc(n)] = cells.read_value(info[n], e.get("value"))
     return {"df": out, "say": f"{len(edits)} value{'s' if len(edits) != 1 else ''} changed."}
 
 

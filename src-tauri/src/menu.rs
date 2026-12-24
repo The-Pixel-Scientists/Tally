@@ -44,6 +44,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("save", "Save"),
     ("preferences", "Preferences…"),
     ("undo", "Undo"),
+    ("new-file", "New Empty File"),
 ];
 
 const OPEN: &str = "open";
@@ -172,6 +173,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let file = SubmenuBuilder::new(app, "File")
         .item(&item(NEW_WINDOW, "New Window", Some("CmdOrCtrl+Shift+N"))?)
+        .item(&action("new-file")?)
         .item(&item(OPEN, "Open…", Some("CmdOrCtrl+O"))?)
         .item(&recent)
         .separator()

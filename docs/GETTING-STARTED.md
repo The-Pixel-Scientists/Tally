@@ -52,6 +52,9 @@ settles that from the whole file and tells you when there is something to know:
 To try Tally before using your own data, choose **Try the sample survey**. It is
 600 made-up respondents to a clinic survey, with labels on every question.
 
+To type your own answers in, from paper forms for example, choose **Start an empty
+file**. [Type or paste your data](#type-or-paste-your-data) says how.
+
 If a file looks too large for the memory on your computer, Tally says so before
 reading it, and you choose whether to go ahead.
 
@@ -68,6 +71,22 @@ reading it, and you choose whether to go ahead.
   button.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step.
+
+### Type or paste your data
+
+After the last case and the last variable there is always an empty one, marked
+with a plus. Type there and Tally adds it.
+
+- **Tab** goes across and **Enter** goes down, back to the column you began in.
+  Tab past the last variable, with nothing typed, starts the next case.
+- The first thing typed in a new variable settles its kind: numbers, dates or
+  words. Name it under **Variables**, and add its value labels there. After that
+  you can type either the code or its label.
+- **Paste** (Ctrl+V) puts a block copied from a spreadsheet in from the cell you
+  are on. In an empty file, headings on its first row become the variables'
+  names. One Undo takes the whole block back.
+- While the cases are sorted there is no empty case or variable. Press the
+  sorted heading until its arrow goes.
 
 The **Download** menu saves the data itself, for SPSS, Excel, R, Python or
 anything that reads CSV. It also makes a codebook, a description of the file
