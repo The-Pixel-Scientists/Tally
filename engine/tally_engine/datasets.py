@@ -607,7 +607,6 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 if use is None:
                     raise Problem("That database has no tables.")
                 df, details["notes"] = db.read(use)
-            df = _settled(df)
             if asked:
                 details["table"] = use
         elif ext in ("json", "jsonl", "ndjson"):

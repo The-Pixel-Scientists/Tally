@@ -115,6 +115,26 @@ def test_a_saved_query_that_never_ends_is_stopped(tmp_path, monkeypatch):
         read_upload(path, "loop.db", table="v")
 
 
+def test_a_saved_query_with_endless_rows_is_stopped(tmp_path, monkeypatch):
+    path = made(tmp_path / "loop.db", "CREATE VIEW v AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i, 'word' AS w FROM n")
+    monkeypatch.setattr(databases.memory, "available", lambda: 60_000_000)
+    with pytest.raises(Problem, match="more rows than this computer has the memory for: it was stopped after"):
+        read_upload(path, "loop.db", table="v")
+    monkeypatch.setattr(databases.memory, "available", lambda: 10 ** 12)
+    monkeypatch.setattr(databases, "LONGEST", 1)
+    with pytest.raises(Problem, match="saved query that took more than"):
+        read_upload(path, "loop.db", table="v")
+
+
+def test_codes_stay_codes_beside_an_empty_answer(tmp_path):
+    path = made(tmp_path / "codes.db", "CREATE TABLE a (postcode TEXT, long TEXT, age TEXT, score, town TEXT, none TEXT)",
+                ("INSERT INTO a VALUES (?, ?, ?, ?, ?, ?)", [("01234", "9007199254740993", "34", 1, "Leeds", ""), ("", "N/A", "", "", " ", ""), ("00077", "12", "51.5", 2.5, "York", None)]))
+    df = read_upload(path, "codes.db")[0]
+    assert df["postcode"].dropna().tolist() == ["01234", "00077"] and df["long"].dropna().tolist() == ["9007199254740993", "12"]
+    assert df["age"].dropna().tolist() == [34, 51.5] and df["score"].dropna().tolist() == [1, 2.5]
+    assert df["town"].dropna().tolist() == ["Leeds", "York"] and df["none"].isna().all()
+
+
 def test_a_long_table_comes_whole_whatever_its_columns_turn_into_on_the_way(tmp_path, monkeypatch):
     monkeypatch.setattr(databases, "ROWS", 2)
     path = made(tmp_path / "long.db", "CREATE TABLE a (n, id, said, none, late)",

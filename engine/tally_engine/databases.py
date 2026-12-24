@@ -8,12 +8,14 @@ runs with SQLite's own safe functions only, and not for ever."""
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 from pathlib import Path
 
 import pandas as pd
 
+from . import memory, textfiles
 from .readers import ReadError
 
 HEADER = b"SQLite format 3\x00"
@@ -21,6 +23,7 @@ DAMAGED = "That database is damaged, or another program was in the middle of wri
 LONGEST = 120                       # seconds a view may take
 ROWS = 50_000                       # read at a time, so the values are never all held twice
 MOST_TABLES = 500
+PLAIN = re.compile(r"-?(0|[1-9]\d{0,14})(\.\d+)?")      # a number written as a number is, and not a code such as 00077 or a long ID
 EXACT = 2 ** 53                     # a whole number past this loses its last figures as a number of Tally's
 
 
@@ -79,12 +82,15 @@ class Database:
 
     def read(self, table: str) -> tuple[pd.DataFrame, list[str]]:
         """One table, and what to say of what could not come with it."""
+        view = self.kinds[table] == "view"
+        held, room = 0, (memory.available() or memory.SMALLEST_UPLOAD * 4) // 3
         try:
             found = self.run(f"SELECT * FROM {quoted(table)}")
             names = _apart([str(c[0]) for c in found.description])
             parts, left = [], set()
             while rows := found.fetchmany(ROWS):
-                self._until = time.monotonic() + LONGEST
+                if not view:                            # a table ends, but a saved query may not, however fast its rows come
+                    self._until = time.monotonic() + LONGEST
                 part = {}
                 for name, values in zip(names, zip(*rows)):
                     kinds = set(map(type, values))              # a column of SQLite's can hold any mixture
@@ -97,6 +103,10 @@ class Database:
                     else:
                         part[name] = pd.Series(values, dtype="float64")
                 parts.append(pd.DataFrame(part, columns=names))
+                if view:
+                    held += int(parts[-1].memory_usage(deep=True).sum())
+                    if held > room:
+                        raise ReadError(f"“{table}” is a saved query with more rows than this computer has the memory for: it was stopped after {sum(map(len, parts)):,}. Open the tables it draws on instead.")
         except sqlite3.OperationalError as e:
             if "interrupted" in str(e):
                 raise ReadError(f"“{table}” is a saved query that took more than {LONGEST // 60} minutes. Open the tables it draws on instead.")
@@ -106,7 +116,7 @@ class Database:
         df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=names)
         for c in df.columns:                        # words in some rows and numbers in others, or an ID too long for a number: words throughout
             if df[c].dtype == object:
-                df[c] = pd.Series([_as_words(v) for v in df[c]], dtype=object)
+                df[c] = settle(c, pd.Series([_as_words(v) for v in df[c]], dtype=object))
         notes = []
         if left:
             df = df.drop(columns=list(left))
@@ -115,6 +125,22 @@ class Database:
         if self.unfinished:
             notes.append("Another program has this database open, and its latest changes are not in the file yet. Close that program and open the file again to have them.")
         return df, notes
+
+
+def settle(name: str, s: pd.Series) -> pd.Series:
+    """A column of words with those that mean "no answer" made missing. It is
+    numbers if every other one is written as a number, as a table made from
+    a CSV often holds them. If any is a code, all stay as they are."""
+    if s.dtype != object or not s.notna().any():
+        return s
+    said = s.dropna().str.strip()
+    none = said.isin(["", *textfiles.BLANKS, *textfiles.NONE])
+    rest = said[~none]
+    if len(rest) and rest.map(lambda v: bool(PLAIN.fullmatch(v))).all():
+        return pd.to_numeric(rest).astype("float64").reindex(s.index)
+    if len(rest) and pd.to_numeric(rest, errors="coerce").notna().all():
+        return s.mask(s.index.isin(none.index[none]))
+    return textfiles.settle(name, s, typed=True)
 
 
 def _as_words(v) -> str | None:
