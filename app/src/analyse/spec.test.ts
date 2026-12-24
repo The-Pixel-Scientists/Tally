@@ -42,7 +42,7 @@ describe('analysis rules', () => {
   });
 
   it('starts every option at its default', () => {
-    expect(defaults(procedure('frequencies'))).toEqual({ chart: 'bar', order: 'value', ci: false, statistics: false });
+    expect(defaults(procedure('frequencies'))).toEqual({ chart: 'bar', order: 'value', ci: false, hide: null, statistics: false });
   });
 
   it('shows an option only while its condition holds', () => {
