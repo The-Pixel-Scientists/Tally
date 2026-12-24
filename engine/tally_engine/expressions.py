@@ -357,8 +357,8 @@ def names_used(text: str) -> list[str]:
 
 
 def functions_used(text: str) -> set[str]:
-    """The functions a formula calls."""
-    return {n.func.id for n in ast.walk(parse(text)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    """The functions a formula calls, in small letters however they are typed."""
+    return {n.func.id.lower() for n in ast.walk(parse(text)) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
 
 
 def renamed(text: str, old: str, new: str) -> str:

@@ -52,6 +52,17 @@ def test_a_missing_code_that_is_copied_is_still_missing():
     assert got["known"]["q2"]["missing"] == [99.0]
 
 
+def test_a_missing_code_given_a_number_of_its_own_says_it_now_counts():
+    for into in ([], ["q2"]):
+        got, _ = change("recode", {"vars": ["q"], "into": into, "rules": [{"from": 99, "to": 9}, {"from": "else", "to": "copy"}]})
+        assert column(got, "q2" if into else "q") == [1, 2, 3, 9, None, 5, 5]
+        assert "1 case marked as missing before now counts as an answer in q" in got["say"]
+        # asked for in words, or given a code that is marked too
+        assert "counts as" not in change("recode", {"vars": ["q"], "into": into, "rules": [{"from": "missing", "to": 0}, {"from": "else", "to": "copy"}]})[0]["say"]
+    about = {"q": {"missing": [98.0, 99.0]}}
+    assert "counts as" not in change("recode", {"vars": ["q"], "rules": [{"from": 99, "to": 98}]}, about=about)[0]["say"]
+
+
 def test_codes_joined_have_all_their_labels_or_none():
     rules = [{"from": 1, "to": 1}, {"from": 5, "to": 1}]
     got, _ = change("recode", {"vars": ["q"], "into": ["q2"], "rules": rules})
@@ -187,6 +198,10 @@ def test_a_computed_variable_says_when_its_old_labels_may_not_fit():
     got, _ = change("compute", {"target": "z", "expr": "zscore(q)"}, **COUNTED)
     assert "leaves the filter and the weight aside; Standardise goes by them." in got["say"]
     assert change("compute", {"target": "z", "expr": "q + 1"}, **COUNTED)[0]["say"] == "z made."
+    assert "looks at every case" in change("compute", {"target": "z", "expr": "ZSCORE(q)"}, **COUNTED)[0]["say"]
+    assert "looks at every case" in change("compute", {"target": "z", "expr": "q", "if": "rank(q) < 3"}, **COUNTED)[0]["say"]
+    long = " + ".join(["q"] * 400)                                  # each fits the limit, and together they do not
+    assert change("compute", {"target": "z", "expr": long, "if": f"{long} > 0"}, **COUNTED)[0]["say"] == "z made."
 
 
 def test_ntile_never_parts_cases_with_the_same_value():
@@ -207,6 +222,9 @@ def test_stacking_keeps_missing_codes_out_of_the_answers():
     got, _ = change("restructure", {"vars": ["a", "b"]}, df, differ)
     assert got["new_file"]["df"]["value"].isna().sum() == 2 and "Values marked as missing are blank" in got["say"]
     assert "1 is “Yes” in a and “No” in b" in got["say"]
+    # a variable kept on every row is as it was, its own missing codes too
+    got, _ = change("restructure", {"id": ["r"], "vars": ["a", "b"]}, df.assign(r=[1.0, 9.0]), {**differ, "r": {"missing": [9.0]}})
+    assert got["new_file"]["df"]["r"].tolist() == [1, 1, 9, 9] and got["new_file"]["known"]["r"]["missing"] == [9.0]
 
 
 def test_renaming_a_variable_leaves_the_words_in_a_filter_alone():

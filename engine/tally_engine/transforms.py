@@ -134,7 +134,8 @@ def _compute_said(meta: dict, o: dict, target: str, value, cond) -> str:
                 said += f" {_cases(lands)} now {'has' if lands == 1 else 'have'} a value that is marked as missing in {target}."
         if var.get("values"):
             said += f" It still has the value labels it had, so check they fit the new values."
-    used = [f for f in WHOLE_FILE if f in functions_used(str(o.get("expr") or "") + (f" + ({o['if']})" if o.get("if") else ""))]
+    called = functions_used(str(o.get("expr"))) | (functions_used(str(o["if"])) if o.get("if") else set())
+    used = [f for f in WHOLE_FILE if f in called]
     left = " and ".join((["the filter"] if (meta.get("filter") or {}).get("expr") else []) + (["the weight"] if meta.get("weight") else []))
     if used and left:
         said += f" {used[0]}() looks at every case and leaves {left} aside; {WHOLE_FILE[used[0]]} goes by {'them' if ' and ' in left else 'it'}."
@@ -259,8 +260,12 @@ def _recoded(n: str, src: pd.Series, var: dict, raw: list, same: bool) -> dict:
     given = which.isin([i for i, r in enumerate(rules) if r.new])
     alone = which.isin([i for i, r in enumerate(rules) if r.new and r.kind == "else"]) & gone
     onto = given & ~gone & missing_mask(new, {**var, "type": "text" if text else "number"}) if same and var["type"] != "date" else gone & False
+    # marked codes given a value that is not marked: a rule for "missing" asks for that, one for 99 may not
+    loose = given & marked & which.isin([i for i, r in enumerate(rules) if r.kind == "value"]) & ~new.isin(missing)
+    if same and var["type"] != "date":
+        loose &= ~missing_mask(new, {**var, "type": "text" if text else "number"})
     return {
-        "values": out, "labels": values, "missing": missing, "wider": wider, "was": labels,
+        "values": out, "labels": values, "missing": missing, "wider": wider, "was": labels, "loose": count(loose),
         "unmet": [r.said() for i, r in enumerate(rules) if r.kind in ("value", "range") and not count(which == i)],
         "unruled": 0 if same else count((which < 0) & ~gone),
         "else": (count(alone), _typed(rules[int(which[alone].iloc[0])].to) if alone.any() else ""),
@@ -327,6 +332,9 @@ def _recode_said(done: dict, given: dict, same: bool) -> list[str]:
         blanks, to = d["else"]
         if blanks:
             said.append(f"“else” took in the {_cases(blanks)} with no answer too, now {to} in {n}. To keep them out, put a rule from missing to missing above it.")
+        if d["loose"]:
+            one = d["loose"] == 1
+            said.append(f"{_cases(d['loose'])} marked as missing before now {'counts as an answer' if one else 'count as answers'} in {n}. If {'it' if one else 'they'} should not, mark the new value as missing too.")
         if d["onto"]:
             said.append(f"{_cases(d['onto'])} in {n} now {'has' if d['onto'] == 1 else 'have'} a value that is marked as missing.")
         moved = [k for k, v in d["labels"].items() if same and k not in given and d["was"].get(k) != v]
@@ -1044,7 +1052,7 @@ def restructure(meta, df, o):
         index_name = _name(o.get("index_name") or "index", set(ids))
         value_name = _name(o.get("value_name") or "value", set(ids) | {index_name})
         labels, marks, said = _stacked(df, info, names)
-        long = (df[ids + names] if marks is not None else apply_missing(df[ids + names], meta)).melt(id_vars=ids, value_vars=names, var_name="__which", value_name=value_name)
+        long = df[ids].join(df[names] if marks is not None else apply_missing(df[names], meta)).melt(id_vars=ids, value_vars=names, var_name="__which", value_name=value_name)
         long[index_name] = long["__which"].map({n: float(i + 1) for i, n in enumerate(names)})
         long = long[ids + [index_name, value_name]]
         if ids:
