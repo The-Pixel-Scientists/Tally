@@ -195,5 +195,7 @@ def run_shown(code: str, df: pd.DataFrame) -> dict:
     said = 'pd.read_csv("your-file.csv")'
     assert said in code
     space = {"DF": df}
+    # The text is the code Tally itself wrote for the result under test, on data made by the test.
+    # nosemgrep: python.lang.security.audit.exec-detected.exec-detected
     exec(compile(code.replace(said, "DF"), "shown", "exec"), space)
     return space
