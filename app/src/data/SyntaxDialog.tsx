@@ -12,6 +12,7 @@ import type { DataFile, SyntaxLook } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { plural, t } from '../i18n/index.ts';
+import { useRefused } from '../ui/Refused.tsx';
 
 /** SPSS saves syntax as UTF-8, or in Windows' own letters in older versions. */
 async function words(file: File): Promise<string> {
@@ -34,6 +35,7 @@ export function SyntaxDialog({ file, onClose }: { file: DataFile; onClose: () =>
   const chooser = useRef<HTMLInputElement>(null);
   const current = look?.of === text ? look : null;
   const ready = (current?.found?.done.length ?? 0) > 0;
+  const { refuse, refused } = useRefused(ready ? null : !text.trim() ? t('Type or paste some syntax first.') : !current ? t('Still reading it.') : t('There is nothing here for Tally to do.'));
 
   useEffect(() => {
     if (!engine || !text.trim()) return;
@@ -52,7 +54,8 @@ export function SyntaxDialog({ file, onClose }: { file: DataFile; onClose: () =>
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || saving) return;
+    if (!ready) return refuse();
+    if (saving) return;
     setSaving(true);
     const ok = await transform({ op: 'syntax', text });
     setSaving(false);
@@ -68,6 +71,7 @@ export function SyntaxDialog({ file, onClose }: { file: DataFile; onClose: () =>
       wide
       actions={
         <>
+          {refused}
           <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button variant="primary" type="submit" form={`${id}-form`} aria-disabled={!ready || saving || undefined}>
             {saving ? t('Working…') : t('Use the syntax')}

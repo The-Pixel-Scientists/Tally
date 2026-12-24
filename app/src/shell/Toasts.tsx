@@ -96,12 +96,13 @@ export function Toasts() {
       data-placement={dialogOpen ? 'top' : 'bottom'}
       className={cx('pointer-events-none fixed right-5 z-[60] flex flex-col items-end gap-2 [&_li]:pointer-events-auto', dialogOpen ? 'top-5' : 'bottom-5')}
     >
-      <ul role="alert" className="flex flex-col gap-2">
+      {/* aria-live is said outright although the roles imply it: an open dialog hides everything else from a screen reader but what has it. */}
+      <ul role="alert" aria-live="assertive" className="flex flex-col gap-2">
         {failures.map((t) => (
           <One key={t.id} toast={t} onDone={() => dismiss(t.id)} onAct={() => act(t.id)} />
         ))}
       </ul>
-      <ul role="status" className="flex flex-col gap-2">
+      <ul role="status" aria-live="polite" className="flex flex-col gap-2">
         {others.map((t) => (
           <One key={t.id} toast={t} onDone={() => dismiss(t.id)} onAct={() => act(t.id)} />
         ))}

@@ -14,6 +14,7 @@ import { cx } from '../fairfold/cx.ts';
 import { useStore } from '../app/store.tsx';
 import type { OutputItem, OwnItem } from '../engine/types.ts';
 import { movedSection } from './sections.ts';
+import { useFocusBack } from '../ui/focusBack.ts';
 import { Icon } from '../ui/icons.tsx';
 import { RichText } from './RichText.tsx';
 import { plural, t } from '../i18n/index.ts';
@@ -190,6 +191,8 @@ export function SectionButtons({ id, name, items, onMove }: { id: string; name: 
 export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: ReactNode; onDelete: () => void }) {
   const { editReportItem } = useStore();
   const [editing, setEditing] = useState(false);
+  const edit = useRef<HTMLButtonElement>(null);
+  useFocusBack(editing, edit);
   const name = item.kind === 'heading' ? t('the heading “{text}”', { text: item.text }) : t('the note');
 
   return (
@@ -215,7 +218,7 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
           )}
           <div className="flex gap-1">
             {tools}
-            <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Edit {name}', { name })}>
+            <button ref={edit} type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Edit {name}', { name })}>
               {t('Edit')}
             </button>
             <button type="button" onClick={onDelete} className={cx(quietButton, 'hover:bg-danger-soft hover:text-danger')}>
@@ -233,6 +236,10 @@ export function OwnItemView({ item, tools, onDelete }: { item: OwnItem; tools: R
 export function ResultNote({ id, title, note }: { id: string; title: string; note: string | undefined }) {
   const { editReportItem } = useStore();
   const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  // The button that stands where the editor was: Add a note, or Edit. The keyboard goes back to it.
+  const button = useRef<HTMLButtonElement>(null);
+  useFocusBack(editing || removing, button);
 
   if (editing)
     return (
@@ -254,7 +261,7 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
   if (!note)
     return (
       <div>
-        <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Add a note on {title}', { title })}>
+        <button ref={button} type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Add a note on {title}', { title })}>
           <Icon name="plus" />
           {t('Add a note')}
         </button>
@@ -265,10 +272,13 @@ export function ResultNote({ id, title, note }: { id: string; title: string; not
     <aside aria-label={t('Your note on {title}', { title })} className="flex flex-wrap items-start justify-between gap-3 border-l-4 border-accent bg-accent-soft/40 py-2 pr-2 pl-4">
       <RichText text={note} />
       <div className="flex gap-1">
-        <button type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Edit the note on {title}', { title })}>
+        <button ref={button} type="button" className={quietButton} onClick={() => setEditing(true)} aria-label={t('Edit the note on {title}', { title })}>
           {t('Edit')}
         </button>
-        <button type="button" className={cx(quietButton, 'hover:bg-danger-soft hover:text-danger')} onClick={() => void editReportItem(id, { note: '' })}>
+        <button type="button" className={cx(quietButton, 'hover:bg-danger-soft hover:text-danger')} onClick={() => {
+            setRemoving(true);
+            void editReportItem(id, { note: '' }).finally(() => setRemoving(false));
+          }}>
           <Icon name="trash" />
           <span className="sr-only">{t('Remove the note on {title}', { title })}</span>
         </button>

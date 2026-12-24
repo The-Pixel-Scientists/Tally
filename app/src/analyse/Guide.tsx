@@ -8,7 +8,8 @@
 // mode is a preference; from here, a recommendation's full settings open
 // filled in, and Back returns to the guide where it was.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
@@ -99,6 +100,7 @@ export function Guide() {
                       {done ? <Icon name="check" className="size-3" /> : i + 1}
                     </span>
                     {tr(s.label)}
+                    {done && <span className="sr-only">{t('(done)')}</span>}
                   </button>
                   {i < STEPS.length - 1 && <span aria-hidden="true" className="h-px w-5 bg-divider" />}
                 </li>
@@ -359,9 +361,23 @@ function Cautions({ goal, saidBelow = false }: { goal: Goal; saidBelow?: boolean
   );
 }
 
+/** The step's heading has the keyboard while the test is looked for, so what was found is said when it comes. */
 function Choose({ goal }: { goal: Goal }) {
-  const { catalogue, run, chooseProcedure, engine } = useStore();
   const found = useSuggestions(goal);
+  const best = found?.find((s) => s.best) ?? found?.[0];
+  return (
+    <>
+      <p role="status" className={found ? 'sr-only' : 'text-muted'}>
+        {!found ? t('Finding the test that fits…') : best ? (best.best ? t('Recommended: {test}.', { test: tr(best.title) }) : t('The nearest fit: {test}.', { test: tr(best.title) })) : t('No test fits these variables yet')}
+      </p>
+      {found && <Found goal={goal} found={found} />}
+    </>
+  );
+}
+
+function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
+  const { catalogue, run, chooseProcedure, engine } = useStore();
+  const best = useRef<HTMLHeadingElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   // What the person has decided for each test that asks first, such as an equivalence test's margin (#346).
@@ -369,9 +385,8 @@ function Choose({ goal }: { goal: Goal }) {
   const [tried, setTried] = useState(false);
   const asking = useRef<HTMLDivElement>(null);
 
-  const featured = useMemo(() => found?.find((s) => s.procedure === picked) ?? found?.find((s) => s.best) ?? found?.[0] ?? null, [found, picked]);
+  const featured = useMemo(() => found.find((s) => s.procedure === picked) ?? found.find((s) => s.best) ?? found[0] ?? null, [found, picked]);
   if (!catalogue) return null;
-  if (found === null) return <p className="text-muted">{t('Finding the test that fits…')}</p>;
   if (!featured) {
     return (
       <div className="flex max-w-3xl flex-col gap-4">
@@ -395,6 +410,14 @@ function Choose({ goal }: { goal: Goal }) {
   const expert = (s: Suggestion) => {
     chooseProcedure(s.procedure, { slots: s.slots, options: s === featured ? chosen : s.options });
   };
+  // The test chosen moves to the top and its button goes, so the keyboard follows it there.
+  const use = (id: string) => {
+    flushSync(() => {
+      setPicked(id);
+      setTried(false);
+    });
+    best.current?.focus();
+  };
   const others = found.filter((s) => s !== featured);
   const lists = [
     { id: 'others', title: t('Other tests that fit'), tests: others.filter((s) => !s.refused) },
@@ -406,7 +429,7 @@ function Choose({ goal }: { goal: Goal }) {
       <Cautions goal={goal} saidBelow={Boolean(featured.refused)} />
       <section aria-labelledby="best" className="flex flex-col gap-3 rounded-xl border border-divider bg-surface p-5 shadow-(--shadow-raised)">
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">{picked ? t('Your choice') : featured.best ? t('Recommended') : t('The nearest fit')}</p>
-        <h2 id="best" className="text-xl font-semibold tracking-tight">
+        <h2 ref={best} id="best" tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">
           {tr(featured.title)}
         </h2>
         <p {...fromEngine(featured.why)} />
@@ -477,7 +500,7 @@ function Choose({ goal }: { goal: Goal }) {
                   <span className="font-semibold">{tr(s.title)}</span>
                   <span className="text-sm text-muted" {...fromEngine(s.refused ?? s.why)} />
                 </div>
-                <Button onClick={() => (setPicked(s.procedure), setTried(false))}>{t('Use this instead')}</Button>
+                <Button aria-label={t('Use this instead: {test}', { test: tr(s.title) })} onClick={() => use(s.procedure)}>{t('Use this instead')}</Button>
               </li>
             ))}
           </ul>
@@ -490,6 +513,11 @@ function Choose({ goal }: { goal: Goal }) {
 function Footer({ goal }: { goal: Goal | null }) {
   const { guide, setGuide } = useStore();
   const go = (step: GuideState['step']) => setGuide({ ...guide, step });
+  const missing = useId();
+  // Counts the presses made before the step was finished, so each is answered.
+  const [asked, setAsked] = useState(0);
+  useEffect(() => setAsked(0), [guide.step]);
+  const short = goal?.roles.find((r) => (guide.slots[r.id] ?? []).length < r.min);
   const ready = goal !== null && goal.roles.every((r) => (guide.slots[r.id] ?? []).length >= r.min);
   const back = { goal: null, variables: 'goal', look: 'variables', choose: goal?.roles.length ? 'look' : 'goal' }[guide.step] as GuideState['step'] | null;
   const next = guide.step === 'variables' ? ({ step: 'look', label: t('Look at these variables'), ok: ready } as const) : guide.step === 'look' ? ({ step: 'choose', label: t('Find the right test'), ok: ready } as const) : null;
@@ -505,8 +533,21 @@ function Footer({ goal }: { goal: Goal | null }) {
       )}
       {next && (
         <div className="flex items-center gap-3">
-          {!next.ok && goal && <span className="text-sm text-muted">{t('{role}: add a variable.', { role: tr(goal.roles.find((r) => (guide.slots[r.id] ?? []).length < r.min)?.label ?? '') })}</span>}
-          <Button variant="primary" aria-disabled={!next.ok || undefined} onClick={() => next.ok && go(next.step)}>
+          {!next.ok && short && (
+            <span key={asked} id={missing} role={asked ? 'alert' : undefined} className={cx('text-sm', asked ? 'font-medium text-danger' : 'text-muted')}>
+              {t('{role}: add a variable.', { role: tr(short.label) })}
+            </span>
+          )}
+          <Button
+            variant="primary"
+            aria-disabled={!next.ok || undefined}
+            aria-describedby={next.ok ? undefined : missing}
+            onClick={() => {
+              if (next.ok) return go(next.step);
+              setAsked((n) => n + 1);
+              if (short) document.querySelector<HTMLButtonElement>(`[data-add-to="${short.id}"]`)?.focus();
+            }}
+          >
             {next.label}
           </Button>
         </div>

@@ -4,7 +4,8 @@
 // from the engine's catalogue, so a new analysis in the engine appears here
 // with no change to the interface.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 
 import { hintAfterClick, learnt } from '../app/hints.ts';
 import { Button } from '../fairfold/Button.tsx';
@@ -18,7 +19,7 @@ import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { OptionField } from './OptionField.tsx';
 import { GroupsField } from './GroupsField.tsx';
 import { TargetsField } from './TargetsField.tsx';
-import { crossed, defaults, missing, RECORDED, shown, toRun } from './spec.ts';
+import { crossed, defaults, emptySlot, missing, RECORDED, shown, toRun } from './spec.ts';
 import { Guide } from './Guide.tsx';
 import { SlotPicker } from './SlotPicker.tsx';
 import { SpecWarnings } from './SpecWarnings.tsx';
@@ -27,7 +28,7 @@ import { Presets } from './Presets.tsx';
 import { startingOptions } from './presets.ts';
 import { usePreview } from './usePreview.ts';
 import { NotLoaded } from '../shell/EngineWait.tsx';
-import { rich, t, tr, useLanguage } from '../i18n/index.ts';
+import { plural, rich, t, tr, useLanguage } from '../i18n/index.ts';
 
 export { RECORDED } from './spec.ts';
 
@@ -38,6 +39,10 @@ export function AnalyseWorkspace() {
   const narrow = useNarrow();
   // The analysis to put focus back on when a narrow window returns to the list.
   const back = useRef<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const finder = useRef<HTMLInputElement>(null);
+  // The list is one stop for Tab, at the analysis last reached in it; the arrow keys move along it.
+  const [reached, setReached] = useState<string | null>(null);
   const procedure = catalogue?.procedures.find((p) => p.id === procedureId) ?? null;
 
   const groups = useMemo(() => {
@@ -52,6 +57,36 @@ export function AnalyseWorkspace() {
       }))
       .filter((g) => g.procedures.length > 0);
   }, [catalogue, query, language]);
+
+  const listed = groups.flatMap((g) => g.procedures);
+  const stop = [reached, procedureId].find((id) => listed.some((p) => p.id === id)) ?? listed[0]?.id;
+  // What Enter opens from the search: the analysis named most like the words typed, before one that only mentions them.
+  const words = query.trim().toLowerCase();
+  const best = words ? (listed.find((p) => tr(p.title).toLowerCase().startsWith(words)) ?? listed.find((p) => tr(p.title).toLowerCase().includes(words)) ?? listed[0]) : undefined;
+
+  const buttons = () => [...(list.current?.querySelectorAll<HTMLButtonElement>('button[data-analysis]') ?? [])];
+
+  function onListKey(e: KeyboardEvent) {
+    const all = buttons();
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    if (to < 0) finder.current?.focus();
+    else all[Math.min(to, all.length - 1)]?.focus();
+  }
+
+  function onFinderKey(e: KeyboardEvent) {
+    // Enter also ends a word being composed, in Japanese for one: that is not a choice.
+    if (e.key === 'Enter' && best && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      chooseProcedure(best.id);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      (buttons().find((b) => b.dataset.analysis === (best?.id ?? stop)) ?? buttons()[0])?.focus();
+    }
+  }
 
   if (!catalogue) return <NotLoaded what={t('The list of analyses')} />;
   if (mode !== 'expert') {
@@ -95,10 +130,14 @@ export function AnalyseWorkspace() {
           <label className="flex min-h-control items-center gap-2 rounded-md border border-edge bg-surface px-2.5 shadow-(--shadow-raised) focus-within:outline-(length:--focus-ring-width) focus-within:outline-offset-(length:--focus-ring-offset) focus-within:outline-focus focus-within:outline-solid">
             <Icon name="search" className="text-muted" />
             <span className="sr-only">{t('Find an analysis')}</span>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Find among {n} analyses', { n: catalogue.procedures.length })} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" />
+            <input ref={finder} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onFinderKey} placeholder={t('Find among {n} analyses', { n: catalogue.procedures.length })} className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" />
           </label>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+        <p role="status" className="sr-only">
+          {best && plural(listed.length, '{n} analysis found. Enter opens {name}.', '{n} analyses found. Enter opens {name}.', { name: tr(best.title) })}
+          {words && !best && t('No analysis matches “{query}”.', { query })}
+        </p>
+        <div ref={list} onKeyDown={onListKey} className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
           {groups.map(({ family, procedures }) => (
             <section key={family.id} aria-labelledby={`family-${family.id}`} className="mb-4">
               <h2 id={`family-${family.id}`} className="px-2.5 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
@@ -112,6 +151,9 @@ export function AnalyseWorkspace() {
                     <li key={p.id}>
                       <button
                         type="button"
+                        data-analysis={p.id}
+                        tabIndex={p.id === stop ? 0 : -1}
+                        onFocus={() => setReached(p.id)}
                         ref={(el) => {
                           if (el && back.current === p.id) {
                             back.current = null;
@@ -126,6 +168,11 @@ export function AnalyseWorkspace() {
                         )}
                       >
                         <span className="flex-1">{tr(p.title)}</span>
+                        {p === best && !current && (
+                          <span aria-hidden="true">
+                            <Kbd>Enter</Kbd>
+                          </span>
+                        )}
                         {replay && (
                           <span className="size-1.5 rounded-full bg-success" title={t('Has a recorded answer')}>
                             <span className="sr-only">{t('Has a recorded answer')}</span>
@@ -190,6 +237,10 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   const [options, setOptions] = useState<Record<string, OptionValue>>(() => ({ ...defaults(procedure), ...known(procedure, startingOptions(procedure.id)), ...structuredClone(filled?.options ?? {}) }));
   const [running, setRunning] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const status = useId();
+  // Run was pressed before the analysis had what it needs: counted, so each press is answered.
+  const [asked, setAsked] = useState(0);
 
   useEffect(() => {
     heading.current?.focus();
@@ -212,8 +263,16 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
 
   const visible = procedure.options.filter((o) => shown(o, options));
 
+  /** Says what is missing, and puts the keyboard on the box that wants it. */
+  function askFor() {
+    setAsked((n) => n + 1);
+    const slot = emptySlot(procedure, slots);
+    if (slot) form.current?.querySelector<HTMLButtonElement>(`[data-add-to="${slot}"]`)?.focus();
+  }
+
   return (
     <form
+      ref={form}
       className="flex min-h-0 flex-1 flex-col"
       onKeyDown={(e) => {
         if (e.key === 'Escape' && running && cancelRun) {
@@ -228,7 +287,8 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
       }}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!needs && !running) void submit();
+        if (needs) askFor();
+        else if (!running) void submit();
       }}
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -304,7 +364,8 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
       </div>
 
       <footer data-toasts-clear className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t border-divider bg-canvas/60 px-7 py-3">
-        <p className="mr-auto text-sm text-muted" role="status">
+        {/* The key makes a second press say it again. */}
+        <p key={needs ? asked : 0} id={status} className={cx('mr-auto text-sm', needs && asked ? 'font-medium text-danger' : 'text-muted')} role={needs && asked ? 'alert' : 'status'}>
           {needs ?? (cannotReplay ? t('There is no recorded answer for this analysis. It runs once the engine is connected.') : t('Ready to run.'))}
         </p>
         <Button
@@ -331,7 +392,7 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
             {t('Cancel')}
           </Button>
         )}
-        <Button variant="primary" type="submit" onClick={(e) => hintAfterClick('run', e)} aria-disabled={needs !== null || running || undefined} aria-keyshortcuts={`${modKey === '⌘' ? 'Meta' : 'Control'}+Enter`}>
+        <Button variant="primary" type="submit" onClick={(e) => hintAfterClick('run', e)} aria-disabled={needs !== null || running || undefined} aria-describedby={needs ? status : undefined} aria-keyshortcuts={`${modKey === '⌘' ? 'Meta' : 'Control'}+Enter`}>
           <Icon name="run" />
           {running ? t('Running…') : t('Run {analysis}', { analysis: tr(procedure.title) })}
         </Button>

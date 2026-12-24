@@ -35,6 +35,9 @@ export function ReportWorkspace() {
   const cards = useRef(new Map<string, HTMLElement>());
   const scroller = useRef<HTMLDivElement>(null);
   const outline = useRef<HTMLElement>(null);
+  const emptied = useRef<HTMLHeadingElement>(null);
+  const removedLast = useRef(false);
+  const adder = useRef<HTMLButtonElement | null>(null);
   // The result in view: the last one whose top has passed the top of the report.
   const [current, setCurrent] = useState<string | null>(focusResult);
 
@@ -79,14 +82,17 @@ export function ReportWorkspace() {
   function remove(id: string) {
     const at = output.findIndex((r) => r.id === id);
     const next = output[at + 1] ?? output[at - 1];
+    removedLast.current = !next;
     void deleteResult(id);
-    // Focus goes to the neighbour, or to the outline when nothing is left.
-    requestAnimationFrame(() => {
-      const el = next && cards.current.get(next.id);
-      if (el) el.focus();
-      else outline.current?.focus();
-    });
+    // Focus goes to the neighbour. When nothing is left, the effect below puts it on what the page says then.
+    if (next) requestAnimationFrame(() => (cards.current.get(next.id) ?? outline.current)?.focus());
   }
+
+  useEffect(() => {
+    if (output.length > 0 || !removedLast.current) return;
+    removedLast.current = false;
+    emptied.current?.focus();
+  }, [output.length]);
 
   function jump(id: string) {
     const el = cards.current.get(id);
@@ -116,7 +122,8 @@ export function ReportWorkspace() {
   }
 
   /** Opens the editor for a new heading or note just after the item being read. */
-  function startAdding(kind: OwnItem['kind']) {
+  function startAdding(kind: OwnItem['kind'], from: HTMLButtonElement) {
+    adder.current = from;
     setAdding({ kind, after: current ?? output.at(-1)?.id ?? null });
   }
 
@@ -137,7 +144,10 @@ export function ReportWorkspace() {
           requestAnimationFrame(() => cards.current.get(made.id)?.focus());
           return true;
         }}
-        onCancel={() => setAdding(null)}
+        onCancel={() => {
+          setAdding(null);
+          adder.current?.focus();
+        }}
       />
     </div>
   );
@@ -146,7 +156,7 @@ export function ReportWorkspace() {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
         <Icon name="report" className="size-8 text-muted" />
-        <h1 className="text-xl font-semibold">{t('No results yet')}</h1>
+        <h1 ref={emptied} tabIndex={-1} className="text-xl font-semibold outline-none">{t('No results yet')}</h1>
         <p className="max-w-sm text-muted">{t('Each analysis you run is kept here with its tables, charts and the script that repeats it. You can also start from a template of headings, or repeat the analyses of another file on this one.')}</p>
         <div className="flex gap-2">
           <Button variant="primary" onClick={() => setWorkspace('analyse')}>
@@ -177,11 +187,11 @@ export function ReportWorkspace() {
           }
           actions={
             <>
-              <Button onClick={() => startAdding('heading')}>
+              <Button onClick={(e) => startAdding('heading', e.currentTarget)}>
                 <Icon name="plus" />
                 {t('Heading')}
               </Button>
-              <Button onClick={() => startAdding('note')}>
+              <Button onClick={(e) => startAdding('note', e.currentTarget)}>
                 <Icon name="plus" />
                 {t('Note')}
               </Button>

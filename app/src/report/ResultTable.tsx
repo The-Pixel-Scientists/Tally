@@ -31,6 +31,12 @@ export function ResultTable({ block }: { block: TableBlock }) {
   // The first column names the rows, so it reads from the left whatever it holds.
   const numeric = block.columns.map((c, i) => i > 0 && c.format !== 'text');
   const titleId = useId();
+  // A merged table names each group once, over the rows of it. The rows under it say the group again to a screen
+  // reader, and what they hold ("% within c") names them too, so no row is read as figures alone.
+  const merged = block.columns[0]?.merge === true;
+  const group: string[] = [];
+  if (merged) cells.forEach((row, r) => group.push(row[0] || (group[r - 1] ?? '')));
+  const names = merged && numeric[1] === false ? 2 : 1;
   const spannerFrom = block.spanner ? block.columns.findIndex((c, i) => i > 0 && c.format !== 'text') : -1;
 
   return (
@@ -74,7 +80,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
                     {sortable ? (
                       <SortButton label={c.label} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={numeric[i]} wrap={WRAP[i ? 'heading' : 'first']} />
                     ) : (
-                      <span className={WRAP[i ? 'heading' : 'first']}>{c.label}</span>
+                      <span className={cx('relative', WRAP[i ? 'heading' : 'first'])}>{c.label || (i < names && <span className="sr-only">{t('What the row holds')}</span>)}</span>
                     )}
                   </th>
                 );
@@ -90,19 +96,19 @@ export function ResultTable({ block }: { block: TableBlock }) {
               return (
                 <tr key={r} className={cx('group hover:bg-canvas', total && 'font-semibold')}>
                   {row.map((text, i) => {
-                    const Cell = i === 0 ? 'th' : 'td';
+                    const Cell = i < names ? 'th' : 'td';
                     return (
                       <Cell
                         key={i}
-                        {...(i === 0 ? { scope: 'row' } : {})}
+                        {...(i < names ? { scope: 'row' } : {})}
                         className={cx(
                           'px-4 py-1.5 whitespace-nowrap first:pl-0',
-                          i === 0 ? 'sticky left-0 z-10 bg-surface text-left font-medium group-hover:bg-canvas' : '',
+                          i === 0 ? 'sticky left-0 z-10 bg-surface text-left font-medium group-hover:bg-canvas' : i < names && !total ? 'font-normal' : '',
                           numeric[i] ? 'text-right' : 'text-left',
                           firstTotal ? 'border-t border-ink/60' : groupStart ? 'border-t border-divider' : '',
                         )}
                       >
-                        {i === 0 ? <span className={WRAP.first}>{text}</span> : text}
+                        {i === 0 ? <span className={WRAP.first}>{text || (group[r] && <span className="sr-only">{group[r]}</span>)}</span> : text}
                       </Cell>
                     );
                   })}

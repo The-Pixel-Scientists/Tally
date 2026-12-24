@@ -34,10 +34,10 @@ export function contextWords(c: ResultContext | undefined): string[] {
   return words;
 }
 
-export function BlockView({ block, lead, editing }: { block: Block; lead: boolean; editing?: ChartEditing }) {
+export function BlockView({ block, lead, id, editing }: { block: Block; lead: boolean; /** For the sentence a result is described by. */ id?: string; editing?: ChartEditing }) {
   switch (block.type) {
     case 'sentence':
-      return <p lang={ENGINE_LANGUAGE} className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
+      return <p id={id} lang={ENGINE_LANGUAGE} className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
     case 'heading':
       return <h3 lang={ENGINE_LANGUAGE} className="text-lg font-semibold tracking-tight">{block.text}</h3>;
     case 'text':
@@ -99,6 +99,8 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
       tabIndex={-1}
       onKeyDown={onKeyDown}
       aria-labelledby={`result-${result.id}-title`}
+      // Focus comes here when an analysis has run, so a screen reader says what was found and not only which analysis it was.
+      aria-describedby={firstSentence >= 0 ? `result-${result.id}-found` : undefined}
       className={cx(
         'tally-reading flex scroll-mt-6 flex-col gap-6 rounded-lg border bg-surface p-7 shadow-(--shadow-raised) transition-[border-color,box-shadow] duration-(--motion-normal) outline-none',
         highlight ? 'border-edge ring-4 ring-accent-soft' : 'border-divider',
@@ -159,6 +161,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
           key={i}
           block={result.blocks[i]!}
           lead={i === firstSentence}
+          id={i === firstSentence ? `result-${result.id}-found` : undefined}
           editing={result.blocks[i]!.type === 'chart' ? { edits: result.chart_edits?.[String(i)], save: (edits) => editReportItem(result.id, { chart: i, edits }) } : undefined}
         />
       ))}

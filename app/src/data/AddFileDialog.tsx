@@ -14,6 +14,7 @@ import type { DataFile, LineUp, LineUpAsk } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { msg, plural, t, tr } from '../i18n/index.ts';
+import { useRefused } from '../ui/Refused.tsx';
 
 const PAUSE = 300; // after the last change, before the engine is asked
 const input = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm font-normal';
@@ -51,6 +52,21 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const asks = how === 'add_cases' && enough ? (look?.found?.asks ?? []) : [];
   const open = asks.filter((a) => a.must && !a.options.includes(answers[a.var] as never));
   const ready = enough && current?.found !== undefined && open.length === 0;
+  const { refuse, refused } = useRefused(
+    ready
+      ? null
+      : others.length === 0
+        ? t('Open the other file first.')
+        : other === ''
+          ? t('Choose the file to add from.')
+          : !enough
+            ? t('Choose a variable to match the cases on.')
+            : !current
+              ? t('Still comparing the files.')
+              : open.length > 0
+                ? t('Say what each code with another label is.')
+                : t('These two cannot be put together as they are.'),
+  );
 
   useEffect(() => {
     if (!engine || !enough) return;
@@ -76,7 +92,8 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!ready || saving) return;
+    if (!ready) return refuse();
+    if (saving) return;
     setSaving(true);
     const ok = await transform({ op: 'merge', ...body });
     setSaving(false);
@@ -94,6 +111,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
       wide
       actions={
         <>
+          {refused}
           <Button onClick={onClose}>{t('Cancel')}</Button>
           <Button variant="primary" type="submit" form={`${id}-form`} aria-disabled={!ready || saving || undefined}>
             {saving ? t('Working…') : t('Add')}

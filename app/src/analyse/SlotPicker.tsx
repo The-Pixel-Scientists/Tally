@@ -82,6 +82,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
             <button
               ref={trigger}
               type="button"
+              data-add-to={slot.id}
               disabled={full}
               aria-label={chosen.length ? t('Add another to {slot}', { slot: tr(slot.label) }) : t('Add a variable to {slot}', { slot: tr(slot.label) })}
               className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-accent hover:bg-accent-soft disabled:hidden"

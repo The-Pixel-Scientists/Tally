@@ -69,7 +69,20 @@ export function shortcutGroups(desktop: boolean): ShortcutGroup[] {
     },
     {
       title: t('In an analysis'),
-      shortcuts: [{ keys: [mod, 'Enter'], does: t('Run the analysis') }],
+      shortcuts: [
+        { keys: [mod, 'Enter'], does: t('Run the analysis') },
+        { keys: ['↑', '↓'], does: t('Move along the list of analyses') },
+        { keys: ['Enter'], does: t('In Find an analysis, open the closest match') },
+      ],
+    },
+    {
+      title: t('In the Report'),
+      shortcuts: [
+        { keys: [isMac ? '⌥' : 'Alt', '↑', '↓'], does: t('Move the result, heading or note you are on') },
+        { keys: [isMac ? '⌥' : 'Alt', 'Shift', '↑', '↓'], does: t('Move a heading with everything under it') },
+        { keys: [mod, 'Enter'], does: t('Keep the note you are writing') },
+        { keys: ['Esc'], does: t('Leave the note as it was') },
+      ],
     },
   ];
 }
