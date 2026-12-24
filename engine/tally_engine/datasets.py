@@ -37,14 +37,14 @@ import re
 import unicodedata
 import secrets
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from . import memory, readers
+from . import memory, readers, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -181,11 +181,15 @@ def tidy_frame(df: pd.DataFrame) -> pd.DataFrame:
             s = s.astype("float64")
         elif pd.api.types.is_datetime64_any_dtype(s):
             s = pd.to_datetime(s).dt.tz_localize(None) if getattr(s.dt, "tz", None) is not None else s
+        elif pd.api.types.is_integer_dtype(s) and len(s) and s.notna().any() and max(abs(int(s.min())), abs(int(s.max()))) > textfiles.WHOLE:
+            # An ID too long to hold as a number: two of them would become the same one.
+            s = s.astype("Int64" if int(s.max()) < 2 ** 63 else "UInt64").astype("str").where(s.notna(), None)
         elif pd.api.types.is_numeric_dtype(s):
             s = pd.to_numeric(s, errors="coerce").astype("float64")
+            s = s.mask(np.isinf(s)) if np.isinf(s.to_numpy()).any() else s
         elif isinstance(s.dtype, pd.CategoricalDtype):
             s = s.astype("str").where(s.notna(), None)
-        elif pd.api.types.infer_dtype(s, skipna=True) == "string":
+        elif (kinds := pd.api.types.infer_dtype(s, skipna=True)) == "string":
             # Text and nothing else, the usual case: the same as the general
             # way below, done on the whole column at once (a million cases
             # took seconds a column the other way).
@@ -195,7 +199,9 @@ def tidy_frame(df: pd.DataFrame) -> pd.DataFrame:
             blank = s.isna().to_numpy() | s.str.strip().eq("").fillna(False).to_numpy(dtype=bool)
             s = s.astype("str").where(~blank)
         else:
-            if s.map(lambda v: isinstance(v, (dt.date, dt.datetime, pd.Timestamp)) or v is None or (isinstance(v, float) and math.isnan(v))).all() and s.notna().any():
+            if kinds == "boolean" and s.notna().any():          # yes and no with a gap, as one without a gap is read above
+                s = s.astype("float64")
+            elif s.map(lambda v: isinstance(v, (dt.date, dt.datetime, pd.Timestamp)) or v is None or (isinstance(v, float) and math.isnan(v))).all() and s.notna().any():
                 s = pd.to_datetime(s, errors="coerce")
             else:
                 s = s.map(lambda v: None if v is None or (isinstance(v, float) and math.isnan(v)) else str(v)).astype("object")
@@ -308,6 +314,8 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             "stats": stats,
         }
         count_answers(v)
+        if kind == "date" and k.get("either_way") is True:       # nothing in the file said whether its day or its month came first
+            v["either_way"] = True
         matched = clean_matched(k.get("matched")) if kind == "number" else None
         if matched:
             v["matched"] = matched
@@ -341,42 +349,6 @@ def clean_matched(raw) -> dict | None:
 
 
 # ---------------------------------------------------------------- reading a file someone uploads
-
-SEPARATORS = ",;\t| "
-
-
-def _separator(path: str, encoding: str) -> str:
-    """The character between values, from the file's first lines: comma,
-    semicolon, tab, bar or space, whichever splits every line alike; comma
-    when none does (a file of one column). Found here rather than by
-    pandas' own guess, which reads only the first line, may pick any
-    character (a one-column file headed "Country" was split at its "y"),
-    and needs pandas' slow Python reader, which held about seven times the
-    file in memory."""
-    with open(path, encoding=encoding, newline="") as f:
-        sample = f.read(64 * 1024)
-    if len(sample) == 64 * 1024 and "\n" in sample:
-        sample = sample[: sample.rindex("\n")]
-    try:
-        return csv.Sniffer().sniff(sample, delimiters=SEPARATORS).delimiter
-    except csv.Error:
-        return ","
-
-
-def _read_text_table(path: str, ext: str) -> pd.DataFrame:
-    last = None
-    for enc in ("utf-8-sig", "cp1252", "latin-1"):
-        try:
-            sep = "\t" if ext == "tsv" else _separator(path, enc)
-            return pd.read_csv(path, sep=sep, engine="c", encoding=enc)
-        except UnicodeDecodeError as e:
-            last = e
-        except pd.errors.EmptyDataError:
-            raise Problem("That file is empty.")
-        except pd.errors.ParserError as e:
-            raise Problem(f"That file could not be read as a table: {str(e)[:200]}")
-    raise Problem(f"That file's text encoding could not be read ({last}). Save it as CSV UTF-8 and try again.")
-
 
 STATS_READERS = ("sav", "zsav", "por", "dta", "sas7bdat", "xpt")
 
@@ -423,24 +395,6 @@ def _described(m) -> dict[str, dict]:
     return known
 
 
-def _encoding(path: str) -> str:
-    """The first of the encodings tried for a text file that reads the
-    whole file, checked a piece at a time rather than held."""
-    import codecs
-
-    for enc in ("utf-8-sig", "cp1252"):
-        decoder = codecs.getincrementaldecoder(enc)()
-        try:
-            with open(path, "rb") as f:
-                while chunk := f.read(1 << 20):
-                    decoder.decode(chunk)
-                decoder.decode(b"", final=True)
-            return enc
-        except UnicodeDecodeError:
-            continue
-    return "latin-1"
-
-
 @dataclass
 class Pieces:
     """A data file read a batch of columns at a time, for a file too large
@@ -451,6 +405,7 @@ class Pieces:
     take: Callable
     known: dict
     details: dict
+    notes: list = field(default_factory=list)       # sentences for the person, some of them only once the columns are read
 
 
 def read_in_pieces(path: str, file_name: str) -> Pieces | None:
@@ -461,17 +416,12 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
     is used only when the whole would not fit (app.take_in)."""
     ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
     details: dict = {"format": FILE_TYPES.get(ext, "")}
+    notes: list = []
     try:
         if ext in ("csv", "tsv", "txt"):
-            enc = _encoding(path)
-            sep = "\t" if ext == "tsv" else _separator(path, enc)
-            head = pd.read_csv(path, sep=sep, engine="c", encoding=enc, nrows=0)
-            columns = list(head.columns)
-
-            def take(names):
-                at = [columns.index(n) for n in names]
-                return pd.read_csv(path, sep=sep, engine="c", encoding=enc, usecols=at)[names]
-            known: dict = {}
+            table = textfiles.look_at_file(path, ext)
+            table.every_row_fits()
+            columns, take, known, notes = table.columns, table.read, table.known, table.notes
         elif ext == "parquet":
             import pyarrow.parquet as pq
 
@@ -498,7 +448,26 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
         return None
     if not columns or len(set(columns)) != len(columns) or len(columns) > MAX_VARIABLES:
         return None
-    return Pieces(columns, take, known, details)
+    return Pieces(columns, take, known, details, notes)
+
+
+def _settled(df: pd.DataFrame) -> pd.DataFrame:
+    """A sheet's columns with the words that mean "no answer" made missing
+    (textfiles.settle). A cell has a kind of its own, so none is read again."""
+    for i, col in enumerate(df.columns):
+        s = textfiles.settle(col, df.iloc[:, i])
+        if s is not None and s is not df.iloc[:, i]:
+            df.isetitem(i, s)
+    return df
+
+
+def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
+    how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
+    df = pd.read_excel(book, **how)
+    if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
+        known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
+        return _settled(pd.read_excel(book, skiprows=[1, 2], **how)), known, [textfiles.QUALTRICS]
+    return _settled(df), {}, []
 
 
 def read_upload(path: str, file_name: str, sheet: str | None = None, table: str | None = None, history: bool = False) -> tuple[pd.DataFrame, dict[str, dict], dict]:
@@ -513,17 +482,19 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
     details: dict = {"format": FILE_TYPES[ext]}
     try:
         if ext in ("csv", "tsv", "txt"):
-            df = _read_text_table(path, ext)
+            table = textfiles.look_at_file(path, ext)
+            df, known, details["notes"] = table.read(), table.known, table.notes
         elif ext in ("xlsx", "xlsm"):
             book = pd.ExcelFile(path, engine="openpyxl")
             details["sheets"] = list(book.sheet_names)
             use = sheet if sheet in book.sheet_names else book.sheet_names[0]
             details["sheet"] = use
-            df = pd.read_excel(book, sheet_name=use)
+            df, known, details["notes"] = _read_sheet(book, use)
         elif ext == "parquet":
             df = pd.read_parquet(path)
         elif ext == "ods":
             df, more = readers.read_ods(path, sheet)
+            df = _settled(df)
             details.update(more)
         elif ext in ("json", "jsonl", "ndjson"):
             df = readers.read_json(path, lines=ext != "json")
@@ -553,22 +524,21 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
     return df, known, details
 
 
-def maybe_dates(df: pd.DataFrame) -> pd.DataFrame:
+def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.DataFrame:
     """Text columns that are plainly dates (2026-12-08, 08/12/2026) become
-    dates. Only for typed files (CSV, Excel), which carry no types of their own."""
+    dates. Only for typed files (CSV, Excel), which carry no types of their
+    own. told: filled with what each column of dates settled (textfiles.
+    date_notes)."""
     out = df.copy()
-    shape = re.compile(r"^\s*(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?\s*$")
     for col in out.columns:
         s = out[col]
-        if var_type(s) != "text":
+        if var_type(s) != "text" or not (pd.api.types.is_string_dtype(s.dtype) or pd.api.types.infer_dtype(s, skipna=True) == "string"):
             continue
-        valid = s.dropna()
-        if not len(valid) or not valid.iloc[:200].map(lambda v: bool(shape.match(str(v)))).all():
-            continue
-        iso_first = bool(re.match(r"^\s*\d{4}-", str(valid.iloc[0])))
-        parsed = pd.to_datetime(s, errors="coerce", dayfirst=not iso_first, format=None if iso_first else "mixed")
-        if parsed.notna().sum() >= 0.95 * len(valid):
+        parsed, way, lost = textfiles.dates(s)
+        if parsed is not None:
             out[col] = parsed
+        if told is not None and (way or lost):
+            told[col] = {"way": way, "lost": lost, "swap": way == "either" and textfiles.could_be_swapped(parsed)}
     return out
 
 
@@ -1026,6 +996,7 @@ class Files:
         if isinstance(df, pd.DataFrame) and df.columns.has_duplicates:        # cannot be taken out a column at a time by name
             df, variables = adopt_frame(maybe_dates(df) if dates else df, known)
             return self.create(name, df, {v["name"]: v for v in variables}, source)
+        told: dict[str, dict] = {}
         if isinstance(df, Pieces):
             original, take = list(df.columns), df.take
             rows = None
@@ -1054,7 +1025,7 @@ class Files:
         for i in range(0, len(original), batch):
             got = take(original[i:i + batch])
             if dates:
-                got = maybe_dates(got)
+                got = maybe_dates(got, told)
             if rows is None:
                 rows = len(got)
                 if not rows:
@@ -1075,13 +1046,27 @@ class Files:
                 arrays.append(pa.Table.from_pandas(frame[[n]], preserve_index=False).column(0))
                 empties[n] = frame[n].iloc[:0]
             del frame
+        # Dates that could be read either way go by the file's others, when those are all American.
+        unsure = [c for c in told if told[c]["swap"]]
+        by_others = {d["way"] for d in told.values()} >= {"month"} and not any(d["way"] in ("day", "both") for d in told.values())
+        for col in unsure:
+            at = original.index(col)
+            if by_others:
+                told[col]["turned"] = True
+                turned = pd.DataFrame({names[at]: textfiles.swap_day_and_month(arrays[at].to_pandas())})
+                variables[at] = build_variables(turned, info)[0]
+                arrays[at] = pa.Table.from_pandas(turned, preserve_index=False).column(0)
+            else:
+                variables[at]["either_way"] = True
+        notes = [*(df.notes if isinstance(df, Pieces) else (source or {}).get("notes") or []), *textfiles.date_notes(told)]
+        source = {k: v for k, v in (source or {"kind": "made"}).items() if k != "notes"} | ({"notes": notes} if notes else {})
         table = pa.Table.from_arrays(arrays, names=names)
         table = table.replace_schema_metadata(pa.Table.from_pandas(pd.DataFrame(empties), preserve_index=False).schema.metadata)
         t = iso()
         meta = {
             "id": new_id(), "name": clean_name(name) or "Untitled",
             "created_at": t, "opened_at": t, "changed_at": t,
-            "source": source or {"kind": "made"}, "variables": variables, "weight": None, "design": None, "filter": None, "split": [], "sets": [],
+            "source": source, "variables": variables, "weight": None, "design": None, "filter": None, "split": [], "sets": [],
             "rows": int(rows), "tag": new_id()[:12], "steps": [],
         }
         meta["bytes"] = self.store.write_with(self.paths(meta["id"]).data_for(meta["tag"]), lambda path: write_table(table, path))

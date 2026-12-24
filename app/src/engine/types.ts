@@ -155,7 +155,7 @@ export interface Variable {
 export interface DataFile {
   id: string;
   name: string;
-  source: { kind: string; file_name: string; format: string };
+  source: { kind: string; file_name: string; format: string; /** What the engine had to settle as it read the file, in sentences: which way round its dates were, and the like. */ notes?: string[] };
   variables: Variable[];
   weight: string | null;
   /** What kind of weight, and how the sample was drawn. Null for a survey weight on independently sampled cases. */

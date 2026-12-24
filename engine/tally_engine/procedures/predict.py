@@ -13,7 +13,7 @@ from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
-from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, roc_points, vif
+from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, must_vary, roc_points, vif
 from ..results import Result, bar_chart, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, literal, target, terms
@@ -279,6 +279,7 @@ def regression_linear(ctx, slots, o):
     y_name, covs, factors = slots["dependent"][0], slots["covariates"], slots["factors"]
     cluster, fixed = model_extras(ctx, slots, y_name, covs + factors)
     df = ctx.frame([y_name] + covs + factors + fixed + ([cluster] if cluster else []), numeric=[y_name] + covs)
+    must_vary(ctx, df, [y_name])
     y = df[y_name].to_numpy(dtype="float64")
     w, codes, se_note = model_weights(ctx, df, cluster)
     d = build_design(ctx, df, factors=factors, covariates=covs)
@@ -899,6 +900,7 @@ def mixed(ctx, slots, o):
     if slope and slope not in covs:
         raise Problem(f"Put {slope} among the predictors that are measures as well, so its average effect is in the model.")
     df = ctx.frame([y_name] + covs + factors + [cluster], numeric=[y_name] + covs).sort_values(cluster, kind="stable")
+    must_vary(ctx, df, [y_name])
     groups = df[cluster]
     n_groups = groups.nunique()
     if n_groups < 3:
@@ -1037,6 +1039,7 @@ def mediation(ctx, slots, o):
         raise Problem("Each variable can be used once.")
     res = Result("Mediation")
     df = ctx.frame([x, m, y] + covs, numeric=[x, m, y] + covs)
+    must_vary(ctx, df, [x, m, y])
     n = len(df)
     if n < 10 + len(covs):
         raise Problem("There are too few complete cases.")
@@ -1136,6 +1139,7 @@ def moderation(ctx, slots, o):
         raise Problem("Each variable can be used once.")
     res = Result("Moderation")
     df = ctx.frame([x, mod, y] + covs, numeric=[x, mod, y] + covs)
+    must_vary(ctx, df, [x, mod, y])
     n = len(df)
     w = ctx.w(df) if ctx.weighted else None
     xv, wv, yv = (df[v].to_numpy(dtype="float64") for v in (x, mod, y))

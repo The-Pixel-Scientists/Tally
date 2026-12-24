@@ -10,7 +10,7 @@ import pandas as pd
 from scipy import optimize, stats
 
 from ..datasets import Problem
-from ..models import build_design, fit_glm
+from ..models import build_design, fit_glm, must_vary
 from ..results import Result, col, fmt_num, fmt_p, forest_chart, line_chart, scatter_chart, significant, size_word, told
 from . import Opt, Slot, procedure
 from .sketch import target, terms
@@ -383,6 +383,7 @@ def propensity(ctx, slots, o):
         raise Problem("Name at least one thing to balance.")
     res = Result("Propensity score matching")
     df = ctx.frame([t_name] + covs + factors + ([out_name] if out_name else []), numeric=covs + ([out_name] if out_name else []))
+    must_vary(ctx, df, [out_name] if out_name else [])
     y, yes, no = binary_outcome(ctx, df, t_name, o["treated"])
     t = y.astype(bool)
     n1, n0 = int(t.sum()), int((~t).sum())

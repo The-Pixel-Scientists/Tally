@@ -1,0 +1,187 @@
+"""What a result claims when the data cannot carry it: everyone gave the
+same answer, a case or two hold the weight, a group is one person. Each is
+said, and none comes out as a finding."""
+
+import numpy as np
+import pandas as pd
+import pytest
+from conftest import Study
+
+from tally_engine.datasets import Problem
+from tally_engine.procedures import run
+
+
+@pytest.fixture
+def survey_of(files):
+    def make(change=None, weight=False, **kw):
+        r = np.random.default_rng(3)
+        n = 400
+        df = pd.DataFrame({"g": r.integers(1, 4, n), "sex": r.integers(1, 3, n), "sat": r.integers(1, 6, n), "use": r.integers(0, 2, n), "inc": np.round(r.lognormal(10, 0.5, n)),
+                           "age": r.integers(18, 90, n), "a1": r.integers(1, 6, n), "a2": r.integers(1, 6, n), "a3": r.integers(1, 6, n), "wt": np.round(r.lognormal(0, 0.3, n), 2)}).astype("float64")
+        if change:
+            change(df)
+        return Study(files, df, known={"g": {"measure": "nominal", "values": {"1": "North", "2": "South", "3": "East"}}, "sex": {"measure": "nominal"}, "use": {"measure": "nominal"},
+                                       **{v: {"measure": "scale"} for v in ("sat", "inc", "age", "a1", "a2", "a3")}}, **({"weight": "wt"} if weight else {}), **kw)
+    return make
+
+
+def result(st, files, pid, slots, **options):
+    return run(pid, {"slots": slots, "options": options}, files, st.meta)
+
+
+def said(out, *kinds):
+    return " ".join(b["text"] for b in out["blocks"] if b["type"] in (kinds or ("sentence", "notice")))
+
+
+def headlines(out):
+    return " ".join(b["chart"].get("headline") or "" for b in out["blocks"] if b["type"] == "chart")
+
+
+def same_answer(df):
+    df["sat"] = 4.0
+
+
+# ---------------------------------------------------------------- everyone gave the same answer
+
+@pytest.mark.parametrize("weight", [False, True])
+@pytest.mark.parametrize("pid, slots", [
+    ("ttest_independent", {"vars": ["sat", "inc"], "by": ["sex"]}), ("anova_oneway", {"vars": ["sat", "inc"], "by": ["g"]}),
+    ("mann_whitney", {"vars": ["sat", "inc"], "by": ["sex"]}), ("kruskal_wallis", {"vars": ["sat", "inc"], "by": ["g"]}),
+])
+def test_the_same_answer_from_everyone_is_no_difference(survey_of, files, weight, pid, slots):
+    """With a weight on, a t-test called 4.00 against 4.00 a certain
+    difference (t = -41.79): its standard error was rounding. The other
+    measure asked for is still analysed."""
+    out = result(survey_of(same_answer, weight), files, pid, slots)
+    assert "sat was significantly" not in said(out) and "sat differed" not in said(out) and "sat" not in headlines(out)
+    assert "not vary within" in said(out) or "nothing to compare" in said(out)
+    assert "inc" in said(out, "sentence")
+
+
+@pytest.mark.parametrize("weight", [False, True])
+@pytest.mark.parametrize("pid, slots", [
+    ("anova_factorial", {"dependent": ["sat"], "factors": ["g", "sex"]}), ("manova", {"dependents": ["sat", "inc"], "factors": ["g"]}),
+    ("regression_linear", {"dependent": ["sat"], "covariates": ["age"], "factors": ["g"]}), ("mixed", {"dependent": ["sat"], "covariates": ["age"], "cluster": ["g"]}),
+    ("mediation", {"x": ["age"], "m": ["sat"], "y": ["inc"]}), ("moderation", {"x": ["age"], "w": ["g"], "y": ["sat"]}),
+    ("partial_correlation", {"vars": ["sat", "inc"], "controls": ["age"]}), ("propensity", {"treatment": ["sex"], "covariates": ["age"], "outcome": ["sat"]}),
+])
+def test_an_outcome_that_never_varies_is_refused_in_words(survey_of, files, weight, pid, slots):
+    with pytest.raises(Problem, match="sat is the same for every case used"):
+        result(survey_of(same_answer, weight), files, pid, slots)
+
+
+def test_a_change_that_is_the_same_for_everyone(survey_of, files):
+    def moved(df):
+        df["a2"] = df["a1"] + 1
+    with pytest.raises(Problem, match="exactly the same amount"):
+        result(survey_of(moved), files, "anova_repeated", {"measures": ["a1", "a2"]})
+
+
+def test_a_variable_with_no_spread_is_named_in_correlations(survey_of, files):
+    out = result(survey_of(same_answer), files, "correlations", {"vars": ["sat", "inc", "age"]})
+    assert "sat is the same for every case" in said(out, "notice") and "The pair was not significantly related" in said(out)
+    assert "The mean of sat was 4.00 in every group" in headlines(result(survey_of(same_answer), files, "means", {"vars": ["sat"], "by": ["g"]}))
+
+
+# ---------------------------------------------------------------- the weight
+
+def one_heavy(df):
+    df["wt"] = 1.0
+    df.loc[0, "wt"] = 5000.0
+
+
+@pytest.mark.parametrize("pid, slots", [
+    ("crosstabs", {"rows": ["use"], "cols": ["g"]}), ("ttest_independent", {"vars": ["inc"], "by": ["sex"]}), ("anova_oneway", {"vars": ["inc"], "by": ["g"]}),
+    ("correlations", {"vars": ["inc", "age"]}), ("regression_linear", {"dependent": ["inc"], "covariates": ["age"]}), ("frequencies", {"vars": ["use"]}),
+])
+def test_one_case_with_nearly_all_the_weight(survey_of, files, pid, slots):
+    out = result(survey_of(one_heavy, True), files, pid, slots)
+    before = out["blocks"][:next(i for i, b in enumerate(out["blocks"]) if b["type"] == "table")]        # above the figures, not after them
+    warning = next(b for b in before if b["type"] == "notice")
+    assert warning["level"] == "warn" and warning["text"].startswith("Do not rely on this result.") and "400 cases are worth about 1, and one case carries 93% of it" in warning["text"]
+    assert "unlikely to be chance" not in said(out)
+
+
+def test_an_ordinary_weight_needs_no_warning(survey_of, files):
+    out = result(survey_of(None, True), files, "crosstabs", {"rows": ["use"], "cols": ["g"]})
+    assert "Do not rely" not in said(out) and "no weight" not in said(out)
+
+
+def test_a_weight_an_analysis_does_not_use_is_not_blamed(survey_of, files):
+    out = result(survey_of(one_heavy, True), files, "kruskal_wallis", {"vars": ["sat"], "by": ["g"]})
+    assert "Do not rely" not in said(out) and "carry the weight" not in said(out)
+
+
+def test_cases_with_no_weight_are_counted_out_loud(survey_of, files):
+    def gaps(df):
+        df.loc[:9, "wt"] = [np.nan] * 4 + [0] * 3 + [-1] * 3
+    out = result(survey_of(gaps, True), files, "frequencies", {"vars": ["use"]})
+    assert "10 of 400 cases have no weight above zero (wt), so they are not in this result." in said(out)
+    # those a filter leaves out already are not the weight's doing
+    out = result(survey_of(gaps, True, filter={"expr": "age >= 0 and wt > 0"}), files, "frequencies", {"vars": ["use"]})
+    assert "no weight above" not in said(out)
+
+
+def test_a_group_the_weight_leaves_thin(survey_of, files):
+    def thin(df):
+        df["wt"] = 1.0
+        df.loc[df.index[df["g"] == 3][0], "wt"] = 100.0
+    out = result(survey_of(thin, True), files, "crosstabs", {"rows": ["use"], "cols": ["g"]})
+    assert "1 group of g is worth fewer than 30 cases once weighted (“East”)" in said(out)
+
+
+# ---------------------------------------------------------------- very few cases
+
+def one_person(df):
+    df["g"] = 1.0
+    df.loc[0:2, "g"], df.loc[3, "g"] = 2.0, 3.0
+
+
+def test_a_model_warns_of_a_group_of_very_few(survey_of, files):
+    out = result(survey_of(one_person), files, "regression_linear", {"dependent": ["inc"], "covariates": ["age"], "factors": ["g"]})
+    assert "g has fewer than 10 cases in “South” (3), “East” (1)" in said(out, "notice")
+
+
+def test_a_weighted_model_refuses_a_group_of_one(survey_of, files):
+    """Its standard error is nought, so any difference was beyond doubt:
+    F(3, 396) = 1,273,242."""
+    with pytest.raises(Problem, match="“East” has only one case in g"):
+        result(survey_of(one_person, True), files, "regression_linear", {"dependent": ["inc"], "covariates": ["age"], "factors": ["g"]})
+
+
+# ---------------------------------------------------------------- scales and factors
+
+def test_unrelated_variables_make_no_factor(survey_of, files):
+    assert "hardly related" in said(result(survey_of(), files, "factor", {"vars": ["a1", "a2", "a3", "sat"]}), "notice")
+
+
+def test_an_item_a_hair_below_nought_is_not_called_reversed(survey_of, files):
+    out = result(survey_of(), files, "reliability", {"items": ["a1", "a2", "a3"]})
+    assert "runs against" not in said(out)
+
+    def turned(df):
+        df["a2"], df["a3"] = df["a1"], 6 - df["a1"]
+        df.loc[:99, "a3"] = 3.0
+    assert "a3 runs against" in said(result(survey_of(turned), files, "reliability", {"items": ["a1", "a2", "a3"]}), "notice")
+
+
+def test_copies_of_one_question_are_pointed_out(survey_of, files):
+    def copied(df):
+        df["a2"] = df["a1"]
+        df["a3"] = df["a1"]
+    assert "copies of one another" in said(result(survey_of(copied), files, "reliability", {"items": ["a1", "a2", "a3"]}), "notice")
+
+
+def test_a_table_warns_of_small_groups_too(survey_of, files):
+    out = result(survey_of(one_person), files, "tables", {"rows": ["use"], "cols": ["g"]}, stats=["count", "colpct"])
+    assert "2 groups of g have fewer than 30 cases (“South”, “East”)" in said(out, "notice")
+    assert "fewer than" not in said(result(survey_of(one_person), files, "tables", {"rows": ["use"], "cols": ["g"]}, stats=["count"]))
+    out = result(survey_of(one_person), files, "tables", {"rows": ["g"], "summary": ["inc"]}, stats=["mean"])
+    assert "2 groups of g have fewer than 30 cases" in said(out, "notice")
+
+
+def test_a_few_links_among_many_unrelated_variables_are_put_down_to_chance(files):
+    r = np.random.default_rng(1)
+    st = Study(files, pd.DataFrame({f"q{i}": r.integers(1, 6, 1000) for i in range(30)}).astype("float64"), known={f"q{i}": {"measure": "scale"} for i in range(30)})
+    out = result(st, files, "correlations", {"vars": [f"q{i}" for i in range(30)]})
+    assert "Of so many pairs, about 22 would be by chance alone." in said(out) and "No pair of the 30 variables was clearly related" in headlines(out)

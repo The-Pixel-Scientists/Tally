@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..models import build_design, emm, fit_ols, pairwise
+from ..models import build_design, emm, fit_ols, must_vary, pairwise
 from ..results import Result, bar_chart, chance, col, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, line_chart, listed, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, small_base_notice, weights_note
@@ -89,7 +89,7 @@ def means(ctx, slots, o):
             rows.append({**{f"g{i}": ctx.vlabel(b, k) for i, (b, k) in enumerate(zip(by, key))}, **d})
         if o.get("order") == "mean" and len(by) == 1:
             rows.sort(key=lambda r: -r["mean"] if r.get("mean") == r.get("mean") and r.get("mean") is not None else math.inf)
-        small_base_notice(res, ctx, by[-1], [" / ".join(str(r[f"g{i}"]) for i in range(len(by))) for r in rows], [r["n"] for r in rows])
+        small_base_notice(res, ctx, by[-1], [" / ".join(str(r[f"g{i}"]) for i in range(len(by))) for r in rows], [r["n"] for r in rows], [r["eff"] for r in rows] if ctx.weighted else None)
         tot = describe_numbers(df[name].to_numpy(dtype="float64"), ctx.w(df) if ctx.weighted else None)
         rows.append({"g0": "Total", **tot, "_total": True})
         cols = ([col(f"g{i}", ctx.short(b), "text", merge=(i == 0 and len(by) > 1)) for i, b in enumerate(by)] + [col("n", "N", "int")] + ([col("eff", "Effective n", "int")] if ctx.weighted else [])
@@ -126,6 +126,7 @@ def means(ctx, slots, o):
                                      y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
                            headline=(f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
                                      else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by[0])}" if len(shown) > 1 and p == p
+                                     else f"The mean of {ctx.short(name)} was {fmt_num(top['mean'], 2)} in every group" if len(shown) > 1 and top["mean"] == low["mean"]
                                      else f"The mean of {ctx.short(name)} ran from {fmt_num(low['mean'], 2)} for “{low['g0']}” to {fmt_num(top['mean'], 2)} for “{top['g0']}”" if len(shown) > 1
                                      else f"The mean of {ctx.short(name)} was {fmt_num(top['mean'], 2)} for “{top['g0']}”" if top
                                      else f"No group had a mean of {ctx.short(name)}"),
@@ -205,6 +206,10 @@ def ttest_independent(ctx, slots, o):
         x1, x2 = df.loc[df[by] == a, name].to_numpy(dtype="float64"), df.loc[df[by] == b, name].to_numpy(dtype="float64")
         if min(len(x1), len(x2)) < 2:
             res.notice(f"{name}: each group needs at least two cases.", "warn")
+            continue
+        if np.ptp(x1) == 0 and np.ptp(x2) == 0:
+            res.notice(f"{ctx.short(name)} was {fmt_num(float(x1[0]))} for everyone in “{ctx.vlabel(by, a)}” and {fmt_num(float(x2[0]))} for everyone in “{ctx.vlabel(by, b)}”. "
+                       "It does not vary within either group, so there is nothing for a test to work with.")
             continue
         la, lb = ctx.vlabel(by, a), ctx.vlabel(by, b)
         # The first group named comes first, whatever order the codes sort in: the difference, d and the sentence all read first minus second.
@@ -351,15 +356,19 @@ def weighted_test(ctx, df: pd.DataFrame, name: str, by: str):
     the groups in a weighted regression (R: survey::regTermTest on svyglm).
     -> (the design matrix, the fit, (F, df1, df2, p)).
 
-    Two groups with no spread of their own, as two of one case each, leave
-    the test nothing to judge their difference by. F would then come from
-    rounding alone, so this refuses."""
+    A group of one case, or two groups with no spread of their own, leave
+    the test nothing to judge their difference by. F would then be made of
+    rounding, or come out beyond doubt, so this refuses."""
+    refusal = (f"There is no test of {ctx.short(name)} between the groups of {ctx.short(by)}: a group has a single case, or two or more have the same value for every case. "
+               "Combine small groups first, or leave them out.")
+    if df[by].value_counts().min() == 1:            # one case has no spread, and its distance from the rest would come out as certain
+        raise Problem(refusal)
     d = build_design(ctx, df, factors=[by], coding="sum")
     f = fit_ols(df[name].to_numpy(dtype="float64"), d.X, ctx.w(df))
     V = f.cov[np.ix_(d.terms[0].cols, d.terms[0].cols)]
     se = np.sqrt(np.diag(V))
     if not np.all(se > 0) or np.linalg.eigvalsh(V / np.outer(se, se))[0] < 1e-10:
-        raise Problem(f"There is no test of {ctx.short(name)} between the groups of {ctx.short(by)}: two or more of them have a single case, or the same value for every case. Combine small groups first, or leave them out.")
+        raise Problem(refusal)
     return d, f, f.wald(d.terms[0].cols)
 
 
@@ -469,6 +478,10 @@ def anova_oneway(ctx, slots, o):
             raise Problem(f"Every group needs at least two cases; “{labels[int(np.argmin([len(g) for g in groups]))]}” has fewer.")
         rows = group_table(ctx, df, name, by, ctx.weighted)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to")], rows, [weights_note(ctx, len(df))])
+        if not any(np.ptp(g) > 0 for g in groups):
+            # Every case has the same value in its group: no test can be done, and saying "did not differ" would mislead.
+            res.sentence(f"{ctx.short(name)} could not be compared between the groups of {ctx.short(by)}: it does not vary within any group, so there is nothing for a test to work with.")
+            continue
         hi, lo = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
         if ctx.weighted:
             found = d, f, (F, q, dfe, p) = weighted_test(ctx, df, name, by)
@@ -512,10 +525,7 @@ def anova_oneway(ctx, slots, o):
         if pd.notna(p):
             res.plain(f"On average, {ctx.short(name)} was highest for “{hi['group']}” ({fmt_num(hi['mean'])}) and lowest for “{lo['group']}” ({fmt_num(lo['mean'])}), "
                       f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p)}")
-        if p != p and not any(np.std(np.asarray(gv, dtype="float64")) > 0 for gv in groups):
-            # Every case has the same value in its group: no test can be done, and saying "did not differ" would mislead.
-            res.sentence(f"{ctx.short(name)} could not be compared between the groups of {ctx.short(by)}: it does not vary within any group, so there is nothing for a test to work with.")
-        elif significant(p):
+        if significant(p):
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, {stat}, {fmt_p(p)}, {'R²' if ctx.weighted else 'η²'} = {fmt_num(eta)} (a {size_word(eta, ETA_CUTS)} effect). "
                          f"It was highest for “{hi['group']}” (M = {fmt_num(hi['mean'])}) and lowest for “{lo['group']}” (M = {fmt_num(lo['mean'])}). " + (differing_pairs(labels, pairs) if pairs else ""))
         else:
@@ -550,6 +560,7 @@ def anova_factorial(ctx, slots, o):
     res = Result("Factorial ANOVA" if not slots["covariates"] else "ANCOVA")
     y_name, factors, covs = slots["dependent"][0], slots["factors"], slots["covariates"]
     df = ctx.frame([y_name] + factors + covs, numeric=[y_name] + covs)
+    must_vary(ctx, df, [y_name])
     y = df[y_name].to_numpy(dtype="float64")
     w = ctx.w(df) if ctx.weighted else None
     d = build_design(ctx, df, factors=factors, covariates=covs, coding="sum", full_factorial=o["interactions"])
@@ -713,6 +724,8 @@ def anova_repeated(ctx, slots, o):
         raise Problem(f"{ctx.short(bname)} has only one group among the cases used, so there are no groups to compare. Leave it out, or choose another.")
     if bname and min((groups == l).sum() for l in glev) < 2:
         raise Problem("Every group needs at least two complete cases.")
+    if np.ptp(np.diff(Y, axis=1), axis=0).max() == 0:
+        raise Problem("Everyone changed by exactly the same amount, or not at all, so there is no spread to judge the change by and nothing for a test to work with.")
     r = repeated_measures(Y, groups)
     labels = [ctx.short(nm, 40) for nm in names]
     desc = []
@@ -800,6 +813,7 @@ def manova(ctx, slots, o):
     res = Result("MANOVA")
     deps, factors, covs = slots["dependents"], slots["factors"], slots["covariates"]
     df = ctx.frame(deps + factors + covs, numeric=deps + covs)
+    must_vary(ctx, df, deps)
     Y = df[deps].to_numpy(dtype="float64")
     d = build_design(ctx, df, factors=factors, covariates=covs, coding="sum", full_factorial=o["interactions"])
     X = d.X

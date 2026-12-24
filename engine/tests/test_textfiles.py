@@ -1,0 +1,235 @@
+"""Typed tables with the awkward habits real ones have: each opens as it
+was meant, or says what is wrong, and never opens neatly with wrong data."""
+
+import datetime as dt
+
+import openpyxl
+import pandas as pd
+import pytest
+
+from tally_engine import datasets, quality, readers, textfiles, transforms
+from tally_engine.datasets import Problem
+
+
+@pytest.fixture
+def opened(files, tmp_path):
+    """Opens text or bytes as a file, read whole and read in pieces, which
+    must agree. Returns its values by variable, and its description."""
+    def go(data, name="t.csv"):
+        path = tmp_path / name
+        if callable(data):
+            data(str(path))
+        else:
+            path.write_bytes(data if isinstance(data, bytes) else data.encode())
+        df, known, details = datasets.read_upload(str(path), name)
+        meta = files.adopt("t", df, known, details, dates=True)
+        got = files.read_frame(meta)
+        pieces = datasets.read_in_pieces(str(path), name)
+        if pieces is not None:
+            other = files.adopt("t", pieces, pieces.known, pieces.details, batch=1, dates=True)
+            assert other["variables"] == meta["variables"]
+            assert sorted(other["source"].get("notes", [])) == sorted(meta["source"].get("notes", []))
+            pd.testing.assert_frame_equal(files.read_frame(other), got)
+        return {c: [None if pd.isna(v) else v for v in got[c]] for c in got}, meta
+    return go
+
+
+def days(values):
+    return [v if v is None else v.date().isoformat() for v in values]
+
+
+def notes(meta):
+    return " ".join(meta["source"].get("notes", []))
+
+
+# ---------------------------------------------------------------- dates
+
+def test_american_dates_are_read_one_way_round(opened):
+    got, meta = opened("id,d\n1,03/04/2026\n2,12/25/2026\n3,05/06/2026\n")
+    assert days(got["d"]) == ["2026-03-04", "2026-12-25", "2026-05-06"]
+    assert "month first" in notes(meta)
+
+
+def test_dates_with_the_day_first_need_no_word(opened):
+    got, meta = opened("id,d\n1,03/04/2026\n2,25/12/2026\n")
+    assert days(got["d"]) == ["2026-04-03", "2026-12-25"]
+    assert "notes" not in meta["source"]
+
+
+def test_dates_written_both_ways_stay_text(opened):
+    got, meta = opened("id,d\n1,25/12/2026\n2,12/25/2026\n3,03/04/2026\n")
+    assert got["d"] == ["25/12/2026", "12/25/2026", "03/04/2026"]
+    assert "could be either" in notes(meta)
+
+
+def test_dates_nothing_settles_can_be_swapped(opened, files):
+    got, meta = opened("id,d\n1,02/12/2026\n2,03/12/2026\n")
+    assert days(got["d"]) == ["2026-12-02", "2026-12-03"]
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "dates_either_way" or f.get("kind") == "dates_either_way")
+    assert found["vars"][0]["note"] == "read as 2 December 2026 to 3 December 2026"
+    out = transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])
+    after = files.read_meta(meta["id"])
+    assert days(files.read_frame(after)["d"]) == ["2026-02-12", "2026-03-12"] and "swapped" in out["say"]
+    assert not after["variables"][1].get("either_way")
+    with pytest.raises(Problem, match="after the 12th"):
+        got, meta = opened("id,d\n1,25/12/2026\n")
+        transforms.apply(files, meta["id"], "swap_dates", {"vars": ["d"]})
+
+
+def test_dates_nothing_settles_go_by_the_files_others(opened):
+    got, meta = opened("start,born\n12/02/2026,03/25/1990\n12/03/2026,04/12/1981\n")
+    assert days(got["start"]) == ["2026-12-02", "2026-12-03"] and days(got["born"]) == ["1990-03-25", "1981-04-12"]
+    assert not any(v.get("either_way") for v in meta["variables"])
+
+
+@pytest.mark.parametrize("typed, read", [
+    ("25-Dec-2026", dt.datetime(2026, 12, 25)), ("3 April 2026", dt.datetime(2026, 4, 3)), ("2026-12-09 09:30", dt.datetime(2026, 12, 9, 9, 30)),
+    ("2026-12-01T09:30:00Z", dt.datetime(2026, 12, 1, 9, 30)), ("12/25/2026 9:30 PM", dt.datetime(2026, 12, 25, 21, 30)), ("12/25/2026 12:05:10 AM", dt.datetime(2026, 12, 25, 0, 5, 10)),
+    ("25.12.2026", dt.datetime(2026, 12, 25)),
+])
+def test_dates_in_other_shapes(opened, typed, read):
+    assert opened(f"id,d\n1,{typed}\n2,\n")[0]["d"][0] == read
+
+
+def test_a_date_there_never_was_is_missing_and_said(opened):
+    got, meta = opened("id,d\n" + "".join(f"{i},{i % 27 + 1:02d}/05/2026\n" for i in range(40)) + "41,31/02/2026\n")
+    assert got["d"][-1] is None and "“31/02/2026”" in notes(meta)
+
+
+# ---------------------------------------------------------------- no answer
+
+def test_none_is_an_answer_and_na_is_namibia(opened):
+    got, _ = opened("country,uses,age\nNA,None,34\nZA,Phone,NA\nGB,None,N/A\n,,\n")
+    assert got["country"] == ["NA", "ZA", "GB", None]
+    assert got["uses"] == ["None", "Phone", "None", None]
+    assert got["age"] == [34, None, None, None]
+
+
+def test_na_is_no_answer_elsewhere(opened):
+    got, _ = opened("g,d,x,sex\nNA,2026-01-02,3, \na,NA,NA,1\nb,None,None,2\n")
+    assert got["g"] == [None, "a", "b"] and got["x"] == [3, None, None] and got["sex"] == [None, 1, 2]
+    assert days(got["d"]) == ["2026-01-02", None, None]
+
+
+def test_the_same_in_a_spreadsheet(opened):
+    def book(path):
+        w = openpyxl.Workbook()
+        for row in [["uses", "country", "n"], ["None", "NA", 1], ["Phone", "ZA", "NA"], ["None", "GB", 3]]:
+            w.active.append(row)
+        w.save(path)
+    got, _ = opened(book, "t.xlsx")
+    assert got == {"uses": ["None", "Phone", "None"], "country": ["NA", "ZA", "GB"], "n": [1, None, 3]}
+
+
+def test_yes_and_no_with_a_gap(opened):
+    assert opened("id,v\n1,TRUE\n2,\n3,FALSE\n")[0]["v"] == [1, None, 0]
+
+
+# ---------------------------------------------------------------- the shape of the file
+
+def test_a_comma_at_the_end_of_each_row_moves_nothing(opened):
+    got, _ = opened("id,a,b\n1,2,3,\n2,3,4,\n")
+    assert got == {"id": [1, 2], "a": [2, 3], "b": [3, 4]}
+
+
+def test_a_table_r_wrote_with_its_row_names(opened):
+    got, _ = opened('"a" "b"\n"1" 5 3\n"2" 6 4\n', "t.txt")
+    assert got == {"column_1": [1, 2], "a": [5, 6], "b": [3, 4]}
+
+
+def test_a_row_too_long_is_refused_with_its_line(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("id,a,b\n1,2,3\n2,3,4,5\n3,4,5\n")
+    with pytest.raises(Problem, match="Line 3 of that file has 4 values where the others have 3"):
+        datasets.read_upload(str(path), "t.csv")
+    assert datasets.read_in_pieces(str(path), "t.csv") is None          # so it is read whole, and refused in the same words
+
+
+def test_an_extra_value_in_the_first_row_is_kept_and_said(opened):
+    got, meta = opened("id,c,v\n1,Good, thanks,3\n2,Bad,4\n3,Fine,5\n")
+    assert got["id"] == [1, 2, 3] and got["column_4"] == [3, None, None] and "no heading" in notes(meta)
+
+
+@pytest.mark.parametrize("text, expect", [
+    ("Comment\nIt was good, really\nBad\nNot sure; maybe\n", {"Comment": ["It was good, really", "Bad", "Not sure; maybe"]}),
+    ('id,c\n1,"Hello, I said ""no"" and\nleft"\n2,Fine\n', {"id": [1, 2], "c": ['Hello, I said "no" and\nleft', "Fine"]}),
+    ("sep=;\nid;a\n1;2\n2;3\n", {"id": [1, 2], "a": [2, 3]}),
+    ("id;c\n1;yes, it was, really\n2;no\n", {"id": [1, 2], "c": ["yes, it was, really", "no"]}),
+    ("\n\nid,a\n1,2\n", {"id": [1], "a": [2]}),
+])
+def test_what_stands_between_the_values(opened, text, expect):
+    assert opened(text)[0] == expect
+
+
+@pytest.mark.parametrize("written", ["utf-8", "utf-8-sig", "utf-16", "utf-16-le", "cp1252", "mac_roman"])
+def test_accents_however_they_are_written(opened, written):
+    got, meta = opened("id;ville\n1;Orléans\n2;Nîmes\n3;Besançon\n".encode(written))
+    assert got["ville"] == ["Orléans", "Nîmes", "Besançon"]
+    assert ("accented" in notes(meta)) == (written == "mac_roman")
+
+
+def test_a_qualtrics_export(opened):
+    text = ('StartDate,Q1,Q2\nStart Date,"How satisfied are you,\noverall?",Q2\n"{""ImportId"":""startDate""}","{""ImportId"":""QID1""}","{""ImportId"":""QID2""}"\n'
+            "2026-12-01 09:00:00,5,34\n2026-12-01 10:00:00,4,51\n")
+    got, meta = opened(text)
+    assert got["Q1"] == [5, 4] and meta["rows"] == 2 and "Qualtrics" in notes(meta)
+    assert [v["label"] for v in meta["variables"]] == ["Start Date", "How satisfied are you, overall?", ""]
+
+    def book(path):
+        w = openpyxl.Workbook()
+        for row in [["Q1", "Q2"], ["How old?", "Why?"], ['{"ImportId":"QID1"}', '{"ImportId":"QID2"}'], [34, "x"], [51, "y"]]:
+            w.active.append(row)
+        w.save(path)
+    got, meta = opened(book, "q.xlsx")
+    assert got == {"Q1": [34, 51], "Q2": ["x", "y"]} and meta["variables"][0]["label"] == "How old?"
+
+
+# ---------------------------------------------------------------- numbers
+
+@pytest.mark.parametrize("ids", [["12345678901234567", "12345678901234568", ""], ["12345678901234567890", "12345678901234567891", "5"], ["123456789012345678901234", "123456789012345678901235", "NA"]])
+def test_long_ids_stay_apart(opened, ids):
+    got, meta = opened("id,v\n" + "".join(f"{i},1\n" for i in ids))
+    assert got["id"] == [None if i in ("", "NA") else i for i in ids] and "too long" in notes(meta)
+
+
+def test_a_large_measure_is_still_a_number(opened):
+    assert opened("v\n1.5e20\n3e19\n")[0]["v"] == [1.5e20, 3e19]
+
+
+def test_infinity_is_missing(opened):
+    got, meta = opened("id,v\n1,inf\n2,3\n")
+    assert got["v"] == [None, 3] and "infinity in 1 case" in notes(meta)
+
+
+def test_one_word_in_a_long_file_does_not_split_an_answer(opened):
+    # pandas reads a long file in pieces: here one of whole numbers, one with a gap and so 4.0, and one of words
+    n = 400_000
+    text = "id,v\n" + "".join(f"{i},{'' if i == 5 else i % 5}\n" for i in range(n)) + f"{n},DK\n"
+    got, _ = opened(text)
+    assert set(got["v"]) == {"0", "1", "2", "3", "4", "DK", None}
+
+
+@pytest.mark.parametrize("typed, read", [
+    (["3,5", "4,25", "2,125"], [3.5, 4.25, 2.125]), (["1.234,50", "999,99"], [1234.5, 999.99]), (["12,500", "9,000"], [12500, 9000]),
+    (["12,500", "9,000", "1,25"], [12500, 9000, 1.25]), (["1,250.5", "2,000"], [1250.5, 2000]), (["(300)", "\u22123", "£40", "35%"], [-300, -3, 40, 35]),
+])
+def test_text_read_as_numbers_goes_by_the_whole_column(typed, read):
+    assert quality.to_numbers(pd.Series(typed)).tolist() == read
+
+
+# ---------------------------------------------------------------- pasted, and what the check says
+
+def test_a_pasted_table_is_read_the_same_way():
+    df, _, _ = readers.read_pasted("id\tuses\n1\tNone\n2\tPhone, tablet\n")
+    assert df["uses"].tolist() == ["None", "Phone, tablet"]
+
+
+def test_the_check_keeps_what_was_said_and_leaves_none_to_the_person(opened, files):
+    _, meta = opened("d,uses\n03/04/2026,None\n12/25/2026,Phone\n")
+    found = {f["title"]: f for f in quality.check(meta, files.read_frame(meta))["findings"]}
+    assert "month first" in found["What Tally did when it opened this file"]["detail"]
+    assert "leave it" in found["Placeholders for “no answer” counted as answers"]["detail"]
+
+
+def test_a_column_that_only_starts_like_dates_is_left_alone():
+    assert textfiles.dates(pd.Series(["01/02/2026"] + ["see note"] * 9))[0] is None

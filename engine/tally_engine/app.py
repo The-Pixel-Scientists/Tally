@@ -81,7 +81,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import addons, assistant, bygroup, chooser, codebook, export as exporting, memory, notes, plugins, project, quality, readers, replay, room, syntax, transforms
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value,
-                       maybe_dates, read_in_pieces, read_upload, summary)
+                       read_in_pieces, read_upload, summary)
 from .expressions import FUNCTION_HELP
 from .preview import Previews
 from .procedures import FAMILIES, load_all, run as run_procedure
@@ -569,14 +569,13 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
         def work():
             try:
-                df = readers.read_pasted(text)
+                df, known, notes = readers.read_pasted(text)
             except readers.ReadError as e:
                 raise Problem(str(e)) from None
-            df = maybe_dates(df)
             if not len(df):
                 raise Problem("That text has column names but no rows of data.")
             name = clean_name(data.get("name")) or "Pasted data"
-            return {"file": summary(files.adopt(name, df, None, {"kind": "pasted"}))}
+            return {"file": summary(files.adopt(name, df, known, {"kind": "pasted", "notes": notes}, dates=True))}
         return await run_in_threadpool(work)
 
     # ------------------------------------------------------------ one file

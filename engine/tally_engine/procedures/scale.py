@@ -115,7 +115,7 @@ def reliability(ctx, slots, o):
         rows.append({"item": ctx.short(name, 50), "mean": float(means[j]), "sd": float(sds[j]), "r": r_it, "alpha": a_del})
         if a_del is not None and a_del > alpha + 0.005:
             worse.append((a_del, name))
-        if r_it < 0:
+        if r_it < -1.96 / math.sqrt(max(n, 1)):            # a correlation a hair below nought is no sign of anything
             res.notice(f"{name} runs against the rest of the scale (item-rest correlation {r_it:.2f}). If it is worded the other way round, reverse-score it under Options.", "warn")
     res.table("What each item adds", [col("item", "", "text"), col("mean", "Mean"), col("sd", "Std. deviation"), col("r", "Correlation with the rest", "num3"), col("alpha", "Alpha if item deleted")], rows, ["An item whose correlation with the rest is below about 0.3 adds little to the scale."])
     text = f"The {k} items formed a scale of {alpha_word(alpha)} reliability, Cronbach's α = {fmt_num(alpha)}, 95% CI [{fmt_num(lo)}, {fmt_num(hi)}]."
@@ -125,6 +125,8 @@ def reliability(ctx, slots, o):
     res.plain(f"The {k} items " + ("hang together well enough to add up into one score" if alpha >= 0.7 else "do not hang together well enough to add up into one score")
               + (f"; leaving out {ctx.short(max(worse)[1], 40)} would help." if worse else "."))
     res.sentence(text)
+    if alpha > 0.995:
+        res.notice("The items are all but copies of one another. Check that the same question is not here more than once.", "warn")
     if o["chart"] and k <= 40:
         off = R[~np.eye(k, dtype=bool)]
         res.chart(told(heat_chart("Correlations between items", [ctx.short(v, 24) for v in names], [ctx.short(v, 24) for v in names], R.tolist()),
@@ -245,6 +247,8 @@ def factor(ctx, slots, o):
     kb = kmo_bartlett(R, n)
     res.table("Do the variables suit factoring?", [col("kmo", "Kaiser-Meyer-Olkin measure"), col("chi", "Bartlett's chi-square"), col("df", "df", "int"), col("p", "p", "p")], [kb],
               [f"KMO is {kmo_word(kb['kmo'])} (above 0.6 is wanted). Bartlett's test should be significant: it asks whether the variables are related at all.", f"{n:,} cases with every variable."])
+    if not significant(kb["p"]) or kb["kmo"] < 0.5:
+        res.notice(f"These variables are hardly related to one another (KMO = {fmt_num(kb['kmo'])}, Bartlett's test {fmt_p(kb['p'])}), so there may be nothing here for a factor to stand for. Do not read much into the groupings below.", "warn")
     vals = np.sort(np.linalg.eigvalsh(R))[::-1]
     m = int((vals > 1).sum()) if o["count"] == "kaiser" else int(o["n"])
     m = max(1, min(m, p - 1))

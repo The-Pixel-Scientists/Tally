@@ -10,7 +10,6 @@ cells. Each reader returns (data, details) for datasets.read_upload.
 
 from __future__ import annotations
 
-import io
 import json
 import math
 import re
@@ -20,7 +19,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 
-from . import memory
+from . import memory, textfiles
 
 MOST_XML = 512 * 1024 * 1024      # content.xml unpacked; the data file's own limit is checked before
 MOST_CELLS = 50_000_000            # cells in one sheet, empties included
@@ -32,9 +31,7 @@ O = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
 X = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 
 
-class ReadError(ValueError):
-    """A file that cannot be read as what it says it is. The words are for
-    the person."""
+ReadError = textfiles.ReadError         # a file that cannot be read as what it says it is, in words for the person
 
 
 # ---------------------------------------------------------------- OpenDocument spreadsheets
@@ -317,23 +314,16 @@ def read_json(path: str, lines: bool) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- pasted from the clipboard
 
-def read_pasted(text: str) -> pd.DataFrame:
+def read_pasted(text: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     """A table copied from a spreadsheet arrives as tab-separated text, one
     row to a line; from elsewhere it may be commas. The first row names the
-    columns."""
+    columns. Returns (data, what is known of each column, notes)."""
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
     if not text.strip():
         raise ReadError("There is nothing on the clipboard to make a table from.")
-    first = text.split("\n", 1)[0]
-    sep = next((c for c in ("\t", ",", ";") if c in first), None)
-    try:
-        if sep is None:
-            df = pd.read_csv(io.StringIO(text), sep=None, engine="python")
-        else:
-            df = pd.read_csv(io.StringIO(text), sep=sep, engine="python" if sep != "\t" else "c")
-    except (pd.errors.ParserError, pd.errors.EmptyDataError, ValueError) as e:
-        raise ReadError(f"That text could not be read as a table: {str(e)[:120]}") from None
+    table = textfiles.look_at_text(text)
+    df = table.read()
     if df.shape[1] == 1 and df.shape[0] == 0:
         raise ReadError("That text has only one line: copy the column names and at least one row.")
-    return df
+    return df, table.known, table.notes
 

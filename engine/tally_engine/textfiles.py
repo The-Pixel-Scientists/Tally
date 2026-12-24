@@ -1,0 +1,424 @@
+"""Typed tables: CSV, tab-separated text and a table pasted in.
+
+Such a file says nothing of itself: not how its letters are written, what
+stands between its values, which words mean "no answer" or which way round
+its dates are. Each is settled here from the whole file rather than guessed
+from its first line, because a wrong guess does not look like a fault: every
+column one place along, or 3 April for 4 March, opens as neatly as the
+truth. Where the file cannot settle it, the choice made is told in a
+sentence ("notes"), which the page shows and the data check keeps.
+"""
+
+from __future__ import annotations
+
+import codecs
+import collections
+import csv
+import io
+import itertools
+import re
+import warnings
+from dataclasses import dataclass, field
+from typing import Callable
+
+import numpy as np
+import pandas as pd
+
+# A column that was numbers in one piece of a long file and words in another is dealt with by settle(); the
+# warning would only write the column's heading to a log.
+warnings.filterwarnings("ignore", category=pd.errors.DtypeWarning)
+
+LOOK = 200                      # rows looked at to find what stands between the values
+WHOLE = 2 ** 53                 # whole numbers past this are not all told apart as numbers
+
+
+class ReadError(ValueError):
+    """What is wrong with a file, in words for the person who chose it."""
+
+
+# ---------------------------------------------------------------- words that mean "no answer"
+
+# What programs write for an empty cell, never an answer in words.
+NEVER = ["", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "1.#IND", "1.#QNAN", "<NA>", "NULL", "NaN", "nan", "null"]
+# These mean it among numbers and dates. Among words, NA is what R writes for it but Namibia too, and
+# "None" is an answer: none of these.
+BLANKS = ["NA", "N/A", "n/a"]
+NONE = ["None"]
+_TWO = re.compile(r"^[A-Z]{2}$")
+_COUNTRY = re.compile(r"country|nation|\biso|iso2|(^|[^a-z])cc($|[^a-z])", re.I)
+
+
+def short_codes(name: str, answers) -> bool:
+    """Whether a column holds two-letter codes in capitals, as countries
+    have, so that NA in it is Namibia."""
+    answers = [str(a).strip() for a in answers]
+    fit = sum(1 for a in answers if _TWO.match(a))
+    return bool(answers) and fit >= 0.9 * len(answers) and (len(answers) >= 5 or bool(_COUNTRY.search(str(name))))
+
+
+def settle(name, s: pd.Series) -> pd.Series | None:
+    """A column as pandas read it with only NEVER as empty, its other words
+    for "no answer" settled by what the rest of it holds. None when the
+    column must be read again as text: pandas reads a long file in pieces,
+    and one it took for numbers in one piece and words in another holds both
+    "4" and "4.0" for the same answer."""
+    if not (pd.api.types.is_object_dtype(s.dtype) or pd.api.types.is_string_dtype(s.dtype)):
+        return s
+    have = s.dropna()
+    if not len(have):
+        return s
+    text = pd.api.types.infer_dtype(have, skipna=True) == "string"
+    if not text and have.map(lambda v: isinstance(v, (bool, np.bool_))).all():
+        return s.astype("float64")
+    words = have if text else have[have.map(lambda v: isinstance(v, str))]
+    empty = words.str.strip().eq("").to_numpy(dtype=bool)
+    blank, none = words.isin(BLANKS).to_numpy(dtype=bool), words.isin(NONE).to_numpy(dtype=bool)
+    apart = empty | blank | none
+    if text and not apart.any():
+        return s
+    rest = have.drop(words.index[apart])
+    if len(rest):
+        numbers = pd.to_numeric(rest, errors="coerce")
+        if numbers.notna().all():
+            return numbers.astype("float64").reindex(s.index)
+    if not text:
+        return None
+    gone = empty
+    different = rest.unique()
+    if not short_codes(name, different):
+        gone = gone | blank
+    if len(different) and all(DATE.match(str(v)) for v in different[:LOOK]):
+        gone = gone | none
+    return s.mask(s.index.isin(words.index[gone]))
+
+
+# ---------------------------------------------------------------- the shape of a text file
+
+def encoding(path: str) -> tuple[str, bool]:
+    """How the file's letters are written, and whether that is only a
+    guess. The whole file is tried, a piece at a time rather than held."""
+    with open(path, "rb") as f:
+        start = f.read(4096)
+    if start.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return "utf-16", False
+    if b"\0" in start and len(start) > 3:                    # two bytes to a letter, and no mark to say so
+        even, odd = start[0::2].count(0), start[1::2].count(0)
+        if max(even, odd) > len(start) / 8 and min(even, odd) < max(even, odd) / 8:
+            return ("utf-16-le" if odd > even else "utf-16-be"), False
+    for enc in ("utf-8-sig", "cp1252"):
+        decoder = codecs.getincrementaldecoder(enc)()
+        try:
+            with open(path, "rb") as f:
+                while chunk := f.read(1 << 20):
+                    decoder.decode(chunk)
+                decoder.decode(b"", final=True)
+            return enc, False
+        except UnicodeDecodeError:
+            continue
+    # A byte Windows gives no letter to: most often é, è or ç as Excel on a Mac writes them.
+    return "mac_roman", True
+
+
+def _rows(stream, sep: str, skip: int, most: int = LOOK) -> list[list[str]]:
+    """The first rows, split at sep; empty ones left out, as pandas does."""
+    out = []
+    try:
+        for row in csv.reader(itertools.islice(stream, skip, None), delimiter=sep):
+            if row and row != [""]:
+                out.append(row)
+                if len(out) == most:
+                    break
+    except csv.Error:                    # one value longer than a cell may be: a quotation mark never closed
+        pass
+    return out
+
+
+ONE_COLUMN = "\x1f"                     # a separator no typed file holds
+
+
+def separator(open_: Callable, skip: int = 0, also: str = "") -> str:
+    """What stands between the values: whichever of comma, semicolon, tab
+    and bar splits the headings and gives most rows the same number of
+    values, quotation marks minded. When none does the file has one column,
+    and a comma in it is only a comma. `also`: tried after those."""
+    best, chosen = (0, 0), ONE_COLUMN
+    for sep in ",;\t|" + also:
+        with open_() as f:
+            rows = _rows(f, sep, skip)
+        if not rows or len(rows[0]) < 2:
+            continue
+        if len(rows) == 1:
+            score = (1, len(rows[0]))
+        else:
+            wide, many = collections.Counter(len(r) for r in rows[1:]).most_common(1)[0]
+            if wide < 2:
+                continue
+            score = (many / (len(rows) - 1), wide)
+            if sep == " " and (score[0] < 1 or chosen != ONE_COLUMN):
+                continue
+        if score > best:
+            best, chosen = score, sep
+    return chosen
+
+
+_IMPORT_ID = re.compile(r'^\s*\{"ImportId"')
+
+
+def is_qualtrics(second_row) -> bool:
+    """Whether the row two under the headings is the one Qualtrics writes:
+    {"ImportId":"QID1"} under every question. The row between them holds
+    each question's wording."""
+    cells = [str(c) for c in second_row if c is not None and c == c and str(c).strip()]
+    return bool(cells) and all(_IMPORT_ID.match(c) for c in cells)
+
+
+QUALTRICS = "This is a Qualtrics export, so its second row became the variables' labels and its third was left out."
+
+
+@dataclass
+class Table:
+    """A text file whose shape is settled. read(names) gives those columns
+    with every case, the same however few are asked for at a time."""
+    open_: Callable
+    sep: str
+    header: list[str]                   # as pandas names them: a repeated heading is Q1.1, an empty one Unnamed: 3
+    columns: list[str]                  # those to offer, without any that only a comma at the end of each row made
+    skip: int = 0
+    under: list[int] = field(default_factory=list)       # rows under the headings that hold no case
+    known: dict = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+
+    def _pass(self, names: list[str] | None, **more) -> pd.DataFrame:
+        with self.open_() as f:
+            for _ in range(self.skip):
+                f.readline()
+            try:
+                return pd.read_csv(f, sep=self.sep, engine="c", names=self.header, header=0, skiprows=self.under or None,
+                                   usecols=names, keep_default_na=False, na_values=NEVER, **more)
+            except pd.errors.ParserError as e:
+                raise ReadError(_uneven(str(e))) from None
+
+    def every_row_fits(self) -> None:
+        """Refuse a file with a row that has more values than there are
+        columns, as reading it whole does. For a file read a few columns at
+        a time (read), which would leave the rest of that row out."""
+        with self.open_() as f:
+            for _ in range(self.skip):
+                f.readline()
+            rows = csv.reader(f, delimiter=self.sep)
+            for row in rows:
+                if len(row) > len(self.header):
+                    raise ReadError(_too_long(rows.line_num + self.skip, len(row), len(self.header)))
+
+    def read(self, names: list[str] | None = None) -> pd.DataFrame:
+        # Asked for some columns only, pandas says nothing of a row with too many values, so all are read when all are wanted.
+        whole = names is None
+        names = list(self.columns if whole else names)
+        df = self._pass(None if whole else names)[names]
+        again, long = [], []
+        for col in names:
+            s = settle(col, df[col])
+            if s is None:
+                again.append(col)
+            elif pd.api.types.is_numeric_dtype(s.dtype) and not pd.api.types.is_bool_dtype(s.dtype) and len(s) and s.abs().max() >= WHOLE:
+                long.append(col)
+            else:
+                df[col] = s
+        if again or long:
+            text = self._pass(again + long, dtype=str)
+            for col in again:
+                df[col] = settle(col, text[col])
+            for col in long:
+                s = settle(col, text[col].mask(text[col].isin(BLANKS + NONE)))
+                digits = text[col].dropna()
+                digits = digits[~digits.isin(BLANKS + NONE) & digits.str.strip().ne("")]
+                if digits.str.fullmatch(r"\s*-?\d+\s*").all():
+                    df[col] = text[col].where(text[col].index.isin(digits.index)).str.strip()
+                    self.notes.append(f"The numbers in “{col}” are too long to hold exactly, so it was kept as text and no two of them run together.")
+                else:
+                    df[col] = pd.to_numeric(s, errors="coerce")
+        for col in names:
+            if pd.api.types.is_float_dtype(df[col].dtype):
+                far = np.isinf(df[col].to_numpy(dtype="float64", na_value=np.nan))
+                if far.any():
+                    df[col] = df[col].mask(far)
+                    self.notes.append(f"“{col}” holds infinity in {far.sum():,} case{'s' if far.sum() != 1 else ''}, which now count{'s' if far.sum() == 1 else ''} as missing.")
+        return df
+
+
+def _uneven(said: str) -> str:
+    at = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", said)
+    if not at:
+        return f"That file could not be read as a table: {said[:200]}"
+    want, line, saw = (int(x) for x in at.groups())
+    return _too_long(line, saw, want)
+
+
+def _too_long(line: int, saw: int, want: int) -> str:
+    return (f"Line {line:,} of that file has {saw:,} values where the others have {want:,}, so it is not clear which column each belongs in. "
+            "An answer with a comma in it needs quotation marks round it. Put that line right and open the file again.")
+
+
+def look(open_: Callable, ext: str = "csv") -> Table:
+    """The shape of a typed table. open_() opens it afresh as text."""
+    with open_() as f:
+        first = f.readline(16)
+    told = re.match(r"^\s*sep=(.)\s*$", first.rstrip("\r\n") if first[:4] == "sep=" else "")
+    skip = 1 if told else 0
+    sep = told.group(1) if told else "\t" if ext == "tsv" else separator(open_, skip, " " if ext == "txt" else "")
+    with open_() as f:
+        rows = _rows(f, sep, skip)
+    if not rows:
+        raise ReadError("That file is empty.")
+    with open_() as f:
+        for _ in range(skip):
+            f.readline()
+        header = [str(c) for c in pd.read_csv(f, sep=sep, engine="c", nrows=0).columns]
+    table = Table(open_, sep, header, list(header), skip)
+    if len(rows) > 2 and is_qualtrics(rows[2]):
+        table.under = [1, 2]
+        table.known = {c: {"label": " ".join(words.split())} for c, words in zip(header, rows[1]) if words.strip() and words.strip() != c}
+        table.notes.append(QUALTRICS)
+        rows = [rows[0], *rows[3:]]
+    over = max((len(r) for r in rows[1:2]), default=0) - len(header)
+    if over > 0:
+        # Rows longer than the headings. pandas would take the first columns for row names and move
+        # every heading along, which is right only of a table R wrote with its row names.
+        body = rows[1:]
+        if over == 1 and all(len(r) == len(header) + 1 and r[-1].strip() for r in body) and len({r[0] for r in body}) == len(body):
+            table.header = ["Unnamed: 0", *header]
+            table.columns = list(table.header)
+        else:
+            extra = [f"Unnamed: {len(header) + i}" for i in range(over)]
+            table.header = header + extra
+            filled = table._pass(extra).notna().any()
+            held = [c for c in extra if filled[c]]
+            table.columns = header + held
+            if held:
+                table.notes.append(f"Some rows have more values than there are headings. The extra ones are in {'a column' if len(held) == 1 else f'{len(held)} columns'} with no heading, at the end. An answer with a comma in it and no quotation marks round it does this, and moves the answers after it along by one.")
+    return table
+
+
+def look_at_file(path: str, ext: str) -> Table:
+    enc, guess = encoding(path)
+    table = look(lambda: open(path, encoding=enc, newline=""), ext)
+    if guess:
+        table.notes.append("This file does not say how its accented letters are written, so some may be wrong. If they are, save it as CSV UTF-8 and open that.")
+    return table
+
+
+def look_at_text(text: str) -> Table:
+    return look(lambda: io.StringIO(text, newline=""), "txt")
+
+
+# ---------------------------------------------------------------- dates
+
+_TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|UTC)?)?"
+_YEAR_FIRST = rf"^\s*(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
+_YEAR_LAST = rf"^\s*(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}),?{_TIME}\s*$"
+MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_IN_WORDS = rf"^\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}[-, ]+(\d{{4}}){_TIME}\s*$"
+DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}", re.I)
+
+
+def _made(y, m, d, clock: pd.DataFrame) -> pd.Series:
+    """Dates out of their parts; one there never was (31 February) is missing."""
+    day = pd.to_datetime(y.str.zfill(4) + "-" + m.str.zfill(2) + "-" + d.str.zfill(2), format="%Y-%m-%d", errors="coerce")
+    hour, minute, second = (pd.to_numeric(clock[i], errors="coerce").fillna(0).astype("float64") for i in range(3))
+    half = clock[3].str.lower()
+    hour = hour.where(half.isna(), hour % 12) + 12 * half.eq("pm").fillna(False).astype("float64")
+    real = (hour < 24) & (minute < 60) & (second < 60)
+    return (day + pd.to_timedelta(hour * 3600 + minute * 60 + second, unit="s")).where(real)
+
+
+def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
+    """A text column that is plainly dates, as dates: (the dates or None,
+    which way round they were written, the answers that were not dates).
+
+    The way round is one for the whole column, "day" or "month", settled by
+    any date that can be read only one way; "either" when none can (read as
+    day first), "both" when some can be read only one way and some only the
+    other, and then nothing is changed. Reading each date by itself, as
+    pandas does, makes 25 December of 12/25/2026 and 3 April of 03/04/2026
+    in the same column."""
+    have = s.dropna()
+    if not len(have):
+        return None, "", []
+    seen = pd.Series(have.unique()).astype("str")
+    if not have.iloc[:LOOK].astype("str").str.match(DATE).mean() >= 0.5:       # plainly not dates: no need to go through them all
+        return None, "", []
+    weight = seen.map(have.astype("str").value_counts())
+    out = pd.Series(pd.NaT, index=seen.index, dtype="datetime64[ns]")
+    way, left = "", pd.Series(True, index=seen.index)
+
+    def parts(shape: str) -> pd.DataFrame | None:
+        """The parts of those not read yet that have this shape."""
+        got = seen[left].str.extract(shape, flags=re.I)
+        got = got[got[0].notna()]
+        left[got.index] = False
+        return got if len(got) else None
+
+    def clock(got: pd.DataFrame, at: int) -> pd.DataFrame:
+        return got[[at, at + 1, at + 2, at + 3]].set_axis(range(4), axis=1)
+
+    if (got := parts(_YEAR_FIRST)) is not None:
+        out[got.index] = _made(got[0], got[2], got[3], clock(got, 4))
+    if left.any() and (got := parts(_YEAR_LAST)) is not None:
+        first, second = pd.to_numeric(got[0]), pd.to_numeric(got[2])
+        by_day, by_month = bool(((first > 12) & (first <= 31) & (second <= 12)).any()), bool(((second > 12) & (second <= 31) & (first <= 12)).any())
+        if by_day and by_month:
+            return None, "both", []
+        way = "month" if by_month else "day" if by_day else "either"
+        day, month = (got[2], got[0]) if by_month else (got[0], got[2])
+        out[got.index] = _made(got[3], month, day, clock(got, 4))
+    if left.any() and (got := parts(_IN_WORDS)) is not None:
+        month = got[1].str.lower().map({m: str(i + 1) for i, m in enumerate(MONTHS)})
+        out[got.index] = _made(got[2], month, got[0], clock(got, 3))
+    lost = seen[out.isna()].tolist()
+    if weight[out.notna()].sum() < 0.95 * len(have):
+        return None, "", []
+    made = s.astype("object").map(dict(zip(seen, out)))
+    return pd.to_datetime(made), way, lost
+
+
+def swap_day_and_month(s: pd.Series) -> pd.Series:
+    """Every date with its day and month the other way round. Only for a
+    column in which every day could be a month."""
+    when = pd.to_datetime(s)
+    turned = pd.to_datetime(pd.DataFrame({"year": when.dt.year, "month": when.dt.day, "day": when.dt.month}), errors="coerce")
+    return turned + (when - when.dt.normalize())
+
+
+def could_be_swapped(s: pd.Series) -> bool:
+    have = pd.to_datetime(s).dropna()
+    return bool(len(have)) and bool((have.dt.day <= 12).all()) and bool((have.dt.day != have.dt.month).any())
+
+
+def _some(words: list[str], most: int = 3) -> str:
+    shown = [f"“{w}”" for w in words[:most]]
+    return ", ".join(shown) + (" and more" if len(words) > most else "")
+
+
+def date_notes(told: dict[str, dict]) -> list[str]:
+    """What to say of the columns of dates, from datasets.maybe_dates: each
+    {"way": as dates() gives it, "lost": [...], "swap": could be swapped,
+    "turned": read month first because the file's other dates are}."""
+    out = []
+    ways = {way: [f"“{n}”" for n, d in told.items() if d["way"] == way and (way != "either" or d["swap"] and not d.get("turned"))] for way in ("both", "month", "either")}
+    turned = [f"“{n}”" for n, d in told.items() if d.get("turned")]
+
+    def names(some: list[str]) -> str:
+        return ", ".join(some[:4]) + (f" and {len(some) - 4} more" if len(some) > 4 else "")
+
+    if ways["both"]:
+        out.append(f"Some dates in {names(ways['both'])} have the day first and some the month first, so they were left as text: a date such as 03/04/2026 could be either.")
+    if ways["month"] or turned:
+        out.append(f"Dates in {names(ways['month'] + turned)} have the month first, as American dates do, and were read that way.")
+    if ways["either"]:
+        out.append(f"Nothing in {names(ways['either'])} says whether the day or the month comes first. The dates were read as day first; Data check can swap them.")
+    for n, d in told.items():
+        if d["lost"]:
+            one = len(d["lost"]) == 1
+            out.append(f"{_some(d['lost'])} in “{n}” {'is not a date' if one else 'are not dates'}, so {'it counts' if one else 'they count'} as missing.")
+    return out
