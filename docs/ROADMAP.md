@@ -116,7 +116,8 @@ Work with surveys needs more than a list of tests. These were built on 23 and
   strata and clusters of large published surveys.
 - **New analyses:** Question grid, Change between waves, two equivalence tests
   and latent class analysis. Crosstabs, Tables and Multiple response can show
-  letters for which groups are higher.
+  letters for which groups are higher, and Tables sets several questions side
+  by side across the top.
 - **From answers to findings:** one score from several questions, a check for
   careless answers, key drivers of an outcome, and
   [small numbers hidden](guide/describe.md#method-notes) in a table that

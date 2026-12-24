@@ -5,7 +5,7 @@
 // Excel show one number one way.
 
 import { fixed } from '@tally/charts';
-import type { Cell, ColumnFormat, TableBlock } from '../engine/types.ts';
+import type { Cell, ColumnFormat, ColumnHeading, TableBlock } from '../engine/types.ts';
 
 function commas(text: string): string {
   const negative = text.startsWith('-');
@@ -46,6 +46,20 @@ export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat 
     return `${mantissa}e${exp < 0 ? '-' : '+'}${Math.abs(exp) < 10 ? '0' : ''}${Math.abs(exp)}`;
   }
   return Math.abs(v) >= 100 ? commas(fixed(v, 2)) : fixed(v, 3);
+}
+
+/** The headings over a table's columns of figures. The engine works them out the same way (export.py). */
+export function headingsOver(block: TableBlock): ColumnHeading[] {
+  if (block.spans?.length) return block.spans;
+  const from = block.columns.findIndex((c, i) => i > 0 && c.format !== 'text');
+  return block.spanner && from > 0 ? [{ text: block.spanner, from, to: block.columns.length }] : [];
+}
+
+/** What a column is called on its own: under a banner, the question before the answer, since two questions can both have a "Yes". */
+export function columnName(block: TableBlock, column: number): string {
+  const label = block.columns[column]?.label ?? '';
+  const over = block.spans?.find((s) => s.from <= column && column < s.to);
+  return over ? `${over.text}: ${label}` : label;
 }
 
 /** The body of a table as text, a merged column's repeats left blank. */

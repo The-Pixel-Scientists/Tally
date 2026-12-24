@@ -177,6 +177,9 @@ Four that survey work often asks for:
   same answers in one table and one chart.
 - [Crosstabs](guide/describe.md#crosstabs) can put letters under each figure to
   say which groups it is higher than, as SPSS's custom tables do.
+- [Tables](guide/describe.md#tables) puts a whole questionnaire down the side and
+  several questions side by side across the top, such as region, gender and age,
+  each with its base.
 - [Change between waves](guide/describe.md#change-between-waves) says what moved
   since the last wave, and by more than chance would easily give.
 - [Equivalence tests](guide/compare-groups.md) say whether two averages are close
@@ -198,6 +201,10 @@ and charts.
 - **Save chart** saves it as SVG or PNG.
 - Add your own **headings** and **notes**, and move any item up or down, or with
   Alt+Up and Alt+Down.
+- When the file has changed since a result was run (another filter or weight, a
+  recoded answer, corrected values), the result says what changed. **Run again**
+  works it out again in its place, and **Run all again** does all of them. Undo
+  puts the old results back.
 - **Repeat from** runs another file's report on this file: the same analyses,
   headings and notes.
 - **Theme** puts your organisation's colours, type and logo on every download.

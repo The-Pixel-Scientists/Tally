@@ -76,16 +76,20 @@
   // Measured once, at 10 pt: a line's width goes with the size of its type.
   let least = ()
   let whole = ()
+  let parts = b.at("sections", default: ())           // a name right across the table is no column's
+  let lines = b.rows.enumerate().filter(((i, _)) => i not in parts).map(((_, r)) => r)
   for (j, name) in b.columns.enumerate() {
-    let cells = b.rows.map(r => r.at(j, default: ""))
+    let cells = lines.map(r => r.at(j, default: ""))
     let words = longest(cells.map(c => c.split()).flatten(), 8)
     least.push(calc.max(1, ..name.split().map(bold), ..words.map(plain)))
     whole.push(calc.max(1, bold(name), ..longest(cells, 4).map(plain)))
   }
   let margins = 2 * cell-margin * b.columns.len()
   let needs(size, widths) = widths.sum() * 1pt * (size / 10pt) * 1.02 + margins
-  // The first column names the rows: a few words to a line, where the type need not be small for it.
-  let easy = (calc.max(least.first(), calc.min(whole.first(), 110)), ..least.slice(1))
+  // The first column names the rows: a few words to a line, where the type need not be small for it. One of words
+  // after it ("Column %") stays on one line.
+  let words-in(j) = b.at("align", default: none) != none and b.align.at(j) != "end"
+  let easy = least.zip(whole).enumerate().map(((j, (few, all))) => if j == 0 or words-in(j) { calc.max(few, calc.min(all, if j == 0 { 110 } else { 60 })) } else { few })
   let fits(room) = {
     let size = type-sizes.find(s => s >= 8.5pt and needs(s, easy) <= room)
     if size == none { type-sizes.find(s => needs(s, least) <= room) } else { size }
@@ -126,16 +130,26 @@
 // so a heading and its note are never left alone at the foot of a page.
 // So does the line that introduces a table or a chart under a heading (#350).
 #let after-heading = false
+// The words between a heading and the table under it. They wait for the table, so that when it needs a page on its
+// side they go there with it, and no heading is left on a page of its own.
+#let words-before(i) = {
+  let j = i
+  while j > 0 and doc.blocks.at(j - 1).kind in ("note", "paragraph") { j -= 1 }
+  if i - j > 4 or j == 0 or doc.blocks.at(j - 1).kind != "heading" { return () }
+  while j > 0 and doc.blocks.at(j - 1).kind == "heading" { j -= 1 }
+  range(j, i)
+}
+#let waiting = doc.blocks.enumerate().filter(((_, b)) => b.kind == "table").map(((i, _)) => words-before(i)).flatten()
+#let before = ()
 #for (i, b) in doc.blocks.enumerate() {
   let next = doc.blocks.at(i + 1, default: (kind: none)).kind
   let sticky = after-heading and (b.kind == "note" or next in ("table", "chart"))
   after-heading = b.kind == "heading" or (sticky and b.kind == "note")
-  if b.kind == "heading" {
-    heading(level: b.level, b.text)
-  } else if b.kind == "paragraph" {
-    if sticky { block(above: 1.1em, below: 1.1em, sticky: true, par(b.text)) } else { par(b.text) }
-  } else if b.kind == "note" {
-    small(emph(b.text), sticky: sticky)
+  if b.kind in ("heading", "paragraph", "note") {
+    let words = if b.kind == "heading" { heading(level: b.level, b.text) } else if b.kind == "note" {
+      small(emph(b.text), sticky: sticky)
+    } else if sticky { block(above: 1.1em, below: 1.1em, sticky: true, par(b.text)) } else { par(b.text) }
+    if i in waiting { before.push(words) } else { words }
   } else if b.kind == "code" {
     block(fill: soft, inset: 8pt, radius: 3pt, width: 100%, raw(b.text, block: true))
   } else if b.kind == "table" {
@@ -146,8 +160,9 @@
     } else {
       (x, y) => if aligns.at(x) == "end" { right } else { left }
     }
-    let over = b.at("over", default: none)
-    let top = if over == none { 0 } else { 1 }
+    let over = b.at("over", default: ())
+    let parts = b.at("sections", default: ())
+    let top = if over.len() == 0 { 0 } else { 1 }
     let whole(fit) = figure(
       kind: table,
       caption: b.at("caption", default: none),
@@ -159,27 +174,40 @@
           stroke: (x, y) => if y < top { none } else { (bottom: if y == top { 0.8pt + ink } else { 0.4pt + rule }) },
           inset: (x: cell-margin, y: 4pt),
           table.header(
-            // The heading over the columns of figures, such as the question they come from, on a line of its own.
-            ..if over != none {
-              (table.cell(colspan: over.from)[], table.cell(colspan: n - over.from, align: center, stroke: (bottom: 0.4pt + rule), text(weight: 700, over.text)))
+            // The headings over the columns of figures, such as the questions they come from, on a line of their own,
+            // each with a rule as wide as its columns and a gap before the next.
+            ..if over.len() > 0 {
+              (table.cell(colspan: over.at(0).from)[], ..over.map(o => table.cell(
+                colspan: o.to - o.from,
+                align: center,
+                inset: (x: cell-margin, top: 4pt, bottom: 0pt),
+                block(width: 100%, inset: (bottom: 4pt), stroke: (bottom: 0.4pt + rule), text(weight: 700, o.text)),
+              )))
             },
             ..b.columns.map(c => text(weight: 700, c)),
           ),
-          ..b.rows.flatten(),
+          // The name of a part of the table is a heading for the rows under it: never the last line of a page, and
+          // said again on the next page that the part runs on to.
+          ..b.rows.enumerate().map(((i, r)) => if i in parts {
+            (table.header(level: 2, table.cell(colspan: n, align: left, inset: (top: 9pt), text(weight: 700, r.first()))),)
+          } else { r }).flatten(),
         )
       },
     )
     let note = if b.at("note", default: none) != none { small(b.note) }
+    let lead = before.join()
+    before = ()
     context {
       let (across, down) = (page.width, page.height)
       let fit = fitted(b, across - 4cm, down - 4cm)
       let drawn = whole(fit)
       if fit.turned {
-        page(flipped: true, { drawn; note })
+        page(flipped: true, { lead; drawn; note })
       } else {
         // A table of up to half a page moves to the next page rather than split
         // (#350). A longer one breaks, because moving it would leave a hole.
         show figure: set block(breakable: b.rows.len() > 60 or measure(drawn, width: across - 4cm).height > (down - 4.4cm) / 2)
+        lead
         drawn
         note
       }

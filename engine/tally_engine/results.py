@@ -28,6 +28,15 @@ def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
     return {"key": key, "label": label, "format": fmt, **extra}
 
 
+def column_names(block: dict) -> list[str]:
+    """What each column of a table is called on its own: under a banner, the
+    question before the answer, since two questions can both have a "Yes"."""
+    names = [c.get("label") or "" for c in block.get("columns") or []]
+    for s in block.get("spans") or []:
+        names[s["from"]:s["to"]] = [f"{s['text']}: {n}" for n in names[s["from"]:s["to"]]]
+    return names
+
+
 def clean(v):
     """A value ready for JSON, lists and dicts included."""
     if isinstance(v, dict):

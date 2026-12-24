@@ -110,7 +110,8 @@ def table(block: dict, out: list[str]) -> None:
         return
     align = block.get("align") or ["start"] + ["end"] * (len(columns) - 1)
     rows = [r + [""] * (len(columns) - len(r)) for r in rows]
-    longest = [max((len(r[j]) for r in rows), default=0) for j in range(len(columns))]
+    sections = set(block.get("sections") or [])              # a name right across the table, which is no column's
+    longest = [max((len(r[j]) for i, r in enumerate(rows) if i not in sections), default=0) for j in range(len(columns))]
     heads = [_stacked(c, max(6, n)) for c, n in zip(columns, longest)]
     # Each column's width in characters: as it stands, and the least it can do with.
     natural = [max(n, max(len(x) for x in h) * BOLD / CHARACTER) for n, h in zip(longest, heads)]
@@ -140,7 +141,7 @@ def table(block: dict, out: list[str]) -> None:
             caption = f"{caption} (part {k + 1} of {len(parts)})".strip()
         _part(caption, [heads[j] for j in part], [[r[j] for j in part] for r in rows],
               _widths([natural[j] for j in part], [least[j] for j in part], room(size, len(part))), [align[j] for j in part], SIZES[size], out,
-              (over["text"], next((n for n, j in enumerate(part) if j >= over["from"]), 0)) if (over := block.get("over")) else None)
+              [(o["text"], at[0], at[-1] + 1) for o in block.get("over") or [] if (at := [n for n, j in enumerate(part) if o["from"] <= j < o["to"]])], sections)
     if block.get("note"):
         out += [rf"{{\small\par\emph{{{tex(block['note'])}}}\par}}", ""]
 
@@ -169,7 +170,7 @@ def _widths(natural: list[float], least: list[float], room: float) -> list[float
     return [None if n == m else m + (n - m) * min(spare, 1) for n, m in zip(natural, least)]
 
 
-def _part(caption: str, heads: list[list[str]], rows: list[list[str]], widths: list[float | None], align: list[str], size: tuple, out: list[str], over: tuple[str, int] | None = None) -> None:
+def _part(caption: str, heads: list[list[str]], rows: list[list[str]], widths: list[float | None], align: list[str], size: tuple, out: list[str], over: list[tuple[str, int, int]] | None = None, sections=()) -> None:
     _, name, points, gap = size
     spec = [rf">{{\raggedright\arraybackslash}}p{{{w * points * CHARACTER:.1f}pt}}" if w is not None else "l" if side == "start" else "r" for w, side in zip(widths, align)]
 
@@ -180,16 +181,16 @@ def _part(caption: str, heads: list[list[str]], rows: list[list[str]], widths: l
         return rf"\begin{{tabular}}[b]{{@{{}}{'r' if spec[j] == 'r' else 'l'}@{{}}}}" + r" \\ ".join(lines) + r"\end{tabular}"
 
     head = " & ".join(heading(j) for j in range(len(heads))) + r" \\"
-    if over and over[1]:            # the heading over the columns of figures, with a rule under it
-        words, first = over
-        head = "{} & " * first + rf"\multicolumn{{{len(heads) - first}}}{{c}}{{\textbf{{{tex(words)}}}}} \\ \cmidrule(l){{{first + 1}-{len(heads)}}}" + "\n" + head
+    if over:                        # the headings over the columns of figures, each with a rule under it
+        above = [rf"\multicolumn{{{end - first}}}{{c}}{{\textbf{{{tex(words)}}}}}" for words, first, end in over]
+        head = "{} & " * over[0][1] + " & ".join(above) + r" \\ " + "".join(rf"\cmidrule({'lr' if end < len(heads) else 'l'}){{{first + 1}-{end}}}" for _, first, end in over) + "\n" + head
     out.append("{" + name + (rf"\setlength{{\tabcolsep}}{{{gap}pt}}" if gap != 6 else ""))
     out.append(r"\begin{longtable}{@{}" + "".join(spec) + r"@{}}")
     if caption:
         out.append(rf"\caption*{{\textbf{{{tex(caption)}}}}} \\")
     out += [r"\toprule", head, r"\midrule", r"\endfirsthead", r"\toprule", head, r"\midrule", r"\endhead"]
     # A row that starts with [ or * needs {} before it, or LaTeX takes it for an instruction about the line break above.
-    out += [("{}" if r[0].lstrip()[:1] in ("[", "*") else "") + " & ".join(tex(c) for c in r) + r" \\" for r in rows]
+    out += [rf"\multicolumn{{{len(r)}}}{{@{{}}l@{{}}}}{{\textbf{{{tex(r[0])}}}}} \\*" if i in sections else ("{}" if r[0].lstrip()[:1] in ("[", "*") else "") + " & ".join(tex(c) for c in r) + r" \\" for i, r in enumerate(rows)]
     out += [r"\bottomrule", r"\end{longtable}", "}", ""]
 
 

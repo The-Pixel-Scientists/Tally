@@ -47,6 +47,7 @@ from typing import Any
 
 from . import __version__, fresh
 from .datasets import Files, Problem, json_value
+from .results import column_names
 from .saving import in_the_store
 
 MODERN = ("2026-07-28",)
@@ -167,7 +168,7 @@ def summary_of(result: dict) -> dict:
                 continue
             rows = b.get("rows") or []
             blocks.append({
-                "type": "table", "title": b.get("title", ""), "columns": [c.get("label") or c.get("key") for c in cols],
+                "type": "table", "title": b.get("title", ""), "columns": [name or c.get("key") for name, c in zip(column_names(b), cols)],
                 "rows": [[json_value(r.get(c["key"])) for c in cols] for r in rows[:MOST_ROWS]],
                 "notes": list(b.get("footnotes") or []) + ([f"The first {MOST_ROWS} of {len(rows)} rows."] if len(rows) > MOST_ROWS else []),
             })

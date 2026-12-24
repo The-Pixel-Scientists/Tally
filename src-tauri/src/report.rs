@@ -116,10 +116,14 @@ pub enum Block {
         align: Option<Vec<String>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
-        /// A heading over the columns of figures, such as the question a
-        /// crosstab's columns come from.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        over: Option<Over>,
+        /// Headings over the columns of figures, such as the question a
+        /// crosstab's columns come from: a banner has one for each question.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        over: Vec<Over>,
+        /// The places of rows that are a name for the rows under them, such as
+        /// the question a part of the table is about: it goes right across.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sections: Vec<usize>,
     },
     /// A chart as SVG, with the description a screen reader gives for it.
     Chart {
@@ -136,12 +140,14 @@ pub enum Block {
     },
 }
 
-/// A heading over a table's columns, from this one (counted from 0) to the last.
+/// A heading over some of a table's columns: from the first of them, counted
+/// from 0, to the one after the last.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Over {
     pub text: String,
     pub from: usize,
+    pub to: usize,
 }
 
 /// Which PDF to make.
@@ -208,19 +214,26 @@ pub fn check(report: &Report) -> Result<(), String> {
                 rows,
                 align,
                 over,
+                sections,
                 ..
             } => {
                 if columns.is_empty() {
                     return Err("A table in the report has no columns.".into());
                 }
-                if over
-                    .as_ref()
-                    .is_some_and(|o| o.from == 0 || o.from >= columns.len())
+                // In order and side by side, after the columns that name the rows and up to the last.
+                let mut next = over.first().map_or(columns.len(), |o| o.from.max(1));
+                if !over
+                    .iter()
+                    .all(|o| o.from == std::mem::replace(&mut next, o.to) && o.to > o.from)
+                    || next != columns.len()
                 {
                     return Err(
                         "A table in the report has a heading over columns that it does not have."
                             .into(),
                     );
+                }
+                if sections.iter().any(|&r| r >= rows.len()) {
+                    return Err("A table in the report names a part that it does not have.".into());
                 }
                 if rows.iter().any(|r| r.len() != columns.len()) {
                     return Err(
@@ -812,7 +825,8 @@ mod tests {
                     .collect(),
                 align: None,
                 note: None,
-                over: None,
+                over: Vec::new(),
+                sections: Vec::new(),
             });
             let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
             let caption = pages.iter().position(|p| p.contains("Scores by group"));
@@ -837,7 +851,8 @@ mod tests {
                     .collect(),
                 align: None,
                 note: None,
-                over: None,
+                over: Vec::new(),
+                sections: Vec::new(),
             },
         ];
         let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
@@ -876,7 +891,8 @@ mod tests {
                 ],
                 align: None,
                 note: None,
-                over: None,
+                over: Vec::new(),
+                sections: Vec::new(),
             });
             let pages = layout::page_texts(serde_json::to_vec(&report).unwrap());
             let on = |words: &str| pages.iter().position(|p| p.contains(words));
@@ -889,6 +905,14 @@ mod tests {
     }
 
     /// A table of ratings as Question grid makes it, with this many groups beside the answers.
+    fn over(text: &str, from: usize, to: usize) -> Over {
+        Over {
+            text: text.into(),
+            from,
+            to,
+        }
+    }
+
     fn grid(groups: usize) -> Report {
         let mut report = sample("Two bars.");
         let mut columns: Vec<String> = [
@@ -932,10 +956,15 @@ mod tests {
                 rows,
                 align: None,
                 note: Some("Under the table.".into()),
-                over: (groups > 0).then(|| Over {
-                    text: "Where they live".into(),
-                    from: 9,
-                }),
+                over: match groups {
+                    0 => Vec::new(),
+                    1 => vec![over("Where they live", 9, 10)],
+                    _ => vec![
+                        over("Where they live", 9, 9 + groups / 2),
+                        over("How long they have lived there", 9 + groups / 2, 9 + groups),
+                    ],
+                },
+                sections: Vec::new(),
             },
             Block::Paragraph {
                 text: "After the table.".into(),
@@ -972,14 +1001,21 @@ mod tests {
                 .concat()
                 .contains("Where they live")
         };
-        assert!(text(2) && !text(0));
-        for from in [0, 11] {
-            let mut report = grid(2);
-            if let Block::Table { over, .. } = &mut report.blocks[1] {
-                *over = Some(Over {
-                    text: "Region".into(),
-                    from,
-                });
+        assert!(text(4) && !text(0));
+        // A gap between two of them, one over the names of the rows, one past the last column, and one over nothing.
+        for places in [
+            vec![(9, 10), (11, 12)],
+            vec![(0, 12)],
+            vec![(9, 13)],
+            vec![(9, 9), (9, 12)],
+        ] {
+            let mut report = grid(3);
+            assert!(check(&report).is_ok());
+            if let Block::Table { over: at, .. } = &mut report.blocks[1] {
+                *at = places
+                    .into_iter()
+                    .map(|(a, b)| over("Region", a, b))
+                    .collect();
             }
             assert!(check(&report).unwrap_err().contains("heading over"));
         }
@@ -1075,7 +1111,8 @@ mod tests {
             rows: vec![vec!["1".into(), "2".into()]],
             align: None,
             note: None,
-            over: None,
+            over: Vec::new(),
+            sections: Vec::new(),
         });
         assert!(render(&report, Standard::Tagged)
             .unwrap_err()

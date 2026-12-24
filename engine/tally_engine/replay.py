@@ -40,7 +40,7 @@ import pandas as pd
 from . import __version__
 from .datasets import Problem, adopt_frame, build_variables, code_key, read_upload, var_type
 from .procedures import load_all, run
-from .results import format_value
+from .results import column_names, format_value
 
 REPOSITORY = "The-Pixel-Scientists/Tally"
 
@@ -121,7 +121,7 @@ class Replayed:
         out = []
         for b in self.result.get("blocks", []):
             if b["type"] == "table":
-                out.append((b.get("title") or "", pd.DataFrame([{c["label"] or c["key"]: r.get(c["key"]) for c in b["columns"]} for r in b["rows"]])))
+                out.append((b.get("title") or "", pd.DataFrame([{name or c["key"]: r.get(c["key"]) for name, c in zip(column_names(b), b["columns"])} for r in b["rows"]])))
         return out
 
     def text(self, width: int = 100) -> str:
@@ -147,7 +147,7 @@ class Replayed:
 
 def _table(b: dict) -> list[str]:
     cols = b["columns"]
-    head = [c.get("label") or "" for c in cols]
+    head = column_names(b)
     body = [[format_value(r.get(c["key"]), c.get("format", "num")) for c in cols] for r in b["rows"]]
     wordy = [c.get("format") == "text" for c in cols]
     widths = [max(len(head[i]), *(len(row[i]) for row in body)) if body else len(head[i]) for i in range(len(cols))]

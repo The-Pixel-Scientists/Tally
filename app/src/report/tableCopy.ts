@@ -6,7 +6,7 @@
 // plain editor.
 
 import type { TableBlock } from '../engine/types.ts';
-import { tableCells } from './format.ts';
+import { headingsOver, tableCells } from './format.ts';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -23,16 +23,20 @@ export function tableHtml(block: TableBlock): string {
   if (block.title) parts.push(`<p style="${FONT}font-weight:bold;margin:0 0 4pt 0;">${esc(block.title)}</p>`);
   parts.push(`<table style="border-collapse:collapse;${FONT}">`);
   parts.push('<thead>');
-  if (block.spanner) {
-    const from = block.columns.findIndex((c, i) => i > 0 && c.format !== 'text');
-    if (from > 0)
-      parts.push(`<tr><td colspan="${from}" style="${pad}"></td><th colspan="${block.columns.length - from}" style="${pad}text-align:center;border-bottom:0.5pt solid #000000;">${esc(block.spanner)}</th></tr>`);
+  const over = headingsOver(block);
+  if (over[0]) {
+    const heads = over.map((o) => `<th colspan="${o.to - o.from}" style="${pad}text-align:center;border-bottom:0.5pt solid #000000;">${esc(o.text)}</th>`);
+    parts.push(`<tr><td colspan="${over[0].from}" style="${pad}"></td>${heads.join('')}</tr>`);
   }
   parts.push(
     `<tr>${block.columns.map((c, i) => `<th style="${pad}text-align:${align(i)};border-top:${RULE};border-bottom:${RULE};font-weight:bold;">${esc(c.label)}</th>`).join('')}</tr>`,
   );
   parts.push('</thead><tbody>');
   cells.forEach((row, r) => {
+    if (block.rows[r]?.['_section'] === true) {
+      parts.push(`<tr><th colspan="${row.length}" style="${pad}text-align:left;font-weight:bold;">${esc(row[0] ?? '')}</th></tr>`);
+      return;
+    }
     const total = block.rows[r]?.['_total'] === true;
     const firstTotal = total && block.rows[r - 1]?.['_total'] !== true;
     const last = r === cells.length - 1;
@@ -48,7 +52,9 @@ export function tableHtml(block: TableBlock): string {
 /** The table as tab-separated text, its title first. */
 export function tableText(block: TableBlock): string {
   const clean = (s: string) => s.replace(/[\t\r\n]+/g, ' ');
-  const lines = [block.columns.map((c) => clean(c.label)).join('\t'), ...tableCells(block).map((row) => row.map(clean).join('\t'))];
+  // Under a banner the same answer can head two columns, so the questions go on a line above, as they do on the page.
+  const over = (block.spans ?? []).length ? [block.columns.map((_, i) => clean(block.spans?.find((s) => s.from === i)?.text ?? '')).join('\t')] : [];
+  const lines = [...over, block.columns.map((c) => clean(c.label)).join('\t'), ...tableCells(block).map((row) => row.map(clean).join('\t'))];
   return [block.title, ...lines, ...(block.footnotes ?? [])].filter(Boolean).join('\n');
 }
 
