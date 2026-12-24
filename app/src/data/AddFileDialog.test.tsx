@@ -86,3 +86,16 @@ it('gives the reason when the files cannot be added', async () => {
   await within(dialog).findByText('Survey 2026 already has a variable called wave.');
   expect(within(dialog).getByRole('button', { name: 'Add' }).getAttribute('aria-disabled')).toBe('true');
 });
+
+it('offers words that differ only in their capitals as one answer, and takes no for one', async () => {
+  const { user, look, dialog } = await opened({
+    ...FOUND,
+    asks: [{ var: 'gender', here: '', there: '', reworded: false, must: false, spelling: true, options: ['same', 'different', 'apart'], answers: [{ code: '', here: 'Female', there: 'female' }] }],
+  });
+  const part = await within(dialog).findByRole('region', { name: 'The same words, spelt differently' });
+  expect(part.textContent).toMatch(/Here ?“Female”Added ?“female”/);
+  const what = within(part).getByRole('combobox', { name: 'What gender is' });
+  expect(what).toHaveProperty('value', 'same');
+  await user.selectOptions(what, 'Different answers: count them apart');
+  await waitFor(() => expect(look.mock.lastCall?.[1]).toMatchObject({ answers: { gender: 'different' } }));
+});

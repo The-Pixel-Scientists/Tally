@@ -139,6 +139,7 @@ class _Pair:
         self.emptied: list = []             # answers here that will count as no answer from now on
         self.unlabelled = False
         self.scales = ""
+        self.spelt: list = []               # words there that are words here in another spelling, each with its own
         self._line_up()
 
     # each column is read once, and only when it is needed
@@ -154,6 +155,7 @@ class _Pair:
             self._other_type()
         else:
             self._codes()
+            self._spellings()
         if self.apart:
             self.ask = None
             return
@@ -288,6 +290,25 @@ class _Pair:
                     return
         self._cannot("has the same labels on other codes there, and codes between them with no label")
 
+    def _spellings(self) -> None:
+        """Words in both files that differ in no more than capitals, spaces
+        and marks: "female" there and "Female" here. They are taken as one
+        answer, which is shown and may be refused, as for two labels."""
+        h, t = self.here, self.there
+        if self.apart or h["type"] != "text" or t["type"] != "text" or any((v.get("stats") or {}).get("distinct", 0) > MOST_WORDS for v in (h, t)):
+            return
+        ours, theirs = ([v for v in self.values(which) if isinstance(v, str) and v.strip() and not _marked(var, v)] for which, var in (("here", h), ("there", t)))
+        same, known = set(ours), {}
+        for v in sorted(ours):
+            known.setdefault(key(v), v)
+        self.spelt = [(v, known[key(v)]) for v in sorted(theirs) if v not in same and v not in self.column.change and key(v) in known]
+        if not self.spelt:
+            return
+        if self.answer != "different":
+            self.column.change.update(self.spelt)
+        if self.ask is None:
+            self.ask = {"must": False, "spelling": True, "options": ["same", "different", "apart"], "answers": [{"code": "", "here": b, "there": a} for a, b in self.spelt]}
+
     def _numbers(self, which: str) -> list:
         return self.values(which) if (self.here if which == "here" else self.there)["type"] != "date" else []
 
@@ -407,7 +428,7 @@ def line_up(meta: dict, other_meta: dict, o: dict, read) -> Plan:
     if mark:
         taken.add(mark["name"].lower())
     plan = Plan([], [], known, [], [], mark)
-    apart, recoded, lost, moved, emptied, unlabelled, scales = [], [], [], [], [], [], []
+    apart, recoded, lost, moved, emptied, unlabelled, scales, spelt = [], [], [], [], [], [], [], []
     for there in other_meta["variables"]:
         var = here.get(there["name"].lower())
         if var is None:
@@ -434,19 +455,26 @@ def line_up(meta: dict, other_meta: dict, o: dict, read) -> Plan:
         emptied += [(var["name"], pair.emptied)] if pair.emptied else []
         unlabelled += [var["name"]] if pair.unlabelled else []
         scales += [pair.scales] if pair.scales else []
+        spelt += [(var["name"], pair.spelt, pair.answer == "different")] if pair.spelt else []
     names = {c.there: c.name for c in [*plan.shared, *plan.new]}
     for c in plan.new:
         plan.known[c.name] = opentext.came_with(plan.known[c.name], names, meta)
-    _say(plan, meta, other_meta, apart, recoded, lost, moved, emptied, unlabelled, scales, read)
+    _say(plan, meta, other_meta, apart, recoded, lost, moved, emptied, unlabelled, scales, spelt, read)
     return plan
 
 
-def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, emptied, unlabelled, scales, read) -> None:
+def _say(plan: Plan, meta, other_meta, apart, recoded, lost, moved, emptied, unlabelled, scales, spelt, read) -> None:
     say = plan.notes.append
     if not plan.shared:
         say("The two files have no variable that lines up, so nothing in them can be compared.")
     if recoded:
         say(f"The codes differ, so answers are matched by their labels: {named(recoded)}.")
+    for as_one in (True, False):
+        found = [(name, words) for name, words, apart_ in spelt if apart_ != as_one]
+        if found:
+            say(("Spelt differently there, and taken as the same answers: " if as_one else "Spelt differently there, and counted as other answers: ")
+                + "; ".join(f"{name} (" + named([f"“{a}” as “{b}”" if as_one else f"“{a}” beside “{b}”" for a, b in words]) + ")" for name, words in found[:NAMED])
+                + (f"; and {len(found) - NAMED} more variables" if len(found) > NAMED else "") + ".")
     for name, new, why in apart[:NAMED]:
         say(f"{name} {why}, so the added one is kept as {new}.")
     if len(apart) > NAMED:

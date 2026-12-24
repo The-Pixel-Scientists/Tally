@@ -169,3 +169,20 @@ def test_a_wave_where_everyone_gave_one_answer_is_doubted(study):
     since_first = study(d, known=FOLLOWED).run("wave_change", {"since": "first"}, vars=["use"], by=["wave"])
     assert "same answer" not in said(since_first), "2025 has no part in this change"
     assert out.table("Shares in each wave")["rows"][-1]["question"] == "Cases with an answer"
+
+
+def test_a_change_of_spelling_is_not_a_change(study):
+    """Female in one wave and female in the next is no rise from nought (#386)."""
+    d = surveyed()
+    r = np.random.default_rng(3)
+    d["sex"] = np.where(r.random(len(d)) < 0.5, "Female", "Male")
+    clean = study(d, known=FOLLOWED).run("wave_change", {}, vars=["sex", "use"], by=["wave"])
+    d["sex"] = d.sex.where((d.wave != 3) | (d.sex != "Female"), "female ")
+    d.loc[0, "sex"] = "refused"
+    d.loc[1, "sex"] = "Refused"
+    known = {**FOLLOWED, "sex": {"missing": ["refused", "Refused"]}}
+    out = study(d, known=known).run("wave_change", {}, vars=["sex", "use"], by=["wave"])
+    rows, was = (x.table("Shares in each wave")["rows"][:-1] for x in (out, clean))
+    assert [r["answer"] for r in rows] == [r["answer"] for r in was] and all(rows[0][k] == was[0][k] for k in ("g1", "g2", "change", "p"))
+    assert "counted as one here: sex (“female ” as “Female”)" in said(out) and "spelt" not in said(clean)
+    assert "df['sex'].replace({'female ': 'Female'})" in out.result["code"]

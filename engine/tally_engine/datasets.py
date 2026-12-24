@@ -152,6 +152,12 @@ def json_value(v):
     return str(v)
 
 
+def text_key(value) -> str:
+    """How two spellings of one answer are matched: "Male", "male " and
+    " MALE" are the same answer."""
+    return " ".join(str(value).split()).casefold()
+
+
 def code_key(v) -> str:
     """How a value is written as a key of a variable's value labels."""
     if isinstance(v, (float, np.floating)) and float(v).is_integer():

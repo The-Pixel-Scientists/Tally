@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from .datasets import apply_missing, code_key, json_value
+from .datasets import apply_missing, code_key, json_value, text_key
 from .survey import kish_n
 from .textfiles import could_be_swapped, short_codes
 
@@ -131,12 +131,6 @@ def to_numbers(series: pd.Series) -> pd.Series:
     comma = comma_is_decimal(seen)
     table = {v: _as_number(v, comma) for v in seen}
     return pd.Series([np.nan if v is None or v != v or table.get(v) is None else table[v] for v in series], index=series.index, dtype="float64")
-
-
-def text_key(value) -> str:
-    """How two spellings of one answer are matched: "Male", "male " and
-    " MALE" are the same answer."""
-    return " ".join(str(value).split()).casefold()
 
 
 # ---------------------------------------------------------------- the pieces of a finding

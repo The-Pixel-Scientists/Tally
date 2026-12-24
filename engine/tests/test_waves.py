@@ -91,6 +91,27 @@ def test_names_that_differ_in_their_capitals_are_one_variable(add):
     assert got == {"Age": [30, 40]}
 
 
+def test_words_spelt_with_other_capitals_are_one_answer_unless_a_person_says_not(add):
+    files = ({"sex": ["Female", "Male", "Male"], "town": ["Bath", "York", None]}, {"sex": ["female", "Male", "MALE "], "town": ["Bath", "York", "Leeds"]})
+    got, _, _ = add(*files)
+    ask, = add.look["asks"]
+    assert got["sex"] == ["Female", "Male", "Male", "Female", "Male", "Male"] and got["town"][3:] == ["Bath", "York", "Leeds"]
+    assert not ask["must"] and ask["spelling"] and ask["answers"] == [{"code": "", "here": "Male", "there": "MALE "}, {"code": "", "here": "Female", "there": "female"}]
+    assert "taken as the same answers: sex (“MALE ” as “Male”, “female” as “Female”)." in told(add)
+    got, _, _ = add(*files, answers={"sex": "different"})
+    assert got["sex"][3:] == ["female", "Male", "MALE "] and "counted as other answers: sex (“MALE ” beside “Male”" in told(add)
+    got, _, _ = add(*files, answers={"sex": "apart"})
+    assert got["sex_2"][3:] == ["female", "Male", "MALE "]
+
+
+def test_a_word_for_no_answer_and_long_answers_keep_their_spelling(add):
+    got, info, _ = add({"q": ["None", "Yes"]}, {"q": ["none", "yes"]}, None, {"q": {"missing": ["none"]}})
+    assert got["q"] == ["None", "Yes", "none", "Yes"] and info["q"]["missing"] == ["none"]
+    typed = [f"Comment {i}" for i in range(80)]
+    got, _, _ = add({"why": typed}, {"why": [x.upper() for x in typed]})
+    assert got["why"][80] == "COMMENT 0" and not add.look["asks"]
+
+
 # ---------------------------------------------------------------- what only a person can say
 
 OTHER = ({"q": [1.0, 3]}, {"q": [1.0, 3]}, {"q": {"values": {"1": "Yes", "3": "Other"}}}, {"q": {"values": {"1": "Yes", "3": "Rather not say"}}})

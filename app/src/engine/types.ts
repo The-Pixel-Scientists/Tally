@@ -409,7 +409,7 @@ export interface LineUp {
   rows: number;
 }
 
-/** A variable the two files hold differently: other words for the question, or another label on the same code. */
+/** A variable the two files hold differently: other words for the question, another label on the same code, or another spelling of an answer. */
 export interface LineUpAsk {
   var: string;
   /** The question's wording in this file, and in the added one. */
@@ -418,6 +418,8 @@ export interface LineUpAsk {
   reworded: boolean;
   /** Nothing is added until it is answered. */
   must: boolean;
+  /** The answers are words that differ only in capitals, spaces or marks. */
+  spelling?: boolean;
   options: ('same' | 'different' | 'apart')[];
   answers: { code: string; here: string; there: string }[];
 }

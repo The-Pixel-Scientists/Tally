@@ -25,6 +25,12 @@ const ANSWERS = {
   apart: msg('Another question: keep it apart, as a variable of its own'),
 };
 
+const SPELLINGS = {
+  same: msg('The same answers: spell them as they are here'),
+  different: msg('Different answers: count them apart'),
+  apart: ANSWERS.apart,
+};
+
 export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () => void }) {
   const { engine, files, transform } = useStore();
   const id = useId();
@@ -101,7 +107,8 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   }
 
   const must = asks.filter((a) => a.must);
-  const reworded = asks.filter((a) => !a.must);
+  const spelt = asks.filter((a) => !a.must && a.spelling);
+  const reworded = asks.filter((a) => !a.must && !a.spelling);
   return (
     <Dialog
       open
@@ -173,6 +180,9 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
             )}
             {must.length > 0 && (
               <Asks title={t('The same code, another label')} about={t('Say what each of these is before the cases are added.')} asks={must} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
+            )}
+            {spelt.length > 0 && (
+              <Asks title={t('The same words, spelt differently')} about={t('Counted as one answer unless you say otherwise.')} asks={spelt} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
             )}
             {reworded.length > 0 && (
               <Asks title={t('Worded differently')} about={t('Lined up by name. Check that they ask the same thing.')} asks={reworded} answers={answers} onAnswer={(name, to) => setAnswers((a) => ({ ...a, [name]: to }))} />
@@ -253,7 +263,7 @@ function Asks({ title, about, asks, answers, onAnswer }: { title: string; about:
                 {a.must && <option value="">{t('Choose')}</option>}
                 {a.options.map((o) => (
                   <option key={o} value={o}>
-                    {!a.must && o === 'same' ? t('The same question') : tr(ANSWERS[o])}
+                    {a.spelling ? tr(SPELLINGS[o]) : !a.must && o === 'same' ? t('The same question') : tr(ANSWERS[o])}
                   </option>
                 ))}
               </select>
@@ -266,5 +276,5 @@ function Asks({ title, about, asks, answers, onAnswer }: { title: string; about:
 }
 
 function Codes({ list }: { list: { code: string; label: string }[] }) {
-  return <span>{list.map((x) => `${x.code} = ${x.label}`).join(', ')}</span>;
+  return <span>{list.map((x) => (x.code ? `${x.code} = ${x.label}` : `“${x.label}”`)).join(', ')}</span>;
 }

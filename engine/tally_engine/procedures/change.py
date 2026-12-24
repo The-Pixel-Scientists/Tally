@@ -10,7 +10,7 @@ import numpy as np
 from scipy import stats
 
 from .. import survey
-from ..datasets import Problem, missing_mask
+from ..datasets import Problem, missing_mask, text_key
 from ..models import holm
 from ..results import Result, col, dot_chart, fmt_num, fmt_p, line_chart, listed, significant, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
@@ -121,6 +121,19 @@ def followed(ctx, name: str, given: list, share: np.ndarray, how: str) -> tuple[
     return "share", [(ctx.vlabel(name, c), [c]) for c in given if c in keep], len(given) - len(keep)
 
 
+def one_spelling(col, var: dict) -> tuple:
+    """A text question with each answer in its commonest spelling, as Tidy
+    spellings gives it, and the spellings that were taken as another's:
+    a wave typed as "female" holds the women of one typed as "Female"."""
+    have = col[~missing_mask(col, var)].dropna()
+    counts = have.value_counts()
+    best: dict = {}
+    for v in sorted(counts.index, key=lambda v: (-counts[v], v)):
+        best.setdefault(text_key(v), v)
+    other = {v: best[text_key(v)] for v in counts.index if best[text_key(v)] != v}
+    return (col.where(~col.isin(list(other)), col.map(other)) if other else col), other
+
+
 @procedure(
     "wave_change", "describe", "Change between waves", "What has changed since the last wave of a survey?",
     slots=[Slot("vars", "Questions to follow", types=("number", "text"), max=60, hint="Of any kind: ratings, choices or numbers"),
@@ -139,6 +152,12 @@ def wave_change(ctx, slots, o):
     res = Result("Change between waves")
     counted = ctx.counted_codes(names)
     frames = {n: ctx.frame([n, by], codes=[n] if n in counted else []) for n in names}
+    respelt = {}
+    for n in names:
+        if ctx.var(n)["type"] == "text":
+            words, other = one_spelling(frames[n][n], ctx.var(n))
+            if other:
+                respelt[n], frames[n] = other, frames[n].assign(**{n: words})
     waves = in_order(ctx, by, {v for df in frames.values() for v in df[by].unique()})
     G, title = len(waves), ctx.short(by)
     if G < 2:
@@ -202,6 +221,9 @@ def wave_change(ctx, slots, o):
     if one_answer:
         res.notice(f"Every case gave the same answer: {some([f'{ctx.short(n)} in {heads[g]} (“{ctx.vlabel(n, v)}”)' for n, g, v in one_answer])}. "
                    "That can mean the question was not asked in that wave, in which case its change means nothing. Check the survey's own notes before using it.", "warn")
+    if respelt:
+        res.notice(f"The same answers are spelt in more than one way, and are counted as one here: {some([f'{ctx.short(n)} (' + some([f'“{a}” as “{b}”' for a, b in sorted(o.items())]) + ')' for n, o in respelt.items()])}. "
+                   "Other analyses count them apart until the file has one spelling for each (Data, Change, Tidy spellings).", "warn")
     for name in ctx.shared.pop("too_long", []):
         res.notice(f"{ctx.short(name)} has too many answers to be followed as a rating, so each answer has a line. If one of them means no answer, such as “Don't know”, mark it as missing and run this again.", "warn")
     for name, more in cut:
@@ -269,6 +291,7 @@ def wave_change(ctx, slots, o):
                            f"A line for each of {len(series)} figures over the {G} waves. " + " ".join(f"{s['name']}: {listed([(h, v) for h, v in zip(heads, s['values']) if v is not None], most=G, suffix='%' if share else '', decimals=1 if share else 2)}." for s in series[:6]),
                            n=sum(cases)))
     listing = "\n".join(f"print(df.groupby({by!r})[{r['_name']!r}].mean())" for r in rows["mean"])
+    listing += "".join(f"\n# One spelling for each answer\ndf[{n!r}] = df[{n!r}].replace({dict(sorted(o.items()))!r})" for n, o in respelt.items())
     listing += ("\n" if listing and rows["share"] else "") + "\n".join(f"print(pd.crosstab(df[{n!r}], df[{by!r}], normalize='columns').mul(100))" for n in dict.fromkeys(r["_name"] for r in rows["share"]))
     if ctx.weighted:
         listing = "# These are before weighting.\n" + listing
