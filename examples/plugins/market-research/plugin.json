@@ -1,0 +1,61 @@
+{
+  "tally_plugin": 1,
+  "id": "market-research",
+  "name": "Market research",
+  "version": "1.0.0",
+  "author": "The Pixel Scientists",
+  "licence": "AGPL-3.0-or-later",
+  "about": "TURF, MaxDiff and conjoint. The choice models are checked against clogit in R's survival package.",
+  "libraries": ["numpy"],
+  "analyses": [
+    {
+      "id": "turf",
+      "title": "TURF: the range that reaches most people",
+      "question": "Which few of these reach the most people between them?",
+      "about": "For choosing a range, such as three flavours out of ten. It finds the items that give the most people at least one they want, which are often not the most popular ones.",
+      "weights": "used",
+      "missing": "keep",
+      "slots": [
+        { "id": "items", "label": "Items to choose from", "types": ["number", "text"], "min": 2, "max": 60, "hint": "One variable for each item, saying whether the person wants it." },
+        { "id": "always", "label": "Always in the range", "types": ["number", "text"], "min": 0, "max": 20, "hint": "Items you have settled on already. May be left empty." }
+      ],
+      "options": [
+        { "id": "size", "label": "How many to choose", "type": "number", "default": 3, "min": 1, "max": 10 },
+        { "id": "counts", "label": "Answers that count as wanting it", "type": "text", "default": "" }
+      ]
+    },
+    {
+      "id": "maxdiff",
+      "title": "MaxDiff: best and worst choices",
+      "question": "Which of these do people prefer, going by the best and worst they picked?",
+      "about": "For questions that show a few items at a time and ask for the best and the worst. One row for each person, with the questions side by side, or one row for each question.",
+      "weights": "used",
+      "missing": "keep",
+      "slots": [
+        { "id": "shown", "label": "Items shown, question by question", "types": ["number", "text"], "min": 3, "max": 400, "hint": "Everything shown in the first question, then in the second, and so on." },
+        { "id": "best", "label": "Picked as best", "types": ["number", "text"], "min": 1, "max": 60, "hint": "One variable for each question, in the same order." },
+        { "id": "worst", "label": "Picked as worst", "types": ["number", "text"], "min": 1, "max": 60, "hint": "One variable for each question, in the same order." },
+        { "id": "person", "label": "Who answered", "measures": ["nominal", "ordinal", "scale"], "types": ["number", "text"], "min": 0, "max": 1, "hint": "Only if a person has a row for each question." }
+      ],
+      "options": [
+        { "id": "picks", "label": "Best and worst are given as", "type": "select", "default": "item",
+          "choices": [{ "value": "item", "label": "The item itself" }, { "value": "place", "label": "Its place in the question, from 1" }] }
+      ]
+    },
+    {
+      "id": "conjoint",
+      "title": "Conjoint: what drives a choice",
+      "question": "How much does each feature count when people choose between options?",
+      "about": "For questions that ask people to choose between options made of several features. One row for each option in each question.",
+      "weights": "used",
+      "missing": "keep",
+      "slots": [
+        { "id": "person", "label": "Who answered", "measures": ["nominal", "ordinal", "scale"], "types": ["number", "text"] },
+        { "id": "question", "label": "Which question", "measures": ["nominal", "ordinal", "scale"], "types": ["number", "text"] },
+        { "id": "chosen", "label": "Whether it was chosen", "types": ["number", "text"], "hint": "Yes or 1 for the option picked." },
+        { "id": "features", "label": "Features", "measures": ["nominal", "ordinal"], "types": ["number", "text"], "min": 1, "max": 12, "hint": "Such as brand or size. Leave every feature empty in a row that stands for none of these." },
+        { "id": "price", "label": "Price", "measures": ["scale"], "min": 0, "max": 1, "hint": "An amount, taken as a straight line. For prices as separate steps, use Features." }
+      ]
+    }
+  ]
+}

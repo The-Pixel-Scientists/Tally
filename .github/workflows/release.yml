@@ -105,6 +105,7 @@ jobs:
           sparse-checkout: |
             scripts/release_manifest.py
             .github/release-install.md
+            examples/plugins/market-research
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -127,6 +128,7 @@ jobs:
             --out dist/latest.json --addons-out dist/addons.json
           (cd records/build && for f in *.json; do mv "$f" "../build-$f"; done) && rmdir records/build
           cp records/* dist/
+          (cd examples/plugins/market-research && python3 -m zipfile -c "$GITHUB_WORKSPACE/dist/market-research.tallyplugin" plugin.json ./*.py)
           (cd dist && sha256sum -- * > SHA256SUMS)
           ls -l dist
       - name: Create the draft release

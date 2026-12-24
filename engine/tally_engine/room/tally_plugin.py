@@ -64,6 +64,7 @@ class Data:
         self.many = {box for box, found in given["boxes"].items() if found["many"]}
         self.cases = given["cases"]
         self.weight = given["weight"]             # a weight for each case, or None when no weight is on
+        self.copy = given.get("copy")             # with a frequency weight a case comes as many times as it counts: 0, 1, 2 for each time. Otherwise None
         self.group = given["group"]               # which group this is when the file is split, or None
 
     def __getitem__(self, box):

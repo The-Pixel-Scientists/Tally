@@ -32,7 +32,7 @@ plugin.json     what the plugin is, and the boxes and options of its analyses
 plugin.py       a function for each analysis
 ```
 
-It can hold more modules, and small tables as `.csv`, `.json` or `.txt`, up to
+It can hold more modules, as [examples/plugins/market-research](../examples/plugins/market-research) does, and small tables as `.csv`, `.json` or `.txt`, up to
 5 MB zipped. A LICENSE file is welcome. Zip the folder and rename it, or:
 
 ```
@@ -97,7 +97,10 @@ if the box takes several. Each has `values`, `name`, `label`, `type`, `measure`,
 `labels` (what its codes mean) and `label_of(value)`. Dates come as text, such
 as `"2026-12-22"`. `data.cases` is how many cases there are, `data.weight` their
 weights or `None`, and `data.group` which group this is when the file is split
-(the function runs once for each). `data.frame()` gives a pandas DataFrame, if
+(the function runs once for each). With a frequency weight, each case comes as
+many times as it counts, and `data.copy` numbers them from 0; otherwise it is
+`None`. A plugin that puts several rows together, such as those of one person,
+needs it to keep the copies apart. `data.frame()` gives a pandas DataFrame, if
 `pandas` is among the plugin's libraries.
 
 `options["top"]` is the person's choice, already checked. Numbers come as

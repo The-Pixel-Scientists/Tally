@@ -25,6 +25,8 @@ a minute and need no R.
 - `test_snapshot.py`: Fairfold's warehouse snapshot, against the figures PostgreSQL gives for the same
   file: awards by programme, round and financial year, outcomes in pounds, and every version against
   the one in force. A file cut short, added to or not a snapshot at all is refused.
+- `test_market_plugin.py`: the plugin in `examples/plugins/market-research`, against clogit in R's
+  survival package and, for TURF, against every combination gone through one by one.
 - `test_plugins.py`: plugins, with the example in `examples/plugins/` run in a Python of its own as the
   sealed room would. The rest is distrust: files that are not plugins, answers that hold what they
   should not, and proof that no step in the engine runs a plugin's code.

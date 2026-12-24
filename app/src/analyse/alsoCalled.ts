@@ -4,7 +4,7 @@
 // so that a search for them finds it (#416). Only what its own title,
 // question and description do not say.
 
-import { msg } from '../i18n/index.ts';
+import { msg, t } from '../i18n/index.ts';
 
 export const ALSO_CALLED: Record<string, string> = {
   frequencies: msg('topline marginals one-way table percentages counts'),
@@ -36,6 +36,7 @@ export const ALSO_CALLED: Record<string, string> = {
   latent_class: msg('lca segmentation segments mixture'),
   tree: msg('chaid cart segmentation'),
   rake: msg('raking rim weighting post-stratification calibration'),
+  nonresponse: msg('non-response nonresponse adjustment response rate propensity weighting'),
   power: msg('margin of error'),
   missing_analysis: msg('non-response gaps mcar'),
   multiple_imputation: msg('mice imputation'),
@@ -43,3 +44,13 @@ export const ALSO_CALLED: Record<string, string> = {
   equivalence_independent: msg('tost'),
   equivalence_paired: msg('tost'),
 };
+
+/** What the market research plugin adds (docs/guide/market-research.md), for a search by somebody who has not got it. */
+const IN_A_PLUGIN = ['turf', 'maxdiff', 'max diff', 'best worst', 'best-worst', 'conjoint'];
+
+/** Where to get what was looked for, when a plugin has it. */
+export function inAPlugin(query: string): string | null {
+  const q = query.trim().toLowerCase();
+  if (q.length < 3 || !IN_A_PLUGIN.some((x) => x.startsWith(q) || q.startsWith(x))) return null;
+  return t('TURF, MaxDiff and conjoint are in a plugin. Get market-research.tallyplugin from {address}, then open it here.', { address: 'github.com/The-Pixel-Scientists/Tally/releases' });
+}

@@ -19,6 +19,7 @@ on:
       - app/src/plugins/**
       - engine/tally_engine/plugins.py
       - engine/tally_engine/room/**
+      - examples/plugins/**
       - scripts/build_plugin_room.py
   workflow_call:
 

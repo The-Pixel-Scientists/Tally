@@ -19,6 +19,8 @@ say so.
 To take one away, press Remove beside it in Preferences. Results it gave stay in
 your reports.
 
+For TURF, MaxDiff and conjoint, see [Market research](market-research.md).
+
 ## What a plugin can see
 
 It is given the variables you put in its boxes, for the cases in use. If a weight

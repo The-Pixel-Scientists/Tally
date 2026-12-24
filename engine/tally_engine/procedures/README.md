@@ -21,6 +21,7 @@ way an analysis is described and run; its opening comment is the reference.
 | `missing.py` | Missing data | patterns, Little's test, multiple imputation |
 | `plan.py` | Planning and synthesis | power and sample size, meta-analysis, propensity score matching |
 | `weighting.py` | Planning and synthesis | raking and post-stratification weights |
+| `replies.py` | Planning and synthesis | weights for people who did not answer |
 
 ## Adding or changing an analysis
 

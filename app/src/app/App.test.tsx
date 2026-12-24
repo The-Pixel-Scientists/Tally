@@ -175,6 +175,22 @@ describe('Tally', () => {
     expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
   });
 
+  it('says where TURF, MaxDiff and conjoint are when somebody looks for them', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'expert');
+    start();
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.type(screen.getByPlaceholderText(/^Find among/), 'MaxDiff');
+    expect(screen.getAllByText(/market-research\.tallyplugin/)).toHaveLength(2);
+    await user.clear(screen.getByPlaceholderText(/^Find among/));
+    await user.type(screen.getByPlaceholderText(/^Find among/), 'zebra');
+    expect(screen.getAllByText('No analysis matches “zebra”.').length).toBeGreaterThan(0);
+    await user.keyboard('{Control>}k{/Control}');
+    await user.keyboard('turf');
+    expect(within(await screen.findByRole('dialog', { name: 'Find anything' })).getByText(/market-research\.tallyplugin/)).toBeTruthy();
+  });
+
   it('previews the result as the choices change on a small file, and keeps nothing until it is run', async () => {
     const user = userEvent.setup();
     const engine = recordedEngine(recording as unknown as Recording);

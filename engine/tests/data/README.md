@@ -5,6 +5,8 @@ person, survey or grant is in any of these files.
 
 - `study.csv`: 600 made-up survey respondents (region, gender, age, income, six agreement questions,
   three scores, a weight, a time to an event and so on). Most analyses are tested on it.
+- `conjoint.csv` and `maxdiff.csv`: made-up choices, 100 people's between options with a brand, a size and a
+  price, and 120 people's best and worst of nine things, written by `../reference/make_market_reference.R`.
 - `clustered.csv`: 700 made-up pupils in 40 schools, with a yes-or-no answer and two counts, written by
   `../reference/make_clustered_reference.R`.
 - `answers.rds` and `workspace.RData`: a data frame with every kind of column, and several objects saved

@@ -940,6 +940,24 @@
   "checked_by": "engine/tests/test_net.py::test_a_weight_and_a_sample_design_match_r"
  },
  {
+  "procedure": "nonresponse",
+  "file": "study.csv",
+  "known": true,
+  "weight": "wt",
+  "slots": {
+   "answered": [
+    "satisfied"
+   ],
+   "factors": [
+    "gender"
+   ]
+  },
+  "options": {
+   "event": "0"
+  },
+  "checked_by": "engine/tests/test_replies.py::test_what_it_says_when_it_cannot"
+ },
+ {
   "procedure": "normality",
   "file": "study.csv",
   "known": true,
