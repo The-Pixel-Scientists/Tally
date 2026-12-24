@@ -34,8 +34,8 @@ import time
 from pathlib import Path
 
 IDENTIFIER = "org.thepixelscientists.tally"
-PRODUCT = "Tally"
-PACKAGE = "tally"
+PRODUCT = "Fairfold Tally"
+PACKAGE = "fairfold-tally"
 MARKER = "upgrade-marker.txt"
 
 
@@ -100,7 +100,7 @@ def registered(fmt: str) -> list[str]:
         print(f"Uninstall entries: {json.dumps(entries)}")
         return [entry["version"] for entry in entries]
     if fmt == "dmg":
-        apps = [p for p in Path("/Applications").glob("*.app") if p.name.lower().startswith(PACKAGE)]
+        apps = [p for p in Path("/Applications").glob("*.app") if PRODUCT in p.name]
         versions = []
         for app in apps:
             with open(app / "Contents" / "Info.plist", "rb") as handle:

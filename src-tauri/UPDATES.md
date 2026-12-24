@@ -27,6 +27,9 @@ setting shows as managed.
 
 ## Signing (maintainers)
 
+This is Tally's own signature on its updates. It has nothing to do with the paid
+certificates that Windows and macOS look for, and works without them.
+
 A build carries the updater only when `TALLY_UPDATER_PUBKEY` is set while
 it compiles. Without it, Tally never checks and says it cannot update
 itself, which is right for builds from source.
@@ -65,6 +68,10 @@ A newer installer upgrades in place; nobody needs to uninstall first.
 Projects, recent files and settings live in the user's own folders (the
 app data and config folders), never in the install folder, so every
 upgrade keeps them.
+
+Version 0.1.1 and earlier were called Tally, not Fairfold Tally. The MSI, `.deb`
+and `.rpm` replace them. The NSIS installer and the DMG put the new one beside the
+old, so those copies are to be uninstalled first.
 
 | Installer | How it upgrades | A running Tally |
 | --- | --- | --- |

@@ -34,7 +34,7 @@ Safety Evidence Centre's staff site. Its engine is reused, not rewritten.
 
 ## What v1.0 adds
 
-- Installers for Windows, macOS and Linux, signed, with updates.
+- Installers for Windows, macOS and Linux, with signed updates.
 - A new interface in the Fairfold style, with Data, Analyse and Report
   workspaces.
 - Project files (`.tally`) that carry data, results and scripts together.

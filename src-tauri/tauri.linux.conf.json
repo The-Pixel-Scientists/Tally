@@ -123,12 +123,21 @@
     ],
     "linux": {
       "deb": {
+        "conflicts": [
+          "tally"
+        ],
+        "replaces": [
+          "tally"
+        ],
         "files": {
           "/usr/share/mime/packages/org.thepixelscientists.tally.xml": "linux/tally-mime.xml",
           "/usr/share/metainfo/org.thepixelscientists.tally.metainfo.xml": "linux/org.thepixelscientists.tally.metainfo.xml"
         }
       },
       "rpm": {
+        "obsoletes": [
+          "tally"
+        ],
         "files": {
           "/usr/share/mime/packages/org.thepixelscientists.tally.xml": "linux/tally-mime.xml",
           "/usr/share/metainfo/org.thepixelscientists.tally.metainfo.xml": "linux/org.thepixelscientists.tally.metainfo.xml"

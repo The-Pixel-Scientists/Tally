@@ -73,7 +73,7 @@ class Desktop:
         return found
 
     def main(self) -> list[int]:
-        return [h for h, kind, title in self.windows() if kind != DIALOG and title.startswith("Tally")]
+        return [h for h, kind, title in self.windows() if kind != DIALOG and "Tally" in title]
 
     def dialogs(self) -> list[int]:
         return [h for h, kind, _ in self.windows() if kind == DIALOG]

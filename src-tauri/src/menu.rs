@@ -130,7 +130,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     };
 
     let about = AboutMetadata {
-        name: Some("Tally".into()),
+        name: Some("Fairfold Tally".into()),
         version: Some(app.package_info().version.to_string()),
         copyright: Some("Copyright 2026 the Tally contributors".into()),
         license: Some("AGPL-3.0-or-later".into()),
@@ -232,7 +232,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let mut menu = MenuBuilder::new(app);
     #[cfg(target_os = "macos")]
     {
-        let app_menu = SubmenuBuilder::new(app, "Tally").about(Some(about));
+        let app_menu = SubmenuBuilder::new(app, "Fairfold Tally").about(Some(about));
         let app_menu = if updates {
             app_menu.item(&item(CHECK_UPDATES, "Check for Updates…", None)?)
         } else {
@@ -356,7 +356,7 @@ static NEXT_WINDOW: AtomicU32 = AtomicU32::new(2);
 pub fn new_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     let label = format!("main-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
     WebviewWindowBuilder::new(app, label, WebviewUrl::default())
-        .title("Tally")
+        .title("Fairfold Tally")
         .inner_size(1280.0, 800.0)
         .min_inner_size(960.0, 600.0)
         .build()

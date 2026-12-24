@@ -29,8 +29,7 @@ Last updated 24 December 2026.
 
 | What | Issue | Waits on |
 | --- | --- | --- |
-| Signing certificates for Windows and macOS | [#10](https://github.com/The-Pixel-Scientists/Tally/issues/10) | Identity checks |
-| The name: trademarks and domains | [#3](https://github.com/The-Pixel-Scientists/Tally/issues/3) | A search |
+| Free signing for the Windows installers | [#10](https://github.com/The-Pixel-Scientists/Tally/issues/10) | People using the beta ([why](../packaging/README.md#signing)) |
 | Updates, tried from end to end | [#27](https://github.com/The-Pixel-Scientists/Tally/issues/27) | The next two releases |
 | Independent accessibility test | [#29](https://github.com/The-Pixel-Scientists/Tally/issues/29) | A tester, during the beta |
 | Independent security test | [#30](https://github.com/The-Pixel-Scientists/Tally/issues/30) | A tester, during the beta |
@@ -38,7 +37,7 @@ Last updated 24 December 2026.
 | Linux with real graphics hardware | [#12](https://github.com/The-Pixel-Scientists/Tally/issues/12) | A real Linux machine with an NVIDIA card |
 | Plugins in the desktop app on Windows and macOS | [#304](https://github.com/The-Pixel-Scientists/Tally/issues/304) | The next release |
 | Decks opened in PowerPoint, Keynote and Google Slides | [#104](https://github.com/The-Pixel-Scientists/Tally/issues/104) | Someone with each program |
-| Store listings | [#33](https://github.com/The-Pixel-Scientists/Tally/issues/33) | The certificates and v1.0 |
+| Store listings | [#33](https://github.com/The-Pixel-Scientists/Tally/issues/33) | v1.0 |
 
 ### Before the beta
 
@@ -47,29 +46,29 @@ can wait for v1.0.
 
 Only the maintainer can do these:
 
-1. **Apply for the signing certificates** (#10). The identity checks can take
-   weeks, so this one sets the date. Without them, Windows and macOS warn
-   people off the installer.
-2. **Check the name** (#3), before it is on an installer that strangers download.
-3. **Settle the licence of the engine package** (#2).
-4. **Push the tags** for two signed test releases, so that an update can be
-   tried from one to the other (#27).
-5. **An hour on a real Windows computer**, with files saved by SPSS, jamovi and
+1. **Settle the licence of the engine package** (#2).
+2. **Make two test releases**, so that an update can be tried from one to the
+   other (#27).
+3. **An hour on a real Windows computer**, with files saved by SPSS, jamovi and
    Word, which the tests here can only imitate.
 
-The project can do these once the first signed release is out: try a plugin on
+Two things are settled. The app is called Fairfold Tally wherever strangers meet
+it, and Tally for short (#3). It goes out without paid certificates, so Windows
+and macOS warn people the first time, and [Installing Fairfold Tally](INSTALL.md)
+says what to press.
+
+The project can do these once the first of those releases is out: try a plugin on
 Windows and macOS (#304), and try the update itself (#27).
 
 ## Phases
 
 Each phase ends at a gate. Work on the phases runs side by side, but no
 release ships until its gate is passed. Foundations closes after Interface
-because what is left in it is paperwork and hardware: signing certificates,
-the trademark check and testing on real Linux graphics hardware.
+because what is left in it is testing on real Linux graphics hardware.
 
 | Phase | Dates | What it delivers | Release | Gate |
 | --- | --- | --- | --- | --- |
-| Foundations | 20 December 2026 to 22 January 2027 | The engine as a package of its own with local storage, the Tauri shell, the runtime locked with uv, and signed installers that open a file and show it in a grid | v0.0, internal | Installs clean on all three systems |
+| Foundations | 20 December 2026 to 22 January 2027 | The engine as a package of its own with local storage, the Tauri shell, the runtime locked with uv, and installers that open a file and show it in a grid | v0.0, internal | Installs clean on all three systems |
 | Interface | 20 December 2026 to 8 January 2027 | The Data, Analyse and Report workspaces in the Fairfold style: variables, data changes, data check, test chooser, dialogs drawn from the engine, results and charts | v0.5, internal | All the analyses run and match R (55 when this was set, 70 now) |
 | Desktop depth | 20 December 2026 to 12 February 2027 | Project files, files larger than memory, more formats, chart and PDF export, several windows, native menus, the updater, scripts that run with `uv run` | v0.9, public beta | Large files stay responsive |
 | Polish and release | 15 February to 19 March 2027 | Independent accessibility and security testing, performance, user guides and sample data, store listings | v1.0 | Accessibility and security audits pass |
@@ -79,7 +78,7 @@ the trademark check and testing on real Linux graphics hardware.
 The code has moved faster than first planned, so most of each date is now
 time that does not shrink with it: the public beta (five weeks before v1.0),
 booking and fixing after the independent accessibility and security tests
-(run during the beta), identity checks for the signing certificates, store
+(run during the beta), store
 review queues, and checking exports in PowerPoint, Keynote, LibreOffice and
 Word.
 

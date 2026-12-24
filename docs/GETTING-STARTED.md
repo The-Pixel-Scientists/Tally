@@ -1,13 +1,14 @@
-# Getting started with Tally
+# Getting started with Fairfold Tally
 
 Tally runs statistics on your own computer. Your data stays on it: nothing is
 sent anywhere unless you turn on an AI assistant and choose to let it read your
 results.
 
 This guide takes you from opening Tally to a finished report. Shortcuts are
-written for Windows and Linux; on a Mac, use Cmd where it says Ctrl.
+written for Windows and Linux; on a Mac, use Cmd where it says Ctrl. If Tally is
+not on your computer yet, start with [Installing Fairfold Tally](INSTALL.md).
 
-Last updated 21 December 2026.
+Last updated 24 December 2026.
 
 ## The first time you open Tally
 
