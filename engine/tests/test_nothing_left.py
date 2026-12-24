@@ -2,6 +2,8 @@
 and never stops with an error of its own (found by giving every analysis
 random slots of an awkward file)."""
 
+import io
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -9,7 +11,7 @@ import pytest
 from conftest import Study
 
 from tally_engine import fresh
-from tally_engine.datasets import Problem
+from tally_engine.datasets import Problem, export_frame
 from tally_engine import factors, pathways
 from tally_engine.procedures import confirm
 from tally_engine.transforms import apply
@@ -89,3 +91,12 @@ def test_a_range_of_missing_codes_has_two_ends(files, ends, op, which):
         apply(files, s.meta["id"], op, {**which, "missing_range": ends})
     apply(files, s.meta["id"], op, {**which, "missing_range": ["", 0]})
     assert files.read_meta(s.meta["id"])["variables"][0]["missing_range"] == [None, 0]
+
+
+def test_a_labelled_answer_with_a_character_excel_cannot_hold(files):
+    d = pd.DataFrame({"x": ["one\x0bline", "two"]})
+    meta = Study(files, d, known={"x": {"values": {"one\x0bline": "One"}, "missing": ["one\x0bline"]}}).meta
+    for labels in (True, False):
+        data = export_frame(files.read_frame(meta), meta, "xlsx", labels)[0]
+    about = pd.read_excel(io.BytesIO(data), sheet_name="Variables")
+    assert "one line = One" in about.iloc[0].tolist()

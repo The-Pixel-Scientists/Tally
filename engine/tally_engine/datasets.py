@@ -1728,7 +1728,7 @@ def export_frame(df: pd.DataFrame, meta: dict, fmt: str, labels: bool) -> tuple[
             if not labels:
                 book = pd.DataFrame(
                     [[v["name"], v["label"], v["measure"], "; ".join(f"{a} = {b}" for a, b in (v.get("values") or {}).items()), missing_words(v)] for v in meta["variables"]],
-                    columns=ABOUT_VARIABLES)
+                    columns=ABOUT_VARIABLES).map(lambda x: NOT_IN_XML.sub(" ", x) if isinstance(x, str) else x)
                 book.to_excel(w, index=False, sheet_name="Variables")
             formulas_as_text(w.book)
         return buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"
