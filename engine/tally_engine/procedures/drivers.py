@@ -96,7 +96,7 @@ def influence(Z: np.ndarray, p: np.ndarray, got: dict) -> np.ndarray:
     "key_drivers", "predict", "Key drivers", "Which of several things go furthest to explain an outcome?",
     slots=[Slot("dependent", "Outcome (a measure)", measures=NUM, two=True, hint="Such as overall satisfaction"),
            Slot("covariates", "Predictors that are measures", measures=NUM, two=True, min=0, max=MOST, hint="Such as ratings of the price, the staff and the waiting time"),
-           Slot("factors", "Predictors that are groups", measures=CAT, types=("number", "text"), min=0, max=MOST, most=20, hint="Categories, such as region")],
+           Slot("factors", "Predictors that are groups", measures=CAT, types=("number", "text"), min=0, max=MOST, most=50, hint="Categories, such as region")],
     options=[Opt("chart", "Chart of the shares, with 95% intervals", "check", True)],
     about="Shares out what a linear regression explains among its predictors, by what each adds on average over every order they could be put in (Shapley values). A regression's own coefficients cannot say this when the predictors overlap, as ratings from one survey do. "
           "It says what goes with the outcome, not what would change it.",
