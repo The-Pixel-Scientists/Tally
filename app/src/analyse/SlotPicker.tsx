@@ -6,12 +6,13 @@
 // out and why.
 
 import { Popover } from 'radix-ui';
-import { useId, useMemo, useRef, useState } from 'react';
+import { memo, useId, useMemo, useRef, useState } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Slot, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
+import { useSteady } from '../ui/useSteady.ts';
 import { inFolders } from '../data/folders.ts';
 import { fits, slotLimit } from './spec.ts';
 import { msg, plural, t, tr } from '../i18n/index.ts';
@@ -20,6 +21,42 @@ const TYPE_WORDS = { number: msg('Number'), text: msg('Text'), date: msg('Date')
 
 /** "nominal, ordinal or scale". Not Intl.ListFormat: Chromium lacks it for some languages. */
 const orList = (words: string[]) => (words.length < 2 ? words.join('') : t('{list} or {last}', { list: words.slice(0, -1).join(', '), last: words.at(-1)! }));
+
+interface OptionProps {
+  v: Variable;
+  at: number;
+  id: string;
+  active: boolean;
+  onReach: (at: number) => void;
+  onAdd: (name: string) => void;
+}
+
+/** One variable in the list. A survey can have a thousand: each is drawn again only when it is reached or left, and laid out once it is scrolled to. */
+const Option = memo(function Option({ v, at, id, active, onReach, onAdd }: OptionProps) {
+  return (
+    <li
+      id={id}
+      role="option"
+      aria-selected={active}
+      onMouseEnter={() => onReach(at)}
+      onClick={() => onAdd(v.name)}
+      className={cx('flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm supports-[overflow-anchor:auto]:[contain-intrinsic-size:auto_2.5rem] supports-[overflow-anchor:auto]:[content-visibility:auto]', active && 'bg-accent-soft')}
+    >
+      <MeasureIcon measure={v.measure} />
+      {/* A survey's question leads where there is one, with the short name under it (#277). */}
+      {v.label && v.label !== v.name ? (
+        <span className="flex min-w-0 flex-1 flex-col" title={`${v.label} (${v.name})`}>
+          <span className="line-clamp-2 font-medium">{v.label}</span>
+          <span className="truncate text-xs text-muted">{v.name}</span>
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate font-medium" title={v.name}>
+          {v.name}
+        </span>
+      )}
+    </li>
+  );
+});
 
 export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; variables: Variable[]; chosen: string[]; onChange: (names: string[]) => void }) {
   const measureWords = useMeasureWords();
@@ -38,7 +75,8 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
   const eligible = useMemo(() => variables.filter((v) => fits(slot, v)), [variables, slot]);
   const left = variables.length - eligible.length;
   const q = query.trim().toLowerCase();
-  const offered = eligible.filter((v) => !chosen.includes(v.name) && (!q || v.name.toLowerCase().includes(q) || v.label.toLowerCase().includes(q) || v.folder?.toLowerCase().includes(q)));
+  const taken = new Set(chosen);
+  const offered = eligible.filter((v) => !taken.has(v.name) && (!q || v.name.toLowerCase().includes(q) || v.label.toLowerCase().includes(q) || v.folder?.toLowerCase().includes(q)));
   // Folder by folder where the file has any. A folder's name adds all of it, where the slot has room.
   const room = slot.max === null ? Infinity : slot.max === 1 ? 0 : slot.max - chosen.length;
   const places: string[][] = [];      // what each place in the list adds
@@ -65,33 +103,14 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
     setActive(null);
     if (slot.max !== null && next.length >= slot.max) setOpen(false);
   };
-  const byName = new Map(variables.map((v) => [v.name, v]));
-  const labels = variables.map((v) => v.label);
+  const byName = useMemo(() => new Map(variables.map((v) => [v.name, v])), [variables]);
+  const shortLabel = useMemo(() => {
+    const labels = variables.map((v) => v.label);
+    return new Map(chosen.map((name) => [name, cutApart(byName.get(name)?.label ?? '', labels, 34)]));
+  }, [chosen, variables, byName]);
 
-  const option = (v: Variable, i: number) => (
-    <li
-      key={v.name}
-      id={place(i)}
-      role="option"
-      aria-selected={i === active}
-      onMouseEnter={() => setActive(i)}
-      onClick={() => add(v.name)}
-      className={cx('flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm', i === active && 'bg-accent-soft')}
-    >
-      <MeasureIcon measure={v.measure} />
-      {/* A survey's question leads where there is one, with the short name under it (#277). */}
-      {v.label && v.label !== v.name ? (
-        <span className="flex min-w-0 flex-1 flex-col" title={`${v.label} (${v.name})`}>
-          <span className="line-clamp-2 font-medium">{v.label}</span>
-          <span className="truncate text-xs text-muted">{v.name}</span>
-        </span>
-      ) : (
-        <span className="min-w-0 flex-1 truncate font-medium" title={v.name}>
-          {v.name}
-        </span>
-      )}
-    </li>
-  );
+  const onAdd = useSteady((name: string) => add(name));
+  const option = (v: Variable, i: number) => <Option key={v.name} v={v} at={i} id={place(i)} active={i === active} onReach={setActive} onAdd={onAdd} />;
 
   return (
     <fieldset ref={box} className="flex flex-col gap-2">
@@ -107,7 +126,7 @@ export function SlotPicker({ slot, variables, chosen, onChange }: { slot: Slot; 
             <span key={name} className="inline-flex items-center gap-1.5 rounded-md border border-divider bg-surface py-1 pr-1 pl-2 text-sm shadow-(--shadow-raised)">
               {v && <MeasureIcon measure={v.measure} />}
               <span className="font-medium">{name}</span>
-              {v?.label && <span className="max-w-64 truncate text-muted" title={v.label}>{cutApart(v.label, labels, 34)}</span>}
+              {v?.label && <span className="max-w-64 truncate text-muted" title={v.label}>{shortLabel.get(name)}</span>}
               <button type="button" data-remove onClick={() => onChange(chosen.filter((n) => n !== name))} className="inline-flex size-6 items-center justify-center rounded-sm text-muted hover:bg-sunken hover:text-ink">
                 <Icon name="close" className="size-3.5" />
                 <span className="sr-only">{t('Remove {name}', { name })}</span>

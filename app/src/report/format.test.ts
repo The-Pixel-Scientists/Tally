@@ -33,6 +33,12 @@ describe('formatValue', () => {
   it('rounds an exact half to the even neighbour, as Python does', () => {
     expect(fixed(0.125, 2)).toBe('0.12');
     expect(fixed(0.375, 2)).toBe('0.38');
+    expect(fixed(-2.5, 0)).toBe('-2');
+    // Not quite halves, which go to the nearer.
+    expect(fixed(1.005, 2)).toBe('1.00');
+    expect(fixed(0.12500000000000003, 2)).toBe('0.13');
+    // So large that doubling it loses the last digit.
+    expect(fixed(713412467145.28125, 4)).toBe('713412467145.2812');
   });
 
   it('leaves empty cells empty', () => {

@@ -3,14 +3,16 @@
 // One kept result: the plain sentence first, then its tables and charts, and
 // the script that repeats it.
 
-import { forwardRef, useState } from 'react';
+import { forwardRef, memo, useMemo, useState } from 'react';
 import type { KeyboardEventHandler, ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { Notice } from '../fairfold/layout/Notice.tsx';
+import type { ChartEdits } from '@tally/charts';
 import type { Block, Result, ResultContext } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
+import { useSteady } from '../ui/useSteady.ts';
 import { ResultNote } from './ReportItems.tsx';
 import { MethodCode } from './MethodCode.tsx';
 import { ResultChart } from './ResultChart.tsx';
@@ -36,7 +38,8 @@ export function contextWords(c: ResultContext | undefined): string[] {
   return words;
 }
 
-export function BlockView({ block, lead, id, editing }: { block: Block; lead: boolean; /** For the sentence a result is described by. */ id?: string; editing?: ChartEditing }) {
+/** A block is drawn again only when it changes, not each time the page has something else to say. */
+export const BlockView = memo(function BlockView({ block, lead, id, editing }: { block: Block; lead: boolean; /** For the sentence a result is described by. */ id?: string; editing?: ChartEditing }) {
   switch (block.type) {
     case 'sentence':
       return <p id={id} lang={ENGINE_LANGUAGE} className={cx('max-w-3xl text-pretty', lead ? 'text-lg leading-7' : 'text-body')}>{block.text}</p>;
@@ -57,7 +60,13 @@ export function BlockView({ block, lead, id, editing }: { block: Block; lead: bo
     default:
       return null;
   }
-}
+});
+
+/** A chart in a kept result, with its edits. The rest of a result has none. */
+const EditableChart = memo(function EditableChart({ block, at, edits, onEdit }: { block: Extract<Block, { type: 'chart' }>; at: number; edits: ChartEdits | undefined; onEdit: (chart: number, edits: ChartEdits | null) => Promise<boolean> }) {
+  const editing = useMemo(() => ({ edits, save: (next: ChartEdits | null) => onEdit(at, next) }), [edits, at, onEdit]);
+  return <BlockView block={block} lead={false} editing={editing} />;
+});
 
 /**
  * Basic reads a result answer first (#275): the sentence that answers the
@@ -94,6 +103,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
   const vars = Object.values(result.spec.slots).flat();
   const firstSentence = mode === 'basic' ? (answerFirst(result.blocks).find((i) => result.blocks[i]!.type === 'sentence') ?? -1) : result.blocks.findIndex((b) => b.type === 'sentence' && b.plain !== true);
   const setting = contextWords(result.context);
+  const onEdit = useSteady((chart: number, edits: ChartEdits | null) => editReportItem(result.id, { chart, edits }));
 
   return (
     <article
@@ -105,7 +115,8 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
       // Focus comes here when an analysis has run, so a screen reader says what was found and not only which analysis it was.
       aria-describedby={firstSentence >= 0 ? `result-${result.id}-found` : undefined}
       className={cx(
-        'tally-reading flex scroll-mt-6 flex-col gap-6 rounded-lg border bg-surface p-7 shadow-(--shadow-raised) transition-[border-color,box-shadow] duration-(--motion-normal) outline-none',
+        // What is far from the window is not laid out until it comes near. Only where a browser holds the page still as sizes above it settle.
+        'tally-reading supports-[overflow-anchor:auto]:[contain-intrinsic-size:auto_60rem] supports-[overflow-anchor:auto]:[content-visibility:auto] flex scroll-mt-6 flex-col gap-6 rounded-lg border bg-surface p-7 shadow-(--shadow-raised) transition-[border-color,box-shadow] duration-(--motion-normal) outline-none',
         highlight ? 'border-edge ring-4 ring-accent-soft' : 'border-divider',
       )}
     >
@@ -183,15 +194,14 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
         />
       )}
 
-      {(mode === 'basic' ? answerFirst(result.blocks) : expertOrder(result.blocks)).map((i) => (
-        <BlockView
-          key={i}
-          block={result.blocks[i]!}
-          lead={i === firstSentence}
-          id={i === firstSentence ? `result-${result.id}-found` : undefined}
-          editing={result.blocks[i]!.type === 'chart' ? { edits: result.chart_edits?.[String(i)], save: (edits) => editReportItem(result.id, { chart: i, edits }) } : undefined}
-        />
-      ))}
+      {(mode === 'basic' ? answerFirst(result.blocks) : expertOrder(result.blocks)).map((i) => {
+        const block = result.blocks[i]!;
+        return block.type === 'chart' ? (
+          <EditableChart key={i} block={block} at={i} edits={result.chart_edits?.[String(i)]} onEdit={onEdit} />
+        ) : (
+          <BlockView key={i} block={block} lead={i === firstSentence} id={i === firstSentence ? `result-${result.id}-found` : undefined} />
+        );
+      })}
 
       <ResultNote id={result.id} title={result.title} note={result.note} />
 

@@ -31,7 +31,6 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
   const { chart, missed } = useMemo(() => applyEdits(described, edits), [described, edits]);
   const [editorOpen, setEditorOpen] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
-  const palette = usePalette(holder);
   const [width, setWidth] = useState(0);
   const [legend, setLegend] = useState<LegendEntry[]>([]);
 
@@ -61,9 +60,11 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
     return () => observer.disconnect();
   }, [near]);
 
+  const palette = usePalette(holder, near);
+
   useEffect(() => {
     const el = holder.current;
-    if (!el || !near || width < 80) return;
+    if (!el || !near || !palette || width < 80) return;
     const drawn = drawChart(chart, { theme: palette, width: Math.min(width, 760) });
     setLegend(drawn.legend);
     if (!drawn.svg) return;
@@ -129,7 +130,7 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
  * ends. Nothing moves or animates, so it reads the same with reduced motion.
  */
 function ChartKeys({ chart, children }: { chart: Chart; children: ReactNode }) {
-  const table = chartTable(chart);
+  const table = useMemo(() => chartTable(chart), [chart]);
   const [at, setAt] = useState<[number, number] | null>(null);
   const shown = useId();
   if (!table || table.rows.length === 0 || table.columns.length < 2) return <>{children}</>;
@@ -182,9 +183,10 @@ function ChartKeys({ chart, children }: { chart: Chart; children: ReactNode }) {
 
 /** The words and numbers behind the chart, one keypress away for anyone who cannot see it. */
 function Behind({ chart }: { chart: Chart }) {
-  const table = chartTable(chart);
+  const [open, setOpen] = useState(false); // worked out once it is asked for: a long Report has a hundred of these
+  const table = useMemo(() => (open ? chartTable(chart) : null), [chart, open]);
   return (
-    <details className="group rounded-md text-sm">
+    <details className="group rounded-md text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="inline-flex min-h-target cursor-pointer items-center gap-1.5 rounded-md px-1 text-muted marker:content-none hover:text-ink">
         <span aria-hidden="true" className="inline-block transition-transform duration-(--motion-fast) group-open:rotate-90">
           ›
@@ -192,7 +194,7 @@ function Behind({ chart }: { chart: Chart }) {
         {t('Description and data')}
       </summary>
       <div className="flex flex-col gap-3 pt-2 pl-4">
-        <p lang={ENGINE_LANGUAGE}>{describeChart(chart)}</p>
+        {open && <p lang={ENGINE_LANGUAGE}>{describeChart(chart)}</p>}
         {table && (
           <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={t('Data for {title}', { title: chart.title })}>
             <table lang={ENGINE_LANGUAGE} className="border-collapse text-sm tabular-nums">

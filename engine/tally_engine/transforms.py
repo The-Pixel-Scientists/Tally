@@ -644,21 +644,23 @@ def rank(meta, df, o):
     asc = (o.get("order") or "asc") != "desc"
     ties = o.get("ties") if o.get("ties") in ("average", "min", "max", "dense") else "average"
     counted = use.counted and ties != "dense"
-    place = (lambda v: _counted_rank(v, use.w, ties, asc)) if counted else (lambda v: v.rank(method=ties, ascending=asc))
-    r = x.groupby([df[b] for b in by], dropna=False, group_keys=False).transform(place).astype("float64") if by else place(x)
+    # Every group in one go: a file can have a group for each person.
+    group = df.groupby(by, dropna=False, sort=False).ngroup() if by else pd.Series(0, index=df.index)
+    r = (_counted_rank(x, use.w, group, ties, asc) if counted else x.groupby(group).rank(method=ties, ascending=asc)).astype("float64")
     out = df.copy()
     out[name] = r
     return {"df": out, "known": {name: {"label": f"Rank of {var.get('label') or n}", "measure": "ordinal"}}, "say": f"{name} made." + use.said("Ranks are among", weighted=counted, blank=True) + ("" if use.weight is None or use.counted else f" They count cases, not the weight {use.weight}.")}
 
 
-def _counted_rank(x: pd.Series, w: pd.Series, ties: str, asc: bool) -> pd.Series:
-    """Ranks when each case stands for w identical ones."""
-    every = x.index
-    x = x.dropna()
-    alike = w[x.index].round().groupby(x).sum().sort_index(ascending=asc)
-    before = alike.cumsum() - alike
+def _counted_rank(x: pd.Series, w: pd.Series, group: pd.Series, ties: str, asc: bool) -> pd.Series:
+    """Ranks within each group when each case stands for w identical ones."""
+    each = pd.DataFrame({"group": group, "x": x, "w": w.round()})[x.notna()].sort_values(["group", "x"], ascending=[True, asc], kind="stable")
+    alike = each.groupby(["group", "x"], sort=False)["w"].transform("sum")
+    # How many come before a case: all of its group so far, up to the first of those tied with it.
+    so_far = each.groupby("group", sort=False)["w"].cumsum() - each["w"]
+    before = so_far.groupby([each["group"], each["x"]], sort=False).transform("first")
     place = before + (1 if ties == "min" else alike if ties == "max" else (alike + 1) / 2)
-    return x.map(place).reindex(every).astype("float64")
+    return place.reindex(x.index)
 
 
 def count_values(meta, df, o):
@@ -1283,22 +1285,53 @@ def cases_said(meta, other_meta, added: int, plan: waves.Plan) -> str:
     return say
 
 
+# Each summary with the way pandas works it out for every group in one go: a file can have a group for each person.
 AGG = {
-    "mean": ("Mean", lambda s: s.mean()), "median": ("Median", lambda s: s.median()), "sum": ("Sum", lambda s: s.sum(min_count=1)),
-    "sd": ("Standard deviation", lambda s: s.std(ddof=1)), "min": ("Minimum", lambda s: s.min()), "max": ("Maximum", lambda s: s.max()),
-    "n": ("Number of valid cases", lambda s: float(s.notna().sum())), "first": ("First", lambda s: s.dropna().iloc[0] if s.notna().any() else np.nan),
-    "last": ("Last", lambda s: s.dropna().iloc[-1] if s.notna().any() else np.nan),
-    "pct_gt0": ("Percentage above zero", lambda s: 100 * float((s.dropna() > 0).mean()) if s.notna().any() else np.nan),
+    "mean": ("Mean", lambda g: g.mean()), "median": ("Median", lambda g: g.median()), "sum": ("Sum", lambda g: g.sum(min_count=1)),
+    "sd": ("Standard deviation", lambda g: g.std(ddof=1)), "min": ("Minimum", lambda g: g.min()), "max": ("Maximum", lambda g: g.max()),
+    "n": ("Number of valid cases", lambda g: g.count().astype("float64")), "first": ("First", lambda g: g.first()), "last": ("Last", lambda g: g.last()),
+    "pct_gt0": ("Percentage above zero", None),             # of a variable already turned into 100 and 0, in aggregate()
 }
-# The summaries a survey weight changes, each worked out as the analyses work it out (survey.py),
-# so a file made here agrees with Means and Descriptives run on the file it was made from.
-AGG_WEIGHTED = {
-    "mean": lambda x, w: survey.wmean(x, w),
-    "median": lambda x, w: survey.wquantile(x, w, 0.5),
-    "sum": lambda x, w: float(np.sum(w * x)),
-    "sd": lambda x, w: float(np.sqrt(survey.wvar(x, w))) if len(x) > 1 else np.nan,
-    "pct_gt0": lambda x, w: 100 * float(np.sum(w[x > 0]) / np.sum(w)),
-}
+# The summaries a survey weight changes.
+AGG_WEIGHTED = ("mean", "median", "sum", "sd", "pct_gt0")
+
+
+def weighted_by_group(fn: str, group: np.ndarray, groups: int, x: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """A weighted summary for each group, all in one go. Each is what the
+    analyses work out for that group alone (survey.wmean, wquantile, wvar),
+    so a file made here agrees with Means and Descriptives run on the file it
+    was made from. Missing for a group with no case.
+
+    group: each case's group, 0 to groups - 1; every x is known and every w above nought."""
+    def add(v):
+        return np.bincount(group, weights=v, minlength=groups)
+
+    n = np.bincount(group, minlength=groups)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        total = np.where(n > 0, add(w), np.nan)
+        if fn == "sum":
+            return np.where(n > 0, add(w * x), np.nan)
+        if fn == "pct_gt0":
+            return 100 * add(w * (x > 0)) / total
+        if fn in ("mean", "sd"):
+            mean = add(w * x) / total
+            if fn == "mean":
+                return mean
+            return np.where(n > 1, np.sqrt(add(w * (x - mean[group]) ** 2) / total * n / (n - 1)), np.nan)
+    # The median: where half of the group's weight is reached, on a straight line between the cases either side.
+    order = np.lexsort((x, group))
+    x, w, group = x[order], w[order], group[order]
+    start = np.concatenate([[0], np.cumsum(n)[:-1]])
+    at = (pd.Series(w).groupby(group).cumsum().to_numpy() - 0.5 * w) / total[group]
+    first = start + np.bincount(group, weights=at < 0.5, minlength=groups).astype("int64")      # the first case at or past half
+    out = np.full(groups, np.nan)
+    some = n > 0
+    hi = np.minimum(first[some], (start + n - 1)[some])
+    lo = np.maximum(hi - 1, start[some])
+    wide = at[hi] - at[lo]
+    share = np.where(wide > 0, (0.5 - at[lo]) / np.where(wide > 0, wide, 1), 1.0)
+    out[some] = x[lo] + np.clip(share, 0, 1) * (x[hi] - x[lo])
+    return out
 
 
 def count_name(by: list[str]) -> str:
@@ -1395,17 +1428,18 @@ def aggregate(meta, df, o):
         n, fn, name = aggregate_measure(meta, info, m, set(out.columns))
         if wcol and fn in AGG_WEIGHTED and n != weight:
             weighted_any = True
-            have = clean[list(dict.fromkeys(by + [n, wcol]))].dropna(subset=by + [n])
-            wfn = AGG_WEIGHTED[fn]
-            col = pd.Series({key: wfn(part[n].to_numpy(dtype="float64"), part[wcol].to_numpy(dtype="float64")) for key, part in have.groupby(by if len(by) > 1 else by[0], sort=True)}, dtype="float64")
-            if len(by) > 1 and len(col):
-                col.index = pd.MultiIndex.from_tuples(col.index, names=by)
-            col = col.reindex(sizes.index)
+            group, x = grouped.ngroup().to_numpy(), clean[n].to_numpy(dtype="float64", na_value=np.nan)
+            have = (group >= 0) & ~np.isnan(x)          # in no group: a case with no value to group by
+            col = weighted_by_group(fn, group[have].astype("int64"), len(sizes), x[have], clean[wcol].to_numpy()[have])
             known[name] = {"label": f"Weighted {AGG[fn][0].lower()} of {info[n].get('label') or n}", "measure": "scale"}
         else:
-            col = grouped[n].agg(AGG[fn][1]).reindex(sizes.index)
+            if fn == "pct_gt0":
+                col = clean[n].gt(0).astype("float64").mul(100).where(clean[n].notna()).groupby([clean[b] for b in by], sort=True, dropna=True).mean()
+            else:
+                col = AGG[fn][1](grouped[n])
+            col = col.reindex(sizes.index).to_numpy()
             known[name] = {"label": f"{AGG[fn][0]} of {info[n].get('label') or n}", "measure": "scale"}
-        out[name] = col.to_numpy()
+        out[name] = col
     if wcol:
         said.append((f"Means, medians, sums, standard deviations and percentages are weighted by {weight}; " if weighted_any else f"The file is weighted by {weight}: {total} is the weighted number of cases; ")
                     + "minimums, maximums and counts of cases are not weighted.")
@@ -1585,7 +1619,8 @@ def tidy_text(meta, df, o):
         neat = have.map(lambda v: " ".join(str(v).split()))
         keys = neat.map(text_key)
         # the commonest spelling of each answer; of two as common, the first in the alphabet
-        best = neat.groupby(keys).agg(lambda g: g.value_counts().sort_index().idxmax())
+        times = pd.DataFrame({"key": keys, "neat": neat}).value_counts(sort=False).rename("n").reset_index()
+        best = times.sort_values(["n", "neat"], ascending=[False, True]).drop_duplicates("key").set_index("key")["neat"]
         new = col.copy()
         new.loc[have.index] = keys.map(best)
         changed += int((new.loc[have.index] != have).sum())

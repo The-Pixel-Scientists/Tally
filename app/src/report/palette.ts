@@ -16,16 +16,18 @@ const read = (at?: Element | null): ChartPalette => themeFromCss(at ?? document.
 /**
  * The palette where the chart sits, read again whenever the colour scheme or
  * the reading page changes: a chart on a result kept light in the dark
- * scheme (reading.css) takes the light colours.
+ * scheme (reading.css) takes the light colours. Null until it is wanted:
+ * reading it makes the browser settle the styles of the whole page.
  */
-export function usePalette(at?: RefObject<Element | null>): ChartPalette {
-  const [palette, setPalette] = useState(() => read(at?.current));
+export function usePalette(at: RefObject<Element | null>, wanted: boolean): ChartPalette | null {
+  const [palette, setPalette] = useState<ChartPalette | null>(null);
   useEffect(() => {
-    const again = () => setPalette(read(at?.current));
+    if (!wanted) return;
+    const again = () => setPalette(read(at.current));
     again();
     const observer = new MutationObserver(again);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-scheme', 'data-reading-page'] });
     return () => observer.disconnect();
-  }, [at]);
+  }, [at, wanted]);
   return palette;
 }
