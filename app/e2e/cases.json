@@ -279,6 +279,28 @@
   "checked_by": "engine/tests/test_confirm.py::test_groups_the_model_does_not_suit"
  },
  {
+  "procedure": "chart",
+  "file": "study.csv",
+  "known": true,
+  "weight": "wt",
+  "slots": {
+   "show": [
+    "score1"
+   ],
+   "along": [
+    "region"
+   ],
+   "colour": [
+    "gender"
+   ]
+  },
+  "options": {
+   "ci": true,
+   "table": true
+  },
+  "checked_by": "engine/tests/test_chart.py::test_a_table_of_the_figures_is_there_for_the_asking"
+ },
+ {
   "procedure": "chisquare_gof",
   "file": "study.csv",
   "known": true,

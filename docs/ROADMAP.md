@@ -95,7 +95,7 @@ at a gate as the ones above do.
 | Slides and themes | 31 May to 2 July 2027 | Slides with charts as pictures, theme files and report templates | v1.3 | Decks open clean in PowerPoint, Keynote and LibreOffice |
 
 The plan was for only the groundwork to come before v1.0. All three were
-built in December 2026 instead: a chart for each of the 73 analyses, which a
+built in December 2026 instead: a chart for each of the 74 analyses, which a
 test now holds every new one to; the editor; the report builder; and exports
 to a web page, tagged PDF, Word, slides and LaTeX, with
 [themes](THEMES.md) and templates. What is left of the gates is opening the

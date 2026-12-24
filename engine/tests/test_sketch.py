@@ -23,6 +23,7 @@ RUNS = {
     "crosstabs": {"rows": ["region"], "cols": ["satisfied"]},
     "tables": {"rows": ["region"], "cols": ["gender"], "summary": ["score1"]},
     "multiple_response": {"vars": ["satisfied", "event"]},
+    "chart": {"show": ["score1"], "along": ["region"], "colour": ["gender"]},
     "question_grid": ({"vars": ITEMS, "by": ["gender"]}, {"ci": True, "compare": "both"}),
     "net_score": ({"vars": ITEMS, "by": ["gender"]}, {"count": "two"}),
     "careless": ({"vars": ITEMS, "time": ["age"]}, {"run": 4, "fast": "half"}),

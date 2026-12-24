@@ -153,6 +153,28 @@ Its options:
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
+### Chart
+
+*What does this look like as a chart?*
+
+Bars, lines, a histogram, box plots or points, from the variables you choose. Tally picks the kind that suits them, and you can pick another.
+
+What goes in its boxes:
+
+- **What to show** (one): any measure, numbers or text. A measure, such as income, or a question people answered.
+- **Along the bottom** (optional): any measure. Groups, dates or another measure.
+- **In different colours** (optional): nominal or ordinal measures, numbers or text. Groups to compare.
+
+Its options:
+
+- **Chart**: “The one that suits” (to start with), “Bars”, “Lines”, “Histogram”, “Box plots”, “Raincloud plots” or “Points (scatter)”.
+- **Bars and lines show**: “The average of a measure, or the percentage giving each answer” (to start with), “The average”, “Percentages” or “Counts”.
+- **Only the percentage who answered (empty: every answer)**: text.
+- **95% confidence intervals**: off to start with.
+- **Table of the figures as well**: off to start with.
+
+With a weight on, it gives weighted figures. It gives no margins of error, so strata and clusters change nothing.
+
 ### Question grid
 
 *How did people answer a set of questions that share the same answers?*
