@@ -25,7 +25,7 @@ from ..results import (
 from . import Opt, Slot, procedure
 
 SERIES = Slot("series", "The series (one value for each period)", measures=("scale", "ordinal"))
-TIME = Slot("time", "Time order (optional: a date or a period number)", measures=("scale", "ordinal", "nominal"), types=("number", "date", "text"), min=0, hint="Left empty, the file's current order is used")
+TIME = Slot("time", "Time order (a date or a period number)", measures=("scale", "ordinal", "nominal"), types=("number", "date", "text"), min=0, hint="Left empty, the file's current order is used")
 PERIOD = Opt("period", "Periods in a season (12 for months, 4 for quarters, 7 for days; 0 or 1 for none)", "number", 12, min=0, max=366)
 
 

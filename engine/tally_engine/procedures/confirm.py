@@ -57,7 +57,7 @@ def fit_word(m: dict) -> str:
 @procedure(
     "cfa", "scale", "Confirmatory factor analysis", "Do the questions measure the things they were written to measure?",
     slots=[Slot("items", "Items", measures=("scale", "ordinal"), two=True, min=3, max=MOST_ITEMS, hint="Every question in the model. Say which factor each belongs to under Options."),
-           Slot("group", "Groups to compare (optional)", measures=("nominal", "ordinal"), types=("number", "text"), min=0, hint="Tests whether the questions work in the same way for each group (measurement invariance), as they must before the groups' scores are compared.")],
+           Slot("group", "Groups to compare", measures=("nominal", "ordinal"), types=("number", "text"), min=0, hint="Tests whether the questions work in the same way for each group (measurement invariance), as they must before the groups' scores are compared.")],
     options=[Opt("factors", "Which items measure which factor", "groups", None, hint="A factor is what a set of items was written to measure, such as trust. Each is put on the scale of the first item that is its alone.", of="items"),
              Opt("method", "How to read the answers", "select", "robust", (("robust", "As numbers, robust to answers that do not follow a bell curve (MLR)"), ("ml", "As numbers that follow a bell curve (ML)"), ("steps", "As ordered steps, for ratings with two to four points (WLSMV)")),
                  hint="Robust numbers suit ratings with five or more points. With a survey weight on, numbers are always robust."),

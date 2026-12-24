@@ -238,7 +238,7 @@ def egger(y: np.ndarray, v: np.ndarray) -> dict | None:
 
 @procedure(
     "meta_analysis", "plan", "Meta-analysis", "What do several studies say when put together?",
-    slots=[Slot("effect", "Each study's effect size", measures=("scale",)), Slot("se", "Its standard error", measures=("scale",)), Slot("study", "Study name (optional)", measures=("nominal", "ordinal", "scale"), types=("text", "number", "date"), min=0)],
+    slots=[Slot("effect", "Each study's effect size", measures=("scale",)), Slot("se", "Its standard error", measures=("scale",)), Slot("study", "Study name", measures=("nominal", "ordinal", "scale"), types=("text", "number", "date"), min=0)],
     options=[Opt("model", "Model", "select", "reml", (("reml", "Random effects (REML): studies estimate different true effects"), ("dl", "Random effects (DerSimonian-Laird)"), ("fixed", "Common effect: one true effect"))),
              Opt("exp", "The effects are logs of ratios (odds, risk or hazard ratios): show the ratios", "check", False), Opt("chart", "Forest and funnel plots", "check", True)],
     weights="ignored", split=False,
@@ -369,7 +369,7 @@ def greedy_matches(tps: np.ndarray, cps: np.ndarray, cal: float) -> list[tuple[i
 @procedure(
     "propensity", "plan", "Propensity score matching", "Can a treated group be compared fairly with an untreated one that looks like it?",
     slots=[Slot("treatment", "Treated or not (two categories)", measures=("nominal", "ordinal", "scale"), types=("number", "text")), Slot("covariates", "Things to balance that are measures", measures=NUM, min=0, max=None),
-           Slot("factors", "Things to balance that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None), Slot("outcome", "Outcome to compare afterwards (optional)", measures=NUM, min=0)],
+           Slot("factors", "Things to balance that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None), Slot("outcome", "Outcome to compare afterwards", measures=NUM, min=0)],
     options=[Opt("treated", "Category that is “treated” (empty: the higher one)", "text", "", levels_of="treatment"), Opt("caliper", "Closest match allowed, in standard deviations of the score (0 for any)", "number", 0.2, min=0, max=5),
              Opt("save", "Make a new file of the matched cases", "check", False), Opt("chart", "Chart of balance before and after", "check", True)],
     weights="ignored", split=False,

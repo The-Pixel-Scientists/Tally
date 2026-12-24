@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Notice } from '../fairfold/layout/Notice.tsx';
+import { fileVersion } from '../app/fileVersion.ts';
 import { useStore } from '../app/store.tsx';
 import type { SpecWarning } from '../engine/types.ts';
 import { ENGINE_LANGUAGE, fromEngine, msg, t, tr } from '../i18n/index.ts';
@@ -32,7 +33,7 @@ export function useSpecWarnings(procedure: string, slots: Record<string, string[
   const { engine, file } = useStore();
   const [found, setFound] = useState<SpecWarning[]>([]);
   const chosen = Object.values(slots).some((names) => names.length > 0);
-  const key = JSON.stringify([procedure, slots, file?.id, file?.changed_at]);
+  const key = JSON.stringify([procedure, slots, file?.id, fileVersion(file)]);
   useEffect(() => {
     if (!engine || !file || !chosen) {
       setFound([]);

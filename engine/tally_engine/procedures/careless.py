@@ -33,7 +33,7 @@ def longest_run(X: np.ndarray) -> np.ndarray:
 @procedure(
     "careless", "describe", "Careless answers", "Did some people answer without reading the questions?",
     slots=[Slot("vars", "Questions, in the order they were asked", min=3, max=200, hint="A long set with the same answers says most, such as statements rated from “Strongly disagree” to “Strongly agree”"),
-           Slot("time", "Time taken (optional)", measures=("scale", "ordinal"), min=0, hint="How long each person took, in any unit")],
+           Slot("time", "Time taken", measures=("scale", "ordinal"), min=0, hint="How long each person took, in any unit")],
     options=[
         Opt("run", "Same answer in a row, at least", "number", None, min=2, max=200, hint="Left empty, only people who gave the same answer to every question"),
         Opt("blank", "Left unanswered, at least (%)", "number", 50, min=1, max=100),

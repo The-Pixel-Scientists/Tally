@@ -37,6 +37,7 @@ never meets a "don't know" code.
 from __future__ import annotations
 
 import importlib
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -904,10 +905,12 @@ def weight_warning(ctx: Ctx, lost_only: bool = False) -> list[str]:
     return out
 
 
-def few_warning(ctx: Ctx) -> list[str]:
-    """The groups of a model with too few cases to say much of (models._few)."""
+def few_warning(ctx: Ctx, blocks: list[dict]) -> list[str]:
+    """The groups of a model with too few cases to say much of (models._few),
+    unless the result says so already (describe.small_base_notice)."""
+    said = [b["text"] for b in blocks if b["type"] == "notice"]
     return [f"{ctx.short(name)} has fewer than 10 cases in {', '.join(few[:5])}{f' and {len(few) - 5} more' if len(few) > 5 else ''}. What the model says of {'that group' if len(few) == 1 else 'those groups'} is too uncertain to rely on, however small its p."
-            for name, few in (ctx.shared.get("few") or {}).items()]
+            for name, few in (ctx.shared.get("few") or {}).items() if not any(re.match(rf"\d+ groups? of {re.escape(ctx.short(name))} ha(s|ve) fewer than", t) for t in said)]
 
 
 def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:
@@ -940,7 +943,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         try:
             r = proc.fn(c, spec["slots"], spec["options"])
             if c is not None:                       # first, before any figure they bear on
-                r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in [*few_warning(c), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]]
+                r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in [*few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]]
             return r
         except Problem:
             raise

@@ -96,7 +96,7 @@ def nice_ticks(top: float, count: int = 7) -> list[float]:
 
 @procedure(
     "kaplan_meier", "survival", "Kaplan-Meier survival", "How long until an event happens, and does that differ between groups?",
-    slots=[TIME, EVENT, Slot("by", "Groups to compare (optional)", **CAT, min=0, most=12)],
+    slots=[TIME, EVENT, Slot("by", "Groups to compare", **CAT, min=0, most=12)],
     options=[EVENT_OPT, Opt("chart", "Survival curves", "check", True)],
     weights="ignored",
     about="Survival curves that allow for cases still going when last seen (censored), with median survival times and the log-rank test between groups.",

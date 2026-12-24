@@ -594,7 +594,7 @@ def regression_logistic(ctx, slots, o):
 
 @procedure(
     "glm", "predict", "Generalised linear models", "Which things predict a count, a skewed amount or another kind of outcome?",
-    slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("exposure", "Exposure (optional, for counts)", measures=("scale",), min=0, hint="Such as population or time at risk; rates are modelled")] + MODEL_EXTRAS,
+    slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"))] + PREDICTORS + [Slot("exposure", "Exposure (for counts)", measures=("scale",), min=0, hint="Such as population or time at risk; rates are modelled")] + MODEL_EXTRAS,
     options=[Opt("family", "Kind of outcome", "select", "poisson", (("poisson", "A count (Poisson)"), ("negbin", "A count with extra spread (negative binomial)"), ("gamma", "A positive, skewed amount (gamma)"),
                                                                    ("logit", "Yes or no, coded 0 and 1 (logit)"), ("probit", "Yes or no, coded 0 and 1 (probit)"), ("gaussian", "An ordinary measure (normal)"))),
              Opt("chart", "Chart of the ratios or coefficients", "check", True),
@@ -909,7 +909,7 @@ def regression_ordinal(ctx, slots, o):
 @procedure(
     "mixed", "predict", "Linear mixed model", "Which things predict a measure when cases come in clusters, such as pupils in schools or repeat visits?",
     slots=[Slot("dependent", "Outcome (a measure)", measures=NUM)] + PREDICTORS + [Slot("cluster", "Cluster (what the cases are grouped in)", measures=("nominal", "ordinal", "scale"), types=("number", "text")),
-                                                                                   Slot("slope", "Predictor whose effect varies between clusters (optional)", measures=NUM, min=0)],
+                                                                                   Slot("slope", "Predictor whose effect varies between clusters", measures=NUM, min=0)],
     options=[Opt("reml", "Estimate by REML (the usual choice)", "check", True), Opt("chart", "Chart of the fixed effects", "check", True),
              Opt("save", SAVE, "check", False, hint=SAVE_HINT + " The predicted value takes in how the case's cluster differs from the average one.")],
     weights="ignored",
@@ -1051,7 +1051,7 @@ def gee(ctx, slots, o):
 
 @procedure(
     "mediation", "predict", "Mediation", "Does one thing affect an outcome by way of something in between?",
-    slots=[Slot("x", "Cause (X)", measures=NUM), Slot("m", "In between (the mediator, M)", measures=NUM), Slot("y", "Outcome (Y)", measures=NUM), Slot("covariates", "Allowing for (optional)", measures=NUM, min=0, max=None)],
+    slots=[Slot("x", "Cause (X)", measures=NUM), Slot("m", "In between (the mediator, M)", measures=NUM), Slot("y", "Outcome (Y)", measures=NUM), Slot("covariates", "Allowing for", measures=NUM, min=0, max=None)],
     options=[Opt("samples", "Bootstrap samples", "number", 2000, min=200, max=10000), Opt("seed", "Random seed", "number", 1, min=0, max=999999),
              Opt("chart", "Path diagram", "check", True)],
     weights="ignored",
@@ -1152,7 +1152,7 @@ def _runs(flags):
 
 @procedure(
     "moderation", "predict", "Moderation", "Does the effect of one thing depend on the level of another?",
-    slots=[Slot("x", "Predictor (X)", measures=NUM), Slot("w", "What its effect may depend on (the moderator)", measures=("scale", "ordinal", "nominal")), Slot("y", "Outcome (Y)", measures=NUM), Slot("covariates", "Allowing for (optional)", measures=NUM, min=0, max=None)],
+    slots=[Slot("x", "Predictor (X)", measures=NUM), Slot("w", "What its effect may depend on (the moderator)", measures=("scale", "ordinal", "nominal")), Slot("y", "Outcome (Y)", measures=NUM), Slot("covariates", "Allowing for", measures=NUM, min=0, max=None)],
     options=[Opt("chart", "Chart of the simple slopes", "check", True),
              Opt("jn", "Johnson-Neyman: the effect at every value of the moderator", "check", False, hint="Draws the effect of the predictor, with its 95% interval, across the whole range of a moderator that is a measure, and gives the values of the moderator where the interval leaves zero.")],
     about="A regression with an interaction between the predictor and the moderator (both centred), and the predictor's effect at low, average and high levels of the moderator.",

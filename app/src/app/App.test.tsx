@@ -703,7 +703,7 @@ describe('Tally', () => {
     expect(screen.getByText('Taken in file order')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
-    await user.click(screen.getByRole('button', { name: 'Add a variable to Time order (optional)' }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Time order' }));
     await user.keyboard('id{Enter}{Escape}');
     await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
     expect(screen.queryByText('Taken in file order')).toBeNull();

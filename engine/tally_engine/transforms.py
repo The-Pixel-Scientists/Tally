@@ -483,7 +483,9 @@ def bins(meta, df, o):
     if var["type"] != "number":
         raise Problem("Only a number can be cut into bands.")
     x = df[n].mask(missing_mask(df[n], var))
-    method = o.get("method") or "quantiles"
+    method = o.get("method") or ("cutpoints" if o.get("cuts") else "quantiles")
+    if method not in ("cutpoints", "equal_width", "quantiles"):
+        raise Problem("Bands are of equal size, of equal width, or cut where you say.")
     said = ""
     if method == "cutpoints":
         cuts = sorted({_number(c, f"“{c}” is not a number, so it cannot be a cut point.") for c in (o.get("cuts") or []) if str(c).strip() != ""})
@@ -767,8 +769,9 @@ def scale(meta, df, o):
         say.append("The questions do not all have the same range of answers, so those with the most count for more. A score from 0 to 100 gives each the same say.")
     if against:
         say.append(f"{_listed(against, 'and')} {'runs' if len(against) == 1 else 'run'} against the rest. {'Is it' if len(against) == 1 else 'Are they'} worded the other way round" + (", or turned round by mistake?" if set(against) & set(turned) else "?"))
-    kind = {"mean": "Mean", "sum": "Total", "percent": "Score from 0 to 100"}[how]
-    label = clean_name(o.get("label") or f"{kind} of {', '.join(names)}", 400)
+    # Its own name comes first: a table or a chart shows the label, and often only the start of it.
+    made = {"mean": f"mean of {k} questions", "sum": f"total of {k} questions", "percent": f"0 to 100, from {k} questions"}[how]
+    label = clean_name(o.get("label") or f"{' '.join(str(o.get('into') or name).split())} ({made})", 400)
     return {"df": out, "known": {name: {"label": label, "measure": "scale", "decimals": 0 if how == "sum" and not part and not np.any(score.dropna() % 1) else 2}}, "say": " ".join(say)}
 
 

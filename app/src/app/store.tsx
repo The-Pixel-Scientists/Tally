@@ -35,8 +35,8 @@ export interface Toast {
   action?: { label: string; run: () => void };
   /** Runs when the toast closes any other way: timed out or dismissed. */
   onClose?: () => void;
-  /** It tells of a change to the data, which goes once that change is taken back. */
-  change?: boolean;
+  /** The file whose data it tells of a change to. The message goes once that change is taken back. */
+  change?: string;
 }
 
 export type Mode = 'basic' | 'expert';
@@ -1055,7 +1055,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         });
         markUndone(id);
         showChanged(back);
-        setShown(shown.current.filter((shownToast) => !shownToast.change));
+        setShown(shown.current.filter((shownToast) => shownToast.change !== id));
         say(words, 'success');
       } catch (error) {
         fail(error);
@@ -1066,11 +1066,20 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
 
   /** What Ctrl+Z and Edit, Undo take back outside a text box (#396): what a message still offers to bring back, or else the last change to the data. */
   const undoLast = useCallback(() => {
-    const offers = shown.current.findLast((toast) => toast.action?.label === t('Undo'));
+    // A message about a change to another file says nothing of this one.
+    const offers = shown.current.findLast((toast) => toast.action?.label === t('Undo') && (!toast.change || toast.change === file?.id));
     if (offers && !offers.change) act(offers.id);
-    else if (steps.length === 0) say(t('There is nothing to undo.'));
-    else void undoChange();
-  }, [act, say, steps, undoChange]);
+    else if (!file || steps.length === 0) say(t('There is nothing to undo.'));
+    // Out of sight of the data, a change made a while ago may not be what the person means, and it cannot be put back: ask.
+    else if (!offers && workspace !== 'data') {
+      const change = lastChange.current;
+      setShown(shown.current.filter((toast) => toast.change !== file.id));      // asked already
+      say(t('The last change was to the data. {change}', { change: steps[steps.length - 1]!.say }), 'neutral', {
+        change: file.id,
+        action: { label: t('Undo it'), run: () => (change === lastChange.current ? void undoChange() : say(t('Only the last change can be undone from here. Earlier ones are under Steps.'))) },
+      });
+    } else void undoChange();
+  }, [act, file, say, setShown, steps, undoChange, workspace]);
 
   // Once a session at most: the engine did a step on a very large file the
   // slow way, and the DuckDB add-on would take less memory (#137). Quiet,
@@ -1106,9 +1115,9 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: String(body['op'] ?? ''), say: words, at: new Date().toISOString() }] }));
         showChanged(next);
         // A message about the change before this one would offer to take back this one.
-        if (quiet) setShown(shown.current.filter((toast) => !toast.change));
+        if (quiet) setShown(shown.current.filter((toast) => toast.change !== id));
         else say(words, 'success', {
-          change: true,
+          change: id,
           action: {
             label: t('Undo'),
             run: () => {

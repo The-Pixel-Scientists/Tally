@@ -29,6 +29,7 @@ from collections import OrderedDict
 
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
+from .ratings import ends_in_words
 
 
 def role(id, label, min=1, max=None, hint=""):
@@ -37,25 +38,25 @@ def role(id, label, min=1, max=None, hint=""):
 
 GOALS = [
     {"id": "describe", "label": "Describe my data", "about": "Counts, averages, spread and charts.",
-     "roles": [role("vars", "Variables to describe"), role("by", "Separately for each group of (optional)", 0, 1)]},
+     "roles": [role("vars", "Variables to describe"), role("by", "Separately for each group of", 0, 1)]},
     {"id": "groups", "label": "Compare groups", "about": "Do men and women, or regions, differ on something?",
-     "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for (optional)", 0, None, "Measures to hold steady, such as age")]},
+     "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "Measures to hold steady, such as age")]},
     {"id": "repeated", "label": "Compare the same people at different times", "about": "Before and after, or several occasions or conditions.",
-     "roles": [role("measures", "Each time or condition, in order", 2), role("groups", "Groups of people to compare (optional)", 0, 1)]},
+     "roles": [role("measures", "Each time or condition, in order", 2), role("groups", "Groups of people to compare", 0, 1)]},
     {"id": "value", "label": "Compare with a known value", "about": "Is the average, or a share, different from a figure you name?",
      "roles": [role("vars", "The variable", 1, 1)]},
     {"id": "relate", "label": "See whether things go together", "about": "Do two or more things rise and fall together, or occur together?",
-     "roles": [role("vars", "The things", 2), role("allow", "Allowing for (optional)", 0, None)]},
+     "roles": [role("vars", "The things", 2), role("allow", "Allowing for", 0, None)]},
     {"id": "predict", "label": "Predict an outcome", "about": "Which things predict an outcome, and by how much?",
-     "roles": [role("outcome", "The outcome", 1, 1), role("predictors", "What might predict it"), role("cluster", "Cases come in clusters of (optional)", 0, 1, "Such as school, country or person")]},
+     "roles": [role("outcome", "The outcome", 1, 1), role("predictors", "What might predict it"), role("cluster", "Cases come in clusters of", 0, 1, "Such as school, country or person")]},
     {"id": "scale", "label": "Check a set of questions", "about": "Do survey items hang together as one scale?",
      "roles": [role("items", "The items", 2)]},
     {"id": "structure", "label": "Find groups or themes", "about": "Sort cases into clusters, or variables into underlying themes.",
      "roles": [role("vars", "Variables to use", 2)]},
     {"id": "survival", "label": "Time until something happens", "about": "How long until an event, when some cases have not got there yet?",
-     "roles": [role("time", "Time", 1, 1), role("event", "Whether it happened", 1, 1), role("by", "Compared or predicted by (optional)", 0, None)]},
+     "roles": [role("time", "Time", 1, 1), role("event", "Whether it happened", 1, 1), role("by", "Compared or predicted by", 0, None)]},
     {"id": "series", "label": "A series over time", "about": "Trend, season and forecasts for values in time order.",
-     "roles": [role("series", "The series", 1, 1), role("time", "Time order (optional)", 0, 1)]},
+     "roles": [role("series", "The series", 1, 1), role("time", "Time order", 0, 1)]},
     {"id": "missing", "label": "Look at what is missing", "about": "How much is missing, whether it is at random, and filling gaps.",
      "roles": [role("vars", "Variables to look at")]},
     {"id": "population", "label": "Weight my sample to a population", "about": "Make the sample match shares you know, such as census figures for age, gender and region.",
@@ -152,8 +153,8 @@ def from_nought_to_ten(v: dict) -> bool:
     if v["type"] != "number" or v.get("measure") == "nominal":
         return False
     stats, labels = v.get("stats") or {}, v.get("values") or {}
-    ends = {"0", "10"} <= set(labels) or stats.get("min") == 0 and stats.get("max") == 10 and stats.get("distinct", 0) >= 6
-    return ends and stats.get("distinct", 0) <= 11 + len(v.get("missing") or []) and not v.get("decimals")
+    ends = {"0", "10"} <= set(labels) or ends_in_words(v.get("label") or "") == (0, 10) and stats.get("min", -1) >= 0 or stats.get("min") == 0 and stats.get("max") == 10 and stats.get("distinct", 0) >= 6
+    return ends and stats.get("distinct", 12) <= 11 + len(v.get("missing") or []) and not v.get("decimals")
 
 
 def groups_in(v: dict) -> int:

@@ -80,7 +80,7 @@ What goes in its boxes:
 - **Outcome** (one): any measure, numbers only.
 - **Predictors that are measures** (optional, any number): ordinal or scale measures, numbers only. Numbers, such as age or a score.
 - **Predictors that are groups** (optional, any number): nominal or ordinal measures, numbers or text. Categories, such as region; each is compared with its first group.
-- **Exposure (optional, for counts)** (optional): scale measure, numbers only. Such as population or time at risk; rates are modelled.
+- **Exposure (for counts)** (optional): scale measure, numbers only. Such as population or time at risk; rates are modelled.
 - **Cluster for the standard errors** (optional): any measure, numbers or text. Cases from one cluster are alike, such as pupils in a school or people in a country. The standard errors then allow for it.
 - **Fixed effects** (optional, up to three): any measure, numbers or text. Groups whose own level is taken out, such as country or year. Each group gets its own intercept, which is not listed.
 

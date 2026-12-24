@@ -17,10 +17,11 @@ from statsmodels.stats.oneway import anova_oneway
 from .. import survey
 from ..datasets import Problem, missing_mask
 from ..models import holm
+from ..ratings import ends_in_words
 from ..results import Result, bar_chart, chance, col, dot_chart, fmt_n, fmt_num, fmt_p, listed, significant, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 from .compare import weighted_test
-from .describe import CAT, shared_answers, small_base_notice, weights_note
+from .describe import CAT, SMALL_BASE, shared_answers, small_base_notice, weights_note
 from .grid import together
 
 MOST_GROUPS = 12
@@ -83,7 +84,7 @@ def test_between(ctx, df, name: str, by: str) -> dict:
 @procedure(
     "net_score", "describe", "Net score", "How far do the high answers outweigh the low ones?",
     slots=[Slot("vars", "Questions with ratings", measures=("ordinal", "scale"), max=30, hint="Such as “How likely are you to recommend us?” from 0 to 10, or how far people agree"),
-           Slot("by", "Compare groups (optional)", measures=CAT, types=("number", "text"), min=0, most=MOST_GROUPS)],
+           Slot("by", "Compare groups", measures=CAT, types=("number", "text"), min=0, most=MOST_GROUPS)],
     options=[
         Opt("count", "High and low answers are", "select", "auto", (("auto", "What suits each question"), ("promoters", "9 and 10, and 0 to 6 (Net Promoter Score)"), ("middle", "Those above and below the middle"),
                                                                     ("two", "The highest two and the lowest two"), ("one", "The highest and the lowest")),
@@ -116,7 +117,7 @@ def net_score(ctx, slots, o):
             if codes[0] < 0 or codes[-1] > 10 or codes[-1] < 9:
                 raise Problem(f"{ctx.short(name)} has answers from {codes[0]:g} to {codes[-1]:g}, and a Net Promoter Score is for a question from 0 to 10. Choose another way to count, or leave it out.")
             res.notice(f"{ctx.short(name)} is counted as a question from 0 to 10, though its answers and labels here go from {codes[0]:g} to {codes[-1]:g}. If it went from 1 to 10, it is not a Net Promoter Score.", "warn")
-        unsure += [name] if not from_nought_to_ten(codes) and any(label == f"{c:g}" for c, label in ((codes[0], labels[0]), (codes[-1], labels[-1]))) else []
+        unsure += [name] if not from_nought_to_ten(codes) and ends_in_words(ctx.label(name)) != (codes[0], codes[-1]) and any(label == f"{c:g}" for c, label in ((codes[0], labels[0]), (codes[-1], labels[-1]))) else []
         high, low = sides(codes, count)
         if count == "two" and len(high) < 2:
             res.notice(f"{ctx.short(name)} has {len(codes)} answers, so only the highest and the lowest are counted: two of each would count one twice.")
@@ -223,21 +224,23 @@ def _groups(ctx, res, questions, whole, by, o, figures, line, said_of) -> None:
         res.notice(f"There is no test for {', '.join(f'“{u}”' for u in untested[:5])}{f' and {len(untested) - 5} more' if len(untested) > 5 else ''}: in one of the groups there is a single case, or everybody is on the same side.")
 
     def gap(t):
-        top, low = max(t["_found"], key=lambda f: f[1]["net"]), min(t["_found"], key=lambda f: f[1]["net"])
-        return top, low
+        enough = [f for f in t["_found"] if f[1]["n"] >= SMALL_BASE]            # a handful of people is no headline
+        among = enough if len(enough) > 1 else t["_found"]
+        return max(among, key=lambda f: f[1]["net"]), min(among, key=lambda f: f[1]["net"]), len(among) < len(t["_found"])
 
     differ = [t for t in sure if significant(t["p_all"])]
     told_of = max(differ or sure, key=lambda t: gap(t)[0][1]["net"] - gap(t)[1][1]["net"], default=None)
     headline = f"Net scores by {title}"
     if told_of:
-        (a, ra), (b, rb) = gap(told_of)
+        (a, ra), (b, rb), some = gap(told_of)
+        of_these = f"Of the groups with at least {SMALL_BASE} cases, the" if some else "The"
         example = f"{said_of(ra)}, among “{heads[a]}” and {said_of(rb)}, among “{heads[b]}”"
         which = f"“{ctx.short(told_of['_q']['name'])}”"
-        res.plain(f"The net score of {which} was the same in every group." if ra["net"] == rb["net"] else f"The net score of {which} was highest among “{heads[a]}” ({signed(ra['net'])}) and lowest among “{heads[b]}” ({signed(rb['net'])}). {chance(told_of['p_all'])}")
+        res.plain(f"The net score of {which} was the same in every group{f' of at least {SMALL_BASE} cases' if some else ''}." if ra["net"] == rb["net"] else f"{of_these} net score of {which} was highest among “{heads[a]}” ({signed(ra['net'])}) and lowest among “{heads[b]}” ({signed(rb['net'])}). {chance(told_of['p_all'])}")
         if differ:
-            res.sentence((f"The net scores differed between the groups of {title} for {len(differ)} of the {len(sure)} questions tested. The widest gap was for {which}: {example}, {fmt_p(told_of['p_all'])}." if len(sure) > 1
-                          else f"The net score of {which} differed between the groups of {title}: {example}, {fmt_p(told_of['p_all'])}."))
-            headline = f"{which}: highest among “{heads[a]}”, lowest among “{heads[b]}”"
+            res.sentence((f"The net scores differed between the groups of {title} for {len(differ)} of the {len(sure)} questions tested. The widest gap{f' between groups of at least {SMALL_BASE} cases' if some else ''} was for {which}: {example}, {fmt_p(told_of['p_all'])}." if len(sure) > 1
+                          else f"The net score of {which} differed between the groups of {title}, {fmt_p(told_of['p_all'])}: {example}{f', the furthest apart of the groups with at least {SMALL_BASE} cases' if some else ''}."))
+            headline = f"The net scores differ between the groups of {title}" if some else f"{which}: highest among “{heads[a]}”, lowest among “{heads[b]}”"
         else:
             res.sentence(f"No clear difference was found between the groups of {title}" + (f" on any of the {len(sure)} questions tested." if len(sure) > 1 else f" in the net score of {which}, {fmt_p(told_of['p_all'])}."))
             headline = f"No clear difference in net score between the groups of {title}"

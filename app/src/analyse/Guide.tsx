@@ -14,6 +14,7 @@ import { flushSync } from 'react-dom';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Notice } from '../fairfold/layout/Notice.tsx';
+import { fileVersion } from '../app/fileVersion.ts';
 import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
 import type { Caution, Check, Goal, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
@@ -269,7 +270,7 @@ function Look({ goal }: { goal: Goal }) {
 function useSuggestions(goal: Goal): Suggestion[] | null {
   const { engine, file, guide, catalogue } = useStore();
   const [found, setFound] = useState<Suggestion[] | null>(null);
-  const key = JSON.stringify([goal.id, guide.slots, file?.id, file?.changed_at]);
+  const key = JSON.stringify([goal.id, guide.slots, file?.id, fileVersion(file)]);
   useEffect(() => {
     // Planning needs no variables: offer its analyses as they are.
     if (goal.roles.length === 0) {
@@ -297,7 +298,7 @@ function useSuggestions(goal: Goal): Suggestion[] | null {
 function useCautions(goal: Goal): Caution[] {
   const { engine, file, guide } = useStore();
   const [found, setFound] = useState<Caution[]>([]);
-  const key = JSON.stringify([goal.id, guide.slots, file?.id, file?.changed_at]);
+  const key = JSON.stringify([goal.id, guide.slots, file?.id, fileVersion(file)]);
   useEffect(() => {
     if (!engine || !file || goal.roles.length === 0) return;
     let live = true;
