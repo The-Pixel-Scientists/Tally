@@ -63,7 +63,7 @@ report:
 - **Leave out** keeps an item in the Report but out of every download. The
   Report's header counts how many items are left out. A note can still quote
   a figure from a result that is left out.
-- **Template** adds a starting layout at the end of the Report: a survey
+- **Layout**, **Template** adds a starting layout at the end of the Report: a survey
   topline, a methods note or a short briefing. Each adds headings with a
   note in italics under each saying what goes there. Move your results
   under the headings and write over the notes. Tally does not write the
@@ -74,13 +74,13 @@ report:
   use leaves it as it is. The new result takes the old one's place and keeps
   your note, and **Undo** puts the old one back. **Run all again**, at the top of the Report, does every result that
   is out of date. A download made before that says so first.
-- **Repeat from** runs another open file's analyses, headings and notes on
+- **Layout**, **Repeat from another file** runs another open file's analyses, headings and notes on
   this file, so a report made for one wave of a survey can be made again for
   the next. An item left out of that Report's downloads is left out here too.
 
 ## Themes
 
-**Theme** chooses the colours, type and logo of every download. Fairfold is
+**Layout**, **Theme** chooses the colours, type and logo of every download. Fairfold is
 the theme Tally ships with. To use your organisation's brand, choose **Add a
 theme file**. [Report themes](../THEMES.md) describes the file and the
 checks Tally makes, so that every reader can read the words and tell the
@@ -212,7 +212,7 @@ makes; download it and open it in a browser to see it in light and dark.
 1. On the Data page, choose **Try the sample survey**.
 2. In Analyse, run **Frequencies** on the region and gender variables, and
    **Crosstabs** of transport by gender with its chart.
-3. Go to the Report. Choose **Template**, then **Survey topline**. Four
+3. Go to the Report. Choose **Layout**, **Template**, then **Survey topline**. Four
    headings with notes appear at the end.
 4. Move Frequencies under **Who took part**, and Crosstabs under **Main
    findings**. Alt+Up on a focused result moves it up one place.
@@ -225,6 +225,6 @@ makes; download it and open it in a browser to see it in light and dark.
 
 To see the figures follow their results, choose **Make a copy** from the
 sample survey's menu under Files, change something in the copy, such as
-filtering out one region, and on the copy choose **Repeat from** with the
+filtering out one region, and on the copy choose **Layout**, **Repeat from another file**, with the
 original. The new Report has the same headings, notes and chart edits, with
 figures from the changed data.

@@ -67,7 +67,7 @@ used and then dropped, as in SPSS.
   `MATCH FILES` or `AGGREGATE`. A `GET FILE` or `DATA LIST` at the start is
   taken to mean the file you have open.
 - **`WEIGHT BY`.** Tally asks what kind of weight it is, so switch it on under
-  **Change**, **Weight cases**.
+  **Change**, **Weights and filters**, **Weight cases**.
 - **Dates and text functions** in a formula.
 
 Read the list of what was left out before you go on. A later command may rely

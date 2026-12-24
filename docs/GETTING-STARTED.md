@@ -42,7 +42,8 @@ as well. Tally reads the file and never writes to it.
 
 A jamovi file (.omv) brings its data, with computed variables as they stood and
 any filter still on. Its analyses stay behind, so run those again in Tally. If
-the file has a weight, switch it on again under **Change**, **Weight cases**.
+the file has a weight, switch it on again under **Change**,
+**Weights and filters**, **Weight cases**.
 
 A CSV, a sheet or a pasted table does not say how it is meant to be read, so Tally
 settles that from the whole file and tells you when there is something to know:
@@ -126,10 +127,12 @@ for whoever uses the data next: Word, Excel, a web page, or a PDF in the
 desktop app. [The data itself](guide/reports.md#the-data-itself) and
 [A codebook](guide/reports.md#a-codebook) say what is in each.
 
-The **Change** menu holds the rest: compute a variable, recode values, make a
-scale from several questions, cut into bands, select or sort cases, weight cases (with a survey design if you have
-one), split the output by group, add another file, summarise by group and
-restructure. It can also
+The **Change** menu holds the rest, under five headings: Variables, Values,
+Cases, Weights and filters, and Combine and reshape files. There you can compute
+a variable, recode values, make a scale from several questions, cut into bands,
+select or sort cases, weight cases (with a survey design if you have one), split
+the output by group, add another file, summarise by group and restructure.
+**Find anything** (Ctrl+K) opens any of them by its name. The menu can also
 [use SPSS syntax](guide/from-spss.md#spss-syntax) that labels a data file.
 
 Read the message after each change. It says what you may not expect:
@@ -144,7 +147,7 @@ Read the message after each change. It says what you may not expect:
 
 ### Making a scale from several questions
 
-Choose **Change**, **Make a scale**, then the questions that ask about the same
+Choose **Change**, **Variables**, **Make a scale**, then the questions that ask about the same
 thing in different words, such as eight on how satisfied people are.
 
 - Put the questions worded the other way round in **Worded the other way
@@ -163,7 +166,7 @@ on the same questions, to see whether they belong together.
 
 ### Sorting answers given in people's own words
 
-Choose **Change**, **Sort open-text answers**, then the question.
+Choose **Change**, **Values**, **Sort open-text answers**, then the question.
 
 - Make a category for each kind of answer. Tick answers and choose a category,
   or go down the list with the arrow keys and press the number beside it.
@@ -183,7 +186,7 @@ Choose **Change**, **Sort open-text answers**, then the question.
 
 ### Adding another file, such as a new wave
 
-Open both files, then choose **Change**, **Add cases or variables from another
+Open both files, then choose **Change**, **Combine and reshape files**, **Add cases or variables from another
 file**. The dialog says what will happen before it does.
 
 **Its cases, below these** is for other people asked the same questions.
@@ -258,9 +261,9 @@ and charts.
   recoded answer, corrected values), the result says what changed. **Run again**
   works it out again in its place, and **Run all again** does all of them. Undo
   puts the old results back.
-- **Repeat from** runs another file's report on this file: the same analyses,
+- **Layout**, **Repeat from another file** runs another file's report on this file: the same analyses,
   headings and notes.
-- **Theme** puts your organisation's colours, type and logo on every download.
+- **Layout**, **Theme** puts your organisation's colours, type and logo on every download.
 - **Download** gives the report as a Word document, a PDF (in the desktop app),
   slides, an Excel workbook, a web page, or a Python script that works every
   result out again from the data.

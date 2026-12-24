@@ -62,6 +62,7 @@ test('a downloaded web page of every analysis meets WCAG 2.2 AA', async ({ page,
   await page.keyboard.press('Control+3');
   await page.getByRole('button', { name: /^Download/ }).first().click();
   const saved = page.waitForEvent('download', { timeout: 120_000 });
+  await page.getByRole('menuitem', { name: /^More kinds/ }).click();
   await page.getByRole('menuitem', { name: /^Web page/ }).click();
   const path = info.outputPath('report.html');
   await (await saved).saveAs(path);

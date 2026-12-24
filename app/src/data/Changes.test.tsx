@@ -13,6 +13,7 @@ import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import type { DataFile } from '../engine/types.ts';
 import { CHANGES, needs, ruleFrom, ruleTo } from './changes.ts';
+import { chooseChange } from '../ui/menu.testing.ts';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -129,8 +130,7 @@ describe('Changing the file', () => {
     expect(undo).not.toHaveBeenCalled();
 
     const compute = async (into: string) => {
-      await user.click(screen.getByRole('button', { name: /^Change/ }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Compute a variable…' }));
+      await chooseChange(user, 'Variables', 'Compute a variable');
       const dialog = await screen.findByRole('dialog', { name: 'Compute a variable' });
       await user.type(within(dialog).getByRole('textbox', { name: /^Into/ }), into);
       await user.keyboard('{Control>}z{/Control}');
@@ -185,8 +185,7 @@ describe('Changing the file', () => {
     render(<App engine={engine} />);
     await screen.findByRole('grid');
 
-    await user.click(screen.getByRole('button', { name: /^Change/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Compute a variable…' }));
+    await chooseChange(user, 'Variables', 'Compute a variable');
     const dialog = await screen.findByRole('dialog', { name: 'Compute a variable' });
     await user.click(within(dialog).getByRole('button', { name: 'Compute' }));
     expect(within(dialog).getByRole('alert').textContent).toContain('Fill in Formula.');
@@ -233,8 +232,7 @@ describe('Changing the file', () => {
     vi.spyOn(engine, 'transform').mockImplementation(async (id) => ({ file: await engine.file(id), say: 'A new file with 2 rows was made.', new_file: { id: made.id, name: made.name } }));
     render(<App engine={engine} />);
     await screen.findByRole('heading', { name: 'Sample survey', level: 1 });
-    await user.click(screen.getByRole('button', { name: /^Change/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Summarise by group into a new file…' }));
+    await chooseChange(user, 'Combine and reshape files', 'Summarise by group into a new file');
     const dialog = await screen.findByRole('dialog', { name: 'Summarise by group into a new file' });
     await user.click(within(dialog).getByRole('button', { name: 'Add a variable to One row for each' }));
     await user.keyboard('region{Enter}');
@@ -249,8 +247,7 @@ describe('Changing the file', () => {
     const user = userEvent.setup();
     render(<App engine={recordedEngine(recording as unknown as Recording)} />);
     await screen.findByRole('grid');
-    await user.click(screen.getByRole('button', { name: /^Change/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Weight cases…' }));
+    await chooseChange(user, 'Weights and filters', 'Weight cases');
     let dialog = await screen.findByRole('dialog', { name: 'Weight cases' });
     await user.click(within(dialog).getByRole('button', { name: 'Add a variable to Weight' }));
     await user.keyboard('wt{Enter}');
@@ -262,16 +259,14 @@ describe('Changing the file', () => {
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Change/));
 
     // Opened again, it starts from what is set: clusters are added without choosing the weight again.
-    await user.click(screen.getByRole('button', { name: /^Change/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Weight cases…' }));
+    await chooseChange(user, 'Weights and filters', 'Weight cases');
     dialog = await screen.findByRole('dialog', { name: 'Weight cases' });
     await user.click(within(dialog).getByRole('button', { name: 'Add a variable to Clusters' }));
     await user.keyboard('clinic{Enter}');
     await user.click(within(dialog).getByRole('button', { name: 'Weight' }));
     expect(await screen.findByText('Weight wt (strata region, clusters clinic)')).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: /^Change/ }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Base for percentages…' }));
+    await chooseChange(user, 'Weights and filters', 'Base for percentages');
     dialog = await screen.findByRole('dialog', { name: 'Base for percentages' });
     await user.click(within(dialog).getByRole('radio', { name: /Everyone asked/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Set' }));

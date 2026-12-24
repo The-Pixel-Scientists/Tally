@@ -30,6 +30,7 @@ test('turning a scale round takes its labels along and says what the rules did',
   await expect(page.getByRole('heading', { name: 'e2e changes' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Values/ }).click();
   await page.getByRole('menuitem', { name: 'Recode values' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Add a variable to Variables' }).click();

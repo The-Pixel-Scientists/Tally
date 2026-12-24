@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Other words people know an analysis by, or meet it as in another program,
+// so that a search for them finds it (#416). Only what its own title,
+// question and description do not say.
+
+import { msg } from '../i18n/index.ts';
+
+export const ALSO_CALLED: Record<string, string> = {
+  frequencies: msg('topline marginals one-way table percentages counts'),
+  descriptives: msg('mean median standard deviation summary statistics'),
+  explore: msg('histogram boxplot percentiles outliers'),
+  crosstabs: msg('cross-tabulation contingency table pivot chi-square'),
+  tables: msg('banner tables banners custom tables cross breaks ctables'),
+  multiple_response: msg('tick all that apply select all check all mrsets'),
+  chart: msg('graph plot bar line scatter pie'),
+  question_grid: msg('matrix battery Likert stacked bars'),
+  net_score: msg('nps net promoter score recommend top box'),
+  wave_change: msg('tracker trend over time'),
+  careless: msg('straightlining straight-lining speeders data quality'),
+  regression_linear: msg('ols multiple regression least squares'),
+  regression_logistic: msg('logit odds ratio'),
+  glm: msg('glm Poisson negative binomial gamma counts'),
+  mixed: msg('multilevel hierarchical linear random effects lmer hlm'),
+  gee: msg('gee repeated measures clustered'),
+  mediation: msg('indirect effect process macro'),
+  moderation: msg('interaction simple slopes process macro'),
+  key_drivers: msg('relative importance Shapley driver analysis'),
+  path_model: msg('sem structural equation model lavaan amos'),
+  correlations: msg('Pearson Spearman Kendall'),
+  reliability: msg('Cronbach alpha omega internal consistency'),
+  factor: msg('efa pca exploratory'),
+  cfa: msg('cfa sem lavaan'),
+  kmeans: msg('segmentation segments'),
+  hierarchical: msg('segmentation dendrogram'),
+  latent_class: msg('lca segmentation segments mixture'),
+  tree: msg('chaid cart segmentation'),
+  rake: msg('raking rim weighting post-stratification calibration'),
+  power: msg('margin of error'),
+  missing_analysis: msg('non-response gaps mcar'),
+  multiple_imputation: msg('mice imputation'),
+  anova_factorial: msg('two-way ANOVA covariate'),
+  equivalence_independent: msg('tost'),
+  equivalence_paired: msg('tost'),
+};

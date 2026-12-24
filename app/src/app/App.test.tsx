@@ -66,6 +66,23 @@ describe('Tally', () => {
     expect(screen.getByText('Add a variable to Rows.')).toBeTruthy();
   });
 
+  it('finds an analysis by what else it is called, and opens a change to the data by its name (#416)', async () => {
+    const user = userEvent.setup();
+    start();
+    await screen.findByRole('grid');
+    await user.keyboard('{Control>}k{/Control}');
+    await screen.findByRole('dialog', { name: 'Find anything' });
+    await user.keyboard('nps');
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringMatching(/^Net score/)]);
+    await user.clear(screen.getByRole('combobox', { name: /Find a workspace/ }));
+    await user.keyboard('weight cases{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Weight cases' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Control>}2{/Control}{Control>}k{/Control}');
+    await user.keyboard('spss syntax{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Use SPSS syntax' })).toBeTruthy();
+  });
+
   it('runs a recorded analysis and shows it in the Report', async () => {
     const user = userEvent.setup();
     start();
@@ -720,6 +737,7 @@ describe('Tally', () => {
     start();
     await screen.findByRole('grid');
     await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: 'More questions' }));
     await user.click(screen.getByRole('button', { name: /^A series over time/ }));
     await user.click(screen.getByRole('button', { name: 'Add a variable to The series' }));
     await user.keyboard('score1{Enter}{Escape}');

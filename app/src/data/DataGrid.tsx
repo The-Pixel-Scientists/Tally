@@ -128,7 +128,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     asked.current = new Set();
   }, [sort]);
 
-  const columns = useVirtualizer({ horizontal: true, count: shownCols, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4 });
+  const columns = useVirtualizer({ horizontal: true, count: shownCols, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4, scrollPaddingEnd: numbers }); // the case numbers take that much of the width in view
   // A variable just made or named takes the room its name needs, and not that of the empty column it was.
   const wide = widths.join();
   useLayoutEffect(() => columns.measure(), [columns, wide]);

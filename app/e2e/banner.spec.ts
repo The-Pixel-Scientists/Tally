@@ -43,5 +43,15 @@ test('several questions stand side by side over the answers to others', async ({
   await expect(table.getByRole('columnheader', { name: /^How worried are you/ })).toBeVisible();
   await expect(table.getByRole('columnheader', { name: 'Women (A)' })).toBeVisible();
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: `${process.env['TALLY_SHOTS']}/banner.png` });
+  // Scrolled sideways, the answer and which figure it is both stay beside the figures (#417).
+  const kind = table.getByRole('rowheader', { name: /^Column %/ }).first();
+  const before = (await kind.boundingBox())!;
+  const far = await table.evaluate((el) => {
+    const box = el.parentElement!;
+    box.scrollLeft = 200;
+    return box.scrollLeft;
+  });
+  expect(far).toBeGreaterThan(50);
+  await expect.poll(async () => Math.abs((await kind.boundingBox())!.x - before.x)).toBeLessThan(2);
   expect((await new AxeBuilder({ page }).include('article').analyze()).violations.map((v) => v.id)).toEqual([]);
 });

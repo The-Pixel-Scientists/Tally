@@ -11,7 +11,8 @@ import { Icon } from '../ui/icons.tsx';
 import { TEMPLATES, type ReportTemplate } from './templates.ts';
 import { t, tr } from '../i18n/index.ts';
 
-export function TemplateMenu({ onAdded }: { onAdded?: (firstId: string) => void }) {
+/** The templates as a menu's items, for whichever menu they are in. */
+export function useTemplates(onAdded?: (firstId: string) => void) {
   const { addToReport, say } = useStore();
   const [busy, setBusy] = useState(false);
 
@@ -32,6 +33,23 @@ export function TemplateMenu({ onAdded }: { onAdded?: (firstId: string) => void 
     }
   }
 
+  const items = (
+    <>
+      <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">{t('Headings and notes to start a report, added at the end')}</DropdownMenu.Label>
+      {TEMPLATES.map((template) => (
+        <DropdownMenu.Item key={template.id} disabled={busy} onSelect={() => void use(template)} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
+          <span className="text-sm">{tr(template.label)}</span>
+          <span className="text-xs text-muted">{tr(template.about)}</span>
+        </DropdownMenu.Item>
+      ))}
+    </>
+  );
+  return { busy, items };
+}
+
+/** The templates on a button of their own, where the Report is still empty. */
+export function TemplateMenu() {
+  const { busy, items } = useTemplates();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className={buttonClassName('secondary')} aria-busy={busy || undefined}>
@@ -40,13 +58,7 @@ export function TemplateMenu({ onAdded }: { onAdded?: (firstId: string) => void 
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content collisionPadding={8} align="end" sideOffset={4} className="z-70 max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto w-80 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)">
-          <DropdownMenu.Label className="px-2.5 py-1.5 text-xs text-muted">{t('Headings and notes to start a report, added at the end')}</DropdownMenu.Label>
-          {TEMPLATES.map((template) => (
-            <DropdownMenu.Item key={template.id} disabled={busy} onSelect={() => void use(template)} className="flex cursor-default flex-col rounded-sm px-2.5 py-1.5 outline-none select-none data-highlighted:bg-sunken">
-              <span className="text-sm">{tr(template.label)}</span>
-              <span className="text-xs text-muted">{tr(template.about)}</span>
-            </DropdownMenu.Item>
-          ))}
+          {items}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

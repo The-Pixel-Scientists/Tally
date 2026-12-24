@@ -81,7 +81,7 @@ export function VariablesView({ file }: { file: DataFile }) {
     const labels = Object.entries(v.values);
     return (
       <tr key={v.name} className={cx('align-top', ticked.includes(v) ? 'bg-accent-soft' : 'hover:bg-canvas')}>
-        <td className="border-b border-divider py-2">
+        <td className="border-b border-divider py-2 pr-3">
           <input
             type="checkbox"
             aria-label={t('Tick {name}', { name: v.name })}
@@ -178,12 +178,12 @@ export function VariablesView({ file }: { file: DataFile }) {
           </button>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
+      <div className="min-h-0 flex-1 overflow-auto px-7 pb-5">
         <table className="w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">{t('Variables in {file}', { file: file.name })}</caption>
           <thead>
             <tr className="text-left text-xs text-muted">
-              <th scope="col" className="sticky top-0 z-10 w-9 border-b border-divider bg-surface py-2">
+              <th scope="col" className="sticky top-0 z-10 w-9 border-b border-divider bg-surface pt-4 pr-3 pb-2 [@media(max-height:44rem)]:pt-2">
                 <input
                   ref={(el) => {
                     all.current = el;
@@ -197,7 +197,7 @@ export function VariablesView({ file }: { file: DataFile }) {
                 />
               </th>
               {COLUMNS.map((c) => (
-                <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 py-2 font-semibold whitespace-nowrap', c.key === 'name' && 'pl-0', c.end && 'text-right')}>
+                <th key={c.key} scope="col" aria-sort={ariaSort(sort, c.key)} className={cx('sticky top-0 z-10 border-b border-divider bg-surface px-3 pt-4 pb-2 font-semibold whitespace-nowrap [@media(max-height:44rem)]:pt-2', c.key === 'name' && 'pl-0', c.end && 'text-right')}>
                   {c.value ? <SortButton label={tr(c.label)} sort={sort} sortKey={c.key} onSort={setSort} alignEnd={c.end} /> : tr(c.label)}
                 </th>
               ))}
@@ -211,7 +211,7 @@ export function VariablesView({ file }: { file: DataFile }) {
               <tbody key={folder.name ?? ''}>
                 {foldered && (
                   <tr>
-                    <td className="border-b border-divider bg-canvas py-2">
+                    <td className="border-b border-divider bg-canvas py-2 pr-3">
                       <input
                         ref={(el) => {
                           if (el) el.indeterminate = inIt > 0 && inIt < folder.variables.length;
@@ -254,7 +254,7 @@ export function VariablesView({ file }: { file: DataFile }) {
         {filing && ticked.length > 0 && <FolderDialog file={file} variables={ticked} onClose={() => setFiling(false)} />}
       </div>
       {ticked.length > 0 && (
-        <div data-toasts-clear role="group" aria-label={t('The variables ticked')} className="flex flex-wrap items-center gap-2 border-t border-divider bg-surface px-7 py-3">
+        <div data-toasts-clear role="group" aria-label={t('The variables ticked')} className="flex flex-wrap items-center gap-2 border-t border-divider bg-surface px-7 py-3 [@media(max-height:44rem)]:py-1.5">
           <p className="mr-auto text-sm font-semibold">{plural(ticked.length, '{n} variable ticked', '{n} variables ticked')}</p>
           <Button
             variant="quiet"

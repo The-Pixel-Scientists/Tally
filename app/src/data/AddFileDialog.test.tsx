@@ -12,6 +12,7 @@ import { App } from '../app/App.tsx';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import type { DataFile, FileSummary, LineUp } from '../engine/types.ts';
+import { chooseChange } from '../ui/menu.testing.ts';
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
@@ -49,8 +50,7 @@ async function opened(found: LineUp | Error = FOUND) {
   const transform = vi.spyOn(engine, 'transform').mockResolvedValue({ file: recording.file as unknown as DataFile, say: '500 cases added from Survey 2026.' });
   render(<App engine={engine} />);
   await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: 'Change' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Add cases or variables from another file…' }));
+  await chooseChange(user, 'Combine and reshape files', 'Add cases or variables from another file');
   const dialog = await screen.findByRole('dialog', { name: 'Add cases or variables from another file' });
   await user.selectOptions(within(dialog).getByRole('combobox', { name: 'From' }), 'WAVE2');
   return { user, look, transform, dialog };
@@ -113,8 +113,7 @@ it('opens the other file from the dialog, and this file stays the one shown (#39
   const look = vi.spyOn(engine, 'lineUp').mockResolvedValue(FOUND);
   const { container } = render(<App engine={engine} />);
   await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: 'Change' }));
-  await user.click(screen.getByRole('menuitem', { name: 'Add cases or variables from another file…' }));
+  await chooseChange(user, 'Combine and reshape files', 'Add cases or variables from another file');
   const dialog = await screen.findByRole('dialog', { name: 'Add cases or variables from another file' });
   expect(within(dialog).getByText(/No other file is open/)).toBeTruthy();
 

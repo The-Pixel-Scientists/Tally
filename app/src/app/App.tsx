@@ -77,6 +77,7 @@ function Window() {
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [preferences, setPreferences] = useState(false);
+  const [preferencesAt, setPreferencesAt] = useState<string | null>(null);
   const desktop = inDesktop();
 
   // In the desktop app the shell's native dialog gives a path the engine reads
@@ -142,9 +143,12 @@ function Window() {
     return () => window.removeEventListener('tally:open', openFile);
   }, [openFile]);
 
-  // The DuckDB offer's button opens Preferences, where the add-on is (#137).
+  // The DuckDB offer's button opens Preferences at the add-ons (#137), and a plugin that cannot run at the plugins (#417).
   useEffect(() => {
-    const open = () => setPreferences(true);
+    const open = (event: Event) => {
+      setPreferencesAt(((event as CustomEvent).detail as string | null) ?? null);
+      setPreferences(true);
+    };
     window.addEventListener('tally:preferences', open);
     return () => window.removeEventListener('tally:preferences', open);
   }, []);
@@ -235,7 +239,14 @@ function Window() {
       <PluginDialog />
       <DropAndPaste />
       <FirstOpen workspaceId={MAIN_ID} />
-      <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
+      <PreferencesDialog
+        open={preferences}
+        at={preferencesAt}
+        onOpenChange={(open) => {
+          setPreferences(open);
+          if (!open) setPreferencesAt(null);
+        }}
+      />
       <NoteLostAsk
         open={losing !== null}
         onAnswer={(close) => {

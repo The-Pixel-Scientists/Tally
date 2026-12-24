@@ -42,6 +42,7 @@ test('a new wave is added, asked about where it differs, and compared', async ({
   await expect(own).toHaveAttribute('aria-current', 'true');
 
   await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Combine and reshape files/ }).click();
   await page.getByRole('menuitem', { name: 'Add cases or variables from another file…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add cases or variables from another file' });
   await dialog.getByRole('combobox', { name: 'From' }).selectOption({ label: 'e2e wave 2026 (90 cases, 4 variables)' });

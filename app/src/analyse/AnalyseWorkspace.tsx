@@ -16,6 +16,7 @@ import { useNarrow } from '../app/narrow.ts';
 import type { OptionValue, Procedure } from '../engine/types.ts';
 import { Icon, Kbd, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
+import { ALSO_CALLED } from './alsoCalled.ts';
 import { OptionField } from './OptionField.tsx';
 import { GroupsField } from './GroupsField.tsx';
 import { PathsField } from './PathsField.tsx';
@@ -53,7 +54,7 @@ export function AnalyseWorkspace() {
       .map((f) => ({
         family: f,
         procedures: catalogue.procedures.filter(
-          (p) => p.family === f.id && (!q || [p.title, p.question, tr(p.title), tr(p.question)].some((x) => x.toLowerCase().includes(q))),
+          (p) => p.family === f.id && (!q || [p.title, p.question, tr(p.title), tr(p.question), tr(ALSO_CALLED[p.id] ?? '')].some((x) => x.toLowerCase().includes(q))),
         ),
       }))
       .filter((g) => g.procedures.length > 0);
@@ -228,7 +229,7 @@ function Overview() {
 }
 
 function ProcedureDialog({ procedure }: { procedure: Procedure }) {
-  const { file, run, cancelRun, engine, keptSetup, keepSetup, mode, say } = useStore();
+  const { file, run, cancelRun, engine, keptSetup, keepSetup, mode, say, plugins } = useStore();
   const filled = keptSetup(procedure.id);
   // A variable may have been renamed or deleted since the choices were kept.
   const [slots, setSlots] = useState<Record<string, string[]>>(() => {
@@ -252,7 +253,9 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
   }, [keepSetup, procedure.id, slots, options]);
 
   const variables = file?.variables ?? [];
-  const needs = procedure.needs_file && !file ? t('Open a file first.') : missing(procedure, slots, options);
+  // A plugin runs in a Python of its own, which is a download (#417).
+  const noRoom = !!procedure.plugin && plugins.installed?.ready === false;
+  const needs = noRoom ? t('Get Python for plugins first.') : procedure.needs_file && !file ? t('Open a file first.') : missing(procedure, slots, options);
   const cannotReplay = engine?.kind === 'recorded' && !RECORDED.has(procedure.id);
   const preview = usePreview({ engine, file, procedure: procedure.id, slots, options: toRun(procedure, slots, options), needs, cannotRun: cannotReplay, running });
 
@@ -372,6 +375,14 @@ function ProcedureDialog({ procedure }: { procedure: Procedure }) {
             <Notice tone="info" title={t('From the plugin {name} {version} by {author}', { name: procedure.plugin.name, version: procedure.plugin.version, author: procedure.plugin.author })}>
               {t('Tally has not checked its figures. It sees the variables you choose here, with the weight if it uses one and the name of each group if the file is split.')}
             </Notice>
+            {noRoom && (
+              <Notice tone="warning" title={t('This needs Python for plugins')} className="mt-3">
+                <p>{t('It is a separate download, made once, and is checked before it is installed.')}</p>
+                <Button className="mt-2" onClick={() => window.dispatchEvent(new CustomEvent('tally:preferences', { detail: 'pref-plugins' }))}>
+                  {t('Open Preferences at Plugins')}
+                </Button>
+              </Notice>
+            )}
           </div>
         )}
         <PreviewPanel preview={preview} />

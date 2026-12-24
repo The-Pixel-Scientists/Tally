@@ -35,6 +35,7 @@ test('open-text answers are sorted into categories, saved and taken up again', a
   await expect(own).toHaveAttribute('aria-current', 'true');
 
   await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Values/ }).click();
   await page.getByRole('menuitem', { name: 'Sort open-text answers…' }).click();
   const box = (name: RegExp) => page.getByRole('checkbox', { name });
   // The two spellings are one answer, from 20 people.
@@ -76,6 +77,7 @@ test('open-text answers are sorted into categories, saved and taken up again', a
   await page.reload();
   await own.click();
   await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Values/ }).click();
   await page.getByRole('menuitem', { name: 'Sort open-text answers…' }).click();
   await expect(page.getByText('2 answers left to sort, from 20 cases.')).toBeVisible();
   await page.getByRole('combobox', { name: 'Show' }).selectOption({ label: 'Distance' });

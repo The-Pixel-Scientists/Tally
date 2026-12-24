@@ -3,7 +3,7 @@
 A theme sets the colours, type and logo of the downloads from the Report:
 the Word document, the PDF, slides, the web page and every chart's picture.
 Fairfold is the theme Tally ships with. An organisation's brand is
-added as a theme file, without code: in the Report, choose **Theme** and then
+added as a theme file, without code: in the Report, choose **Layout**, **Theme** and then
 **Add a theme file**.
 
 Themes are kept on the computer they were added on, and the Theme menu

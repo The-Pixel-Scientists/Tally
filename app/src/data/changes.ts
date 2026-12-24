@@ -24,7 +24,7 @@ export interface Change {
   op: string;
   /** The menu item and dialog title. */
   title: string;
-  group: 'Make variables' | 'Cases' | 'How the file is read' | 'Tidy';
+  group: 'Variables' | 'Values' | 'Cases' | 'Weights and filters' | 'Combine and reshape files';
   /** One sentence on what it does. */
   about: string;
   fields: (Field & { when?: (v: Values) => boolean })[];
@@ -115,7 +115,7 @@ export const CHANGES: Change[] = [
   {
     op: 'compute',
     title: msg('Compute a variable'),
-    group: 'Make variables',
+    group: 'Variables',
     about: msg('Works out a value for every case from a formula, into a new variable or one that is there already.'),
     fields: [
       { kind: 'text', id: 'target', label: msg('Into'), placeholder: 'total', required: true, name: true, hint: msg('A new name makes a new variable; an existing one is changed.') },
@@ -129,7 +129,7 @@ export const CHANGES: Change[] = [
   {
     op: 'recode',
     title: msg('Recode values'),
-    group: 'Make variables',
+    group: 'Values',
     about: msg('Changes old values to new ones, in the same variables or into new ones. Rules are read from the top; the first that fits a value wins.'),
     start: { into: 'new', rules: JSON.stringify([{ from: '', to: '' }]) },
     fields: [
@@ -158,7 +158,7 @@ export const CHANGES: Change[] = [
   {
     op: 'bins',
     title: msg('Cut into bands'),
-    group: 'Make variables',
+    group: 'Values',
     about: msg('Makes an ordinal variable of bands from a number, such as age groups, with a label for each band.'),
     start: { method: 'quantiles', n: '4' },
     fields: [
@@ -183,7 +183,7 @@ export const CHANGES: Change[] = [
   {
     op: 'autorecode',
     title: msg('Number the categories'),
-    group: 'Make variables',
+    group: 'Values',
     about: msg('Gives answers the codes 1, 2, 3, keeping the words as labels. Words that run from low to high, such as “Strongly disagree” to “Strongly agree”, are numbered in that order, and questions with the same answers get the same codes.'),
     start: { how: 'new', ending: '_n' },
     fields: [
@@ -205,7 +205,7 @@ export const CHANGES: Change[] = [
   {
     op: 'scale',
     title: msg('Make a scale'),
-    group: 'Make variables',
+    group: 'Variables',
     about: msg('Makes one score for each case from several questions on the same theme, such as eight on satisfaction. The questions themselves stay as they are. Reliability analysis says whether they belong together.'),
     start: { score: 'mean' },
     fields: [
@@ -242,7 +242,7 @@ export const CHANGES: Change[] = [
   {
     op: 'standardise',
     title: msg('Standardise'),
-    group: 'Make variables',
+    group: 'Variables',
     about: msg('Makes a z score for each number: how many standard deviations a case is from the mean. Each is named Z and the old name.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Numbers'), min: 1, max: null, ...NUMBERS }],
     body: (v) => ({ vars: many(v, 'vars') }),
@@ -251,7 +251,7 @@ export const CHANGES: Change[] = [
   {
     op: 'rank',
     title: msg('Rank cases'),
-    group: 'Make variables',
+    group: 'Variables',
     about: msg('Makes a variable holding each case’s rank on a number, over all cases or within groups.'),
     start: { order: 'asc', ties: 'average' },
     fields: [
@@ -277,7 +277,7 @@ export const CHANGES: Change[] = [
   {
     op: 'count',
     title: msg('Count values across variables'),
-    group: 'Make variables',
+    group: 'Variables',
     about: msg('Counts, for each case, how many of the chosen variables hold one of the values, such as how many questions were answered “Agree”.'),
     fields: [
       { kind: 'vars', id: 'vars', label: msg('Variables'), min: 1, max: null },
@@ -291,7 +291,7 @@ export const CHANGES: Change[] = [
   {
     op: 'dummies',
     title: msg('Make indicator variables'),
-    group: 'Make variables',
+    group: 'Variables',
     about: msg('Makes a 0 or 1 variable for each category, for models that need them. Up to 30 categories.'),
     fields: [{ kind: 'vars', id: 'var', label: msg('Categories of'), min: 1, max: 1, ...CATEGORIES }],
     body: (v) => ({ var: one(v, 'var') }),
@@ -313,7 +313,7 @@ export const CHANGES: Change[] = [
   {
     op: 'select',
     title: msg('Select cases'),
-    group: 'Cases',
+    group: 'Weights and filters',
     about: msg('Uses only some cases in analyses, or deletes the rest.'),
     start: { mode: 'filter', percent: '10' },
     now: (f): Values => (f.filter ? { expr: f.filter.expr } : {}),
@@ -337,7 +337,7 @@ export const CHANGES: Change[] = [
   {
     op: 'aggregate',
     title: msg('Summarise by group into a new file'),
-    group: 'Cases',
+    group: 'Combine and reshape files',
     about: msg('Makes a new file with one row per group, holding the number of cases and the summaries you choose. The filter, weight and missing codes are used as analyses use them.'),
     start: { measures: JSON.stringify([{ var: '', fn: 'mean' }]) },
     fields: [
@@ -351,7 +351,7 @@ export const CHANGES: Change[] = [
   {
     op: 'restructure',
     title: msg('Restructure into a new file'),
-    group: 'Cases',
+    group: 'Combine and reshape files',
     about: msg('Makes a new file with the measurements turned round: several columns into rows (long), or rows into columns (wide).'),
     start: { to: 'long' },
     fields: [
@@ -411,7 +411,7 @@ export const CHANGES: Change[] = [
   {
     op: 'weight',
     title: msg('Weight cases'),
-    group: 'How the file is read',
+    group: 'Weights and filters',
     about: msg('Weights every analysis by a variable, and says how the sample was drawn. To make a weight from population figures, run Weights to match a population under Analyse.'),
     start: { kind: 'survey' },
     now: (f): Values => (f.weight ? { var: [f.weight], kind: f.design?.kind ?? 'survey', strata: f.design?.strata ? [f.design.strata] : [], cluster: f.design?.cluster ? [f.design.cluster] : [] } : {}),
@@ -435,7 +435,7 @@ export const CHANGES: Change[] = [
   {
     op: 'split',
     title: msg('Split the output'),
-    group: 'How the file is read',
+    group: 'Weights and filters',
     about: msg('Runs each analysis once for every group, such as once per region. Up to three variables of up to 50 values each.'),
     now: (f) => ({ vars: f.split }),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Split by'), min: 1, max: 3, ...CATEGORIES }],
@@ -445,7 +445,7 @@ export const CHANGES: Change[] = [
   {
     op: 'base',
     title: msg('Base for percentages'),
-    group: 'How the file is read',
+    group: 'Weights and filters',
     about: msg('Says what percentages in Frequencies, Crosstabs and Tables are out of.'),
     start: { base: 'valid' },
     now: (f): Values => (f.base ? { base: f.base } : {}),
@@ -466,7 +466,7 @@ export const CHANGES: Change[] = [
   {
     op: 'missing_codes',
     title: msg('Mark values as missing'),
-    group: 'Tidy',
+    group: 'Values',
     about: msg('Marks codes such as 8 for “Don’t know” or −9 for “Not asked” as missing in several variables at once. The data stays as it is.'),
     fields: [
       { kind: 'vars', id: 'vars', label: msg('Variables'), min: 1, max: null },
@@ -478,7 +478,7 @@ export const CHANGES: Change[] = [
   {
     op: 'as_numbers',
     title: msg('Read text as numbers'),
-    group: 'Tidy',
+    group: 'Values',
     about: msg('Reads text such as “1,250”, “£40” or “35%” as numbers. Anything that is not a number becomes missing.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
@@ -487,7 +487,7 @@ export const CHANGES: Change[] = [
   {
     op: 'tidy_text',
     title: msg('Tidy spellings'),
-    group: 'Tidy',
+    group: 'Values',
     about: msg('Gives each answer one spelling, where answers differ only in capitals and spaces, such as “london” and “London ”.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
@@ -496,7 +496,7 @@ export const CHANGES: Change[] = [
   {
     op: 'swap_dates',
     title: msg('Swap day and month'),
-    group: 'Tidy',
+    group: 'Values',
     about: msg('Turns dates round that were read the wrong way, such as 4 March for 3 April. Only for dates that could be either.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Dates'), min: 1, max: null, types: ['date'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
@@ -505,7 +505,7 @@ export const CHANGES: Change[] = [
   {
     op: 'delete_variables',
     title: msg('Delete variables'),
-    group: 'Tidy',
+    group: 'Variables',
     about: msg('Takes variables out of the file.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Variables'), min: 1, max: null }],
     body: (v) => ({ vars: many(v, 'vars') }),
@@ -522,3 +522,6 @@ export function needs(field: Field, v: Values): string | null {
   if (field.kind === 'measures' && !measuresOf(v, field.id).some((m) => m.var && m.fn)) return t('Choose at least one variable to summarise.');
   return null;
 }
+
+/** What has a place in the menu but no entry in changes.ts. */
+export const OWN = { sort: msg('Sort open-text answers'), add: msg('Add cases or variables from another file'), syntax: msg('Use SPSS syntax') } as const;

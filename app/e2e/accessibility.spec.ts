@@ -141,6 +141,20 @@ for (const scheme of ['light', 'dark'] as const) {
           // Its last entry can be reached, and nothing lies over it (a message in the corner did, #353).
           await page.keyboard.press('End');
           expect(await last.evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), name).toBe(true);
+          // The lists its headings open beside it stay inside too (#416).
+          const headings = page.getByRole('menu').first().locator('[role=menuitem][aria-haspopup=menu]');
+          for (let j = 0, many = await headings.count(); j < many; j++) {
+            await headings.nth(j).focus();
+            await page.keyboard.press('ArrowRight');
+            await expect(page.getByRole('menu')).toHaveCount(2);
+            const list = page.getByRole('menu').last();
+            const beside = (await list.boundingBox())!;
+            expect(Math.min(beside.x, beside.y), `${name}, list ${j + 1}`).toBeGreaterThanOrEqual(0);
+            expect(beside.x + beside.width, `${name}, list ${j + 1}`).toBeLessThanOrEqual(960);
+            expect(beside.y + beside.height, `${name}, list ${j + 1}`).toBeLessThanOrEqual(600);
+            await page.keyboard.press('ArrowLeft');
+            await expect(page.getByRole('menu')).toHaveCount(1);
+          }
           await page.keyboard.press('Escape');
         }
       };
@@ -148,6 +162,43 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.keyboard.press('Control+3');
       await page.locator('article').first().waitFor();
       await fits('Report');
+    });
+
+    test('The smallest window at the largest text size still shows the data (#415)', async ({ page }) => {
+      await page.setViewportSize({ width: 960, height: 600 });
+      await page.keyboard.press('Control+,');
+      await page.getByRole('dialog', { name: 'Preferences' }).getByRole('radio', { name: 'Largest' }).check({ force: true });
+      await page.keyboard.press('Escape');
+      // The last column, gone to by keyboard, is wholly in view (#417).
+      const grid = page.getByRole('grid');
+      await grid.focus();
+      await page.keyboard.press('End');
+      const inside = async () => {
+        const cell = (await grid.locator('[aria-selected=true]').boundingBox())!;
+        const view = (await grid.boundingBox())!;
+        return cell.x + cell.width <= view.x + view.width + 1 && cell.x >= view.x;
+      };
+      await expect.poll(inside).toBe(true);
+      // What Find says keeps to one line.
+      await page.keyboard.press('Control+f');
+      await page.keyboard.type('1');
+      const said = page.getByRole('search').getByRole('status');
+      await expect(said).toContainText(/^[\d,]+ of/);
+      expect((await said.boundingBox())!.height).toBeLessThan(40);
+      await page.keyboard.press('Escape');
+      // With some ticked there are still a few variables to see, and none above the headings when scrolled.
+      await page.getByRole('tab', { name: 'Variables' }).click();
+      const ticks = page.getByRole('checkbox', { name: /^Tick (?!every)/ });
+      await ticks.nth(1).check();
+      const bar = (await page.getByRole('group', { name: 'The variables ticked' }).boundingBox())!;
+      const rows = await ticks.evaluateAll((all) => all.map((e) => e.closest('tr')!.getBoundingClientRect().bottom));
+      expect(rows.filter((y) => y <= bar.y).length).toBeGreaterThanOrEqual(3);
+      const top = await page.getByRole('columnheader', { name: /^Label/ }).evaluate((th) => {
+        const box = th.closest('table')!.parentElement!;
+        box.scrollTop = 300;
+        return th.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      });
+      expect(top).toBeLessThan(2);
     });
 
     test('At 320 pixels wide, every view of the file and the palette fit', async ({ page }) => {
