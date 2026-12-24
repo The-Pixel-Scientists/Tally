@@ -155,3 +155,15 @@ def test_syntax_finds_a_name_that_was_trimmed():
     df = pd.DataFrame({"q1": [1.0, 2]})
     for label, found in (("q1_", "q1"), ("Something else", None)):
         assert syntax.Work({"variables": build_variables(df, {"q1": {"label": label}}), "weight": None, "filter": None, "split": [], "sets": []}, df).find("q1_") == found
+
+
+def test_a_new_file_says_what_was_left_out_of_it(files):
+    s = Study(files, pd.DataFrame({"region": [1.0, 1, None, 9, 2], "when": [1.0, 2, 1, None, 1], "x": [1.0, 2, 3, 4, 5], "id": [1.0, 1, 2, 3, 4], "n": [1.0, 1, 3, 1, 1]}), known={"region": {"missing": [9]}})
+    fid = s.meta["id"]
+    grouped = {"by": ["region"], "measures": [{"var": "x", "fn": "mean"}]}
+    assert apply(files, fid, "aggregate", grouped)["say"] == "A new file with 2 rows was made. 2 cases with no value for region were left out."
+    assert apply(files, fid, "restructure", {"to": "wide", "id": ["id"], "index": "when", "vars": ["x"]})["say"] == "A new file with 4 rows was made. 1 row with no value for when was left out."
+    apply(files, fid, "weight", {"var": "n", "kind": "frequency"})
+    assert "2 cases with no value for region were left out." in apply(files, fid, "aggregate", grouped)["say"], "each once, whatever its weight"
+    apply(files, fid, "select", {"expr": "region = 2"})
+    assert apply(files, fid, "aggregate", grouped)["say"].startswith("A new file with 1 row was made. Only")

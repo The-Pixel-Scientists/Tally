@@ -125,7 +125,7 @@ def aggregate(files, meta: dict, o: dict) -> dict:
     """Aggregate (transforms.aggregate) for an unweighted, unfiltered file:
     one row per group, read by DuckDB from the file's Parquet a column at a
     time. Gives what transforms.aggregate gives."""
-    from .transforms import AGG, _need, _vars, aggregate_measure, count_name
+    from .transforms import AGG, _need, _vars, aggregate_measure, count_name, made_with
 
     by = _need(meta, o.get("by"))
     if not by:
@@ -159,7 +159,7 @@ def aggregate(files, meta: dict, o: dict) -> dict:
         if info[n]["type"] == "number" or fn not in ("first", "last"):
             out[name] = pd.to_numeric(out[name], errors="coerce").astype("float64")
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (aggregated)"), "df": out.reset_index(drop=True), "known": known},
-            "say": f"A new file with {len(out):,} rows was made."}
+            "say": made_with(len(out), int(meta["rows"] - out[count].sum()), by)}
 
 
 

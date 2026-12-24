@@ -1314,6 +1314,14 @@ def free_name(name: str, taken) -> str:
     return free
 
 
+def made_with(rows: int, left: int, names: list[str], what: str = "case") -> str:
+    """What to say of a new file, and of what is not in it."""
+    said = f"A new file with {_plural(rows, 'row')} was made."
+    if left:
+        said += f" {_plural(left, what)} with no value for {_listed(names, 'or')} {'was' if left == 1 else 'were'} left out."
+    return said
+
+
 def aggregate_measure(meta, info, m, taken) -> tuple[str, str, str]:
     """One summary Aggregate is asked for: the variable, the summary and
     the new variable's name, not one of those already taken. Shared by the
@@ -1369,6 +1377,7 @@ def aggregate(meta, df, o):
             clean = clean.assign(**{wcol: w.astype("float64")})
     if not len(clean):
         raise Problem("No cases are left to aggregate.")
+    left = int(clean.index[clean[by].isna().any(axis=1)].nunique())         # a frequency weight repeats a case
     grouped = clean.groupby(by, sort=True, dropna=True)
     sizes = grouped.size()
     if not len(sizes):
@@ -1401,7 +1410,7 @@ def aggregate(meta, df, o):
         said.append((f"Means, medians, sums, standard deviations and percentages are weighted by {weight}; " if weighted_any else f"The file is weighted by {weight}: {total} is the weighted number of cases; ")
                     + "minimums, maximums and counts of cases are not weighted.")
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (aggregated)"), "df": out, "known": known},
-            "say": " ".join([f"A new file with {len(out):,} rows was made."] + said)}
+            "say": " ".join([made_with(len(out), left, by)] + said)}
 
 
 def restructure(meta, df, o):
@@ -1427,7 +1436,7 @@ def restructure(meta, df, o):
         known = {i: info[i] for i in ids}
         known[index_name] = {"label": "Which measurement", "values": {str(i + 1): (info[n].get("label") or n) for i, n in enumerate(names)}, "measure": "nominal"}
         known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": labels, **(marks or {})}
-        return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": f"A new file with {len(long):,} rows was made." + said}
+        return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": made_with(len(long), 0, []) + said}
     ids = _need(meta, o.get("id"))
     names = _need(meta, o.get("vars"))
     if not ids or not names or not o.get("index"):
@@ -1454,7 +1463,7 @@ def restructure(meta, df, o):
             part = df.loc[df[index] == lv, ids + [n]].rename(columns={n: name})
             wide = wide.merge(part, on=ids, how="left")
             known[name] = {**info[n], "label": f"{info[n].get('label') or n}: {(info[index].get('values') or {}).get(code_key(lv), code_key(lv))}"}
-    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (wide)"), "df": wide, "known": known}, "say": f"A new file with {len(wide):,} rows was made."}
+    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (wide)"), "df": wide, "known": known}, "say": made_with(len(wide), int(df[index].isna().sum()), [index], "row")}
 
 
 def _stacked(df: pd.DataFrame, info: dict, names: list[str]) -> tuple[dict, dict | None, str]:
