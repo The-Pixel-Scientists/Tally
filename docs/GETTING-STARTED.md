@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 72 analyses, with every setting in view.
+- **Expert** lists all 73 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -203,10 +203,12 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
-Four that survey work often asks for:
+Five that survey work often asks for:
 
 - [Question grid](guide/describe.md#question-grid) puts questions that share the
   same answers in one table and one chart.
+- [Net score](guide/describe.md#net-score) gives the high answers less the low
+  ones, such as a Net Promoter Score, with an interval and a test between groups.
 - [Crosstabs](guide/describe.md#crosstabs) can put letters under each figure to
   say which groups it is higher than, as SPSS's custom tables do.
 - [Tables](guide/describe.md#tables) puts a whole questionnaire down the side and
