@@ -8,6 +8,10 @@ It came from Stats Studio, an earlier statistics web service written by Aaron Io
 analyses, their checks against R and the script written with each result are Stats Studio's; what
 belonged to running a shared web service has been taken out.
 
+The engine is licensed under the [Apache License 2.0](LICENSE), so other programs can build on it.
+The app around it is under the AGPL. Code may come from here into the app, and not from the app into
+here without the agreement of everyone who wrote it.
+
 ## What it does
 
 - **Opens a data file** (CSV, Excel, OpenDocument, SPSS, jamovi, Stata, SAS, Parquet, JSON) or a pasted table and keeps it as Parquet with a note of

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """Lining up two files before one is added to the other ("merge" in
 transforms.py), such as a new wave of a survey under the last.
 

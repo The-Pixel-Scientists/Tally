@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """Write the part of each analysis family's guide page (docs/guide/) that
 the engine's catalogue says: for each analysis, the question it answers,
 what goes in each box, its options and what it does with a weight.

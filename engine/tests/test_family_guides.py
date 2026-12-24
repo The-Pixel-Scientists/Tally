@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """The guide's family pages (docs/guide/) list every analysis as the
 catalogue describes it (#31)."""
 

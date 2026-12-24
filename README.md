@@ -76,11 +76,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems through
 
 ## Licence
 
-The software is licensed under the
-[GNU Affero General Public License v3.0 or later](LICENSE). Documentation in
-`docs/` is licensed under [CC BY 4.0](LICENSE-docs). [NOTICE](NOTICE) lists
-anything adopted from another project.
+- **The app** is licensed under the
+  [GNU Affero General Public License v3.0 or later](LICENSE).
+- **The engine**, everything in `engine/`, is licensed under the
+  [Apache License 2.0](engine/LICENSE), so that other programs can build on it.
+- **Documentation** in `docs/` is licensed under [CC BY 4.0](LICENSE-docs).
+
+[NOTICE](NOTICE) lists anything adopted from another project.
 
 Using Tally, and owning the results you produce with it, carries no
-obligation. The licence's conditions apply only to people who distribute a
-changed version.
+obligation. The licences' conditions apply only to people who pass on the
+software or a changed version of it.

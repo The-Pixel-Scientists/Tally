@@ -3,7 +3,10 @@ Copyright 2026 the Tally contributors
 
 The software in this repository is licensed under the GNU Affero General
 Public License, version 3 or (at your option) any later version (see
-LICENSE).
+LICENSE), except for the engine.
+
+The engine, everything in the engine/ folder, is licensed under the Apache
+License, Version 2.0 (see engine/LICENSE).
 
 Documentation in the docs/ folder is licensed under the Creative Commons
 Attribution 4.0 International licence (see LICENSE-docs).
@@ -17,7 +20,7 @@ source, copyright holder and licence.
 engine/ (the Tally engine)
   Adopted from the engine of Stats Studio, an earlier statistics web
   service written by Aaron Ions Gardner. Copyright 2026 Aaron Ions
-  Gardner, released here under this repository's licence. Changes since:
+  Gardner, released here under the engine's licence. Changes since:
   the cloud storage, the survey-wave library and the web service's
   deployment were removed, and the package was renamed tally_engine.
 

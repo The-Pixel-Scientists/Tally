@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """The Bayesian tests, checked against R's BayesFactor package
 (tests/reference/make_bayes_reference.R).
 

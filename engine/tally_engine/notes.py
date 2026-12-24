@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """A person's notes in the output, as the Report's editor writes them (#93):
 a small piece of Markdown with paragraphs, bulleted and numbered lists,
 bold, italic and links. The same subset as app/src/report/richText.ts, read

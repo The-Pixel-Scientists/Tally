@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """Sorting open-text answers into categories by hand (coding them, as survey
 researchers say): "Why did you not come back?" becomes "Cost", "Distance"
 and "Staff", which can be counted, compared and weighted like any question.
