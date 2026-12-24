@@ -962,6 +962,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     proc = procs[proc_id]
     if proc.needs_file and meta is None:
         raise Problem("Open a file first.")
+    if not proc.needs_file:             # nothing in it is of the file that happens to be open: no source, no filter, and never out of date
+        meta = None
     used: set = set()
     shared: dict = {}
     ctx = Ctx(files, meta, used=used, shared=shared) if meta is not None else None

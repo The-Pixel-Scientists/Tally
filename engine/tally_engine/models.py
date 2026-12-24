@@ -99,6 +99,8 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
     categories (fixed effects, whose columns are fitted but not listed)."""
     factors, covariates = list(factors), list(covariates)
     n = len(df)
+    if not n:
+        raise Problem("No case has a value for all of these.")
     cols, names, terms = [], [], []
     d = Design(X=np.zeros((n, 0)), names=[], terms=[], coding=coding, covariates=covariates)
     if intercept:
@@ -234,8 +236,10 @@ class Fit:
 def must_vary(ctx, df: pd.DataFrame, names: list[str]) -> None:
     """Refuse an outcome that is the same for every case. Its sums come to
     rounding divided by rounding, which can call any effect significant."""
+    if not len(df):
+        raise Problem("No case has a value for all of these.")
     for n in names:
-        if len(df) and np.ptp(df[n].to_numpy(dtype="float64")) == 0:
+        if np.ptp(df[n].to_numpy(dtype="float64")) == 0:
             raise Problem(f"{ctx.short(n)} is the same for every case used, so there is nothing to explain or compare.")
 
 

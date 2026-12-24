@@ -30,7 +30,7 @@ import numpy as np
 
 from . import gaps
 from .datasets import Problem
-from .factors import STEPS, Fitted, Model, Shape, inverse, settle
+from .factors import STEPS, Fitted, Model, Shape, inverse, possible, settle
 
 DRAWS = 100_000                 # of the paths, for the intervals of what they multiply to
 MOST_ROUTES = 200
@@ -233,6 +233,7 @@ def standardised(f: Flow) -> dict:
     and how each moves with the model's own parameters: {name: (value, slopes)}."""
     var, dvar = np.diag(f.S), 2 * f.U * f.V
     own, down = np.diag(f.F), f.variances()
+    possible(var, own)
 
     def one(name):
         d = np.zeros(f.q)
