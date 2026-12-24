@@ -608,6 +608,15 @@ def test_propensity_matching_says_what_stayed_out_of_balance(s):
     assert chart["headline"].startswith("Propensity score was still out of balance after matching")
 
 
+def test_propensity_matching_says_when_which_case_was_taken_was_down_to_the_files_order(s):
+    """Whole years of age tie often, and which of two equal people is taken changes the outcome's gap and not the balance."""
+    slots = {"treatment": ["satisfied"], "factors": ["gender"], "outcome": ["score3"]}
+    said = next(b["text"] for b in s.run("propensity", covariates=["age"], **slots).result["blocks"] if b["type"] == "notice")
+    assert "exactly as near" in said and "do not lean on a small one" in said
+    fine = s.run("propensity", covariates=["age", "score1"], **slots)
+    assert not any("exactly as near" in b.get("text", "") for b in fine.result["blocks"])
+
+
 def test_propensity_matching(s):
     r = ref("propensity")
     out = s.run_keeping("propensity", {"save": True}, treatment=["satisfied"], covariates=["age", "score1"], factors=["gender"], outcome=["score3"])
