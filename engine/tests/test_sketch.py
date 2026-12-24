@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import Study, data
+from conftest import Study, data, run_shown
 from tally_engine.procedures import load_all
 
 ITEMS = ["q1", "q2", "q3", "q4", "q5", "q6"]
@@ -105,12 +105,10 @@ def frame():
 
 def shown(out, df):
     """Run the lines as a person would, on the file downloaded as CSV: (what they print, what they leave behind)."""
-    space, said = {"DF": pd.read_csv(io.StringIO(df.to_csv(index=False)))}, io.StringIO()
-    code = out.result["code"]
-    assert 'pd.read_csv("your-file.csv")' in code
+    said = io.StringIO()
     with warnings.catch_warnings(), contextlib.redirect_stdout(said):
         warnings.simplefilter("ignore")
-        exec(compile(code.replace('pd.read_csv("your-file.csv")', "DF"), "shown", "exec"), space)
+        space = run_shown(out.result["code"], pd.read_csv(io.StringIO(df.to_csv(index=False))))
     return said.getvalue(), space
 
 

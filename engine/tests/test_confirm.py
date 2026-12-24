@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data
+from conftest import data, run_shown
 from test_compare import KNOWN
 from test_design import DESIGN
 
@@ -610,8 +610,7 @@ def test_items_in_very_different_units_fit_the_same():
 def test_the_code_shown_for_cases_with_gaps(study, weight):
     d = with_gaps()
     out = study(d, known=KNOWN, weight=weight).run("cfa", {"factors": [A, B], "gaps": "use"}, items=Q)
-    space = {"DF": d}
-    exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF"), space)
+    space = run_shown(out.result["code"], d)
     x, sd = space["x"], space["sd"]
     ours = [abs(row["std"]) for row in out.table("Loadings")["rows"]]
     assert [abs(v / sd[i]) for (i, j), v in zip(space["loads"], x)] == pytest.approx(ours, abs=1e-3)
@@ -620,8 +619,7 @@ def test_the_code_shown_for_cases_with_gaps(study, weight):
 @pytest.mark.parametrize("weight", [None, "wt"])
 def test_the_code_shown_gives_the_same_loadings(study, capsys, weight):
     out = study(data("study"), known=KNOWN, weight=weight).run("cfa", {"factors": [A, B], "errors": "q2 with q3"}, items=Q)
-    space = {}
-    exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF").replace("import pandas as pd", "import pandas as pd; from conftest import data; DF = data('study')"), space)
+    space = run_shown(out.result["code"], data("study"))
     test = out.table("Test of the model")["rows"][0]
     assert space["n"] * space["fit"].fun == pytest.approx(test["chi"] * test["scale"], rel=1e-4)
     assert np.abs(space["fit"].x[:6]) == pytest.approx([abs(x["std"]) for x in out.table("Loadings")["rows"]], abs=1e-3)

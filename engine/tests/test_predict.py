@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import Study, data, ref
+from conftest import Study, data, ref, run_shown
 from test_compare import KNOWN, close
 
 from tally_engine.datasets import Problem
@@ -337,8 +337,7 @@ def test_the_code_shown_for_count_models_gives_the_same_figures(study):
     df["visits"] = df["visits"].where(df["clinic"] > 2, 0)          # two clinics with no visits at all, left out
     for family, other in (("poisson", {"exposure": ["score1"]}), ("negbin", {"exposure": ["score1"]}), ("poisson", {})):
         out = study(df, known=KNOWN).run("glm", {"family": family}, dependent=["visits"], covariates=["age"], factors=["gender"], fixed=["clinic"], **other)
-        space = {"DF": df}
-        exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF.copy()"), space)
+        space = run_shown(out.result["code"], df.copy())
         model = space["model"]
         row = out.row("Coefficients", term="age")
         close(model.params["age"], row["b"], 1e-4)

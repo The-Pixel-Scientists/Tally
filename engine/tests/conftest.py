@@ -186,3 +186,14 @@ def figures_only(blocks: list[dict], *keys: str) -> list[dict]:
             if "source" in keys:
                 (b["chart"].get("footer") or {}).pop("source", None)
     return out
+
+
+def run_shown(code: str, df: pd.DataFrame) -> dict:
+    """Run the lines Tally shows under a result, as the person who copies
+    them would, on this file: the names they leave behind. The one place in
+    the tests where text is run as code, and the text is always Tally's own."""
+    said = 'pd.read_csv("your-file.csv")'
+    assert said in code
+    space = {"DF": df}
+    exec(compile(code.replace(said, "DF"), "shown", "exec"), space)
+    return space

@@ -173,9 +173,9 @@ def test_saved_files_get_the_usual_mode_and_keep_one_they_had(client, tmp_path):
 
     report = write_to(str(tmp_path / "Report"), "docx", lambda f: f.write(b"words"))
     assert stat.S_IMODE(os.stat(report).st_mode) == usual
-    os.chmod(report, 0o664)
+    os.chmod(report, 0o600)
     write_to(report, "docx", lambda f: f.write(b"more words"))
-    assert stat.S_IMODE(os.stat(report).st_mode) == 0o664 and Path(report).read_bytes() == b"more words"
+    assert stat.S_IMODE(os.stat(report).st_mode) == 0o600 and Path(report).read_bytes() == b"more words"
 
 
 def test_the_reports_theme_is_not_a_change_to_the_data(client, tmp_path):
