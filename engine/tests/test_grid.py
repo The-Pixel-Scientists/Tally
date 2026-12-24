@@ -110,6 +110,37 @@ def test_marked_answers_stay_out_of_the_order_when_everyone_asked_is_the_base(st
     close(without["high"], 100 * x[x != 8].isin([4, 5]).mean())
 
 
+def test_a_scale_labelled_only_at_its_ends_keeps_every_point_between(study):
+    d = pd.DataFrame({"rate": [7, 8, 8, 9, 10, 10] * 20, "g": [1, 2] * 60})
+    ends = {"rate": {"label": "Recommend us", "measure": "ordinal", "values": {"0": "Not at all", "10": "Certainly"}}}
+    drawn = chart(study(d, known=ends).run("question_grid", vars=["rate"]), "diverging")
+    assert drawn["neutral"] == 5 and drawn["categories"] == ["Not at all", *map(str, range(1, 10)), "Certainly"]
+    close(sum(drawn["items"][0]["values"][6:]), 100.0)
+    assert chart(study(d, known=ends).run("frequencies", {"chart": "scale"}, vars=["rate"]), "diverging")["neutral"] == 5
+
+
+def test_a_code_missing_in_one_question_and_an_answer_in_another(study):
+    """5 is “Refused” to q1 and “Strongly agree” to q2: with everyone asked as the base it is in q1's base and never a high answer there."""
+    d = data("study")
+    known = {**agreed(), "q1": {"label": "Statement 1", "measure": "ordinal", "values": {**{k: v for k, v in AGREE.items() if k != "5"}, "5": "Refused"}, "missing": [5]}}
+    out = study(d, known=known, base="asked").run("question_grid", {"compare": "both"}, vars=["q1", "q2"], by=["gender"])
+    grid, shares, means = out.table("How each question")["rows"], out.table("High answers")["rows"], out.table("Mean answer")["rows"]
+    close(grid[0]["high"], 100 * (d.q1 == 4).mean()); close(shares[0]["total"], grid[0]["high"]); close(shares[1]["total"], grid[1]["high"])
+    close(means[0]["total"], d.q1[d.q1 != 5].mean())
+
+
+def test_cases_are_counted_as_the_file_counts_them(study):
+    d = data("study").iloc[:80].copy()
+    d["times"], d["blank"] = 10, np.where(np.arange(80) < 50, np.nan, d.q1)
+    known = {**agreed(), "blank": {"measure": "ordinal", "values": AGREE}}
+    out = study(d, known=known, weight="times", design={"kind": "frequency"}).run("question_grid", vars=["q1", "q2"], by=["gender"])
+    n = d.gender.value_counts().sort_index() * 10
+    last = out.table("High answers")["rows"][-1]
+    assert [last["g0"], last["g1"], last["total"]] == [n[1], n[2], 800] and not any("fewer than 30" in x for x in out.notices())
+    # Skipped by 50: the chart rests on the 30 who answered, not on the file.
+    assert chart(study(d, known=known).run("question_grid", vars=["blank"]), "diverging")["footer"]["n"] == 30
+
+
 def test_what_is_added_up(study):
     d = data("study")
     d["ten"] = np.arange(len(d)) % 10 + 1

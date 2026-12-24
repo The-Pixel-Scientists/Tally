@@ -74,11 +74,7 @@ def question_grid(ctx, slots, o):
     names, by = slots["vars"], (slots["by"] or [None])[0]
     res = Result("Question grid")
     counted = ctx.counted_codes(names)              # the file's base is everyone asked: marked codes stay in the percentages
-    frames, asked = {}, {}
-    for name in names:
-        df = ctx.frame([name], drop=False, codes=[name] if name in counted else [])
-        asked[name] = len(df)
-        frames[name] = df.dropna(subset=[name])
+    frames = {name: ctx.frame([name], codes=[name] if name in counted else []) for name in names}
     empty = [n for n in names if not len(frames[n])]
     for n in empty:
         res.notice(f"{n} has no valid values.", "warn")
@@ -139,7 +135,7 @@ def question_grid(ctx, slots, o):
     whole = "of everyone asked" if counted else "of the cases with an answer to that question"
     codes_said = ", ".join(f"{l} = {c:g}" for l, c in zip(labels, codes)) if any(l != f"{c:g}" for l, c in zip(labels, codes)) else ""
     res.table("How each question was answered", cols, [{key: v for key, v in r.items() if key != "_name"} for r in rows],
-              [f"Percentages are {whole}.", weights_note(ctx, max(asked.values()), what="percentages, means and standard deviations are weighted"), ctx.base_note(names),
+              [f"Percentages are {whole}.", weights_note(ctx, max(r["n"] for r in rows), what="percentages, means and standard deviations are weighted"), ctx.base_note(names),
                f"The mean is of the codes ({codes_said}){', without the values marked as missing' if aside else ''}." if o["mean"] and codes_said else "",
                ("Intervals are for the high answers: " + ("made on the logit scale from linearised standard errors." if ctx.weighted else "Wilson's method.")) if o["ci"] else ""])
     ranked = sorted(((ctx.short(r["_name"]), r["high"]) for r in rows), key=lambda x: -x[1])
@@ -152,7 +148,7 @@ def question_grid(ctx, slots, o):
         items = [(r["_name"], [r[f"a{j}"] for j in range(k)], r["n"]) for r in rows]
         about = scale_words([(ctx.short(n), v) for n, v, _ in items], labels)
         res.chart(told(diverging_chart(f"Answers to {'the ' + str(len(items)) + ' questions' if len(items) > 1 else ctx.short(items[0][0])}", labels, [{"name": ctx.label(n), "values": v, "n": c} for n, v, c in items],
-                                       neutral=k // 2 if k % 2 else None, x_label="% of everyone asked" if counted else "% of cases with an answer"), n=max(asked.values()), **about))
+                                       neutral=k // 2 if k % 2 else None, x_label="% of everyone asked" if counted else "% of cases with an answer"), n=max(r["n"] for r in rows), **about))
     if by:
         _by_group(ctx, res, names, by, o, counted, high, high_words, labels)
     listing = f"answers = df[{names!r}]\n"
@@ -178,7 +174,9 @@ def _by_group(ctx, res, names, by, o, counted, high, high_words, labels) -> None
     if G > MOST_GROUPS:
         raise Problem(f"{title} has {G} groups, and a grid has room for {MOST_GROUPS}. Recode it into fewer, or select the cases of some.")
     place, heads = {v: g for g, v in enumerate(seen)}, ctx.level_labels(by, seen)
-    cases = [len(set().union(*(df.index[df[by] == v] for df in frames.values()))) for v in seen]
+    # Everyone in a group who answered any of the questions. A frequency weight repeats a case's row, and each repeat is a case.
+    anyone = ctx.frame([*names, by], drop=False, codes=[n for n in names if n in counted]).dropna(subset=[by]).dropna(subset=names, how="all")
+    cases = [int((anyone[by] == v).sum()) for v in seen]
     wanted = ("share", "mean") if o["compare"] == "both" else (o["compare"],)
     for what in wanted:
         rows, ps = [], []
@@ -186,10 +184,11 @@ def _by_group(ctx, res, names, by, o, counted, high, high_words, labels) -> None
             df = frames[name]
             group = df[by].map(place).to_numpy(dtype=int)
             x, w = df[name].to_numpy(dtype="float64"), df[W].to_numpy(dtype="float64")
-            if what == "mean" and name in counted:
-                own = ~missing_mask(df[name], ctx.var(name)).to_numpy(dtype=bool)
+            # A question's own marked codes are in the base, and never a high answer or a number to average.
+            own = ~missing_mask(df[name], ctx.var(name)).to_numpy(dtype=bool) if name in counted else np.ones(len(df), dtype=bool)
+            if what == "mean":
                 df, group, x, w = df[own], group[own], x[own], w[own]
-            y = np.isin(x, high).astype("float64") if what == "share" else x
+            y = (own & np.isin(x, high)).astype("float64") if what == "share" else x
             size = np.bincount(group, weights=w, minlength=G)
             with np.errstate(divide="ignore", invalid="ignore"):
                 each = np.bincount(group, weights=w * y, minlength=G) / size

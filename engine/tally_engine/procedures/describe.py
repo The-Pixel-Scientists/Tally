@@ -165,7 +165,8 @@ def shared_answers(ctx, given: dict[str, list]) -> tuple[list[float], list[str]]
     codes = sorted({*seen, *said})
     if any(c not in said for c in seen) and all(c.is_integer() for c in codes):
         between = [float(c) for c in range(int(codes[0]), int(codes[-1]) + 1)] if codes[-1] - codes[0] < 2 * MOST_ANSWERS else []
-        if len(between) - len(codes) <= len(codes) // 2:
+        # Labels at both ends say what the scale runs between, however few of its points were used.
+        if codes[0] in said and codes[-1] in said and len(between) <= MOST_ANSWERS or len(between) - len(codes) <= len(codes) // 2:
             codes = between or codes
     if len(codes) > MOST_ANSWERS:
         longest = max(given, key=lambda n: len(given[n]))
