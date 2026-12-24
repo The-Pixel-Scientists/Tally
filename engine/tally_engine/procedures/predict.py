@@ -16,7 +16,7 @@ from ..datasets import Problem
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, must_vary, roc_points, vif
 from ..results import Result, bar_chart, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
-from .sketch import clustered, literal, target, terms
+from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
 
 CAT = ("nominal", "ordinal")
@@ -907,28 +907,45 @@ def regression_ordinal(ctx, slots, o):
 # ---------------------------------------------------------------- mixed models
 
 @procedure(
-    "mixed", "predict", "Linear mixed model", "Which things predict a measure when cases come in clusters, such as pupils in schools or repeat visits?",
-    slots=[Slot("dependent", "Outcome (a measure)", measures=NUM)] + PREDICTORS + [Slot("cluster", "Cluster (what the cases are grouped in)", measures=("nominal", "ordinal", "scale"), types=("number", "text")),
+    "mixed", "predict", "Mixed models", "Which things predict an outcome when cases come in clusters, such as pupils in schools or repeat visits?",
+    slots=[Slot("dependent", "Outcome", measures=("scale", "ordinal", "nominal"), types=("number", "text"), hint="A measure, a yes-or-no answer or a count")] + PREDICTORS + [Slot("cluster", "Cluster (what the cases are grouped in)", measures=("nominal", "ordinal", "scale"), types=("number", "text")),
                                                                                    Slot("slope", "Predictor whose effect varies between clusters", measures=NUM, min=0)],
-    options=[Opt("reml", "Estimate by REML (the usual choice)", "check", True), Opt("chart", "Chart of the fixed effects", "check", True),
+    options=[Opt("family", "Kind of outcome", "select", "auto", (("auto", "What suits it"), ("gaussian", "An ordinary measure"), ("logit", "Yes or no"), ("poisson", "A count (Poisson)"), ("negbin", "A count with extra spread (negative binomial)")),
+                 hint="What suits it is yes or no for groups, and an ordinary measure for numbers"),
+             Opt("event", "Category to predict (empty: the higher one)", "text", "", levels_of="dependent", show_if={"family": ["auto", "logit"]}),
+             Opt("reml", "Estimate by REML (the usual choice)", "check", True, hint="For an ordinary measure", show_if={"family": ["auto", "gaussian"]}), Opt("chart", "Chart of the fixed effects", "check", True),
              Opt("save", SAVE, "check", False, hint=SAVE_HINT + " The predicted value takes in how the case's cluster differs from the average one.")],
     weights="ignored",
-    about="A multilevel model with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, variance components and the intraclass correlation.",
+    about="A multilevel model (linear, logistic, Poisson or negative binomial) with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, with odds or rate ratios where they apply, how much the clusters differ, and the intraclass correlation.",
 )
 def mixed(ctx, slots, o):
-    res = Result("Linear mixed model")
     y_name, covs, factors, cluster = slots["dependent"][0], slots["covariates"], slots["factors"], slots["cluster"][0]
     slope = slots["slope"][0] if slots["slope"] else None
     if slope and slope not in covs:
         raise Problem(f"Put {slope} among the predictors that are measures as well, so its average effect is in the model.")
-    df = ctx.frame([y_name] + covs + factors + [cluster], numeric=[y_name] + covs).sort_values(cluster, kind="stable")
-    must_vary(ctx, df, [y_name])
+    var = ctx.var(y_name)
+    fam = o["family"]
+    if fam == "auto":
+        fam = "logit" if var["measure"] == "nominal" or var["type"] != "number" else "gaussian"
+    if fam != "logit" and var["type"] != "number":
+        raise Problem(f"{ctx.short(y_name)} holds words, so it can only be modelled as yes or no. Choose Yes or no under Kind of outcome.")
+    res = Result({"gaussian": "Linear", "logit": "Logistic", "poisson": "Poisson", "negbin": "Negative binomial"}[fam] + " mixed model")
+    df = ctx.frame([y_name] + covs + factors + [cluster], numeric=([] if fam == "logit" else [y_name]) + covs).sort_values(cluster, kind="stable")
+    if fam != "logit":                          # which has its own words for an outcome with one answer (binary_outcome)
+        must_vary(ctx, df, [y_name])
     groups = df[cluster]
     n_groups = groups.nunique()
     if n_groups < 3:
         raise Problem(f"{ctx.short(cluster)} has {n_groups} clusters among the cases used; a mixed model needs several (ideally 20 or more).")
     if n_groups == len(df):
         raise Problem(f"Every case has its own value of {ctx.short(cluster)}, so there are no clusters to model.")
+    sizes = groups.value_counts()
+    res.table("Clusters", [col("what", "", "text"), col("value", "Value", "auto")], [{"what": "Cases", "value": len(df)}, {"what": f"Clusters ({ctx.short(cluster, 30)})", "value": int(n_groups)},
+                                                                                      {"what": "Smallest cluster", "value": int(sizes.min())}, {"what": "Average cluster", "value": float(sizes.mean())}, {"what": "Largest cluster", "value": int(sizes.max())}])
+    if fam != "gaussian":
+        return _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o)
+    if df[y_name].nunique() == 2:
+        res.notice(f"{ctx.short(y_name)} has only two values. If they mean yes and no, choose Yes or no under Kind of outcome.")
     y = df[y_name].to_numpy(dtype="float64")
     d = build_design(ctx, df, factors=factors, covariates=covs)
     f = fit_mixed(y, d.X, pd.factorize(groups)[0], df[slope].to_numpy(dtype="float64") if slope else None, o["reml"])
@@ -941,9 +958,6 @@ def mixed(ctx, slots, o):
     for j, name in enumerate(d.names):
         z = beta[j] / se[j]
         rows.append({"term": name, "b": beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), "lo": beta[j] - 1.959964 * se[j], "hi": beta[j] + 1.959964 * se[j]})
-    sizes = groups.value_counts()
-    res.table("Clusters", [col("what", "", "text"), col("value", "Value", "auto")], [{"what": "Cases", "value": n}, {"what": f"Clusters ({ctx.short(cluster, 30)})", "value": int(n_groups)},
-                                                                                      {"what": "Smallest cluster", "value": int(sizes.min())}, {"what": "Average cluster", "value": float(sizes.mean())}, {"what": "Largest cluster", "value": int(sizes.max())}])
     res.table("Fixed effects", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")], rows, [reference_note(d), "p values use the normal distribution (Wald z)."])
     vrows = [{"part": "Between clusters: intercept", "var": float(cov_re[0, 0]), "sd": math.sqrt(max(cov_re[0, 0], 0))}]
     if slope:
@@ -973,6 +987,70 @@ def mixed(ctx, slots, o):
     shape = terms(covs, factors) or "1"
     res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r})\nmodel = smf.mixedlm('{y_name} ~ {shape}', data=d, groups=d[{cluster!r}]{', re_formula=' + repr('~' + slope) if slope else ''}).fit(reml={o['reml']}{", method=['powell', 'lbfgs']" if slope else ", method='bfgs', gtol=1e-8"})\nprint(model.summary())  # Tally's standard errors are lme4's, a little different from these\n" + (
         f"# With an effect that varies, statsmodels can stop short of the answer. In R, lme4 gives Tally's figures:\n#   lmer({y_name} ~ {shape.replace('C(', 'factor(')} + ({slope} | {cluster}), data = df, REML = {str(o['reml']).upper()})\n" if slope else "")
+    return res
+
+
+def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o):
+    """A mixed model of a yes-or-no answer or a count (multilevel.py)."""
+    from ..multilevel import fit_clustered
+
+    if fam == "logit":
+        y, yes, _ = binary_outcome(ctx, df, y_name, o["event"])
+        outcome = f"{ctx.short(y_name)} is {yes}"
+    else:
+        y, outcome = df[y_name].to_numpy(dtype="float64"), ctx.short(y_name)
+        if np.any(y < 0) or np.any(np.mod(y, 1) != 0):
+            raise Problem(f"{ctx.short(y_name)} is not a count (whole numbers, none below zero), which this kind of model needs.")
+    d = build_design(ctx, df, factors=factors, covariates=covs)
+    codes = pd.factorize(df[cluster])[0]
+    f = fit_clustered(fam, y, d.X, codes, df[slope].to_numpy(dtype="float64") if slope else None)
+    if fam == "negbin" and f.spread is None:
+        res.notice("Within the clusters these counts vary no more than a Poisson model allows, so this is the Poisson model.")
+    elif fam == "poisson" and f.odd > 1.5:
+        res.notice(f"The counts vary more than a Poisson model allows (Pearson chi-square / df = {f.odd:.2f}, and 1 is what it expects), which makes its intervals too narrow. Choose the count with extra spread under Kind of outcome.", "warn")
+    ratio_name, short, n = "Odds ratio" if fam == "logit" else "Rate ratio", ctx.short(cluster, 30), len(df)
+    rows, se = [], np.sqrt(np.diag(f.cov))
+    for j, name in enumerate(d.names):
+        z, lo, hi = f.beta[j] / se[j], f.beta[j] - 1.959964 * se[j], f.beta[j] + 1.959964 * se[j]
+        rows.append({"term": name, "b": f.beta[j], "se": se[j], "stat": z, "p": float(2 * stats.norm.sf(abs(z))), **(ratios(name, f.beta[j], lo, hi) if j else {})})
+    res.table("Fixed effects", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "z"), col("p", "p", "p"), col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
+              [f"Predicting {ctx.short(y_name)} = {yes}." if fam == "logit" else "", f"{ratio_name}s compare cases from the same cluster of {short}. For the average across the whole population, use Generalised estimating equations.", reference_note(d), "p values use the normal distribution (Wald z)."])
+    own = f.between
+    size = math.sqrt(own[0, 0])
+    parts = [{"part": "Between clusters: intercept", "var": float(own[0, 0]), "sd": size}]
+    if slope:
+        den = math.sqrt(own[0, 0] * own[1, 1])
+        parts += [{"part": f"Between clusters: effect of {ctx.short(slope, 30)}", "var": float(own[1, 1]), "sd": math.sqrt(own[1, 1])},
+                  {"part": "Correlation of intercept and effect", "var": float(own[0, 1] / den) if den > 0 else None}]
+        if den == 0 or abs(own[0, 1]) >= (1 - 1e-6) * den:
+            res.notice(f"There is too little in these data to tell how the effect of {ctx.short(slope, 30)} varies between clusters apart from how the clusters differ overall. "
+                       "Take the average effects as they are, but leave the varying effect out unless you have a reason to keep it.", "warn")
+    elif size == 0:
+        res.notice(f"The cases in one cluster of {short} were no more alike than cases from different ones, so the variation between clusters is put at nought.")
+    if f.spread is not None:
+        parts.append({"part": "Extra spread of the counts (theta)", "var": f.spread})
+    notes, alike = [], ""
+    if not slope:
+        middle = math.exp(math.sqrt(2) * size * stats.norm.ppf(0.75))
+        notes.append(f"Median {ratio_name.lower()} = {middle:.2f}: for two like cases from different clusters, the {'odds' if fam == 'logit' else 'rate'} in the higher of the two is typically {middle:.2f} times that in the other.")
+        if fam == "logit":
+            icc = own[0, 0] / (own[0, 0] + math.pi ** 2 / 3)
+            notes.append(f"Intraclass correlation = {icc:.3f}, on the scale of the log odds.")
+            alike = f" (intraclass correlation = {fmt_num(icc, 3)})"
+        lr = max(0.0, 2 * (f.llf - fit_glm(y, d.X, "poisson" if f.spread is None and fam != "logit" else fam).llf))
+        notes.append(f"Against a model with no clusters: likelihood-ratio chi-square(1) = {lr:.2f}, {fmt_p(0.5 * float(stats.chi2.sf(lr, 1)))} (halved, as a variance cannot be negative).")
+    if f.spread is not None:
+        notes.append("The variance of a count is its average plus the average squared over theta, so a small theta means much extra spread.")
+    res.table("Variance components", [col("part", "", "text"), col("var", "Variance"), col("sd", "Std. deviation")], parts,
+              notes + [f"Maximum likelihood by adaptive quadrature. Log likelihood = {f.llf:.2f}."])
+    words = effects_sentence(d, rows, exp=True)
+    res.sentence(f"With {codes.max() + 1} clusters of {short} allowed for{alike}, " + words[0].lower() + words[1:])
+    if o["chart"] and 1 < d.p <= 41:
+        res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
+                       **ratio_words(rows, ratio_name, f"the odds of “{yes}”" if fam == "logit" else outcome, n)))
+    if o["save"]:
+        res.save = to_save(df, outcome, f.mu, y, "Predicted chance that" if fam == "logit" else "Predicted")
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + clustered_sketch(y_name, target(df[y_name], y == 1) if fam == "logit" else None, covs, factors, cluster, slope, "poisson" if fam == "negbin" and f.spread is None else fam)
     return res
 
 

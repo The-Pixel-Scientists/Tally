@@ -486,6 +486,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if cluster and numeric_y and ly > 2:
             add("mixed", f"Cases in the same {label(cluster[0])} are alike, so a mixed model gives honest standard errors and shows how much the clusters differ.", {"dependent": [y], **base, "cluster": cluster, "slope": []})
             add("gee", "Or a population-averaged model with robust standard errors.", {"dependent": [y], **base, "cluster": cluster})
+        if cluster and ly == 2:
+            add("mixed", f"Cases in the same {label(cluster[0])} are alike, so a mixed model for a yes-or-no answer gives honest odds ratios and shows how much the clusters differ.", {"dependent": [y], **base, "cluster": cluster, "slope": []}, {"family": "logit"})
         if ly == 2:
             add("regression_logistic", "The outcome has two groups, so logistic regression gives each predictor's odds ratio.", {"dependent": [y], **base})
             add("tree", "A decision tree gives simple rules instead of odds ratios.", {"dependent": [y], **base})

@@ -16,6 +16,9 @@ The figures every analysis is checked against, and the R script that worked them
   (`Rscript make_bayes_reference.R`; `r-cran-bayesfactor` on Ubuntu or Debian).
 - `make_weighting_reference.R` and `weighting_reference.json`: raking, post-stratification and capped
   weights (survey), which `../test_weighting.py` reads. Run on its own, like the design script.
+- `make_clustered_reference.R` and `clustered_reference.json`: mixed models of yes-or-no answers and
+  counts (lme4, glmmTMB, and a likelihood written out for an effect that varies), which
+  `../test_multilevel.py` reads. It also makes `../data/clustered.csv`. About four minutes.
 - `make_known_reference.R` and `known_reference.json`: standard errors when a weight was matched to
   figures that are known for certain (survey's `calibrate`, `rake` and `postStratify`), which
   `../test_known.py` reads. Run on its own, like the design script.

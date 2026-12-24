@@ -5,6 +5,8 @@ person, survey or grant is in any of these files.
 
 - `study.csv`: 600 made-up survey respondents (region, gender, age, income, six agreement questions,
   three scores, a weight, a time to an event and so on). Most analyses are tested on it.
+- `clustered.csv`: 700 made-up pupils in 40 schools, with a yes-or-no answer and two counts, written by
+  `../reference/make_clustered_reference.R`.
 - `study50.ods`: the first 50 cases of `study.csv`, saved by LibreOffice Calc, so the OpenDocument
   reader is tested on the layout a real spreadsheet program writes.
 - `binary.csv`, `gaps.csv`, `series.csv`, `studies.csv`: smaller sets for the analyses that need
@@ -16,7 +18,7 @@ person, survey or grant is in any of these files.
 
 ## Changing it
 
-All but the snapshot are written by `../reference/make_reference.R`, together with the figures the tests
+All but the snapshot and `clustered.csv` are written by `../reference/make_reference.R`, together with the figures the tests
 compare against. Do not edit one by hand: the figures would no longer match. To change the data,
 change the R script and run it (`../reference/README.md`), then run the tests.
 
