@@ -623,3 +623,23 @@ def test_the_code_shown_gives_the_same_loadings(study, capsys, weight):
     test = out.table("Test of the model")["rows"][0]
     assert space["n"] * space["fit"].fun == pytest.approx(test["chi"] * test["scale"], rel=1e-4)
     assert np.abs(space["fit"].x[:6]) == pytest.approx([abs(x["std"]) for x in out.table("Loadings")["rows"]], abs=1e-3)
+
+
+def test_which_item_differs_does_not_turn_on_its_units():
+    """One item in pence and one as a share of a thousand: the groups' items
+    were tested against figures lost in the rounding, and in the wrong order."""
+    rng = np.random.default_rng(1)
+    trait, group = rng.normal(size=600), np.repeat([0, 1], 300)
+    X = np.array([trait * size + 0.8 * rng.normal(size=600) for size in (1, 0.8, 0.9, 0.7, 1.1)]).T
+    X[300:, 4] += 0.5 * trait[300:]
+    shape = Shape(5, [[0, 1, 2, 3, 4]], [], True)
+
+    def asks(units, level):
+        r = Cases(X * units, shape, True, None, group).fit(level)
+        found = apart(r)
+        return [x["i"] for x in found], [x["chi"] for x in found]
+
+    for level in ("loadings", "starts"):
+        (order, chi), (same, figures) = asks(1, level), asks([1, 1e5, 1, 1e-4, 1], level)
+        assert same == order and figures == pytest.approx(chi, rel=1e-6)
+    assert asks(1, "loadings")[0][0] == 4

@@ -30,7 +30,7 @@ import numpy as np
 
 from . import gaps
 from .datasets import Problem
-from .factors import STEPS, Fitted, Model, Shape, settle
+from .factors import STEPS, Fitted, Model, Shape, inverse, settle
 
 DRAWS = 100_000                 # of the paths, for the intervals of what they multiply to
 MOST_ROUTES = 200
@@ -378,7 +378,7 @@ def improvements(r: Fitted) -> list[dict]:
         info, cross = D.T @ r.info @ D, more.T @ r.info @ D
         own_ = np.einsum("pa,pa->a", more, r.info @ more)
     slope = np.einsum("ia,ij,ja->a", U, G, V)
-    left = own_ - np.einsum("ab,bc,ac->a", cross, np.linalg.inv(info), cross)
+    left = own_ - np.einsum("ab,bc,ac->a", cross, inverse(info), cross)
     out = []
     for a, name in enumerate(what):
         if left[a] < 1e-8 * own_[a]:             # the model could not tell it apart

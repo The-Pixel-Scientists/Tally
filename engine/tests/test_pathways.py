@@ -240,6 +240,25 @@ def test_the_code_shown_gives_the_same_paths(study, capsys, weight):
         assert float(line.split()[-1]) == pytest.approx(row["b"], abs=2e-3 * max(1, abs(row["b"])))
 
 
+@pytest.mark.parametrize("gaps", ["out", "use"])
+def test_the_units_make_no_difference(study, gaps):
+    """An income beside a rating: the robust test's divisor was lost in the
+    rounding once the units were far apart."""
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=500)
+    b = 0.5 * a + rng.normal(size=500)
+    plain = pd.DataFrame({"a": a, "b": b, "c": 0.3 * b + 0.2 * a + rng.normal(size=500)})
+    plain.loc[:20, "a"] = np.nan
+    chain = {"paths": [{"to": "b", "from": ["a"]}, {"to": "c", "from": ["b"]}], "gaps": gaps}
+    found = []
+    for units in ((1, 1, 1), (1e5, 1e-3, 1), (1e9, 1e-6, 1), (1.1e9, 1.3e-6, 7)):
+        r = study(plain * units).run("path_model", chain, used=["a", "b", "c"])
+        test, fits = r.table("Test of the model")["rows"][0], r.table("Measures of fit")["rows"]
+        found.append([test["chi"], test["scale"], *(x["value"] for x in fits[:4]), *(x["mi"] for x in r.table("What would improve the fit most")["rows"]), *(x["std"] for x in r.table("Paths")["rows"]), *(x["b"] / x["se"] for x in r.table("Paths")["rows"])])
+    for other in found[1:]:
+        assert other == pytest.approx(found[0], rel=1e-6)
+
+
 def test_words_for_few_cases_and_for_big_models(study):
     rng = np.random.default_rng(0)
     a = rng.normal(size=500)
