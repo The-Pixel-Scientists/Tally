@@ -10,6 +10,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 test('the Report is made again for each group, with its own figures', async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'expert'));
@@ -42,6 +43,7 @@ test('the Report is made again for each group, with its own figures', async ({ p
   await dialog.getByRole('combobox', { name: 'A file for each group of' }).selectOption('region');
   await dialog.getByRole('checkbox', { name: 'West 118 cases' }).uncheck();
   await dialog.getByRole('combobox', { name: 'Make them as' }).selectOption('html');
+  await settled(page);
   expect((await new AxeBuilder({ page }).include('[role=dialog]').analyze()).violations).toEqual([]);
   const saved = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Make 3 files' }).click();

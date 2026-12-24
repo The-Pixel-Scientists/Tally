@@ -20,8 +20,9 @@ import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
 import { tableCells } from '../src/report/format.ts';
-import type { Catalogue, Procedure, ProcedureOption, Result, TableBlock, Targets, VariableGroup } from '../src/engine/types.ts';
+import type { Catalogue, Procedure, ProcedureOption, Result, TableBlock, Targets, VariableGroup, VariablePaths } from '../src/engine/types.ts';
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 interface Case {
   procedure: string;
@@ -164,6 +165,16 @@ async function setOption(page: Page, option: ProcedureOption, value: unknown) {
       for (const t of more) await field.getByLabel(`${t.item} measures ${t.name}`, { exact: true }).check();
       return;
     }
+    case 'paths': {
+      // A box for each thing led to, ticked with what leads to it.
+      const field = form.getByRole('group', { name: option.label, exact: true });
+      for (const { to, from } of value as VariablePaths[]) {
+        await field.getByLabel(/^Something (also )?leads to$/).selectOption(to);
+        await field.getByRole('button', { name: `Add what leads to ${to}`, exact: true }).click();
+        for (const name of from) await field.getByRole('group', { name: `What leads to ${to}`, exact: true }).getByRole('checkbox', { name, exact: true }).check();
+      }
+      return;
+    }
     default:
       await form.getByLabel(option.label, { exact: true }).fill(String(value));
   }
@@ -224,6 +235,7 @@ for (const c of CASES) {
     await expect(card.locator('svg[role=img]')).toHaveCount(charts);
 
     // Every result, charts included, meets WCAG 2.2 AA (#91).
+    await settled(page);
     const { violations } = await new AxeBuilder({ page }).include(`#result-${result.id}`).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
     const found = violations.map((v) => `${v.id} (${v.impact}): ${v.help}\n${v.nodes.map((n) => `  ${n.target.join(' ')}: ${n.failureSummary?.split('\n').slice(1, 2).join(' ').trim()}`).join('\n')}`);
     expect(found, found.join('\n')).toEqual([]);

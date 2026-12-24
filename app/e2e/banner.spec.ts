@@ -9,6 +9,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 const NAME = 'e2e banner';
 
@@ -53,5 +54,6 @@ test('several questions stand side by side over the answers to others', async ({
   });
   expect(far).toBeGreaterThan(50);
   await expect.poll(async () => Math.abs((await kind.boundingBox())!.x - before.x)).toBeLessThan(2);
+  await settled(page);
   expect((await new AxeBuilder({ page }).include('article').analyze()).violations.map((v) => v.id)).toEqual([]);
 });

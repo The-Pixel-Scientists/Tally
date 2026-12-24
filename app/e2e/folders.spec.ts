@@ -9,6 +9,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 const NAME = 'e2e folders';
 
@@ -43,7 +44,10 @@ test('a folder of questions is made in Variables and added whole to an analysis'
   await expect(page.getByText('3 variables are now in the folder Views on the area.')).toBeVisible();
   const folder = page.getByRole('button', { name: 'Views on the area 3' });
   await expect(folder).toHaveAttribute('aria-expanded', 'true');
-  const clean = async () => expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
+  const clean = async () => {
+    await settled(page);
+    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
+  };
   await clean();
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: `${process.env['TALLY_SHOTS']}/folders-variables.png` });
 

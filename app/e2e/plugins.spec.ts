@@ -12,6 +12,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { choose, clear, install, shot, start } from './plugins/help.ts';
+import { settled } from './settled.ts';
 
 test.beforeEach(({ request }) => clear(request));
 
@@ -19,6 +20,7 @@ test('installs a plugin, runs it in the sealed room and takes it away again', as
   await start(page);
   const dialog = await install(page, '../examples/plugins/gini', 'Gini and Lorenz');
   await expect(dialog.getByText('This plugin says it is by The Pixel Scientists.')).toBeVisible();
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).include('[role=dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   await shot(page, 'plugin-install');

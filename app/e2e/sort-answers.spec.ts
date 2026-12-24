@@ -9,6 +9,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 const SAID = ['Too expensive', 'too  expensive', 'Miles away from the bus', 'Rude staff', '', 'Costs too much and is miles away', 'No parking'];
 const csv = ['person,why', ...Array.from({ length: 70 }, (_, i) => `${i + 1},${SAID[i % 7]}`)].join('\n');
@@ -57,6 +58,7 @@ test('open-text answers are sorted into categories, saved and taken up again', a
   await page.getByRole('button', { name: 'Put 2 answers in Distance' }).click();
   await page.getByRole('searchbox', { name: 'Find' }).fill('');
   await expect(page.getByText('2 answers left to sort, from 20 cases.')).toBeVisible();
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'sort-all.png') });

@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { settled } from './settled.ts';
 
 /** Pastes as a spreadsheet's copy does, where the keyboard is. */
 const paste = (page: Page, text: string) =>
@@ -55,6 +56,7 @@ test('answers typed into an empty file make its cases and variables', async ({ p
   await expect(line(3).nth(1)).toHaveText('North');
   await expect(grid).toBeFocused();
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'typing.png') });
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
 
@@ -125,6 +127,7 @@ test('a first file typed in from the first screen, by mouse, and its variables n
   // The menu of a right-click, and a click into a cell while a name is being typed: the name is kept, the cell chosen.
   await heads.nth(3).click({ button: 'right' });
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'naming-menu.png') });
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).include('[role=menu]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
   await page.getByRole('menuitem', { name: 'Rename' }).click();

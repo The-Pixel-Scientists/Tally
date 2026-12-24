@@ -12,6 +12,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 import { TOKEN } from '../playwright.config.ts';
+import { settled } from './settled.ts';
 
 const H = { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' };
 
@@ -28,9 +29,7 @@ async function engine<T>(page: Page, method: string, path: string, body?: unknow
 
 /** Fails with every rule broken, where it was broken, and why. */
 async function check(page: Page, where: string) {
-  // Colours are judged as they end up, not part way through a dialog's fade.
-  // One cut short, as when the window changes size, has ended too, though its promise fails.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   const found = violations.map((v) => `${v.id} (${v.impact}): ${v.help}\n${v.nodes.map((n) => `  ${n.target.join(' ')}: ${n.failureSummary?.split('\n').slice(1, 2).join(' ').trim()}`).join('\n')}`);
   expect(found, `${where}:\n${found.join('\n')}`).toEqual([]);

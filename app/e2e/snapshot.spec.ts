@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { settled } from './settled.ts';
 
 test('opens a table of a Fairfold snapshot', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tally.mode', 'expert'));
@@ -17,6 +18,7 @@ test('opens a table of a Fairfold snapshot', async ({ page }) => {
 
   const dialog = page.getByRole('dialog', { name: 'Choose a table to open' });
   await expect(dialog.getByRole('radio', { name: /^Awards One/ })).toBeChecked();
+  await settled(page);
   const { violations } = await new AxeBuilder({ page }).include('[role=dialog]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'snapshot-choose.png') });
