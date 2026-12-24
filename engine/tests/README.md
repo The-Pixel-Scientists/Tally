@@ -69,6 +69,9 @@ a minute and need no R.
 - `test_syntax.py`: SPSS syntax used on a file, against figures worked out by hand from IBM's reference
   and, case by case, against PSPP (`reference/syntax_reference.json`, written by
   `reference/make_syntax_reference.py`). Also what is left out, and that it says why.
+- `test_changes.py`: Recode, bands, standard scores, ranks, counts and stacking, where a wrong answer
+  would come without a word. Labels and missing codes go with their values, the filter and the weight
+  are used as PSPP uses them, and the message says what a rule took in or passed over.
 - `test_replay.py`: the Python script a result is downloaded as. It comes with every result; run on
   its own, in a fresh Python, against the Parquet download, it prints the page's figures; one script
   for several results runs each as the file was being read at the time; and no file name, label or

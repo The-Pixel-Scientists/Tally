@@ -17,8 +17,8 @@ import numpy as np
 import pandas as pd
 
 from . import duck, opentext, survey, syntax, textfiles, waves
-from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_mask, plain_letters
-from .expressions import FormulaError, evaluate, mask as formula_mask, names_used
+from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, plain_letters
+from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
 
@@ -73,7 +73,7 @@ def _value(raw):
     if s == "":
         return None
     try:
-        return float(s)
+        return float(s) if np.isfinite(float(s)) else s          # "nan" and "inf" are words here
     except ValueError:
         return s
 
@@ -113,12 +113,168 @@ def compute(meta, df, o):
         known[target] = {"label": clean_name(o.get("label") or "", 400) or (f"{o.get('expr')}"[:200] if new else _vars(meta).get(target, {}).get("label", ""))}
         if not new:
             known[target] = {**_vars(meta)[target], **known[target]}
-    return {"df": df, "known": known, "say": f"{target} {'made' if new else 'changed'}."}
+    return {"df": df, "known": known, "say": f"{target} {'made' if new else 'changed'}." + _compute_said(meta, o, target, value, None if new or not o.get("if") else cond)}
+
+
+# Functions that compare a case with all the others, and the change that does the same for the cases in use
+WHOLE_FILE = {"zscore": "Standardise", "rank": "Rank cases", "ntile": "Cut into bands"}
+
+
+def _compute_said(meta: dict, o: dict, target: str, value, cond) -> str:
+    """What the person may not expect of a computed variable: labels that
+    said what the old values meant, new values that land on a missing code,
+    and functions that look at every case whatever the filter says."""
+    said = ""
+    var = _vars(meta).get(target)
+    if var and var["type"] == "number" and (var.get("values") or var.get("missing") or var.get("missing_range")):
+        if isinstance(value, pd.Series) and pd.api.types.is_numeric_dtype(value):
+            lands = missing_mask(value, var)
+            lands = int((lands & cond if cond is not None else lands).sum())
+            if lands:
+                said += f" {_cases(lands)} now {'has' if lands == 1 else 'have'} a value that is marked as missing in {target}."
+        if var.get("values"):
+            said += f" It still has the value labels it had, so check they fit the new values."
+    used = [f for f in WHOLE_FILE if f in functions_used(str(o.get("expr") or "") + (f" + ({o['if']})" if o.get("if") else ""))]
+    left = " and ".join((["the filter"] if (meta.get("filter") or {}).get("expr") else []) + (["the weight"] if meta.get("weight") else []))
+    if used and left:
+        said += f" {used[0]}() looks at every case and leaves {left} aside; {WHOLE_FILE[used[0]]} goes by {'them' if ' and ' in left else 'it'}."
+    return said
+
+
+class Rule:
+    """One recode rule, read once and checked against a variable's kind.
+    An exact old value of a text variable is the text as typed ("01" is not
+    "1"), unless no case has that text and it reads as a number."""
+
+    def __init__(self, raw: dict, n: str, kind: str):
+        frm, self.to = raw.get("from"), raw.get("to")
+        self.kind, self.lo, self.hi, self.typed = frm if frm in ("else", "missing") else "value", None, None, frm
+        if isinstance(frm, dict):
+            self.kind = "range"
+            lo, hi = _value(frm.get("lo")), _value(frm.get("hi"))
+            if isinstance(lo, str) or isinstance(hi, str):
+                raise Problem(f"A range runs between two numbers, and “{lo if isinstance(lo, str) else hi}” is not one.")
+            self.lo, self.hi = -np.inf if lo is None else lo, np.inf if hi is None else hi
+            if self.lo > self.hi:
+                raise Problem(f"A range runs from the lower number to the higher, and {code_key(lo)} is higher than {code_key(hi)}.")
+        if self.kind in ("value", "range") and kind == "date":
+            raise Problem(f"{n} holds dates, and a recode changes numbers or text. Make a number from it first with Compute, such as year({n}).")
+        if self.kind == "value" and kind == "number" and not isinstance(_value(frm), float):
+            raise Problem(f"{n} holds numbers, and “{frm}” is not one. Give each old value a rule of its own, or a range such as 18-24.")
+
+    @property
+    def new(self) -> bool:
+        """Whether the rule gives a value of its own, not a blank or the old one."""
+        return self.to not in ("copy", "missing")
+
+    def hits(self, values: pd.Series, gone: pd.Series) -> pd.Series:
+        if self.kind == "else":
+            return pd.Series(True, index=values.index)
+        if self.kind == "missing":
+            return gone
+        if self.kind == "range":
+            num = pd.to_numeric(values, errors="coerce")
+            return (num >= self.lo) & (num <= self.hi) & ~gone
+        return _holds(values, self.typed)
+
+    def said(self) -> str:
+        """The rule's old value in words, for a rule that met no case."""
+        if self.kind == "range":
+            return f"{code_key(self.lo)} or more" if np.isinf(self.hi) else f"{code_key(self.hi)} or less" if np.isinf(self.lo) else f"a value from {code_key(self.lo)} to {code_key(self.hi)}"
+        return _typed(self.typed)
+
+
+def _typed(raw) -> str:
+    """A value as the person typed it."""
+    return code_key(raw) if isinstance(raw, (int, float)) else str(raw).strip()
+
+
+def _holds(values: pd.Series, raw) -> pd.Series:
+    """Where a column holds a value typed into a dialog."""
+    v = _value(raw)
+    if pd.api.types.is_numeric_dtype(values):
+        return values == v if isinstance(v, float) else pd.Series(False, index=values.index)
+    same = values.eq(_typed(raw)).fillna(False).astype(bool)
+    if not same.any() and isinstance(v, float):
+        same = pd.to_numeric(values, errors="coerce") == v
+    return same
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n:,} {one if n == 1 else many or one + 's'}"
+
+
+def _cases(n: int) -> str:
+    return _plural(n, "case")
+
+
+def _recoded(n: str, src: pd.Series, var: dict, raw: list, same: bool) -> dict:
+    """One variable recoded. The rules are worked out on its different
+    values and labelled codes, not case by case: that also tells which old
+    codes each new one holds, so labels and missing marks go with them."""
+    rules = [Rule(r, n, var["type"]) for r in raw]
+    text = var["type"] == "text" and (same or any(r.to == "copy" for r in rules)) or any(r.new and not isinstance(_value(r.to), float) for r in rules)
+    if var["type"] == "date" and any(r.new for r in rules) and (same or any(r.to == "copy" for r in rules)):
+        raise Problem(f"{n} holds dates, so its new values cannot be dates in some cases and something else in others.")
+    at, seen = pd.factorize(src)
+    labels = {k: v for k, v in (var.get("values") or {}).items() if v}
+    have = {code_key(v) for v in seen}
+    spare = [k for k in labels if k not in have]                     # labelled codes no case has
+    if var["type"] == "number":
+        spare = [v for v in (_value(k) for k in spare) if isinstance(v, float)]
+    old = pd.Series(list(seen) + (spare if var["type"] != "date" else []) + [None], dtype=src.dtype if var["type"] != "text" else "object")
+    found = np.where(at < 0, len(old) - 1, at)
+    cases = np.bincount(found, minlength=len(old))
+    marked = missing_mask(old, var)
+    gone = marked | old.isna()
+    which = pd.Series(-1, index=old.index)
+    for i, r in enumerate(rules):
+        which = which.where(~(r.hits(old, gone) & (which < 0)), i)
+
+    # the new values, one rule at a time
+    kept = old.map(lambda v: None if pd.isna(v) else code_key(v)).astype("object") if text and var["type"] == "number" else old
+    blank = pd.Series([None] * len(old), dtype="object" if text else old.dtype if var["type"] == "date" and not any(r.new for r in rules) else "float64")
+    new = kept.copy() if same else blank
+    for i, r in enumerate(rules):
+        new = new.where(which != i, blank if r.to == "missing" else kept if r.to == "copy" else _typed(r.to) if text else _value(r.to))
+    out = new.take(found).set_axis(src.index)
+
+    # what each new value holds that had a label or was marked as missing: the labels, and the marks of those copied
+    of_old = old.map(lambda v: "" if pd.isna(v) else code_key(v)) if labels or marked.any() else pd.Series("", index=old.index)
+    telling = (of_old.isin(list(labels)) | marked) & new.notna()
+    values, wider, missing = {}, [], []
+    held = new[new.isin(list(new[telling].unique())) & (old.notna() | (cases > 0))]
+    copied = pd.Series([r < 0 or rules[r].to == "copy" for r in which], index=which.index) & marked if telling.any() else marked
+    for value, group in held.groupby(held, sort=False):
+        key, codes = code_key(value), of_old[group.index]
+        named = list(dict.fromkeys(labels[c] for c in codes if c in labels))
+        if named and len(named) <= 3 and codes.isin(list(labels)).all():
+            values[key] = clean_name(" or ".join(named), 200)
+        elif same and key in labels and (codes == key).any():
+            values[key] = labels[key]
+            wider.append(key)
+        if copied[group.index].any():
+            missing.append(value)
+    count = lambda where: int(cases[np.asarray(where, dtype=bool)].sum())
+    given = which.isin([i for i, r in enumerate(rules) if r.new])
+    alone = which.isin([i for i, r in enumerate(rules) if r.new and r.kind == "else"]) & gone
+    onto = given & ~gone & missing_mask(new, {**var, "type": "text" if text else "number"}) if same and var["type"] != "date" else gone & False
+    return {
+        "values": out, "labels": values, "missing": missing, "wider": wider, "was": labels,
+        "unmet": [r.said() for i, r in enumerate(rules) if r.kind in ("value", "range") and not count(which == i)],
+        "unruled": 0 if same else count((which < 0) & ~gone),
+        "else": (count(alone), _typed(rules[int(which[alone].iloc[0])].to) if alone.any() else ""),
+        "onto": count(onto),
+    }
 
 
 def recode(meta, df, o):
     """Old values to new ones, into the same variables or new ones.
-    rules: [{"from": value | {"lo":, "hi":} | "missing" | "else", "to": value | "missing" | "copy"}]"""
+    rules: [{"from": value | {"lo":, "hi":} | "missing" | "else", "to": value | "missing" | "copy"}]
+
+    A code's label goes where the code goes, and a marked code that is
+    copied stays marked. What a rule took in that the person may not have
+    meant, or did not take in at all, is said."""
     names = _need(meta, o.get("vars"))
     if not names:
         raise Problem("Choose at least one variable to recode.")
@@ -131,72 +287,79 @@ def recode(meta, df, o):
     taken = set(df.columns)
     known, out = {}, df.copy()
     info = _vars(meta)
-    new_labels = {code_key(_value(k)): clean_name(v, 200) for k, v in (o.get("value_labels") or {}).items() if clean_name(v, 200)}
+    new_labels = {_typed(k): clean_name(v, 200) for k, v in (o.get("value_labels") or {}).items() if clean_name(v, 200)}
+    done = {}
     for i, n in enumerate(names):
-        src = out[n]
-        var = info[n]
-        user_missing = missing_mask(src, var)
-        is_missing = src.isna() | user_missing
-        result = pd.Series(np.nan if var["type"] == "number" else None, index=src.index, dtype="float64" if var["type"] == "number" else "object")
-        done = pd.Series(False, index=src.index)
-        text_out = False
-        for r in rules:
-            frm, to = r.get("from"), r.get("to")
-            if frm == "else":
-                hit = ~done
-            elif frm == "missing":
-                hit = is_missing & ~done
-            elif isinstance(frm, dict):
-                lo, hi = _value(frm.get("lo")), _value(frm.get("hi"))
-                if isinstance(lo, str) or isinstance(hi, str):
-                    raise Problem(f"A range runs between two numbers, and “{lo if isinstance(lo, str) else hi}” is not one.")
-                lo, hi = -np.inf if lo is None else lo, np.inf if hi is None else hi
-                num = pd.to_numeric(src, errors="coerce")
-                hit = (num >= lo) & (num <= hi) & ~is_missing & ~done
-            else:
-                v = _value(frm)
-                hit = ((pd.to_numeric(src, errors="coerce") == v) if isinstance(v, float) else (src.astype("object") == v)) & ~done
-            if to == "copy":
-                new_val = src
-            elif to == "missing":
-                new_val = np.nan if var["type"] == "number" else None
-            else:
-                new_val = _value(to)
-                if isinstance(new_val, str):
-                    text_out = True
-            if text_out and result.dtype != "object":
-                result = result.astype("object").where(result.notna(), None)
-            result = result.where(~hit, new_val) if not isinstance(new_val, pd.Series) else result.where(~hit, new_val)
-            done |= hit
+        got = _recoded(n, df[n], info[n], rules, not into)
+        labels = {**got["labels"], **new_labels}
         if not into:
-            # Into the same variable: values no rule names stay as they are.
-            result = result.where(done, src)
-            out[n] = result
-            keep = dict(info[n])
-            if new_labels:
-                keep["values"] = new_labels
-            known[n] = keep
+            out[n], done[n] = got["values"], got
+            known[n] = {**info[n], "values": _in_order(labels)}
+            if info[n]["type"] == "number" and out[n].dtype == "object":        # now text, which has no range of missing numbers
+                known[n]["missing"] = _marked_codes(df[n], info[n])
         else:
             name = _name(into[i], taken)
             taken.add(name)
-            out[name] = result
-            known[name] = {"label": clean_name(dict(enumerate(o.get("labels") or [])).get(i) or f"{info[n].get('label') or n} (recoded)", 400), "values": new_labels}
-    return {"df": out, "known": known, "say": f"{len(names)} variable{'s' if len(names) != 1 else ''} recoded."}
+            out[name], done[name] = got["values"], got
+            known[name] = {"label": clean_name(dict(enumerate(o.get("labels") or [])).get(i) or f"{info[n].get('label') or n} (recoded)", 400), "values": _in_order(labels), "missing": got["missing"][:MOST_MISSING]}
+    return {"df": out, "known": known, "say": " ".join([f"{_plural(len(names), 'variable')} recoded."] + _recode_said(done, new_labels, not into))}
+
+
+def _marked_codes(s: pd.Series, var: dict) -> list:
+    """A variable's missing codes one by one, those its range covers too."""
+    inside = pd.unique(s[missing_mask(s, var)]) if var.get("missing_range") else []
+    return list(dict.fromkeys(list(var.get("missing") or []) + [code_key(v) for v in inside]))[:MOST_MISSING]
+
+
+def _in_order(labels: dict) -> dict:
+    return dict(sorted(labels.items(), key=lambda kv: (isinstance(_value(kv[0]), str), _value(kv[0]))))
+
+
+def _recode_said(done: dict, given: dict, same: bool) -> list[str]:
+    """What a recode did that the person may not expect."""
+    said = []
+    unmet = [w for w in dict.fromkeys(next(iter(done.values()))["unmet"]) if all(w in d["unmet"] for d in done.values())]
+    if unmet:
+        said.append(f"No case has {_listed(unmet, 'or')}, so {'that rule' if len(unmet) == 1 else 'those rules'} changed nothing.")
+    for n, d in done.items():
+        if d["unruled"]:
+            said.append(f"{_plural(d['unruled'], 'answer')} in {n} {'fits' if d['unruled'] == 1 else 'fit'} no rule and {'is' if d['unruled'] == 1 else 'are'} now blank.")
+        blanks, to = d["else"]
+        if blanks:
+            said.append(f"“else” took in the {_cases(blanks)} with no answer too, now {to} in {n}. To keep them out, put a rule from missing to missing above it.")
+        if d["onto"]:
+            said.append(f"{_cases(d['onto'])} in {n} now {'has' if d['onto'] == 1 else 'have'} a value that is marked as missing.")
+        moved = [k for k, v in d["labels"].items() if same and k not in given and d["was"].get(k) != v]
+        if moved:
+            said.append(f"The labels of {n} went with their codes: " + ", ".join(f"{k} is now “{d['labels'][k]}”" for k in moved[:3]) + (f" and {len(moved) - 3} more" if len(moved) > 3 else "") + ".")
+        wider = [k for k in d["wider"] if k not in given]
+        if wider:
+            said.append(f"{_listed([f'{k} (“{d['labels'][k]}”)' for k in wider], 'and')} in {n} now {'holds' if len(wider) == 1 else 'hold'} other values too, so check {'its label' if len(wider) == 1 else 'their labels'}.")
+    if len(said) > 6:                       # many variables at once: the rest is seen in each one's frequencies
+        said = said[:6] + ["Check the others with Frequencies."]
+    return said
+
+
+def _listed(items: list[str], word: str) -> str:
+    items = items[:5] + [f"{len(items) - 5} more"] if len(items) > 6 else items
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {word} {items[-1]}"
 
 
 def autorecode(meta, df, o):
     """Text, or numbers with gaps, into the codes 1, 2, 3... with the old
-    values as labels."""
+    values as labels. Values marked as missing come last and stay marked,
+    as in SPSS."""
     n = _one(meta, o.get("var"))
     name = _name(o.get("into"), set(df.columns))
     src = df[n]
-    levels = sorted(pd.unique(src.dropna()), key=lambda v: (str(type(v)), v))
+    marked = set(pd.unique(src[missing_mask(src, _vars(meta)[n])]))
+    levels = sorted(pd.unique(src.dropna()), key=lambda v: (v in marked, str(type(v)), v))
     mapping = {v: float(i + 1) for i, v in enumerate(levels)}
     var = _vars(meta)[n]
     out = df.copy()
     out[name] = src.map(mapping).astype("float64")
     labels = {code_key(c): (var.get("values") or {}).get(code_key(v), code_key(v)) for v, c in mapping.items()}
-    return {"df": out, "known": {name: {"label": var.get("label") or n, "values": labels, "measure": "nominal"}}, "say": f"{name} made with {len(levels)} codes."}
+    return {"df": out, "known": {name: {"label": var.get("label") or n, "values": labels, "measure": "nominal", "missing": [mapping[v] for v in levels if v in marked][:MOST_MISSING]}}, "say": f"{name} made with {len(levels)} codes."}
 
 
 def bins(meta, df, o):
@@ -208,6 +371,7 @@ def bins(meta, df, o):
         raise Problem("Only a number can be cut into bands.")
     x = df[n].mask(missing_mask(df[n], var))
     method = o.get("method") or "quantiles"
+    said = ""
     if method == "cutpoints":
         cuts = sorted({_number(c, f"“{c}” is not a number, so it cannot be a cut point.") for c in (o.get("cuts") or []) if str(c).strip() != ""})
         if not cuts:
@@ -217,16 +381,29 @@ def bins(meta, df, o):
         k = int(_number(o.get("n") or 4, "Choose between 2 and 20 bands."))
         if not 2 <= k <= 20:
             raise Problem("Choose between 2 and 20 bands.")
-        if not x.notna().any():
+        use = _in_use(meta, df)
+        have = use.keep & x.notna()
+        if not have.any():
             raise Problem(f"{n} has no valid values to cut into bands.")
+        seen = x[have].to_numpy(dtype="float64")
+        at = np.linspace(0, 1, k + 1)[1:-1]
         if method == "equal_width":
-            inner = np.unique(np.linspace(x.min(), x.max(), k + 1)[1:-1])        # a variable that never varies has one band
-            edges = [-np.inf] + list(inner) + [np.inf]
+            inner = seen.min() + at * (seen.max() - seen.min())
         else:
-            qs = np.unique(np.nanquantile(x.to_numpy(dtype="float64"), np.linspace(0, 1, k + 1)[1:-1]))
-            edges = [-np.inf] + list(qs) + [np.inf]
+            inner = np.array([_quantile(seen, use, have, q) for q in at])
+        for d in range(4):                                  # values with no more than d decimals have their cut points there too: 3 or less, not 3.5 or less
+            if np.array_equal(np.round(seen, d), seen):
+                inner = np.round(np.floor(np.round(inner * 10 ** d, 6)) / 10 ** d, d)
+                break
+        inner = np.unique(inner[inner < seen.max()])        # a cut at the top would leave a band with no one in it
+        if method == "quantiles":                           # and so would two cuts with no case between them
+            inner = inner[np.unique(np.searchsorted(np.sort(seen), inner, "right"), return_index=True)[1]]
+        edges = [-np.inf] + list(inner) + [np.inf]
+        if len(edges) - 1 < k:
+            said = f" That is fewer than {k}, because too many cases share a value to be cut any finer."
+        said += use.said("The cut points are worked out from", weighted=method == "quantiles")
     codes = pd.cut(x, bins=edges, labels=False, right=True, include_lowest=True).astype("float64") + 1
-    d = var.get("decimals", 0)
+    d = _decimals(edges[1:-1], x, var.get("decimals", 0))
     f = lambda v: f"{v:,.{d}f}"
     labels = {}
     for i in range(len(edges) - 1):
@@ -234,56 +411,161 @@ def bins(meta, df, o):
         labels[str(i + 1)] = f"{f(hi)} or less" if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
     out = df.copy()
     out[name] = codes
-    return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal"}}, "say": f"{name} made with {len(edges) - 1} bands."}
+    return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal"}}, "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
+
+
+def _decimals(cuts: list[float], x: pd.Series, least: int) -> int:
+    """How many decimals the labels of bands need to be true: enough that a
+    cut point as written parts the values as the cut point itself does. A
+    band that ends at 2.5 is not "3 or less"."""
+    values = np.unique(x.dropna().to_numpy(dtype="float64"))
+    for d in range(least, 10):
+        shown = [round(float(c), d) for c in cuts]
+        if len(set(shown)) == len(cuts) and all(np.searchsorted(values, c, "right") == np.searchsorted(values, s, "right") and (s == c or len(f"{c:.10f}".rstrip("0").split(".")[1]) > 6) for c, s in zip(cuts, shown)):
+            return d
+    return 10
+
+
+class _in_use:
+    """The cases an analysis of this file would use (those its filter keeps,
+    with a weight above nought) and their weights, for the changes that
+    compare a case with the others: bands, standard scores and ranks."""
+
+    def __init__(self, meta: dict, df: pd.DataFrame):
+        design, self.weight, self.w = design_of_file(meta), None, None
+        self.keep = pd.Series(True, index=df.index)
+        self.expr = (meta.get("filter") or {}).get("expr")
+        if self.expr:
+            try:
+                self.keep &= formula_mask(self.expr, apply_missing(df, meta))
+            except FormulaError as e:
+                raise Problem(f"The filter on this file no longer works ({e}). Change it or turn it off under Data, Select cases.")
+        self.counted = design["kind"] == "frequency"
+        if design["weight"] in df.columns:
+            self.weight = design["weight"]
+            w = pd.to_numeric(df[self.weight], errors="coerce").mask(missing_mask(df[self.weight], _vars(meta)[self.weight]))
+            self.w = w
+            self.keep &= w > 0
+            used = w[self.keep]
+            if self.counted and ((used - used.round()).abs() > 1e-9).any():
+                raise Problem(f"{self.weight} is set as a frequency weight, where 3 means three identical cases, but it holds fractions. Choose “Survey weight” under Data, Weight cases, or round it first.")
+
+    def said(self, what: str, weighted: bool = True, blank: bool = False) -> str:
+        """A sentence on which cases were used, when it was not all alike,
+        and that the others have no value (blank)."""
+        weighted = weighted and self.weight is not None
+        if self.keep.all() and not weighted:
+            return ""
+        out = f" {what} {_all_or(self.keep)}{f', weighted by {self.weight}' if weighted else ''}."
+        left = int((~self.keep).sum())
+        return out + ("" if not blank or not left else " The other case is blank." if left == 1 else f" The other {_cases(left)} are blank.")
+
+
+def _all_or(keep: pd.Series) -> str:
+    return "all the cases" if keep.all() else f"the {_cases(int(keep.sum()))} in use"
+
+
+def _quantile(seen: np.ndarray, use: _in_use, have: pd.Series, q: float) -> float:
+    """A quantile of the cases in use, by the definition Descriptives uses
+    for its quartiles (SPSS's: R's type 6), so quarters cut here end where
+    it says they do."""
+    if use.w is None:
+        return float(np.quantile(seen, q, method="weibull"))
+    w = use.w[have].to_numpy(dtype="float64")
+    if not use.counted:
+        return survey.wquantile(seen, w, q)
+    order = np.argsort(seen, kind="mergesort")
+    upto = np.cumsum(np.round(w[order]))                    # each case as many times as its weight says, without writing them out
+    at = min(max(q * (upto[-1] + 1) - 1, 0), upto[-1] - 1)
+    lo, hi = (seen[order][np.searchsorted(upto, place, "right")] for place in (np.floor(at), np.ceil(at)))
+    return float(lo + (hi - lo) * (at - np.floor(at)))
 
 
 def standardise(meta, df, o):
+    """Z scores, from the mean and standard deviation Descriptives gives:
+    of the cases in use, weighted when the file is. A case that is not in
+    use has none, as in SPSS."""
     names = _need(meta, o.get("vars"))
     if not names:
         raise Problem("Choose at least one variable to standardise.")
     out, known, taken = df.copy(), {}, set(df.columns)
     info = _vars(meta)
+    use = _in_use(meta, df)
     for n in names:
         if info[n]["type"] != "number":
             raise Problem(f"{n} is not a number.")
-        x = df[n].mask(missing_mask(df[n], info[n]))
+        x = df[n].mask(missing_mask(df[n], info[n])).where(use.keep)
+        have = x.dropna().to_numpy(dtype="float64")
+        if len(np.unique(have)) < 2:
+            raise Problem(f"{n} needs at least two different values among the cases in use to be standardised.")
+        if use.w is None:
+            mean, sd = have.mean(), have.std(ddof=1)
+        else:
+            w = use.w[x.notna()].to_numpy(dtype="float64")
+            mean = survey.wmean(have, w)
+            sd = np.sqrt(np.sum(w * (have - mean) ** 2) / (w.sum() - 1) if use.counted else survey.wvar(have, w))
         name = _name("Z" + n, None)
         base, k = name, 2
         while name.lower() in {t.lower() for t in taken}:
             name, k = f"{base}_{k}", k + 1
         taken.add(name)
-        out[name] = (x - x.mean()) / x.std(ddof=1)
+        out[name] = (x - mean) / sd
         known[name] = {"label": f"Z score: {info[n].get('label') or n}", "measure": "scale", "decimals": 3}
-    return {"df": out, "known": known, "say": f"{len(names)} standardised variable{'s' if len(names) != 1 else ''} made."}
+    return {"df": out, "known": known, "say": f"{len(names)} standardised variable{'s' if len(names) != 1 else ''} made." + use.said("The mean and standard deviation are those of", blank=True)}
 
 
 def rank(meta, df, o):
+    """Each case's place among the cases in use. A frequency weight counts
+    a case as many times as it says, as in SPSS; a survey weight does not
+    change who comes before whom, so cases are ranked one by one."""
     n = _one(meta, o.get("var"))
     name = _name(o.get("into"), set(df.columns))
     var = _vars(meta)[n]
-    x = pd.to_numeric(df[n].mask(missing_mask(df[n], var)), errors="coerce")
+    if var["type"] == "text":
+        raise Problem(f"{n} is text, which has no order to rank. Recode it into numbers first.")
+    use = _in_use(meta, df)
+    x = df[n].mask(missing_mask(df[n], var)).where(use.keep)
     by = _need(meta, o.get("by") or [])
     asc = (o.get("order") or "asc") != "desc"
     ties = o.get("ties") if o.get("ties") in ("average", "min", "max", "dense") else "average"
-    r = x.groupby([df[b] for b in by], dropna=False).rank(method=ties, ascending=asc) if by else x.rank(method=ties, ascending=asc)
+    counted = use.counted and ties != "dense"
+    place = (lambda v: _counted_rank(v, use.w, ties, asc)) if counted else (lambda v: v.rank(method=ties, ascending=asc))
+    r = x.groupby([df[b] for b in by], dropna=False, group_keys=False).transform(place).astype("float64") if by else place(x)
     out = df.copy()
     out[name] = r
-    return {"df": out, "known": {name: {"label": f"Rank of {var.get('label') or n}", "measure": "ordinal"}}, "say": f"{name} made."}
+    return {"df": out, "known": {name: {"label": f"Rank of {var.get('label') or n}", "measure": "ordinal"}}, "say": f"{name} made." + use.said("Ranks are among", weighted=counted, blank=True) + ("" if use.weight is None or use.counted else f" They count cases, not the weight {use.weight}.")}
+
+
+def _counted_rank(x: pd.Series, w: pd.Series, ties: str, asc: bool) -> pd.Series:
+    """Ranks when each case stands for w identical ones."""
+    every = x.index
+    x = x.dropna()
+    alike = w[x.index].round().groupby(x).sum().sort_index(ascending=asc)
+    before = alike.cumsum() - alike
+    place = before + (1 if ties == "min" else alike if ties == "max" else (alike + 1) / 2)
+    return x.map(place).reindex(every).astype("float64")
 
 
 def count_values(meta, df, o):
     """How many of the named variables hold one of the listed values, per case."""
     names = _need(meta, o.get("vars"))
     name = _name(o.get("into"), set(df.columns))
-    values = [_value(v) for v in (o.get("values") or []) if str(v).strip() != ""]
+    values = [v for v in (o.get("values") or []) if v is not None and str(v).strip() != ""]
     if not names or not values:
         raise Problem("Choose the variables and type the values to count.")
-    total = pd.Series(0.0, index=df.index)
+    total, met = pd.Series(0.0, index=df.index), set()
     for n in names:
-        total += df[n].isin(values).astype("float64")
+        hit = pd.Series(False, index=df.index)
+        for i, v in enumerate(values):
+            here = _holds(df[n], v)
+            hit |= here
+            if here.any():
+                met.add(i)
+        total += hit.astype("float64")
+    unmet = [_typed(v) for i, v in enumerate(values) if i not in met]
     out = df.copy()
     out[name] = total
-    return {"df": out, "known": {name: {"label": clean_name(o.get("label") or f"Count of {', '.join(code_key(v) for v in values)} across {len(names)} variables", 400), "measure": "scale", "decimals": 0}}, "say": f"{name} made."}
+    return {"df": out, "known": {name: {"label": clean_name(o.get("label") or f"Count of {', '.join(_typed(v) for v in values)} across {len(names)} variables", 400), "measure": "scale", "decimals": 0}}, "say": f"{name} made." + (f" No case has {_listed(unmet, 'or')} in {'any of them' if len(names) > 1 else names[0]}." if unmet else "")}
 
 
 def dummies(meta, df, o):
@@ -446,7 +728,7 @@ def edit_variable(meta, df, o):
             raise Problem("Text cannot be a scale variable.")
         var["measure"] = o["measure"]
     if "values" in o and isinstance(o["values"], dict):
-        var["values"] = {code_key(_value(k)): clean_name(v, 200) for k, v in o["values"].items() if str(k).strip() != "" and clean_name(v, 200)}
+        var["values"] = {_typed(k) if var["type"] == "text" else code_key(_value(k)): clean_name(v, 200) for k, v in o["values"].items() if str(k).strip() != "" and clean_name(v, 200)}
     if "missing" in o:
         var["missing"] = [m for m in (_value(x) for x in (o["missing"] or [])) if m is not None][:MOST_MISSING]
     if "missing_range" in o:
@@ -475,7 +757,7 @@ def edit_variable(meta, df, o):
             made["var"] = new_name if made["var"] == n else made["var"]
             made["into"] = new_name if made["into"] == n and not made["many"] else made["into"]
         if meta.get("filter") and n in _safe_names(meta["filter"]["expr"]):
-            meta["filter"]["expr"] = re.sub(rf"\b{re.escape(n)}\b", new_name, meta["filter"]["expr"])
+            meta["filter"]["expr"] = renamed(meta["filter"]["expr"], n, new_name)
         return {"df": df.rename(columns={n: new_name}), "known": {new_name: var}, "say": f"{n} renamed {new_name}."}
     if "type" in o and o["type"] in ("number", "text") and o["type"] != var["type"]:
         out = df.copy()
@@ -484,8 +766,10 @@ def edit_variable(meta, df, o):
             lost = int((conv.isna() & df[n].notna()).sum())
             out[n] = conv
             var["type"] = "number"
-            say = f"{n} is now a number." + (f" {lost:,} values that were not numbers are now missing." if lost else "")
+            var["values"] = {code_key(_value(k)): v for k, v in (var.get("values") or {}).items()}
+            say = f"{n} is now a number." + (f" {_plural(lost, 'value')} that {'was not a number is' if lost == 1 else 'were not numbers are'} now missing." if lost else "")
         else:
+            var["missing"] = _marked_codes(df[n], var)
             out[n] = df[n].map(lambda v: None if v is None or v != v else code_key(v))
             var["type"], var["measure"] = "text", "nominal" if var["measure"] == "scale" else var["measure"]
             say = f"{n} is now text."
@@ -759,15 +1043,16 @@ def restructure(meta, df, o):
             raise Problem("The variables to stack must all be numbers or all be text.")
         index_name = _name(o.get("index_name") or "index", set(ids))
         value_name = _name(o.get("value_name") or "value", set(ids) | {index_name})
-        long = df[ids + names].melt(id_vars=ids, value_vars=names, var_name="__which", value_name=value_name)
+        labels, marks, said = _stacked(df, info, names)
+        long = (df[ids + names] if marks is not None else apply_missing(df[ids + names], meta)).melt(id_vars=ids, value_vars=names, var_name="__which", value_name=value_name)
         long[index_name] = long["__which"].map({n: float(i + 1) for i, n in enumerate(names)})
         long = long[ids + [index_name, value_name]]
         if ids:
             long = long.sort_values(ids + [index_name], kind="mergesort").reset_index(drop=True)
         known = {i: info[i] for i in ids}
         known[index_name] = {"label": "Which measurement", "values": {str(i + 1): (info[n].get("label") or n) for i, n in enumerate(names)}, "measure": "nominal"}
-        known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": info[names[0]].get("values") or {}}
-        return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": f"A new file with {len(long):,} rows was made."}
+        known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": labels, **(marks or {})}
+        return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (long)"), "df": long, "known": known}, "say": f"A new file with {len(long):,} rows was made." + said}
     ids = _need(meta, o.get("id"))
     names = _need(meta, o.get("vars"))
     if not ids or not names or not o.get("index"):
@@ -795,6 +1080,26 @@ def restructure(meta, df, o):
             wide = wide.merge(part, on=ids, how="left")
             known[name] = {**info[n], "label": f"{info[n].get('label') or n}: {(info[index].get('values') or {}).get(code_key(lv), code_key(lv))}"}
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (wide)"), "df": wide, "known": known}, "say": f"A new file with {len(wide):,} rows was made."}
+
+
+def _stacked(df: pd.DataFrame, info: dict, names: list[str]) -> tuple[dict, dict | None, str]:
+    """What the one variable made of several is described as: its value
+    labels, its missing codes, and what to say. Codes that are marked in
+    one variable and are answers in another cannot be marked in the stack,
+    so (None) the marked values are left blank in it instead."""
+    labels, said = {}, ""
+    for n in names:
+        for code, label in (info[n].get("values") or {}).items():
+            if labels.setdefault(code, label) != label and not said:
+                first = next(m for m in names if (info[m].get("values") or {}).get(code) == labels[code])
+                said = f" The answers are not labelled alike: {code} is “{labels[code]}” in {first} and “{label}” in {n}. The new file goes by the first, so check it before you use it."
+    marks = [{"missing": info[n].get("missing") or [], "missing_range": info[n].get("missing_range")} for n in names]
+    alike = all(set(missing_codes_of(info[n])) == set(missing_codes_of(info[names[0]])) and m["missing_range"] == marks[0]["missing_range"] for n, m in zip(names, marks))
+    if alike:
+        return labels, marks[0], said
+    if any(missing_mask(df[n], info[n]).any() for n in names):
+        said = " Values marked as missing are blank in it, because the variables do not all mark the same codes." + said
+    return labels, None, said
 
 
 # ---------------------------------------------------------------- the data check's remedies
@@ -851,10 +1156,15 @@ def as_numbers(meta, df, o):
     out, known, lost = df.copy(), {}, 0
     for n in names:
         nums = to_numbers(df[n])
+        var = dict(_vars(meta)[n])
+        # its codes and labels, read the way its answers are, so “99” marked as missing is not 99 of something
+        codes = {t: v for t, v in zip(df[n], nums) if isinstance(t, str) and v == v}
+        read = lambda t: codes.get(t, _value(t))
+        marked = [v for v in (read(t) for t in missing_codes_of(var)) if isinstance(v, float)]
+        labels = {code_key(v): label for v, label in ((read(k), label) for k, label in (var.get("values") or {}).items()) if isinstance(v, float)}
         lost += int((nums.isna() & df[n].notna()).sum())
         out[n] = nums
-        var = dict(_vars(meta)[n])
-        var.update({"type": "number", "missing": [], "values": {}})
+        var.update({"type": "number", "missing": list(dict.fromkeys(marked)), "values": labels})
         var.pop("measure", None)
         var.pop("decimals", None)
         known[n] = var
@@ -945,6 +1255,8 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
         wanted.append(str(o.get("target") or "").strip())
     else:
         wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into"))
+        if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)
+            wanted += _safe_names((meta.get("filter") or {}).get("expr") or "") + _named(meta.get("weight"))
     cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]
     df = files.read_frame(meta, cols)
     work = copy.deepcopy(meta)

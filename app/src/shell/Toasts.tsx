@@ -25,9 +25,10 @@ function One({ toast, onDone, onAct }: { toast: Toast; onDone: () => void; onAct
   }, [onDone]);
   useEffect(() => {
     if (held) return;
-    const t = setTimeout(() => done.current(), toast.tone === 'danger' || toast.action ? 9000 : 5000);
+    // Long enough to read: about fifteen letters a second.
+    const t = setTimeout(() => done.current(), Math.max(toast.tone === 'danger' || toast.action ? 9000 : 5000, toast.text.length * 65));
     return () => clearTimeout(t);
-  }, [held, toast.tone, toast.action]);
+  }, [held, toast.tone, toast.action, toast.text]);
   return (
     <li
       onMouseEnter={() => setHeld(true)}
