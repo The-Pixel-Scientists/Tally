@@ -339,6 +339,12 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       const file = find(id);
       const op = body['op'];
       before.set(id, { file: copy(file), edits: new Map(edits.get(id)), cols: sampleCols });
+      if (op === 'cells' && body['heading']) {
+        const { column, name } = body['heading'] as { column: number; name: string };
+        const v = file.variables[column];
+        if (!v) throw cannot('add cases or variables');
+        return editVariable(id, file, { name: v.name, rename: name });
+      }
       if (op === 'cells' && body['at']) {
         const at = body['at'] as { row: number; column: number };
         const v = file.variables[at.column];

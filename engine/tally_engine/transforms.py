@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from . import cells, duck, opentext, survey, syntax, textfiles, waves
-from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, safe_var_name, plain_letters
+from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
 from .quality import empty_cases, text_key, to_numbers
@@ -1134,11 +1134,38 @@ def reorder_variables(meta, df, o):
     return {"df": df[order], "say": "Variables reordered."}
 
 
+def _head(meta, df, o):
+    """Names the variable in a column, making it when there is none there
+    yet. Words that are no name make one, and are kept as the label, as the
+    first row of a file is read."""
+    at, words = o.get("column"), clean_name(o.get("name"), 400)
+    here = list(df.columns)
+    if not isinstance(at, int) or isinstance(at, bool) or not 0 <= at <= len(here) + cells.FURTHEST // 10:
+        raise Problem("That column is not in this file.")
+    if not words:
+        raise Problem("Type a name for the variable.")
+    old = here[at] if at < len(here) else None
+    taken = set(here) - {old}
+    fits = NAME_RE.match(words) and safe_var_name(words, set()) == words
+    name, label = (_name(words, taken), "") if fits else name_and_label(words, taken)
+    if old is not None:
+        kept = _vars(meta)[old].get("label")
+        out = edit_variable(meta, df, {"name": old, "rename": name, **({"label": label} if label and not kept else {})})
+        return out if name != old else {"say": f"{old} keeps its name."}
+    out = cells.widened(df, at + 1)
+    made = out.columns[at]
+    more = " Your words are its label." if label else ""
+    return {"df": out.rename(columns={made: name}), "known": {name: {"label": label}} if label else {}, "say": f"{name} added.{more}"}
+
+
 def set_cells(meta, df, o):
     """Typed corrections: [{"row": 0-based, "var": name, "value": ...}]. Or
     at: {"row", "column"}, both 0-based, with a value to type there or text,
     a block copied from a spreadsheet: what is past the last case or
-    variable is added (cells.py)."""
+    variable is added (cells.py). Or heading: {"column", "name"}, a name
+    typed over a column, which may be one still to be made."""
+    if isinstance(o.get("heading"), dict):
+        return _head(meta, df, o["heading"])
     if isinstance(o.get("at"), dict):
         pasted = isinstance(o.get("text"), str)
         return cells.put(meta, df, o["at"], cells.cells_of(o["text"]) if pasted else [[str(o.get("value") or "")]], pasted)

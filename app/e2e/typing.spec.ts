@@ -80,3 +80,59 @@ test('answers typed into an empty file make its cases and variables', async ({ p
   await page.keyboard.press('Tab');
   await expect(grid).not.toBeFocused();
 });
+
+test('a first file typed in from the first screen, by mouse, and its variables named in place (#414)', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  // The first screen is the one with no file open.
+  await page.route('**/files', async (route) => {
+    if (route.request().method() !== 'GET' || started) return route.continue();
+    await route.fulfill({ json: { files: [] } });
+  });
+  let started = false;
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'Start an empty file' });
+  await expect(button).toBeVisible();
+  started = true;
+  await button.click();
+  const grid = page.getByRole('grid', { name: 'Cases in New file' });
+  await expect(grid).toBeFocused();
+  await page.keyboard.type('34');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('2');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('2 variables', { exact: true })).toBeVisible();
+
+  const heads = grid.getByRole('columnheader');
+  await heads.nth(1).dblclick();
+  await expect(grid.getByRole('textbox', { name: 'New name for var1' })).toBeFocused();
+  if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'naming.png') });
+  // Fast fingers: each name with Tab, the last for a variable there is not yet, then straight on to typing under it.
+  await page.keyboard.type('age');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('How often do you go out?');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('region');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('North');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('3 variables', { exact: true })).toBeVisible();
+  await expect(heads.nth(1)).toContainText('age');
+  await expect(heads.nth(2)).toHaveAttribute('title', 'How often do you go out? (How_often_do_you_go_out). Double-click to rename.');
+  await expect(heads.nth(3)).toContainText('region');
+  await expect(grid.getByRole('row').nth(2).getByRole('gridcell').nth(2)).toHaveText('North');
+  await expect(heads.nth(1)).not.toHaveAttribute('aria-sort', /.+/);
+
+  // The menu of a right-click, and a click into a cell while a name is being typed: the name is kept, the cell chosen.
+  await heads.nth(3).click({ button: 'right' });
+  if (process.env['TALLY_SHOTS']) await page.screenshot({ path: resolve(process.env['TALLY_SHOTS'], 'naming-menu.png') });
+  const { violations } = await new AxeBuilder({ page }).include('[role=menu]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  expect(violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await expect(grid.getByRole('textbox', { name: 'New name for region' })).toBeFocused();
+  await page.keyboard.type('area');
+  await grid.getByRole('row').nth(1).getByRole('gridcell').first().click();
+  await expect(heads.nth(3)).toContainText('area');
+  await page.keyboard.type('35');
+  await page.keyboard.press('Enter');
+  await expect(grid.getByRole('row').nth(1).getByRole('gridcell').first()).toHaveText('35');
+});

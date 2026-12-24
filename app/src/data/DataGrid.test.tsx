@@ -270,9 +270,9 @@ describe('Describing a variable', () => {
   });
 });
 
-describe('Sorting the cases', () => {
-  const firstCase = () => within(screen.getByRole('grid')).getAllByRole('rowheader')[0]!.textContent;
+const firstCase = () => within(screen.getByRole('grid')).getAllByRole('rowheader')[0]!.textContent;
 
+describe('Sorting the cases', () => {
   it('sorts by a click on a heading, and changes the right case in the sorted view', async () => {
     const user = userEvent.setup();
     const { transform } = start();
@@ -296,6 +296,47 @@ describe('Sorting the cases', () => {
     await waitFor(() => expect(firstCase()).toBe('100'));
     await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
     await waitFor(() => expect(firstCase()).toBe('1'));
+  });
+});
+
+describe('Naming a variable from its heading (#414)', () => {
+  it('opens on a double-click with the order as it was, goes on with Tab, and refuses a name taken', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    await loaded();
+    await user.dblClick(screen.getByRole('button', { name: 'age: sort ascending' }));
+    const box = screen.getByRole('textbox', { name: 'New name for age' });
+    expect(document.activeElement).toBe(box);
+    expect(firstCase()).toBe('1');
+    await user.keyboard('Clinic{Enter}');
+    expect(await screen.findByText('There is already a variable called Clinic.')).toBeTruthy();
+    expect(transform).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(box);
+    await user.clear(box);
+    await user.keyboard('years{Tab}');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'New name for clinic' }));
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('grid'));
+    expect(await screen.findByRole('button', { name: 'years: sort ascending' })).toBeTruthy();
+    expect(transform.mock.calls.map((c) => c[1])).toEqual([{ op: 'cells', heading: { column: 3, name: 'years' } }]);
+  });
+
+  it('opens with Shift and F2 from the cases, and from the menu of a right-click', async () => {
+    const user = userEvent.setup();
+    start();
+    await loaded();
+    screen.getByRole('grid').focus();
+    await user.keyboard('{ArrowRight}{Shift>}{F2}{/Shift}');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'New name for region' }));
+    await user.keyboard('{Escape}');
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: 'gender: sort ascending' }) });
+    await user.click(await screen.findByRole('menuitem', { name: /^Rename/ }));
+    const box = await screen.findByRole('textbox', { name: 'New name for gender' });
+    await waitFor(() => expect(document.activeElement).toBe(box));
+    await user.keyboard('{Escape}');
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: 'gender: sort ascending' }) });
+    await user.click(await screen.findByRole('menuitem', { name: /^Labels, measure/ }));
+    expect(await screen.findByRole('dialog', { name: 'Describe gender' })).toBeTruthy();
   });
 });
 

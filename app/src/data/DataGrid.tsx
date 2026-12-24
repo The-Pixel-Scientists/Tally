@@ -7,10 +7,13 @@
 // Enter, F2, a double-click or simply typing changes a value; Delete clears it.
 // After the last case and the last variable there is an empty one: a value typed
 // there adds it, and a block pasted from a spreadsheet goes in from the active
-// cell on (#401). While typing, Tab goes across and Enter goes down.
+// cell on (#401). While typing, Tab goes across and Enter goes down. A heading
+// is a name to type over, after a double-click, F2 or a right-click, and
+// Shift+F2 from the cases (#414).
 
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ContextMenu } from 'radix-ui';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
@@ -21,6 +24,7 @@ import { Icon, MeasureIcon } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
 import { FindBar } from './FindBar.tsx';
 import { cellText } from './labels.ts';
+import { VariableEditor } from './VariableEditor.tsx';
 import { useLongList } from './longList.ts';
 import { ariaSort, nextSort, SortMark } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
@@ -34,6 +38,7 @@ const tile = (page: number, block: number) => `${page}:${block}`;
 /** An empty row and column stand after the last ones, to type in; a file started empty shows a small sheet of them. */
 const SHEET = { rows: 20, cols: 8 };
 const NEW_COLUMN = 112;
+const menuItem = 'flex cursor-default items-center justify-between gap-6 rounded-md px-2.5 py-1.5 text-sm outline-none data-[highlighted]:bg-sunken data-[disabled]:text-muted';
 /** Whether a value could be refused by a column that does not hold words, so the answer is waited for before going on. */
 const plain = (text: string) => /^\s*-?(\d+\.?\d*|\.\d+)?\s*$/.test(text);
 /** The case numbers' column: room for the longest, at 12 pixels a figure is about 7.5 wide. */
@@ -48,7 +53,7 @@ function widthOf(file: DataFile, name: string): number {
 }
 
 export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) {
-  const { engine, say, transform, pasteTable, finding, setFinding } = useStore();
+  const { engine, say, transform, pasteTable, finding, setFinding, justStarted, setJustStarted } = useStore();
   const scroller = useRef<HTMLDivElement>(null);
   // Windows of the data, by page of rows and block of columns (tile).
   const [pages, setPages] = useState<Map<string, Cell[][]>>(new Map());
@@ -59,6 +64,9 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   const asked = useRef(new Set<string>());
   const [active, setActive] = useState<[number, number]>([0, 0]);
   const [editing, setEditing] = useState<{ text: string; /** Come to by Tab: what is typed takes its place. */ whole?: boolean } | null>(null);
+  /** Whether what was chosen from a heading's menu takes the keyboard itself. */
+  const chosen = useRef(false);
+  const beforeClick = useRef<Sort | null>(null);
   const typing = useRef(editing !== null);
   typing.current = editing !== null;
   // Typed and on their way to the engine, by row and column: shown at once, so that typing never waits.
@@ -67,6 +75,9 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   /** The column a run of Tabs began in, where Enter goes back to, as in a spreadsheet. */
   const tabbedFrom = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
+  /** The column whose name is being typed, and the variable being described from its heading. */
+  const [naming, setNaming] = useState<number | null>(null);
+  const [describing, setDescribing] = useState<string | null>(null);
   const now = useRef(file.id);
   now.current = file.id;
   const cols = file.variables.map((v) => v.name);
@@ -83,6 +94,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   useEffect(() => {
     setActive([0, 0]);
     setEditing(null);
+    setNaming(null);
     setTyped(new Map());
     setPages(new Map());
     setCases(new Map());
@@ -90,6 +102,12 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     scroller.current?.scrollTo({ left: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only for another file
   }, [file.id]);
+  // A file just started empty is there to be typed in: what asked for it has gone from the page, and the keyboard with it.
+  useEffect(() => {
+    if (justStarted !== file.id) return;
+    setJustStarted(null);
+    scroller.current?.focus({ preventScroll: true });
+  }, [justStarted, setJustStarted, file.id]);
   const sortBy = sort ? cols.indexOf(sort.key) : -1;
   // A sort by a variable the file no longer has is dropped.
   useEffect(() => {
@@ -111,6 +129,9 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   }, [sort]);
 
   const columns = useVirtualizer({ horizontal: true, count: shownCols, getScrollElement: () => scroller.current, estimateSize: (i) => widths[i] ?? 120, overscan: 4 });
+  // A variable just made or named takes the room its name needs, and not that of the empty column it was.
+  const wide = widths.join();
+  useLayoutEffect(() => columns.measure(), [columns, wide]);
 
   const need = useCallback(
     (page: number, block: number) => {
@@ -212,6 +233,34 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     goOn();
   }
 
+  /** Names the column whose heading was typed over, one still to be made included, and goes on: to the next heading, or to the cases. */
+  function saveName(c: number, text: string, then: number | 'cases' | 'elsewhere') {
+    const words = text.trim();
+    const was = typed.get(`h:${c}`) ?? cols[c] ?? '';
+    if (words !== '' && words !== was && cols.some((n, i) => i !== c && n.toLowerCase() === words.toLowerCase())) {
+      say(t('There is already a variable called {name}.', { name: words }), 'danger');
+      return false;
+    }
+    const next = typeof then === 'number' && then >= 0 && then < shownCols ? then : null;
+    setNaming(next);
+    if (next !== null) columns.scrollToIndex(next, { align: 'auto' });
+    if (then !== 'elsewhere') {
+      if (next === null) scroller.current?.focus({ preventScroll: true });
+      setActive([active[0], next ?? c]);
+    }
+    if (words === '' || words === was) return true;
+    const key = `h:${c}`;
+    setTyped((m) => new Map(m).set(key, words));
+    sending.current.left += 1;
+    sending.current.last = sending.current.last
+      .then(() => transform({ op: 'cells', heading: { column: c, name: words } }))
+      .then(() => {
+        sending.current.left -= 1;
+        setTyped((m) => new Map([...m].filter(([k]) => k !== key))); // by now the file has the name, or a message says why not
+      });
+    return true;
+  }
+
   /** A block copied from a spreadsheet goes in from the active cell on. */
   async function paste(text: string) {
     if (sort) return void say(t('Put the cases back in file order first: press the sorted heading until its arrow goes.'));
@@ -247,7 +296,12 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
 
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const [r, c] = active;
-    if (editing || saving) return;
+    if (editing || saving || naming !== null) return;
+    if (event.key === 'F2' && event.shiftKey) {
+      event.preventDefault();
+      setNaming(c);
+      return;
+    }
     if (event.key === 'Enter' || event.key === 'F2') {
       event.preventDefault();
       if (isNew(r, c) || loadedAt(r, c)) setEditing({ text: raw(r, c) });
@@ -292,6 +346,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     goTo(to);
   }
 
+  const described = file.variables.find((v) => v.name === describing);
   const activeId = `cell-${active[0]}-${active[1]}`;
 
   return (
@@ -337,7 +392,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
         className="tally-reading relative min-h-0 flex-1 overflow-auto bg-surface focus-visible:-outline-offset-3"
       >
         <p id="grid-how" className="sr-only">
-          {t('Press Enter or start typing to change a value, Delete to clear it. After the last case and the last variable is an empty one: type there to add it. While you type, Tab goes across, Enter goes down and Escape stops. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
+          {t('Press Enter or start typing to change a value, Delete to clear it. After the last case and the last variable is an empty one: type there to add it. While you type, Tab goes across, Enter goes down and Escape stops. Shift with F2 names the column’s variable. Alt with the up or down arrow sorts the cases by the column, and again goes back to file order.')}
         </p>
         <div style={{ height: height + ROW + 1, width: total }} className="relative">
           {/* Column headings stay in view at the top. */}
@@ -348,18 +403,34 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
             <div className="relative" style={{ width: columns.getTotalSize() }}>
               {columns.getVirtualItems().map((col) => {
                 const v = file.variables[col.index];
+                const pending = typed.get(`h:${col.index}`);
+                if (naming === col.index)
+                  return (
+                    <div key={col.key} role="columnheader" aria-colindex={col.index + 2} className="absolute top-0 h-full border-r border-divider" style={{ left: col.start, width: col.size }}>
+                      <HeadingEditor
+                        label={v ? t('New name for {name}', { name: v.name }) : t('Name of the new variable')}
+                        text={pending ?? v?.name ?? ''}
+                        onSave={(text, then) => saveName(col.index, text, typeof then === 'number' ? col.index + then : then)}
+                        onStop={(back) => {
+                          setNaming(null);
+                          if (back) scroller.current?.focus({ preventScroll: true });
+                        }}
+                      />
+                    </div>
+                  );
                 if (!v)
                   return (
                     <div
                       key={col.key}
                       role="columnheader"
                       aria-colindex={col.index + 2}
-                      title={col.index === cols.length ? t('Type below to add a variable') : undefined}
+                      title={t('Double-click to name a new variable, or type below')}
+                      onDoubleClick={() => setNaming(col.index)}
                       className={cx('absolute top-0 flex h-full items-center border-r border-divider px-3 text-muted', active[1] === col.index && 'bg-accent-soft')}
                       style={{ left: col.start, width: col.size }}
                     >
-                      {col.index === cols.length && <Icon name="plus" className="size-3.5" />}
-                      <span className="sr-only">{t('New variable')}</span>
+                      {pending ? <span className="truncate text-sm font-semibold text-ink">{pending}</span> : col.index === cols.length && <Icon name="plus" className="size-3.5" />}
+                      {!pending && <span className="sr-only">{t('New variable')}</span>}
                     </div>
                   );
                 return (
@@ -368,21 +439,76 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
                     role="columnheader"
                     aria-colindex={col.index + 2}
                     aria-sort={ariaSort(sort, v.name)}
-                    title={v.label && v.label !== v.name ? `${v.label} (${v.name})` : v.name}
+                    title={t('{name}. Double-click to rename.', { name: v.label && v.label !== v.name ? `${v.label} (${v.name})` : v.name })}
                     className={cx('absolute top-0 flex h-full items-center border-r border-divider text-sm font-semibold', active[1] === col.index && 'bg-accent-soft')}
                     style={{ left: col.start, width: col.size }}
                   >
+                    <ContextMenu.Root onOpenChange={(open) => open && (chosen.current = false)}>
+                    <ContextMenu.Trigger asChild>
                     <button
                       type="button"
                       tabIndex={-1}
-                      onClick={() => setSort(nextSort(sort, v.name))}
+                      onClick={(e) => {
+                        // The first click of a double-click has sorted the column already: the order goes back.
+                        if (e.detail > 1) return;
+                        beforeClick.current = sort;
+                        setSort(nextSort(sort, v.name));
+                      }}
+                      onDoubleClick={() => {
+                        setSort(beforeClick.current);
+                        setNaming(col.index);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'F2') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setNaming(col.index);
+                      }}
                       aria-label={`${v.name}: ${sort?.key === v.name ? (sort.dir === 'asc' ? t('sorted ascending. Sort descending') : t('sorted descending. Back to file order')) : t('sort ascending')}`}
                       className="group/sort flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 text-left hover:bg-sunken"
                     >
                       <MeasureIcon measure={v.measure} />
-                      <span className="truncate">{cutApart(v.name, cols, Math.floor((col.size - 76) / 8))}</span>
+                      <span className="truncate">{pending ?? cutApart(v.name, cols, Math.floor((col.size - 76) / 8))}</span>
                       <SortMark dir={sort?.key === v.name ? sort.dir : null} />
                     </button>
+                    </ContextMenu.Trigger>
+                    <ContextMenu.Portal>
+                      <ContextMenu.Content
+                        collisionPadding={8}
+                        onCloseAutoFocus={(e) => {
+                          e.preventDefault();
+                          if (!chosen.current) scroller.current?.focus({ preventScroll: true });
+                        }}
+                        className="z-70 min-w-48 rounded-lg border border-divider bg-surface p-1 shadow-(--shadow-overlay)"
+                      >
+                        <ContextMenu.Item className={menuItem} onSelect={() => {
+                            chosen.current = true;
+                            setNaming(col.index);
+                          }}>
+                          {t('Rename')}
+                          <span className="text-xs text-muted">F2</span>
+                        </ContextMenu.Item>
+                        <ContextMenu.Item className={menuItem} onSelect={() => {
+                            chosen.current = true;
+                            setDescribing(v.name);
+                          }}>
+                          {t('Labels, measure and missing codes…')}
+                        </ContextMenu.Item>
+                        <ContextMenu.Separator className="my-1 h-px bg-divider" />
+                        <ContextMenu.Item className={menuItem} onSelect={() => setSort({ key: v.name, dir: 'asc' })}>
+                          {t('Sort ascending')}
+                        </ContextMenu.Item>
+                        <ContextMenu.Item className={menuItem} onSelect={() => setSort({ key: v.name, dir: 'desc' })}>
+                          {t('Sort descending')}
+                        </ContextMenu.Item>
+                        {sort && (
+                          <ContextMenu.Item className={menuItem} onSelect={() => setSort(null)}>
+                            {t('Back to file order')}
+                          </ContextMenu.Item>
+                        )}
+                      </ContextMenu.Content>
+                    </ContextMenu.Portal>
+                    </ContextMenu.Root>
                   </div>
                 );
               })}
@@ -474,7 +600,42 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
         })}
       </div>
     </div>
+      {described && <VariableEditor key={described.name} variable={described} onClose={() => setDescribing(null)} />}
     </>
+  );
+}
+
+function HeadingEditor({ label, text, onSave, onStop }: { label: string; text: string; /** Then the next heading, the one before or the cases. False when the name will not do. */ onSave: (text: string, then: 1 | -1 | 'cases' | 'elsewhere') => boolean; /** Leaves the name as it was; the keyboard goes back to the cases, or is somewhere else already. */ onStop: (back: boolean) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  return (
+    <input
+      ref={input}
+      aria-label={label}
+      defaultValue={text}
+      spellCheck={false}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          done.current = true;
+          onStop(true);
+        } else if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          done.current = onSave(e.currentTarget.value, e.key === 'Enter' ? 'cases' : e.shiftKey ? -1 : 1);
+        }
+      }}
+      onPaste={(e) => e.stopPropagation()}
+      onBlur={(e) => {
+        if (done.current) return;
+        if (!onSave(e.currentTarget.value, 'elsewhere')) onStop(false);
+      }}
+      className="absolute inset-0 w-full bg-surface px-3 text-sm font-semibold outline-2 -outline-offset-2 outline-accent"
+    />
   );
 }
 

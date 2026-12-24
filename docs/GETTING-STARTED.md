@@ -107,8 +107,13 @@ with a plus. Type there and Tally adds it.
 - **Tab** goes across and **Enter** goes down, back to the column you began in.
   Tab past the last variable, with nothing typed, starts the next case.
 - The first thing typed in a new variable settles its kind: numbers, dates or
-  words. Name it under **Variables**, and add its value labels there. After that
-  you can type either the code or its label.
+  words.
+- **Double-click a heading** to name its variable, or press Shift+F2. Tab goes on
+  to the next heading. Words such as “How often do you go out?” are made into a
+  name, and kept as the label.
+- Right-click a heading, or open **Variables**, to add value labels. After that
+  you can type either the code or its label. In the labels, Enter goes on to the
+  next one and Ctrl+Enter saves.
 - **Paste** (Ctrl+V) puts a block copied from a spreadsheet in from the cell you
   are on. In an empty file, headings on its first row become the variables'
   names. One Undo takes the whole block back.

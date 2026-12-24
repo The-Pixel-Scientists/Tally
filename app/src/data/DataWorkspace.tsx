@@ -37,11 +37,12 @@ export function DataWorkspace({ onOpenFile }: { onOpenFile: () => void }) {
 }
 
 function OpenFile({ file }: { file: DataFile }) {
-  const { transform, steps, unsaved, finding, setFinding } = useStore();
+  const { transform, steps, unsaved, finding, setFinding, justStarted } = useStore();
   const [labels, setLabels] = useState(true);
   const [tab, setTab] = useState('cases');
   // Find works in the cases and in the list of variables; asked for from another view, it goes to the cases.
   if (finding && tab !== 'cases' && tab !== 'variables') setTab('cases');
+  if (justStarted === file.id && tab !== 'cases') setTab('cases');
   const waiting = useUnsavedSortings();
   const [sorting, setSorting] = useState(() => waiting.some((s) => s.file === file.id));
   const sorter = useRef<HTMLDivElement>(null);

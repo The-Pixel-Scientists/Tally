@@ -127,3 +127,32 @@ def test_what_was_said_of_a_variable_before_it_held_anything_stays(client, new):
     client.post(f"{new}/transform", json={"op": "variable", "name": "var2", "measure": "scale"})
     put(client, new, 0, 1, value="2")
     assert client.get(new).json()["file"]["variables"][1]["measure"] == "scale"
+
+
+def test_a_column_is_named_from_its_heading(client, new):
+    """Issue 414: over the name there, or over an empty column, which makes it."""
+    def head(column, name, status=200):
+        r = client.post(f"{new}/transform", json={"op": "cells", "heading": {"column": column, "name": name}})
+        assert r.status_code == status, r.text
+        return r.json()
+
+    assert head(0, "age")["say"] == "var1 renamed age."
+    assert head(2, "How often do you go out?")["say"] == "How_often_do_you_go_out added. Your words are its label."
+    names, rows = held(client, new)
+    assert names == ["age", "var1", "How_often_do_you_go_out"] and rows == [[None] * 3]
+    file = client.get(new).json()["file"]
+    assert file["variables"][2]["label"] == "How often do you go out?"
+    # What is typed below then says what kind it is, and the label stays.
+    put(client, new, 0, 2, value="Weekly")
+    var = client.get(new).json()["file"]["variables"][2]
+    assert (var["type"], var["label"]) == ("text", "How often do you go out?")
+    assert "already a variable called Age" in str(head(1, "Age", 400))
+    head(1, "  ", 400), head(5_000, "far", 400), head(True, "far", 400)
+    assert head(0, "in")["say"] == "age renamed in_."                   # a word that formulas use
+    assert head(1, "var1")["say"] == "var1 keeps its name."
+    assert client.post(f"{new}/undo").status_code == 200
+
+
+def test_the_codes_found_are_there_to_be_labelled(client, new):
+    put(client, new, 0, 0, text="2\n1\n2\n9\n")
+    assert client.get(new).json()["file"]["variables"][0]["stats"]["few"] == [1, 2, 9]

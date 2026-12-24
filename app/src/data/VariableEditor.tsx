@@ -13,7 +13,7 @@ import { useStore } from '../app/store.tsx';
 import type { Measure, Variable } from '../engine/types.ts';
 import { useMeasureWords } from '../ui/icons.tsx';
 import { missingWords, parseMissing } from './missing.ts';
-import { ValueLabels, labelsOf } from './ValueLabels.tsx';
+import { ValueLabels, labelsOf, rowsToLabel } from './ValueLabels.tsx';
 import { t } from '../i18n/index.ts';
 
 const field = 'min-h-control w-full rounded-md border border-edge bg-surface px-2.5 text-sm';
@@ -31,7 +31,7 @@ export function VariableEditor({ variable, onClose }: { variable: Variable; onCl
   const [label, setLabel] = useState(variable.label);
   const [measure, setMeasure] = useState<Measure>(variable.measure);
   const [type, setType] = useState(variable.type);
-  const [values, setValues] = useState<[string, string][]>(Object.entries(variable.values));
+  const [values, setValues] = useState<[string, string][]>(() => (Object.keys(variable.values).length || variable.measure === 'scale' ? Object.entries(variable.values) : rowsToLabel([variable])));
   const asKept = missingWords(variable);
   const [missing, setMissing] = useState(asKept);
   const numeric = variable.type === 'number';
@@ -80,7 +80,7 @@ return (
             {t('Name')}
             <input value={name} onChange={(e) => setName(e.target.value)} className={field} spellCheck={false} aria-describedby={`${id}-name`} />
             <span id={`${id}-name`} className="text-xs font-normal text-muted">
-              {t('Starts with a letter. Letters, digits and underscores.')}
+              {t('Starts with a letter. Letters, numbers and underscores.')}
             </span>
           </label>
           <label className="grid content-start gap-1 text-sm font-semibold">

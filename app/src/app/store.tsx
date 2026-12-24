@@ -109,6 +109,9 @@ interface Store {
   openSample: () => Promise<void>;
   /** Makes an empty file and opens it, to type or paste into (#401). */
   startEmpty: () => Promise<void>;
+  /** The file just started empty, until its grid has taken the keyboard. */
+  justStarted: string | null;
+  setJustStarted: (id: string | null) => void;
   /** Whether Find is open in the Data workspace (#403), over the cases or the list of variables. */
   finding: boolean;
   setFinding: (open: boolean) => void;
@@ -782,6 +785,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
 
   const [finding, setFinding] = useState(false);
 
+  const [justStarted, setJustStarted] = useState<string | null>(null);
+
   const startEmpty = useCallback(async () => {
     if (!engine) return;
     const mine = ++choice.current;
@@ -792,12 +797,12 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       setFile(next);
       setResults([]);
       setWorkspace('data');
-      // Ready to type in: what asked for the file has gone from the page, and the keyboard with it.
-      setTimeout(() => document.querySelector<HTMLElement>('[role="grid"]')?.focus(), 0);
+      setJustStarted(next.id);
+      say(t('Type your answers in, or paste them. Double-click a heading to name its variable.'));
     } catch (error) {
       fail(error);
     }
-  }, [engine, fail, showFiles]);
+  }, [engine, fail, say, showFiles]);
 
   const pasteTable = useCallback(
     async (text: string) => {
@@ -1186,8 +1191,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, fileId, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, finding, setFinding, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, finding, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, justStarted, setJustStarted, finding, setFinding, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, justStarted, finding, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
