@@ -24,6 +24,8 @@ for (const [name, sizes] of jobs) {
   const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
   for (const size of sizes) {
     await page.setViewportSize({ width: size, height: size });
+    // The page holds only the project's own icon, read from this folder.
+    // nosemgrep: javascript.playwright.security.audit.playwright-setcontent-injection.playwright-setcontent-injection
     await page.setContent(`<style>html,body{margin:0;background:transparent}</style><img src="${src}" width="${size}" height="${size}" style="display:block">`);
     await page.locator('img').screenshot({ path: join(out, `${name}-${size}.png`), omitBackground: true });
   }

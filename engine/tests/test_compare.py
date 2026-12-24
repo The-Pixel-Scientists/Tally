@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data, ref
+from conftest import data, ref, run_shown
 
 KNOWN = {"region": {"values": {"1": "North", "2": "South", "3": "East", "4": "West"}, "measure": "nominal", "label": "Region"},
          "gender": {"values": {"1": "Women", "2": "Men"}, "measure": "nominal", "label": "Gender"}}
@@ -260,9 +260,7 @@ def test_the_code_shown_compares_the_two_groups_chosen(study, pid):
     """With four regions, the lines must take the two asked for, in the order asked."""
     d = data("study")
     out = study(d, known=KNOWN).run(pid, {"group1": "3", "group2": "2"}, vars=["score1"], by=["region"])
-    lines = out.result["code"].replace('pd.read_csv("your-file.csv")', "DF")
-    space = {"DF": d}
-    exec("\n".join(x for x in lines.splitlines() if not x.startswith("print(") and "pingouin" not in x), space)
+    space = run_shown("\n".join(x for x in out.result["code"].splitlines() if not x.startswith("print(") and "pingouin" not in x), d)
     assert [len(g) for g in space.get("groups") or (space["a"], space["b"])] == [d.loc[d["region"] == k, "score1"].notna().sum() for k in (3, 2)]
 
 

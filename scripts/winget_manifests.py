@@ -145,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
         sums = args.sums.read_text(encoding="utf-8")
     else:
         url = f"https://github.com/{args.repo}/releases/download/{args.tag}/SHA256SUMS"
+        # The address begins with https://github.com, and the tag was checked above.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
         with urllib.request.urlopen(url, timeout=60) as reply:
             sums = reply.read().decode("utf-8")
     folder = args.out / "manifests" / "t" / "ThePixelScientists" / "Tally" / version

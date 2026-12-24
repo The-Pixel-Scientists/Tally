@@ -1,0 +1,2 @@
+# Semgrep reads this in place of its own list, which would leave out every
+# folder called test or tests. Nothing is left out here.

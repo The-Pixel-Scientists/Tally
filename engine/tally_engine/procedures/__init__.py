@@ -201,6 +201,8 @@ def load_all() -> dict[str, Procedure]:
     global _loaded
     if not _loaded:
         for m in MODULES:
+            # Only the names in MODULES, written out in this file.
+            # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
             importlib.import_module(f"{__name__}.{m}")
         # In the order of MODULES, whichever of them something else had already imported.
         inside = {f"{__name__}.{m}": i for i, m in enumerate(MODULES)}

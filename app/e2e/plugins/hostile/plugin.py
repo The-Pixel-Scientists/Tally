@@ -43,6 +43,8 @@ def escape(data, options):
     for name, code in ATTEMPTS.items():
         attempt(name, lambda: run_js(code.replace("OUT", out + name.replace(" ", "-").replace("'", ""))))
     attempt("ctypes", lambda: ctypes.CDLL(None).emscripten_run_script(f"fetch('{out}ctypes')".encode()))
+    # This plugin tries to reach the network on purpose: the test is that it cannot.
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     attempt("urllib", lambda: urllib.request.urlopen(out + "urllib", timeout=1))
     attempt("a socket", lambda: socket.create_connection(("127.0.0.1", int(options["to"].rsplit(":", 1)[1])), 1).send(b"GET /?by=socket HTTP/1.0\r\n\r\n"))
 

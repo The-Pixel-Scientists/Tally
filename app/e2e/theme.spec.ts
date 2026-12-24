@@ -25,6 +25,8 @@ test('a theme reaches the slides and stays with the project', async ({ page }, i
     ) as Promise<T>;
   const show = async (name: string) => {
     await page.reload();
+    // The pattern is made from this test's own names, never from anyone's input.
+    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     const file = page.getByRole('button', { name: new RegExp(`^${name} \\d`) });
     await file.click();
     await expect(file).toHaveAttribute('aria-current', 'true');

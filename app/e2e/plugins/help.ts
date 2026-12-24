@@ -39,6 +39,8 @@ export async function start(page: Page) {
 
 export async function install(page: Page, folder: string, name: string) {
   await page.locator('input[type=file]').first().setInputFiles(packed(folder));
+  // The pattern is made from this test's own names, never from anyone's input.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   const dialog = page.getByRole('dialog', { name: new RegExp(`${name}\\?$`) });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -48,5 +50,7 @@ export async function choose(page: Page, analysis: string, box: string, variable
   await page.getByRole('button', { name: /^Analyse/ }).first().click();
   await page.getByRole('navigation', { name: 'Analyses' }).getByRole('button', { name: analysis, exact: true }).click();
   await page.getByRole('button', { name: `Add a variable to ${box}` }).click();
+  // The pattern is made from this test's own names, never from anyone's input.
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
   await page.getByRole('listbox', { name: `Variables for ${box}` }).getByRole('option', { name: new RegExp(`^\\S+ ${variable}( |$)`) }).click();
 }

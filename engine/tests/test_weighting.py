@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import data
+from conftest import data, run_shown
 from test_compare import KNOWN
 
 from tally_engine.procedures.weighting import rake, shares, smallest_cap
@@ -205,9 +205,7 @@ def test_the_dialogs_list_of_categories(s):
 
 def sketch(out, frame):
     """What the lines shown under a result give, run on this file."""
-    space = {"DF": frame}
-    exec(out.result["code"].replace('pd.read_csv("your-file.csv")', "DF"), space)
-    return space["d"]["w"]
+    return run_shown(out.result["code"], frame)["d"]["w"]
 
 
 def test_the_sketch_gives_the_same_weights(s):

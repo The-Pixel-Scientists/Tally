@@ -73,6 +73,8 @@ class Metainfo(unittest.TestCase):
     path = ROOT / "src-tauri/linux/org.thepixelscientists.tally.metainfo.xml"
 
     def setUp(self):
+        # The file is the one in this repository.
+        # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
         self.root = ET.parse(self.path).getroot()
 
     def test_its_id_is_the_apps_identifier(self):

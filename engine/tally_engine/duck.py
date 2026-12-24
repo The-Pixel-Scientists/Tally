@@ -216,6 +216,8 @@ def merge(files, meta: dict, other_meta: dict, o: dict) -> dict:
                 sql = (f"SELECT {', '.join(quote(c) for c in columns)} FROM ("
                        f"SELECT {', '.join(f'{left.get(c, "NULL")} AS {quote(c)}' for c in columns)}, 0 AS __part, file_row_number AS __row FROM read_parquet(?, file_row_number = true) UNION ALL BY NAME "
                        f"SELECT {', '.join(f'{right[c]} AS {quote(c)}' for c in [*right])}{''.join(f', NULL AS {quote(c)}' for c in columns if c not in right)}, 1 AS __part, file_row_number AS __row FROM read_parquet(?, file_row_number = true)) ORDER BY __part, __row")
+                # The names are quoted, the values are parameters, and the place is a folder made above.
+                # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
                 con.execute(f"COPY ({sql}) TO '{out.replace("'", "''")}' (FORMAT parquet)", order)
                 known = plan.known
                 say = cases_said(meta, other_meta, int(other_meta.get("rows") or 0), plan)
@@ -224,6 +226,8 @@ def merge(files, meta: dict, other_meta: dict, o: dict) -> dict:
                 group = ", ".join(quote(k) for k in keys)
                 given = " AND ".join(f"{quote(k)} IS NOT NULL" for k in keys)
                 twice = f"SELECT 1 FROM read_parquet(?) WHERE {given} GROUP BY {group} HAVING count(*) > 1 LIMIT 1"
+                # The names are quoted and the files are parameters.
+                # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
                 if con.execute(twice, [theirs]).fetchone() and con.execute(twice, [mine]).fetchone():
                     raise Problem("Both files have more than one case with the same key, so cases cannot be matched one to one or one to many.")
                 on = " AND ".join(f"l.{quote(k)} = r.{quote(k)}" for k in keys)
@@ -232,7 +236,11 @@ def merge(files, meta: dict, other_meta: dict, o: dict) -> dict:
                        f"FROM read_parquet(?, file_row_number = true) l LEFT JOIN "
                        f"(SELECT {', '.join(quote(c) for c in keys + [c.there for c in add])}, file_row_number AS __rrow FROM read_parquet(?, file_row_number = true)) r "
                        f"ON {on} ORDER BY l.file_row_number, r.__rrow")
+                # The names are quoted, the files are parameters, and the place is a folder made above.
+                # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
                 con.execute(f"COPY ({sql}) TO '{out.replace("'", "''")}' (FORMAT parquet)", [mine, theirs])
+                # The names are quoted and the files are parameters.
+                # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
                 matched = con.execute(f"SELECT count(*) FROM read_parquet(?) l WHERE EXISTS (SELECT 1 FROM read_parquet(?) r WHERE {on})", [mine, theirs]).fetchone()[0]
                 known = plan["known"]
                 say = waves.beside_said(plan, other_meta["name"], int(meta.get("rows") or 0), int(matched), pq.ParquetFile(out).metadata.num_rows)
