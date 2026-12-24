@@ -68,6 +68,12 @@ apply to every change, however it was written.
 
 ## Licensing
 
-By contributing you agree that your code is licensed under the
-[GNU Affero General Public License v3.0 or later](LICENSE) and your
-documentation under [CC BY 4.0](LICENSE-docs).
+By contributing you agree that your work is licensed as the part of Tally it
+goes into is:
+
+- the engine, everything in `engine/`: [Apache License 2.0](engine/LICENSE)
+- documentation in `docs/`: [CC BY 4.0](LICENSE-docs)
+- everything else: [GNU Affero General Public License v3.0 or later](LICENSE)
+
+Code moves freely from the engine to the app. Moving it the other way needs
+the agreement of everyone who wrote it.

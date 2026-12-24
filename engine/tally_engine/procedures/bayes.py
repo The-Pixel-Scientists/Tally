@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """Bayesian tests: how strong the evidence is, for a difference and for none.
 
 Each test compares two accounts of the data (there is a difference, there

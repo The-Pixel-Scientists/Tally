@@ -46,13 +46,13 @@ can wait for v1.0.
 
 Only the maintainer can do these:
 
-1. **Settle the licence of the engine package** (#2).
-2. **Make two test releases**, so that an update can be tried from one to the
+1. **Make two test releases**, so that an update can be tried from one to the
    other (#27).
-3. **An hour on a real Windows computer**, with files saved by SPSS, jamovi and
+2. **An hour on a real Windows computer**, with files saved by SPSS, jamovi and
    Word, which the tests here can only imitate.
 
-Two things are settled. The app is called Fairfold Tally wherever strangers meet
+Three things are settled. The engine is under the Apache License 2.0 and the app
+stays AGPL (#2). The app is called Fairfold Tally wherever strangers meet
 it, and Tally for short (#3). It goes out without paid certificates, so Windows
 and macOS warn people the first time, and [Installing Fairfold Tally](INSTALL.md)
 says what to press.

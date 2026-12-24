@@ -364,6 +364,7 @@ def bundle(results: list[dict], file_name: str | None, name: str) -> bytes:
             f"  {folder}.py       the script. It works the result out again and prints it.",
             "  tally_engine/     Tally's own code, which the script runs on. It is a copy from",
             f"                    {REPOSITORY}, version {__version__}" + (f",\n                    commit {built}." if built else "."),
+            "                    It is under the Apache License 2.0: tally_engine/LICENSE.",
             "  requirements.txt  the libraries the engine runs on, at the versions Tally used.", "",
             "To run it"]
     step = 1
@@ -386,6 +387,8 @@ def bundle(results: list[dict], file_name: str | None, name: str) -> bytes:
             z.writestr(f"{folder}/tally_engine/{part}", (here / part).read_text(encoding="utf-8"))
         for path in sorted((here / "procedures").glob("*.py")):
             z.writestr(f"{folder}/tally_engine/procedures/{path.name}", path.read_text(encoding="utf-8"))
+        licence = here / "LICENSE"               # beside the code once installed, and one folder up in the repository
+        z.writestr(f"{folder}/tally_engine/LICENSE", (licence if licence.is_file() else here.parent / "LICENSE").read_text(encoding="utf-8"))
         if built:
             z.writestr(f"{folder}/tally_engine/BUILD", built + "\n")
     return buf.getvalue()

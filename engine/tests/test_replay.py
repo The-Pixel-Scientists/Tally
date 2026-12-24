@@ -123,6 +123,7 @@ def test_the_zip_runs_away_from_the_repository(client, tmp_path):
     assert f"{top}/{top}.py" in names and f"{top}/README.txt" in names and f"{top}/tally_engine/replay.py" in names and f"{top}/tally_engine/procedures/compare.py" in names
     # The service's own parts stay behind, and so does anything that is not the engine's code.
     assert not [n for n in names if n.endswith(("app.py", "export.py", "quality.py", "transforms.py", "chooser.py", ".md", ".pyc"))]
+    assert "Apache License" in z.read(f"{top}/tally_engine/LICENSE").decode(), "whoever is handed the engine is handed its licence"
     needs = z.read(f"{top}/requirements.txt").decode().split()
     assert [n.split("==")[0] for n in needs] == list(replay.NEEDS) and all("==" in n for n in needs), "each library at the version the service runs"
     assert not any(word in " ".join(needs) for word in ("fastapi", "uvicorn"))

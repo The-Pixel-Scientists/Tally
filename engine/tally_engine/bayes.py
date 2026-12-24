@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """The sums behind the Bayesian tests (procedures/bayes.py).
 
 Every test here has a prior chosen so that all but one or two of its

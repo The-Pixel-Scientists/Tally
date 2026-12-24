@@ -3,7 +3,8 @@ name = "tally-engine"
 dynamic = ["version"]
 description = "Tally's statistics engine: reads data files, runs analyses checked against R, and writes the script that repeats each result."
 readme = "README.md"
-license = "AGPL-3.0-or-later"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 
 requires-python = ">=3.12,<3.13"
 # Every library here has a permissive licence (BSD, MIT or Apache 2.0); see
@@ -49,6 +50,8 @@ path = "tally_engine/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["tally_engine"]
 exclude = ["**/README.md"]
+# Beside the code too, for the script download, which hands the engine on (replay.bundle).
+force-include = { "LICENSE" = "tally_engine/LICENSE" }
 # The release build writes the commit here (replay.version); git ignores it, so name it.
 artifacts = ["tally_engine/BUILD"]
 

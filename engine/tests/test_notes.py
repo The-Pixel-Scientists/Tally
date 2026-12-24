@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: Apache-2.0
 """Notes written in the Report's editor (#93): the Markdown subset read the
 same way as the page reads it, and drawn into every export."""
 

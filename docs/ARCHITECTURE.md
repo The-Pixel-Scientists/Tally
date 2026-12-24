@@ -38,6 +38,12 @@ web page makes, so one engine serves the web and the desktop.
   again.
 - **Permissive libraries only in the engine.** Where a GPL library would
   have helped, the method is written out.
+- **The engine is Apache 2.0, the app AGPL.** Decided on 24 December 2026
+  (#2). Anyone can build on the engine, closed programs included, which is how
+  a checked method reaches more people. The app stays AGPL, as Fairfold is, so
+  a changed copy of it that is passed on or run as a service stays open. Apache rather
+  than MIT for its patent grant. Code may move from the engine to the app,
+  and not back without the agreement of everyone who wrote it.
 - **A separate engine process.** A failed model never closes the window, and
   the engine stays the same program the web version runs.
 - **Tauri, not Electron.** Smaller installers, at the cost of testing
