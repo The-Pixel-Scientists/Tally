@@ -7,6 +7,7 @@ import pytest
 from conftest import data, run_shown
 from test_compare import KNOWN
 
+from tally_engine import transforms
 from tally_engine.datasets import Problem
 
 
@@ -58,6 +59,17 @@ def test_percentages_are_those_of_a_crosstab(s):
     assert np.array([x["values"] for x in turned["series"]]) == pytest.approx(shares.T)
 
 
+def test_intervals_follow_the_sample_design(study):
+    s = study(data("study"), known=KNOWN, weight="wt")
+    s.meta = transforms.apply(s.files, s.meta["id"], "weight", {"var": "wt", "strata": "region", "cluster": "clinic"})["meta"]
+    out = s.run("chart", {"ci": True, "figure": "percent"}, show=["q1"], colour=["gender"])
+    assert any("follow the sampling design" in n for n in out.notices()) and not any("sampling design" in n for n in s.run("chart", show=["q1"]).notices())
+    c = only(out)
+    rows = s.run("crosstabs", {"ci": True}, rows=["q1"], cols=["gender"]).tables()
+    said = np.array([v for t in rows for r in t["rows"] for v in r.values() if isinstance(v, float)])
+    assert max(np.min(np.abs(said - v)) for v in np.array(c["errors"]).ravel()) < 1e-9
+
+
 def test_one_question_is_as_frequencies_has_it(s):
     c = only(s.run("chart", {"ci": True}, show=["q1"]))
     f = only(s.run("frequencies", {"ci": True}, vars=["q1"]))
@@ -75,7 +87,7 @@ def test_dates_are_drawn_by_the_day_the_month_or_the_year(study):
     assert c["kind"] == "line" and c["x"] == [str(y) for y in range(2020, 2027)] and c["x_label"] == "seen (year)"
     assert c["series"][0]["values"][0] == pytest.approx(df.x[days.year == 2020].mean())
     c = only(s.run("chart", {"answer": "Yes"}, show=["ok"], along=["week"]))
-    assert c["x"] == [f"2026-01-{d:02d}" for d in range(5, 12)] and c["y_label"] == "% who answered “Yes” to ok"
+    assert c["x"] == [f"2026-01-{d:02d}" for d in range(5, 12)] and c["y_label"] == "% who answered “Yes”"
 
 
 @pytest.mark.parametrize("slots, options, why", [
@@ -107,6 +119,6 @@ def test_the_lines_shown_give_the_same_figures(s, slots, options):
 def test_a_table_of_the_figures_is_there_for_the_asking(study):
     s = study(data("study"), known=KNOWN, weight="wt")
     out = s.run("chart", {"ci": True, "table": True}, show=["score1"], along=["region"], colour=["gender"])
-    rows = out.table("Average of score1")["rows"]
+    rows = out.table("average")["rows"]
     assert [r["v"] for r in rows] == [v for x in only(out)["series"] for v in x["values"]] and len(rows) == 8
     assert not s.run("chart", show=["score1"]).tables()

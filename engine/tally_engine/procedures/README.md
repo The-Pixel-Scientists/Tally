@@ -39,7 +39,8 @@ a sentence in plain English.
    the functions in `../survey.py` or the fits in `../models.py`, so that it follows the file's strata
    and clusters without more code (`../README.md`, "Weights and the sampling design"). Add it to the
    list in `../../tests/test_design.py`, which runs each one with a design on. One that gives no margins
-   of error says `margins=False`, or its result would describe some. A frequency weight
+   of error says `margins=False`, or its result would describe some; one that gives them only when asked
+   sets `ctx.shared["no_margins"]`. A frequency weight
    needs nothing from an analysis: the file arrives with its rows already written out.
 3. Give it a sentence. It is written by a template here, from the figures: no AI writes results.
 4. Check it against R: add the same analysis to `../../tests/reference/make_reference.R`, run it, and

@@ -1014,11 +1014,12 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
                 result.notice(f"A new file, “{effects['new_file']['name']}”, is in your files.")
     if ctx is not None and proc.weights == "ignored" and ctx.weighted:
         result.blocks.insert(0, {"type": "notice", "level": "warn", "text": f"This analysis has no weighted form, so the weight ({ctx.weight}) was not used here" + (", nor the strata and clusters." if ctx.complex else ".")})
+    margins = proc.margins and not shared.get("no_margins")       # an analysis that gives them only when asked says when it gave none
     if counts and proc.needs_file:
         result.blocks.insert(0, {"type": "notice", "level": "info", "text": f"Each case is counted as many times as {ctx.weight} says (a frequency weight), so N is the number of cases counted."})
-    elif ctx is not None and ctx.complex and proc.weights == "survey" and proc.margins and not shared.get("said_design"):
+    elif ctx is not None and ctx.complex and proc.weights == "survey" and margins and not shared.get("said_design"):
         result.notice(ctx.design_note())
-    if ctx is not None and ctx.matched and proc.weights == "survey" and proc.margins:
+    if ctx is not None and ctx.matched and proc.weights == "survey" and margins:
         result.notice(ctx.known_note())
     out = result.to_dict()
     out["spec"] = spec

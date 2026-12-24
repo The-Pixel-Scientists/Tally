@@ -327,6 +327,7 @@ def test_every_weighted_analysis_runs_with_a_design_and_none_loses_it(sd):
     runs = {
         "frequencies": ({"ci": True, "statistics": True}, {"vars": ["worry", "score1"]}),
         "descriptives": ({"stats": ["n", "mean", "se", "sd", "median", "skew", "kurtosis"], "ci": True}, {"vars": ["score1", "income"]}),
+        "chart": ({"ci": True, "table": True}, {"show": ["score1"], "along": ["region"], "colour": ["gender"]}),
         "explore": ({"extremes": True}, {"vars": ["score1"], "by": ["gender"]}),
         "crosstabs": ({"percentages": ["row", "col", "total"], "expected": True, "residuals": True, "measures": ["nominal", "ordinal", "risk", "agreement"]}, {"rows": ["gender"], "cols": ["satisfied"], "layer": ["worry"]}),
         "tables": ({"stats": ["count", "colpct", "rowpct", "mean", "median", "sd"]}, {"rows": ["gender"], "cols": ["worry"], "summary": ["score1"]}),
@@ -383,6 +384,8 @@ FREQUENCY_RUNS = [
     ("frequencies", {"ci": True, "statistics": True}, {"vars": ["worry", "score1"]}),
     ("descriptives", {"stats": ["n", "mean", "se", "sd", "median", "skew", "kurtosis"], "ci": True}, {"vars": ["score1", "income"]}),
     ("explore", {}, {"vars": ["score1"], "by": ["gender"]}),
+    ("chart", {"ci": True, "table": True}, {"show": ["score1"], "along": ["region"], "colour": ["gender"]}),
+    ("chart", {"ci": True, "table": True}, {"show": ["worry"], "along": ["region"]}),
     ("crosstabs", {"measures": ["nominal", "ordinal", "risk"]}, {"rows": ["gender"], "cols": ["satisfied"]}),
     ("means", {"anova": True}, {"vars": ["score1"], "by": ["gender"]}),
     ("ttest_one", {"value": 60}, {"vars": ["score1"]}),

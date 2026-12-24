@@ -133,6 +133,9 @@ export function onLines(name: string, most: number, lines: number, at: number | 
   }
 }
 
+/** A figure on an axis, its thousands parted as they are in the tables. */
+const onAxis = (v: number, suffix: string) => `${Math.abs(v) >= 1000 ? v.toLocaleString('en-GB') : v}${suffix}`;
+
 /**
  * Labels under an axis that never run into each other (#326): on several
  * lines within the room each has, or leant over where that room is too
@@ -244,8 +247,8 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
     marginBottom: horizontal ? 40 : (many ? 36 : 40) + below.room,
     style: { color: p.muted, background: 'transparent' },
     // The engine's order, never sorted: categories often run low to high.
-    x: horizontal ? { label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}${c.suffix}` } : many ? { axis: null, domain: names, padding: 0.08 } : { label: axisLabel(c.x_label), domain: c.categories, padding: slim ? 0.5 : 0.3, ...named },
-    y: horizontal ? (many ? { axis: null, domain: names, padding: 0.1 } : { label: null, domain: c.categories, padding: 0.3, tickFormat: left.label }) : { label: axisLabel(c.y_label), tickFormat: (v: number) => `${v}${c.suffix}`, nice: true, grid: false },
+    x: horizontal ? { label: axisLabel(c.y_label), tickFormat: (v: number) => onAxis(v, c.suffix) } : many ? { axis: null, domain: names, padding: 0.08 } : { label: axisLabel(c.x_label), domain: c.categories, padding: slim ? 0.5 : 0.3, ...named },
+    y: horizontal ? (many ? { axis: null, domain: names, padding: 0.1 } : { label: null, domain: c.categories, padding: 0.3, tickFormat: left.label }) : { label: axisLabel(c.y_label), tickFormat: (v: number) => onAxis(v, c.suffix), nice: true, grid: false },
     fx: many && !horizontal ? { label: axisLabel(c.x_label), domain: c.categories, padding: 0.18, ...named } : undefined,
     fy: many && horizontal ? { label: null, domain: c.categories, padding: 0.15, tickFormat: left.label } : undefined,
     marks,
@@ -425,7 +428,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     marginBottom: 40 + room,
     style: { color: p.muted, background: 'transparent' },
     x: category ? { type: 'point', label: axisLabel(c.x_label), domain: c.x.map(String), padding: spaced ? 0.3 : 0.1, ...named, ...(every > 1 ? { ticks: c.x.map(String).filter((_, i) => i % every === 0) } : {}) } : { label: axisLabel(c.x_label) },
-    y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => `${v}${c.suffix}` },
+    y: { label: axisLabel(c.y_label), domain: c.y_min !== undefined && c.y_max !== undefined ? [c.y_min, c.y_max] : undefined, nice: c.y_min === undefined && series.some((s) => s.lo), tickFormat: (v: number) => onAxis(v, c.suffix) },
     marks,
   });
   const legend: LegendEntry[] = series.length > 1 ? series.map((s) => ({ name: s.name, colour: colour[s.name]!, line: s.dashed ? ('dashed' as const) : ('solid' as const) })) : [];

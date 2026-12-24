@@ -33,13 +33,12 @@ SPREADS = {"hist": "A histogram", "box": "Box plots", "rain": "Raincloud plots"}
            Slot("colour", "In different colours", measures=CAT, types=("number", "text"), min=0, most=MOST_COLOURS, hint="Groups to compare")],
     options=[
         Opt("kind", "Chart", "select", "auto", (("auto", "The one that suits"), ("bar", "Bars"), ("line", "Lines"), ("hist", "Histogram"), ("box", "Box plots"), ("rain", "Raincloud plots"), ("scatter", "Points (scatter)"))),
-        Opt("figure", "Bars and lines show", "select", "auto", (("auto", "The average of a measure, or the percentage giving each answer"), ("mean", "The average"), ("percent", "Percentages"), ("count", "Counts")),
-            show_if={"kind": ["auto", "bar", "line"]}),
-        Opt("answer", "Only the percentage who answered (empty: every answer)", "text", "", levels_of="show", show_if={"kind": ["auto", "bar", "line"], "figure": ["auto", "percent"]}),
+        Opt("figure", "Bars and lines show", "select", "auto", (("auto", "What suits it"), ("mean", "The average"), ("percent", "Percentages"), ("count", "Counts")),
+            hint="What suits it is the average of a measure, or the percentage giving each answer", show_if={"kind": ["auto", "bar", "line"]}),
+        Opt("answer", "Only one answer", "text", "", hint="Left empty, every answer is shown", levels_of="show", show_if={"kind": ["auto", "bar", "line"], "figure": ["auto", "percent"]}),
         Opt("ci", "95% confidence intervals", "check", False, show_if={"kind": ["auto", "bar", "line"], "figure": ["auto", "mean", "percent"]}),
         Opt("table", "Table of the figures as well", "check", False, show_if={"kind": ["auto", "bar", "line"]}),
     ],
-    margins=False,
     about="Bars, lines, a histogram, box plots or points, from the variables you choose. Tally picks the kind that suits them, and you can pick another.",
 )
 def chart(ctx, slots, o):
@@ -50,6 +49,7 @@ def chart(ctx, slots, o):
     if kind == "auto":
         kind = _kind(ctx, show, along, colour, measure, o)
     res = Result("Chart")
+    ctx.shared["no_margins"] = True
     if kind == "scatter":
         _points(ctx, res, show, along, colour)
     elif kind in SPREADS:
@@ -189,7 +189,7 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     of_answers = figure != "mean" and not o["answer"]
     only = _answer(ctx, df, show, o["answer"]) if figure == "percent" and o["answer"] else None
     if of_answers and along and colour:
-        raise Problem(f"With {ctx.short(along)} along the bottom and {ctx.short(colour)} in colour there is room for one answer. Name it under Only the percentage who answered, or take one of the two out.")
+        raise Problem(f"With {ctx.short(along)} along the bottom and {ctx.short(colour)} in colour there is room for one answer. Name it under Only one answer, or take one of the two out.")
     if of_answers:                                                      # each answer has its place: along the bottom, or in a colour of its own
         answers = _groups(ctx, df, show, MOST_COLOURS if along else MOST_PLACES, "answers")
         places, colours = (places, answers) if along else (answers, colours)
@@ -201,7 +201,7 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
         x, z, base = along, colour, None
     place = df[x] if x else said
     tone = df[z] if z else said
-    places, colours = places or [("", ctx.short(show))], colours or [("", _named(ctx, figure, show, only))]
+    places, colours = places or [("", ctx.short(show))], colours or [("", _named(figure, only))]
     w = ctx.w(df) if ctx.weighted else df[W].to_numpy(dtype="float64")
 
     def cell(p, c) -> dict:
@@ -217,8 +217,9 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     cells = [[cell(p, c) for p, _ in places] for c, _ in colours]
     ci = bool(o["ci"]) and figure != "count"
     suffix, decimals = {"mean": ("", 2), "percent": ("%", 1), "count": ("", 0)}[figure]
-    up = _named(ctx, figure, show, only, bool(counted))
-    title = up + (f" by {ctx.short(along)}" if along else "") + (f" and {ctx.short(colour)}" if colour else "")
+    up = _named(figure, only, bool(counted))
+    title = f"{up}: {ctx.short(show)}"
+    headline = ctx.short(show) + (f" by {ctx.short(along)}" if along else "") + (f"{' and' if along else ' by'} {ctx.short(colour)}" if colour else "")
     across = (ctx.short(along) + (f" ({period})" if period and period != "day" else "")) if along else ctx.short(show) if of_answers else ""
     series = [{"name": str(label), "values": [r["v"] for r in row]} for (_, label), row in zip(colours, cells)]
     if kind == "line":
@@ -235,15 +236,16 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
         c = bar_chart(title, names, series, x_label=across, y_label=up, suffix=suffix, decimals=decimals, horizontal=flat and len(series) == 1,
                       errors=[[[r["lo"], r["hi"]] if r["lo"] is not None and r["lo"] == r["lo"] else None for r in row] for row in cells] if ci else None)
     pairs = [(f"{l}, {k}" if len(colours) > 1 else str(l), r["v"]) for (_, k), row in zip(colours, cells) for (_, l), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
-    res.chart(told(c, title, f"{'Lines' if kind == 'line' else 'Bars'} for {up[0].lower() + up[1:]}" + (f", for each {period or 'group'} of {ctx.short(along)}" if along else "") + (f", in a colour for each group of {ctx.short(colour)}" if colour else "")
+    res.chart(told(c, headline, f"{'Lines' if kind == 'line' else 'Bars'} for {up[0].lower() + up[1:]}, {ctx.short(show)}" + (f", for each {period or 'group'} of {ctx.short(along)}" if along else "") + (f", in a colour for each group of {ctx.short(colour)}" if colour else "")
                    + (", with 95% confidence intervals" if ci else "") + f": {listed(pairs, suffix=suffix, most=8, decimals=decimals)}.", n=len(df)))
+    ctx.shared["no_margins"] = not ci
     if figure != "count":
         for by in dict.fromkeys(n for n in (along, colour) if n and not (n == along and (period or kind == "line"))):
             small_base_notice(res, ctx, by, *_bases(ctx, df, by))
     if o["table"]:
         fmt = {"mean": "num", "percent": "pct", "count": "n"}[figure]
         rows = [{"at": str(l), "in": str(k), "v": r["v"], "lo": r["lo"], "hi": r["hi"], "n": r["n"]} for (_, k), row in zip(colours, cells) for (_, l), r in zip(places, row)]
-        res.table(title, [*([col("in", ctx.short(z), "text", merge=True)] if len(colours) > 1 else []), col("at", across, "text"), col("v", {"mean": "Average", "percent": "Percentage", "count": "Count"}[figure], fmt),
+        res.table(f"{headline}: {up[0].lower() + up[1:]}", [*([col("in", ctx.short(z), "text", merge=True)] if len(colours) > 1 else []), col("at", across, "text"), col("v", {"mean": "Average", "percent": "Percentage", "count": "Count"}[figure], fmt),
                           *([col("lo", "95% CI from", fmt), col("hi", "to", fmt)] if ci else []), *([col("n", "Cases", "int")] if figure != "count" else [])], rows,
                   [weights_note(ctx, len(df), what={"mean": "averages are weighted", "percent": "percentages are weighted", "count": "counts are weighted"}[figure]), ctx.base_note([show]) if figure == "percent" else ""])
     res.code = ctx.code_intro([n for n in (show, along, colour) if n], counted) + _sketch(ctx, figure, show, along, colour, only, period, kind)
@@ -259,13 +261,13 @@ def _answer(ctx, df: pd.DataFrame, show: str, asked: str) -> tuple:
     raise Problem(f"Nobody here answered “{asked.strip()}” to {ctx.short(show)}. Its answers are " + ", ".join(f"“{l}”" for l in ctx.level_labels(show, levels[:8])) + (" and others." if len(levels) > 8 else "."))
 
 
-def _named(ctx, figure: str, show: str, only: tuple | None, asked: bool = False) -> str:
+def _named(figure: str, only: tuple | None, asked: bool = False) -> str:
     """What the bars stand for."""
     if figure == "mean":
-        return f"Average of {ctx.short(show)}"
+        return "Average"
     if only:
-        return f"% who answered “{only[1]}” to {ctx.short(show)}"
-    return f"Count of {ctx.short(show)}" if figure == "count" else f"% {'of those asked' if asked else 'of answers'}: {ctx.short(show)}"
+        return f"% who answered “{only[1]}”"
+    return "Count" if figure == "count" else "% of those asked" if asked else "% of answers"
 
 
 def _share(ctx, here: np.ndarray, w: np.ndarray, whole: np.ndarray, figure: str) -> dict:

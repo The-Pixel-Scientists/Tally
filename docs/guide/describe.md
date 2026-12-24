@@ -168,12 +168,12 @@ What goes in its boxes:
 Its options:
 
 - **Chart**: “The one that suits” (to start with), “Bars”, “Lines”, “Histogram”, “Box plots”, “Raincloud plots” or “Points (scatter)”.
-- **Bars and lines show**: “The average of a measure, or the percentage giving each answer” (to start with), “The average”, “Percentages” or “Counts”.
-- **Only the percentage who answered (empty: every answer)**: text.
+- **Bars and lines show**: “What suits it” (to start with), “The average”, “Percentages” or “Counts”. What suits it is the average of a measure, or the percentage giving each answer.
+- **Only one answer**: text. Left empty, every answer is shown.
 - **95% confidence intervals**: off to start with.
 - **Table of the figures as well**: off to start with.
 
-With a weight on, it gives weighted figures. It gives no margins of error, so strata and clusters change nothing.
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 
 ### Question grid
 

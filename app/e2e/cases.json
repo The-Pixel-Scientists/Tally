@@ -285,10 +285,7 @@
   "weight": "wt",
   "slots": {
    "show": [
-    "score1"
-   ],
-   "along": [
-    "region"
+    "q1"
    ],
    "colour": [
     "gender"
@@ -296,9 +293,9 @@
   },
   "options": {
    "ci": true,
-   "table": true
+   "figure": "percent"
   },
-  "checked_by": "engine/tests/test_chart.py::test_a_table_of_the_figures_is_there_for_the_asking"
+  "checked_by": "engine/tests/test_chart.py::test_intervals_follow_the_sample_design"
  },
  {
   "procedure": "chisquare_gof",
@@ -384,17 +381,19 @@
   "procedure": "crosstabs",
   "file": "study.csv",
   "known": true,
-  "weight": null,
+  "weight": "wt",
   "slots": {
    "rows": [
-    "region"
+    "q1"
    ],
    "cols": [
-    "satisfied"
+    "gender"
    ]
   },
-  "options": {},
-  "checked_by": "engine/tests/test_describe.py::test_crosstab_chi_square"
+  "options": {
+   "ci": true
+  },
+  "checked_by": "engine/tests/test_chart.py::test_intervals_follow_the_sample_design"
  },
  {
   "procedure": "decomposition",

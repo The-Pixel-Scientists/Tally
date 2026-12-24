@@ -12,7 +12,9 @@ walks through one from start to finish.
 
 Each analysis draws the charts that suit its figures. A chart only shows
 figures the engine has already worked out, so a chart and its table always
-agree. Under every chart:
+agree. To start from the picture instead, choose **Chart** in Analyse: say what
+to show, what goes along the bottom and what the colours stand for. Under every
+chart:
 
 - **Description and data** opens the chart in words, as a screen reader
   reads it, and the chart as a table. Every download uses the same words as
