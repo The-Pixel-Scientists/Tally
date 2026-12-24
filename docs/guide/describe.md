@@ -13,6 +13,7 @@ The rest of this guide is in the [index](README.md).
 - With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
 - Question grid needs questions with the same answers, labelled alike. An answer nobody gave keeps its place, so the middle of the scale does not move. Each question's p comes from the test Crosstabs or Means would give it, corrected by Holm's method because several questions are tested at once. The weighted figures are checked against R (`svymean`, `svyciprop`, `svychisq`, `regTermTest`).
 - Change between waves follows a rating by its high answers (those above the middle), a choice by each answer (or one of two) and a number by its mean, and tests the last wave against the one before it, or against the first. Without a weight the interval for a share is Newcombe's and its p comes from the test Crosstabs would give; a mean has Welch's t test. With a weight both come from the linearised standard error of the difference between the two waves, as R's `svycontrast` gives it. The ps are corrected by Holm's method for every figure in the result. A question the wave before did not ask is compared with the last wave that did, and the result says so; it also says when every case in a wave gave the same answer, which is how some files of many waves hold a question that was not asked. Waves held as words need a number in each to say their order, as “Wave 2” has. The waves are taken to be different people: to compare people with themselves, put their answers side by side and use a test for paired answers. To make a file of several waves, see [Adding another file](../GETTING-STARTED.md#adding-another-file-such-as-a-new-wave).
+- Careless answers counts three signs. The same answer throughout needs at least half of the questions answered, and at least three; a run of a length you choose goes from question to question in the order you give, passing over blanks. Values marked as missing count as unanswered. The usual time is the median. The counts are of people, without the weight; the means with and without them are weighted. A sign is not proof: people who feel strongly may agree with every statement, which is why a set with one or two questions worded the other way round is easier to judge.
 - Confidence intervals for percentages use Wilson's method without a weight, and design-based intervals on the logit scale with one.
 
 ## The analyses
@@ -186,6 +187,27 @@ Its options:
 - **Charts**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Careless answers
+
+*Did some people answer without reading the questions?*
+
+Counts the signs people leave when they answer a survey without reading it: the same answer all the way down, most questions left blank, or far less time than others took. It then sets the average answers beside what they are without those people. Nobody is taken out of the file.
+
+What goes in its boxes:
+
+- **Questions, in the order they were asked** (three to 200): any measure, numbers only. A long set with the same answers says most, such as statements rated from “Strongly disagree” to “Strongly agree”.
+- **Time taken** (optional): ordinal or scale measures, numbers only. How long each person took, in any unit.
+
+Its options:
+
+- **Same answer in a row, at least**: a number from 2 to 200. Left empty, only people who gave the same answer to every question.
+- **Left unanswered, at least (%)**: a number from 1 to 100; 50 to start with.
+- **Time taken, less than**: “Half of the usual time”, “A third of the usual time” (to start with) or “A quarter of the usual time”. The usual time is the median. This counts only when a time is chosen.
+- **Save how many signs each case shows as a new variable**: off to start with. Then select the cases without any (Data, Change, Select cases) to run anything without them.
+- **Chart of the longest run of the same answer**: on to start with.
+
+With a weight on, it gives weighted figures. It gives no margins of error, so strata and clusters change nothing.
 
 <!-- End of the analyses. -->
 

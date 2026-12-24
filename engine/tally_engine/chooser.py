@@ -329,6 +329,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         same = {json.dumps(sorted((variables[n].get("values") or {}).items())) for n in rated}
         if len(rated) >= 3 and len(same) == 1 and same != {"[]"} and len(rated) == len(cat):
             add("question_grid", "These questions share the same answers, so one table and one chart can hold them all" + (f", with the groups of {label(by[0])} side by side." if by else "."), {"vars": rated, "by": by})
+        if len(rated) >= 6 and not by:
+            add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
         if by:
@@ -498,6 +500,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if len(items) >= 2:
             add("reliability", "Cronbach's alpha says how well the items hang together, and what each one adds.", {"items": items})
             add("question_grid", "To see how people answered them: one table with a line for each question, and one chart.", {"vars": items})
+        if len(items) >= 6:
+            add("careless", "Did anyone give the same answer all the way down, or leave most of them blank? Look before you rely on the scale.", {"vars": items, "time": []})
         if len(items) >= 3:
             add("factor", "Factor analysis asks whether the items measure one thing or several.", {"vars": items}, {"method": "paf", "rotation": "oblimin"})
             add("cfa", "If you already know which items should go together, confirmatory factor analysis tests that. It starts with all of them measuring one thing.", {"items": items})
@@ -634,7 +638,7 @@ ONE_AT_A_TIME = {
     "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
-KEEP_GAPS = {"latent_class", "frequencies", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
+KEEP_GAPS = {"careless", "latent_class", "frequencies", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
 MOST_SETS = 100
 
 

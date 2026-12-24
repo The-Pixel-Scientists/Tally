@@ -21,7 +21,7 @@ The [plan](docs/PLAN.md) says what Tally is and the
 12 February 2027 and v1.0 for 19 March 2027.
 [Getting started](docs/GETTING-STARTED.md) walks through the app as it
 stands. [The guide to the analyses](docs/guide/README.md) covers each of the
-70, family by family.
+71, family by family.
 
 ## What it does
 
@@ -34,7 +34,7 @@ stands. [The guide to the analyses](docs/guide/README.md) covers each of the
   and use the SPSS syntax an archive sends with its data.
 - **Help you choose.** Say what you want to find out and Tally suggests the
   analysis.
-- **Run it.** 70 analyses in 12 families, from frequencies and crosstabs to
+- **Run it.** 71 analyses in 12 families, from frequencies and crosstabs to
   regression, mixed models, survival and factor analysis. Survey weights,
   strata and clusters are followed throughout.
 - **Trust it.** Every analysis is checked against R before each release.
