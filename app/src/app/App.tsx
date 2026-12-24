@@ -25,7 +25,7 @@ import { menuItemFor, shortcutGroups } from '../shell/shortcuts.ts';
 import { StoreProvider, useStore } from './store.tsx';
 import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
-import { focusFind } from '../data/find.ts';
+import { openFind } from '../data/find.ts';
 import { learnt } from './hints.ts';
 import { EngineWait } from '../shell/EngineWait.tsx';
 import { CloseAsk, NoteLostAsk } from '../shell/CloseAsk.tsx';
@@ -114,9 +114,10 @@ function Window() {
         else if (action === 'undo') undoRef.current();
         else if (action === 'new-file') emptyRef.current();
         else if (action === 'find-data') {
-          setWorkspace('data');
-          setFinding(true);
-          focusFind();
+          openFind(() => {
+            setWorkspace('data');
+            setFinding(true);
+          });
         }
         else {
           setWorkspace(action.replace('workspace-', '') as Workspace);
@@ -184,8 +185,7 @@ function Window() {
         setPalette((open) => !open);
       } else if (key === 'f' && !e.shiftKey && workspace === 'data' && file && !document.querySelector('[role="dialog"], [role="alertdialog"]')) {
         e.preventDefault();
-        setFinding(true);
-        focusFind();
+        openFind(() => setFinding(true));
       } else if (!desktop && key === 'o') {
         // The shell's menus own Ctrl+O, Ctrl+W, Ctrl+Shift+N, Ctrl+, and Ctrl+/ in the desktop app.
         e.preventDefault();
