@@ -37,6 +37,7 @@ never meets a "don't know" code.
 from __future__ import annotations
 
 import importlib
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Callable
@@ -571,7 +572,7 @@ class Ctx:
         self.used.update(need + extra)
         key = (tuple(need + extra), codes)
         if codes:
-            self.shared["codes_counted"] = True
+            self.shared.setdefault("codes_counted", set()).update(codes)
         if key not in self._cache:
             raw = self.files.read_frame(self.meta, need + extra)
             df = apply_missing(raw, self.meta)
@@ -943,7 +944,12 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
             r = proc.fn(c, spec["slots"], spec["options"])
-            r.r = rsketch.write(proc, c, spec["slots"], spec["options"])
+            try:
+                r.r = rsketch.write(proc, c, spec["slots"], spec["options"])
+            except Exception:                       # a result is worth more than the lines beside it
+                if rsketch.strict:
+                    raise
+                logging.getLogger(__name__).exception("the R for %s could not be written", proc.id)
             if c is not None:                       # first, before any figure they bear on
                 r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in [*few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]]
             return r

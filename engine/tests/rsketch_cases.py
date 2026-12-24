@@ -68,6 +68,8 @@ CASES = {
     "words, weighted means": ("means", {"vars": ["warmth"], "by": ["place"]}, {}, {"weight": "wt"}),
     "words and clusters": ("mixed", {"dependent": ["warmth"], "covariates": ["T"], "factors": ["place"], "cluster": ["clinic"]}, {}, {}),
     "a partial correlation with an odd name": ("partial_correlation", {"vars": ["warmth", "repeat"], "controls": ["T"]}, {}, {}),
+    "everyone asked": ("frequencies", {"vars": ["heard"]}, {"ci": True}, {"base": "asked"}),
+    "everyone asked, weighted": ("crosstabs", {"rows": ["heard"], "cols": ["gender"]}, {}, {"base": "asked", "weight": "wt"}),
     "words over time": ("kaplan_meier", {"time": ["time"], "event": ["said"], "by": ["place"]}, {"happened": "Yes"}, {}),
     "one group of a split file": ("ttest_one", {"vars": ["score1"]}, {"value": 60}, {"split": ["gender"]}),
 }
@@ -84,11 +86,12 @@ def frame():
         T=df["age"],
         place=np.array(["Sud", "Côte d'Ivoire", 'The "old" town'])[n * 7 % 11 % 3],
         agree=np.array(["Disagree", "Neither", "Agree", "Strongly agree"])[np.digitize(df["score1"], [54, 60, 66])],
+        heard=np.where(n % 9 == 4, 9, df["region"]),
         said=np.where(df["satisfied"] == 1, "Yes", "No"),
     )
 
 
-KNOWN = {"warmth": {"missing": [5], "missing_range": [990, None]}, "repeat": {"missing_range": [None, 0]}}
+KNOWN = {"warmth": {"missing": [5], "missing_range": [990, None]}, "repeat": {"missing_range": [None, 0]}, "heard": {"measure": "nominal", "missing": [9]}}
 
 
 @functools.cache

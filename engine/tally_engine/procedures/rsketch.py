@@ -15,6 +15,7 @@ import re
 from . import plain_code, within_words
 
 MAKERS: dict = {}
+strict = False                      # the tests turn this on: a maker that fails is then an error
 SURVEY: set[str] = set()            # those whose lines follow the weight
 PLAIN = re.compile(r"^[A-Za-z][A-Za-z0-9_.]*$")
 RESERVED = {"if", "else", "repeat", "while", "function", "for", "next", "break", "TRUE", "FALSE", "NULL", "Inf", "NaN", "NA", "in", "T", "F"}
@@ -107,7 +108,7 @@ class Lines:
 
 def opening(ctx, names: list[str]) -> list[str]:
     lines = ["# Download this file from Tally as CSV (codes, not labels), then:", 'df <- read.csv("your-file.csv", check.names = FALSE, na.strings = "")']
-    kept = set(ctx.shared.get("codes_counted") or [])
+    kept = set(ctx.shared.get("codes_counted", ()))
     for n in dict.fromkeys(names):
         v, col = ctx.vars.get(n) or {}, f"df${name(n)}"
         if n in kept:

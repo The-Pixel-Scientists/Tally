@@ -1972,6 +1972,63 @@
    "Plain correlations/4/warmth"
   ]
  },
+ "everyone asked": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\n# heard: its marked codes stay in, because the file's percentages are of everyone asked\nfor (v in c(\"heard\")) {\n  n <- table(df[[v]])\n  print(cbind(n, percent = 100 * n / nrow(df), valid = 100 * prop.table(n)))\n  for (k in names(n)) print(100 * prop.test(n[[k]], sum(n), correct = FALSE)$conf.int)  # Wilson's intervals\n}\n",
+  "said": "    n     percent       valid\n1 155 25.83333333 25.83333333\n2 134 22.33333333 22.33333333\n3 140 23.33333333 23.33333333\n4 104 17.33333333 17.33333333\n9  67 11.16666667 11.16666667\n[1] 22.49243873 29.48171015\nattr(,\"conf.level\")\n[1] 0.95\n[1] 19.18282535 25.83585544\nattr(,\"conf.level\")\n[1] 0.95\n[1] 20.12523450 26.88072288\nattr(,\"conf.level\")\n[1] 0.95\n[1] 14.51479829 20.56749951\nattr(,\"conf.level\")\n[1] 0.95\n[1]  8.889497509 13.937927936\nattr(,\"conf.level\")\n[1] 0.95\n",
+  "held": [
+   "heard/0/cum_pct",
+   "heard/0/hi",
+   "heard/0/lo",
+   "heard/0/pct",
+   "heard/0/valid_pct",
+   "heard/1/hi",
+   "heard/1/lo",
+   "heard/1/pct",
+   "heard/1/valid_pct",
+   "heard/2/hi",
+   "heard/2/lo",
+   "heard/2/pct",
+   "heard/2/valid_pct",
+   "heard/3/hi",
+   "heard/3/lo",
+   "heard/3/pct",
+   "heard/3/valid_pct",
+   "heard/4/hi",
+   "heard/4/lo",
+   "heard/4/pct",
+   "heard/4/valid_pct"
+  ]
+ },
+ "everyone asked, weighted": {
+  "r": "library(survey)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\n# heard: its marked codes stay in, because the file's percentages are of everyone asked\ndf <- df[which(df$wt > 0), ]  # cases without a weight are left out\ndf$heard <- factor(df$heard)\ndf$gender <- factor(df$gender)\ndesign <- svydesign(ids = ~1, weights = ~wt, data = df)\nt <- svytable(~heard + gender, design); print(t); print(100 * prop.table(t, 2), digits = 6); print(svychisq(~heard + gender, design))\n",
+  "said": "     gender\nheard        1        2\n    1 211.3537 163.2498\n    2  80.5671 137.2658\n    3 106.5129 113.0670\n    4  85.5176  89.9764\n    9  58.9566  67.5535\n     gender\nheard       1       2\n    1 38.9299 28.5845\n    2 14.8399 24.0348\n    3 19.6190 19.7977\n    4 15.7518 15.7546\n    9 10.8594 11.8284\n\n\tPearson's X^2: Rao & Scott adjustment\n\ndata:  svychisq(~heard + gender, design)\nF = 2.3200554, ndf = 3.9293121, ddf = 2353.6579512, p-value = 0.05592701\n\n",
+  "held": [
+   "heard by gender/0/c0",
+   "heard by gender/0/c1",
+   "heard by gender/1/c0",
+   "heard by gender/1/c1",
+   "heard by gender/2/c0",
+   "heard by gender/2/c1",
+   "heard by gender/3/c0",
+   "heard by gender/3/c1",
+   "heard by gender/4/c0",
+   "heard by gender/4/c1",
+   "heard by gender/5/c0",
+   "heard by gender/5/c1",
+   "heard by gender/6/c0",
+   "heard by gender/6/c1",
+   "heard by gender/7/c0",
+   "heard by gender/7/c1",
+   "heard by gender/8/c0",
+   "heard by gender/8/c1",
+   "heard by gender/9/c0",
+   "heard by gender/9/c1",
+   "heard by gender: c/0/p",
+   "heard by gender: c/0/value",
+   "heard by gender: s/0/p",
+   "heard by gender: s/1/p"
+  ]
+ },
  "words over time": {
   "r": "library(survival)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf$happened <- df$said == \"Yes\"\ncurve <- survfit(Surv(time, happened) ~ place, df, conf.type = \"log-log\")\nprint(summary(curve, rmean = \"individual\")$table, digits = 7)\nprint(summary(curve, times = pretty(curve$time)))\nprint(survdiff(Surv(time, happened) ~ place, df))\n",
   "said": "                     records n.max n.start events    rmean se(rmean) median 0.95LCL 0.95UCL\nplace=Côte d'Ivoire      218   218     218     70 28.02074  1.797426  26.11   20.83   35.94\nplace=Sud                219   219     219     63 29.06833  1.935393  30.70   24.81   35.65\nplace=The \"old\" town     163   163     163     42 32.96624  2.302749  39.34   27.84      NA\nCall: survfit(formula = Surv(time, happened) ~ place, data = df, conf.type = \"log-log\")\n\n                place=Côte d'Ivoire \n time n.risk n.event survival   std.err lower 95% CI upper 95% CI\n    0    218       0 1.000000 0.0000000     1.000000     1.000000\n   10    110      36 0.787673 0.0320219     0.716580     0.842882\n   20     56      18 0.626474 0.0428182     0.536459     0.703867\n   30     17      12 0.459841 0.0528683     0.354057     0.559186\n   40      4       3 0.360155 0.0659009     0.234361     0.487340\n\n                place=Sud \n time n.risk n.event survival   std.err lower 95% CI upper 95% CI\n    0    219       0 1.000000 0.0000000    1.0000000     1.000000\n   10     91      34 0.811119 0.0297879    0.7443512     0.862059\n   20     51      13 0.670265 0.0435894    0.5768411     0.747569\n   30     22       7 0.545738 0.0557613    0.4304344     0.647201\n   40      6       8 0.275165 0.0772887    0.1384870     0.430745\n   50      1       1 0.137583 0.1046798    0.0148947     0.392484\n\n                place=The \"old\" town \n time n.risk n.event survival   std.err lower 95% CI upper 95% CI\n    0    163       0 1.000000 0.0000000     1.000000     1.000000\n   10     91      19 0.854459 0.0312922     0.780167     0.905150\n   20     48      12 0.706626 0.0470417     0.603127     0.787820\n   30     19       8 0.538829 0.0643576     0.405380     0.654770\n   40      5       2 0.420960 0.0957773     0.234889     0.596449\n   50      1       1 0.336768 0.1074316     0.144691     0.541862\n\nCall:\nsurvdiff(formula = Surv(time, happened) ~ place, data = df)\n\n                       N Observed Expected (O-E)^2/E (O-E)^2/V\nplace=Côte d'Ivoire  218       70  63.1011  0.754266  1.183071\nplace=Sud            219       63  60.1315  0.136836  0.208915\nplace=The \"old\" town 163       42  51.7674  1.842896  2.624926\n\n Chisq= 2.7  on 2 degrees of freedom, p= 0.2538 \n",
