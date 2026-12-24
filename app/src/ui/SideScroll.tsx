@@ -23,9 +23,10 @@ export function SideScroll({ label, children, className }: { label: string; chil
       const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
       setEdges((was) => (was.left === left && was.right === right ? was : { left, right }));
     };
-    measure();
     el.addEventListener('scroll', measure, { passive: true });
+    // The observer calls once at the start too, for every box on the page together, where measuring each here would lay the page out once for each.
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (!observer) measure();
     observer?.observe(el);
     if (el.firstElementChild) observer?.observe(el.firstElementChild);
     return () => {

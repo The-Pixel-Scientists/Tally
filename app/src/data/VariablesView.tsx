@@ -5,7 +5,7 @@
 // described together or put in a folder, from a bar that is there only while
 // any is (#402).
 
-import { useRef, useState } from 'react';
+import { memo, startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useStore } from '../app/store.tsx';
 
@@ -16,6 +16,7 @@ import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
 import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
+import { useSteady } from '../ui/useSteady.ts';
 import { FolderDialog } from './FolderDialog.tsx';
 import { folderNames, inFolders } from './folders.ts';
 import { SeveralEditor } from './SeveralEditor.tsx';
@@ -40,15 +41,96 @@ const COLUMNS: { key: string; label: string; end?: boolean; value?: (v: Variable
   { key: 'range', label: msg('Range') },
 ];
 
-export function VariablesView({ file }: { file: DataFile }) {
+const box = 'size-4 cursor-pointer accent-(--color-accent)';
+
+interface RowProps {
+  v: Variable;
+  shortName: string;
+  ticked: boolean;
+  onTick: (name: string, on: boolean, upTo: boolean) => void;
+  onEdit: (name: string) => void;
+}
+
+/** One variable. Kept as it was drawn until something of its own changes: a survey can have a thousand, and each tick would draw them all. */
+const Row = memo(function Row({ v, shortName, ticked, onTick, onEdit }: RowProps) {
   const measureWords = useMeasureWords();
+  const labels = Object.entries(v.values);
+  return (
+    <tr className={cx('align-top', ticked ? 'bg-accent-soft' : 'hover:bg-canvas')}>
+      <td className="border-b border-divider py-2 pr-3">
+        <input
+          type="checkbox"
+          aria-label={t('Tick {name}', { name: v.name })}
+          checked={ticked}
+          onChange={(e) => onTick(v.name, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)}
+          className={cx(box, 'mt-0.5 block')}
+        />
+      </td>
+      <th scope="row" className="border-b border-divider py-2 pr-3 text-left font-semibold">
+        <button
+          type="button"
+          onClick={() => onEdit(v.name)}
+          title={v.name.length > 32 ? v.name : undefined}
+          // A long name (up to 60 characters) is cut short here, so it cannot push the other columns off the page.
+          className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+        >
+          <span aria-hidden={v.name.length > 32 || undefined}>{shortName}</span>
+          {v.name.length > 32 && <span className="sr-only">{v.name}</span>}
+          <span className="sr-only">{t(', change its description')}</span>
+        </button>
+      </th>
+      <td className="max-w-96 min-w-48 border-b border-divider px-3 py-2">
+        {v.label ? (
+          <span className="line-clamp-3" title={v.label.length > 120 ? v.label : undefined}>
+            {v.label}
+          </span>
+        ) : (
+          <span className="text-muted">{t('None')}</span>
+        )}
+      </td>
+      <td className="border-b border-divider px-3 py-2">{tr(typeWords[v.type])}</td>
+      <td className="border-b border-divider px-3 py-2">
+        <span className="inline-flex items-center gap-1.5">
+          <MeasureIcon measure={v.measure} className="text-ink" />
+          <span aria-hidden="true">{measureWords[v.measure]}</span>
+        </span>
+      </td>
+      <td className="max-w-72 border-b border-divider px-3 py-2">
+        {labels.length === 0 ? (
+          <span className="text-muted">{t('None')}</span>
+        ) : (
+          <span className="line-clamp-2">
+            {labels.map(([value, label], i) => (
+              <span key={value}>
+                <span className="text-muted">{value}</span> {label}
+                {i < labels.length - 1 && ', '}
+              </span>
+            ))}
+          </span>
+        )}
+      </td>
+      <td className="border-b border-divider px-3 py-2 text-right">{counted(v).valid.toLocaleString(locale())}</td>
+      <td className="border-b border-divider px-3 py-2 text-right">{counted(v).distinct.toLocaleString(locale())}</td>
+      <td className="border-b border-divider px-3 py-2 whitespace-nowrap text-muted">
+        {rangeWords(v)}
+      </td>
+    </tr>
+  );
+});
+
+/** How many variables are drawn at once, and how many more at a time after that. */
+const FIRST = 60;
+const MORE = 120;
+
+export function VariablesView({ file }: { file: DataFile }) {
   const [editing, setEditing] = useState<string | null>(null);
   const variable = file.variables.find((v) => v.name === editing);
   const [sort, setSort] = useState<Sort | null>(null);
   const column = COLUMNS.find((c) => c.key === sort?.key);
   const { finding, setFinding, mode } = useStore();
   const [query, setQuery] = useState('');
-  const words = finding ? query.trim().toLowerCase() : '';
+  const asked = useDeferredValue(query); // so that typing never waits for the list
+  const words = finding ? asked.trim().toLowerCase() : '';
   const listed = sort && column ? sortPositions(file.variables.length, (i) => column.value?.(file.variables[i]!), sort.dir).map((i) => file.variables[i]!) : file.variables;
   const shown = words ? listed.filter((v) => v.name.toLowerCase().includes(words) || v.label.toLowerCase().includes(words) || v.folder?.toLowerCase().includes(words)) : listed;
   const folders = inFolders(shown);
@@ -56,10 +138,14 @@ export function VariablesView({ file }: { file: DataFile }) {
   // The folders closed here. What is searched for shows wherever it is.
   const [shut, setShut] = useState<{ file: string; names: Set<string | null> }>({ file: file.id, names: new Set() });
   const closed = foldered && !words && shut.file === file.id ? shut.names : new Set<string | null>();
-  const names = file.variables.map((v) => v.name);
+  const short = useMemo(() => {
+    const names = file.variables.map((v) => v.name);
+    return new Map(names.map((n) => [n, cutApart(n, names, 32)]));
+  }, [file.variables]);
 
   const [ticks, setTicks] = useState<{ file: string; names: Set<string> }>({ file: file.id, names: new Set() });
   const ticked = ticks.file === file.id ? file.variables.filter((v) => ticks.names.has(v.name)) : [];
+  const isTicked = new Set(ticked);
   const tick = (which: string[], on: boolean) => {
     const next = new Set(ticked.map((v) => v.name));
     for (const n of which) if (on) next.add(n); else next.delete(n);
@@ -74,81 +160,26 @@ export function VariablesView({ file }: { file: DataFile }) {
     setQuery('');
     all.current?.focus();
   };
-  const every = shown.length > 0 && shown.every((v) => ticked.includes(v));
-  const box = 'size-4 cursor-pointer accent-(--color-accent)';
-
-  const row = (v: Variable) => {
-    const labels = Object.entries(v.values);
-    return (
-      <tr key={v.name} className={cx('align-top', ticked.includes(v) ? 'bg-accent-soft' : 'hover:bg-canvas')}>
-        <td className="border-b border-divider py-2 pr-3">
-          <input
-            type="checkbox"
-            aria-label={t('Tick {name}', { name: v.name })}
-            checked={ticked.includes(v)}
-            onChange={(e) => {
-              // With Shift, all from the last one ticked to this one, as they are listed.
-              const list = folders.flatMap((f) => (closed.has(f.name) ? [] : f.variables.map((x) => x.name)));
-              const from = (e.nativeEvent as MouseEvent).shiftKey && lastTicked.current ? list.indexOf(lastTicked.current) : -1;
-              const at = list.indexOf(v.name);
-              tick(from < 0 ? [v.name] : list.slice(Math.min(from, at), Math.max(from, at) + 1), e.target.checked);
-              lastTicked.current = v.name;
-            }}
-            className={cx(box, 'mt-0.5 block')}
-          />
-        </td>
-        <th scope="row" className="border-b border-divider py-2 pr-3 text-left font-semibold">
-          <button
-            type="button"
-            onClick={() => setEditing(v.name)}
-            title={v.name.length > 32 ? v.name : undefined}
-            // A long name (up to 60 characters) is cut short here, so it cannot push the other columns off the page.
-            className="-mx-1 block max-w-64 truncate rounded-sm px-1 text-left text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
-          >
-            <span aria-hidden={v.name.length > 32 || undefined}>{cutApart(v.name, names, 32)}</span>
-            {v.name.length > 32 && <span className="sr-only">{v.name}</span>}
-            <span className="sr-only">{t(', change its description')}</span>
-          </button>
-        </th>
-        <td className="max-w-96 min-w-48 border-b border-divider px-3 py-2">
-          {v.label ? (
-            <span className="line-clamp-3" title={v.label.length > 120 ? v.label : undefined}>
-              {v.label}
-            </span>
-          ) : (
-            <span className="text-muted">{t('None')}</span>
-          )}
-        </td>
-        <td className="border-b border-divider px-3 py-2">{tr(typeWords[v.type])}</td>
-        <td className="border-b border-divider px-3 py-2">
-          <span className="inline-flex items-center gap-1.5">
-            <MeasureIcon measure={v.measure} className="text-ink" />
-            <span aria-hidden="true">{measureWords[v.measure]}</span>
-          </span>
-        </td>
-        <td className="max-w-72 border-b border-divider px-3 py-2">
-          {labels.length === 0 ? (
-            <span className="text-muted">{t('None')}</span>
-          ) : (
-            <span className="line-clamp-2">
-              {labels.map(([value, label], i) => (
-                <span key={value}>
-                  <span className="text-muted">{value}</span> {label}
-                  {i < labels.length - 1 && ', '}
-                </span>
-              ))}
-            </span>
-          )}
-        </td>
-        <td className="border-b border-divider px-3 py-2 text-right">{counted(v).valid.toLocaleString(locale())}</td>
-        <td className="border-b border-divider px-3 py-2 text-right">{counted(v).distinct.toLocaleString(locale())}</td>
-        <td className="border-b border-divider px-3 py-2 whitespace-nowrap text-muted">
-          {rangeWords(v)}
-        </td>
-      </tr>
-    );
+  const tickRow = (name: string, on: boolean, upTo: boolean) => {
+    // With Shift, all from the last one ticked to this one, as they are listed.
+    const list = folders.flatMap((f) => (closed.has(f.name) ? [] : f.variables.map((x) => x.name)));
+    const from = upTo && lastTicked.current ? list.indexOf(lastTicked.current) : -1;
+    const at = list.indexOf(name);
+    tick(from < 0 ? [name] : list.slice(Math.min(from, at), Math.max(from, at) + 1), on);
+    lastTicked.current = name;
   };
+  const onTick = useSteady(tickRow);
 
+  // The first screenful is there at once, and the rest come a few at a time, so that a long list never holds the window up.
+  const [drawn, setDrawn] = useState({ file: file.id, rows: FIRST });
+  const most = drawn.file === file.id ? drawn.rows : FIRST;
+  const waiting = shown.length > most;
+  useEffect(() => {
+    if (waiting) startTransition(() => setDrawn({ file: file.id, rows: most + MORE }));
+  }, [waiting, most, file.id]);
+  let room = most;
+
+  const every = shown.length > 0 && shown.every((v) => isTicked.has(v));
   return (
     <>
       {finding && (
@@ -170,7 +201,7 @@ export function VariablesView({ file }: { file: DataFile }) {
             className={cx(findField, 'w-80 max-w-full')}
           />
           <p role="status" className={cx('min-w-0 flex-1 text-sm', words && shown.length === 0 ? 'font-medium text-danger' : 'text-muted')}>
-            {words && (shown.length === 0 ? t('No variable has that in its name or label') : t('{n} of {total} variables', { n: shown.length, total: names.length }))}
+            {words && (shown.length === 0 ? t('No variable has that in its name or label') : t('{n} of {total} variables', { n: shown.length, total: file.variables.length }))}
           </p>
           <button type="button" onClick={close} className="inline-flex min-h-control min-w-control items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink">
             <Icon name="close" className="size-3.5" />
@@ -187,7 +218,7 @@ export function VariablesView({ file }: { file: DataFile }) {
                 <input
                   ref={(el) => {
                     all.current = el;
-                    if (el) el.indeterminate = !every && shown.some((v) => ticked.includes(v));
+                    if (el) el.indeterminate = !every && shown.some((v) => isTicked.has(v));
                   }}
                   type="checkbox"
                   aria-label={words ? t('Tick every variable listed') : t('Tick every variable')}
@@ -205,8 +236,10 @@ export function VariablesView({ file }: { file: DataFile }) {
           </thead>
           {folders.map((folder) => {
             const shut = closed.has(folder.name);
-            const inIt = folder.variables.filter((v) => ticked.includes(v)).length;
+            const inIt = folder.variables.filter((v) => isTicked.has(v)).length;
             const title = folder.name ?? t('In no folder');
+            const before = room;
+            if (!shut) room = Math.max(0, room - folder.variables.length);
             return (
               <tbody key={folder.name ?? ''}>
                 {foldered && (
@@ -244,7 +277,7 @@ export function VariablesView({ file }: { file: DataFile }) {
                     </th>
                   </tr>
                 )}
-                {!shut && folder.variables.map(row)}
+                {!shut && folder.variables.slice(0, before).map((v) => <Row key={v.name} v={v} shortName={short.get(v.name)!} ticked={isTicked.has(v)} onTick={onTick} onEdit={setEditing} />)}
               </tbody>
             );
           })}

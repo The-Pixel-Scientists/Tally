@@ -4,7 +4,7 @@
 // right in tabular numerals, a merged first column, totals ruled off, and the
 // group a crosstab's columns belong to spanning them.
 
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Icon } from '../ui/icons.tsx';
 import { copyTable } from './tableCopy.ts';
@@ -25,7 +25,7 @@ const WRAP = {
 };
 
 export function ResultTable({ block }: { block: TableBlock }) {
-  const cells = tableCells(block);
+  const cells = useMemo(() => tableCells(block), [block]);
   const [sort, setSort] = useState<Sort | null>(null);
   const sortable = canSort(block);
   const order = sortable && sort ? sortedRows(block, sort) : block.rows.map((_, r) => r);
@@ -48,7 +48,7 @@ export function ResultTable({ block }: { block: TableBlock }) {
     const view = cell?.closest('table')?.parentElement;
     if (names < 2 || !cell || !second || !view || typeof ResizeObserver === 'undefined') return setBeside(null);
     const look = () => setBeside(cell.offsetWidth + second.offsetWidth <= view.clientWidth / 2 ? cell.offsetWidth : null);
-    look();
+    // The observer calls once at the start too, before anything is painted, and for all the tables of a Report together.
     const watch = new ResizeObserver(look);
     for (const element of [cell, second, view]) watch.observe(element);
     return () => watch.disconnect();

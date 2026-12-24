@@ -5,8 +5,9 @@
 // Items move with their up and down buttons or Alt+Up and Alt+Down; another
 // file's Report can be run again on this one.
 
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 
 import { learnt } from '../app/hints.ts';
 import { cx } from '../fairfold/cx.ts';
@@ -16,6 +17,7 @@ import { useStore } from '../app/store.tsx';
 import { isResult } from '../engine/types.ts';
 import type { OutputItem, OwnItem, Result } from '../engine/types.ts';
 import { Icon } from '../ui/icons.tsx';
+import { useSteady } from '../ui/useSteady.ts';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
 import { LayoutMenu } from './LayoutMenu.tsx';
@@ -25,6 +27,9 @@ import { ResultCard } from './ResultCard.tsx';
 import { useMade, writingAt } from './writing.ts';
 import type { Place } from './writing.ts';
 import { ENGINE_LANGUAGE, plural, t } from '../i18n/index.ts';
+
+/** How many results a long Report shows in its first drawing. */
+const FIRST = 8;
 
 export function ReportWorkspace() {
   const { output, results, file, focusResult, deleteResult, setWorkspace, addToReport, editReportItem, moveReportItem, moveReportSection, outOfDate, runAgain } = useStore();
@@ -51,6 +56,11 @@ export function ReportWorkspace() {
   const adder = useRef<HTMLButtonElement | null>(null);
   // The result in view: the last one whose top has passed the top of the report.
   const [current, setCurrent] = useState<string | null>(focusResult);
+  // A long Report shows its first results at once and draws the rest straight after, giving way to whatever the reader does meanwhile.
+  const [whole, setWhole] = useState(() => focusResult !== null || output.length <= FIRST);
+  useEffect(() => {
+    if (!whole) startTransition(() => setWhole(true));
+  }, [whole]);
 
   const follow = useCallback(() => {
     const box = scroller.current;
@@ -64,7 +74,8 @@ export function ReportWorkspace() {
     // At the very end, the last result is the one being read.
     if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) seen = output.at(-1)?.id ?? seen;
     setCurrent(seen);
-  }, [output]);
+    // whole: once the rest is drawn, the end of the Report is further down.
+  }, [output, whole]);
 
   useEffect(() => {
     const box = scroller.current;
@@ -88,7 +99,7 @@ export function ReportWorkspace() {
     el?.scrollIntoView({ block: 'start' });
     el?.focus({ preventScroll: true });
     setCurrent(focusResult);
-  }, [focusResult, results.length]);
+  }, [focusResult, results.length, whole]);
 
   function remove(id: string) {
     const at = output.findIndex((r) => r.id === id);
@@ -106,6 +117,7 @@ export function ReportWorkspace() {
   }, [output.length]);
 
   function jump(id: string) {
+    if (!whole) flushSync(() => setWhole(true));
     const el = cards.current.get(id);
     el?.scrollIntoView({ block: 'start' });
     el?.focus({ preventScroll: true });
@@ -140,6 +152,17 @@ export function ReportWorkspace() {
 
   const label = (item: OutputItem) => (isResult(item) ? item.title : item.kind === 'heading' ? t('the heading “{text}”', { text: item.text }) : t('the note'));
 
+  const onSaveNew = useSteady(async (text: string) => {
+    if (!adding) return false;
+    const id = made !== undefined ? made : (await addToReport(adding.kind, text, adding.after ?? undefined))?.id;
+    if (id === undefined || (made !== undefined && !(await editReportItem(id, { text })))) return false;
+    setAdding(null);
+    // The new item goes to the top when it was asked for there.
+    if (made === undefined && adding.after === null && output.length > 0) await moveReportItem(id, 0);
+    requestAnimationFrame(() => cards.current.get(id)?.focus());
+    return true;
+  });
+
   const composer = adding && (
     <div className="rounded-lg border border-edge bg-surface px-7 py-5">
       <TextEditor
@@ -147,21 +170,65 @@ export function ReportWorkspace() {
         lines={adding.kind === 'heading' ? 'one' : 'many'}
         saveLabel={adding.kind === 'heading' ? t('Add the heading') : t('Add the note')}
         place={adding}
-        onSave={async (text) => {
-          const id = made !== undefined ? made : (await addToReport(adding.kind, text, adding.after ?? undefined))?.id;
-          if (id === undefined || (made !== undefined && !(await editReportItem(id, { text })))) return false;
-          setAdding(null);
-          // The new item goes to the top when it was asked for there.
-          if (made === undefined && adding.after === null && output.length > 0) await moveReportItem(id, 0);
-          requestAnimationFrame(() => cards.current.get(id)?.focus());
-          return true;
-        }}
+        onSave={onSaveNew}
         onCancel={() => {
           setAdding(null);
           adder.current?.focus();
         }}
       />
     </div>
+  );
+
+  // The button pressed goes once nothing is out of date, so the keyboard moves to what was run.
+  async function runOne(id: string) {
+    await runAgain([id]);
+    requestAnimationFrame(() => cards.current.get(id)?.focus({ preventScroll: true }));
+  }
+
+  const numbers = useMemo(() => new Map(results.map((r, at) => [r.id, at + 1])), [results]);
+  const onMove = useSteady(move);
+  const onRemove = useSteady(remove);
+  const onKey = useSteady(onItemKey);
+  const onAgain = useSteady(runOne);
+  // The list is drawn again when something in it changes, and not each time the outline follows the reader: a Report can hold a hundred results.
+  const items = useMemo(
+    () =>
+      (whole ? output : output.slice(0, FIRST)).map((r, at) => {
+        if (r.id === made) return null;
+        const tools = (
+          <>
+            <LeaveOutButton id={r.id} name={label(r)} leftOut={!!r.left_out} />
+            {r.kind === 'heading' && <SectionButtons name={r.text} items={output} id={r.id} onMove={(to) => onMove(r.id, to, true)} />}
+            <MoveButtons name={label(r)} at={at} count={output.length} onMove={(to) => onMove(r.id, to)} />
+          </>
+        );
+        const keep = (el: HTMLElement | null) => {
+          if (el) cards.current.set(r.id, el);
+          else cards.current.delete(r.id);
+        };
+        return (
+          <Fragment key={r.id}>
+            {r.left_out && <LeftOutNote />}
+            {isResult(r) ? (
+              <ResultCard result={r} highlight={r.id === focusResult} onDelete={() => onRemove(r.id)} tools={tools} since={outOfDate[r.id]} onAgain={() => onAgain(r.id)} ref={keep} onKeyDown={(e) => onKey(e, r.id)} />
+            ) : (
+              <section
+                ref={keep}
+                id={`result-${r.id}`}
+                tabIndex={-1}
+                aria-label={r.kind === 'heading' ? r.text : t('Your note')}
+                onKeyDown={(e) => onKey(e, r.id)}
+                className="scroll-mt-6 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-accent-soft"
+              >
+                <OwnItemView item={r} tools={tools} onDelete={() => onRemove(r.id)} />
+              </section>
+            )}
+            {adding?.after === r.id && composer}
+          </Fragment>
+        );
+      }),
+    // composer is made of adding, made and output, and label only of what it is given.
+    [output, whole, results, adding, made, outOfDate, focusResult, onMove, onRemove, onKey, onAgain],
   );
 
   if (output.length === 0) {
@@ -181,17 +248,11 @@ export function ReportWorkspace() {
     );
   }
 
-  const count = output.length;
   const resultCount = results.length;
   const leftOut = output.filter((r) => r.left_out).length;
   const old = results.filter((r) => outOfDate[r.id]);
   const again = old.filter((r) => !r.plugin);
 
-  // The button pressed goes once nothing is out of date, so the keyboard moves to what was run.
-  async function runOne(id: string) {
-    await runAgain([id]);
-    requestAnimationFrame(() => cards.current.get(id)?.focus({ preventScroll: true }));
-  }
   async function runAll() {
     if (runningAll) return;
     setRunningAll(true);
@@ -244,40 +305,7 @@ export function ReportWorkspace() {
             </Notice>
           )}
           {adding?.after === null && composer}
-          {output.map((r, at) => {
-            if (r.id === made) return null;
-            const tools = (
-              <>
-                <LeaveOutButton id={r.id} name={label(r)} leftOut={!!r.left_out} />
-                {r.kind === 'heading' && <SectionButtons name={r.text} items={output} id={r.id} onMove={(to) => move(r.id, to, true)} />}
-                <MoveButtons name={label(r)} at={at} count={count} onMove={(to) => move(r.id, to)} />
-              </>
-            );
-            const keep = (el: HTMLElement | null) => {
-              if (el) cards.current.set(r.id, el);
-              else cards.current.delete(r.id);
-            };
-            return (
-              <Fragment key={r.id}>
-                {r.left_out && <LeftOutNote />}
-                {isResult(r) ? (
-                  <ResultCard result={r} highlight={r.id === focusResult} onDelete={() => remove(r.id)} tools={tools} since={outOfDate[r.id]} onAgain={() => runOne(r.id)} ref={keep} onKeyDown={(e) => onItemKey(e, r.id)} />
-                ) : (
-                  <section
-                    ref={keep}
-                    id={`result-${r.id}`}
-                    tabIndex={-1}
-                    aria-label={r.kind === 'heading' ? r.text : t('Your note')}
-                    onKeyDown={(e) => onItemKey(e, r.id)}
-                    className="scroll-mt-6 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-accent-soft"
-                  >
-                    <OwnItemView item={r} tools={tools} onDelete={() => remove(r.id)} />
-                  </section>
-                )}
-                {adding?.after === r.id && composer}
-              </Fragment>
-            );
-          })}
+          {items}
         </div>
       </div>
       <nav ref={outline} tabIndex={-1} aria-label={t('Results')} className="hidden outline-none w-60 shrink-0 flex-col gap-1 overflow-y-auto border-l border-divider px-3 py-5 xl:flex">
@@ -313,7 +341,7 @@ export function ReportWorkspace() {
                   }}
                   className={cx('flex gap-2 rounded-md px-2 py-1.5 text-sm text-ink no-underline hover:bg-sunken hover:text-ink', r.id === current && 'bg-accent-soft font-semibold')}
                 >
-                  <span className="w-4 text-right text-muted">{results.indexOf(r) + 1}</span>
+                  <span className="w-4 text-right text-muted">{numbers.get(r.id)}</span>
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span lang={ENGINE_LANGUAGE}>{r.title}</span>
                     {/* Two results of one kind tell apart by what they were run on (#282). */}

@@ -64,6 +64,19 @@ describe('The Report', () => {
     expect(links.find((t) => t.includes('Crosstabs'))).toMatch(/Crosstabs.+,/);
   });
 
+  it('draws all of a long Report, and goes from its outline to a part not drawn yet', async () => {
+    const { user } = await openReport(async (engine) => {
+      for (let i = 1; i <= 30; i++) await engine.addToOutput(FILE, { kind: 'heading', text: `Part ${i}` });
+    });
+    const outline = screen.getByRole('navigation', { name: 'Results' });
+    fireEvent.click(within(outline).getByRole('link', { name: 'Part 30' }));
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Part 30' }));
+    expect(screen.getAllByRole('region', { name: /^Part / })).toHaveLength(30);
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    await waitFor(() => expect(within(outline).getAllByRole('link').map((a) => a.textContent).slice(-2)).toEqual(['Part 30', 'Part 29']));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Part 30' })));
+  });
+
   it('says which results are out of date, and runs them again in their places (#399)', async () => {
     const SINCE = 'The file has changed since this was run: the filter is now age > 30.';
     let old: Record<string, string> = {};
