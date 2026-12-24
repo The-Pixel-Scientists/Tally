@@ -107,3 +107,23 @@ def test_a_survey_that_was_opened_grows_the_same_way(client):
 def test_cells_are_read_as_a_spreadsheet_copies_them():
     assert cells_of('a\t"b\tc"\n\t\nd\n') == [["a", "b\tc"], ["", ""], ["d"]]
     assert cells_of("one, two") == [["one, two"]] and cells_of(" \n") == []
+
+
+def test_true_typed_for_one_case_is_true_of_that_case_alone(client):
+    fid = client.post("/files/paste", json={"text": "n\n" + "\n".join(map(str, range(20))), "name": "longer"}).json()["file"]["id"]
+    put(client, f"/files/{fid}", 3, 1, value="TRUE")
+    names, rows = held(client, f"/files/{fid}")
+    assert [r[1] for r in rows] == [None] * 3 + [1.0] + [None] * 16
+
+
+def test_what_was_said_of_a_variable_before_it_held_anything_stays(client, new):
+    client.post(f"{new}/transform", json={"op": "variable", "name": "var1", "missing": [99]})
+    for row, value in enumerate(["99", "4", "5"]):
+        put(client, new, row, 0, value=value)
+    var = client.get(new).json()["file"]["variables"][0]
+    assert (var["missing"], var["stats"]["said"]["valid"]) == ([99.0], 2)
+    put(client, new, 0, 1, value="7")
+    client.post(f"{new}/transform", json={"op": "cells", "cells": [{"row": 0, "var": "var2", "value": ""}]})
+    client.post(f"{new}/transform", json={"op": "variable", "name": "var2", "measure": "scale"})
+    put(client, new, 0, 1, value="2")
+    assert client.get(new).json()["file"]["variables"][1]["measure"] == "scale"

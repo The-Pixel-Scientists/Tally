@@ -68,9 +68,22 @@ def cases(files: Files, meta: dict, names: list[str], in_order: bool = False) ->
     return _kept((files.data_key(meta), tuple(names), in_order), meta.get("tag"), work)
 
 
+# Analyses whose figures go by the order of the cases: runs of them, random draws that fall on other cases, or
+# cases named by their numbers. For some it is one option's doing (its default beside it).
+BY_ORDER = {"runs_test", "mediation", "kmeans", "tree", "discriminant", "multiple_imputation", "propensity", "meta_analysis"}
+BY_ORDER_WITH = {"regression_linear": ("diagnostics", True), "explore": ("extremes", False)}
+
+
 def _by_order(result: dict) -> bool:
-    """A series with no variable for its time goes by the order of the cases."""
-    slots = (result.get("spec") or {}).get("slots") or {}
+    """Whether sorting the file changes the result. A series with no
+    variable for its time goes by the order of the cases too."""
+    spec, proc = result.get("spec") or {}, result.get("procedure")
+    if proc in BY_ORDER:
+        return True
+    if proc in BY_ORDER_WITH:
+        option, usual = BY_ORDER_WITH[proc]
+        return bool((spec.get("options") or {}).get(option, usual))
+    slots = spec.get("slots") or {}
     return "series" in slots and not slots.get("time")
 
 

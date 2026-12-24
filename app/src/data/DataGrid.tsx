@@ -61,11 +61,11 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
   // Typed and on their way to the engine, by row and column: shown at once, so that typing never waits.
   const [typed, setTyped] = useState<Map<string, string>>(new Map());
   const sending = useRef<{ last: Promise<unknown>; left: number }>({ last: Promise.resolve(), left: 0 });
-  const change = useRef(transform);
-  change.current = transform;
   /** The column a run of Tabs began in, where Enter goes back to, as in a spreadsheet. */
   const tabbedFrom = useRef<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const now = useRef(file.id);
+  now.current = file.id;
   const cols = file.variables.map((v) => v.name);
   const blank = file.source.kind === 'blank';
   const shownRows = file.rows + (sort ? 0 : blank ? Math.max(1, SHEET.rows - file.rows) : 1);
@@ -181,6 +181,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
       if (across && (toR !== r || toC !== c) && (isNew(toR, toC) || loadedAt(toR, toC))) setEditing({ text: raw(toR, toC), whole: true });
     };
     if (text.trim() === was.trim()) return goOn();
+    // What is typed belongs to this file, whichever is open by the time its turn comes: this transform is the file's own.
     // A cell with nothing in it may be of a case or a variable still to be made. In a sorted view there are none, and a row is not its case.
     const body = was === '' && !sort ? { op: 'cells', at: { row: r, column: c }, value: text } : { op: 'cells', cells: [{ row: caseOf(r) - 1, var: name, value: text }] };
     const v = file.variables[c];
@@ -188,8 +189,9 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     if (!open && v.type !== 'text' && !plain(text)) {
       setSaving(true);
       await sending.current.last;
-      const ok = await change.current(body, { quiet: was === '' });
+      const ok = await transform(body, { quiet: was === '' });
       setSaving(false);
+      if (now.current !== file.id) return; // another file has been opened since
       if (ok) goOn();
       else setEditing({ text });
       return;
@@ -198,7 +200,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     setTyped((m) => new Map(m).set(key, text));
     sending.current.left += 1;
     sending.current.last = sending.current.last
-      .then(() => change.current(body, { quiet: was === '' }))
+      .then(() => transform(body, { quiet: was === '' }))
       .then((ok) => {
         sending.current.left -= 1;
         if (ok) return;
@@ -212,7 +214,7 @@ export function DataGrid({ file, labels }: { file: DataFile; labels: boolean }) 
     if (sort) return void say(t('Put the cases back in file order first: press the sorted heading until its arrow goes.'));
     setSaving(true);
     await sending.current.last;
-    const ok = await change.current({ op: 'cells', at: { row: active[0], column: active[1] }, text });
+    const ok = await transform({ op: 'cells', at: { row: active[0], column: active[1] }, text });
     setSaving(false);
     // A table of its own, pasted while the grid had the keyboard: its headings are not values of these variables.
     if (!ok && looksLikeTable(text)) say(t('What you copied looks like a table of its own.'), 'neutral', { action: { label: t('Open it as a new file'), run: () => void pasteTable(text) } });

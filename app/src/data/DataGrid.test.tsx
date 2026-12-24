@@ -40,7 +40,8 @@ beforeEach(() => {
 
 function start() {
   const engine = recordedEngine(recording as unknown as Recording);
-  const transform = vi.spyOn(engine, 'transform');
+  const does = engine.transform.bind(engine);
+  const transform = vi.spyOn(engine, 'transform').mockImplementation(does);
   render(<App engine={engine} />);
   return { engine, transform };
 }
@@ -170,6 +171,26 @@ describe('Typing and pasting', () => {
     // The recorded answers cannot add a variable, which stands in for any refusal.
     expect(await screen.findByText(/add cases or variables/)).toBeTruthy();
     expect(screen.queryByText('5', { selector: '[role=gridcell] span' })).toBeNull();
+  });
+
+  it('saves what was typed in the file it was typed in, though another has been opened since', async () => {
+    const user = userEvent.setup();
+    const { transform } = start();
+    const grid = await screen.findByRole('grid');
+    await loaded();
+    let answer = () => {};
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    const real = transform.getMockImplementation()!;
+    transform.mockImplementationOnce(async (...asked) => slow.then(() => real(...asked)));
+    grid.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}31{Enter}32{Enter}');
+    expect(transform).toHaveBeenCalledTimes(1);
+    await user.upload(document.querySelector<HTMLInputElement>('input[type=file]')!, new File(['one,two,three,four\n1,2,3,4\n'], 'small.csv', { type: 'text/csv' }));
+    expect(await screen.findByRole('heading', { name: 'small', level: 1 })).toBeTruthy();
+    answer();
+    await waitFor(() => expect(transform).toHaveBeenCalledTimes(2));
+    expect(transform.mock.calls[1]![0]).toBe(transform.mock.calls[0]![0]);
+    expect(screen.getByRole('heading', { name: 'small', level: 1 })).toBeTruthy();
   });
 
   it('sends a block copied from a spreadsheet to the cell it is on, whole', async () => {

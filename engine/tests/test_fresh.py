@@ -2,9 +2,12 @@
 
 import pytest
 
-from conftest import data
+from conftest import Study, data
 from test_bygroup import ran, report_on, tables
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
+from test_sketch import RUNS, frame  # noqa: F401  (frame is a fixture)
+
+from tally_engine import fresh
 
 
 def told(client, url):
@@ -120,3 +123,30 @@ def test_results_kept_before_this_was_noted_still_tell_of_the_filter(client, kep
     item.pop("seen")
     meta = {**client.get(url).json()["file"], "filter": {"expr": "age > 3"}}
     assert changed(None, meta, item) == ["the filter is now age > 3"]
+
+
+def told_by_order(files, frame, proc, spec):
+    """What changes when the same cases stand in another order, and whether the result says it goes by the order."""
+    slots, options = spec if isinstance(spec, tuple) else (spec, {})
+    one, other = (Study(files, df).run(proc, options, **slots).result for df in (frame, frame.sample(frac=1, random_state=2).reset_index(drop=True)))
+
+    def figures(x):
+        return [y for v in (x.values() if isinstance(x, dict) else x) for y in figures(v)] if isinstance(x, (dict, list)) else [x]
+
+    a, b = (figures([block for block in r["blocks"] if block["type"] == "table"]) for r in (one, other))
+    close = len(a) == len(b) and all(x == y or (isinstance(x, float) and isinstance(y, float) and abs(x - y) <= 1e-5 * max(1, abs(x))) for x, y in zip(a, b))
+    return not close, fresh._by_order(one)
+
+
+@pytest.mark.parametrize("proc", RUNS)
+def test_a_result_that_goes_by_the_order_of_the_cases_says_so(files, frame, proc):
+    changes, says = told_by_order(files, frame, proc, RUNS[proc])
+    assert says or not changes
+
+
+def test_a_sort_is_told_only_where_it_matters(client):
+    url = report_on(client)
+    runs = ran(client, url, "runs_test", vars=["score1"])["id"]
+    ran(client, url, "means", vars=["score1"], by=["region"])
+    change(client, url, op="sort", by=[{"var": "score1", "dir": "asc"}])
+    assert told(client, url) == {runs: SINCE + "the cases are in another order."}

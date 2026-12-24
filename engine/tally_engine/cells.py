@@ -75,7 +75,7 @@ def _named(rows: list[list[str]], width: int) -> bool:
 
 def _free(var: dict, column: pd.Series) -> bool:
     """A variable that holds nothing and says nothing of what it will hold."""
-    return var["type"] == "number" and not var.get("values") and bool(column.isna().all())
+    return var["type"] == "number" and not any(var.get(k) for k in ("values", "missing", "missing_range")) and bool(column.isna().all())
 
 
 def _read(values: list[str]) -> tuple[pd.Series, dict]:
@@ -85,8 +85,10 @@ def _read(values: list[str]) -> tuple[pd.Series, dict]:
     write.writerow(["case", "value"])
     write.writerows([i, v] for i, v in enumerate(values, 1))
     table = textfiles.look_at_text(typed.getvalue())
-    df = maybe_dates(table.read())
-    return df["value"].reset_index(drop=True), dict(table.known.get("value") or {})
+    got = maybe_dates(table.read())["value"].reset_index(drop=True)
+    if pd.api.types.is_bool_dtype(got):         # TRUE and FALSE: as numbers, which can be missing in the other cases
+        got = got.astype("float64")
+    return got, dict(table.known.get("value") or {})
 
 
 def put(meta: dict, df: pd.DataFrame, at: dict, rows: list[list[str]], pasted: bool) -> dict:
@@ -127,6 +129,8 @@ def put(meta: dict, df: pd.DataFrame, at: dict, rows: list[list[str]], pasted: b
             filled.iloc[row:row + len(rows)] = got.to_numpy()
             old = info.get(name) or {}
             known[name] = {**{k: old[k] for k in ("label",) if old.get(k)}, **told}
+            if old and old["measure"] != _guess(old, column) and not (old["measure"] == "scale" and not pd.api.types.is_numeric_dtype(got)):
+                known[name]["measure"] = old["measure"]         # chosen before anything was typed
             if heads and (name not in info or OWN_NAME.match(name)):
                 renamed[name], label = name_and_label(heads[j], taken)
                 if label:
