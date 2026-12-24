@@ -31,9 +31,17 @@ def spread(X: np.ndarray, w=None) -> tuple[np.ndarray, np.ndarray]:
     return m, n / (n - 1) * (D * p[:, None]).T @ D
 
 
+def together(S: np.ndarray) -> float:
+    """The variance of the items' total, from their covariance matrix. Items
+    that cancel each other out, as an item and its own reverse, leave a total
+    that never varies: exactly 0, not what rounding makes of it."""
+    total = float(S.sum())
+    return total if total > 1e-12 * float(np.trace(S)) else 0.0
+
+
 def cronbach(S: np.ndarray) -> float:
     """Cronbach's alpha from the items' covariance matrix."""
-    k, total = len(S), S.sum()
+    k, total = len(S), together(S)
     return float(k / (k - 1) * (1 - np.trace(S) / total)) if total > 0 else float("nan")
 
 
@@ -43,9 +51,9 @@ def alpha_se(X: np.ndarray, w) -> float:
     design (R: survey::svycontrast on svyvar)."""
     k, p = X.shape[1], np.asarray(w, dtype="float64") / np.sum(w)
     D = X - (p[:, None] * X).sum(axis=0)
-    own, together = (D ** 2).sum(axis=1), D.sum(axis=1) ** 2
-    ratio, total = (p * own).sum() / (p * together).sum(), (p * together).sum()
-    moved = p * (own - ratio * together) / total
+    own, whole = (D ** 2).sum(axis=1), D.sum(axis=1) ** 2
+    ratio, total = (p * own).sum() / (p * whole).sum(), (p * whole).sum()
+    moved = p * (own - ratio * whole) / total
     return float(k / (k - 1) * math.sqrt(max(survey.total_cov(moved[:, None], w)[0, 0], 0.0)))
 
 
@@ -77,6 +85,8 @@ def reliability(ctx, slots, o):
         raise Problem(f"{names[int(np.argmin(X.var(axis=0, ddof=1)))]} is the same for every case, so it cannot be part of a scale.")
     w = ctx.w(df) if ctx.weighted else None
     means, S = spread(X, w)
+    if not together(S):
+        raise Problem("These items cancel each other out: their total is the same for every case, so they cannot form a scale. An item and its own reverse do this. Take one of the pair out.")
     alpha = cronbach(S)
     sds = np.sqrt(np.diag(S))
     R = S / np.outer(sds, sds)
@@ -88,9 +98,10 @@ def reliability(ctx, slots, o):
     else:               # on the log of 1 - alpha, so that it cannot pass 1
         half = stats.t.ppf(0.975, survey.design_df(w)) * alpha_se(X, w) / (1 - alpha) if survey.design_df(w) > 0 else float("nan")
         lo, hi = 1 - (1 - alpha) * math.exp(half), 1 - (1 - alpha) * math.exp(-half)
-    summary = {"alpha": alpha, "lo": lo, "hi": hi, "std": std_alpha, "k": k, "n": n, "rbar": rbar, "mean": float(means.sum()), "sd": float(math.sqrt(S.sum()))}
+    summary = {"alpha": alpha, "lo": lo, "hi": hi, "std": std_alpha, "k": k, "n": n, "rbar": rbar, "mean": float(means.sum()), "sd": math.sqrt(together(S))}
     if k >= 4:
-        r_half = float(S[0::2, 1::2].sum() / math.sqrt(S[0::2, 0::2].sum() * S[1::2, 1::2].sum()))
+        halves = together(S[0::2, 0::2]) * together(S[1::2, 1::2])
+        r_half = float(S[0::2, 1::2].sum() / math.sqrt(halves)) if halves > 0 else float("nan")
         summary["split"] = 2 * r_half / (1 + r_half)
     res.table("Reliability", [col("alpha", "Cronbach's alpha", "num"), col("lo", "95% CI from"), col("hi", "to"), col("std", "Standardised alpha"), col("split", "Split-half (Spearman-Brown)"), col("rbar", "Mean correlation between items", "num3"), col("k", "Items", "int"), col("n", "N", "int"), col("mean", "Scale mean"), col("sd", "Scale SD")],
               [summary], [f"{n:,} cases with every item." + (f" Reversed first: {', '.join(rev)}." if rev else ""), "Split-half compares the odd-numbered items with the even-numbered ones." if k >= 4 else "",
@@ -99,7 +110,7 @@ def reliability(ctx, slots, o):
     for j, name in enumerate(names):
         others = np.arange(k) != j
         rest = S[np.ix_(others, others)]
-        r_it = float(S[j, others].sum() / math.sqrt(S[j, j] * rest.sum())) if rest.sum() > 0 else float("nan")
+        r_it = float(S[j, others].sum() / math.sqrt(S[j, j] * together(rest))) if together(rest) > 0 else float("nan")
         a_del = cronbach(rest) if k > 2 else None
         rows.append({"item": ctx.short(name, 50), "mean": float(means[j]), "sd": float(sds[j]), "r": r_it, "alpha": a_del})
         if a_del is not None and a_del > alpha + 0.005:

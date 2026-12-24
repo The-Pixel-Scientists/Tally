@@ -100,7 +100,12 @@ def means(ctx, slots, o):
         enough = len(levels) > 1 and (survey.design_df(ctx.w(df)) if ctx.weighted else len(df) - 1) >= len(levels)
         a = oneway_anova(df[name].to_numpy(dtype="float64"), df[by[0]].to_numpy(), None) if enough else None
         varies = bool(a and a["ssb"] + a["ssw"] > 0)
-        found = weighted_test(ctx, df, name, by[0]) if ctx.weighted and varies and len(levels) <= 50 else None
+        found, refused = None, f"No ANOVA: {ctx.short(by[0])} has {len(levels)} groups, and with a weight on this takes up to 50."
+        if ctx.weighted and varies and len(levels) <= 50:
+            try:
+                found = weighted_test(ctx, df, name, by[0])
+            except Problem as e:                # the means stand without a test of them
+                refused = str(e)
         p = found[2][3] if found else a["p"] if varies and not ctx.weighted else math.nan
         if o["anova"]:
             if not enough:
@@ -111,7 +116,7 @@ def means(ctx, slots, o):
             elif found:
                 weighted_test_table(res, f"{ctx.short(name)}: do the groups differ?", found)
             elif ctx.weighted:
-                res.notice(f"No ANOVA: {ctx.short(by[0])} has {len(levels)} groups, and with a weight on this takes up to 50.")
+                res.notice(refused)
             else:
                 res.table(f"{ctx.short(name)}: ANOVA table", ANOVA_COLS, anova_rows(a), [f"Eta squared = {a['eta2']:.3f}"])
         if o["chart"] and len(by) == 1 and len(rows) <= 31:
@@ -344,9 +349,17 @@ def oneway_anova(y, g, w=None) -> dict:
 def weighted_test(ctx, df: pd.DataFrame, name: str, by: str):
     """What takes a one-way ANOVA's place with a weight on: a Wald test of
     the groups in a weighted regression (R: survey::regTermTest on svyglm).
-    -> (the design matrix, the fit, (F, df1, df2, p))."""
+    -> (the design matrix, the fit, (F, df1, df2, p)).
+
+    Two groups with no spread of their own, as two of one case each, leave
+    the test nothing to judge their difference by. F would then come from
+    rounding alone, so this refuses."""
     d = build_design(ctx, df, factors=[by], coding="sum")
     f = fit_ols(df[name].to_numpy(dtype="float64"), d.X, ctx.w(df))
+    V = f.cov[np.ix_(d.terms[0].cols, d.terms[0].cols)]
+    se = np.sqrt(np.diag(V))
+    if not np.all(se > 0) or np.linalg.eigvalsh(V / np.outer(se, se))[0] < 1e-10:
+        raise Problem(f"There is no test of {ctx.short(name)} between the groups of {ctx.short(by)}: two or more of them have a single case, or the same value for every case. Combine small groups first, or leave them out.")
     return d, f, f.wald(d.terms[0].cols)
 
 

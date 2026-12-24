@@ -14,6 +14,7 @@ import pytest
 
 from conftest import HERE, data, figures_only
 from tally_engine import survey
+from tally_engine.datasets import Problem
 from tally_engine.procedures import load_all
 from test_compare import KNOWN, close
 from test_predict import coefs, same_coefficients
@@ -95,6 +96,40 @@ def test_means_with_an_anova_tests_the_weighted_means(sd, study):
     assert any("only one group" in n for n in one.notices())
     many = study(data("study"), known=KNOWN, weight="wt", design=DESIGN).run("means", {"anova": True}, vars=["score1"], by=["id"])
     assert any("too many groups for so few cases" in n for n in many.notices())
+
+
+@pytest.mark.parametrize("alone", ["one case each", "one answer each"])
+def test_groups_with_no_spread_leave_the_means_without_a_test(study, alone):
+    """Nothing says how far two such groups are apart, and F would be made of rounding (PR 359's review)."""
+    df = data("study").dropna(subset=["score1"]).reset_index(drop=True)
+    df["place"] = np.where(np.arange(len(df)) % 2, "A", "B")
+    few = 1 if alone == "one case each" else 6
+    for i, name in enumerate(("C", "D")):
+        rows = df.index[i * few: (i + 1) * few]
+        df.loc[rows, ["place", "score1"]] = [name, 71.3 + i / 3]
+    st = study(df, known=KNOWN, weight="wt")
+    out = st.run("means", {"anova": True}, vars=["score1"], by=["place"])
+    assert len(out.tables()[0]["rows"]) == 5 and any(n.startswith("There is no test of") for n in out.notices())
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert chart["headline"].startswith("The mean of ")
+    with pytest.raises(Problem, match="Combine small groups first|at least two cases"):
+        st.run("anova_oneway", vars=["score1"], by=["place"])
+
+
+@pytest.mark.parametrize("weight", [None, "wt"])
+def test_items_that_cancel_out_are_no_scale(study, weight):
+    df = data("study")
+    for i in range(1, 5):
+        df[f"r{i}"] = 6.1 - df[f"q{i}"] * 1.1
+        df[f"p{i}"] = df[f"q{i}"] * 1.1
+    st = study(df, known=KNOWN, weight=weight)
+    for n in (1, 2, 4):
+        with pytest.raises(Problem, match="cancel each other out"):
+            st.run("reliability", items=[x for i in range(1, n + 1) for x in (f"p{i}", f"r{i}")])
+    # The odd-numbered items cancel out, and the whole scale does not: no split half, the rest as usual.
+    row = st.run("reliability", items=["p1", "q2", "r1", "q3"]).table("Reliability")["rows"][0]
+    assert row["split"] is None or np.isnan(row["split"])
+    assert np.isfinite(row["alpha"]) and row["sd"] > 0
 
 
 def test_a_crosstabs_headline_follows_its_test(study, sd):
