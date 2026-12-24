@@ -662,7 +662,7 @@ class Ctx:
                 lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].isin({list(v['missing'])!r}))  # its missing codes")
             if v.get("missing_range"):
                 lo, hi = v["missing_range"]
-                lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({lo!r}, {hi!r}))  # its missing range")
+                lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({'-np.inf' if lo is None else repr(lo)}, {'np.inf' if hi is None else repr(hi)}))  # its missing range")
             if (respelt or {}).get(n):
                 lines += ["# One spelling for each answer", f"df[{n!r}] = df[{n!r}].replace({dict(sorted(respelt[n].items()))!r})"]
             if n in self.worded:
@@ -919,6 +919,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     another under a heading each. keep: also save the new variables or the
     new file the analysis offers (never with a split on). offers: a list
     that is given what the analysis had to save, when keep is off."""
+    from . import rsketch
     from .sketch import finish
 
     procs = load_all()
@@ -942,6 +943,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         guard = survey.expects_design.set(bool(c is not None and proc.weights == "survey" and (c.complex or (c.matched and c.sample().get("known")))))
         try:
             r = proc.fn(c, spec["slots"], spec["options"])
+            r.r = rsketch.write(proc, c, spec["slots"], spec["options"])
             if c is not None:                       # first, before any figure they bear on
                 r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in [*few_warning(c, r.blocks), *(weight_warning(c) if c.weight and proc.weights != "none" else [])]]
             return r
@@ -979,7 +981,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
             if result is None:
                 result = Result(r.title, proc.id)
             if not result.code:             # the first group there is a result for
-                result.code, result.unsaid = r.code, r.unsaid
+                result.code, result.unsaid, result.r = r.code, r.unsaid, r.r
             for block in r.blocks:
                 if block.get("type") == "chart":
                     block["chart"]["group"] = note           # for its subtitle (results.stamp_charts)

@@ -286,6 +286,8 @@ export interface Result {
   blocks: Block[];
   /** The method in a few lines of Python, with a note of what they leave out. */
   code: string;
+  /** The same in R, for the analyses that have it. */
+  r?: string;
   /** A full script that repeats the result exactly. */
   script: string;
   spec: { slots: Record<string, string[]>; options: Record<string, OptionValue> };

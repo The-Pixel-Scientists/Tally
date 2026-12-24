@@ -233,8 +233,7 @@ def rotate(L: np.ndarray, method: str):
         return Lr * h[:, None], None
     if method == "oblimin":
         Lr, T = rotate_factors(Ln, "oblimin", 0, "oblique")
-        Ti = np.linalg.inv(T)
-        return Lr * h[:, None], Ti @ Ti.T
+        return Lr * h[:, None], T.T @ T             # the loadings are Ln @ inv(T).T
     if method == "promax":
         V, T = rotate_factors(Ln, "varimax")
         target = np.abs(V) ** 3 * V                        # power 4, keeping signs

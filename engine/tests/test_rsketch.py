@@ -1,0 +1,31 @@
+"""The R shown under a result. Each case here was run in R itself
+(reference/make_r_sketches.py), and what it printed is kept with the figures
+of Tally's that were in it. So a change to the lines, or to a figure, shows
+up here without R: run that script again when the lines were meant to change."""
+
+import json
+
+import pytest
+import rsketch_cases as cases
+from conftest import data
+
+from tally_engine.procedures import REGISTRY, rsketch
+
+KEPT = json.loads((cases.HERE / "r_sketches.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", KEPT)
+def test_r_gives_tallys_figures(case):
+    out = cases.result(case)
+    assert out["r"] == KEPT[case]["r"]
+    there, _ = cases.held(out, KEPT[case]["said"])
+    assert there and set(KEPT[case]["held"]) <= {f.rsplit("=", 1)[0] for f in there}
+
+
+def test_every_analysis_with_r_has_been_run_in_it():
+    assert set(rsketch.MAKERS) <= set(REGISTRY)
+    assert set(rsketch.MAKERS) == {cases.CASES[k][0] for k in KEPT}
+
+
+def test_an_analysis_without_r_yet_says_nothing_of_it():
+    assert "r" not in cases.result("tables")

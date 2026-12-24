@@ -95,6 +95,10 @@ RUNS = {
 
 @pytest.fixture(scope="module")
 def frame():
+    return study_frame()
+
+
+def study_frame():
     """The study data, with a series whose periods are out of order, a few studies, and gaps."""
     df = data("study").copy()
     rng = np.random.default_rng(5)

@@ -42,9 +42,12 @@ To add an analysis somebody else wrote, see [Use a plugin](plugins.md).
 - **Repeatable.** **Copy script** on a result copies a script that runs the
   same analysis again and gives the same figures. Anything random, such as
   a bootstrap or an imputation, takes a seed that you can set. **The method
-  in Python**, under the result, is a shorter version for reading: a few
+  in Python or R**, under the result, is a shorter version for reading: a few
   lines of pandas, SciPy or statsmodels, with a note of anything they leave
-  out, such as a weight.
+  out, such as a weight. Most analyses have the same in R, for a team that
+  works in it. With a survey weight on, the R uses the survey package and
+  the sample's design where Tally does. It has been run in R for each of
+  those analyses, and gives Tally's figures.
 
 ## How these pages are kept
 
