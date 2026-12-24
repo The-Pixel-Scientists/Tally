@@ -118,7 +118,8 @@ Report stay as they are.
   place.
 - A variable can have up to 200 groups. You are told before you start if a
   group has fewer than 30 cases: its figures are uncertain, and its answers
-  can point to a person.
+  can point to a person. [Hide counts of fewer than](describe.md#method-notes),
+  in Frequencies, Crosstabs and Tables, keeps small counts out of a table.
 
 ### The data itself
 
