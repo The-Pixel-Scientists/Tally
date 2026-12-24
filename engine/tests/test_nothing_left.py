@@ -10,7 +10,8 @@ from conftest import Study
 
 from tally_engine import fresh
 from tally_engine.datasets import Problem
-from tally_engine.factors import possible
+from tally_engine import factors, pathways
+from tally_engine.procedures import confirm
 
 NOBODY = "No case has a value for all of these"
 
@@ -38,10 +39,35 @@ def test_a_tree_of_categories_with_few_cases_each(files):
     assert "3-fold" in out.table("Accuracy")["rows"][1]["what"]
 
 
-def test_something_that_varies_by_less_than_nothing_has_no_standardised_value():
-    possible(np.array([1.0, 2.0]), np.array([0.5]))
-    with pytest.raises(Problem, match="a variance below nought, which cannot be"):
-        possible(np.array([1.0, 2.0]), np.array([0.5, -0.1]))
+@pytest.mark.parametrize("variance", [0.5, 0.0, -0.1])
+def test_something_that_varies_by_less_than_nothing_has_no_standardised_value(variance):
+    L, P, E = np.array([[1.0, 0], [0.8, 0], [1.1, 0], [0, 1]]), np.diag([variance, 1.0]), np.diag([1.0, 1, 1, 0])
+    of_factors = factors.Model(factors.Shape(4, [[0, 1, 2], [3]]), L, P, E + np.diag([0, 0, 0, 1.0]), "first")
+    of_paths = pathways.Flow(pathways.Web(4, [[0, 1, 2], [3]], real=1, paths=[(1, 0)]), L, P, E, np.array([[0, 0], [0.3, 0]]))
+    assert np.diag(of_factors.S).min() > 0 and np.diag(of_paths.S).min() > 0, "only the factor is at fault"
+    for work, model in ((factors.standardised, of_factors), (pathways.standardised, of_paths)):
+        if variance > 0:
+            assert work(model)[("load", 1, 0)][0] == pytest.approx(0.8 * (variance / model.S[1, 1]) ** 0.5)
+        else:
+            with pytest.raises(Problem, match="a variance below nought, which cannot be"):
+                work(model)
+
+
+def test_one_group_with_no_possible_answer_leaves_the_model_for_everyone(files, monkeypatch):
+    rng = np.random.default_rng(1)
+    d = pd.DataFrame({f"q{i}": rng.normal(size=300) for i in range(3)}).add(rng.normal(size=300), axis=0).assign(g=np.arange(300) % 2)
+    slots = {"items": ["q0", "q1", "q2"], "group": ["g"]}
+    whole, seen = confirm.standardised, []
+
+    def but_not_the_second_group(f):
+        seen.append(f)
+        if len(seen) % 3 == 0:                  # everyone, then each of the two groups
+            raise Problem("below nought")
+        return whole(f)
+
+    monkeypatch.setattr(confirm, "standardised", but_not_the_second_group)
+    out = Study(files, d).run("cfa", **slots)
+    assert out.table("Loadings")["rows"] and "did not settle on a possible answer in every one of them" in " ".join(out.notices())
 
 
 def test_what_needs_no_file_says_nothing_of_the_one_that_is_open(files):
