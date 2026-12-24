@@ -1156,13 +1156,13 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                     named = [figure_in(line[0]) if line else None for line in table["rows"]]
                     for n_line, line in enumerate([table["columns"]] + table["rows"]):
                         for j, v in enumerate(line, start=1):
-                            told = figure_in(v) if n_line and (j > 1 or all(named)) else None      # a number, so that it can be summed and charted (#395)
+                            told = figure_in(v) if n_line and (j > 1 or all(named)) else None      # a number, so that it can be summed and charted (#395), with a comma where the page has one: 2019 may be a year
                             cell = ws.cell(r, j, told[0] if told else v)
                             cell.font = Font(bold=n_line == 0)
                             cell.alignment = Alignment(horizontal="left" if j == 1 else "right", wrap_text=n_line == 0, vertical="bottom" if n_line == 0 else None)
                             if told:
                                 _, places, share = told
-                                cell.number_format = "#,##0" + ("." + "0" * places if places else "") + ('"%"' if share else "")
+                                cell.number_format = ("#,##0" if "," in v else "0") + ("." + "0" * places if places else "") + ('"%"' if share else "")
                             else:
                                 widths[j] = max(widths.get(j, 8), min(len(v), 28 if n_line == 0 else 40))
                         r += 1

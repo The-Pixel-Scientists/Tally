@@ -66,6 +66,7 @@ _UNDER = re.compile(rf"^(?:under|less than|fewer than|below|up to|younger than)\
 _OVER = re.compile(rf"^(?:over|more than|above|older than|at least)\s*{_AMOUNT}{_UNIT}$|^{_AMOUNT}{_UNIT}\s*(?:\+|plus|(?:or|and) (?:over|more|older|above|up)){_UNIT}$")
 _BAND = re.compile(rf"^{_AMOUNT}{_UNIT}\s*(?:-|–|—|to)\s*{_AMOUNT}{_UNIT}$")
 _POINT = re.compile(rf"^{_AMOUNT}{_UNIT}$")
+_NOUGHT = ("none", "never", "nothing")
 
 
 @dataclass(frozen=True)
@@ -82,30 +83,72 @@ def _plain(word: str) -> str:
     return re.sub(r"[.,;:!\"“”()\[\]_/]+", " ", text_key(word).replace("’", "'")).strip()
 
 
+_TIMES = {"year": 365.25, "yr": 365.25, "month": 365.25 / 12, "week": 7.0, "day": 1.0, "hour": 1 / 24, "min": 1 / 1440}       # in days
+_RATE = re.compile(r"\b(?:a|per) (year|month|week|day)\b")
+_TIME = re.compile(r"\b(year|yr|month|week|day|hour|min)(?:ute)?s?\b(?! old)")
+_KIND = re.compile(r"[£$€]|\bmiles?\b|\bkm\b")
+
+
+def _said(word: str) -> str:
+    """An answer's own words, with the one in "less than a year" as a figure."""
+    return re.sub(r"\b(under|less than|over|more than|up to|at least|about) (?:a|an|one)\b(?= (?:year|month|week|day|hour|min))", r"\1 1", text_key(word))
+
+
 def _size(found: re.Match, at: int) -> float:
-    return float(found.group(at).replace(",", "")) * {"k": 1e3, "m": 1e6}.get(found.group(at + 1) or "", 1)
+    more = {"k": 1e3, "m": 1e6}
+    size, by = float(found.group(at).replace(",", "")), found.group(at + 1)
+    if by not in more and found.re is _BAND and at == 1 and found.group(4) in more and size < float(found.group(3).replace(",", "")):
+        by = found.group(4)                     # "£20-30k" begins at 20k
+    return size * more.get(by or "", 1)
+
+
+def _in_units(words: list[str]) -> dict[str, float] | None:
+    """What each band's number is to be taken by, so that "6 to 12 months"
+    goes before "1 to 2 years". None where the bands cannot be held against
+    each other: miles beside kilometres, times a week beside times a month,
+    or a time with no unit beside others in more than one."""
+    said = {w: _said(w) for w in words}
+    if len({r for s in said.values() for r in _RATE.findall(s)}) > 1 or len({k.rstrip("s") for s in said.values() for k in _KIND.findall(s)}) > 1:
+        return None
+    first = {w: next(iter(_TIME.findall(_RATE.sub(" ", s))), None) for w, s in said.items()}
+    every = {_TIMES[u] for s in said.values() for u in _TIME.findall(_RATE.sub(" ", s))}
+    if len(every) <= 1:
+        return dict.fromkeys(words, 1.0)
+    if any(u is None and said[w] not in _NOUGHT and re.sub(r"\D", "", said[w]).strip("0") for w, u in first.items()):
+        return None
+    return {w: _TIMES.get(u, 1.0) for w, u in first.items()}
 
 
 def _bands(words: list[str]) -> dict[str, float] | None:
     """Bands of a number by where they begin: "Under 18" before "18 to 24"."""
-    out, ranges = {}, False
+    by = _in_units(words)
+    if by is None:
+        return None
+    out, ranges, kinds = {}, False, {}
     for w in words:
-        s = text_key(w)
+        s = _said(w)
         if m := _UNDER.match(s):
-            out[w] = _size(m, 1 if m.group(1) else 3) - 0.5
+            out[w] = _size(m, 1 if m.group(1) else 3) * by[w] - 0.5 * min(by[w], 1)
+            kinds[w] = "under"
             ranges = True
         elif m := _OVER.match(s):
-            out[w] = _size(m, 1 if m.group(1) else 3) + 0.25
+            out[w] = _size(m, 1 if m.group(1) else 3) * by[w] + 0.25 * min(by[w], 1)
+            kinds[w] = "over"
             ranges = True
         elif m := _BAND.match(s):
-            out[w] = _size(m, 1)
+            out[w] = _size(m, 1) * by[w]
+            kinds[w] = "band"
             ranges = True
         elif m := _POINT.match(s):
-            out[w] = _size(m, 1)
-        elif s in ("none", "never", "nothing"):
+            out[w] = _size(m, 1) * by[w]
+        elif s in _NOUGHT:
             out[w] = -1.0
         else:
             return None
+    # "Under" begins below every band and "over" above them. Where a k left out says otherwise, the words do not say their order.
+    at = lambda kind: [out[w] for w, k in kinds.items() if k == kind]
+    if at("band") and (max(at("under"), default=-1.0) > min(at("band")) or min(at("over"), default=float("inf")) < max(at("band"))):
+        return None
     return out if ranges else None
 
 

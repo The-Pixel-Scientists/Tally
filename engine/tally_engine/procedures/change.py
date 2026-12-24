@@ -291,9 +291,8 @@ def wave_change(ctx, slots, o):
                            f"A line for each of {len(series)} figures over the {G} waves. " + " ".join(f"{s['name']}: {listed([(h, v) for h, v in zip(heads, s['values']) if v is not None], most=G, suffix='%' if share else '', decimals=1 if share else 2)}." for s in series[:6]),
                            n=sum(cases)))
     listing = "\n".join(f"print(df.groupby({by!r})[{r['_name']!r}].mean())" for r in rows["mean"])
-    listing += "".join(f"\n# One spelling for each answer\ndf[{n!r}] = df[{n!r}].replace({dict(sorted(o.items()))!r})" for n, o in respelt.items())
     listing += ("\n" if listing and rows["share"] else "") + "\n".join(f"print(pd.crosstab(df[{n!r}], df[{by!r}], normalize='columns').mul(100))" for n in dict.fromkeys(r["_name"] for r in rows["share"]))
     if ctx.weighted:
         listing = "# These are before weighting.\n" + listing
-    res.code = ctx.code_intro(names + [by], counted) + listing + "\n"
+    res.code = ctx.code_intro(names + [by], counted, respelt) + listing + "\n"
     return res

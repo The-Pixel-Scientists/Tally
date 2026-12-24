@@ -180,8 +180,12 @@ def test_excel_shows_the_figures_the_page_shows_and_can_add_them_up(results):
     assert 0 < p.value < 0.001 and p.number_format == '[<0.001]"<.001";0.000'
     at = next(c for c in cells.values() if c.value == "Behind it").row + 2
     assert [sheet.cell(at, j).value for j in range(1, 6)] == ["Wales", 35.8, 0.06, 1336, "007"]
-    assert [sheet.cell(at, j).number_format for j in range(2, 5)] == ['#,##0.0"%"', "#,##0.00", "#,##0"]
+    assert [sheet.cell(at, j).number_format for j in range(2, 5)] == ['0.0"%"', "0.00", "#,##0"]
     assert [sheet.cell(at + 1, j).value for j in range(1, 6)] == ["=England", -4.25, 0.5, 2, "about 3"] and sheet.cell(at + 1, 1).data_type == "s"
+    data = {"caption": "By year", "columns": ["Year", "Cases"], "rows": [["2019", "1,336"], ["2020", "998"]], "note": ""}
+    sheet = load_workbook(io.BytesIO(export.to_xlsx([tab], META, {key: {"description": "Bars.", "table": data}}))).worksheets[0]
+    at = next(c for row in sheet.iter_rows() for c in row if c.value == "By year").row + 2
+    assert [(sheet.cell(at, j).value, sheet.cell(at, j).number_format) for j in (1, 2)] == [(2019, "0"), (1336, "#,##0")], "a year is 2019 and not 2,019"
     half = {"id": "w", "title": "T", "blocks": [{"type": "table", "title": "T", "columns": [{"key": "a", "label": "", "format": "text"}, {"key": "n", "label": "N", "format": "n"}],
                                                 "rows": [{"a": "x", "n": 38.0}, {"a": "y", "n": 38.4}, {"a": "z", "n": 12345.6}]}]}
     sheet = load_workbook(io.BytesIO(export.to_xlsx([half], META))).worksheets[0]

@@ -287,6 +287,7 @@ class Ctx:
         self.group_note = group_note
         self.group = group                            # one group of a split file: the split variables and their values here
         self.worded: dict[str, list] = {}             # text whose answers were put in the order they run in (levels)
+        self._met: dict[str, set] = {}                # every answer levels() was given of such a variable, a layer or a group at a time
         self._cache: dict[tuple, pd.DataFrame] = {}
 
     @property
@@ -328,10 +329,14 @@ class Ctx:
         order of the alphabet where they do not."""
         vals = list(pd.unique(series.dropna()))
         if vals and len(vals) <= 120 and all(isinstance(v, str) for v in vals):
-            found = sort_words(vals)
-            if found != sorted(vals):
-                self.worded[name] = found
-            return found
+            met = self._met.setdefault(name, set())
+            met.update(vals)
+            every = sort_words(list(met))           # the lines of Python name every answer: one left out would be read as blank
+            if every != sorted(met):
+                self.worded[name] = every
+            else:
+                self.worded.pop(name, None)
+            return sort_words(vals)
         try:
             return sorted(vals)
         except TypeError:
@@ -619,11 +624,12 @@ class Ctx:
     def n_total(self) -> int:
         return int(self.meta.get("rows", 0))
 
-    def code_intro(self, names: list[str], codes: list[str] | None = None) -> str:
+    def code_intro(self, names: list[str], codes: list[str] | None = None, respelt: dict[str, dict] | None = None) -> str:
         """The opening lines of the sketch (sketch.py): reading the file and
         applying its missing codes, filter and weight.
         codes: the variables whose marked codes the analysis counted as
-        answers (counted_codes), which the sketch must then leave in."""
+        answers (counted_codes), which the sketch must then leave in.
+        respelt: for a variable, each spelling the analysis read as another."""
         from .sketch import literal, weight_lines
 
         lines = ["import numpy as np", "import pandas as pd", "", "# Download this file from Tally as CSV (codes, not labels), then:",
@@ -639,6 +645,8 @@ class Ctx:
             if v.get("missing_range"):
                 lo, hi = v["missing_range"]
                 lines.append(f"df[{n!r}] = df[{n!r}].mask(df[{n!r}].between({lo!r}, {hi!r}))  # its missing range")
+            if (respelt or {}).get(n):
+                lines += ["# One spelling for each answer", f"df[{n!r}] = df[{n!r}].replace({dict(sorted(respelt[n].items()))!r})"]
             if n in self.worded:
                 lines.append(f"df[{n!r}] = pd.Categorical(df[{n!r}], categories={self.worded[n]!r}, ordered=True)  # the order its words run in")
         if self.filter:

@@ -3,7 +3,7 @@
 // Words still in an editor of the Report are never lost without a word (#392):
 // not by Save, not by going to another page or file, not by closing.
 
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
@@ -153,4 +153,30 @@ it('closes at once when the file is no project, with the note kept in Tally', as
   await act(async () => shell.on.closeRequested(false));
   await waitFor(() => expect(shell.close).toHaveBeenCalledWith(false));
   expect(await own(engine)).toMatchObject([{ text: 'Half a th' }]);
+});
+
+it('asks before it closes when the note cannot be kept, and can close without it', async () => {
+  const { user, engine } = await openReport({ project: false });
+  await user.click(screen.getByRole('button', { name: 'Note' }));
+  await user.type(await screen.findByRole('textbox', { name: 'New note' }), 'Half a th');
+  vi.spyOn(engine, 'addToOutput').mockRejectedValue(new Error('There is no room left on this disk.'));
+  await act(async () => shell.on.closeRequested(true));
+  const title = 'The note you are writing could not be kept';
+  await user.click(within(await screen.findByRole('dialog', { name: title })).getByRole('button', { name: 'Go back' }));
+  expect(shell.close).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: 'New note' }).textContent).toContain('Half a th');
+  await act(async () => shell.on.closeRequested(true));
+  await user.click(within(await screen.findByRole('dialog', { name: title })).getByRole('button', { name: 'Lose it and close' }));
+  await waitFor(() => expect(shell.close).toHaveBeenCalledWith(true));
+});
+
+it('closes from any page once the note is let go', async () => {
+  const { user, engine } = await openReport();
+  await user.click(screen.getByRole('button', { name: 'Note' }));
+  await user.type(await screen.findByRole('textbox', { name: 'New note' }), 'Half a th');
+  vi.spyOn(engine, 'addToOutput').mockRejectedValue(new Error('The engine has stopped.'));
+  await user.keyboard('{Control>}1{/Control}');
+  await act(async () => shell.on.closeRequested(false));
+  await user.click(await screen.findByRole('button', { name: 'Lose it and close' }));
+  await waitFor(() => expect(shell.close).toHaveBeenCalledWith(false));
 });

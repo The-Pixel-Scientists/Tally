@@ -12,6 +12,7 @@ from test_sketch import RUNS, frame, same_model, shown  # noqa: F401  (frame is 
 
 from tally_engine import quality, transforms
 from tally_engine.datasets import Problem
+from tally_engine.procedures import run
 from tally_engine.ratings import in_order
 
 AGREE = ["Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree"]
@@ -37,6 +38,12 @@ Very difficult;Difficult;Neither easy nor difficult;Easy;Very easy
 Under 18;18 to 24;25-34;35 - 44;45 to 64;65 or over
 Less than £10,000;£10,000 to £19,999;£20,000 to £99,999;£100,000 or more;Refused
 Never;Less than 5 times;5 to 9 times;10 or more times
+Less than 6 months;6 to 12 months;1 to 2 years;3 to 5 years;More than 5 years
+None;Under 30 minutes;30 minutes to 1 hour;1-2 hours;Over 2 hours
+Under £20k;£20-30k;£30-40k;£40k or more
+Under £500;£500-£1k;£1k-£5k;£5k+
+Under 1 hour a day;1 to 2 hours a day;3 or more hours a day
+Less than a year;1 to 2 years;3 or more years
 1 - Strongly disagree;2;3;4;5 - Strongly agree
 Decreased a lot;Decreased a little;Stayed the same;Increased a little;Increased a lot
 """.strip().splitlines()])
@@ -48,7 +55,8 @@ def test_the_words_say_their_order(scale):
 
 
 @pytest.mark.parametrize("words", ["Yes;No", "Male;Female;Other", "Bath;York", "Car;Bus;Train;None", "Red;Very red", "Poor;Bad;Good", "Very good;Very bad;Cost", "Not employed;Employed", "Full time;Part time;Not working",
-                                   "Wave 1;Wave 2;Wave 10", "1 High Street;2 Low Road;3 Mill Lane", "Often;Weekly;Red", "White;Black;Mixed", "High Wycombe;Low Fell"])
+                                   "Wave 1;Wave 2;Wave 10", "1 High Street;2 Low Road;3 Mill Lane", "Often;Weekly;Red", "White;Black;Mixed", "High Wycombe;Low Fell", "Under £20k;£20-£30;£30-£40", "Under £20;£20-30k;£30-40k;Over £40",
+                                   "Under 5 miles;5 to 10 km;Over 10 km", "1 to 2 times a week;1 to 3 times a month;Over 3 times a month", "Under 6;6 to 12 months;1 to 2 years"])
 def test_words_that_do_not_say_are_left_alone(words):
     assert in_order(words.split(";")) is None
 
@@ -157,3 +165,30 @@ def test_an_analysis_of_words_is_the_analysis_of_their_codes(files, frame, proc)
     assert said.strip()
     if proc in ("regression_linear", "regression_logistic", "glm"):         # the lines shown leave out the same group as the result does
         same_model(a.table("Coefficients")["rows"], space["model"], 2e-3)
+
+
+def written(frame, code):
+    """What a result's lines of Python make of the file, up to the analysis."""
+    import numpy as np
+
+    lines = [line for line in code.splitlines() if not line.startswith(("import", "df = pd.read_csv"))]
+    names = {"pd": pd, "np": np, "df": frame.copy()}
+    exec("\n".join(line for line in lines if line.startswith("df[")), names)
+    return names["df"]
+
+
+def test_the_python_beside_a_result_keeps_every_answer(files):
+    """A layer in which nobody said "Never" leaves it an answer all the same."""
+    d = pd.DataFrame({"how": ["Never", "Rarely", "Always"] * 20 + ["Rarely", "Always"] * 20, "who": ["a", "b"] * 50, "part": ["1st"] * 60 + ["2nd"] * 40})
+    meta = files.create("layers", d)
+    out = run("crosstabs", {"slots": {"rows": ["how"], "cols": ["who"], "layer": ["part"]}, "options": {}}, files, meta)
+    assert "Categorical" in out["code"]
+    assert written(d, out["code"])["how"].tolist() == d["how"].tolist()
+
+
+def test_the_python_beside_a_change_reads_one_spelling_before_the_order(files):
+    d = pd.DataFrame({"how": ["Never", "Rarely", "Always"] * 20 + ["never", "Rarely", "Always"] * 20, "wave": [1.0] * 60 + [2.0] * 60})
+    meta = files.create("waves", d)
+    out = run("wave_change", {"slots": {"vars": ["how"], "by": ["wave"]}, "options": {}}, files, meta)
+    assert "One spelling" in out["code"] and "Categorical" in out["code"]
+    assert pd.Series(written(d, out["code"])["how"]).str.lower().tolist() == d["how"].str.lower().tolist()

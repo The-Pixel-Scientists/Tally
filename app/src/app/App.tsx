@@ -27,7 +27,7 @@ import type { Workspace } from './store.tsx';
 import type { Engine } from '../engine/index.ts';
 import { learnt } from './hints.ts';
 import { EngineWait } from '../shell/EngineWait.tsx';
-import { CloseAsk } from '../shell/CloseAsk.tsx';
+import { CloseAsk, NoteLostAsk } from '../shell/CloseAsk.tsx';
 
 const byKey: Record<string, Workspace> = { '1': 'data', '2': 'analyse', '3': 'report' };
 
@@ -49,11 +49,13 @@ function Window() {
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
+  // Set instead when a note half written could not be kept first: only the person can say that it may go.
+  const [losing, setLosing] = useState<boolean | null>(null);
   const writing = useUnkept();
   // A note being written is kept first (#392). Then there is something to ask only about a project, or answers being sorted.
-  const askToClose = async (quitting: boolean) => {
-    const wrote = await keepWriting(true);
-    if (!wrote) return;
+  const askToClose = async (quitting: boolean, letGo = false) => {
+    const wrote = letGo ? [] : await keepWriting(true);
+    if (!wrote) return setLosing(quitting);
     if (unsaved || sortings || (file?.project && wrote.includes(file.id))) setClosing(quitting);
     else await closeWindow(quitting).catch((e: unknown) => say(e instanceof Error ? e.message : String(e), 'danger'));
   };
@@ -221,6 +223,14 @@ function Window() {
       <DropAndPaste />
       <FirstOpen workspaceId={MAIN_ID} />
       <PreferencesDialog open={preferences} onOpenChange={setPreferences} />
+      <NoteLostAsk
+        open={losing !== null}
+        onAnswer={(close) => {
+          const quit = losing === true;
+          setLosing(null);
+          if (close) void askToClose(quit, true);
+        }}
+      />
       <CloseAsk
         quitting={closing}
         onAnswer={(close) => {
