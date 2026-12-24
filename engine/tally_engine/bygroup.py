@@ -52,7 +52,28 @@ def only(files, meta: dict, name: str, at: str) -> dict:
     if value is None:
         raise Problem("No case is in that group now.", 404)
     narrowed = {**meta, "within": {"var": name, "value": value}}
-    return {**narrowed, "titled": within_words(Ctx(files, narrowed))}
+    ctx = Ctx(files, narrowed)
+    # "Region: North" is a cover's title. "country: Kenya", the variable's name for want of a label, reads as code there.
+    named = str((ctx.var(name).get("label") or "")).strip()
+    return {**narrowed, "titled": within_words(ctx) if named else f"{meta.get('name') or name}: {ctx.vlabel(name, value)}"}
+
+
+def alike(files, meta: dict, results: list[dict]) -> list[dict]:
+    """The results that had nothing to compare in this group, because its
+    cases gave fewer than two different answers to a variable they set side
+    by side: [{title, var}]. A region has one answer inside a region."""
+    ctx = Ctx(files, meta)
+    out = []
+    for r in results:
+        names = list(dict.fromkeys(n for slot in ((r.get("spec") or {}).get("slots") or {}).values() for n in slot))
+        for n in names:
+            v = ctx.vars.get(n)
+            if v is None or v["type"] == "date" or v.get("measure") == "scale" or (len(names) < 2 and n != meta["within"]["var"]):
+                continue
+            if ctx.frame([n])[n].nunique() < 2:
+                out.append({"title": r["title"], "var": ctx.short(n)})
+                break
+    return out
 
 
 def told_of_everyone(item: dict) -> dict:

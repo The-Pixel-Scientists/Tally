@@ -1,6 +1,6 @@
 # Tally's analyses, family by family
 
-Tally has 68 analyses in twelve families, the same families as its Analyse
+Tally has 69 analyses in twelve families, the same families as its Analyse
 menu. Each page below says what the family is for and how Tally works its
 figures out. It then lists every analysis in the family: the question it
 answers, what goes in each box, its options, and what it does when the file

@@ -1,0 +1,162 @@
+"""Question grid (procedures/grid.py): rating questions with the same
+answers in one table. The weighted figures are held to R's survey package
+(tests/reference/make_design_reference.R), the rest to pandas and scipy."""
+
+import numpy as np
+import pandas as pd
+import pytest
+from conftest import data
+from scipy import stats
+from test_compare import KNOWN, close
+from test_design import DESIGN, R
+
+from tally_engine.datasets import Problem
+from tally_engine.models import holm
+
+ITEMS = ["q1", "q2", "q3", "q4"]
+AGREE = {"1": "Strongly disagree", "2": "Disagree", "3": "Neither", "4": "Agree", "5": "Strongly agree"}
+
+
+def chart(out, kind):
+    return next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart" and b["chart"]["kind"] == kind)
+
+
+def agreed(**more):
+    return {**KNOWN, **{q: {"label": f"Statement {q[1]}", "measure": "ordinal", "values": AGREE, **more} for q in ITEMS}}
+
+
+def test_every_question_has_its_line_and_the_groups_theirs(study):
+    d = data("study")
+    out = study(d, known=agreed()).run("question_grid", {"compare": "both"}, vars=ITEMS, by=["region"])
+    grid = out.table("How each question")
+    heads = {c["key"]: c["label"] for c in grid["columns"]}
+    assert [heads[f"a{j}"] for j in range(5)] == list(AGREE.values()) and heads["high"] == "High: Agree or Strongly agree" and heads["low"] == "Low: Strongly disagree or Disagree"
+    for row, q in zip(grid["rows"], ITEMS):
+        x = d[q].dropna()
+        assert row["question"] == f"Statement {q[1]}" and row["n"] == len(x)
+        for j in range(5):
+            close(row[f"a{j}"], 100 * (x == j + 1).mean())
+        close(row["high"], 100 * (x >= 4).mean()); close(row["low"], 100 * (x <= 2).mean())
+        close(row["mean"], x.mean()); close(row["sd"], x.std())
+    shares, means = out.table("High answers"), out.table("Mean answer")
+    ps, pm = [], []
+    for row, line, q in zip(shares["rows"], means["rows"], ITEMS):
+        both = d[[q, "region"]].dropna()
+        for g, (_, part) in enumerate(both.groupby("region")):
+            close(row[f"g{g}"], 100 * (part[q] >= 4).mean()); close(line[f"g{g}"], part[q].mean())
+        close(row["total"], 100 * (both[q] >= 4).mean())
+        ps.append(stats.chi2_contingency(pd.crosstab(both[q] >= 4, both.region), correction=False)[1])
+        pm.append(stats.f_oneway(*[p[q] for _, p in both.groupby("region")])[1])
+    for row, line, a, b in zip(shares["rows"], means["rows"], holm(ps), holm(pm)):
+        close(row["p"], a); close(line["p"], b)
+    assert [shares["rows"][-1][f"g{g}"] for g in range(4)] == d.region.value_counts().sort_index().tolist()
+    assert chart(out, "bar")["headline"] == "No clear difference between the groups of Region", "as its tests say"
+
+
+def test_a_weighted_grid_matches_r(study):
+    s = study(data("study"), known=KNOWN, weight="wt")
+    matches_r(s.run("question_grid", {"ci": True, "compare": "both"}, vars=ITEMS, by=["worry"]), R["grid_weighted"])
+
+
+def test_a_grid_with_strata_and_clusters_matches_r(study):
+    s = study(data("study"), known=KNOWN, weight="wt", design=DESIGN)
+    matches_r(s.run("question_grid", {"ci": True, "compare": "both"}, vars=ITEMS, by=["gender"]), R["grid_design"])
+
+
+def matches_r(out, r):
+    shares, means = out.table("High answers"), out.table("Mean answer")
+    for i, each in enumerate(r["each"]):
+        row = out.table("How each question")["rows"][i]
+        for j, share in enumerate(each["shares"]):
+            close(row[f"a{j}"], 100 * share)
+        close(row["high"], 100 * each["high"]); close(row["lo"], 100 * each["lo"]); close(row["hi"], 100 * each["hi"])
+        for g, (share, mean) in enumerate(zip(each["groups"], each["means"])):
+            close(shares["rows"][i][f"g{g}"], 100 * share); close(means["rows"][i][f"g{g}"], mean)
+        close(shares["rows"][i]["p"], r["holm"][i]); close(means["rows"][i]["p"], r["holm_mean"][i])
+
+
+def test_an_answer_nobody_gave_keeps_its_place_and_the_middle_stays_put(study):
+    d = data("study")
+    d = d[(d.q1 != 3) & (d.q2 != 5)]
+    grid = study(d, known=agreed()).run("question_grid", vars=["q1", "q2"])
+    rows = grid.table("How each question")["rows"]
+    assert rows[0]["a2"] == 0 and rows[1]["a4"] == 0
+    close(rows[0]["high"], 100 * (d.q1 >= 4).mean())
+    drawn = chart(grid, "diverging")
+    assert drawn["neutral"] == 2 and drawn["categories"][2] == "Neither" and not grid.notices()
+    # The same chart under Frequencies, which used to take the middle of the answers it happened to see.
+    alone = chart(study(d, known=agreed()).run("frequencies", {"chart": "scale"}, vars=["q1"]), "diverging")
+    assert alone["neutral"] == 2 and len(alone["categories"]) == 5 and alone["items"][0]["values"][2] == 0
+    # Without labels, a gap inside is filled, and an end that nobody gave is asked about.
+    bare = study(d, known=KNOWN).run("question_grid", vars=["q1", "q2"])
+    assert len(chart(bare, "diverging")["categories"]) == 5 and any("Nobody answered 5 to q2" in n for n in bare.notices())
+
+
+def test_marked_answers_stay_out_of_the_order_when_everyone_asked_is_the_base(study):
+    d = data("study")
+    d.loc[d.index[:60], "q1"] = 8
+    st = study(d, known=agreed(values={**AGREE, "8": "Don't know"}, missing=[8]), base="asked")
+    out = st.run("question_grid", vars=["q1", "q2"])
+    grid = out.table("How each question")
+    heads = [c["label"] for c in grid["columns"]]
+    assert heads[6] == "Don't know" and heads[8] == "High: Agree or Strongly agree"
+    row, x = grid["rows"][0], d.q1.dropna()
+    close(row["m0"], 100 * (x == 8).mean()); close(row["high"], 100 * x.isin([4, 5]).mean()); close(row["mean"], x[x != 8].mean())
+    assert row["n"] == len(x) and grid["rows"][1]["m0"] == 0
+    assert chart(out, "diverging")["categories"][-1] == "Strongly agree"
+    scale = chart(st.run("frequencies", {"chart": "scale"}, vars=["q1", "q2"]), "diverging")
+    assert scale["categories"] == list(AGREE.values()), "“Don't know” is no answer at the top of the scale"
+    without = study(d, known=agreed(values={**AGREE, "8": "Don't know"}, missing=[8])).run("question_grid", vars=["q1"]).table("How each question")["rows"][0]
+    close(without["high"], 100 * x[x != 8].isin([4, 5]).mean())
+
+
+def test_what_is_added_up(study):
+    d = data("study")
+    d["ten"] = np.arange(len(d)) % 10 + 1
+    st = study(d, known={**agreed(), "ten": {"measure": "ordinal"}, "satisfied": {"measure": "nominal", "values": {"0": "No", "1": "Yes"}}})
+    for nets, top in (("middle", 5), ("one", 1), ("two", 2), ("three", 3)):
+        close(st.run("question_grid", {"nets": nets}, vars=["ten"]).tables()[0]["rows"][0]["high"], 10.0 * top)
+    few = st.run("question_grid", {"nets": "three"}, vars=["q1"])
+    close(few.tables()[0]["rows"][0]["high"], 100 * (d.q1 >= 4).mean())
+    assert any("count an answer twice" in n for n in few.notices())
+    yes = st.run("question_grid", vars=["satisfied"], by=["gender"])
+    assert "High" not in " ".join(c["label"] for c in yes.tables()[0]["columns"]) and yes.tables()[1]["title"] == "High answers (“Yes”) by Gender"
+    ordered = st.run("question_grid", {"order": "high"}, vars=ITEMS).tables()[0]["rows"]
+    assert [r["high"] for r in ordered] == sorted((r["high"] for r in ordered), reverse=True)
+
+
+def test_a_difference_is_claimed_only_where_the_test_finds_one(study):
+    d = data("study")
+    d["q1"] = np.where(d.gender == 1, np.clip(d.q1 + 2, 1, 5), d.q1)
+    out = study(d, known=agreed()).run("question_grid", vars=ITEMS, by=["gender"])
+    assert chart(out, "bar")["headline"] == "Differences by Gender on 1 of 4 questions"
+    said = next(b["text"] for b in out.result["blocks"] if b["type"] == "sentence" and "differed" in b["text"])
+    assert "for 1 of the 4 questions tested. The widest gap was for “Statement 1”: " in said and "among “Women” against" in said
+    many = study(d, known=agreed()).run("question_grid", vars=ITEMS, by=["visits"]) if d.visits.nunique() <= 12 else None
+    assert many is None or chart(many, "heat")["rows"][0] == "Statement 1", "more groups than bars can carry"
+
+
+def test_questions_that_are_not_a_set_are_refused_in_words(study):
+    d = data("study")
+    turned = {**agreed(), "q2": {"measure": "ordinal", "values": {"1": "Strongly agree", "5": "Strongly disagree"}}}
+    with pytest.raises(Problem, match="do not share the same answers: 1 is “Strongly disagree” in Statement 1 and “Strongly agree” in q2.*reverse it first"):
+        study(d, known=turned).run("question_grid", vars=["q1", "q2"])
+    with pytest.raises(Problem, match="up to 11 answers"):
+        study(d, known=agreed()).run("question_grid", vars=["q1", "age"])
+    with pytest.raises(Problem, match="transport is text"):
+        study(d, known=agreed()).run("question_grid", vars=["transport"])
+    d["same"] = 1
+    with pytest.raises(Problem, match="same answer"):
+        study(d, known=KNOWN).run("question_grid", vars=["same"])
+    one = study(d, known=agreed(), filter={"expr": "gender = 1"}).run("question_grid", vars=["q1"], by=["gender"])
+    assert any("nothing to compare" in n for n in one.notices())
+
+
+def test_the_guide_offers_a_grid_for_questions_asked_as_a_set(study):
+    from tally_engine import chooser
+    meta = study(data("study"), known=agreed()).meta
+    first = chooser.suggest(meta, "describe", {"vars": ITEMS})[0]
+    assert first["procedure"] == "question_grid" and first["slots"]["vars"] == ITEMS
+    assert chooser.suggest(meta, "describe", {"vars": ["q1", "q2"]})[0]["procedure"] == "frequencies"
+    assert chooser.suggest(meta, "describe", {"vars": [*ITEMS, "region"]})[0]["procedure"] == "frequencies"
+    assert [s["procedure"] for s in chooser.suggest(meta, "scale", {"items": ITEMS})][:2] == ["reliability", "question_grid"]

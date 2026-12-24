@@ -76,14 +76,16 @@
 
 // A note straight after a heading (a result's date) holds on to what follows,
 // so a heading and its note are never left alone at the foot of a page.
+// So does the line that introduces a table or a chart under a heading (#350).
 #let after-heading = false
-#for b in doc.blocks {
-  let sticky = after-heading
-  after-heading = b.kind == "heading"
+#for (i, b) in doc.blocks.enumerate() {
+  let next = doc.blocks.at(i + 1, default: (kind: none)).kind
+  let sticky = after-heading and (b.kind == "note" or next in ("table", "chart"))
+  after-heading = b.kind == "heading" or (sticky and b.kind == "note")
   if b.kind == "heading" {
     heading(level: b.level, b.text)
   } else if b.kind == "paragraph" {
-    par(b.text)
+    if sticky { block(above: 1.1em, below: 1.1em, sticky: true, par(b.text)) } else { par(b.text) }
   } else if b.kind == "note" {
     small(emph(b.text), sticky: sticky)
   } else if b.kind == "code" {
@@ -96,7 +98,7 @@
     } else {
       (x, y) => if aligns.at(x) == "end" { right } else { left }
     }
-    figure(
+    let whole = figure(
       kind: table,
       caption: b.at("caption", default: none),
       table(
@@ -108,6 +110,15 @@
         ..b.rows.flatten(),
       ),
     )
+    // A table of up to half a page moves to the next page rather than split
+    // (#350). A longer one breaks, because moving it would leave a hole.
+    if b.rows.len() > 60 { whole } else {
+      context {
+        let high = measure(whole, width: page.width - 4cm).height
+        show figure: set block(breakable: high > (page.height - 4.4cm) / 2)
+        whole
+      }
+    }
     if b.at("note", default: none) != none { small(b.note) }
   } else if b.kind == "chart" {
     figure(kind: image, caption: b.at("caption", default: none), chart(b))

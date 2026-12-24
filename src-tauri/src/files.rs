@@ -406,7 +406,7 @@ pub async fn pick_new_folder<R: Runtime>(
     let mut dialog = over(
         app.dialog()
             .file()
-            .set_title("Choose where to put the files"),
+            .set_title("Choose where the new folder goes"),
         Some(&window),
     );
     if let Some(folder) = start_folder(&app) {

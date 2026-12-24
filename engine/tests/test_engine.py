@@ -1410,6 +1410,10 @@ def test_a_word_report_keeps_titles_with_what_they_name(client):  # noqa: F811
     chart = result["blocks"][at]["chart"]
     above = [p for p in doc.paragraphs[:picture] if p.text in (chart["headline"], chart.get("subtitle"))]
     assert above and above[-1]._p.getnext() is doc.paragraphs[picture]._p and all(p.paragraph_format.keep_with_next for p in above)
+    short = doc.tables[0]
+    held = [[p.paragraph_format.keep_with_next for c in row.cells for p in c.paragraphs] for row in short.rows]
+    assert all(all(row) for row in held[:-1]) and not any(held[-1]), "a short table is never split across pages (#350)"
+    assert all(row._tr.trPr.find(qn("w:cantSplit")) is not None for t in doc.tables for row in t.rows)
     modes = [x.get(qn("w:val")) for x in doc.settings.element.iter(qn("w:compatSetting")) if x.get(qn("w:name")) == "compatibilityMode"]
     assert modes == ["15"]
 

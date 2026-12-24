@@ -11,6 +11,7 @@ The rest of this guide is in the [index](README.md).
 - In Crosstabs, the chi-square test is Pearson's, without a continuity correction. A 2 by 2 table also gives Yates's corrected chi-square and Fisher's exact test. The likelihood ratio and Cramér's V are checked against R as well.
 - Crosstabs, Tables and Multiple response can give each group a letter and list, under a figure, the letters of the groups it is higher than, as SPSS's custom tables do. Percentages are compared with a two-proportion z-test and means with Welch's t test, two-sided at the 5% level, with or without Bonferroni's adjustment for the pairs of groups on each line. With a weight on, each group counts for its effective sample size. The p values are checked against R's `pairwise.prop.test` and `pairwise.t.test`. SPSS leaves out a group in which nobody, or everybody, gave the answer; Tally compares it like any other.
 - With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
+- Question grid needs questions with the same answers, labelled alike. An answer nobody gave keeps its place, so the middle of the scale does not move. Each question's p comes from the test Crosstabs or Means would give it, corrected by Holm's method because several questions are tested at once. The weighted figures are checked against R (`svymean`, `svyciprop`, `svychisq`, `regTermTest`).
 - Confidence intervals for percentages use Wilson's method without a weight, and design-based intervals on the logit scale with one.
 
 ## The analyses
@@ -141,6 +142,28 @@ Its options:
 - **The value that means ticked**: text; “1” to start with.
 - **Letters showing which groups are higher**: “None” (to start with), “Adjusted for the number of pairs (Bonferroni)” or “With no adjustment”. Each group is given a letter. Under each group's percentage are the letters of the groups it is higher than, by more than chance would explain (5% level).
 - **Bar chart**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Question grid
+
+*How did people answer a set of questions that share the same answers?*
+
+One table with a line for each question and a column for each answer, the high and low answers added up, and one chart centred on the middle answer. With groups, a second table sets them side by side for every question.
+
+What goes in its boxes:
+
+- **Questions with the same answers** (one to 60): any measure, numbers only. Such as statements rated from “Strongly disagree” to “Strongly agree”.
+- **Compare groups** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **Add up**: “The answers above the middle, and those below it” (to start with), “The highest answer and the lowest”, “The highest two and the lowest two” or “The highest three and the lowest three”.
+- **Mean and standard deviation of the answers' codes**: on to start with.
+- **95% confidence interval for the share of high answers**: off to start with.
+- **Order of the questions**: “As you listed them” (to start with) or “Most high answers first”.
+- **Compare the groups by**: “Their share of high answers” (to start with), “Their mean answer” or “Both”.
+- **Charts**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

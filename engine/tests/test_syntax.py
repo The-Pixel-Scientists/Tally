@@ -194,7 +194,7 @@ def test_a_scratch_variable_is_never_a_real_one():
     before = used("VAR LAB id 'x'.")
     assert column(w, "q1") == column(before, "q1") and column(w, "half") == [5.0] * len(w.df)
     assert set(w.variables) == {*before.variables, "half"} and list(w.df.columns) == [v["name"] for v in w.meta["variables"]]
-    assert [x["why"] for x in w.left] == ["There is no #q9 in this file."] and w.done[0]["say"] == "#q1 made."
+    assert [x["why"] for x in w.left] == ["There is no #q9 in this file."] and w.done[0]["say"] == "#q1 worked out (a working value, not kept)."
     w = used("COMPUTE #ok = (q1 >= 2).\nSELECT IF (#ok = 1).\nFILTER BY #ok.")
     assert w.meta["filter"]["expr"] == "selected = 1" and w.done[1]["say"].startswith("Only cases where #ok = 1 are used.")
     assert "gone when the syntax ends" in w.left[0]["why"]

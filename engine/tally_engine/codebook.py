@@ -121,7 +121,7 @@ def results(files, meta: dict, sheets: bool = False) -> list[dict]:
                               col("valid", "Cases with a value", "int"), col("marked", "Set as missing", "int"), col("blank", "Blank", "int"), col("codes", "Missing codes", "text"), *([col("said", "In short", "text")] if sheets else [])],
                 [{"name": v["name"], "label": v.get("label") or "", "kind": KINDS[v["type"]], "measure": v["measure"].capitalize(),
                   "valid": e["valid"], "marked": e["marked"], "blank": e["blank"], "codes": missing_words(v), **({"said": e["said"]} if sheets else {})} for v, e in entries],
-                ["Counts are of every case in the file, with no weight and no filter."])
+                ["Counts are of every case in the file, with no weight and no filter. Nominal means groups, ordinal means groups in order, and scale means numbers."])
     if sheets:
         values = Result("Values")
         values.table("Values", [col("name", "Variable", "text"), col("about", "Variable label", "text"), *VALUES[:2], col("missing", "Missing", "text"), *VALUES[2:]],

@@ -92,6 +92,8 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
 
   const variables = file.variables.filter((v) => v.type !== 'date' && v.measure !== 'scale');
   const groups = found?.groups.filter((g) => picked.has(g.at)) ?? [];
+  /** Results that already use the variable: inside one of its groups it has one answer. */
+  const using = variable ? output.filter(isResult).filter((r) => !r.left_out && Object.values(r.spec.slots).some((names) => names.includes(variable))) : [];
   const words = output.some((item) => !item.left_out && (!isResult(item) || item.note));
 
   function choose(name: string) {
@@ -122,6 +124,7 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
     const look = exportLook(chosen);
     const zip: ZipEntry[] = [];
     const missed = new Map<string, string[]>();
+    const flat = new Map<string, { result: string; variable: string; groups: string[] }>();
     const notes = new Set<string>();
     let made = 0;
     let failed = '';
@@ -135,6 +138,10 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
           missed.set(what, [...(missed.get(what) ?? []), group.label]);
         }
         if (!report.made) continue;
+        for (const { title, var: variable } of new Map(report.alike.map((a) => [`${a.title}\n${a.var}`, a])).values()) {
+          const key = `${title}\n${variable}`;
+          flat.set(key, { result: title, variable, groups: [...(flat.get(key)?.groups ?? []), group.label] });
+        }
         const path = folder ? `${folder}${folder.includes('\\') ? '\\' : '/'}${names[i]!}` : undefined;
         const done = await makeReport(engine, file.id, report.results.filter(isResult), format, look, path, report.made);
         if (done.file instanceof Blob) zip.push({ name: names[i]!, data: new Uint8Array(await done.file.arrayBuffer()) });
@@ -150,7 +157,12 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
     const where = folder ? fileName(folder) : `${set}.zip`;
     setTold({
       headline: made ? plural(made, 'Made {n} file, in {where}.', 'Made {n} files, in {where}.', { where }) : t('No files were made.'),
-      lines: [...(failed ? [failed] : stop.current ? [t('You stopped it there.')] : []), ...[...missed].map(([what, where]) => t('Left out for {groups}. {what}', { groups: where.join(', '), what })), ...notes],
+      lines: [
+        ...(failed ? [failed] : stop.current ? [t('You stopped it there.')] : []),
+        ...[...missed].map(([what, where]) => t('Left out for {groups}. {what}', { groups: where.join(', '), what })),
+        ...[...flat.values()].map((f) => t('{result} had nothing to compare for {groups}: everyone there has the same answer to {variable}, or none.', { result: f.result, groups: f.groups.join(', '), variable: f.variable })),
+        ...notes,
+      ],
     });
   }
 
@@ -222,6 +234,17 @@ export function GroupReports({ onClose }: { onClose: () => void }) {
             <p id={`${id}-problem`} role="alert" className="text-sm text-danger">
               {problem}
             </p>
+          )}
+          {found && using.length > 0 && (
+            <div role="status" className="grid gap-1 rounded-md border border-edge p-3 text-sm">
+              <p>{t('Everyone in a group has the same answer to {variable}, so in each file these results have nothing to compare on it:', { variable: found.title })}</p>
+              <ul className="list-disc pl-5">
+                {using.map((r) => (
+                  <li key={r.id}>{t('{result}: {variables}', { result: r.title, variables: [...new Set(Object.values(r.spec.slots).flat())].join(', ') })}</li>
+                ))}
+              </ul>
+              <p>{t('You can still make the files, or leave those results out of the Report first.')}</p>
+            </div>
           )}
           {found && (
             <fieldset className="grid gap-2">

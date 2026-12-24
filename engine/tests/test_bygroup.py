@@ -146,3 +146,16 @@ def test_only_the_newest_reports_for_a_group_are_held(client):
     assert [client.post(f"{url}/output/export", json={"format": "html", "made": m}).status_code for m in made] == [404, 200, 200]
     other = report_on(client)
     assert client.post(f"{other}/output/export", json={"format": "html", "made": made[-1]}).status_code == 404, "another file's"
+
+
+def test_results_with_nothing_to_compare_in_a_group_are_named_and_a_bare_name_is_no_title(client):
+    # Everyone in the North has the same flag; elsewhere it differs.
+    url = report_on(client, {"op": "compute", "target": "north", "expr": "if(region = 1, 1, if(score1 > 60, 1, 0))", "label": "In the North"}, {"op": "variable", "name": "north", "measure": "nominal"})
+    ran(client, url, "crosstabs", rows=["satisfied"], cols=["region"])
+    ran(client, url, "crosstabs", rows=["satisfied"], cols=["north"])
+    ran(client, url, "crosstabs", rows=["satisfied"], cols=["gender"])
+    ran(client, url, "frequencies", vars=["north"])
+    north, south = (client.post(f"{url}/output/group", json={"var": "region", "at": at}).json() for at in ("1", "2"))
+    assert north["alike"] == [{"title": "Crosstabs", "var": "Region"}, {"title": "Crosstabs", "var": "In the North"}], "frequencies compare nothing"
+    assert south["alike"] == [{"title": "Crosstabs", "var": "Region"}]
+    assert client.post(f"{url}/output/group", json={"var": "satisfied", "at": "1"}).json()["title"].startswith("Clinic survey: ")

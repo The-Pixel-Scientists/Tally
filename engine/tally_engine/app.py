@@ -1210,7 +1210,8 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     @app.post("/files/{file_id}/output/group")
     async def group_output(file_id: str, request: Request):
         """{var, at}: this file's own Report run again on the cases of one
-        group (bygroup.py). Answers {made, title, results, skipped}: made
+        group (bygroup.py). Answers {made, title, results, skipped, alike}:
+        alike the results with nothing to compare in the group, made
         names it for output/export, which takes the charts the page draws
         from results. The file's own output and data stay as they are."""
         files = files_for(request)
@@ -1224,8 +1225,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             made, skipped = run_again(files, meta, [bygroup.told_of_everyone(i) for i in items])
             if not any(i.get("kind") not in OWN_ITEMS and not i.get("left_out") for i in made):
                 made = []                       # only what a note quotes ran, which is no report
-            return {"made": for_groups.keep(file_id, meta, made) if made else None, "title": meta["titled"],
-                    "results": [r for r in made if not r.get("left_out")], "skipped": skipped}
+            shown = [r for r in made if not r.get("left_out")]
+            return {"made": for_groups.keep(file_id, meta, made) if made else None, "title": meta["titled"], "results": shown, "skipped": skipped,
+                    "alike": bygroup.alike(files, meta, [r for r in shown if r.get("kind") not in OWN_ITEMS])}
         return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/output/export")

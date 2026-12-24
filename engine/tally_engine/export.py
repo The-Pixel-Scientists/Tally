@@ -343,12 +343,16 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
             run.italic = True
             run.font.size = Pt(9)
             run.font.color.rgb = RGBColor(0x55, 0x55, 0x55)
+        after = ""
         for i, block in enumerate(result.get("blocks", [])):
+            before, after = after, block.get("type")
             kind = "basic only" if block.get("plain") else block.get("type")      # Basic's everyday sentence (#275): the file has the finding
             if kind == "heading":
                 doc.add_heading(block["text"], level=2)
             elif kind in ("sentence", "text"):
-                doc.add_paragraph(block["text"])
+                para = doc.add_paragraph(block["text"])
+                if before == "heading" and result["blocks"][i + 1: i + 2] and result["blocks"][i + 1].get("type") in ("table", "chart"):
+                    para.paragraph_format.keep_with_next = True      # the line that introduces a table stays with it (#350)
             elif kind == "notice":
                 run = doc.add_paragraph().add_run(block["text"])
                 run.italic = True
@@ -380,6 +384,7 @@ def to_docx(items, meta, images, charts, figure=None, theme=None) -> bytes:
                             for r in par.runs:
                                 r.font.size = Pt(9)
                                 r.bold = total
+                keep_rows(table)
                 for f in block.get("footnotes") or []:
                     run = doc.add_paragraph().add_run(f)
                     run.italic = True
@@ -463,6 +468,23 @@ def readable_docx(doc, title: str) -> None:
     caption.size = Pt(10.5)
 
 
+SHORT_TABLE = 20            # rows, about half a page
+
+
+def keep_rows(table) -> None:
+    """A short table moves to the next page whole; a longer one keeps its
+    header with its first rows (#350). No row is cut in two."""
+    from docx.oxml import OxmlElement
+
+    rows = list(table.rows)
+    for row in rows:
+        row._tr.get_or_add_trPr().insert(0, OxmlElement("w:cantSplit"))
+    for row in rows[:-1] if len(rows) <= SHORT_TABLE + 1 else rows[:3]:
+        for cell in row.cells:
+            for para in cell.paragraphs:
+                para.paragraph_format.keep_with_next = True
+
+
 def header_row(table) -> None:
     """Mark a table's first row as its header: read out as the name of each
     column, and repeated at the top of each page a long table runs onto."""
@@ -496,6 +518,7 @@ def chart_table_docx(doc, table: dict, Pt) -> None:
                     for run in par.runs:
                         run.font.size = Pt(8)
                         run.bold = r == 0
+        keep_rows(grid)
     if table["note"]:
         run = doc.add_paragraph().add_run(table["note"])
         run.italic = True

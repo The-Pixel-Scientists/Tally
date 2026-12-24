@@ -33,7 +33,7 @@ export function sortPositions(n: number, value: (i: number) => unknown, dir: Sor
   return Array.from({ length: n }, (_, i) => i).sort((a, b) => compareValues(value(a), value(b), dir) || a - b);
 }
 
-export function SortButton({ label, sort, sortKey, onSort, alignEnd }: { label: string; sort: Sort | null; sortKey: string; onSort: (next: Sort | null) => void; alignEnd?: boolean }) {
+export function SortButton({ label, sort, sortKey, onSort, alignEnd, wrap }: { label: string; sort: Sort | null; sortKey: string; onSort: (next: Sort | null) => void; alignEnd?: boolean; /** How wide the words may grow before they wrap. */ wrap?: string }) {
   const dir = sort?.key === sortKey ? sort.dir : null;
   const name = label || t('First column');
   return (
@@ -47,9 +47,9 @@ export function SortButton({ label, sort, sortKey, onSort, alignEnd }: { label: 
             ? t('{name}: sorted descending. Back to the original order', { name })
             : t('{name}: sort ascending', { name })
       }
-      className={cx('group/sort -mx-1 inline-flex items-center gap-1 rounded-sm px-1 hover:text-ink', alignEnd && 'flex-row-reverse', dir && 'text-ink')}
+      className={cx('group/sort -mx-1 inline-flex items-center gap-1 rounded-sm px-1 hover:text-ink', alignEnd ? 'flex-row-reverse text-right' : 'text-left', dir && 'text-ink')}
     >
-      {label}
+      <span className={wrap}>{label}</span>
       <SortMark dir={dir} />
     </button>
   );

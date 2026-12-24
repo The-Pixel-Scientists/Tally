@@ -741,6 +741,8 @@ class Work:
         if condition:
             value = value.where(formula_mask(condition[0], self.data(condition[1])), self.df[into] if into else np.nan)
         self.put(into or self.new_name(str(target)), value, decimals=None)
+        if not was and str(target).startswith("#"):
+            return f"{target} worked out{' where the condition holds' if condition else ''} (a working value, not kept)."
         return f"{self.shown(into or self.made[str(target).lower()])} {'changed' if was else 'made'}{' where the condition holds' if condition else ''}."
 
     def do_if(self, c):

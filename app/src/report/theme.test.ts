@@ -65,8 +65,8 @@ describe('theme files', () => {
   });
 
   it('refuses what is not a theme, a missing colour, a short series list and the name Fairfold', () => {
-    expect(readTheme('nope').problems).toEqual(['This is not a theme file: it is not JSON.']);
-    expect(readTheme('{"name": "x"}').problems[0]).toMatch(/tally_theme/);
+    expect(readTheme('nope')).toMatchObject({ problems: ['This is not a theme file.'], other: true });
+    expect(readTheme('{"name": "x"}').other).toBe(true);
     const check = readTheme(JSON.stringify({ ...ACME, name: 'fairfold', light: { ...ACME.light, ink: 'navy', series: LIGHT.slice(0, 4) } }));
     expect(check.problems).toEqual(expect.arrayContaining([expect.stringMatching(/Fairfold is the theme Tally ships with/), 'Text (ink) in the light colours must be a colour written as #rrggbb.', 'Series in the light colours must be a list of 8 colours.']));
   });

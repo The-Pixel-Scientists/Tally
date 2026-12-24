@@ -34,7 +34,7 @@ export function ThemeMenu() {
   const { themes, chosen } = themesFor(file, useThemes());
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const [told, setTold] = useState<{ title: string; lines: string[] } | null>(null);
+  const [told, setTold] = useState<{ title: string; about?: string; lines: string[] } | null>(null);
   useFocusBack(told !== null, button);
 
   // The choice is this report's, and what the next new report starts with.
@@ -48,6 +48,14 @@ export function ThemeMenu() {
 
   async function add(file: File) {
     const check = readTheme(await file.text());
+    if (check.other) {
+      setTold({
+        title: t('{name} is not a theme file', { name: file.name }),
+        about: t('A theme file is JSON and has "tally_theme": 1 in it. How to make one, with an example to start from: {address}', { address: 'github.com/The-Pixel-Scientists/Tally/blob/main/docs/THEMES.md' }),
+        lines: [],
+      });
+      return;
+    }
     if (!check.theme) {
       setTold({ title: t('{name} cannot be used', { name: file.name }), lines: check.problems });
       return;
@@ -118,18 +126,20 @@ export function ThemeMenu() {
         open={told !== null}
         onOpenChange={(open) => !open && setTold(null)}
         title={told?.title ?? ''}
-        description={t('A theme is checked in its light and dark colours, so every reader can read the words and tell the charts apart.')}
+        description={told?.about ?? t('A theme is checked in its light and dark colours, so every reader can read the words and tell the charts apart.')}
         actions={
           <Button data-autofocus onClick={() => setTold(null)}>
             {t('Close')}
           </Button>
         }
       >
-        <ul className="list-disc space-y-1 pl-5 text-sm">
-          {told?.lines.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
+        {!!told?.lines.length && (
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {told.lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        )}
       </Dialog>
     </>
   );

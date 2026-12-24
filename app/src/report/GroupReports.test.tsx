@@ -46,6 +46,7 @@ async function opened() {
     made: at === '3' ? null : `made-${at}`,
     title: `Region: ${at}`,
     results: at === '3' ? [] : results.slice(0, 1),
+    alike: [{ title: 'Frequencies', var: 'Region' }],
     skipped: at === '1' ? [] : [{ id: 'r2', title: 'One-way ANOVA', reason: 'There is one group.' }],
   }));
   const made = vi.spyOn(engine, 'exportOutput').mockResolvedValue(new Blob(['docx']));
@@ -84,6 +85,7 @@ describe('One file for each group', () => {
     expect(ran.mock.calls.map((c) => c[2])).toEqual(['1', '2', '3']);
     expect(made.mock.calls.map((c) => [c[1].format, c[1].made])).toEqual([['docx', 'made-1'], ['docx', 'made-2']]);
     expect(saved).toHaveBeenCalledWith('Sample survey by Region.zip');
+    expect(within(done).getByText('Frequencies had nothing to compare for North, South: everyone there has the same answer to Region, or none.')).toBeTruthy();
     expect(within(done).getByText('Left out for South, East. One-way ANOVA: There is one group.')).toBeTruthy();
     await user.click(within(done).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Download/));
@@ -100,6 +102,18 @@ describe('One file for each group', () => {
     expect(ran.mock.calls.map((c) => c[2])).toEqual(['2']);
     expect(made.mock.calls[0]![1].format).toBe('html');
     expect(within(done).getByText('It stopped at South: The disk is full.')).toBeTruthy();
+  });
+
+  it('says which results already compare the groups, and still lets the files be made', async () => {
+    const { user, dialog } = await opened();
+    const by = within(dialog).getByRole('combobox', { name: 'A file for each group of' });
+    await user.selectOptions(by, 'gender');
+    const caution = await within(dialog).findByText(/^Everyone in a group has the same answer to/);
+    expect(within(caution.parentElement!).getAllByRole('listitem').map((li) => li.textContent)).toContain('Crosstabs: worry, gender');
+    expect(within(dialog).getByRole('button', { name: 'Make 3 files' })).toHaveProperty('disabled', false);
+    await user.selectOptions(by, 'transport');
+    await within(dialog).findByRole('checkbox', { name: /^North/ });
+    expect(within(dialog).queryByText(/^Everyone in a group/)).toBeNull();
   });
 
   it('gives every file a name of its own', () => {

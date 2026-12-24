@@ -23,6 +23,7 @@ RUNS = {
     "crosstabs": {"rows": ["region"], "cols": ["satisfied"]},
     "tables": {"rows": ["region"], "cols": ["gender"], "summary": ["score1"]},
     "multiple_response": {"vars": ["satisfied", "event"]},
+    "question_grid": ({"vars": ITEMS, "by": ["gender"]}, {"ci": True, "compare": "both"}),
     "means": ({"vars": ["score1"], "by": ["region"]}, {"anova": True}),
     "ttest_one": ({"vars": ["score1"]}, {"value": 60}),
     "ttest_independent": {"vars": ["score1"], "by": ["gender"]},
