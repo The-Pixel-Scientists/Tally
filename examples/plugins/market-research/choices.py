@@ -115,6 +115,8 @@ def conjoint(data, options):
         u, se = b[-1], np.sqrt(cov[-1, -1])
         table.append({"feature": "None of these", "level": "", "times": int(empty.sum()), "won": 100 * row_weight[empty & chosen].sum() / row_weight[empty].sum(), "worth": u, "se": se, "low": u - Z * se, "high": u + Z * se})
     total = sum(r[1] for r in ranges)
+    if total < 1e-9:
+        raise Stop("People chose every level as often as any other, so nothing here says what counts.")
     matters = sorted(({"feature": name, "share": 100 * r / total, "liked": top} for name, r, top in ranges), key=lambda r: -r["share"])
 
     result = Result()

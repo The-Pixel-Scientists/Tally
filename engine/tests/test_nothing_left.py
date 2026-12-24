@@ -1,0 +1,80 @@
+"""Files with nothing in them for an analysis to use: it says so in words,
+and never stops with an error of its own (found by giving every analysis
+random slots of an awkward file)."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from conftest import Study
+
+from tally_engine import fresh
+from tally_engine.datasets import Problem
+from tally_engine import factors, pathways
+from tally_engine.procedures import confirm
+
+NOBODY = "No case has a value for all of these"
+
+
+@pytest.mark.parametrize("analysis, slots", [
+    ("cochran_q", {"measures": ["a", "b", "c"]}),
+    ("mcnemar", {"first": ["a"], "second": ["c"]}),
+    ("kaplan_meier", {"time": ["x"], "event": ["a"], "by": ["c"]}),
+    ("cox", {"time": ["x"], "event": ["a"], "factors": ["c"]}),
+    ("moderation", {"x": ["x"], "w": ["a"], "y": ["c"]}),
+    ("gee", {"dependent": ["c"], "covariates": ["x"], "cluster": ["b"]}),
+    ("glm", {"dependent": ["c"], "covariates": ["x"]}),
+])
+def test_nobody_has_an_answer_to_them_all(files, analysis, slots):
+    d = pd.DataFrame({"a": [0, 1] * 10, "b": [1, 1, 0, 0] * 5, "c": np.nan, "x": np.arange(20) + 1.0})
+    with pytest.raises(Problem, match=NOBODY):
+        Study(files, d).run(analysis, **slots)
+
+
+def test_a_tree_of_categories_with_few_cases_each(files):
+    x = np.arange(24.0)
+    with pytest.raises(Problem, match="a y of its own"):
+        Study(files, pd.DataFrame({"x": x[:12], "y": x[:12]})).run("tree", {"kind": "class"}, dependent=["y"], covariates=["x"])
+    out = Study(files, pd.DataFrame({"x": x, "y": x // 3})).run("tree", {"kind": "class", "leaf": 1}, dependent=["y"], covariates=["x"])
+    assert "3-fold" in out.table("Accuracy")["rows"][1]["what"]
+
+
+@pytest.mark.parametrize("variance", [0.5, 0.0, -0.1])
+def test_something_that_varies_by_less_than_nothing_has_no_standardised_value(variance):
+    L, P, E = np.array([[1.0, 0], [0.8, 0], [1.1, 0], [0, 1]]), np.diag([variance, 1.0]), np.diag([1.0, 1, 1, 0])
+    of_factors = factors.Model(factors.Shape(4, [[0, 1, 2], [3]]), L, P, E + np.diag([0, 0, 0, 1.0]), "first")
+    of_paths = pathways.Flow(pathways.Web(4, [[0, 1, 2], [3]], real=1, paths=[(1, 0)]), L, P, E, np.array([[0, 0], [0.3, 0]]))
+    assert np.diag(of_factors.S).min() > 0 and np.diag(of_paths.S).min() > 0, "only the factor is at fault"
+    for work, model in ((factors.standardised, of_factors), (pathways.standardised, of_paths)):
+        if variance > 0:
+            assert work(model)[("load", 1, 0)][0] == pytest.approx(0.8 * (variance / model.S[1, 1]) ** 0.5)
+        else:
+            with pytest.raises(Problem, match="a variance below nought, which cannot be"):
+                work(model)
+
+
+def test_one_group_with_no_possible_answer_leaves_the_model_for_everyone(files, monkeypatch):
+    rng = np.random.default_rng(1)
+    d = pd.DataFrame({f"q{i}": rng.normal(size=300) for i in range(3)}).add(rng.normal(size=300), axis=0).assign(g=np.arange(300) % 2)
+    slots = {"items": ["q0", "q1", "q2"], "group": ["g"]}
+    whole, seen = confirm.standardised, []
+
+    def but_not_the_second_group(f):
+        seen.append(f)
+        if len(seen) % 3 == 0:                  # everyone, then each of the two groups
+            raise Problem("below nought")
+        return whole(f)
+
+    monkeypatch.setattr(confirm, "standardised", but_not_the_second_group)
+    out = Study(files, d).run("cfa", **slots)
+    assert out.table("Loadings")["rows"] and "did not settle on a possible answer in every one of them" in " ".join(out.notices())
+
+
+def test_what_needs_no_file_says_nothing_of_the_one_that_is_open(files):
+    """A sample size is worked out from what was typed: the open file is not its source, and a filter does not date it."""
+    s = Study(files, pd.DataFrame({"x": [1.0, 2, 3]}), filter={"expr": "x > 1"}, split=["x"])
+    out = s.run("power")
+    assert out.charts() and all("source" not in (c.get("footer") or {}) and "subtitle" not in c for c in out.charts())
+    result = {**out.result, "id": "r1"}
+    files.write_meta({**files.read_meta(s.meta["id"]), "filter": None})
+    assert fresh.out_of_date(files, files.read_meta(s.meta["id"]), [result]) == {}

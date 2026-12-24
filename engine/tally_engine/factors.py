@@ -242,11 +242,18 @@ def settle(R: np.ndarray, now: Model, turns: int = STEPS) -> Model | None:
 
 # ---------------------------------------------------------------- what follows from the fit
 
+def possible(*variances: np.ndarray) -> None:
+    """Stop at a fit in which a factor or an item does not vary, or by less than nothing: it has no standardised value."""
+    if min(v.min() for v in variances) <= 0:
+        raise Problem("The nearest this model comes to the answers gives something in it a variance below nought, which cannot be. The sample is too small for the model, or the model is wrong: too few or barely related items for a factor, or a cross-loading or path that is not there. Take something out.")
+
+
 def standardised(f: Model) -> dict:
     """Every parameter with the items and the factors each given variance 1,
     and how each moves with the model's own parameters (for its standard
     error): {name: (value, slopes)}."""
     var = np.diag(f.S)
+    possible(var, np.diag(f.P))
     dvar = 2 * f.U * f.V                         # how each item's variance moves
     out = {}
 

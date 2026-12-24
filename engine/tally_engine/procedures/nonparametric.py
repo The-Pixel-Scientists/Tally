@@ -587,6 +587,8 @@ def binary_matrix(ctx, names):
     """Complete cases of several two-category variables as 0 and 1 (1 = the
     higher category), with the label of the category counted."""
     df = ctx.frame(names)
+    if not len(df):
+        raise Problem("No case has a value for all of these.")
     cols, said = [], []
     for n in names:
         levels = ctx.levels(n, df[n])

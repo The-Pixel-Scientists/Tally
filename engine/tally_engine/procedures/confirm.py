@@ -360,8 +360,9 @@ def _across(ctx, res: Result, df: pd.DataFrame, names: list[str], by: str, shape
     try:
         cases = Cases(here[names].to_numpy(dtype="float64"), shape, robust, ctx.w(here) if ctx.weighted else None, of)
         fits = [cases.fit(level) for level in LEVELS]
+        alone = [standardised(f) for f in fits[0].joint.models]
     except (Problem, np.linalg.LinAlgError):    # the model for everyone together still stands
-        res.notice(f"The groups of {what} could not be compared: the model did not settle on an answer in every one of them. The figures here are for everyone together. Fewer or larger groups, or a simpler model, may work.", "warn")
+        res.notice(f"The groups of {what} could not be compared: the model did not settle on a possible answer in every one of them. The figures here are for everyone together. Fewer or larger groups, or a simpler model, may work.", "warn")
         return None
     steps = [(a, b, *stricter(a, b)) for a, b in zip(fits, fits[1:])]
     said = ["The same items on the same factors", "And the same loadings", "And the same starting points (intercepts)"]
@@ -384,8 +385,7 @@ def _across(ctx, res: Result, df: pd.DataFrame, names: list[str], by: str, shape
                "The rise in chi-square is Satorra and Bentler's scaled difference. It is not one of the figures above less another, as each of those has a correction of its own." if cases.robust else "",
                "The scaled difference cannot be worked out for a step with no figure: its correction came out below nought." if any(x["p"] is None for x in rows) else ""])
     std = []
-    for f in fits[0].joint.models:              # a factor whose first item hardly goes with it can come out upside down
-        x = standardised(f)
+    for x in alone:                             # a factor whose first item hardly goes with it can come out upside down
         way = [1 if sum(x[("load", i, j)][0] for i in items) >= 0 else -1 for j, items in enumerate(shape.loads)]
         std.append({k: v[0] * way[k[2]] for k, v in x.items() if k[0] == "load"})
     if G <= 8:

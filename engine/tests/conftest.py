@@ -94,7 +94,7 @@ def run_again(files, meta: dict, result: dict) -> None:
     if not copy.is_file():
         copy.parent.mkdir(exist_ok=True)
         copy.write_bytes(export_frame(files.read_frame(meta), meta, "parquet", False)[0])
-    again = replay.replay(copy, result["reading"], result["procedure"], result["spec"]).result
+    again = replay.replay(copy, result.get("reading"), result["procedure"], result["spec"]).result
     why = same_figures(again["blocks"], result["blocks"])
     assert why is None, f"{result['procedure']}: the script a person downloads does not give the result the page gave ({why})"
 

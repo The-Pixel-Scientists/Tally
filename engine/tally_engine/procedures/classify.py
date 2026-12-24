@@ -314,6 +314,8 @@ def tree(ctx, slots, o):
         if len(levels) > 20:
             raise Problem(f"{ctx.short(y_name)} has {len(levels)} categories; choose “A measure” for the outcome, or combine categories.")
         y = df[y_name].map({l: i for i, l in enumerate(levels)}).to_numpy()
+        if n == len(levels):
+            raise Problem(f"Every case has a {ctx.short(y_name)} of its own, so there is no category to predict. Choose “A measure” for the outcome if it is one.")
         ylab = ctx.level_labels(y_name, levels)
         model = DecisionTreeClassifier(max_depth=int(o["depth"]), min_samples_leaf=leaf, random_state=int(o["seed"]))
     else:
@@ -361,7 +363,7 @@ def tree(ctx, slots, o):
     imp = sorted(zip(model.feature_importances_, names), reverse=True)
     res.table("Importance of each predictor", [col("variable", "", "text"), col("imp", "Importance", "pct")], [{"variable": nm, "imp": 100 * float(v_)} for v_, nm in imp if v_ > 0], ["Shares of the tree's total improvement; they add up to 100."])
     folds = min(10, n // max(leaf, 1), n) if n >= 20 else 2
-    folds = max(2, min(folds, 10))
+    folds = max(2, min(folds, 10, int(np.bincount(y).max()) if classify else 10))       # no more parts than cases in the largest category
     pred, pred_cv = model.predict(X), cross_val_predict(model, X, y, cv=folds)
     if classify:
         acc, acc_cv, base = 100 * float(np.mean(pred == y)), 100 * float(np.mean(pred_cv == y)), 100 * float(np.bincount(y).max() / n)

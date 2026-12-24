@@ -1073,13 +1073,15 @@ def gee(ctx, slots, o):
     res = Result("Generalised estimating equations")
     y_name, covs, factors, cluster = slots["dependent"][0], slots["covariates"], slots["factors"], slots["cluster"][0]
     df = ctx.frame([y_name] + covs + factors + [cluster], numeric=[y_name] + covs).sort_values(cluster, kind="stable")
+    if not len(df):
+        raise Problem("No case has a value for all of these.")
     y = df[y_name].to_numpy(dtype="float64")
     fam = o["family"]
     if fam == "logit" and not set(np.unique(y)) <= {0.0, 1.0}:
         raise Problem(f"{ctx.short(y_name)} must be coded 0 and 1 for a yes-or-no model.")
     if fam == "poisson" and (np.any(y < 0) or np.any(np.mod(y, 1) != 0)):
         raise Problem(f"{ctx.short(y_name)} is not a count.")
-    if len(y) and np.ptp(y) == 0:
+    if np.ptp(y) == 0:
         raise Problem(f"{ctx.short(y_name)} is the same for every case used, so there is nothing to model.")
     groups = pd.factorize(df[cluster])[0]
     n_groups = int(groups.max()) + 1

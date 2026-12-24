@@ -24,6 +24,8 @@ EVENT_OPT = Opt("happened", "Value that means it happened (empty: the higher one
 
 
 def event_flags(ctx, df, name, happened) -> tuple[np.ndarray, str]:
+    if not len(df):
+        raise Problem("No case has a value for all of these.")
     levels = ctx.levels(name, df[name])
     if len(levels) > 2:
         raise Problem(f"{ctx.short(name)} has {len(levels)} different values, and it should have two: the event happened, or the case was still going when last seen (censored).")
