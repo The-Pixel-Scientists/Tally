@@ -155,8 +155,10 @@ def key_drivers(ctx, slots, o):
     first, second = rows[0], rows[1]
     name = ctx.short(names[first["_at"]])
     res.sentence(f"Together the {k} predictors explained {fmt_num(100 * r2, 1)}% of the variation in {outcome}. “{name}” went furthest, with {fmt_num(first['share'], 1)}% of that, 95% CI [{fmt_num(first['lo'], 1)}, {fmt_num(first['hi'], 1)}].")
-    if r2 <= max(0.02, 2 * q / (n - 1)):
+    if r2 <= 0.02:
         res.notice(f"The predictors explain next to nothing of {outcome}, so how that is shared out says little.", "warn")
+    elif r2 <= 2 * q / (n - 1):
+        res.notice(f"{fmt_n(n)} cases are few for so many predictors: on answers given at random they would explain about {fmt_num(100 * q / (n - 1), 0)}% between them. So how the {fmt_num(100 * r2, 0)}% is shared out says little.", "warn")
     a, b = first["_at"], second["_at"]
     apart = math.sqrt(max(V[a, a] + V[b, b] - 2 * V[a, b], 0.0))
     if apart > 0 and free > 0:

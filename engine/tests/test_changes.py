@@ -316,6 +316,26 @@ def test_a_scale_of_questions_with_different_ranges_says_so():
     assert "same say" not in mood(about, ten, score="percent")["say"]
 
 
+def test_missing_codes_marked_as_a_range_are_not_the_end_of_the_scale():
+    about = {n: {"values": {**AGREE, "97": "Not asked", "98": "Don't know", "99": "Refused"}, "missing_range": [97, 99]} for n in "abcd"}
+    df = MOOD.replace(9, 98)
+    assert column(mood(about, df, least=1), "mood") == column(mood(least=1), "mood")
+    assert column(mood(about, df, least=1, score="percent"), "mood") == column(mood(least=1, score="percent"), "mood")
+
+
+def test_a_question_with_a_range_of_its_own_and_no_labels_is_not_scored_on_the_others_range():
+    wide = pd.DataFrame({"a": [1, 2, 3, 4, 5, 5], "b": [0, 2, 5, 8, 10, 10], "c": [0, 1, 5, 7, 9, 10]})
+    ask = {"vars": ["a", "b", "c"], "into": "s", "score": "percent"}
+    with pytest.raises(Problem, match="a has answers from 1 to 5 and no labels .* from 0 to 10"):
+        change("scale", ask, wide, {})
+    ends = {"a": {"values": {"1": "Never", "5": "Always"}}}
+    assert column(change("scale", ask, wide, ends)[0], "s")[4] == pytest.approx((100 + 100 + 90) / 3)
+    assert column(change("scale", {**ask, "lo": 0, "hi": 10}, wide, {})[0], "s")[4] == pytest.approx((50 + 100 + 90) / 3)     # typed: they all go that far
+    with pytest.raises(Problem, match="a has answers from 1 to 5"):
+        change("scale", {**ask, "score": "mean", "reverse": ["a"]}, wide, {})
+    change("scale", {**ask, "score": "mean", "reverse": ["b"]}, wide, {})           # a is not turned round, so its ends do not matter
+
+
 def test_a_scale_refuses_what_it_cannot_score():
     for o, words in (({"vars": ["a"], "reverse": []}, "at least two"), ({"reverse": ["zz"]}, "no variable"), ({"vars": ["a", "b"], "reverse": ["c"]}, "not one of the questions"), ({"into": "a"}, "already"), ({"lo": 5, "hi": 1}, "below the highest")):
         with pytest.raises(Problem, match=words):

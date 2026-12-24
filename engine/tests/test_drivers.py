@@ -13,6 +13,7 @@ from test_compare import KNOWN, close
 from test_design import DESIGN
 
 from tally_engine.datasets import Problem
+from tally_engine.procedures.describe import logit_ci
 from tally_engine.procedures.drivers import every_model, shares
 
 R = json.loads((HERE / "reference" / "drivers_reference.json").read_text())
@@ -108,6 +109,20 @@ def test_it_says_when_there_is_nothing_to_share_out(study):
     rng = np.random.default_rng(3)
     d = pd.DataFrame(rng.normal(size=(200, 4)), columns=list("abcy"))
     assert "next to nothing" in " ".join(study(d).run("key_drivers", dependent=["y"], covariates=["a", "b", "c"]).notices())
+
+
+def test_too_few_cases_for_the_predictors_are_no_finding(study):
+    """As many columns as cases less one explain anything at all, noise included."""
+    rng = np.random.default_rng(1)
+    d = pd.DataFrame(rng.normal(size=(24, 11)), columns=["y", *"abcdefghij"])
+    with pytest.raises(Problem, match="more things in the model than cases"):
+        study(d[:11]).run("key_drivers", dependent=["y"], covariates=list("abcdefghij"))
+    said = " ".join(study(d).run("key_drivers", dependent=["y"], covariates=list("abcdefghij")).notices())
+    assert "24 cases are few for so many predictors: on answers given at random they would explain about 43% between them" in said and "next to nothing" not in said
+
+
+def test_a_share_of_next_to_nothing_still_has_an_interval():
+    assert logit_ci(1e-9, 1e-3, 100) == pytest.approx((0.0, 1.0)) and logit_ci(1 - 1e-9, 1e-3, 100) == pytest.approx((0.0, 1.0))
 
 
 def test_it_refuses_what_it_cannot_do_in_words(study):

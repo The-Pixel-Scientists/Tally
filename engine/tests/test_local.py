@@ -413,7 +413,7 @@ CHANGES = [("compute", o) for o in COMPUTES] + [
     ("rank", {"var": "score3", "into": "score3_rank", "by": ["region"]}),
     ("count", {"vars": ["q1", "q2", "q3"], "into": "fives", "values": ["5"]}),
     ("scale", {"vars": ["q1", "q2", "q3"], "into": "content", "reverse": ["q3"], "score": "mean", "least": 2}),
-    ("scale", {"vars": ["q1", "score1"], "into": "mixed", "score": "percent"}),
+    ("scale", {"vars": ["q1", "q2"], "into": "from_nought", "score": "percent"}),
     ("dummies", {"var": "gender"}),
     ("tidy_text", {"vars": ["transport"]}),
     ("as_numbers", {"vars": ["word"]}),

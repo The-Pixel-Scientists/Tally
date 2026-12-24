@@ -45,6 +45,12 @@ def cronbach(S: np.ndarray) -> float:
     return float(k / (k - 1) * (1 - np.trace(S) / total)) if total > 0 else float("nan")
 
 
+def can_tell(S: np.ndarray, n: int) -> bool:
+    """Whether against can say anything: from 10 cases that answered every
+    item, and some difference in the answers to each."""
+    return len(S) > 1 and n >= 10 and bool(np.all(np.diag(S) > 0))
+
+
 def against(S: np.ndarray, n: int) -> list[int]:
     """Items that run against the others by more than chance: the sign of
     questions worded the other way round. Which side is which comes from the
@@ -52,9 +58,9 @@ def against(S: np.ndarray, n: int) -> list[int]:
     items on the right side (the first item's, when they split evenly). An
     item's correlation with the plain total of the rest cannot tell: of three
     items with one reversed, it can point at the other two."""
-    sds = np.sqrt(np.diag(S))
-    if len(S) < 2 or n < 10 or not np.all(sds > 0):
+    if not can_tell(S, n):
         return []
+    sds = np.sqrt(np.diag(S))
     first = np.linalg.eigh(S / np.outer(sds, sds))[1][:, -1]
     first = np.where(np.abs(first) < 1e-9, 0.0, first)
     up, down = int((first > 0).sum()), int((first < 0).sum())

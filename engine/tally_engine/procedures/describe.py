@@ -96,7 +96,7 @@ def logit_ci(p: float, se: float, df: float, level: float = 0.95) -> tuple[float
     t = stats.t.ppf(0.5 + level / 2, df)
     logit = math.log(p / (1 - p))
     s = se / (p * (1 - p))
-    return 1 / (1 + math.exp(-(logit - t * s))), 1 / (1 + math.exp(-(logit + t * s)))
+    return tuple(1 / (1 + math.exp(min(-end, 700.0))) for end in (logit - t * s, logit + t * s))      # beyond 700 it is nought, and exp would overflow
 
 
 def weights_note(ctx, n: int, w=None, what: str = "counts and percentages are weighted") -> str:
@@ -354,7 +354,9 @@ def frequencies(ctx, slots, o):
             res.sentence(f"{ctx.short(name)} was answered by {fmt_n(n_valid)} cases, too thinly spread to name the most common answer.")
         if counted:
             valid = valid[~missing_mask(valid[name], var)]     # what follows is about the answers themselves: a 98 is not a number to average or to plot
-        if o["statistics"] and var["type"] == "number" and len(valid):
+        if o["statistics"] and veil.any():
+            res.notice(f"The statistics of {ctx.short(name)} are left out: with the counts that are shown, its mean and spread would give hidden ones away.")
+        elif o["statistics"] and var["type"] == "number" and len(valid):
             d = describe_numbers(valid[name].to_numpy(), ctx.w(valid) if ctx.weighted else None)
             for key, end in (("min", valid[name].min()), ("max", valid[name].max())):
                 if few and int((valid[name] == end).sum()) < few:           # the one person who gave it
@@ -778,6 +780,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     if veil[:R, :C].all():
         res.notice(f"{title} is not shown: with every count of fewer than {o['hide']:g} cases hidden, and what would give one away, nothing is left. Join some of the groups first (Data, Change, Recode values).", "warn")
         return
+    # A total that is hidden can be had from any percentage of it whose count is shown, and an expected count from both
+    # its totals. So what rests on a hidden total is hidden with it: rests, below.
+    no_row, no_col = np.broadcast_to(veil[:, [C]], veil.shape), np.broadcast_to(veil[[R], :], veil.shape)
     chi = chi_square_table(table if not ctx.weighted else table * len(df) / table.sum()) if R > 1 and C > 1 else None
     expected = np.outer(table.sum(axis=1), table.sum(axis=0)) / table.sum()
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -824,6 +829,9 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         compared = [f"% within {ctx.short(n, WHOLE_LABEL)}" for n, kind in ((rname, "row"), (cname, "col")) if kind in o["percentages"]][-1]   # with both, the columns'
         shown = max(k for k, line in enumerate(lines) if line[0] == compared)
         lines.insert(shown + 1, (HIGHER, "text", marks.T if within_rows else marks, blank_r, blank_c, None))
+    by_row, by_col = (f"% within {ctx.short(v, WHOLE_LABEL)}" for v in (rname, cname))
+    rests = {by_row: no_row, by_col: no_col if by_col != by_row else no_row | no_col, "Expected count": no_row | no_col, "Adjusted residual": no_row | no_col,
+             **dict.fromkeys(("95% CI from", "to", HIGHER), no_row if within_rows else no_col)}
     cols = [col("row", ctx.short(rname), "text", merge=True), col("stat", "", "text")] + [col(f"c{j}", heads[j], "auto") for j in range(C)] + [col("total", "Total", "auto")]
     rows, starts = [], []
     for i in range(R + 1):
@@ -832,9 +840,10 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             if i == R and (label == HIGHER or label in ("95% CI from", "to") and not within_rows):
                 continue                # the Total row's column percentages are all 100: nothing to put an interval on, or to compare
             row = {"row": sides[i] if i < R else "Total", "stat": label, "_format": fmt, "_total": i == R}
+            gone = veil[i] | rests[label][i] if label in rests else veil[i]
             for j in range(C):
-                row[f"c{j}"] = (cells[i, j] if i < R else ctot[j]) if not veil[i, j] else "" if label == HIGHER else STAR
-            row["total"] = (rtot[i] if i < R else grand) if not veil[i, C] else "" if label == HIGHER else STAR
+                row[f"c{j}"] = (cells[i, j] if i < R else ctot[j]) if not gone[j] else "" if label == HIGHER else STAR
+            row["total"] = (rtot[i] if i < R else grand) if not gone[C] else "" if label == HIGHER else STAR
             rows.append(row)
     counted = ctx.counted_codes([rname, cname])
     # marked codes that are in this table: they are categories like any other, but have no place in an order
@@ -875,14 +884,16 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         res.notice("A test needs at least two rows and two columns with cases in them.")
         return
     n = len(df)
-    if veil.any():
-        # These say outright, or come close to saying, what the table does not. In a two by two table the test does too:
-        # with the totals, one number is all it takes.
-        pairs = {"risk": "the odds ratio", "mcnemar": "McNemar's test"}
-        left_out = [w for on, w in ((o.get("compare"), "the pair by pair comparison"), (o.get("mosaic"), "the mosaic plot"), *((m in o["measures"], w) for m, w in pairs.items()), (R == 2 and C == 2, "the tests")) if on]
+    quiet = bool(veil.any())
+    if quiet:
+        # These say outright, or come close to saying, what the table does not: with the numbers that are left, a
+        # chi-square to two decimals is often all it takes to find the rest. So the test's answer is told and not its figures.
+        left_out = [w for on, w in ((o["chi"], "the figures of the tests"), (o["measures"], "the measures of association"), (o.get("compare"), "the pair by pair comparison"), (o.get("mosaic"), "the mosaic plot")) if on]
         if left_out:
-            res.notice(f"Left out, because {'it' if len(left_out) == 1 and left_out[0] != 'the tests' else 'they'} would give hidden numbers away: {', '.join(left_out)}.")
-        o = {**o, "compare": False, "mosaic": False, "measures": [] if R == 2 and C == 2 else [m for m in o["measures"] if m not in pairs], "chi": o["chi"] and not (R == 2 and C == 2)}
+            res.notice(f"Left out, because {'it' if left_out == ['the pair by pair comparison'] or left_out == ['the mosaic plot'] else 'they'} would give hidden numbers away: {', '.join(left_out)}.")
+        o = {**o, "compare": False, "mosaic": False, "measures": []}
+    # the shares that may be told: the chart's and the words'
+    untold = (veil | (no_row if within_rows else no_col))[:R, :C]
     v = cramers_v(chi["pearson"], chi["n"], (R, C))
     if o.get("compare"):
         if within_rows:
@@ -916,14 +927,15 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             notes = [f"{small} cell{'s' if small != 1 else ''} ({100 * small / (R * C):.0f}%) {'have' if small != 1 else 'has'} an expected count below 5; the smallest is {chi['expected'].min():.2f}."
                      + (" With many such cells the chi-square p value is unreliable: merge categories, or for a 2 by 2 table read Fisher's exact test." if small / (R * C) > 0.2 else "")]
         test_rows.append({"test": "Number of valid cases", "value": n, "df": "", "p": None, "_format": "int"})
-        res.table(f"{title}: chi-square tests", [col("test", "", "text"), col("value", "Value"), col("df", "df", "text"), col("p", "p", "p")], test_rows, notes)
+        if not quiet:
+            res.table(f"{title}: chi-square tests", [col("test", "", "text"), col("value", "Value"), col("df", "df", "text"), col("p", "p", "p")], test_rows, notes)
         strength = size_word(v, (0.1, 0.3, 0.5), ("negligible", "small", "moderate", "strong"))
         # Name the answer whose share differs most between the groups, and the two groups furthest apart on
         # it. The groups are the columns, or the rows when the percentages are within rows. A group of
         # fewer than SMALL_BASE cases is not held up as the example while two larger ones can be.
         answers, groups = (table.T, counts.sum(axis=1)) if within_rows else (table, counts.sum(axis=0))
         with np.errstate(divide="ignore", invalid="ignore"):
-            share = _seen(answers / answers.sum(axis=0)[None, :], veil[:R, :C], within_rows)
+            share = _seen(answers / answers.sum(axis=0)[None, :], untold, within_rows)
         ok = groups >= SMALL_BASE if (groups >= SMALL_BASE).sum() >= 2 else groups > 0
         seen = _between(np.where(ok[None, :], share, np.nan))
         (what, al), (by_, gl) = ((cname, cl), (rname, rl)) if within_rows else ((rname, rl), (cname, cl))
@@ -935,13 +947,14 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
             i = answer_told(gaps, al)
             hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
             res.plain(f"For {ctx.short(what)}{f' ({layer_note})' if layer_note else ''}, the share answering “{al[i]}” differs most: {fmt_num(100 * share[i, hi], 0)}% among “{gl[hi]}” against {fmt_num(100 * share[i, lo], 0)}% among “{gl[lo]}”. {chance(p_main)}")
+        told_p = "p < .05" if quiet else f"{stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association)"
         if significant(p_main) and example:
-            res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association). "
+            res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}. "
                          f"For example, “{al[i]}” was {fmt_num(100 * share[i, hi], 1)}% among “{gl[hi]}” and {fmt_num(100 * share[i, lo], 1)}% among “{gl[lo]}”.")
         elif significant(p_main):
-            res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association).")
+            res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}.")
         else:
-            res.sentence(f"There was no significant association between {ctx.short(rname)} and {ctx.short(cname)}, {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)}.")
+            res.sentence(f"There was no significant association between {ctx.short(rname)} and {ctx.short(cname)}" + (" (p of .05 or more)." if quiet else f", {stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)}."))
     m_rows = []
     if "nominal" in o["measures"]:
         p_use = rs["p"] if ctx.weighted else chi["p"]
@@ -1005,7 +1018,7 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
     A, G = answers.shape
     size = answers.sum(axis=0)
     with np.errstate(divide="ignore", invalid="ignore"):
-        share = _seen(100 * answers / size[None, :], veil[:R, :C], within_rows)
+        share = _seen(100 * answers / size[None, :], untold, within_rows)
     words = crosstab_words(share, al, gl, ctx.short(what), ctx.short(by), cases, p_main)
     if o["chart"] and (A <= 12 and G <= 8 or within_rows and G <= 12 and A <= 8):
         def bar(a, g):
@@ -1291,10 +1304,16 @@ def tables(ctx, slots, o):
                 for k, cp, ct_ in zip(ckeys, col_parts, col_totals):
                     idx = rpart.index.intersection(cp.index)
                     row[k] = cell(rpart.loc[idx], stat, ct_, row_total)
-                row.update({k: STAR for k, hidden in zip(ckeys, gone) if hidden})
+                # a percentage gives away a hidden total that its count is shown beside, so it is hidden with it
+                if few and stat in ("colpct", "rowpct"):
+                    of = veil[rname][-1] if stat == "colpct" else np.full(veil[rname].shape[1], veil[rname][at if at < len(rlev) else -1, -1])
+                    under = [g or bool(of[j if j < len(clev) else -1]) for j, g in enumerate(gone)]
+                else:
+                    under = gone
+                row.update({k: STAR for k, hidden in zip(ckeys, under) if hidden})
                 rows.append(row)
                 if stat in marked and not (stat == "colpct" and rpart is df):       # the Total row's column percentages are all 100
-                    rows.append({"row": rlabel, "stat": HIGHER, "_format": "text", "_total": rpart is df, **marks(rpart, stat, col_parts[:len(clev)]), **{k: "" for k, hidden in zip(ckeys, gone) if hidden}})
+                    rows.append({"row": rlabel, "stat": HIGHER, "_format": "text", "_total": rpart is df, **marks(rpart, stat, col_parts[:len(clev)]), **{k: "" for k, hidden in zip(ckeys, under) if hidden}})
         if o["chart"]:
             mine = [r for r in rows[first:] if r["stat"] == labels[drawn] and not r["_total"]]
             if len(clev) > 8 or len(mine) > 40:

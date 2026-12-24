@@ -581,8 +581,8 @@ def _span(n: str, x: pd.Series, var: dict) -> tuple[float, float] | None:
     labels when it has more than one, missing codes left out, and by the
     answers themselves where they go further. None without labels: its
     answers alone may not reach the ends of the scale."""
-    gone = set(missing_codes_of(var))
-    named = {float(k) for k, label in (var.get("values") or {}).items() if label and re.fullmatch(r"-?\d+(\.\d+)?", str(k))} - gone
+    codes = pd.Series([float(k) for k, label in (var.get("values") or {}).items() if label and re.fullmatch(r"-?\d+(\.\d+)?", str(k))], dtype="float64")
+    named = set(codes[~missing_mask(codes, var)])
     return (min(min(named), float(x.min())), max(max(named), float(x.max()))) if len(named) > 1 else None
 
 
@@ -620,7 +620,7 @@ def scale(meta, df, o):
         if not X[n].notna().any():
             raise Problem(f"No case has an answer to {n}. Take it out of the scale.")
     typed = all(o.get(e) not in (None, "") for e in ("lo", "hi"))
-    spans = _spans(o, X, info) if turned or how == "percent" else {}
+    spans = _spans(o, X, info, names if how == "percent" else turned) if turned or how == "percent" else {}
     for n in turned:
         lo, hi = spans[n]
         X[n] = lo + hi - X[n]
@@ -667,9 +667,11 @@ def scale(meta, df, o):
     return {"df": out, "known": {name: {"label": label, "measure": "scale", "decimals": 0 if how == "sum" and not part and not np.any(score.dropna() % 1) else 2}}, "say": " ".join(say)}
 
 
-def _spans(o: dict, X: pd.DataFrame, info: dict) -> dict:
+def _spans(o: dict, X: pd.DataFrame, info: dict, using: list) -> dict:
     """Each question's lowest and highest answer: as typed, or from its
-    labels, or, for a question without any, those of all the questions."""
+    labels, or, for a question without any, those of all the questions, which
+    is no guide where its answers plainly have a range of their own. using:
+    the questions whose ends the score goes by."""
     ends = []
     for key in ("lo", "hi"):
         raw = o.get(key)
@@ -688,6 +690,10 @@ def _spans(o: dict, X: pd.DataFrame, info: dict) -> dict:
     shared = min(s[0] for s in known), max(s[1] for s in known)
     spans = {}
     for n in X:
+        seen = float(X[n].min()), float(X[n].max())
+        if n in using and not own[n] and None in (lo, hi) and seen[0] < seen[1] and _differ({seen, shared}):
+            raise Problem(f"{n} has answers from {_typed(seen[0])} to {_typed(seen[1])} and no labels to say how far they could go, while the questions together go from {_typed(shared[0])} to {_typed(shared[1])}. "
+                          "Type the lowest and highest answer if every question has the same ones. If not, give this one value labels for its ends first (Data, Variables).")
         a, b = own[n] or shared
         a, b = a if lo is None else lo, b if hi is None else hi
         if X[n].min() < a or X[n].max() > b:

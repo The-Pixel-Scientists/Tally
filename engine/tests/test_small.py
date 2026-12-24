@@ -77,7 +77,11 @@ def test_a_crosstab_gives_nothing_away(study):
         assert gone[(counts > 0) & (counts < 5)].all() and known_from(counts, ~gone) == []
         for stat in ("Count", "Expected count", "% of total", "Adjusted residual"):
             was, now = grid(before, stat), grid(table, stat)
-            assert np.isnan(now[gone]).all() and np.array_equal(now[~gone], was[~gone], equal_nan=True), stat
+            shown = ~gone if stat in ("Count", "% of total") else ~(gone | gone[-1:, :] | gone[:, -1:])
+            assert np.isnan(now[gone]).all() and np.array_equal(now[shown], was[shown], equal_nan=True), stat
+        assert given_by_percentages(table) == []
+        assert not any("chi-square" in t["title"] or "strength" in t["title"] for t in out.tables()) and not re.search(r"χ²|Cramér|F\(", " ".join([*out.sentences(), *out.plain()]))
+        assert re.search(r"p < \.05|p of \.05 or more", " ".join(out.sentences()))
         for r, b in zip(table["rows"], before["rows"]):                 # every line of a hidden count is hidden with it
             assert all(r[k] in (STAR, b[k]) or r[k] != r[k] for k in r)
         assert "* Hidden: a count of fewer than 5 cases" in " ".join(table["footnotes"])
@@ -106,7 +110,7 @@ def test_frequencies_hide_the_count_and_what_gives_it_away(study):
     assert all(rows["1"][k] == STAR for k in ("pct", "valid_pct", "lo", "hi"))
     assert "cum_pct" not in [c["key"] for c in out.tables()[0]["columns"]]
     assert out.charts()[0]["series"][0]["values"][:2] == [None, None] and "Small numbers are hidden" in out.charts()[0]["description"]
-    assert out.tables()[1]["rows"][0]["min"] == STAR and out.tables()[1]["rows"][0]["max"] == 4
+    assert len(out.tables()) == 1 and "The statistics of" in " ".join(out.notices())          # the mean would give the two away
     untouched = study(data("study"), known=KNOWN).run("frequencies", {"hide": 5}, vars=["region"])
     assert "cum_pct" in [c["key"] for c in untouched.tables()[0]["columns"]] and STAR not in str(untouched.tables())
 
@@ -117,6 +121,36 @@ def test_a_few_missing_are_not_counted_out_loud(study):
     out = study(d, known=KNOWN).run("frequencies", {"hide": 5}, vars=["region"])
     assert not re.search(r"\b3\b", " ".join([*out.sentences(), *out.tables()[0]["footnotes"]])) and "Fewer than 5 cases have no answer" in " ".join(out.tables()[0]["footnotes"])
     assert "Missing" not in [r["value"] for r in out.tables()[0]["rows"]]
+
+
+def given_by_percentages(table) -> list:
+    """Columns and rows whose hidden total a count shown beside its percentage gives back."""
+    out, lines = [], [r for r in table["rows"] if r["row"] != "Base"]
+    keys = [c["key"] for c in table["columns"] if c["key"] not in ("row", "stat", "base_n", "base_eff")]
+    counts, totals = [r for r in lines if r["stat"] in ("Count", "Expected count")], next(r for r in lines if r["row"] == "Total" and r["stat"] == "Count")
+    by_row = {r["row"]: r for r in lines if r["stat"] == "Count"}
+    kinds = [s for s in dict.fromkeys(r["stat"] for r in lines) if s.startswith(("% within", "Column %", "Row %"))]
+    for n, stat in enumerate(kinds):
+        within_rows = stat == "Row %" or stat.startswith("% within") and n == 0
+        for r in (r for r in lines if r["stat"] == stat and r["row"] != "Total"):
+            for k in keys:
+                total = by_row[r["row"]]["total"] if within_rows else totals[k]
+                if r.get(k) not in (STAR, None, 0) and total == STAR:
+                    out.append((r["row"], stat, k))
+    return out + [(r["row"], k) for r in counts if r["stat"] == "Expected count" and r["row"] != "Total" for k in keys if r[k] != STAR and STAR in (totals[k], by_row[r["row"]]["total"])]
+
+
+def test_a_percentage_does_not_give_back_a_hidden_total(study):
+    """A is 4 people, so its total goes, and so does B's. But 30 people who are 34.5% of B make B 87, and A the 4 that are left."""
+    counts = np.array([[4, 10, 40], [0, 12, 40], [0, 30, 20], [0, 35, 25]])
+    at = np.array([(i + 1.0, j + 1.0) for i, j in np.ndindex(counts.shape) for _ in range(counts[i, j])])
+    s = study(pd.DataFrame(at, columns=["said", "group"]), known={k: {"measure": "nominal"} for k in ("said", "group")})
+    for rows, cols in (("said", "group"), ("group", "said")):
+        out = s.run("crosstabs", {"hide": 5, "percentages": ["row", "col"], "expected": True, "ci": True}, rows=[rows], cols=[cols])
+        table = out.tables()[0]
+        assert STAR in str([r for r in table["rows"] if r["stat"] == "Count"]) and given_by_percentages(table) == []
+        both = s.run("tables", {"hide": 5, "stats": ["count", "colpct", "rowpct"], "total": True}, rows=[rows], cols=[cols]).tables()[0]
+        assert given_by_percentages(both) == []
 
 
 @pytest.mark.parametrize("seed", range(6))

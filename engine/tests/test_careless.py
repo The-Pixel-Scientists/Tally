@@ -114,6 +114,15 @@ def test_it_says_when_the_same_answer_may_be_honest(study):
     assert "4 questions are few to judge by" in notices(few) and "worded the other way round" in notices(few)
 
 
+def test_it_says_when_it_could_not_check_for_a_question_the_other_way_round(study):
+    """Nobody was asked every question, so there is nothing to compare them all by."""
+    d = survey_of()
+    d.loc[::2, ITEMS[0]] = np.nan
+    d.loc[1::2, ITEMS[1]] = np.nan
+    said = notices(study(d, known=RATED).run("careless", vars=ITEMS))
+    assert "could not be checked" in said and "No question here is worded" not in said
+
+
 def test_awkward_files_are_answered_in_words(study):
     d = survey_of()
     clean = d.iloc[40:].reset_index(drop=True)

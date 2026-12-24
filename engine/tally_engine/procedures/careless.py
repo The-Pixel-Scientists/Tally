@@ -12,7 +12,7 @@ from ..datasets import Problem
 from ..results import Result, bar_chart, col, fmt_n, fmt_num, histogram, told
 from . import Opt, Slot, procedure
 from .describe import weights_note
-from .scale import against
+from .scale import against, can_tell
 
 FEW_QUESTIONS = 6               # with fewer, honest people often give one answer to them all
 PART = {"half": (1 / 2, "half"), "third": (1 / 3, "a third"), "quarter": (1 / 4, "a quarter")}
@@ -103,9 +103,12 @@ def careless(ctx, slots, o):
         if k < FEW_QUESTIONS and o["run"] is None:
             res.notice(f"{k} questions are few to judge by: honest people often give the same answer to them all.", "warn")
         whole = X[~np.isnan(X).any(axis=1)]
-        turned = against(np.cov(whole, rowvar=False), len(whole)) if len(whole) > 2 else []
+        spread = np.cov(whole, rowvar=False) if len(whole) > 2 else np.zeros((k, k))
+        turned = against(spread, len(whole))
         if turned:
             res.notice(f"{_and([ctx.short(names[j]) for j in turned[:3]])}{f' and {len(turned) - 3} more' if len(turned) > 3 else ''} {'runs' if len(turned) == 1 else 'run'} against the other questions. Agreeing with them all is then hard to believe, unless the answer is the middle one.")
+        elif o["run"] is None and not can_tell(spread, len(whole)):
+            res.notice("Whether a question here is worded the other way round could not be checked: it takes 10 people who answered every one, and some difference between them on each. If none is, someone who is very content, or very unhappy, may give the same answer to them all and mean it.")
         elif o["run"] is None:
             res.notice("No question here is worded the other way round from the rest, so someone who is very content, or very unhappy, may give the same answer to them all and mean it.")
         if o["run"] is None and same.sum() > 1:
