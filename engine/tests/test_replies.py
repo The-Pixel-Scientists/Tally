@@ -36,9 +36,25 @@ def test_those_who_answered_come_to_look_like_everybody(study, sample):
     groups = out.table("The groups")["rows"]
     assert [g["group"] for g in groups] == ["Lowest", "2", "3", "4", "Highest"] and sum(g["n"] for g in groups) == 2000
     assert all(g["up"] == pytest.approx(g["n"] / g["r"]) for g in groups) and groups[0]["up"] > groups[-1]["up"]
-    assert "“1” (region) was furthest off" in out.sentences()[0] and "no weight can show it" in " ".join(out.notices())
+    assert "The average of age was furthest off" in out.sentences()[0] and "no weight can show it" in " ".join(out.notices())
     said = next(x for x in out.table("The weights")["footnotes"] if x.startswith("R-indicator"))
     assert 0.4 < float(said.split()[1].rstrip(".")) < 0.9
+
+
+def test_an_average_can_be_what_was_furthest_off(study, sample):
+    noise = np.random.default_rng(3).integers(1, 4, 2000)
+    s = study(sample.assign(noise=noise, dull=np.random.default_rng(4).normal(size=2000)))
+    both = s.run("nonresponse", {}, answered=["came"], factors=["noise"], covariates=["age", "dull"])
+    age = next(r for r in both.table("Averages")["rows"] if r["variable"] == "age")
+    assert set(age) == {"variable", "all", "some", "after"}
+    assert f"The average of age was furthest off: {age['all']:.2f} for everybody but {age['some']:.2f} for those who answered. Weighted, it is {age['after']:.2f}, and every category is within" in both.sentences()[0]
+    x = np.linspace(-3, 3, 2000)
+    steep = pd.DataFrame({"came": (np.random.default_rng(5).random(2000) < 1 / (1 + np.exp(-1.5 * x))).astype(int), "age": x})
+    alone = study(steep).run("nonresponse", {"groups": 2}, answered=["came"], covariates=["age"])
+    assert "The average of age was furthest off" in alone.sentences()[0] and "every category" not in alone.sentences()[0]
+    assert "the average of age more than a tenth of a standard deviation off" in " ".join(alone.notices())
+    even = pd.DataFrame({"came": [0, 1] * 500, "x": np.repeat(np.arange(500), 2)})
+    assert "already very like everybody" in study(even).run("nonresponse", {}, answered=["came"], covariates=["x"]).sentences()[0]
 
 
 def test_one_thing_known_is_matched_exactly(study, sample):
@@ -46,6 +62,7 @@ def test_one_thing_known_is_matched_exactly(study, sample):
     out = study(sample).run("nonresponse", {"method": "each"}, answered=["came"], factors=["region"], start=["base"])
     for r in out.table("Who answered")["rows"]:
         assert r["after"] == pytest.approx(r["all"], abs=1e-6)
+    assert "“1” (region) was furthest off" in out.sentences()[0]
     assert "Weighted, they match everybody on region." in out.sentences()[0]
     assert "weighted)" in out.sentences()[0]
 

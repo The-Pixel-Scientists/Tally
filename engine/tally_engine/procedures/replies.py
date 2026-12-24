@@ -17,6 +17,8 @@ weight, so weighted analyses leave them out."""
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -29,6 +31,7 @@ from .sketch import target, terms
 from .weighting import CHART_ROWS, FEW, _listed, design_effect, read
 
 LEAST = 5                   # people who answered, for a group to have a weight of its own
+ALIKE = 0.02                # standard deviations: averages nearer than this are as good as the same
 FIGURES = 10                # decimals a chance is compared to, so that equal ones stay together
 
 
@@ -115,9 +118,11 @@ def nonresponse(ctx, slots, o):
     means = []
     for v in covs:
         x = df[v].to_numpy(dtype="float64")
-        means.append({"variable": ctx.short(v, 40), "all": float(np.average(x, weights=base)), "some": float(np.average(x[answered], weights=base[answered])), "after": float(np.average(x[answered], weights=w))})
+        all_, some, after = float(np.average(x, weights=base)), float(np.average(x[answered], weights=base[answered])), float(np.average(x[answered], weights=w))
+        sd = float(np.sqrt(np.average((x - all_) ** 2, weights=base))) or 1.0
+        means.append({"variable": ctx.short(v, 40), "all": all_, "some": some, "after": after, "off": abs(some - all_) / sd, "left": abs(after - all_) / sd})
     if means:
-        res.table("Averages", [col("variable", "", "text"), col("all", "Everybody"), col("some", "Those who answered"), col("after", "Once weighted")], means, [f"Averages start from {start}." if start else ""])
+        res.table("Averages", [col("variable", "", "text"), col("all", "Everybody"), col("some", "Those who answered"), col("after", "Once weighted")], [{k: v for k, v in x.items() if k not in ("off", "left")} for x in means], [f"Averages start from {start}." if start else ""])
     if of is not None:
         res.table("The groups", [col("group", "Chance of answering", "text"), col("n", "Asked", "int"), col("r", "Answered", "int"), col("rate", "Share that answered", "pct"), col("up", "Each counts for")],
                   [{"group": ("Lowest" if k == 0 else "Highest" if k == of.max() else str(k + 1)) if of.max() else "Everybody", "n": int((of == k).sum()), "r": int((of[answered] == k).sum()), "rate": 100 * float(rate[k]), "up": 1 / float(rate[k])} for k in range(of.max() + 1)],
@@ -136,13 +141,23 @@ def nonresponse(ctx, slots, o):
     # -- in words
     on = _listed([ctx.short(x, 40) for x in known])
     text = f"{r:,} of the {n:,} people asked answered ({100 * overall:.0f}%{', weighted' if start else ''}). "
-    if moved:
-        far = max(moved, key=lambda x: abs(x["some"] - x["all"]))
-        left = max(abs(x["after"] - x["all"]) for x in moved)
+    left = max((abs(x["after"] - x["all"]) for x in moved), default=0.0)
+    far = max(moved, key=lambda x: abs(x["some"] - x["all"]), default=None)
+    mean = max(means, key=lambda x: x["off"], default=None)
+    # An average and a share are set side by side in standard deviations.
+    if mean and mean["off"] >= ALIKE and (far is None or mean["off"] > abs(far["some"] - far["all"]) / math.sqrt(max(far["all"] * (100 - far["all"]), 1e-9))):
+        text += f"The average of {mean['variable']} was furthest off: {fmt_num(mean['all'])} for everybody but {fmt_num(mean['some'])} for those who answered. Weighted, it is {fmt_num(mean['after'])}"
+        text += f", and every category is within {max(left, 0.1):.1f} percentage points of everybody. " if moved else ". "
+    elif moved:
         text += (f"“{far['category']}” ({far['of']}) was furthest off: {far['all']:.1f}% of everybody but {far['some']:.1f}% of those who answered. " if abs(far["some"] - far["all"]) >= 0.05 else "Those who answered were already very like everybody. ")
         text += f"Weighted, every category is within {left:.1f} percentage points of everybody. " if left >= 0.05 else f"Weighted, they match everybody on {on}. "
-        if left > 2:
-            res.notice(f"The weights leave a category {left:.1f} percentage points off. More groups, or each person's own chance, would bring it closer.", "warn")
+    else:
+        text += "Those who answered were already very like everybody. "
+    if left > 2:
+        res.notice(f"The weights leave a category {left:.1f} percentage points off. More groups, or each person's own chance, would bring it closer.", "warn")
+    over = [x for x in means if x["left"] > 0.1]
+    if over:
+        res.notice(f"The weights leave the average of {_listed([x['variable'] for x in over])} more than a tenth of a standard deviation off. More groups, or each person's own chance, would bring it closer.", "warn")
     res.sentence(text + f"They are then as precise as about {size:,.0f} equally weighted people (design effect {fmt_num(deff)}).")
     res.notice("This corrects for what is known about everybody who was asked, and for nothing else. If those who did not answer would have said something different from people like them who did, no weight can show it.")
     if deff > 2:
