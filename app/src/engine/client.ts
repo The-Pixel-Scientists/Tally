@@ -16,6 +16,29 @@ export function tooBig(error: unknown): { message: string; neededBytes: number; 
 }
 
 /** One table of a Fairfold warehouse snapshot, as the engine offers it. */
+export interface FindAsk {
+  /** A value, a part of a text or of a value's label; or # and a case number. */
+  text: string;
+  from: { row: number; column: number };
+  /** here: the place itself counts too. */
+  go: 'next' | 'back' | 'here';
+  /** Look in this variable only. */
+  column?: number;
+  sort?: number;
+  desc?: boolean;
+}
+
+/** row and column are absent when it is nowhere; total and nth when it was a case number. */
+export interface Found {
+  row?: number;
+  column?: number;
+  case?: number;
+  total?: number;
+  nth?: number;
+  /** It went past the last place, or the first, and on from the other end. */
+  round?: boolean;
+}
+
 export interface SnapshotTable {
   name: string;
   group: string;
@@ -124,6 +147,8 @@ export interface Engine {
   file(id: string): Promise<DataFile>;
   /** A window of cases. With sort, in that variable's order (by its position), a view only. */
   rows(id: string, window: { offset: number; limit: number; first?: number; count?: number; sort?: { by: number; desc: boolean } }): Promise<RowWindow>;
+  /** The next place in the data that holds something, in the order the cases are shown (#403). Positions are from 0. */
+  find(id: string, ask: FindAsk): Promise<Found>;
   check(id: string): Promise<Check>;
   /** The Report: results with the person's own headings and notes, in their order. */
   output(id: string): Promise<OutputItem[]>;

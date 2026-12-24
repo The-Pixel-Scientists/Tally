@@ -37,9 +37,11 @@ export function DataWorkspace({ onOpenFile }: { onOpenFile: () => void }) {
 }
 
 function OpenFile({ file }: { file: DataFile }) {
-  const { transform, steps, unsaved } = useStore();
+  const { transform, steps, unsaved, finding, setFinding } = useStore();
   const [labels, setLabels] = useState(true);
   const [tab, setTab] = useState('cases');
+  // Find works in the cases and in the list of variables; asked for from another view, it goes to the cases.
+  if (finding && tab !== 'cases' && tab !== 'variables') setTab('cases');
   const waiting = useUnsavedSortings();
   const [sorting, setSorting] = useState(() => waiting.some((s) => s.file === file.id));
   const sorter = useRef<HTMLDivElement>(null);
@@ -60,7 +62,14 @@ function OpenFile({ file }: { file: DataFile }) {
   ];
 
   return (
-    <Primitive.Root value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
+    <Primitive.Root
+      value={tab}
+      onValueChange={(next) => {
+        setTab(next);
+        if (next !== 'cases' && next !== 'variables') setFinding(false);
+      }}
+      className="flex min-h-0 flex-1 flex-col"
+    >
       <WorkspaceHeader
         eyebrow={t('Data')}
         title={file.name}

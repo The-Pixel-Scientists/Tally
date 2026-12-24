@@ -35,7 +35,8 @@ permissions: {}
 
 concurrency:
   group: claude-review-${{ github.event.pull_request.number || inputs.number }}
-  cancel-in-progress: true
+  # A draft is not reviewed. Marked ready at once, its own run can start last, and must not stop the review.
+  cancel-in-progress: ${{ !github.event.pull_request.draft }}
 
 defaults:
   run:

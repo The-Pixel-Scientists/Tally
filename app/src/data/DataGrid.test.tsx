@@ -3,7 +3,7 @@
 // Changing values in the grid and describing variables, against the
 // recorded answers. jsdom has no layout, so the grid is given a size.
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -324,4 +324,27 @@ describe('A wide file', () => {
       for (const [at, text] of drawn) expect(text).toBe(at > 260 ? '' : `c${at}v`); // after the last, the empty one to type in
     });
   });
+});
+
+it('leaves a cell being typed in alone when a search answers late (#403)', async () => {
+  const user = userEvent.setup();
+  const { engine } = start();
+  await loaded();
+  const real = engine.find.bind(engine);
+  let answer = () => {};
+  const find = vi.spyOn(engine, 'find').mockImplementation(async (...asked) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return real(...asked);
+  });
+  await user.keyboard('{Control>}f{/Control}');
+  const bar = within(await screen.findByRole('search'));
+  await user.type(bar.getByRole('textbox'), '3');
+  await waitFor(() => expect(find).toHaveBeenCalledTimes(1));
+  await user.dblClick(cellOf(2, 'id'));
+  const cell = await within(screen.getByRole('grid')).findByRole<HTMLInputElement>('textbox');
+  await user.clear(cell);
+  await user.type(cell, '77');
+  await act(async () => answer());
+  await waitFor(() => expect(bar.getByRole('status').textContent).toMatch(/^1 of /));
+  expect(within(screen.getByRole('grid')).getByRole<HTMLInputElement>('textbox').value).toBe('77');
 });

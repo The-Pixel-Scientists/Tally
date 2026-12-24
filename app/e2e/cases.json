@@ -898,6 +898,27 @@
   "checked_by": "engine/tests/test_describe.py::test_tables_and_multiple_response"
  },
  {
+  "procedure": "net_score",
+  "file": "study.csv",
+  "known": true,
+  "weight": "wt",
+  "slots": {
+   "vars": [
+    "q1",
+    "q2",
+    "q3",
+    "q4"
+   ],
+   "by": [
+    "worry"
+   ]
+  },
+  "options": {
+   "count": "middle"
+  },
+  "checked_by": "engine/tests/test_net.py::test_a_weight_and_a_sample_design_match_r"
+ },
+ {
   "procedure": "normality",
   "file": "study.csv",
   "known": true,

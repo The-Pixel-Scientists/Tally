@@ -24,6 +24,7 @@ RUNS = {
     "tables": {"rows": ["region"], "cols": ["gender"], "summary": ["score1"]},
     "multiple_response": {"vars": ["satisfied", "event"]},
     "question_grid": ({"vars": ITEMS, "by": ["gender"]}, {"ci": True, "compare": "both"}),
+    "net_score": ({"vars": ITEMS, "by": ["gender"]}, {"count": "two"}),
     "careless": ({"vars": ITEMS, "time": ["age"]}, {"run": 4, "fast": "half"}),
     "wave_change": ({"vars": [*ITEMS, "score1", "gender"], "by": ["region"]}, {"since": "first"}),
     "means": ({"vars": ["score1"], "by": ["region"]}, {"anova": True}),

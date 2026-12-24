@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 72 analyses, with every setting in view.
+- **Expert** lists all 73 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -74,6 +74,16 @@ reading it, and you choose whether to go ahead.
   button.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step.
+
+### Find a value, a case or a variable
+
+Press **Ctrl+F**, or choose **Find in the Data** from the Edit menu.
+
+- In **Cases**, type a value, part of a text or part of a value's label. Enter
+  goes to the next one and Shift+Enter to the one before. **Only in** keeps to
+  the variable you are on. Type # and a number, such as #412, to go to that case.
+- In **Variables**, the list is cut down to the variables whose name or label has
+  what you type.
 
 ### Type or paste your data
 
@@ -193,10 +203,12 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
-Four that survey work often asks for:
+Five that survey work often asks for:
 
 - [Question grid](guide/describe.md#question-grid) puts questions that share the
   same answers in one table and one chart.
+- [Net score](guide/describe.md#net-score) gives the high answers less the low
+  ones, such as a Net Promoter Score, with an interval and a test between groups.
 - [Crosstabs](guide/describe.md#crosstabs) can put letters under each figure to
   say which groups it is higher than, as SPSS's custom tables do.
 - [Tables](guide/describe.md#tables) puts a whole questionnaire down the side and
@@ -295,6 +307,7 @@ files** button.
 | Keys | What they do |
 |---|---|
 | Ctrl+K | Find a workspace, analysis, variable or action |
+| Ctrl+F | In Data, find a value, a label, a case or a variable |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Go to Data, Analyse or Report |
 | Ctrl+O | Open a file |
 | Ctrl+S, Ctrl+Shift+S | Save the project, or save it somewhere new |

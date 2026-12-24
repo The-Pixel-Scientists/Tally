@@ -12,6 +12,7 @@ The rest of this guide is in the [index](README.md).
 - Crosstabs, Tables and Multiple response can give each group a letter and list, under a figure, the letters of the groups it is higher than, as SPSS's custom tables do. Percentages are compared with a two-proportion z-test and means with Welch's t test, two-sided at the 5% level, with or without Bonferroni's adjustment for the pairs of groups on each line. With a weight on, each group counts for its effective sample size. The p values are checked against R's `pairwise.prop.test` and `pairwise.t.test`. SPSS leaves out a group in which nobody, or everybody, gave the answer; Tally compares it like any other.
 - With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
 - Question grid needs questions with the same answers, labelled alike. An answer nobody gave keeps its place, so the middle of the scale does not move. Each question's p comes from the test Crosstabs or Means would give it, corrected by Holm's method because several questions are tested at once. The weighted figures are checked against R (`svymean`, `svyciprop`, `svychisq`, `regTermTest`).
+- Net score is the mean of a score of 100 for a high answer, -100 for a low one and nought for the rest, so its interval is that of a mean and its test between groups is Welch's, corrected by Holm's method over the questions. For a question from 0 to 10 the high answers are 9 and 10 and the low ones 0 to 6, as in the Net Promoter Score. For any other they are the ones above and below the middle of its answers. A question from 1 to 10 has no agreed net score of its own: choose how to count it. With a weight, both follow the design (`svymean`, `regTermTest`). All of it is checked against R.
 - Change between waves follows a rating by its high answers (those above the middle), a choice by each answer (or one of two) and a number by its mean, and tests the last wave against the one before it, or against the first. Without a weight the interval for a share is Newcombe's and its p comes from the test Crosstabs would give; a mean has Welch's t test. With a weight both come from the linearised standard error of the difference between the two waves, as R's `svycontrast` gives it. The ps are corrected by Holm's method for every figure in the result. A question the wave before did not ask is compared with the last wave that did, and the result says so; it also says when every case in a wave gave the same answer, which is how some files of many waves hold a question that was not asked. Waves held as words need a number in each to say their order, as “Wave 2” has. The waves are taken to be different people: to compare people with themselves, put their answers side by side and use a test for paired answers. To make a file of several waves, see [Adding another file](../GETTING-STARTED.md#adding-another-file-such-as-a-new-wave).
 - Tables with one question in Columns gives the table of the two questions. With several, each stands over its own answers as a banner, after a column for everyone who answered the question in the rows. Each question keeps its own cases: the people who skipped one are left out of its columns and not of the others, and the line **Base** says how many each column rests on. Letters compare the answers of one question, never answers to two different ones, since the same people are in both. A banner takes up to 8 questions and 60 columns, and up to 60 questions down the side. With small counts hidden, a total hidden beside one question is hidden beside them all, and row percentages are left out.
 - **Hide counts of fewer than** is in Frequencies, Crosstabs and Tables, for a table that others will see: a count of two or three can point to a person. A hidden count takes its percentages and its bar with it. A few more are hidden with it, the smallest first, until no hidden count can be worked out from the totals, by subtraction, by solving all the sums together, or from a percentage. Statistics that come from every case would give it away as well, so with anything hidden Frequencies leaves out the mean and spread, and Crosstabs says whether the test found a difference (p < .05) without its figures. A nought is shown. The rule covers one table at a time, so two tables of the same people with slightly different groups can still give a count away between them. It changes what is shown and not the file, so share the table and not the data.
@@ -171,6 +172,25 @@ Its options:
 - **Order of the questions**: “As you listed them” (to start with) or “Most high answers first”.
 - **Compare the groups by**: “Their share of high answers” (to start with), “Their mean answer” or “Both”.
 - **Charts**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Net score
+
+*How far do the high answers outweigh the low ones?*
+
+The percentage who gave a high answer less the percentage who gave a low one, from -100 to 100: a Net Promoter Score, or net agreement. Each score has a 95% interval, and groups are set side by side and tested.
+
+What goes in its boxes:
+
+- **Questions with ratings** (one to 30): ordinal or scale measures, numbers only. Such as “How likely are you to recommend us?” from 0 to 10, or how far people agree.
+- **Compare groups** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **High and low answers are**: “What suits each question” (to start with), “9 and 10, and 0 to 6 (Net Promoter Score)”, “Those above and below the middle”, “The highest two and the lowest two” or “The highest and the lowest”. What suits a question from 0 to 10 is the Net Promoter Score, and any other the answers above and below its middle.
+- **The best answer is**: “The highest” (to start with) or “The lowest, as when 1 is “Very good””.
+- **Chart of the scores, with 95% intervals**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

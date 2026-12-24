@@ -147,6 +147,15 @@ def crowded(proc, slots: dict, variables: dict, count=None):
                     yield "rows" if rows > cols else "cols", r if rows > cols else c, f"{label(r)} by {label(c)} would be a table of {rows:,} by {cols:,}, too large to read"
 
 
+def from_nought_to_ten(v: dict) -> bool:
+    """A question answered from 0 to 10, by its labels or by its answers."""
+    if v["type"] != "number" or v.get("measure") == "nominal":
+        return False
+    stats, labels = v.get("stats") or {}, v.get("values") or {}
+    ends = {"0", "10"} <= set(labels) or stats.get("min") == 0 and stats.get("max") == 10 and stats.get("distinct", 0) >= 6
+    return ends and stats.get("distinct", 0) <= 11 + len(v.get("missing") or []) and not v.get("decimals")
+
+
 def groups_in(v: dict) -> int:
     """How many different answers a variable has, at the least: the file's
     count takes in codes that are marked as missing."""
@@ -329,6 +338,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         same = {json.dumps(sorted((variables[n].get("values") or {}).items())) for n in rated}
         if len(rated) >= 3 and len(same) == 1 and same != {"[]"} and len(rated) == len(cat):
             add("question_grid", "These questions share the same answers, so one table and one chart can hold them all" + (f", with the groups of {label(by[0])} side by side." if by else "."), {"vars": rated, "by": by})
+        likely = [n for n in vs if from_nought_to_ten(variables[n])]
+        if likely and len(likely) == len(vs):
+            add("net_score", "Answers from 0 to 10 are often told as one number: the percentage who said 9 or 10 less the percentage who said 6 or below, as in the Net Promoter Score" + (f", here for each group of {label(by[0])}." if by else "."), {"vars": likely, "by": by})
         if len(rated) >= 6 and not by:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]):
@@ -638,7 +650,7 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
 # lacks any. These take the variables of a slot one at a time, each with its own cases...
 ONE_AT_A_TIME = {
     **dict.fromkeys(("descriptives", "explore", "means", "ttest_one", "ttest_independent", "equivalence_independent", "anova_oneway", "chisquare_gof", "binomial_test", "runs_test", "normality",
-                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "wave_change", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
+                     "mann_whitney", "kruskal_wallis", "median_test", "question_grid", "net_score", "wave_change", "bayes_ttest_one", "bayes_ttest_independent", "bayes_anova", "bayes_proportion"), ("vars",)),
     "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
