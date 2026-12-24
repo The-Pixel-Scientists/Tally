@@ -61,6 +61,51 @@
   align(center, image(bytes(b.svg), format: "svg", width: width, alt: b.description))
 })
 
+// How wide to make a table's columns, and how large its type: enough for the
+// longest word of every column, so that no word runs into the next column or
+// is cut in two (#388, #394). What is left goes to the columns with more to
+// say. The type gets smaller before a word does not fit, and a table too wide
+// for the smallest type gets a page on its side.
+#let type-sizes = (10.5pt, 9.5pt, 8.5pt, 7.5pt, 7pt)
+#let cell-margin = 5pt
+#let fitted(b, upright, sideways) = {
+  let longest(texts, most) = texts.dedup().sorted(key: w => -w.clusters().len()).slice(0, calc.min(most, texts.dedup().len()))
+  let wide(body) = measure(body).width / 1pt
+  let bold(w) = wide(text(size: 10pt, weight: 700, w))
+  let plain(w) = wide(text(size: 10pt, w))
+  // Measured once, at 10 pt: a line's width goes with the size of its type.
+  let least = ()
+  let whole = ()
+  for (j, name) in b.columns.enumerate() {
+    let cells = b.rows.map(r => r.at(j, default: ""))
+    let words = longest(cells.map(c => c.split()).flatten(), 8)
+    least.push(calc.max(1, ..name.split().map(bold), ..words.map(plain)))
+    whole.push(calc.max(1, bold(name), ..longest(cells, 4).map(plain)))
+  }
+  let margins = 2 * cell-margin * b.columns.len()
+  let needs(size, widths) = widths.sum() * 1pt * (size / 10pt) * 1.02 + margins
+  // The first column names the rows: a few words to a line, where the type need not be small for it.
+  let easy = (calc.max(least.first(), calc.min(whole.first(), 110)), ..least.slice(1))
+  let fits(room) = {
+    let size = type-sizes.find(s => s >= 8.5pt and needs(s, easy) <= room)
+    if size == none { type-sizes.find(s => needs(s, least) <= room) } else { size }
+  }
+  let turned = fits(upright) == none
+  let room = if turned { sideways } else { upright }
+  let size = fits(room)
+  if size == none { size = type-sizes.last() }
+  let at(widths) = widths.map(w => w * 1pt * (size / 10pt) * 1.02 + 2 * cell-margin)
+  let (few, all) = (at(if needs(size, easy) <= room { easy } else { least }), at(whole))
+  let columns = if all.sum() <= room { all } else {
+    let spare = calc.max(0pt, room - few.sum())
+    let wanted = few.zip(all).map(((x, w)) => w - x)
+    // A long question takes most of what is left, but not so much that a short one beside it is squeezed.
+    let share = wanted.map(w => calc.sqrt(w / 1pt))
+    few.zip(share).map(((x, s)) => x + if share.sum() == 0 { 0pt } else { spare * (s / share.sum()) })
+  }
+  (columns: columns, size: size, turned: turned)
+}
+
 // The logo, in the same place and about the size the web page gives it.
 #let logo = themed("logo", none)
 #if logo != none {
@@ -101,28 +146,36 @@
     } else {
       (x, y) => if aligns.at(x) == "end" { right } else { left }
     }
-    let whole = figure(
+    let whole(fit) = figure(
       kind: table,
       caption: b.at("caption", default: none),
-      table(
-        columns: n,
-        align: align-of,
-        stroke: (x, y) => (bottom: if y == 0 { 0.8pt + ink } else { 0.4pt + rule }),
-        inset: (x: 5pt, y: 4pt),
-        table.header(..b.columns.map(c => text(weight: 700, c))),
-        ..b.rows.flatten(),
-      ),
+      {
+        set text(size: fit.size)
+        table(
+          columns: fit.columns,
+          align: align-of,
+          stroke: (x, y) => (bottom: if y == 0 { 0.8pt + ink } else { 0.4pt + rule }),
+          inset: (x: cell-margin, y: 4pt),
+          table.header(..b.columns.map(c => text(weight: 700, c))),
+          ..b.rows.flatten(),
+        )
+      },
     )
-    // A table of up to half a page moves to the next page rather than split
-    // (#350). A longer one breaks, because moving it would leave a hole.
-    if b.rows.len() > 60 { whole } else {
-      context {
-        let high = measure(whole, width: page.width - 4cm).height
-        show figure: set block(breakable: high > (page.height - 4.4cm) / 2)
-        whole
+    let note = if b.at("note", default: none) != none { small(b.note) }
+    context {
+      let (across, down) = (page.width, page.height)
+      let fit = fitted(b, across - 4cm, down - 4cm)
+      let drawn = whole(fit)
+      if fit.turned {
+        page(flipped: true, { drawn; note })
+      } else {
+        // A table of up to half a page moves to the next page rather than split
+        // (#350). A longer one breaks, because moving it would leave a hole.
+        show figure: set block(breakable: b.rows.len() > 60 or measure(drawn, width: across - 4cm).height > (down - 4.4cm) / 2)
+        drawn
+        note
       }
     }
-    if b.at("note", default: none) != none { small(b.note) }
   } else if b.kind == "chart" {
     figure(kind: image, caption: b.at("caption", default: none), chart(b))
     if b.at("source", default: none) != none { small(b.source) }

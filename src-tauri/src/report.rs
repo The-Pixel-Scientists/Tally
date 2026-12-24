@@ -441,6 +441,44 @@ mod layout {
         ))
     }
 
+    /// Pieces of text that print over each other, or past the edge of the
+    /// page, for tests of tables.
+    #[cfg(test)]
+    pub(super) fn collisions(report_json: Vec<u8>) -> Vec<String> {
+        use typst::layout::{Frame, FrameItem};
+        fn walk(frame: &Frame, x: f64, y: f64, out: &mut Vec<(f64, f64, f64, String)>) {
+            for (at, item) in frame.items() {
+                let (x, y) = (x + at.x.to_pt(), y + at.y.to_pt());
+                match item {
+                    FrameItem::Text(t) => {
+                        out.push((y, x, x + t.width().to_pt(), t.text.to_string()));
+                    }
+                    FrameItem::Group(group) => walk(&group.frame, x, y, out),
+                    _ => {}
+                }
+            }
+        }
+        let sheet = Sheet::new(report_json, Vec::new());
+        let document: PagedDocument = typst::compile(&sheet).output.expect("lays out");
+        let mut found = Vec::new();
+        for page in document.pages() {
+            let mut texts = Vec::new();
+            walk(&page.frame, 0.0, 0.0, &mut texts);
+            let edge = page.frame.width().to_pt() - 50.0;
+            for (i, a) in texts.iter().enumerate() {
+                if a.2 > edge {
+                    found.push(format!("{} runs off the page", a.3));
+                }
+                for b in &texts[i + 1..] {
+                    if (a.0 - b.0).abs() < 4.0 && a.1 + 0.1 < b.2 && b.1 + 0.1 < a.2 {
+                        found.push(format!("{} over {}", a.3, b.3));
+                    }
+                }
+            }
+        }
+        found
+    }
+
     /// The text on each page, for tests of where things fall.
     #[cfg(test)]
     pub(super) fn page_texts(report_json: Vec<u8>) -> Vec<String> {
@@ -824,6 +862,78 @@ mod tests {
         }
     }
 
+    /// A table of ratings as Question grid makes it, with this many groups beside the answers.
+    fn grid(groups: usize) -> Report {
+        let mut report = sample("Two bars.");
+        let mut columns: Vec<String> = [
+            "Question",
+            "Strongly disagree",
+            "Disagree",
+            "Neither agree nor disagree",
+            "Agree",
+            "Strongly agree",
+            "Agree or Strongly agree",
+            "Mean",
+            "Cases",
+        ]
+        .map(String::from)
+        .to_vec();
+        columns.extend((0..groups).map(|g| format!("Constituency {g}")));
+        let rows = [
+            "The staff at the centre are friendly and know what they are doing",
+            "Parking",
+            "I would recommend the centre to my neighbours",
+        ]
+        .map(|question| {
+            let mut row = vec![question.to_string()];
+            row.extend((1..columns.len()).map(|c| {
+                if c == 8 {
+                    "1,204".to_string()
+                } else {
+                    "20.9%".to_string()
+                }
+            }));
+            row
+        })
+        .to_vec();
+        report.blocks = vec![
+            Block::Paragraph {
+                text: "Before the table.".into(),
+            },
+            Block::Table {
+                caption: Some("How each question was answered".into()),
+                columns,
+                rows,
+                align: None,
+                note: Some("Under the table.".into()),
+            },
+            Block::Paragraph {
+                text: "After the table.".into(),
+            },
+        ];
+        report
+    }
+
+    #[test]
+    fn no_word_of_a_wide_table_prints_over_another() {
+        // The questions were crushed into a strip, and "Question" ran into the heading beside it (#388).
+        for groups in [0, 1, 3, 6] {
+            let json = serde_json::to_vec(&grid(groups)).unwrap();
+            assert_eq!(
+                layout::collisions(json.clone()),
+                Vec::<String>::new(),
+                "with {groups} groups"
+            );
+            // Too wide for a page upright, a table gets one on its side, and the words around it do not.
+            let pages = layout::page_texts(json);
+            assert_eq!(
+                pages.len(),
+                if groups < 3 { 1 } else { 3 },
+                "with {groups} groups"
+            );
+        }
+    }
+
     #[test]
     fn a_heading_and_its_note_stay_with_what_follows() {
         // A result's heading and date must not be left at the foot of a page.
@@ -920,6 +1030,16 @@ mod tests {
         std::fs::write(
             dir.join("sample-ua1.pdf"),
             render(&report, Standard::Ua1).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("grid-ua1.pdf"),
+            render(&grid(1), Standard::Ua1).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("wide-ua1.pdf"),
+            render(&grid(6), Standard::Ua1).unwrap(),
         )
         .unwrap();
         std::fs::write(
