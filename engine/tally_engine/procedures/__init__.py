@@ -64,7 +64,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "grid", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm"]
+MODULES = ["describe", "grid", "net", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "confirm"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
@@ -379,6 +379,22 @@ class Ctx:
         if self.base != "asked":
             return []
         return [n for n in dict.fromkeys(names) if n and n in self.vars and (self.vars[n].get("missing") or self.vars[n].get("missing_range"))]
+
+    def whole_scale(self, name: str) -> list[float]:
+        """The answers a number question has in the whole file, whoever is in
+        use, where they could be points of one scale: a filter or a group in
+        which nobody gave the lowest answer does not make the scale shorter.
+        None when the filter is on the question itself: what it leaves out
+        was meant to go."""
+        kept = self.shared.setdefault("whole_scales", {})
+        if name not in kept:
+            try:
+                chosen = bool(self.filter) and name in names_used(self.filter)
+            except FormulaError:
+                chosen = False
+            df = pd.DataFrame() if chosen else apply_missing(self.files.read_frame(self.meta, [name]), self.meta)
+            kept[name] = [] if chosen else [float(c) for c in np.sort(df[name].dropna().unique())]
+        return kept[name]
 
     def is_marked(self, name: str, values) -> np.ndarray:
         """True where a value is one of the variable's marked codes."""
@@ -869,6 +885,7 @@ def save_variables(files, meta: dict, items: list[dict]) -> dict:
             meta["design"] = {"kind": "survey", "strata": design["strata"], "cluster": design["cluster"]} if design["strata"] or design["cluster"] else None
     files.save(meta, df, known=known, step={"op": "save_from_analysis", "say": f"{', '.join(names)} saved from an analysis." + (f" Cases are weighted by {done['weight']}." if done.get("weight") else "")})
     done["saved"] = names
+    done["without"] = int((~df.index.isin(items[0]["values"].index)).sum())       # cases the analysis did not use
     return done
 
 
@@ -985,7 +1002,9 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         else:
             effects = keep_effects(files, meta, result)
             if effects.get("saved"):
-                result.notice("Saved to the file as " + ", ".join(effects["saved"]) + "." + (f" The file is now weighted by {effects['weight']}." if effects.get("weight") else ""))
+                without = effects.pop("without")
+                left = f" {without:,} of the file's {files.read_meta(meta['id'])['rows']:,} cases {'was' if without == 1 else 'were'} not in the analysis and {'is' if without == 1 else 'are'} missing there." if without else ""
+                result.notice("Saved to the file as " + ", ".join(effects["saved"]) + "." + left + (f" The file is now weighted by {effects['weight']}." if effects.get("weight") else ""))
             if effects.pop("not_saved", None):
                 result.notice("Nothing was saved to the file, because its data changed while this was running. Run it again to save.", "warn")
             if effects.get("new_file"):

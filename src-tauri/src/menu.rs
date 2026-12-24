@@ -40,6 +40,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("workspace-analyse", "Analyse"),
     ("workspace-report", "Report"),
     ("find", "Find Anything"),
+    ("find-data", "Find in the Data"),
     ("shortcuts", "Keyboard Shortcuts"),
     ("save", "Save"),
     ("preferences", "Preferences…"),
@@ -200,7 +201,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .cut()
         .copy()
         .paste()
-        .select_all();
+        .select_all()
+        .separator()
+        .item(&action("find-data")?);
     // Preferences sit in the app menu on macOS, at the foot of Edit elsewhere.
     #[cfg(not(target_os = "macos"))]
     let edit = edit

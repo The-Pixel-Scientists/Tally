@@ -8,7 +8,7 @@
 import { EngineError, isPlugin } from './client.ts';
 import { runInRoom } from '../plugins/room.ts';
 import type { RoomWork } from '../plugins/room.ts';
-import type { Engine, PluginFile, ReportBlocks } from './client.ts';
+import type { Engine, Found, PluginFile, ReportBlocks } from './client.ts';
 import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, OpenAnswers, SyntaxLook, Plugin, Plugins } from './types.ts';
 
 import type { EngineState } from './client.ts';
@@ -148,6 +148,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
       }
       return call<RowWindow>('GET', `${f(id)}/rows?${q}`);
     },
+    find: (id, ask) => call<Found>('POST', `${f(id)}/find`, ask),
     check: async (id) => (await call<{ check: Check }>('GET', `${f(id)}/check`)).check,
     output: async (id) => (await call<{ results: OutputItem[] }>('GET', `${f(id)}/output`)).results,
     addToOutput: (id, item) => call<{ item: OwnItem; results: OutputItem[] }>('POST', `${f(id)}/output`, item),

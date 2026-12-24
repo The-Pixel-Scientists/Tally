@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import struct
 import zipfile
 import zlib
 import xml.etree.ElementTree as ET
@@ -21,9 +22,6 @@ import numpy as np
 import pandas as pd
 
 from . import memory, textfiles
-
-# What Python raises for a zip whose bytes were changed, as it opens it or reads a part.
-ZIP_ERRORS = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, UnicodeDecodeError, OSError)
 
 MOST_XML = 512 * 1024 * 1024      # content.xml unpacked; the data file's own limit is checked before
 MOST_CELLS = 50_000_000            # cells in one sheet, empties included
@@ -36,6 +34,10 @@ X = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 
 
 ReadError = textfiles.ReadError         # a file that cannot be read as what it says it is, in words for the person
+
+# What Python raises for a zip whose bytes were changed: its checksum, its
+# packing, or a field that now asks for a password or an unknown method.
+UNREADABLE = (zipfile.BadZipFile, zlib.error, struct.error, EOFError, NotImplementedError, RuntimeError, ValueError, OSError)
 
 
 # ---------------------------------------------------------------- OpenDocument spreadsheets
@@ -84,7 +86,9 @@ def read_ods(path: str, sheet: str | None) -> tuple[pd.DataFrame, dict]:
             if info.file_size > MOST_XML:
                 raise ReadError("That spreadsheet is larger than Tally can open.")
             content = z.read(info)
-    except (*ZIP_ERRORS, KeyError):
+    except (KeyError, *UNREADABLE) as e:
+        if isinstance(e, ReadError):
+            raise
         raise ReadError("That is not an OpenDocument spreadsheet, or it is damaged.") from None
     head = content[:4096]
     if b"<!DOCTYPE" in head or b"<!ENTITY" in content:
@@ -234,7 +238,7 @@ def read_jamovi(path: str) -> tuple[pd.DataFrame, dict[str, dict], dict]:
                         about["values"] = values
                     known[name] = about
                     columns.append((name, s))
-    except (*ZIP_ERRORS, KeyError, TypeError, ValueError, AttributeError) as e:
+    except (KeyError, TypeError, AttributeError, *UNREADABLE) as e:
         if isinstance(e, ReadError):
             raise
         raise ReadError("That jamovi file is damaged, or is not a jamovi file.")

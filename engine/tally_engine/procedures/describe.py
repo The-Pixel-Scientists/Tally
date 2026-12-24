@@ -155,6 +155,7 @@ def shared_answers(ctx, given: dict[str, list]) -> tuple[list[float], list[str]]
     one. Otherwise the middle would move with what people happened to say.
     Refuses questions that label an answer differently."""
     said: dict[float, tuple[str, str]] = {}
+    labelled: dict[str, list[float]] = {}
     for name in given:
         v = ctx.var(name)
         if v["type"] != "number":
@@ -168,9 +169,18 @@ def shared_answers(ctx, given: dict[str, list]) -> tuple[list[float], list[str]]
             if code not in found and missing_mask(pd.Series([code]), v).iloc[0]:
                 continue
             was = said.setdefault(code, (label, name))
+            labelled.setdefault(name, []).append(code)
             if was[0].strip().casefold() != label.strip().casefold():
                 raise Problem(f"These questions do not share the same answers: {code:g} is “{was[0]}” in {ctx.short(was[1])} and “{label}” in {ctx.short(name)}. If one of them runs the other way round, reverse it first, under Data, Change.")
-    seen = sorted({float(c) for codes in given.values() for c in codes})
+    seen = {float(c) for codes in given.values() for c in codes}
+    for name in given:                  # a question with no label at an end runs as far as it does in the whole file
+        used = [float(c) for c in given[name]]
+        own = labelled.get(name) or [math.inf]
+        if used and not (min(own) <= min(used) and max(own) >= max(used)):
+            whole = ctx.whole_scale(name)
+            if whole and all(c.is_integer() for c in whole) and whole[-1] - whole[0] < MOST_ANSWERS:
+                seen.update(whole)
+    seen = sorted(seen)
     codes = sorted({*seen, *said})
     if any(c not in said for c in seen) and all(c.is_integer() for c in codes):
         between = [float(c) for c in range(int(codes[0]), int(codes[-1]) + 1)] if codes[-1] - codes[0] < 2 * MOST_ANSWERS else []

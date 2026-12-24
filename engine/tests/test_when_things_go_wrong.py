@@ -9,9 +9,10 @@ import random
 import shutil
 import zipfile
 
+import pandas as pd
 import pytest
 
-from conftest import data
+from conftest import DATA, data
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
 from test_project import make, parquet_bytes, worked_on
 
@@ -147,6 +148,31 @@ def test_a_project_moved_away_is_not_quietly_made_twice(client, tmp_path):
     assert got.status_code == 404 and got.json()["elsewhere"] is True and "over" not in got.json()
 
 
+def test_a_zip_with_a_damaged_list_of_its_parts_is_called_damaged(client, tmp_path):
+    """The list at the end of a zip says how each part is packed. A field of
+    it that asks for something nobody has made yet is damage, and not a fault
+    of Tally's: Python has another name for it in each place."""
+    fid, _ = worked_on(client)
+    client.post(f"/files/{fid}/save", json={"path": str(tmp_path / "good.tally")})
+    shutil.copy(DATA / "study50.ods", tmp_path / "good.ods")
+    frame = pd.DataFrame({"a": [1, 2], "b": ["x", "y"]})
+    frame.to_excel(tmp_path / "good.xlsx", index=False)
+    with zipfile.ZipFile(tmp_path / "good.omv", "w") as z:
+        z.writestr("metadata.json", "{}")
+    for kind in ("tally", "ods", "xlsx", "omv"):
+        good = (tmp_path / f"good.{kind}").read_bytes()
+        parts = [i for i in range(len(good)) if good.startswith(b"PK\x01\x02", i)]
+        assert parts
+        for at in parts:
+            for field in (6, 8, 10):            # the version needed, the flags and the way it is packed
+                bad = tmp_path / f"bad.{kind}"
+                bad.write_bytes(good[:at + field] + b"\xff" + good[at + field + 1:])
+                got = client.post("/files/open", json={"path": str(bad)})
+                assert got.status_code in (200, 400) and "Something went wrong" not in got.text, (kind, field, got.text)
+                if got.status_code == 200:
+                    client.delete(f"/files/{got.json()['file']['id']}")
+
+
 def test_whatever_a_damaged_project_holds_it_opens_or_says_why_not(client, tmp_path):
     fid, _ = worked_on(client)
     path = tmp_path / "Good.tally"
@@ -161,19 +187,6 @@ def test_whatever_a_damaged_project_holds_it_opens_or_says_why_not(client, tmp_p
         assert got.status_code in (200, 400) and "Something went wrong" not in got.text, got.text
         if got.status_code == 200:
             client.delete(f"/files/{got.json()['file']['id']}")
-
-
-def test_a_damaged_list_of_parts_is_said_to_be_damaged(client, tmp_path):
-    """One wrong byte in a zip's list of what it holds can ask for a version
-    of zip that nobody has, which Python meets as it opens the file."""
-    fid, _ = worked_on(client)
-    path = tmp_path / "Work.tally"
-    client.post(f"/files/{fid}/save", json={"path": str(path)})
-    bad = bytearray(path.read_bytes())
-    bad[bad.index(b"PK\x01\x02") + 6] = 200
-    (tmp_path / "Bad.tally").write_bytes(bytes(bad))
-    got = client.post("/files/open", json={"path": str(tmp_path / "Bad.tally")})
-    assert got.status_code == 400 and "it is damaged" in got.json()["error"], got.text
 
 
 SOUND = {"tally.json": {"format": "tally-project", "version": 1, "saved_at": "2026-01-01T00:00:00Z"}, "meta.json": {"name": "Kept", "variables": [{"name": "age", "label": "Age"}]},

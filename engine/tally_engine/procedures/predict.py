@@ -13,7 +13,7 @@ from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
-from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, must_vary, roc_points, vif
+from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, must_vary, roc_points, vif
 from ..results import Result, bar_chart, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, literal, target, terms
@@ -259,6 +259,16 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None) -> str:
 
 # ---------------------------------------------------------------- linear
 
+SAVE = "Save predicted values and residuals as new variables"
+SAVE_HINT = "Two variables at the end of the file, for a chart, a check or another analysis: what the model says of each case, and the outcome less that."
+
+
+def to_save(df, outcome: str, predicted, y, words: str = "Predicted") -> list[dict]:
+    """What a model says of each case it used, and by how much that is out."""
+    return [{"name": "Predicted", "label": f"{words} {outcome}", "measure": "scale", "values": pd.Series(np.asarray(predicted), index=df.index)},
+            {"name": "Residual", "label": f"Residual: {outcome}, less what was predicted", "measure": "scale", "values": pd.Series(np.asarray(y) - np.asarray(predicted), index=df.index)}]
+
+
 PREDICTED_HINT = "For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band."
 
 
@@ -268,7 +278,8 @@ PREDICTED_HINT = "For up to three predictors that are measures: what the model p
     options=[Opt("robust", "Robust standard errors (HC3)", "check", False, hint="For errors more spread out in some cases than others, as in a model of countries with one row each"),
              Opt("diagnostics", "Checks: collinearity (VIF), Durbin-Watson, unusual cases", "check", True), Opt("chart", "Residual charts", "check", True),
              Opt("coefficients", "Coefficient plot with 95% intervals", "check", False, hint="Each predictor's standardised coefficient (Beta) with its interval, against a line at zero, so predictors in different units can be compared. With fixed effects it draws B instead."),
-             Opt("predicted", "Predicted values across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects.")],
+             Opt("predicted", "Predicted values across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects."),
+             Opt("save", SAVE, "check", False, hint=SAVE_HINT + " Without a weight or fixed effects, also the standardised residual and Cook's distance.")],
     about="Ordinary least squares with standardised coefficients, confidence intervals and the usual checks. With a weight on it is the survey-weighted regression with standard errors that allow for the weighting. "
           "It also takes a cluster for the standard errors, fixed effects, and robust (HC3) standard errors.",
     one_of=ONE_PREDICTOR,
@@ -357,17 +368,16 @@ def regression_linear(ctx, slots, o):
     if o["coefficients"]:
         if any(r["term"] != "(Intercept)" for r in rows):
             res.chart(coefficient_chart(rows, ctx.short(y_name), int(f.n), beta=beta_ci))
-    if o["diagnostics"] and not ctx.weighted and not fixed:
+    if not ctx.weighted and not fixed:
         h = np.einsum("ij,jk,ik->i", d.X, f.xtx_inv, d.X)
         sres = f.resid / np.sqrt(f.sigma2 * np.clip(1 - h, 1e-12, None))
         cook = sres ** 2 * h / (np.clip(1 - h, 1e-12, None) * d.p)
+    if o["diagnostics"] and not ctx.weighted and not fixed:
         big = int(np.sum(np.abs(sres) > 3))
         res.table("Unusual cases", [col("what", "", "text"), col("value", "Value", "auto")], [
             {"what": "Cases with a standardised residual beyond ±3", "value": big}, {"what": "Largest Cook's distance", "value": float(cook.max())}, {"what": "Largest leverage", "value": float(h.max())}],
             ["A Cook's distance above 1 marks a case that moves the whole model."])
     if o["chart"] and not ctx.weighted and not fixed:
-        h = np.einsum("ij,jk,ik->i", d.X, f.xtx_inv, d.X)
-        sres = f.resid / np.sqrt(f.sigma2 * np.clip(1 - h, 1e-12, None))
         chk = residual_check(f.fitted, f.resid, sres, h, d.p)
         sm_ = chk["summary"]
         trouble = [w_ for w_, bad in ((f"{sm_['beyond3']} case{'s' if sm_['beyond3'] != 1 else ''} with a standardised residual beyond ±3", sm_["beyond3"] > 0),
@@ -389,6 +399,11 @@ def regression_linear(ctx, slots, o):
             res.chart(told(hres, headline=f"How far the model of {ctx.short(y_name)} was out",
                            description=f"A histogram of the {fmt_n(len(f.resid))} residuals (observed minus predicted {ctx.short(y_name)}). A model that fits leaves them centred on zero and roughly bell-shaped.",
                            n=len(f.resid)))
+    if o["save"]:
+        res.save = to_save(df, ctx.short(y_name), f.fitted, y)
+        if not ctx.weighted and not fixed:
+            res.save += [{"name": "Std_residual", "label": f"Standardised residual of {ctx.short(y_name)}", "measure": "scale", "values": pd.Series(sres, index=df.index)},
+                         {"name": "Cooks_distance", "label": f"Cook's distance in the model of {ctx.short(y_name)}", "measure": "scale", "values": pd.Series(cook, index=df.index)}]
     if o["predicted"] and not fixed:
         for c in covs[:3]:
             res.chart(predicted_line(ctx, d, f, df, w, c, lambda e: e, int(n), what=f"predicted {ctx.short(y_name, 40)}", outcome=f"The model's average {ctx.short(y_name, 40)}", uses_t=True))
@@ -493,7 +508,8 @@ def predicted_shares(ctx, d, f, df, w, c, y_name, names: list[str], chances, n) 
     "regression_logistic", "predict", "Binary logistic regression", "Which things predict a yes-or-no outcome?",
     slots=[Slot("dependent", "Outcome (two categories)", measures=("nominal", "ordinal", "scale"), types=("number", "text"))] + PREDICTORS + MODEL_EXTRAS,
     options=[Opt("event", "Category to predict (empty: the higher one)", "text", "", levels_of="dependent"), Opt("chart", "Charts: odds ratios and ROC curve", "check", True),
-             Opt("predicted", "Predicted chances across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects.")],
+             Opt("predicted", "Predicted chances across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects."),
+             Opt("save", SAVE, "check", False, hint=SAVE_HINT)],
     about="Odds ratios with confidence intervals, model fit, a classification table, the Hosmer-Lemeshow test and the area under the ROC curve. It also takes a cluster for the standard errors, and fixed effects.",
     one_of=ONE_PREDICTOR,
 )
@@ -566,6 +582,8 @@ def regression_logistic(ctx, slots, o):
     if o["predicted"] and not fixed:
         for c in covs[:3]:
             res.chart(predicted_line(ctx, d, f, df, w, c, expit, int(n), what=f"chance of “{yes}”", outcome=f"The model's chance that {ctx.short(y_name, 40)} is “{yes}”", share=True, uses_t=f.weighted))
+    if o["save"]:
+        res.save = to_save(df, f"{ctx.short(y_name)} is “{yes}”", f.mu, y, "Predicted chance that")
     used = [y_name] + covs + factors + fixed + ([cluster] if cluster else [])
     res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nd['outcome'] = (d[{y_name!r}] == {target(df[y_name], y == 1)}).astype(int)\n" + (without_flat_groups("outcome", fixed, "logit") if left_out else "")
                                        + f"model = smf.logit('outcome ~ {terms(covs, factors + fixed)}', data=d).fit({clustered(cluster)})\nprint(model.summary())\nprint(np.exp(model.params))  # odds ratios\n")
@@ -580,7 +598,8 @@ def regression_logistic(ctx, slots, o):
     options=[Opt("family", "Kind of outcome", "select", "poisson", (("poisson", "A count (Poisson)"), ("negbin", "A count with extra spread (negative binomial)"), ("gamma", "A positive, skewed amount (gamma)"),
                                                                    ("logit", "Yes or no, coded 0 and 1 (logit)"), ("probit", "Yes or no, coded 0 and 1 (probit)"), ("gaussian", "An ordinary measure (normal)"))),
              Opt("chart", "Chart of the ratios or coefficients", "check", True),
-             Opt("predicted", "Predicted values across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects.")],
+             Opt("predicted", "Predicted values across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects."),
+             Opt("save", SAVE, "check", False, hint=SAVE_HINT)],
     about="Poisson, negative binomial, gamma, logit, probit and normal models, with rate or odds ratios where they apply. Each also takes a cluster for the standard errors, and fixed effects.",
     one_of=ONE_PREDICTOR,
 )
@@ -689,6 +708,8 @@ def glm(ctx, slots, o):
             res.chart(predicted_line(ctx, d, f, df, w, c, {"logit": expit, "probit": stats.norm.cdf, "gaussian": lambda e: e}.get(fam, np.exp), int(n), what=what, uses_t=f.uses_t, share=fam in ("logit", "probit"),
                                      outcome=(f"The model's chance that {ctx.short(y_name, 40)} is 1" if fam in ("logit", "probit") else f"The model's average {ctx.short(y_name, 40)}" + (f" for each unit of {ctx.short(exposure, 40)}" if exposure else ""))))
     sm_family = {"poisson": "Poisson()", "gamma": "Gamma(sm.families.links.Log())", "logit": "Binomial()", "probit": "Binomial(sm.families.links.Probit())", "gaussian": "Gaussian()"}.get(fam)
+    if o["save"]:
+        res.save = to_save(df, *((f"{ctx.short(y_name)} is 1", f.mu, y, "Predicted chance that") if fam in ("logit", "probit") else (ctx.short(y_name), f.mu, y)))
     used = [y_name] + covs + factors + fixed + ([exposure] if exposure else []) + ([cluster] if cluster else [])
     exposed = f", exposure=d[{exposure!r}]" if exposure else ""
     res.code = ctx.code_intro(used) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\n" + (without_flat_groups(y_name, fixed, fam) if left_out else "") + (
@@ -889,7 +910,8 @@ def regression_ordinal(ctx, slots, o):
     "mixed", "predict", "Linear mixed model", "Which things predict a measure when cases come in clusters, such as pupils in schools or repeat visits?",
     slots=[Slot("dependent", "Outcome (a measure)", measures=NUM)] + PREDICTORS + [Slot("cluster", "Cluster (what the cases are grouped in)", measures=("nominal", "ordinal", "scale"), types=("number", "text")),
                                                                                    Slot("slope", "Predictor whose effect varies between clusters (optional)", measures=NUM, min=0)],
-    options=[Opt("reml", "Estimate by REML (the usual choice)", "check", True), Opt("chart", "Chart of the fixed effects", "check", True)],
+    options=[Opt("reml", "Estimate by REML (the usual choice)", "check", True), Opt("chart", "Chart of the fixed effects", "check", True),
+             Opt("save", SAVE, "check", False, hint=SAVE_HINT + " The predicted value takes in how the case's cluster differs from the average one.")],
     weights="ignored",
     about="A multilevel model with a random intercept for each cluster and, if you ask, a random slope. Reports fixed effects, variance components and the intraclass correlation.",
 )
@@ -946,6 +968,8 @@ def mixed(ctx, slots, o):
     res.sentence(f"With {int(n_groups)} clusters of {ctx.short(cluster, 30)} allowed for" + (f" (intraclass correlation = {fmt_num(icc, 3)})" if not slope else "") + ", " + effects_sentence(d, rows)[0].lower() + effects_sentence(d, rows)[1:])
     if o["chart"] and 1 < d.p <= 41:        # a model with no predictors has no effect to draw
         res.chart(coefficient_chart(rows, ctx.short(y_name), n))
+    if o["save"]:
+        res.save = to_save(df, ctx.short(y_name), mixed_predicted(f, y, d.X, pd.factorize(groups)[0], df[slope].to_numpy(dtype="float64") if slope else None), y)
     shape = terms(covs, factors) or "1"
     res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r})\nmodel = smf.mixedlm('{y_name} ~ {shape}', data=d, groups=d[{cluster!r}]{', re_formula=' + repr('~' + slope) if slope else ''}).fit(reml={o['reml']}{", method=['powell', 'lbfgs']" if slope else ", method='bfgs', gtol=1e-8"})\nprint(model.summary())  # Tally's standard errors are lme4's, a little different from these\n" + (
         f"# With an effect that varies, statsmodels can stop short of the answer. In R, lme4 gives Tally's figures:\n#   lmer({y_name} ~ {shape.replace('C(', 'factor(')} + ({slope} | {cluster}), data = df, REML = {str(o['reml']).upper()})\n" if slope else "")

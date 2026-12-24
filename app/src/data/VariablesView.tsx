@@ -6,16 +6,19 @@
 
 import { useRef, useState } from 'react';
 
+import { useStore } from '../app/store.tsx';
+
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import type { DataFile, Variable } from '../engine/types.ts';
 import { ariaSort, SortButton, sortPositions } from '../ui/SortHeading.tsx';
 import type { Sort } from '../ui/SortHeading.tsx';
-import { MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
+import { Icon, MeasureIcon, useMeasureWords } from '../ui/icons.tsx';
 import { cutApart } from '../ui/cutApart.ts';
 import { SeveralEditor } from './SeveralEditor.tsx';
 import type { LabelsFrom } from './SeveralEditor.tsx';
 import { VariableEditor } from './VariableEditor.tsx';
+import { FIND_ID, findField } from './find.ts';
 import { counted, rangeWords } from './missing.ts';
 import { locale, msg, plural, t, tr } from '../i18n/index.ts';
 
@@ -40,7 +43,11 @@ export function VariablesView({ file }: { file: DataFile }) {
   const variable = file.variables.find((v) => v.name === editing);
   const [sort, setSort] = useState<Sort | null>(null);
   const column = COLUMNS.find((c) => c.key === sort?.key);
-  const shown = sort && column ? sortPositions(file.variables.length, (i) => column.value?.(file.variables[i]!), sort.dir).map((i) => file.variables[i]!) : file.variables;
+  const { finding, setFinding } = useStore();
+  const [query, setQuery] = useState('');
+  const words = finding ? query.trim().toLowerCase() : '';
+  const listed = sort && column ? sortPositions(file.variables.length, (i) => column.value?.(file.variables[i]!), sort.dir).map((i) => file.variables[i]!) : file.variables;
+  const shown = words ? listed.filter((v) => v.name.toLowerCase().includes(words) || v.label.toLowerCase().includes(words)) : listed;
   const names = file.variables.map((v) => v.name);
 
   const [ticks, setTicks] = useState<{ file: string; names: Set<string> }>({ file: file.id, names: new Set() });
@@ -53,10 +60,43 @@ export function VariablesView({ file }: { file: DataFile }) {
   const lastTicked = useRef<string | null>(null);
   const all = useRef<HTMLInputElement>(null);
   const [several, setSeveral] = useState<LabelsFrom | null>(null);
+  const close = () => {
+    setFinding(false);
+    setQuery('');
+    all.current?.focus();
+  };
+  const every = shown.length > 0 && shown.every((v) => ticked.includes(v));
   const box = 'size-4 cursor-pointer accent-(--color-accent)';
 
   return (
     <>
+      {finding && (
+        <div role="search" aria-label={t('Find a variable')} className="flex flex-wrap items-center gap-3 border-b border-divider bg-surface px-7 py-2">
+          <input
+            id={FIND_ID}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return;
+              e.preventDefault();
+              close();
+            }}
+            aria-label={t('Show the variables whose name or label has')}
+            placeholder={t('Part of a name or label')}
+            autoComplete="off"
+            spellCheck={false}
+            className={cx(findField, 'w-80 max-w-full')}
+          />
+          <p role="status" className={cx('min-w-0 flex-1 text-sm', words && shown.length === 0 ? 'font-medium text-danger' : 'text-muted')}>
+            {words && (shown.length === 0 ? t('No variable has that in its name or label') : t('{n} of {total} variables', { n: shown.length, total: names.length }))}
+          </p>
+          <button type="button" onClick={close} className="inline-flex min-h-control min-w-control items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink">
+            <Icon name="close" className="size-3.5" />
+            <span className="sr-only">{t('Close Find')}</span>
+          </button>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-auto px-7 py-5">
         <table className="w-full border-separate border-spacing-0 text-sm">
           <caption className="sr-only">{t('Variables in {file}', { file: file.name })}</caption>
@@ -66,12 +106,12 @@ export function VariablesView({ file }: { file: DataFile }) {
                 <input
                   ref={(el) => {
                     all.current = el;
-                    if (el) el.indeterminate = ticked.length > 0 && ticked.length < names.length;
+                    if (el) el.indeterminate = !every && shown.some((v) => ticked.includes(v));
                   }}
                   type="checkbox"
-                  aria-label={t('Tick every variable')}
-                  checked={names.length > 0 && ticked.length === names.length}
-                  onChange={(e) => tick(names, e.target.checked)}
+                  aria-label={words ? t('Tick every variable listed') : t('Tick every variable')}
+                  checked={every}
+                  onChange={(e) => tick(shown.map((v) => v.name), e.target.checked)}
                   className={cx(box, 'block')}
                 />
               </th>

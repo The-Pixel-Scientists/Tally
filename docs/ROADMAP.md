@@ -95,7 +95,7 @@ at a gate as the ones above do.
 | Slides and themes | 31 May to 2 July 2027 | Slides with charts as pictures, theme files and report templates | v1.3 | Decks open clean in PowerPoint, Keynote and LibreOffice |
 
 The plan was for only the groundwork to come before v1.0. All three were
-built in December 2026 instead: a chart for each of the 72 analyses, which a
+built in December 2026 instead: a chart for each of the 73 analyses, which a
 test now holds every new one to; the editor; the report builder; and exports
 to a web page, tagged PDF, Word, slides and LaTeX, with
 [themes](THEMES.md) and templates. What is left of the gates is opening the
@@ -114,8 +114,8 @@ Work with surveys needs more than a list of tests. These were built on 23 and
   [answers in people's own words](GETTING-STARTED.md#sorting-answers-given-in-peoples-own-words)
   sorted into categories by hand, and a data check that knows the weights,
   strata and clusters of large published surveys.
-- **New analyses:** Question grid, Change between waves, two equivalence tests
-  and latent class analysis. Crosstabs, Tables and Multiple response can show
+- **New analyses:** Question grid, Net score, Change between waves, two
+  equivalence tests and latent class analysis. Crosstabs, Tables and Multiple response can show
   letters for which groups are higher, and Tables sets several questions side
   by side across the top.
 - **From answers to findings:** one score from several questions, a check for
