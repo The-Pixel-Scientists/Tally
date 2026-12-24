@@ -14,7 +14,7 @@ here without the agreement of everyone who wrote it.
 
 ## What it does
 
-- **Opens a data file** (CSV, Excel, OpenDocument, SPSS, jamovi, Stata, SAS, Parquet, JSON) or a pasted table and keeps it as Parquet with a note of
+- **Opens a data file** (CSV, Excel, OpenDocument, SPSS, jamovi, Stata, SAS, R, Parquet, JSON) or a pasted table and keeps it as Parquet with a note of
   what each variable is: its label, measure, value labels and missing codes. What a typed table did not
   settle, such as which way round its dates are, is settled from the whole file and said.
 - **Changes it** through the Data menu (Compute, Recode, Select cases, Weight cases, Split, Aggregate,

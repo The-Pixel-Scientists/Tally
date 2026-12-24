@@ -106,7 +106,8 @@ decks in each program (#104).
 Work with surveys needs more than a list of tests. These were built on 23 and
 24 December 2026, after v0.1.1, and will be in the next test version:
 
-- **Bringing data in:** jamovi files, [SPSS syntax](guide/from-spss.md), awkward
+- **Bringing data in:** jamovi and R files, a workbook's sheets by name,
+  [SPSS syntax](guide/from-spss.md), awkward
   CSVs and sheets read as they were meant, and a
   [new wave](GETTING-STARTED.md#adding-another-file-such-as-a-new-wave) lined up
   by its labels.

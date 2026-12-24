@@ -521,6 +521,30 @@ describe('Tally', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('asks which sheet of a workbook to open, and opens it', async () => {
+    const user = userEvent.setup();
+    const base = recordedEngine(recording as unknown as Recording);
+    const sheet = (name: string, about: string) => ({ name, group: '', label: name, about, rows: null, current: null, history: false });
+    const upload = vi.fn(async (_file: File, options?: { anyway?: boolean; table?: string }) => {
+      if (!options?.table) throw new EngineError('Choose what to open.', 409, { choose_table: { kind: 'sheet', tables: [sheet('North', 'id, score'), sheet('South', 'id, score, town')] } });
+      return base.upload(new File(['a,b\n1,2\n'], 'Survey (South).csv', { type: 'text/csv' }));
+    });
+    const { container } = render(<App engine={{ ...base, upload }} />);
+    await screen.findByRole('grid');
+    const book = new File(['PK'], 'Survey.xlsx');
+    await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!, book);
+    const dialog = await screen.findByRole('dialog', { name: 'Choose a sheet to open' });
+    expect(within(dialog).getByText('Survey.xlsx has more than one sheet of data. Each opens as a file of its own. Open the workbook again for another.')).toBeTruthy();
+    expect(within(dialog).getByRole('group', { name: 'Sheets' })).toBeTruthy();
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    expect(within(dialog).queryByText(/rows?$/)).toBeNull();
+    expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: /North/ }).checked).toBe(true);
+    await user.click(within(dialog).getByRole('radio', { name: /South.*town/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Open sheet' }));
+    await waitFor(() => expect(upload).toHaveBeenLastCalledWith(book, { anyway: false, table: 'South' }));
+    expect(await screen.findByRole('heading', { name: 'Survey (South)', level: 1 })).toBeTruthy();
+  });
+
   it('walks from a question to the recommended test in Basic mode, and runs it', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');

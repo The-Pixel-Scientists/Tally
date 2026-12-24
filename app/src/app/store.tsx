@@ -61,11 +61,13 @@ export interface TooBig {
   open: () => void;
 }
 
-/** A Fairfold snapshot, waiting for the person to say which of its tables to open. */
+/** A file that holds several tables, waiting for the person to say which to open. */
 export interface TableChoice {
   name: string;
+  /** What its tables are; left out for a Fairfold snapshot. */
+  kind?: 'sheet' | 'frame';
   /** When Fairfold made the snapshot. */
-  created: string;
+  created?: string;
   tables: SnapshotTable[];
   open: (pick: TablePick) => void;
 }

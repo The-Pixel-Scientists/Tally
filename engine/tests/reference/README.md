@@ -19,6 +19,7 @@ The figures every analysis is checked against, and the R script that worked them
 - `make_clustered_reference.R` and `clustered_reference.json`: mixed models of yes-or-no answers and
   counts (lme4, glmmTMB, and a likelihood written out for an effect that varies), which
   `../test_multilevel.py` reads. It also makes `../data/clustered.csv`. About four minutes.
+- `make_r_files.R`: the files R saved that `../test_rfiles.py` opens (haven, bit64).
 - `make_known_reference.R` and `known_reference.json`: standard errors when a weight was matched to
   figures that are known for certain (survey's `calibrate`, `rake` and `postStratify`), which
   `../test_known.py` reads. Run on its own, like the design script.

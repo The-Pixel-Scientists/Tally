@@ -487,7 +487,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         df, known, details = read_upload(path, name, data.get("sheet"), *table_asked(data))
         if not len(df):
             raise Problem("That file has column names but no rows of data.")
-        if details.get("table") and not data.get("name"):      # one table of many: Awards (northfield)
+        if details.get("table") and not data.get("name") and not details.get("table_label"):       # one sheet of many: Survey 2026 (Leeds)
+            title = clean_name(f"{title} ({details['table']})")
+        elif details.get("table") and not data.get("name"):    # one table of many: Awards (northfield)
             funder = re.sub(r"[-_ ]*warehouse[-_ ]*snapshot", "", title) or title
             title = clean_name(f"{details['table_label']}{', every version' if details['history'] else ''} ({funder})")
         filters = details.pop("filter_columns", [])
@@ -527,9 +529,9 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         # kept: only a hash of it, beside the file's size and time.
         stat = os.stat(path)
         seen = {"path_hash": hashlib.sha256(os.path.normcase(path).encode("utf-8")).hexdigest(), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
-        # The tables of one snapshot are files of their own, so opening a second is not opening the first again.
+        # The tables of one snapshot or workbook are files of their own, so opening a second is not opening the first again.
         table, history = table_asked(data)
-        choosing = name.lower().endswith(".sql") and not table
+        choosing = not table and (name.lower().endswith(".sql") or any((f.get("source") or {}).get("path_hash") == seen["path_hash"] and f["source"].get("table") for f in files.list()))
         if not data.get("name") and not choosing:
             same = [f for f in files.list() if (src := f.get("source") or {}).get("path_hash") == seen["path_hash"]
                     and (src.get("table"), bool(src.get("history"))) == (table, history)]

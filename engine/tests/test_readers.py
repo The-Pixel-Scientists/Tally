@@ -4,6 +4,7 @@ and JSON Lines, and a table pasted from the clipboard."""
 import json
 import zipfile
 
+import openpyxl
 import pandas as pd
 import pytest
 
@@ -66,7 +67,52 @@ def test_an_ods_sheet_arrives_with_its_kinds(tmp_path):
     df, _, details = read_upload(titled, "t.ods", None)
     assert df["score"].tolist() == [4, 5] and "The headings are in row 3" in details["notes"][0]
     first, _, told = read_upload(path, "s.ods", None)
-    assert told["sheet"] == "Notes" and list(first.columns) == ["read me"]
+    assert told["sheet"] == "Survey" and list(first.columns) == ["id", "age", "smoker", "seen", "town"], "a sheet with nothing under its first line holds no data"
+
+
+def workbook(path, sheets: dict, hidden=()):
+    book = openpyxl.Workbook()
+    book.remove(book.active)
+    for name, rows in sheets.items():
+        sheet = book.create_sheet(name)
+        for r in rows:
+            sheet.append(r)
+        sheet.sheet_state = "hidden" if name in hidden else "visible"
+    book.save(path)
+    return str(path)
+
+
+NORTH, SOUTH = [["id", "score"], [1, 4], [2, 5]], [["id", "score", "town"], [7, 1, "Hull"]]
+
+
+def test_a_workbook_with_several_sheets_asks_which(tmp_path, client):
+    path = workbook(tmp_path / "Survey.xlsx", {"Read me": [["What this is"]], "North": NORTH, "South": [["Survey, south"], [], *SOUTH], "Old": NORTH, "Empty": []}, hidden=["Old"])
+    asked = client.post("/files/open", json={"path": path})
+    offer = asked.json()["choose_table"]
+    assert asked.status_code == 409 and offer["kind"] == "sheet" and client.get("/files").json()["files"] == []
+    assert [(t["name"], t["about"]) for t in offer["tables"]] == [("North", "id, score"), ("South", "id, score, town"), ("Old", "Hidden in the workbook. id, score")]
+    north = client.post("/files/open", json={"path": path, "table": "North"}).json()["file"]
+    assert north["name"] == "Survey (North)" and north["rows"] == 2
+    assert client.post("/files/open", json={"path": path, "table": "North"}).json()["already_open"]
+    south = client.post("/files/open", json={"path": path, "table": "South"}).json()["file"]
+    assert south["name"] == "Survey (South)" and south["rows"] == 1
+    assert "choose_table" in client.post("/files/open", json={"path": path}).json(), "and another can always be chosen"
+
+
+def test_a_workbook_with_one_sheet_of_data_asks_nothing(tmp_path, client):
+    path = workbook(tmp_path / "Survey.xlsx", {"Read me": [["What this is"]], "North": NORTH, "Old": SOUTH}, hidden=["Old"])
+    got = client.post("/files/open", json={"path": path}).json()["file"]
+    assert got["name"] == "Survey" and got["rows"] == 2
+    assert client.post("/files/open", json={"path": path}).json()["already_open"]
+
+
+def test_a_spreadsheet_with_several_sheets_asks_which(tmp_path):
+    sheet = [row(cell("id"), cell("score")), row(cell(1, "float"), cell(4, "float")), EDGE]
+    path = ods(tmp_path / "s.ods", {"One": sheet, "Two": sheet, "Three": [EDGE]})
+    with pytest.raises(Problem) as asked:
+        read_upload(path, "s.ods")
+    assert [t["name"] for t in asked.value.extra["choose_table"]["tables"]] == ["One", "Two"]
+    assert read_upload(path, "s.ods", table="Two")[2]["table"] == "Two"
 
 
 def omv(path, columns, rows, labels=None, words=None, **changes):

@@ -28,7 +28,7 @@ GB = 1024 * MB
 PER_BYTE = {
     "csv": 5, "tsv": 5, "txt": 5, "json": 6, "jsonl": 6, "ndjson": 6,
     "sav": 9, "por": 9, "dta": 9, "sas7bdat": 9, "xpt": 9,
-    "zsav": 15, "omv": 15, "parquet": 15, "xlsx": 40, "xlsm": 40, "ods": 40,
+    "zsav": 15, "omv": 15, "rds": 15, "rdata": 15, "rda": 15, "parquet": 15, "xlsx": 40, "xlsm": 40, "ods": 40,
 }
 # The most a file of each kind took at its peak through everything a person
 # does with it (opening, the data check, a change, analyses, a download),

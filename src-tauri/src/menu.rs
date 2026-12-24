@@ -104,6 +104,10 @@ pub const OPEN_FILTERS: &[(&str, &[&str])] = &[
             "dta",
             "sas7bdat",
             "xpt",
+            "rds",
+            "rdata",
+            "RData", // as R names it, where the system minds capitals
+            "rda",
             "parquet",
             "json",
             "sql",
@@ -115,7 +119,7 @@ pub const OPEN_FILTERS: &[(&str, &[&str])] = &[
         "Data files",
         &[
             "csv", "tsv", "txt", "xlsx", "xls", "ods", "sav", "zsav", "por", "omv", "dta",
-            "sas7bdat", "xpt", "parquet", "json", "sql",
+            "sas7bdat", "xpt", "rds", "rdata", "RData", "rda", "parquet", "json", "sql",
         ],
     ),
     ("Tally projects", &["tally"]),
@@ -451,6 +455,8 @@ mod tests {
             "omv",
             "dta",
             "sas7bdat",
+            "rds",
+            "rdata",
             "parquet",
             "ods",
             "json",

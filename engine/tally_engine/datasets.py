@@ -56,7 +56,7 @@ ROW_GROUP = 20_000
 MAX_VARIABLES = 5000
 MOST_MISSING = readers.MOST_MISSING     # codes a variable can have for "missing"
 OPENS = ("Tally opens CSV, Excel (.xlsx), OpenDocument (.ods), SPSS (.sav, .zsav, .por), jamovi (.omv), Stata (.dta), "
-         "SAS (.sas7bdat, .xpt), Parquet and JSON files, and Fairfold's warehouse snapshot (.sql).")
+         "SAS (.sas7bdat, .xpt), R (.rds, .RData), Parquet and JSON files, and Fairfold's warehouse snapshot (.sql).")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{22}$")
 TAG_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 UNDO_RE = re.compile(r"^\d{6}\.json$")
@@ -69,7 +69,7 @@ FILE_TYPES = {
     "sav": "SPSS", "zsav": "SPSS", "por": "SPSS portable", "omv": "jamovi", "dta": "Stata",
     "sas7bdat": "SAS", "xpt": "SAS transport", "parquet": "Parquet",
     "ods": "OpenDocument spreadsheet", "json": "JSON", "jsonl": "JSON Lines", "ndjson": "JSON Lines",
-    "sql": "Fairfold snapshot",
+    "sql": "Fairfold snapshot", "rds": "R", "rdata": "R", "rda": "R",
 }
 
 
@@ -517,11 +517,40 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
     return _settled(df), {}, []
 
 
+def _offered(name: str, headings: list, rows: int | None = None, about: str = "") -> dict:
+    """One table a person can choose, told by its first few headings."""
+    said = [str(h).strip() for h in headings if h is not None and str(h).strip()]
+    first = ", ".join(clean_name(h, 30) for h in said[:5]) + (f" and {len(said) - 5:,} more" if len(said) > 5 else "")
+    return {"name": name, "group": "", "label": name, "about": f"{about}{first}", "rows": rows, "current": rows, "history": False}
+
+
+def _sheets(tops: list[tuple[str, bool, list[list]]]) -> list[dict]:
+    """The sheets a person can choose from, each given as (name, whether it
+    shows, its first rows with something in them). One with no row under its
+    headings holds no data, as a "Read me" does, and a hidden one is only
+    offered beside another."""
+    full = [t for t in tops if len(t[2]) > 1] or [t for t in tops if t[2]]
+    seen, hidden = ([_offered(name, rows[textfiles.headings_at(rows)], about="" if shows else "Hidden in the workbook. ") for name, shows, rows in full if shows is want] for want in (True, False))
+    return seen if len(seen) == 1 else seen + hidden
+
+
+def _which(table: str | None, held: list[dict], kind: str) -> tuple[str | None, bool]:
+    """The table to open of those a file holds, and whether there was a
+    choice to make. With one there is nothing to ask."""
+    if table and any(h["name"] == table for h in held):
+        return table, len(held) > 1
+    if len(held) < 2:
+        return (held[0]["name"] if held else None), False
+    raise Problem("Choose what to open: that file holds more than one table.", 409, choose_table={"kind": kind, "tables": held})
+
+
 def read_upload(path: str, file_name: str, sheet: str | None = None, table: str | None = None, history: bool = False) -> tuple[pd.DataFrame, dict[str, dict], dict]:
     """A data file in any format Tally opens, as (data, what is known
     of each variable by its original name, details for the file's source).
-    A Fairfold snapshot holds many tables: read without one named, it stops
-    with 409 and the tables to choose from (snapshot.py)."""
+    A file that holds several tables (a workbook's sheets, the data frames
+    in an .RData, a Fairfold snapshot), read without one named, stops with
+    409 and what there is to choose from: the first is not opened as if it
+    were all there is."""
     ext = file_name.rsplit(".", 1)[-1].lower() if "." in file_name else ""
     if ext not in FILE_TYPES:
         raise Problem(OPENS)
@@ -534,15 +563,27 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         elif ext in ("xlsx", "xlsm"):
             book = pd.ExcelFile(path, engine="openpyxl")
             details["sheets"] = list(book.sheet_names)
-            use = sheet if sheet in book.sheet_names else book.sheet_names[0]
-            details["sheet"] = use
+            use, asked = _which(table or sheet, _sheets([(s.title, s.sheet_state == "visible", [list(r) for r in s.iter_rows(max_row=50, values_only=True) if any(v not in (None, "") for v in r)])
+                                                                 for s in book.book.worksheets]), "sheet") if table or not sheet else (sheet, False)
+            use = use if use in book.sheet_names else book.sheet_names[0]
+            details.update({"sheet": use, **({"table": use} if asked else {})})
             df, known, details["notes"] = _read_sheet(book, use)
         elif ext == "parquet":
             df = pd.read_parquet(path)
         elif ext == "ods":
-            df, more = readers.read_ods(path, sheet)
+            tables = readers.ods_tables(path)
+            use, asked = _which(table, _sheets([(name, True, rows) for name, rows in readers.ods_tops(tables)]), "sheet") if table or not sheet else (sheet, False)
+            df, more = readers.read_ods(tables, use)
             df = _settled(df)
-            details.update(more)
+            details.update({**more, **({"table": use} if asked else {})})
+        elif ext in ("rds", "rdata", "rda"):
+            from . import rfiles                    # as the snapshot's reader, below: not carried into a downloaded script
+
+            held = rfiles.frames(path)
+            use, asked = _which(table, [_offered(n, x.words("names"), rfiles.size(x)) for n, x in held.items()], "frame")
+            df, known, details["notes"] = rfiles.to_frame(held[use])
+            if asked:
+                details["table"] = use
         elif ext in ("json", "jsonl", "ndjson"):
             df = readers.read_json(path, lines=ext != "json")
         elif ext == "omv":

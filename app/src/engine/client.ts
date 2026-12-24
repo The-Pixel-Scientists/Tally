@@ -44,9 +44,9 @@ export interface SnapshotTable {
   group: string;
   label: string;
   about: string;
-  /** Rows with every version kept, and rows as things stand now. */
-  rows: number;
-  current: number;
+  /** Rows with every version kept, and rows as things stand now. Null for a sheet, whose rows are not counted until it is read. */
+  rows: number | null;
+  current: number | null;
   /** Whether Fairfold keeps earlier versions of its rows. */
   history: boolean;
 }
@@ -57,10 +57,17 @@ export interface TablePick {
   history?: boolean;
 }
 
-/** The engine's question about a Fairfold snapshot, which holds many tables: which one to open. */
-export function tablesToChoose(error: unknown): { created: string; tables: SnapshotTable[] } | null {
+/** The engine's question about a file that holds several tables: a workbook's sheets, the data frames R saved together, or a Fairfold snapshot. */
+export interface TableOffer {
+  /** Left out for a Fairfold snapshot, which says when it was made. */
+  kind?: 'sheet' | 'frame';
+  created?: string;
+  tables: SnapshotTable[];
+}
+
+export function tablesToChoose(error: unknown): TableOffer | null {
   if (!(error instanceof EngineError) || error.status !== 409) return null;
-  return (error.detail['choose_table'] as { created: string; tables: SnapshotTable[] } | undefined) ?? null;
+  return (error.detail['choose_table'] as TableOffer | undefined) ?? null;
 }
 
 /** A plugin's file: the one the person chose, or its path on this computer. */
