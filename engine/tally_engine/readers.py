@@ -112,6 +112,8 @@ def read_ods(path: str, sheet: str | None) -> tuple[pd.DataFrame, dict]:
             raise ReadError("That sheet is larger than Tally can open.")
     if not rows:
         raise ReadError("That sheet is empty.")
+    above = textfiles.headings_at(rows)
+    rows = rows[above:]
     width = max(len(r) for r in rows)
     header = [("" if v is None else str(v)) for v in rows[0]] + [""] * (width - len(rows[0]))
     header = [h if h.strip() else f"V{i + 1}" for i, h in enumerate(header)]
@@ -122,7 +124,7 @@ def read_ods(path: str, sheet: str | None) -> tuple[pd.DataFrame, dict]:
         s = df[col]
         if s.map(lambda v: v is None or isinstance(v, (int, float)) and not isinstance(v, bool)).all():
             df[col] = pd.to_numeric(s)
-    return df, {"sheets": names, "sheet": use}
+    return df, {"sheets": names, "sheet": use, **({"notes": [textfiles.title_note(above)]} if above else {})}
 
 
 # ---------------------------------------------------------------- jamovi files

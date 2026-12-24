@@ -187,6 +187,61 @@ def test_a_weight_left_switched_off_and_a_lopsided_one():
     assert "equally weighted cases out of 200" in uneven["detail"]
 
 
+@pytest.mark.parametrize("name, label, weight", [
+    ("WTMEC2YR", "Full Sample 2 Year MEC Exam Weight", True), ("WTSSPS", "", True), ("pspwght", "Post-stratification weight", True), ("anweight", "", True), ("PERWT", "", True), ("_LLCPWT", "", True),
+    ("w8", "Cross-sectional survey weight", True), ("grossing", "Weighting factor", True),
+    ("BMXWT", "Weight (kg)", False), ("weight", "Body weight in pounds", False), ("birthweight", "", False), ("WTLOST", "Weight lost in a year", False), ("WHQ030", "How do you consider your weight", False),
+    ("swtich", "", False), ("growth", "", False),
+])
+def test_a_weight_is_known_by_the_names_large_surveys_give_it(name, label, weight):
+    rng = np.random.default_rng(3)
+    df = pd.DataFrame({"q": rng.integers(1, 4, 200).astype(float), name: rng.uniform(20, 90, 200)})
+    assert ("weight_not_set" in run(df, {name: {"label": label}})) is weight
+
+
+def test_the_strata_and_clusters_a_file_names_are_offered_with_its_weight(client):
+    rng = np.random.default_rng(4)
+    n = 240
+    df = pd.DataFrame({"q": rng.integers(1, 4, n).astype(float), "SDMVSTRA": np.repeat(np.arange(1.0, 7), 40), "SDMVPSU": np.tile(np.repeat([1.0, 2], 20), 6), "WTMEC2YR": rng.uniform(5e3, 9e4, n)})
+    f = upload(client, df, "exam.csv")
+    url, change = f"/files/{f['id']}/check", f"/files/{f['id']}/transform"
+
+    def found():
+        return {x["id"]: x for x in client.get(url, headers=ME).json()["check"]["findings"]}
+    off = found()["weight_not_set"]["fix"]
+    assert off == {"label": "Weight cases by WTMEC2YR, with strata SDMVSTRA and clusters SDMVPSU", "op": "weight", "args": {"var": "WTMEC2YR", "strata": "SDMVSTRA", "cluster": "SDMVPSU"}}
+    client.post(change, json={"op": "weight", "var": "WTMEC2YR"}, headers=ME)
+    alone = found()["design_not_set"]
+    assert "surer than they are" in alone["detail"] and [v["name"] for v in alone["vars"]] == ["SDMVSTRA", "SDMVPSU"]
+    done = client.post(change, json={"op": alone["fix"]["op"], **alone["fix"]["args"]}, headers=ME).json()["file"]
+    assert done["design"]["strata"] == "SDMVSTRA" and done["design"]["cluster"] == "SDMVPSU"
+    assert not {"design_not_set", "weight_not_set"} & set(found())
+
+
+def test_two_variables_that_could_be_the_clusters_are_not_guessed_between():
+    n = 200
+    df = pd.DataFrame({"psu": np.repeat(np.arange(1.0, 21), 10), "cluster_2": np.repeat(np.arange(1.0, 41), 5), "wt": np.random.default_rng(1).uniform(0.5, 2, n)})
+    assert run(df)["weight_not_set"]["fix"]["args"] == {"var": "wt"}
+
+
+def test_answers_with_labels_that_the_file_calls_numbers(client):
+    rng = np.random.default_rng(6)
+    n = 200
+    known = {"smoke": {"measure": "scale", "values": {"1": "Yes", "2": "No"}}, "health": {"measure": "scale", "values": {str(k): w for k, w in enumerate(["Poor", "Fair", "Good", "Very good"], 1)}},
+             "score": {"measure": "scale", "values": {"0": "None at all", "10": "All of it"}}, "sex": {"measure": "nominal", "values": {"1": "Man", "2": "Woman"}}}
+    df = pd.DataFrame({"smoke": rng.integers(1, 3, n), "health": rng.integers(1, 5, n), "score": rng.integers(0, 11, n), "sex": rng.integers(1, 3, n)}).astype(float)
+    got = run(df, known)["labelled_measures"]
+    assert names(got) == ["smoke", "health"] and got["vars"][1]["note"] == "Poor, Fair, Good and so on"
+    assert got["fix"] == {"label": "Make them groups of answers", "op": "measures", "args": {"measures": {"smoke": "nominal", "health": "ordinal"}}}
+    f = upload(client, df, "answers.csv")
+    change = f"/files/{f['id']}/transform"
+    done = client.post(change, json={"op": "measures", "measures": {"smoke": "nominal", "health": "ordinal"}}, headers=ME).json()
+    kinds = {v["name"]: v["measure"] for v in done["file"]["variables"]}
+    assert done["say"] == "smoke, health are now groups of answers." and kinds["smoke"] == "nominal" and kinds["health"] == "ordinal"
+    for wrong in ({}, {"smoke": "wide"}, {"nobody": "scale"}):
+        assert client.post(change, json={"op": "measures", "measures": wrong}, headers=ME).status_code in (400, 404)
+
+
 def test_dates_that_cannot_be_right():
     df = pd.DataFrame({"when": pd.to_datetime(["2024-05-01", "2025-01-09", "1899-12-30", "2125-03-01", "2023-08-08"])})
     odd = run(df)["odd_dates"]

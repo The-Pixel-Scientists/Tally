@@ -159,3 +159,13 @@ def test_basic_offers_it_for_waves_only(study):
     assert first["procedure"] == "wave_change" and first["slots"] == {"vars": ["sat", "use"], "by": ["wave"]}
     assert "wave_change" in [x["procedure"] for x in chooser.suggest(s.meta, "groups", {"outcome": ["sat"], "groups": ["wave"], "allow": []})]
     assert "wave_change" not in [x["procedure"] for x in chooser.suggest(s.meta, "describe", {"vars": ["sat"], "by": ["use"]})]
+
+
+def test_a_wave_where_everyone_gave_one_answer_is_doubted(study):
+    d = surveyed()
+    d.loc[d.wave == 2, "use"] = 1.0                 # not asked in 2025, and filled in as No
+    out = study(d, known=FOLLOWED).run("wave_change", {}, vars=["use", "sat"], by=["wave"])
+    assert "Every case gave the same answer: use in 2025 (“No”)." in said(out) and "not asked in that wave" in said(out)
+    since_first = study(d, known=FOLLOWED).run("wave_change", {"since": "first"}, vars=["use"], by=["wave"])
+    assert "same answer" not in said(since_first), "2025 has no part in this change"
+    assert out.table("Shares in each wave")["rows"][-1]["question"] == "Cases with an answer"

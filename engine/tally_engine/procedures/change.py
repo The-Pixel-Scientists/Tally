@@ -14,7 +14,7 @@ from ..datasets import Problem, missing_mask
 from ..models import holm
 from ..results import Result, col, dot_chart, fmt_num, fmt_p, line_chart, listed, significant, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
-from .describe import CAT, chi_square_table, proportion_ci, shared_answers, small_base_notice, weights_note
+from .describe import CAT, SMALL_BASE, YES, chi_square_table, proportion_ci, shared_answers, small_base_notice, weights_note
 from .grid import together
 
 MOST_WAVES = 12
@@ -26,7 +26,6 @@ MOST_DOTS = 40
 RATING = re.compile(r"agree|satisf|\b(good|bad|poor|fair|excellent|outstanding|terrible|awful|never|always|often|rarely|seldom|sometimes|occasionally|(un)?likely|(un)?important|very|fairly|quite|extremely|completely|totally|"
                     r"not at all|slightly|moderately|strongly|somewhat|neither|neutral|average|high(er|est)?|low(er|est)?|better|worse|the same|(a )?lot|(a )?little|a great deal|much|more|less|easy|difficult|hard|(un)?safe|"
                     r"(un)?happy|worried|concerned|confident|well|badly|positive|negative|daily|weekly|monthly|yearly)\b|^-?\d+$", re.I)
-YES = {"yes", "true", "ticked", "selected", "checked", "agree", "mentioned"}
 
 
 def share_change(ctx, y: np.ndarray, before: np.ndarray, now: np.ndarray, w) -> tuple[float, float, float, float]:
@@ -149,7 +148,7 @@ def wave_change(ctx, slots, o):
     heads = ctx.level_labels(by, waves)
     aim = G - 2 if o["since"] == "previous" else 0
     rows: dict[str, list[dict]] = {"share": [], "mean": []}
-    unasked, other_base, cut = [], [], []
+    unasked, other_base, cut, one_answer = [], [], [], []
     for name in names:
         df = frames[name]
         x, group = df[name].to_numpy(), df[by].map({v: g for g, v in enumerate(waves)}).to_numpy(dtype=int)
@@ -163,6 +162,10 @@ def wave_change(ctx, slots, o):
         if base != aim:
             other_base.append((name, base))
         given = sorted(set(x[own]), key=lambda v: (isinstance(v, str), v))
+        for g in (base, G - 1):                 # a file of many waves can hold a question not asked in one as everyone's No
+            there = x[own & (group == g)]
+            if len(given) > 1 and len(there) >= SMALL_BASE and all(v == there[0] for v in there):
+                one_answer.append((name, g, there[0]))
         w_all = df[W].to_numpy(dtype="float64")
         kind, answers, more = followed(ctx, name, given, np.array([w_all[own & (x == c)].sum() for c in given]), o["follow"])
         if more:
@@ -196,6 +199,9 @@ def wave_change(ctx, slots, o):
         res.notice(f"Not asked in both {heads[-1]} and an earlier wave, so left out: {some([ctx.short(n) for n in unasked])}.", "warn")
     if other_base:
         res.notice(f"Not asked in {heads[aim]}, so the change is from the {'last' if o['since'] == 'previous' else 'first'} wave that did: {some([f'{ctx.short(n)} ({heads[g]})' for n, g in other_base])}.")
+    if one_answer:
+        res.notice(f"Every case gave the same answer: {some([f'{ctx.short(n)} in {heads[g]} (“{ctx.vlabel(n, v)}”)' for n, g, v in one_answer])}. "
+                   "That can mean the question was not asked in that wave, in which case its change means nothing. Check the survey's own notes before using it.", "warn")
     for name in ctx.shared.pop("too_long", []):
         res.notice(f"{ctx.short(name)} has too many answers to be followed as a rating, so each answer has a line. If one of them means no answer, such as “Don't know”, mark it as missing and run this again.", "warn")
     for name, more in cut:
@@ -237,7 +243,7 @@ def wave_change(ctx, slots, o):
                   [col("question", "Question", "text")] + ([col("answer", "Answer", "text")] if share else []) + [col(f"g{g}", h, fmt) for g, h in enumerate(heads)]
                   + [*(col(k, h, "num1" if share else "num") for k, h in (("change", "Change"), ("lo", "95% CI from"), ("hi", "to"))), col("p", "p, corrected" if many else "p", "p"), col("moved", "Moved?", "text")],
                   [{k: v for k, v in r.items() if k[0] != "_" and (share or k != "answer")} for r in mine]
-                  + [{"question": "Cases in the wave", "_format": "int", **{f"g{g}": n for g, n in enumerate(cases)}, "_total": True}],
+                  + [{"question": "Cases with an answer", "_format": "int", **{f"g{g}": n for g, n in enumerate(cases)}, "_total": True}],
                   [("Changes are in percentage points." if share else "Changes are in the units of each question."),
                    "Each p is from " + ("a t test that allows for the weight" if ctx.weighted else "a chi-square test, or Fisher's exact test where few cases are expected" if share else "Welch's t test")
                    + (f", corrected by Holm's method for the {len(tested)} figures tested; the intervals are not corrected." if many else "."),

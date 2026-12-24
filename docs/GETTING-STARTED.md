@@ -32,7 +32,7 @@ A jamovi file (.omv) brings its data, with computed variables as they stood and
 any filter still on. Its analyses stay behind, so run those again in Tally. If
 the file has a weight, switch it on again under **Change**, **Weight cases**.
 
-A CSV or a pasted table does not say how it is meant to be read, so Tally
+A CSV, a sheet or a pasted table does not say how it is meant to be read, so Tally
 settles that from the whole file and tells you when there is something to know:
 
 - **Dates** are read one way round for the whole column. If any date can only be
@@ -43,6 +43,8 @@ settles that from the whole file and tells you when there is something to know:
   stays Namibia.
 - **A Qualtrics export** has two extra rows under its headings. The question
   wording becomes each variable's label, and neither row is read as a case.
+- **A title above the headings**, as in many published spreadsheets, is left
+  out, and Tally says which row it took the headings from.
 - **Numbers with more than about 15 digits**, such as some IDs, are kept as text
   so that no two of them become the same.
 
@@ -59,8 +61,10 @@ reading it, and you choose whether to go ahead.
 - **Variables** lists every variable. Choose one to change its name, label,
   measure (nominal, ordinal or scale), value labels and missing-value codes.
 - **Data check** lists what is worth a look before you analyse, such as codes
-  that look like missing values or a variable read as text. Where one safe
-  change would fix it, the check offers it as a button.
+  that look like missing values or a variable read as text. It knows the names
+  large surveys give their weights, strata and clusters, and says so when they
+  are not in use. Where one safe change would fix it, the check offers it as a
+  button.
 - **Steps** lists every change you have made to the file. Undo the newest, or
   go back to before any step.
 

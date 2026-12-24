@@ -94,7 +94,7 @@ describe('The changes', () => {
   });
 
   it('names every change once, and only engine changes', () => {
-    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'swap_dates', 'base']);
+    const ops = new Set(['compute', 'recode', 'autorecode', 'bins', 'standardise', 'rank', 'count', 'dummies', 'sort', 'select', 'weight', 'split', 'variable', 'delete_variables', 'reorder', 'cells', 'delete_cases', 'add_case', 'sets', 'aggregate', 'restructure', 'missing_codes', 'clean_cases', 'as_numbers', 'tidy_text', 'swap_dates', 'base', 'measures']);
     expect(CHANGES.every((c) => ops.has(c.op))).toBe(true);
     expect(new Set(CHANGES.map((c) => c.title)).size).toBe(CHANGES.length);
   });

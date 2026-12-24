@@ -365,6 +365,7 @@ def clean_matched(raw) -> dict | None:
 
 # ---------------------------------------------------------------- reading a file someone uploads
 
+PORTABLE = "A portable SPSS file is read with its missing codes as blanks. Percentages are right, but “Refused” and “Don't know” cannot be told apart if both were marked as missing. A .sav file keeps them."
 STATS_READERS = ("sav", "zsav", "por", "dta", "sas7bdat", "xpt")
 
 
@@ -373,7 +374,8 @@ def _stats_reader(ext: str):
 
     reader = {"sav": pyreadstat.read_sav, "zsav": pyreadstat.read_sav, "por": pyreadstat.read_por, "dta": pyreadstat.read_dta,
               "sas7bdat": pyreadstat.read_sas7bdat, "xpt": pyreadstat.read_xport}[ext]
-    kwargs = {"user_missing": True} if ext in ("sav", "zsav", "por", "dta") else {}
+    # read_por cannot keep the codes marked as no answer, as the others do: they come as blanks (PORTABLE says so).
+    kwargs = {"user_missing": True} if ext in ("sav", "zsav", "dta") else {}
     return reader, kwargs
 
 
@@ -454,6 +456,7 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
             _, m = reader(path, apply_value_formats=False, metadataonly=True, **kwargs)
             columns = list(m.column_names)
             known = _described(m)
+            notes = [PORTABLE] if ext == "por" else []
 
             def take(names):
                 return reader(path, apply_value_formats=False, usecols=list(names), **kwargs)[0][list(names)]
@@ -478,6 +481,9 @@ def _settled(df: pd.DataFrame) -> pd.DataFrame:
 
 def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
+    above = textfiles.headings_at(pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist())
+    if above:
+        return _settled(pd.read_excel(book, skiprows=above, **how)), {}, [textfiles.title_note(above)]
     df = pd.read_excel(book, **how)
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
         known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
@@ -526,6 +532,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             reader, kwargs = _stats_reader(ext)
             df, m = reader(path, apply_value_formats=False, **kwargs)
             known = _described(m)
+            if ext == "por":
+                details["notes"] = [PORTABLE]
     except Problem:
         raise
     except readers.ReadError as e:

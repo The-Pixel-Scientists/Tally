@@ -1,5 +1,7 @@
 """Describing data, checked against R."""
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from conftest import data, ref
@@ -178,3 +180,15 @@ def test_tables_and_multiple_response(study):
     assert len(out.tables()[0]["rows"]) >= 3
     t = study(data("study"), known=KNOWN).run("tables", rows=["region"], cols=["gender"], summary=["score1"])
     assert t.tables()
+
+
+@pytest.mark.parametrize("labels, told", [({"1": "Yes", "2": "No"}, "Yes"), ({"1": "No", "2": "Yes"}, "Yes"), ({"0": "Not selected", "1": "Selected"}, "Selected"), ({"1": "No", "2": "A little"}, "A little")])
+def test_a_question_of_two_answers_is_told_by_its_yes(study, labels, told):
+    codes = [float(k) for k in labels]
+    r = np.random.default_rng(8)
+    g = np.repeat([1.0, 2, 3], 200)
+    d = pd.DataFrame({"use": np.where(r.random(600) < 0.2 * g, codes[1], codes[0]), "g": g})
+    out = study(d, known={"use": {"measure": "nominal", "values": labels}, "g": {"measure": "nominal"}}).run("crosstabs", {}, rows=["use"], cols=["g"])
+    words = " ".join(str(b) for b in out.result["blocks"])
+    assert f"the share answering “{told}”" in words.replace("The share", "the share")
+    assert all(f"share answering “{x}”" not in words for x in labels.values() if x != told)

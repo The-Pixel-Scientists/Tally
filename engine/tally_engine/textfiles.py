@@ -134,6 +134,37 @@ def _rows(stream, sep: str, skip: int, most: int = LOOK) -> list[list[str]]:
     return out
 
 
+def _is_word(cell) -> bool:
+    return isinstance(cell, str) and bool(cell.strip()) and not DATE.match(cell) and pd.isna(pd.to_numeric(cell.strip(), errors="coerce"))
+
+
+TITLE_ROWS = 20                         # how far down the headings can be
+
+
+def headings_at(rows: list[list]) -> int:
+    """Which row holds the headings: the first, unless it is a title. A
+    table made to be read has its name, its source or a note above it, in a
+    cell or two. The headings are then the first row with something in every
+    column: words, no two alike, above a column that holds numbers or dates.
+    Without such a column nothing tells headings from answers, and the first
+    row stands."""
+    full = [sum(not (c is None or c != c or str(c).strip() == "") for c in r) for r in rows]
+    width = max(full, default=0)
+    if width < 2 or full[0] > width / 2:
+        return 0
+    for i, r in enumerate(rows[:TITLE_ROWS + 1]):
+        if full[i] == width:
+            heads = [c for c in r if _is_word(c)]
+            under = [[(row[j] if j < len(row) else None) for row in rows[i + 1:i + 4]] for j in range(len(r)) if _is_word(r[j])]
+            apart = any(have and not any(_is_word(c) for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
+            return i if len(heads) == width and len({h.strip().casefold() for h in heads}) == width and apart else 0
+    return 0
+
+
+def title_note(rows: int) -> str:
+    return f"The headings are in row {rows + 1:,}, so {'the row above, which looks like a title, was' if rows == 1 else f'the {rows:,} rows above, which look like a title, were'} left out."
+
+
 ONE_COLUMN = "\x1f"                     # a separator no typed file holds
 
 
@@ -146,6 +177,7 @@ def separator(open_: Callable, skip: int = 0, also: str = "") -> str:
     for sep in ",;\t|" + also:
         with open_() as f:
             rows = _rows(f, sep, skip)
+        rows = rows[headings_at(rows):] if rows else rows             # a title is one value, whatever stands between the rest
         if not rows or len(rows[0]) < 2:
             continue
         if len(rows) == 1:
@@ -260,6 +292,20 @@ def _too_long(line: int, saw: int, want: int) -> str:
             "An answer with a comma in it needs quotation marks round it. Put that line right and open the file again.")
 
 
+def _lines_before(open_: Callable, sep: str, skip: int, rows: int) -> int:
+    """How many lines the first rows take up, with the empty ones among them."""
+    with open_() as f:
+        read = csv.reader(itertools.islice(f, skip, None), delimiter=sep)
+        seen = before = 0
+        for row in read:
+            if row and row != [""]:
+                if seen == rows:
+                    return before
+                seen += 1
+            before = read.line_num
+    return before
+
+
 def look(open_: Callable, ext: str = "csv") -> Table:
     """The shape of a typed table. open_() opens it afresh as text."""
     with open_() as f:
@@ -271,11 +317,17 @@ def look(open_: Callable, ext: str = "csv") -> Table:
         rows = _rows(f, sep, skip)
     if not rows:
         raise ReadError("That file is empty.")
+    above = headings_at(rows)
+    if above:
+        skip += _lines_before(open_, sep, skip, above)
+        rows = rows[above:]
     with open_() as f:
         for _ in range(skip):
             f.readline()
         header = [str(c) for c in pd.read_csv(f, sep=sep, engine="c", nrows=0).columns]
     table = Table(open_, sep, header, list(header), skip)
+    if above:
+        table.notes.append(title_note(skip - (1 if told else 0)))
     if len(rows) > 2 and is_qualtrics(rows[2]):
         table.under = [1, 2]
         table.known = {c: {"label": " ".join(words.split())} for c, words in zip(header, rows[1]) if words.strip() and words.strip() != c}
