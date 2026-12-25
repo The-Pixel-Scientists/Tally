@@ -443,3 +443,17 @@ def test_a_link_of_next_to_nothing_is_negligible(study):
     x = rng.normal(size=9000)
     said = study(pd.DataFrame({"x": x, "y": 0.06 * x + rng.normal(size=9000)})).run("correlations", vars=["x", "y"])
     assert "negligibly positively related" in " ".join(said.sentences())
+
+
+def test_a_group_is_told_against_its_comparison_group_with_fixed_effects_too(study):
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame({"school": np.repeat(np.arange(20), 30), "sex": np.tile(["Girls", "Boys"], 300)})
+    df["visits"] = rng.poisson(np.exp(1 + 0.6 * (df["sex"] == "Girls") + rng.normal(0, 0.3, 20)[df["school"]]))
+    said = study(df).run("glm", {"family": "poisson"}, dependent=["visits"], factors=["sex"], fixed=["school"]).plain()[0]
+    assert "“Girls”" in said and "“Boys”" in said and "each one more" not in said, said
+
+
+def test_a_forecast_of_millions_has_no_pence(study):
+    rng = np.random.default_rng(6)
+    said = study(pd.DataFrame({"when": pd.date_range("2020-01-01", periods=60, freq="MS"), "sales": (3e7 + rng.normal(0, 2e6, 60)).round(2)})).run("smoothing", {}, series=["sales"], time=["when"])
+    assert re.search(r"comes to about \d\d,\d{3},\d{3} for", said.plain()[0]) and not re.search(r"\d,\d{3}\.\d", said.plain()[0] + said.sentences()[0])

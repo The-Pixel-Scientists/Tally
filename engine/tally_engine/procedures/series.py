@@ -21,6 +21,7 @@ from ..results import (
     fmt_n,
     fmt_num,
     fmt_p,
+    in_step,
     line_chart,
     significant,
     told,
@@ -168,12 +169,18 @@ def in_season(labels: list[str], at: int, period: int) -> str:
     return f"at the {nth} of every {period} periods"
 
 
+def ahead_in_step(mean, lo):
+    """What writes a forecast and its interval, by how wide that is at first."""
+    return in_step([float(mean[0] - lo[0]) / 1.96], [float(v) for v in mean])
+
+
 def next_plain(ctx, slots, labels, mean, lo, hi) -> str:
     """A forecast in everyday words (#275): the next period, the last one, and what it rests on."""
     what, by = ctx.short(slots["series"][0], 40), ctx.short(slots["time"][0], 30) if slots["time"] else "period"
     labels = [f"{by} {x}" if x.isdigit() and len(x) < 4 else x for x in labels]          # "period 61", and "2027" as it is
-    say = lambda i: f"{fmt_num(float(mean[i]))} for {labels[i]}, and most likely between {fmt_num(float(lo[i]))} and {fmt_num(float(hi[i]))}"
-    return (f"If things go on as they have, {what} comes to about {say(0)}." + (f" By {labels[-1]} it comes to about {fmt_num(float(mean[-1]))}, between {fmt_num(float(lo[-1]))} and {fmt_num(float(hi[-1]))}." if len(mean) > 1 else ""))
+    fig = ahead_in_step(mean, lo)
+    say = lambda i: f"{fig(float(mean[i]))} for {labels[i]}, and most likely between {fig(float(lo[i]))} and {fig(float(hi[i]))}"
+    return (f"If things go on as they have, {what} comes to about {say(0)}." + (f" By {labels[-1]} it comes to about {fig(float(mean[-1]))}, between {fig(float(lo[-1]))} and {fig(float(hi[-1]))}." if len(mean) > 1 else ""))
 
 
 def accuracy(y: np.ndarray, fitted: np.ndarray) -> dict:
@@ -198,7 +205,7 @@ def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo8
     """Observed, fitted and forecast values, which say the last forecast
     as their headline (chart description, version 2). Given 80% limits too,
     the forecast is a fan: the 80% interval shaded darker inside the 95%."""
-    n, h = len(y), len(mean)
+    n, h, fig = len(y), len(mean), ahead_in_step(mean, lo)
     pad_h, pad_n = [None] * h, [None] * n
     join = pad_n[:-1] + [float(y[-1])]
     fc = {"name": "Forecast", "values": join + [float(v) for v in mean], "lo": join + [float(v) for v in lo], "hi": join + [float(v) for v in hi]}
@@ -206,7 +213,7 @@ def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo8
         fc |= {"lo2": join + [float(v) for v in lo80], "hi2": join + [float(v) for v in hi80], "bands": ["95% interval", "80% interval"]}
     series = [{"name": "Observed", "values": [float(v) for v in y] + pad_h}, {"name": "Fitted", "values": [None if v != v else float(v) for v in fitted] + pad_h, "dashed": True}, fc]
     return told(line_chart(title, labels + flabels, series, y_label=y_label),
-                f"The forecast for {flabels[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))})",
+                f"The forecast for {flabels[-1]} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))})",
                 f"{y_label} over the {fmt_n(n)} observed periods, with the model's fitted values dashed, then a forecast for the next {h} "
                 + ("as a fan: its 80% interval shaded darker inside its 95% interval." if lo80 is not None else "with its 95% interval shaded."),
                 n=n, n_label="periods")
@@ -291,12 +298,14 @@ def decomposition(ctx, slots, o):
     t_ok = d.trend[ok]
     change = t_ok[-1] - t_ok[0]
     hi, lo = int(np.argmax(seas)), int(np.argmin(seas))
+    fig = in_step([float(np.nanstd(y))])
+    swing = fig if o["model"] == "additive" else fmt_num
     level = abs(change) < np.nanstd(y - d.trend - d.seasonal if o["model"] == "additive" else y - d.trend * d.seasonal)       # less than one period strays by
-    res.plain(f"With the season taken out, {ctx.short(name, 40)} " + (f"stayed about level, near {fmt_num(float(np.mean(t_ok)))}. " if level else f"went {'up' if change > 0 else 'down'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}. ")
+    res.plain(f"With the season taken out, {ctx.short(name, 40)} " + (f"stayed about level, near {fig(float(np.mean(t_ok)))}. " if level else f"went {'up' if change > 0 else 'down'} from {fig(t_ok[0])} to {fig(t_ok[-1])}. ")
               + (f"It is usually highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, and that pattern is strong." if strength > 0.64 else
                  f"It tends to be highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, though not every time." if strength > 0.4 else "There is hardly any pattern by season."))
-    res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "
-                 f"highest at position {hi + 1} of {period} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{fmt_num(seas[hi])}) and lowest at position {lo + 1} ({fmt_num(seas[lo])}).")
+    res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "
+                 f"highest at position {hi + 1} of {period} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{swing(seas[hi])}) and lowest at position {lo + 1} ({swing(seas[lo])}).")
     nn = lambda arr: [None if v != v else float(v) for v in arr]
     word = "strong" if strength > 0.64 else "moderate" if strength > 0.4 else "weak"
     who = ctx.short(name, 40)
@@ -306,7 +315,7 @@ def decomposition(ctx, slots, o):
                         {"name": "Trend", "y_label": who, "series": [{"name": "Trend", "values": nn(d.trend)}]},
                         {"name": "Season", "y_label": "Effect" if add else "Factor", "series": [{"name": "Season", "values": nn(d.seasonal)}], "ref": 0.0 if add else 1.0},
                         {"name": "Left over", "y_label": "Remainder", "series": [{"name": "Remainder", "values": nn(d.resid)}], "ref": 0.0 if add else 1.0}]},
-                   f"The trend {'rose' if change > 0 else 'fell'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}, with a {word} season highest at position {hi + 1} of {period} and lowest at {lo + 1}",
+                   f"The trend {'rose' if change > 0 else 'fell'} from {fig(t_ok[0])} to {fig(t_ok[-1])}, with a {word} season highest at position {hi + 1} of {period} and lowest at {lo + 1}",
                    f"Four panels sharing one time axis, over {fmt_n(len(y))} periods: {who} with its trend dashed; the trend alone, a moving average over each season of {period}; "
                    f"the seasonal {'effect, added to the trend' if add else 'factor, which multiplies the trend (1.1 is 10% above it)'}, repeating every {period}; "
                    "and what is left over, where a pattern would be something the decomposition missed.", n=len(y), n_label="periods"))
@@ -488,7 +497,8 @@ def smoothing(ctx, slots, o):
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
               ["The intervals allow for how the level, trend and season may move from here on, but take the weights above as if they were known. After a short series the truth can fall outside them more often than one time in 20."])
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
-    res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
+    fig = ahead_in_step(mean, lo)
+    res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40),
                              mean - 1.281552 * sigma * grow, mean + 1.281552 * sigma * grow))
     args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
@@ -570,7 +580,8 @@ def arima(ctx, slots, o):
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)])
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
-    res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
+    fig = ahead_in_step(mean, lo)
+    res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
     differences(res, ctx.short(name, 40), r, order, seas)
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40), mean - 1.281552 * off, mean + 1.281552 * off))
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = {in_order(slots)}.to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"

@@ -20,6 +20,7 @@ from ..results import (
     fmt_num,
     fmt_p,
     in_a_line,
+    in_step,
     listed,
     rain_chart,
     significant,
@@ -237,8 +238,9 @@ def multiple_imputation(ctx, slots, o):
               ["Pooled by Rubin's rules. A pooled mean that differs from the observed one shows the gaps were not spread evenly."])
     text = f"{int(miss.sum()):,} gaps in {p} variables were filled {m} times over. "
     moved = max((r for j, r in enumerate(mrows) if miss[:, j].any()), key=lambda r: abs(r["mean"] - r["obs_mean"]) / r["se"] if r["se"] else 0.0)
+    fig = in_step([], [moved["obs_mean"], moved["mean"]])
     plain = (f"{fmt_n(int(miss.sum()))} gaps were filled with what each case's other answers suggest, {m} times over, so that the results allow for not knowing the real answers. "
-             + (f"The average that moved most is {moved['variable']}: {fmt_num(moved['obs_mean'])} before and {fmt_num(moved['mean'])} after." if fmt_num(moved["obs_mean"]) != fmt_num(moved["mean"]) else "No average moved enough to matter."))
+             + (f"The average that moved most is {moved['variable']}: {fig(moved['obs_mean'])} before and {fig(moved['mean'])} after." if fig(moved["obs_mean"]) != fig(moved["mean"]) else "No average moved enough to matter."))
     if dep:
         j = names.index(dep)
         others = [k for k in range(p) if k != j]

@@ -24,7 +24,7 @@ import pandas as pd
 
 from ..datasets import Problem
 from ..models import build_design, fit_glm
-from ..results import Result, bar_chart, col, fmt_num, told
+from ..results import Result, bar_chart, col, fmt_num, in_step, told
 from . import Opt, Slot, procedure
 from .predict import binary_outcome, coefficient_rows
 from .sketch import target, terms
@@ -146,7 +146,8 @@ def nonresponse(ctx, slots, o):
     mean = max(means, key=lambda x: x["off"], default=None)
     # An average and a share are set side by side in standard deviations.
     if mean and mean["off"] >= ALIKE and (far is None or mean["off"] > abs(far["some"] - far["all"]) / math.sqrt(max(far["all"] * (100 - far["all"]), 1e-9))):
-        text += f"The average of {mean['variable']} was furthest off: {fmt_num(mean['all'])} for everybody but {fmt_num(mean['some'])} for those who answered. Weighted, it is {fmt_num(mean['after'])}"
+        fig = in_step([], [mean["all"]])
+        text += f"The average of {mean['variable']} was furthest off: {fig(mean['all'])} for everybody but {fig(mean['some'])} for those who answered. Weighted, it is {fig(mean['after'])}"
         text += f", and every category is within {max(left, 0.1):.1f} percentage points of everybody. " if moved else ". "
     elif moved:
         text += (f"“{far['category']}” ({far['of']}) was furthest off: {far['all']:.1f}% of everybody but {far['some']:.1f}% of those who answered. " if abs(far["some"] - far["all"]) >= 0.05 else "Those who answered were already very like everybody. ")

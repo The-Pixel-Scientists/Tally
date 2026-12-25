@@ -775,7 +775,7 @@ def glm(ctx, slots, o):
     ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")])
     res.table("Coefficients", ccols, rows, [reference_note(d, fixed), f"{ratio_name}s multiply: 1.10 means 10% more for one more unit of the predictor." if ratio else "", f"Rates per unit of {ctx.short(exposure)}." if exposure else "",
                                             fixed_note(ctx, df, fixed), left_out, se_note])
-    res.plain(plain_link(rows, ctx.short(y_name), d=listed, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {"leans": (f"“1” on {ctx.short(y_name, 40)} was likelier", f"“1” on {ctx.short(y_name, 40)} was less likely")} if fam == "probit" else {})))
+    res.plain(plain_link(rows, ctx.short(y_name), d=d, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {"leans": (f"“1” on {ctx.short(y_name, 40)} was likelier", f"“1” on {ctx.short(y_name, 40)} was less likely")} if fam == "probit" else {})))
     res.sentence(f"The model of {ctx.short(y_name)} was {'significant' if significant(pm) else 'not significant'}, {test_text}. " + effects_sentence(d, rows, exp=ratio))
     if o["chart"] and ratio and p <= 40:
         res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),

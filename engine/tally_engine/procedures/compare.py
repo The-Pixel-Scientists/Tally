@@ -214,7 +214,7 @@ def ttest_one(ctx, slots, o):
                                  else f"{len(apart)} of the {len(shown)} means {'was' if len(apart) == 1 else 'were'} clearly different from {mu:g}" if apart
                                  else f"No mean was clearly different from {mu:g}"),
                        description=f"Each mean as a dot with its 95% confidence interval, beside a dashed line at {mu:g}: "
-                                   + ", ".join(f"{r['label']} {fmt_num(r['est'])} ({fmt_num(r['lo'])} to {fmt_num(r['hi'])})" for r in shown[:6]) + (" and more" if len(shown) > 6 else "") + ".",
+                                   + ", ".join("{} {} ({} to {})".format(r["label"], *map(in_step([d["sd"]]), (r["est"], r["lo"], r["hi"]))) for r, d in zip(shown[:6], rows)) + (" and more" if len(shown) > 6 else "") + ".",
                        n=rows[0]["n"] if len(shown) == 1 else None))
     n0 = slots["vars"][0]
     res.code = ctx.code_intro(slots["vars"]) + f"from scipy import stats\nprint(stats.ttest_1samp(df[{n0!r}].dropna(), {mu!r}))\n"
