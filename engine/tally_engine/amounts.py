@@ -21,7 +21,7 @@ _USUAL = {"seconds", "minutes", "hours", "days", "weeks", "months", "years", "kg
 _SAID = {unit: re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for unit, words in {
     "seconds": "seconds?|secs?", "minutes": "minutes?|mins?", "hours": "hours?|hrs?", "days": "days?", "weeks": "weeks?|wks?", "months": "months?|mths?",
     "years": "years?|yrs?|ages?|aged|how old", "kg": "kgs?|kilos?|kilogram(?:me)?s?", "g": "g|gram(?:me)?s?", "mg": "mgs?|milligram(?:me)?s?", "lb": "lbs?|pounds?",
-    "cm": "cms?|centimet(?:re|er)s?", "mm": "mms?|millimet(?:re|er)s?", "m": "m|met(?:re|er)s?", "km": "kms?|kilomet(?:re|er)s?", "miles": "miles?",
+    "cm": "cms?|centimet(?:re|er)s?", "mm": "mms?|millimet(?:re|er)s?", "m": "m|met(?:re|er)s?", "km": "kms?|kilomet(?:re|er)s?", "miles": "miles?|mi",
     "ml": "mls?|millilit(?:re|er)s?", "l": "l|lit(?:re|er)s?"}.items()}
 _BARE = re.compile(rf"^{_N}$")
 _CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
@@ -268,6 +268,36 @@ def _two_units(answers: list[str]):
     return None
 
 
+# Units of one kind, by the size of each. "m" is kept from km and miles, beside which it may be miles or minutes.
+_KINDS = ({"mm": 0.1, "cm": 1.0, "m": 100.0, "inches": 2.54}, {"km": 1.0, "miles": 1.609344}, {"mg": 0.001, "g": 1.0, "kg": 1000.0, "lb": 453.59237}, {"ml": 1.0, "l": 1000.0})
+
+
+def _spelt(unit: str) -> str | None:
+    """kg for kgs, kilos and kilograms."""
+    return next((u for u, said in _SAID.items() if u not in _LONG and said.fullmatch(unit)), None)
+
+
+def _unlike(answers: list[str]):
+    """72 kg beside 11 st 4 lb, or 1.8 m beside 178 cm and 5'11": lengths or
+    weights people gave in the units they think in, all in the commonest."""
+    held: dict[str, tuple[str, float]] = {}
+    for a in answers:
+        if (m := _UNIT.match(a)) and (unit := _spelt(" ".join(m[3].split()).rstrip("."))):
+            held[a] = (unit, (-1 if m[1] else 1) * _number(m[2]))
+        elif m := _FEET.match(a):
+            held[a] = ("inches", int(m[1]) * 12 + float(m[2] or 0))
+        elif m := _STONES.match(a):
+            held[a] = ("lb", int(m[1]) * 14 + float(m[2] or 0))
+    best = None
+    for kind in _KINDS:
+        some = {a: x for a, x in held.items() if x[0] in kind}
+        used = [u for u, _ in some.values()]
+        if len(set(used)) > 1 and (best is None or len(some) > len(best[0])):
+            into = max(dict.fromkeys(used), key=used.count)
+            best = {a: n if u == into else round(n * kind[u] / kind[into], 2) for a, (u, n) in some.items()}, into
+    return best
+
+
 def _one_unit(answers: list[str]):
     """12 kg, 5 stars and 1 star: the commonest unit, and what is written with it."""
     by: dict[str, dict[str, float]] = {}
@@ -277,9 +307,11 @@ def _one_unit(answers: list[str]):
         if not m or _NO_UNIT.match(m[3]) or _STREET.search(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
             continue
         unit = " ".join(m[3].split()).rstrip(".")
-        key = re.sub(r"(?<=[a-z]{2})s$", "", unit.lower())
+        key = _spelt(unit) or re.sub(r"(?<=[a-z]{2})s$", "", unit.lower())
         by.setdefault(key, {})[a] = (-1 if m[1] else 1) * _number(m[2])
-        if len(unit) > len(said.get(key, "")):
+        if key in _SAID and said.get(key, unit).lower() != unit.lower():
+            said[key] = key                 # 5 mi, 3 miles
+        elif len(unit) > len(said.get(key, "")):
             said[key] = unit
     if not by:
         return None
@@ -343,7 +375,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not _FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
