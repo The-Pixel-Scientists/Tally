@@ -397,6 +397,11 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
     return out
 
 
+def _named_a_weight(var: dict) -> bool:
+    label = var.get("label") or ""
+    return bool(WEIGHT_NAME.search(var["name"]) or WEIGHT_LABEL.search(label)) and not NOT_A_SURVEY_WEIGHT.search(f"{var['name']} {label}")
+
+
 def _like_a_weight(var: dict, w: pd.Series, design: bool = False) -> bool:
     """Whether a variable is a survey's weight, by its name and its label. A
     column headed weight, or wt, is far more often what somebody or
@@ -404,7 +409,7 @@ def _like_a_weight(var: dict, w: pd.Series, design: bool = False) -> bool:
     average, or a thousand people and more to a case. design: the file names
     the strata or clusters of a sample."""
     label = var.get("label") or ""
-    if NOT_A_SURVEY_WEIGHT.search(f"{var['name']} {label}") or not (WEIGHT_NAME.search(var["name"]) or WEIGHT_LABEL.search(label)):
+    if not _named_a_weight(var):
         return False
     m = _ANY_WEIGHT.match(var["name"])
     if WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or _A_SURVEYS.match(m[2] or "") or design:
@@ -446,7 +451,7 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
         # no weight is switched on: is there a variable that looks like one?
         maybe, sampled = [], bool(_design_named(df, meta))
         for v in meta["variables"]:
-            if v["type"] != "number" or v["name"] not in df.columns or not _like_a_weight(v, w := df.one(v["name"]).dropna(), sampled):
+            if v["type"] != "number" or v["name"] not in df.columns or not _named_a_weight(v) or not _like_a_weight(v, w := df.one(v["name"]).dropna(), sampled):
                 continue
             if len(w) >= 20 and (w > 0).mean() >= 0.95 and w.nunique() >= 10:
                 maybe.append(v["name"])
