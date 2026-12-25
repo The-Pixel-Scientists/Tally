@@ -2122,7 +2122,7 @@ def time_between(meta, df, o):
     label = lambda n: info[n].get("label") or n
     out, known = df.copy(), {}
     out[long] = spent.astype("float64")
-    known[long] = {"label": clean_name(f"{unit.capitalize()} from {label(start)} to {label(end)}", 400), "measure": "scale", "decimals": 0 if unit == "days" else 2}
+    known[long] = {"label": clean_name(f"Time from {label(start)} to {label(end)} ({unit})", 400), "measure": "scale", "decimals": 0 if unit == "days" else 2}
     if over:
         out[over] = came.astype("float64").where(a.notna() | b.notna())
         known[over] = {"label": clean_name(f"{label(end)}: has it come?", 400), "values": {"1": "Yes", "0": "Not yet"}, "measure": "nominal"}
@@ -2233,7 +2233,7 @@ def _between_times(meta, df, o, start: str, end: str):
         say.append(f"{_cases(nights)} {'ends' if nights == 1 else 'end'} earlier on the clock than {'it starts' if nights == 1 else 'they start'}, so {'it is' if nights == 1 else 'they are'} taken to end the next day.")
     if lost := sum(int((read[n].isna() & df[n].notna()).sum()) for n in (start, end)):
         say.append(f"{_plural(lost, 'answer')} could not be read as a time of day.")
-    return {"df": out, "known": {long: {"label": clean_name(f"{unit.capitalize()} from {label(start)} to {label(end)}", 400), "measure": "scale", "decimals": 0 if unit == "minutes" and (spent.dropna() % 1 == 0).all() else 2}}, "say": " ".join(say)}
+    return {"df": out, "known": {long: {"label": clean_name(f"Time from {label(start)} to {label(end)} ({unit})", 400), "measure": "scale", "decimals": 0 if unit == "minutes" and (spent.dropna() % 1 == 0).all() else 2}}, "say": " ".join(say)}
 
 
 def _figure(x: float) -> str:

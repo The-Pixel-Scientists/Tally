@@ -230,7 +230,7 @@ def test_the_hours_between_two_times_of_day(study):
     df = s.files.read_frame(s.meta)
     df["Finish"] = df["Finish"].replace({"12 noon": "noon"})
     made = transforms.time_between(s.meta, df, {"start": "Start", "end": "Finish", "unit": "days", "open": "so_far"})
-    assert made["df"]["hours_to_Finish"].fillna(-1).tolist() == [8.42, 3.5, 8.75, -1, 0, 8] and made["known"]["hours_to_Finish"]["label"] == "Hours from Start to Finish"
+    assert made["df"]["hours_to_Finish"].fillna(-1).tolist() == [8.42, 3.5, 8.75, -1, 0, 8] and made["known"]["hours_to_Finish"]["label"] == "Time from Start to Finish (hours)"
     assert "2 cases end earlier on the clock than they start, so they are taken to end the next day." in made["say"]
     with pytest.raises(datasets.Problem, match="two times of day such as 09:05 and 5:30 pm. Day holds answers such as “Mon”"):
         transforms.time_between(s.meta, df, {"start": "Start", "end": "Day"})

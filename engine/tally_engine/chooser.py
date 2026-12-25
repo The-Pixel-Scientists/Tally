@@ -940,6 +940,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
+    if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
+        return [*dates, one]
     if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
         out_of = [one]
     else:
@@ -1005,6 +1007,39 @@ def _since(files, meta: dict, v: dict) -> dict | None:
 
 def _plain(x: float) -> str:
     return f"{x:,.2f}".rstrip("0").rstrip(".")
+
+
+_A_METER = re.compile(r"(?<![a-z])(readings?|meter|odometer|mileage|mileometer|cumulative|cum|running total|total (so far|to date)|to date|so far|m3|kwh|counter|clocked)(?![a-z])", re.I)
+
+
+def only_climbs(files, meta: dict, variables: dict, slots: dict) -> dict | None:
+    """A meter reading, or a total to date: it only ever goes up, so its
+    average says nothing and any model of it finds a trend. What was used is
+    from one to the next. None unless a date goes along with it, one row for
+    each, as a list sorted by mileage climbs too."""
+    from .transforms import free_name
+
+    told = [v for v in variables.values() if v["type"] == "date"]
+    asked = [variables[n] for r in ("series", "vars", "outcome") for n in as_list(slots.get(r)) if n in variables and variables[n]["type"] == "number"]
+    readings = any(re.search(r"\breading", f"{v.get('label') or v['name']}".replace("_", " "), re.I) for v in told)
+    asked = [v for v in asked if readings and v.get("measure") == "scale" or _A_METER.search(f"{v.get('label') or ''} {v['name']}".replace("_", " "))]
+    if not asked or not told or int(meta.get("rows") or 0) > 100_000:
+        return None
+    frame = files.read_frame(meta, [*{told[0]["name"], *(v["name"] for v in asked)}])
+    when = frame[told[0]["name"]]
+    if len(frame) < 8 or when.isna().any() or not when.is_unique or not (up := when.is_monotonic_increasing) and not when.is_monotonic_decreasing:
+        return None
+    for v in asked:
+        x = frame[v["name"]].dropna()
+        if len(x) < 8 or x.nunique() < 0.8 * len(x) or not (x.is_monotonic_increasing if up else x.is_monotonic_decreasing):
+            continue
+        into, label = free_name(f"{v['name'][:50]}_since_last", list(variables)), v.get("label") or v["name"]
+        a, b = (x.iloc[0], x.iloc[1]) if up else (x.iloc[-1], x.iloc[-2])
+        return {"kind": "only_climbs", "variable": v["name"], "becomes": into,
+                "text": f"{label} only ever goes up, as a meter does, so its average says little and it always looks like a trend. How far it went from each reading to the next is what changes: from {_plain(a)} to {_plain(b)} is {_plain(b - a)}.",
+                "fix": {"op": "compute", "target": into, "expr": f"{v['name']} - lag({v['name']}{'' if up else ', -1'})", "label": f"{label} since the one before"},
+                "fix_label": f"Use the change in {label}"}
+    return None
 
 
 def _date_in_parts(files, meta: dict) -> dict | None:
