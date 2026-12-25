@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from ..datasets import Problem
+from ..happened import answered_of
 from ..models import build_design, fit_glm
 from ..results import Result, bar_chart, col, fmt_num, in_step, told
 from . import Opt, Slot, procedure
@@ -58,7 +59,7 @@ def grouped(chance: np.ndarray, answered: np.ndarray, base: np.ndarray, wanted: 
            Slot("factors", "Known about everybody: groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=12, hint="Such as region or type of customer, from the list the sample was drawn from."),
            Slot("covariates", "Known about everybody: measures", measures=("scale", "ordinal"), min=0, max=12, hint="Such as age, or years as a customer."),
            Slot("start", "Weight to start from", measures=("scale", "ordinal", "nominal"), min=0, hint="A design weight, when some people were more likely to be chosen than others. Empty: everybody starts equal.")],
-    options=[Opt("event", "Category that means they answered (empty: the higher one)", "text", "", levels_of="answered"),
+    options=[Opt("event", "Category that means they answered (empty: read from the words, or the higher one)", "text", "", levels_of="answered"),
              Opt("method", "Weight by", "select", "groups", (("groups", "Groups of people with a similar chance of answering"), ("each", "Each person's own chance of answering")), hint="Groups keep a few unlikely people from counting for a great deal."),
              Opt("groups", "How many groups", "number", 5, min=2, max=20, show_if={"method": "groups"}),
              Opt("keep", "Add the weight to the file", "check", True), Opt("name", "Name of the weight", "text", "reply_weight", show_if={"keep": True}), Opt("use", "Weight the file by it from now on", "check", True, show_if={"keep": True}),
@@ -81,7 +82,7 @@ def nonresponse(ctx, slots, o):
     df, base, gaps = df[complete], base[complete], whole - int(complete.sum())
     if not len(df):
         raise Problem("Nobody has an answer to every one of these.")
-    y, yes, no = binary_outcome(plain, df, name, o["event"])
+    y, yes, no = binary_outcome(plain, df, name, o["event"], answered_of)
     answered, n = y.astype(bool), len(df)
     r = int(answered.sum())
     if min(r, n - r) < LEAST:

@@ -893,6 +893,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return one                      # until there is a time, nothing else about these can be judged
     if goal not in ("population", "plan") and (one := codes_for_none(files, meta, [variables[n] for r in roles if r["id"] not in (*GROUP_ROLES, "event") for n in dict.fromkeys(as_list(slots.get(r["id"]))) if n in variables and (goal != "describe" or variables[n].get("measure") == "scale")])):
         numbered.insert(0, one)
+    if goal in ("groups", "relate", "predict") and (one := not_all_over(files, meta, variables, goal, slots)):
+        return [*dates, one]
     if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         numbered.append(one)
     out = dates + bands + numbered + out_of + about_together(files, meta, names)
@@ -1295,6 +1297,42 @@ def no_event(variables: dict[str, dict], slots: dict) -> dict | None:
     if event:
         out |= {"goal": "survival", "fills": {"time": as_list(slots.get("time")), "event": [event], "by": list(dict.fromkeys([*as_list(slots.get("by")), given]))}, "fix_label": f"Use {label(event)}, and compare by {label(given)}"}
     return out
+
+
+_HOW_LONG = re.compile(r"^(time|t|tt|fu ?time|surv(ival)?( ?(time|days|weeks|months|years))?|time surv(ival)?|os|pfs|dfs|rfs|days|weeks|months|years|tenure)$|(^|[^a-z])(tenure|follow ?up|time (to|until|on study|in study)|(days|weeks|months|years) (to|until|open|as|with|on study|in study|followed|survived))($|[^a-z])", re.I)
+
+
+def not_all_over(files, meta: dict, variables: dict[str, dict], goal: str, slots: dict) -> dict | None:
+    """How long each case has gone on, compared or predicted as an amount
+    beside a variable that says whether it is over: those still going
+    would count as shorter than they were."""
+    from .happened import happened_of
+
+    label = lambda n: variables[n].get("label") or n
+    said = lambda n: (str(s).replace("_", " ").replace(".", " ").strip() for s in (n, variables[n].get("label") or ""))
+    given = [n for r in ("outcome", "vars", "groups", "predictors") for n in as_list(slots.get(r)) if n in variables]
+    long = lambda n: variables[n]["type"] == "number" and variables[n].get("measure") == "scale" and any(_HOW_LONG.search(re.sub(r" ?\(.*\)$", "", s)) for s in said(n))
+    times = [n for n in (given if goal == "relate" else as_list(slots.get("outcome"))) if n in variables and long(n)]
+    if len(times) != 1:
+        return None
+    for n, v in variables.items():
+        if n in times or (v.get("stats") or {}).get("distinct") != 2 or not any(_HAPPENED.search(s) for s in said(n)):
+            continue
+        if v["type"] == "text" or v.get("values"):
+            if len(words := list((v.get("values") or {}).values())) != 2:
+                try:
+                    words = files.read_frame(meta, [n])[n].dropna().unique().tolist()
+                except Exception:       # noqa: BLE001 — a caution must never stop the guide
+                    continue
+            if happened_of(label(n), words) is None:            # approved and rejected leaves
+                continue
+        elif not {(v["stats"].get("min"), v["stats"].get("max"))} & {(0, 1), (1, 2)}:
+            continue
+        by = [x for x in given if x not in (times[0], n)]
+        return {"kind": "not_all_over", "variable": times[0], "goal": "survival", "fills": {"time": times, "event": [n], "by": by},
+                "text": f"{label(n)} looks like whether it was over for each case. Where it was not, {label(times[0])} says only how long it had gone on so far, so an average makes those cases shorter than they are. “Time until something happens” allows for them.",
+                "fix_label": "Ask how long until it happens"}
+    return None
 
 
 def unlike(variables: list[dict]) -> list[dict]:

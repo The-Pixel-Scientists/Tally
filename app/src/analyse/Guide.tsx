@@ -456,6 +456,7 @@ const CAUTION_TITLES: Record<string, string> = {
   rows_for_times: msg('A row for each time, not a column'),
   same_people: msg('The same people in more than one group'),
   several_each: msg('Several rows for each person'),
+  not_all_over: msg('Some may not be over yet'),
   needs_bands: msg('A number where categories are needed'),
   refused: msg('The usual test will not run on these'),
 };

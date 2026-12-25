@@ -1,0 +1,59 @@
+"""Which of two answers a result is about (happened.py): the one that
+happened, was treated or was found, and not whichever comes last in the
+alphabet."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tally_engine import chooser
+from tally_engine.happened import answered_of, happened_of, treated_of, yes_of
+
+
+@pytest.mark.parametrize("name,answers,what", [
+    ("Outcome", ["Died", "Survived"], "Died"), ("Outcome", ["Alive", "Dead"], "Dead"), ("Status", ["Churned", "Retained"], "Churned"), ("Status", ["Closed", "Open"], "Closed"),
+    ("Status", ["Left", "Still here"], "Left"), ("Status", ["Current", "Former"], "Former"), ("Relapse", ["No", "Yes"], "Yes"), ("Survived", ["No", "Yes"], "No"), ("Censored", ["0", "1"], "0"),
+    ("cens", ["0", "1"], "1"), ("status", ["Censored", "Event"], "Event"), ("Status", ["Resigned", "Working"], "Resigned"), ("Status", ["Progression", "Progression-free, still followed"], "Progression"),
+    ("Status", ["Blue", "Red"], None), ("status", ["1", "2"], None)])
+def test_which_answer_says_that_it_happened(name, answers, what):
+    for told in (answers, answers[::-1]):
+        i = happened_of(name, told)
+        assert (None if i is None else told[i]) == what
+
+
+@pytest.mark.parametrize("which,answers,what", [
+    (yes_of, ["Cancer", "No cancer"], "Cancer"), (yes_of, ["Case", "Control"], "Case"), (yes_of, ["Abnormal", "Normal"], "Abnormal"), (yes_of, ["Employed", "Unemployed"], "Employed"), (yes_of, ["Active", "Inactive"], "Active"),
+    (yes_of, ["Depressed", "Not depressed"], "Depressed"), (yes_of, ["Man", "Woman"], None), (yes_of, ["Fail", "Pass"], None), (yes_of, ["Income", "Outcome"], None),
+    (treated_of, ["Drug", "Placebo"], "Drug"), (treated_of, ["Treated", "Untreated"], "Treated"), (treated_of, ["Course", "Usual care"], "Course"), (treated_of, ["A", "B"], None),
+    (answered_of, ["Completed", "Refused"], "Completed"), (answered_of, ["Answered", "Non-response"], "Answered"), (answered_of, ["0", "1"], None)])
+def test_which_answer_the_question_is_about(which, answers, what):
+    for told in (answers, answers[::-1]):
+        i = which(told)
+        assert (None if i is None else told[i]) == what
+
+
+def test_a_survival_curve_is_of_dying_and_a_model_is_of_the_illness(study):
+    r = np.random.default_rng(2)
+    n = 120
+    s = study(pd.DataFrame({"Months": r.integers(1, 60, n).astype(float), "Outcome": r.choice(["Died", "Survived"], n, p=[0.3, 0.7]), "Diagnosis": r.choice(["Cancer", "No cancer"], n), "Age": r.integers(30, 80, n).astype(float)}))
+    curve = s.run("kaplan_meier", time=["Months"], event=["Outcome"])
+    assert "Outcome is “Died”" in str(curve.result), "and never Survived"
+    assert "“Survived”" in str(s.run("kaplan_meier", {"happened": "Survived"}, time=["Months"], event=["Outcome"]).result)
+    model = str(s.run("regression_logistic", dependent=["Diagnosis"], covariates=["Age"]).result)
+    assert "odds of “Cancer”" in model or "“Cancer” or not" in model
+
+
+def test_how_long_so_far_is_not_averaged_as_if_it_were_over(study):
+    r = np.random.default_rng(3)
+    n = 90
+    d = pd.DataFrame({"Tenure (months)": r.integers(1, 60, n).astype(float), "Churned": r.choice(["Yes", "No"], n), "Plan": r.choice(["Basic", "Plus"], n), "Spend": r.normal(50, 9, n).round(2)})
+    s = study(d)
+    time = s.meta["variables"][0]["name"]
+    one, = chooser.cautions(s.files, s.meta, "groups", {"outcome": [time], "groups": ["Plan"]})
+    assert one["kind"] == "not_all_over" and one["goal"] == "survival" and one["fills"] == {"time": [time], "event": ["Churned"], "by": ["Plan"]}
+    assert not chooser.cautions(s.files, s.meta, "survival", one["fills"])
+    both, = chooser.cautions(s.files, s.meta, "groups", {"outcome": [time], "groups": ["Churned"]})
+    assert both["fills"]["by"] == []
+    assert not chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Spend"], "groups": ["Plan"]})
+    leave = study(d.rename(columns={"Tenure (months)": "Days", "Churned": "Status"}).assign(Status=np.where(d["Churned"] == "Yes", "Approved", "Rejected")))
+    assert not chooser.cautions(leave.files, leave.meta, "groups", {"outcome": ["Days"], "groups": ["Plan"]}), "a leave request approved is not a thing still going on"

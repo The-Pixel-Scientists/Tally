@@ -11,6 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from .. import survey
+from ..happened import yes_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words
 from ..results import (Result, in_step, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
@@ -1170,6 +1171,8 @@ def answer_told(gaps, answers: list[str]) -> int:
         for i in (0, 1):
             if said[i] in YES or said[1 - i] in NO:
                 return i
+        if (i := yes_of(answers)) is not None:
+            return i
     return int(np.nanargmax(gaps))
 
 

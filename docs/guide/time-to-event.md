@@ -28,7 +28,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Value that means it happened (empty: the higher one)**: text.
+- **Value that means it happened (empty: read from the words, or the higher one)**: text.
 - **Survival curves**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
@@ -48,7 +48,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Value that means it happened (empty: the higher one)**: text.
+- **Value that means it happened (empty: read from the words, or the higher one)**: text.
 - **Chart of the hazard ratios**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.

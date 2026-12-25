@@ -480,7 +480,7 @@ def delong_variance(y: np.ndarray, score: np.ndarray) -> float:
 @procedure(
     "roc", "classify", "ROC curve", "How well does a score or test pick out the cases with an outcome?",
     slots=[Slot("tests", "Score or test result", measures=NUM, max=6), Slot("state", "Outcome (two categories)", **CAT)],
-    options=[Opt("event", "Category the score should pick out (empty: the higher one)", "text", "", levels_of="state"), Opt("chart", "ROC curve", "check", True)],
+    options=[Opt("event", "Category the score should pick out (empty: read from the words, or the higher one)", "text", "", levels_of="state"), Opt("chart", "ROC curve", "check", True)],
     weights="ignored",
     about="The area under the curve with DeLong's confidence interval, and the cut-off that best balances sensitivity and specificity (Youden's index).",
 )

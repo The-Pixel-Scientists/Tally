@@ -10,6 +10,7 @@ import pandas as pd
 from scipy import optimize, stats
 
 from ..datasets import Problem
+from ..happened import treated_of
 from ..models import build_design, fit_glm, must_vary
 from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, line_chart, scatter_chart, significant, size_word, told
 from . import Opt, Slot, procedure
@@ -376,7 +377,7 @@ def greedy_matches(tps: np.ndarray, cps: np.ndarray, cal: float) -> list[tuple[i
     "propensity", "plan", "Propensity score matching", "Can a treated group be compared fairly with an untreated one that looks like it?",
     slots=[Slot("treatment", "Treated or not (two categories)", measures=("nominal", "ordinal", "scale"), types=("number", "text")), Slot("covariates", "Things to balance that are measures", measures=NUM, min=0, max=None),
            Slot("factors", "Things to balance that are groups", measures=("nominal", "ordinal"), types=("number", "text"), min=0, max=None), Slot("outcome", "Outcome to compare afterwards", measures=NUM, min=0)],
-    options=[Opt("treated", "Category that is “treated” (empty: the higher one)", "text", "", levels_of="treatment"), Opt("caliper", "Closest match allowed, in standard deviations of the score (0 for any)", "number", 0.2, min=0, max=5),
+    options=[Opt("treated", "Category that is “treated” (empty: read from the words, or the higher one)", "text", "", levels_of="treatment"), Opt("caliper", "Closest match allowed, in standard deviations of the score (0 for any)", "number", 0.2, min=0, max=5),
              Opt("save", "Make a new file of the matched cases", "check", False), Opt("chart", "Chart of balance before and after", "check", True)],
     weights="ignored", split=False,
     about="Estimates each case's chance of being treated from the things you name, pairs every treated case with the untreated case whose chance is nearest (one to one, without reuse), and shows how alike the two groups then are.",
@@ -390,7 +391,7 @@ def propensity(ctx, slots, o):
     res = Result("Propensity score matching")
     df = ctx.frame([t_name] + covs + factors + ([out_name] if out_name else []), numeric=covs + ([out_name] if out_name else []))
     must_vary(ctx, df, [out_name] if out_name else [])
-    y, yes, no = binary_outcome(ctx, df, t_name, o["treated"])
+    y, yes, no = binary_outcome(ctx, df, t_name, o["treated"], treated_of)
     t = y.astype(bool)
     n1, n0 = int(t.sum()), int((~t).sum())
     if min(n1, n0) < 5:

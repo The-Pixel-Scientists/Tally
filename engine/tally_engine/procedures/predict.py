@@ -14,6 +14,7 @@ from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
+from ..happened import yes_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
 from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
@@ -190,13 +191,16 @@ def without_flat_groups(y: str, fixed: list[str], fam: str) -> str:
             "    if len(d) == before:\n        break\n")
 
 
-def binary_outcome(ctx, df, name, event):
-    """The 0/1 outcome and the labels of its two categories."""
+def binary_outcome(ctx, df, name, event, usual=yes_of):
+    """The 0/1 outcome and the labels of its two categories. usual: which of
+    the two it is about when nobody has said; the higher where the words do
+    not tell."""
     levels = ctx.levels(name, df[name])
     ctx.told_apart(name, levels)
     if len(levels) != 2:
         raise Problem(f"{ctx.short(name)} has {len(levels)} different values among the cases used, and this needs an outcome with exactly two (yes or no). Recode it into two groups first, under Data, Change.")
-    target = levels[1]
+    by_words = usual([ctx.vlabel(name, l) for l in levels])
+    target = levels[1 if by_words is None else by_words]
     if str(event).strip():
         match = [l for l in levels if str(event).strip().lower() in (str(l).lower(), ctx.vlabel(name, l).lower())]
         if not match:
@@ -589,7 +593,7 @@ def predicted_shares(ctx, d, f, df, w, c, y_name, names: list[str], chances, n) 
 @procedure(
     "regression_logistic", "predict", "Binary logistic regression", "Which things predict a yes-or-no outcome?",
     slots=[Slot("dependent", "Outcome (two categories)", measures=("nominal", "ordinal", "scale"), types=("number", "text"))] + PREDICTORS + MODEL_EXTRAS,
-    options=[Opt("event", "Category to predict (empty: the higher one)", "text", "", levels_of="dependent"), Opt("chart", "Charts: odds ratios and ROC curve", "check", True),
+    options=[Opt("event", "Category to predict (empty: read from the words, or the higher one)", "text", "", levels_of="dependent"), Opt("chart", "Charts: odds ratios and ROC curve", "check", True),
              Opt("predicted", "Predicted chances across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " Not with fixed effects."),
              Opt("save", SAVE, "check", False, hint=SAVE_HINT)],
     about="Odds ratios with confidence intervals, model fit, a classification table, the Hosmer-Lemeshow test and the area under the ROC curve. It also takes a cluster for the standard errors, and fixed effects.",
@@ -1012,7 +1016,7 @@ def regression_ordinal(ctx, slots, o):
                                                                                    Slot("slope", "Predictor whose effect varies between clusters", measures=NUM, min=0)],
     options=[Opt("family", "Kind of outcome", "select", "auto", (("auto", "What suits it"), ("gaussian", "An ordinary measure"), ("logit", "Yes or no"), ("poisson", "A count (Poisson)"), ("negbin", "A count with extra spread (negative binomial)")),
                  hint="What suits it is yes or no for groups, and an ordinary measure for numbers"),
-             Opt("event", "Category to predict (empty: the higher one)", "text", "", levels_of="dependent", show_if={"family": ["auto", "logit"]}),
+             Opt("event", "Category to predict (empty: read from the words, or the higher one)", "text", "", levels_of="dependent", show_if={"family": ["auto", "logit"]}),
              Opt("reml", "Estimate by REML (the usual choice)", "check", True, hint="For an ordinary measure", show_if={"family": ["auto", "gaussian"]}), Opt("chart", "Chart of the fixed effects", "check", True),
              Opt("save", SAVE, "check", False, hint=SAVE_HINT + " The predicted value takes in how the case's cluster differs from the average one.")],
     weights="ignored",

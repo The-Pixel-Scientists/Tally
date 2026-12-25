@@ -62,7 +62,7 @@ What goes in its boxes:
 
 Its options:
 
-- **Category to predict (empty: the higher one)**: text.
+- **Category to predict (empty: read from the words, or the higher one)**: text.
 - **Charts: odds ratios and ROC curve**: on to start with.
 - **Predicted chances across each measure, with 95% bands**: off to start with. For up to three predictors that are measures: what the model predicts across the range of each, with every other predictor held at its average, and a shaded 95% confidence band. Not with fixed effects.
 - **Save predicted values and residuals as new variables**: off to start with. Two variables at the end of the file, for a chart, a check or another analysis: what the model says of each case, and the outcome less that.
@@ -150,7 +150,7 @@ What goes in its boxes:
 Its options:
 
 - **Kind of outcome**: “What suits it” (to start with), “An ordinary measure”, “Yes or no”, “A count (Poisson)” or “A count with extra spread (negative binomial)”. What suits it is yes or no for groups, and an ordinary measure for numbers.
-- **Category to predict (empty: the higher one)**: text.
+- **Category to predict (empty: read from the words, or the higher one)**: text.
 - **Estimate by REML (the usual choice)**: on to start with. For an ordinary measure.
 - **Chart of the fixed effects**: on to start with.
 - **Save predicted values and residuals as new variables**: off to start with. Two variables at the end of the file, for a chart, a check or another analysis: what the model says of each case, and the outcome less that. The predicted value takes in how the case's cluster differs from the average one.

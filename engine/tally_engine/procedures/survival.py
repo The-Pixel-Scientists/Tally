@@ -11,6 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
+from ..happened import happened_of
 from ..models import build_design, check_settled
 from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, in_a_line, in_step, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
@@ -21,7 +22,7 @@ NUM = ("scale", "ordinal")
 CAT = dict(measures=("nominal", "ordinal", "scale"), types=("number", "text"))
 TIME = Slot("time", "Time (to the event, or to when the case was last seen)", measures=("scale", "ordinal"))
 EVENT = Slot("event", "Whether the event happened", measures=("nominal", "ordinal", "scale"), types=("number", "text"), most=2)
-EVENT_OPT = Opt("happened", "Value that means it happened (empty: the higher one)", "text", "", levels_of="event")
+EVENT_OPT = Opt("happened", "Value that means it happened (empty: read from the words, or the higher one)", "text", "", levels_of="event")
 
 
 def event_flags(ctx, df, name, happened) -> tuple[np.ndarray, str]:
@@ -30,7 +31,8 @@ def event_flags(ctx, df, name, happened) -> tuple[np.ndarray, str]:
     levels = ctx.levels(name, df[name])
     if len(levels) > 2:
         raise Problem(f"{ctx.short(name)} has {len(levels)} different values, and it should have two: the event happened, or the case was still going when last seen (censored).")
-    target = levels[-1]
+    by_words = happened_of(ctx.label(name), [ctx.vlabel(name, l) for l in levels])
+    target = levels[-1] if by_words is None else levels[by_words]
     if str(happened).strip():
         match = [l for l in levels if str(happened).strip().lower() in (str(l).lower(), ctx.vlabel(name, l).lower())]
         if not match:
