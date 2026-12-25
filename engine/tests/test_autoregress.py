@@ -66,3 +66,37 @@ def test_a_straight_line_is_not_modelled(run):
         run(np.arange(40) * 2.5 + 3, p=1, d=1)
     with pytest.raises(Problem, match="the same in every period"):
         run(np.full(40, 3.0), p=1)
+
+
+SEASONED = np.round(100 + 0.5 * np.arange(1, 49) + 10 * np.sin(2 * np.pi * np.arange(1, 49) / 4) + np.cumsum(np.random.default_rng(3).normal(size=48)), 2)
+
+
+@pytest.mark.parametrize("kind, weights", [("simple", "a"), ("holt", "ab"), ("damped", "abd"), ("hw_add", "abg")])
+def test_the_range_of_a_smoothed_forecast_widens_with_each_part(study, kind, weights):
+    """It widened with the level alone, and 95% ranges held the truth 70% of the time. Hyndman and others (2008), table 6.1, as R's ets."""
+    y = SEASONED if kind == "hw_add" else np.cumsum(np.cumsum(np.random.default_rng(4).normal(size=48))) + np.random.default_rng(5).normal(size=48) * 2
+    out = study(pd.DataFrame({"y": y})).run("smoothing", {"kind": kind, "period": 4, "horizon": 6}, series=["y"])
+    rows = out.table("Forecast")["rows"]
+    half = np.array([(r["hi"] - r["lo"]) / 2 / 1.959964 for r in rows])
+    said = [r["value"] for r in out.tables()[-2]["rows"]]
+    a, b, g, phi = said[0], said[1] if "b" in weights else 0.0, said[2] if "g" in weights else 0.0, said[-1] if "d" in weights else 1.0
+    adds = [a + a * b * sum(phi ** i for i in range(1, j + 1)) + (g if j % 4 == 0 and "g" in weights else 0.0) for j in range(1, 6)]
+    if "b" in weights and kind != "hw_add":
+        assert b > 0.01, "or the trend is not put to the test"
+    assert half / half[0] == pytest.approx(np.sqrt(1 + np.r_[0.0, np.cumsum(np.square(adds))]), rel=1e-5)
+
+
+def test_smoothing_looks_past_the_first_model_it_finds(study):
+    """The search that starts from one place ended with errors 5% larger here."""
+    from statsmodels.tsa.holtwinters import ExponentialSmoothing
+
+    from tally_engine.procedures.series import settled, smoothed
+    spec, gains = {"trend": "add", "seasonal": "add", "seasonal_periods": 4}, []
+    for seed in range(12):
+        rng = np.random.default_rng(seed)
+        y = np.round(np.cumsum(rng.normal(size=30)) + rng.normal(size=30) * 2 + 50, 1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fit = ExponentialSmoothing(y, initialization_method="estimated", **spec).fit()
+        gains.append(np.sum((y - fit.fittedvalues) ** 2) / np.sum((y - smoothed(y, spec, settled(y, spec, fit), 0)) ** 2) - 1)
+    assert min(gains) > -1e-9 and max(gains) > 0.02

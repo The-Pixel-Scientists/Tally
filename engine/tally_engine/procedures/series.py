@@ -357,7 +357,12 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
     A weight at the end of its range is held there. The trend's weight is a
     share of the level's, and the season's of what the level's leaves, which
     is how statsmodels bounds them. A season and the level it starts from can
-    trade any amount without a change to what is said, so that level is kept."""
+    trade any amount without a change to what is said, so that level is kept.
+
+    Its search starts from one place, and on one real series in twenty there was
+    a better model elsewhere. So the best few of many weights are tried too."""
+    from itertools import product
+
     from scipy.optimize import least_squares
 
     p = fit.params
@@ -371,14 +376,6 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
     held = np.zeros(len(x), dtype=bool)
     for n, i in at.items():
         low[i], high[i] = (0.8, 0.995) if n == "phi" else (0.0, 1.0)
-        end = low[i] if x[i] - low[i] < 1e-6 else high[i] if high[i] - x[i] < 1e-6 else None
-        if end is not None:
-            x[i], held[i] = end, True
-    if "gamma" in at:
-        held[len(names)] = True
-    for n, end in (("beta", 0.0), ("gamma", 1.0)):          # a share of nothing
-        if n in at and x[0] == end:
-            x[at[n]], held[at[n]] = 0.0, True
 
     def plain(x):
         x = x.copy()
@@ -388,14 +385,41 @@ def settled(y: np.ndarray, spec: dict, fit) -> np.ndarray:
             x[at["gamma"]] *= 1 - x[0]
         return x
 
+    if enough:
+        return plain(x)
+
+    def off(full):
+        gone = smoothed(y, spec, plain(full), 0) - y
+        return gone if np.isfinite(gone).all() else np.full(len(y), 1e6 * np.ptp(y) + 1.0)
+
+    def total(full):
+        return float(np.sum(off(full) ** 2))
+
+    tried = []
+    for some in product(*({"alpha": (0.05, 0.2, 0.5, 0.9), "beta": (0.02, 0.2, 0.6), "gamma": (0.05, 0.3, 0.8), "phi": (0.85, 0.95)}[n] for n in names)):
+        tried.append(np.r_[some, x[len(names):]])
+    tried = sorted(tried, key=total)[:3]
+    ends = [np.clip(least_squares(off, one, bounds=(low, high), x_scale="jac", max_nfev=30).x, low, high) for one in tried]
+    best = min(ends, key=total)
+    if total(best) < total(np.clip(x, low, high)) * (1 - 1e-6):
+        x = best
+        weights = dict(zip(names, x))
+    for n, i in at.items():
+        end = low[i] if x[i] - low[i] < 1e-6 else high[i] if high[i] - x[i] < 1e-6 else None
+        if end is not None:
+            x[i], held[i] = end, True
+    if "gamma" in at:
+        held[len(names)] = True
+    for n, end in (("beta", 0.0), ("gamma", 1.0)):          # a share of nothing
+        if n in at and x[0] == end:
+            x[at[n]], held[at[n]] = 0.0, True
+
     def errors(some):
         full = x.copy()
         full[~held] = some
-        return smoothed(y, spec, plain(full), 0) - y
+        return off(full)
 
-    if enough:
-        return plain(x)
-    before = float(np.sum((y - fit.fittedvalues) ** 2))
+    before = min(float(np.sum((y - fit.fittedvalues) ** 2)), total(x))
     end = least_squares(errors, x[~held], bounds=(low[~held], high[~held]), jac="3-point", x_scale="jac", ftol=1e-15, xtol=1e-15, gtol=1e-15, max_nfev=60)
     if not np.isfinite(end.x).all() or 2 * end.cost > before * (1 + 1e-9):
         x[at["alpha"]:len(names)] = [weights[n] for n in names]
@@ -434,12 +458,16 @@ def smoothing(ctx, slots, o):
             continue
     if not fits:
         raise Problem("No smoothing model could be fitted to this series.")
-    best = min(fits, key=lambda k: fits[k].aic)
     ends = {k: settled(y, specs[k], f) for k, f in fits.items()}
+    # statsmodels' own figure, moved by as much as the last of the way took off the errors.
+    least = 1e-30 * max(float(np.sum(y ** 2)), 1e-300)
+    left = lambda said: max(float(np.sum((y - said) ** 2)), least)
+    aic = {k: float(f.aic + len(y) * math.log(left(smoothed(y, specs[k], ends[k], 0)) / left(f.fittedvalues))) for k, f in fits.items()}
+    best = min(fits, key=lambda k: aic[k])
     res = Result("Exponential smoothing")
     file_order(res, ctx, slots)
     if len(fits) > 1:
-        res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": float(f.aic), "rmse": accuracy(y, smoothed(y, specs[k], ends[k], 0))["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
+        res.table("Models compared", [col("model", "", "text"), col("aic", "AIC"), col("rmse", "RMSE"), col("chosen", "", "text")], [{"model": titles[k], "aic": aic[k], "rmse": accuracy(y, smoothed(y, specs[k], ends[k], 0))["rmse"], "chosen": "Chosen" if k == best else ""} for k, f in fits.items()], ["The lowest AIC is chosen."])
     x = ends[best]
     said = smoothed(y, specs[best], x, h)
     fitted, mean = said[:len(y)], said[len(y):]
@@ -447,12 +475,17 @@ def smoothing(ctx, slots, o):
     prow = [{"what": what, "value": float(v)} for what, v in zip(have, x)]
     acc = accuracy(y, fitted)
     res.table(f"Model: {titles[best]}", [col("what", "Smoothing weight", "text"), col("value", "Value", "num4")], prow, ["A weight near 1 follows the latest values closely; near 0, it changes slowly.", f"RMSE = {acc['rmse']:.4g}; mean absolute error = {acc['mae']:.4g}" + (f"; mean absolute percentage error = {acc['mape']:.1f}%." if "mape" in acc else ".")])
-    sigma = float(np.std(y - fitted, ddof=len(prow)))
-    grow = np.sqrt(1 + np.arange(h) * float(x[0]) ** 2)
+    # The spread of the errors, allowing for the weights and for where the level, trend and season start (R's ets).
+    given = len(x) - bool(specs[best].get("seasonal"))
+    sigma = math.sqrt(float(np.sum((y - fitted) ** 2)) / max(len(y) - given, 1))
+    # What one more in the last value adds to each forecast is what every error on the way adds to those after it.
+    nudge = 1e-3 * (float(np.std(y)) or 1.0)
+    later = (smoothed(np.r_[y[:-1], y[-1] + nudge], specs[best], x, h)[len(y):] - mean) / nudge
+    grow = np.sqrt(1 + np.r_[0.0, np.cumsum(later[:-1] ** 2)])
     lo, hi = mean - 1.959964 * sigma * grow, mean + 1.959964 * sigma * grow
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
-              ["The intervals are approximate: they widen with the level's weight and take no account of uncertainty in the trend or season."])
+              ["The intervals allow for how the level, trend and season may move from here on, but take the weights above as if they were known. After a short series the truth can fall outside them more often than one time in 20."])
     res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
     res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40),
