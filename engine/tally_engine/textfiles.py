@@ -243,9 +243,10 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
 def _unwrapped(s: pd.Series) -> pd.Series | None:
     """A column of ="0123", as many programs write what Excel is to leave as
     it is, or of '0' in quotation marks, without them. Numbers, if that is all they are."""
-    kinds = s.dropna().unique()
-    if not len(kinds) or not isinstance(kinds[0], str) or kinds[0][:1] not in ("=", "'"):
+    said = s.dropna()
+    if not len(said) or not isinstance(first := said.iloc[0], str) or first.strip()[:1] not in ("=", "'"):
         return None
+    kinds = said.unique()
     out = {a: m[1] if m[1] is not None else m[2] for a in kinds if isinstance(a, str) and (m := re.fullmatch(r"""="([^"]*)"|'(-?\d+(?:\.\d+)?)'""", a.strip()))}
     return s.map(out).astype(s.dtype) if len(out) == len(kinds) else None
 

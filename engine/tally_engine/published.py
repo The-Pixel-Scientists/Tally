@@ -251,8 +251,10 @@ def school_years(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
     order. Otherwise they are numbers 101 apart. What to tell the person."""
     found = []
     for i, name in enumerate(df.columns):
+        if not _OF_YEARS.search(str(name).replace("_", " ")) or known.get(name, {}).get("values"):
+            continue
         s = df.iloc[:, i]
-        if not pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s) or not _OF_YEARS.search(str(name).replace("_", " ")) or known.get(name, {}).get("values"):
+        if not pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
             continue
         have = s.dropna()
         if len(have) and 1900_01 <= have.iloc[0] <= 2099_99 and (have % 1 == 0).all() and have.nunique() >= 2 and have.between(1900_01, 2099_99).all() and (have % 100 == (have // 100 + 1) % 100).all():
