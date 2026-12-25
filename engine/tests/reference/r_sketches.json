@@ -391,6 +391,29 @@
    "score1: ANOVA tabl/1/ss"
   ]
  },
+ "rates": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"visits\", \"age\", \"region\")]), ]\nt <- aggregate(df[c(\"visits\", \"age\")], list(group = df$region), sum); names(t) <- c(\"group\", \"events\", \"base\")\nt$rate <- 100 * t$events / t$base; print(t)\nprint(chisq.test(t$events, p = t$base / sum(t$base)))\ndf$group <- relevel(factor(df$region), ref = \"1\")\nm <- glm(df$visits ~ group + offset(log(df$age)), data = df, family = quasipoisson)\nprint(summary(m)$coefficients)\nhalf <- qt(0.975, df.residual(m)) * summary(m)$coefficients[, 2]\nprint(exp(cbind(ratio = coef(m), from = coef(m) - half, to = coef(m) + half))[-1, , drop = FALSE], digits = 7)\n",
+  "said": "  group events base        rate\n1     1    361 8280 4.359903382\n2     2    378 7808 4.841188525\n3     3    358 7217 4.960509907\n4     4    245 5799 4.224866356\n\n\tChi-squared test for given probabilities\n\ndata:  t$events\nX-squared = 5.8164735, df = 3, p-value = 0.1208887\n\n                  Estimate    Std. Error        t value         Pr(>|t|)\n(Intercept) -3.13272028905 0.05776076197 -54.2361316229 5.292380762e-231\ngroup2       0.10471035657 0.08076240383   1.2965235259  1.953037639e-01\ngroup3       0.12905864237 0.08185700560   1.5766352730  1.154172981e-01\ngroup4      -0.03146226829 0.09084189039  -0.3463409683  7.292103792e-01\n           ratio      from       to\ngroup2 1.1103889 0.9475197 1.301254\ngroup3 1.1377568 0.9687884 1.336195\ngroup4 0.9690275 0.8106845 1.158298\n",
+  "held": [
+   "Do the rates diffe/0/chi",
+   "Each rate against /1/hi",
+   "Each rate against /1/lo",
+   "Each rate against /1/p",
+   "Each rate against /1/ratio",
+   "Each rate against /2/hi",
+   "Each rate against /2/lo",
+   "Each rate against /2/p",
+   "Each rate against /2/ratio",
+   "Each rate against /3/hi",
+   "Each rate against /3/lo",
+   "Each rate against /3/p",
+   "Each rate against /3/ratio",
+   "Rates/0/rate",
+   "Rates/1/rate",
+   "Rates/2/rate",
+   "Rates/3/rate"
+  ]
+ },
  "ttest_one": {
   "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\nfor (v in c(\"score1\")) {\n  print(t.test(df[[v]], mu = 60))\n}\n",
   "said": "\n\tOne Sample t-test\n\ndata:  df[[v]]\nt = 1.1650284, df = 599, p-value = 0.2444713\nalternative hypothesis: true mean is not equal to 60\n95 percent confidence interval:\n 59.72353340 61.08279993\nsample estimates:\n  mean of x \n60.40316667 \n\n",
@@ -2939,6 +2962,50 @@
    "Tests against the /1/t",
    "score1 by gender/0/mean",
    "score1 by gender/1/mean"
+  ]
+ },
+ "rates of two": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"event\", \"time\", \"gender\")]), ]\nt <- aggregate(df[c(\"event\", \"time\")], list(group = df$gender), sum); names(t) <- c(\"group\", \"events\", \"base\")\nt$rate <- 100 * t$events / t$base; print(t)\nprint(poisson.test(t$events, t$base))\nprint(100 * t(mapply(function(e, n) poisson.test(e, n)$conf.int, t$events, t$base)), digits = 7)  # the interval of each\ndf$group <- relevel(factor(df$gender), ref = \"1\")\nm <- glm(df$event ~ group + offset(log(df$time)), data = df, family = poisson)\nprint(summary(m)$coefficients)\nhalf <- qnorm(0.975) * summary(m)$coefficients[, 2]\nprint(exp(cbind(ratio = coef(m), from = coef(m) - half, to = coef(m) + half))[-1, , drop = FALSE], digits = 7)\n",
+  "said": "  group events    base        rate\n1     1    220 4084.77 5.385860159\n2     2    263 3845.20 6.839696245\n\n\tComparison of Poisson rates\n\ndata:  t$events time base: t$base\ncount1 = 220, expected count1 = 248.79589, p-value = 0.00940916\nalternative hypothesis: true rate ratio is not equal to 1\n95 percent confidence interval:\n 0.6553185664 0.9454736504\nsample estimates:\n  rate ratio \n0.7874414252 \n\n         [,1]     [,2]\n[1,] 4.697632 6.146546\n[2,] 6.037975 7.718245\n                 Estimate    Std. Error       z value       Pr(>|z|)\n(Intercept) -2.9213931558 0.06741997517 -43.331270126 0.000000000000\ngroup2       0.2389662918 0.09136593654   2.615485605 0.008910067696\n          ratio     from       to\ngroup2 1.269936 1.061722 1.518982\n",
+  "held": [
+   "Do the rates diffe/0/p",
+   "Each rate against /1/hi",
+   "Each rate against /1/lo",
+   "Each rate against /1/p",
+   "Each rate against /1/ratio",
+   "Rates/0/base",
+   "Rates/0/hi",
+   "Rates/0/lo",
+   "Rates/0/rate",
+   "Rates/1/base",
+   "Rates/1/hi",
+   "Rates/1/lo",
+   "Rates/1/rate"
+  ]
+ },
+ "rates out of so many": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"satisfied\", \"one\", \"gender\")]), ]\nt <- aggregate(df[c(\"satisfied\", \"one\")], list(group = df$gender), sum); names(t) <- c(\"group\", \"events\", \"base\")\nt$rate <- 100 * t$events / t$base; print(t)\nprint(suppressWarnings(chisq.test(cbind(t$events, t$base - t$events), correct = FALSE)))\nprint(fisher.test(cbind(t$events, t$base - t$events)))\nprint(100 * t(mapply(function(e, n) prop.test(e, n, correct = FALSE)$conf.int, t$events, t$base)), digits = 7)  # the interval of each\ndf$group <- relevel(factor(df$gender), ref = \"1\")\nm <- glm(cbind(df$satisfied, df$one - df$satisfied) ~ group, data = df, family = binomial(link = \"log\"), start = c(log(sum(df$satisfied) / sum(df$one)), rep(0, nlevels(df$group) - 1)))\nprint(summary(m)$coefficients)\nhalf <- qnorm(0.975) * summary(m)$coefficients[, 2]\nprint(exp(cbind(ratio = coef(m), from = coef(m) - half, to = coef(m) + half))[-1, , drop = FALSE], digits = 7)\n",
+  "said": "  group events base        rate\n1     1     66  287 22.99651568\n2     2    109  313 34.82428115\n\n\tPearson's Chi-squared test\n\ndata:  cbind(t$events, t$base - t$events)\nX-squared = 10.138085, df = 1, p-value = 0.00145237\n\n\n\tFisher's Exact Test for Count Data\n\ndata:  cbind(t$events, t$base - t$events)\np-value = 0.001632143\nalternative hypothesis: true odds ratio is not equal to 1\n95 percent confidence interval:\n 0.3829939340 0.8131979768\nsample estimates:\n  odds ratio \n0.5594612429 \n\n         [,1]     [,2]\n[1,] 18.50383 28.20253\n[2,] 29.75926 40.25729\n                 Estimate   Std. Error       z value        Pr(>|z|)\n(Intercept) -1.4698274737 0.1080147848 -13.607650814 3.606510058e-42\ngroup2       0.4149721654 0.1328405713   3.123836049 1.785098928e-03\n          ratio     from       to\ngroup2 1.514329 1.167202 1.964691\n",
+  "held": [
+   "Do the rates diffe/0/chi",
+   "Do the rates diffe/0/p",
+   "Each rate against /1/hi",
+   "Each rate against /1/lo",
+   "Each rate against /1/p",
+   "Each rate against /1/ratio",
+   "Rates/0/hi",
+   "Rates/0/lo",
+   "Rates/0/rate",
+   "Rates/1/hi",
+   "Rates/1/lo",
+   "Rates/1/rate"
+  ]
+ },
+ "a rate of everybody": {
+  "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"visits\", \"age\")]), ]\ne <- sum(df$visits); n <- sum(df$age)\nprint(100 * c(rate = e / n, poisson.test(e, n)$conf.int), digits = 7)\n",
+  "said": "    rate                   \n4.611050 4.367619 4.864517 \n",
+  "held": [
+   "Rates/0/rate"
   ]
  },
  "agreement of three": {

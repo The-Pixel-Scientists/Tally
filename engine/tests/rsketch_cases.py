@@ -71,6 +71,9 @@ CASES = {
     "waves, by their means": ("wave_change", {"vars": ["worry", "score1", "transport"], "by": ["region"]}, {"since": "first", "follow": "mean"}, {}),
     "weighted waves": ("wave_change", {"vars": ["worry", "score1", "transport", "satisfied"], "by": ["region"]}, {}, {"weight": "wt"}),
     "equivalence, one side": ("equivalence_independent", {"vars": ["score1"], "by": ["gender"]}, {"margin": 3, "units": "raw", "side": "lower", "level": "0.025"}, {}),
+    "rates of two": ("rates", {"events": ["event"], "base": ["time"], "by": ["gender"]}, {"kind": "many"}, {}),
+    "rates out of so many": ("rates", {"events": ["satisfied"], "base": ["one"], "by": ["gender"]}, {"kind": "once"}, {}),
+    "a rate of everybody": ("rates", {"events": ["visits"], "base": ["age"]}, {}, {}),
     "agreement of three": ("agreement", {"raters": ITEMS[:3]}, {}, {}),
     "agreement of two on numbers": ("agreement", {"raters": ["score1", "score2"]}, {}, {}),
     "agreement of three on numbers": ("agreement", {"raters": ["score1", "score2", "score3"]}, {}, {}),
@@ -138,6 +141,7 @@ def frame():
         place=np.array(["Sud", "Côte d'Ivoire", 'The "old" town'])[n * 7 % 11 % 3],
         agree=np.array(["Disagree", "Neither", "Agree", "Strongly agree"])[np.digitize(df["score1"], [54, 60, 66])],
         heard=np.where(n % 9 == 4, 9, df["region"]),
+        one=1,
         said=np.where(df["satisfied"] == 1, "Yes", "No"),
     )
 

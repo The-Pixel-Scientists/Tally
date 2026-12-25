@@ -182,6 +182,34 @@ def checked(found: dict | None, allow: list[str] | None) -> dict | None:
     return found
 
 
+def by_rater(files, meta: dict, variables: dict[str, dict], picked: list[str]) -> dict | None:
+    """A row for each rating, with who gave it in a column: the raters are
+    to have a column each. What was rated is the column that never meets
+    the same rater twice."""
+    from .chooser import groups_in
+
+    said = lambda n: variables[n].get("label") or n
+    if len(picked) != 2 or all(variables[n].get("measure") == "scale" for n in picked):
+        return None
+    frame = in_use(files, meta)
+    for who in sorted(picked, key=lambda n: (not _WHO_RATED.search(said(n).replace("_", " ")), variables[n]["type"] == "number")):
+        given = next(n for n in picked if n != who)
+        if variables[who].get("measure") == "scale" or not 2 <= groups_in(variables[who]) <= MOST_TIMES:
+            continue
+        for what in (n for n, v in variables.items() if n not in picked and v["type"] != "date"):
+            pairs = frame[[what, who]].dropna()
+            if len(pairs) < 0.9 * len(frame) or pairs.duplicated().any() or not 2 <= len(pairs) / max(1, pairs[what].nunique()) <= MOST_TIMES or pairs[what].nunique() < 3:
+                continue
+            fix, made = laid_out(files, meta, variables, what, who, [given])
+            return {"kind": "rows_for_raters", "variable": who, "fills": {"raters": made[given]}, "fix": fix, "fix_label": f"Make a column for each {said(who)}",
+                    "text": f"This file has a row for each rating: {said(what)} says what was rated, and {said(who)} says who by. This question needs one row for each thing rated, with a column for each of its raters. "
+                            "Tally can lay it out so in a new file, and leave this one as it is."}
+    return None
+
+
+_WHO_RATED = re.compile(r"\b(raters?|coders?|judges?|observers?|readers?|reviewers?|assessors?|examiners?|graders?|annotators?|scorers?|markers?|methods?|devices?|instruments?|labs?|laborator(y|ies)|by|who)\b", re.I)
+
+
 def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict[str, list[str]]) -> dict | None:
     """What to say, for a goal of the guide, of variables picked from a file
     with a row for each time."""
@@ -212,6 +240,8 @@ def caution(files, meta: dict, goal: str, variables: dict[str, dict], slots: dic
         return {"kind": "rows_for_times", "variable": when, "fills": {"measures": made[others[0]], "groups": between}, "fix": fix,
                 "text": f"This file has a row for each time: {said(who)} says who, and {said(when)} says when. This question needs one row for each, with a column for every time. Tally can lay it out so in a new file, and leave this one as it is.",
                 "fix_label": "Make a column for each time"}
+    if goal == "agree":
+        return by_rater(files, meta, variables, slots.get("raters") or [])
     if goal == "groups" and len(slots.get("groups") or []) == 1 and slots.get("outcome"):
         when, others = slots["groups"][0], [n for n in slots["outcome"] if n != slots["groups"][0]]
         if not others or variables[when]["type"] == "date" or not 2 <= groups_in(variables[when]) <= MOST_TIMES:

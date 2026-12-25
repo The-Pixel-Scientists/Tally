@@ -1807,6 +1807,8 @@ def as_numbers(meta, df, o):
         out[n] = nums
         var.update({"type": "number", "missing": list(dict.fromkeys(marked)), "values": labels})
         var.pop("measure", None)
+        if n in amount and alike[n][0] and not labels and nums.nunique() > 2:        # 45m and 2h are amounts, however few there are
+            var["measure"] = "scale"
         var.pop("decimals", None)
         known[n] = var
     if empty and len(empty) == len(names):

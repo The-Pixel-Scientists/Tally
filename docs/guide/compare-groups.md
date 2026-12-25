@@ -1,6 +1,6 @@
 # Compare groups
 
-Compare groups answers whether the average of a measure differs between groups, between occasions or from a value you name. It covers t-tests, ANOVA in its several forms, and MANOVA for several measures at once.
+Compare groups answers whether the average of a measure differs between groups, between occasions or from a value you name. It covers t-tests, ANOVA in its several forms, MANOVA for several measures at once, and rates, for a file that counts what happened beside how many it could have happened to.
 
 The rest of this guide is in the [index](README.md).
 
@@ -12,6 +12,9 @@ The rest of this guide is in the [index](README.md).
 - One-way ANOVA gives F, eta squared, omega squared and Welch's F. For which groups differ, "Choose for me" uses Games-Howell when Levene's test finds unequal spreads (p < .05) and Tukey's HSD otherwise. Bonferroni pairs are also offered. These are checked against `aov`, `oneway.test`, `TukeyHSD`, `rstatix::games_howell_test` and `pairwise.t.test`.
 - Factorial ANOVA and ANCOVA use Type III sums of squares with sum-to-zero contrasts, which is what SPSS uses. Estimated marginal means and their Bonferroni pairs are checked against `car::Anova(type = 3)` and emmeans.
 - Repeated-measures ANOVA gives Mauchly's test of sphericity, with the Greenhouse-Geisser and Huynh-Feldt corrections. Adding a grouping factor makes it a mixed design. Both are checked against `car::Anova` with a within-subjects design.
+- Compare rates adds up the rows of each group, then divides. For time or a population the intervals are the exact ones of a Poisson count (Garwood), two groups have the exact test and more have chi-square, and the rate ratios are what a Poisson regression gives. For people or things that count once at most, such as visitors who bought, the intervals are Wilson's and the test is Fisher's or chi-square.
+- Where the rows of a group differ by more than chance would have them, those intervals would be too narrow. The rates are then judged against how far the rows differ (Pearson's dispersion, as in a quasi-Poisson regression), and the result says so. It needs a count of one or more to be expected in most rows, and is left out below that.
+- A rate is not adjusted for age or anything else. To hold something steady, use a Poisson model under Predict, with the population or time as its exposure.
 - MANOVA gives Pillai's trace, Wilks' lambda, the Hotelling-Lawley trace and Roy's largest root, each checked against car.
 - With a weight on, the t-test and one-way ANOVA are design-based (`svyttest`, and a Wald test from `svyglm`). Repeated measures and MANOVA have no accepted weighted form, so they run unweighted and say so.
 
@@ -165,6 +168,27 @@ Its options:
 - **Interactions between factors**: on to start with.
 - **Follow-up ANOVA for each measure**: on to start with.
 - **Chart of each group's means, in standard deviations so the measures can share an axis**: on to start with.
+
+It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
+
+### Compare rates
+
+*How often did it happen, for how many people or how much time, and do the groups differ?*
+
+One row for each place, group or period, with a count and what it is out of. The rows of a group are added up first. Rates have exact Poisson intervals, or Wilson's where each thing counts once at most, and the ratio of each group's rate to the first or the control group's. Where the rows of a group differ by more than chance, the intervals and the test allow for it.
+
+What goes in its boxes:
+
+- **How many it happened to, or how many times** (one): any measure, numbers only. A count, such as deaths, cases, accidents or sales.
+- **Out of how many, or how much time** (one): any measure, numbers only. Such as population, person-years, visitors or bed days.
+- **Groups to compare** (optional): any measure, numbers or text.
+
+Its options:
+
+- **Rates for every**: “Whichever reads best” (to start with), “100”, “1,000”, “10,000”, “100,000” or “1,000,000”.
+- **What it is out of**: “Judge by the heading” (to start with), “People or things that count once at most” or “A population or time, in which it can happen many times”.
+- **The group the others are compared with**: text.
+- **Chart of the rates**: on to start with.
 
 It has no accepted weighted form, so with a weight on it runs unweighted and says so on the result.
 

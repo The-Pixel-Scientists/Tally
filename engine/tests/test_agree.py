@@ -11,6 +11,7 @@ from test_compare import KNOWN
 from tally_engine import chooser
 from tally_engine.datasets import Problem, guess_measure
 from tally_engine.procedures import agree
+from tally_engine.transforms import apply
 
 NONE = np.nan
 # Krippendorff (2011), "Computing Krippendorff's Alpha-Reliability": four observers, twelve units, some not judged by all
@@ -144,3 +145,14 @@ def test_the_question_can_be_asked_outright(study):
     assert chooser.suggest(s.meta, "agree", {"raters": ["Rater_1", "Rater_2"]})[0]["slots"] == {"raters": ["Rater_1", "Rater_2"]}
     t = study(pd.DataFrame({"Wrist": [3.5, 8.25, 1.0, 9.75, 4.5], "Arm": [3.0, 8.5, 1.25, 9.0, 4.75]}))
     assert [x["procedure"] for x in chooser.suggest(t.meta, "agree", {"raters": ["Wrist", "Arm"]})] == ["agreement", "equivalence_paired"]
+
+
+def test_a_row_for_each_rating_is_laid_out_with_a_column_for_each_rater(study):
+    rng = np.random.default_rng(2)
+    s = study(pd.DataFrame([{"Essay": e, "Marker": m, "Mark": float(8 + e % 7 + rng.integers(0, 3))} for e in range(1, 21) for m in ("Ann", "Bea", "Col")]))
+    (one,) = chooser.cautions(s.files, s.meta, "agree", {"raters": ["Marker", "Mark"]})
+    assert one["kind"] == "rows_for_raters" and one["fills"] == {"raters": ["Mark_Ann", "Mark_Bea", "Mark_Col"]}
+    made = apply(s.files, s.meta["id"], "restructure", {k: v for k, v in one["fix"].items() if k != "op"})["new_file"]["id"]
+    assert set(one["fills"]["raters"]) <= {v["name"] for v in s.files.read_meta(made)["variables"]}
+    apart = study(BIOPSIES)
+    assert not [c for c in chooser.cautions(apart.files, apart.meta, "agree", {"raters": ["Rater_1", "Rater_2"]}) if c["kind"] == "rows_for_raters"]

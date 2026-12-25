@@ -711,6 +711,43 @@ def reliability(c: Lines):
           "print(alpha(items), digits = 4)")
 
 
+@maker("rates")
+def rates(c: Lines):
+    from .rate import _per, apart_by, once_each
+
+    e, n, by = c.one("events"), c.one("base"), c.one("by")
+    c.complete(*(v for v in (e, n, by) if v))
+    df = c.ctx.frame([v for v in (e, n, by) if v])
+    once = c.o["kind"] == "once" or c.o["kind"] == "auto" and once_each(c.ctx, n, df[e].to_numpy(dtype="float64"), df[n].to_numpy(dtype="float64"))
+    exact = "prop.test(e, n, correct = FALSE)" if once else "poisson.test(e, n)"
+    if not by:
+        per = int(c.o["per"]) if c.o["per"] != "auto" else _per([df[e].sum() / df[n].sum()], once)
+        c.add(f"e <- sum(df${name(e)}); n <- sum(df${name(n)})", f"print({per} * c(rate = e / n, {exact}$conf.int), digits = 7)")
+        return None
+    sums = df.groupby(by, observed=True)[[e, n]].sum()
+    per = int(c.o["per"]) if c.o["per"] != "auto" else _per(list(sums[e] / sums[n]), once)
+    c.add(f"t <- aggregate(df[{vector([e, n])}], list(group = df${name(by)}), sum); names(t) <- c(\"group\", \"events\", \"base\")", f"t$rate <- {per} * t$events / t$base; print(t)")
+    if once:
+        c.add("print(suppressWarnings(chisq.test(cbind(t$events, t$base - t$events), correct = FALSE)))", *(["print(fisher.test(cbind(t$events, t$base - t$events)))"] if df[by].nunique() == 2 else []))
+    elif df[by].nunique() == 2:
+        c.add("print(poisson.test(t$events, t$base))")
+    else:
+        c.add("print(chisq.test(t$events, p = t$base / sum(t$base)))")
+    levels = c.ctx.levels(by, df[by])
+    phi, _ = apart_by(df[e].to_numpy(dtype="float64"), df[n].to_numpy(dtype="float64"), [(df[by] == l).to_numpy() for l in levels], once)
+    if phi == 1:
+        c.add(f"print({per} * t(mapply(function(e, n) {exact}$conf.int, t$events, t$base)), digits = 7)  # the interval of each")
+    first = c.ctx.against.get(by, levels[0])
+    c.add(f"df$group <- relevel(factor(df${name(by)}), ref = \"{plain_code(first)}\")")
+    if once:
+        c.add(f"m <- glm(cbind(df${name(e)}, df${name(n)} - df${name(e)}) ~ group, data = df, family = {'quasi' if phi > 1 else ''}binomial(link = \"log\"), start = c(log(sum(df${name(e)}) / sum(df${name(n)})), rep(0, nlevels(df$group) - 1)))")
+    else:
+        c.add(f"m <- glm(df${name(e)} ~ group + offset(log(df${name(n)})), data = df, family = {'quasi' if phi > 1 else ''}poisson)")
+    c.add("print(summary(m)$coefficients)", "half <- " + ("qt(0.975, df.residual(m))" if phi > 1 else "qnorm(0.975)") + " * summary(m)$coefficients[, 2]",
+          "print(exp(cbind(ratio = coef(m), from = coef(m) - half, to = coef(m) + half))[-1, , drop = FALSE], digits = 7)")
+    return None
+
+
 @maker("agreement")
 def agreement(c: Lines):
     from .agree import _answers, as_numbers

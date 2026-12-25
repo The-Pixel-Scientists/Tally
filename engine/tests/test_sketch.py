@@ -30,6 +30,7 @@ RUNS = {
     "careless": ({"vars": ITEMS, "time": ["age"]}, {"run": 4, "fast": "half"}),
     "wave_change": ({"vars": [*ITEMS, "score1", "gender"], "by": ["region"]}, {"since": "first"}),
     "means": ({"vars": ["score1"], "by": ["region"]}, {"anova": True}),
+    "rates": {"events": ["visits"], "base": ["age"], "by": ["region"]},
     "ttest_one": ({"vars": ["score1"]}, {"value": 60}),
     "ttest_independent": {"vars": ["score1"], "by": ["gender"]},
     "ttest_paired": {"first": ["score1"], "second": ["score2"]},

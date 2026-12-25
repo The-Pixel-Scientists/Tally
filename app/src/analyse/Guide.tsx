@@ -469,6 +469,7 @@ const CAUTION_TITLES: Record<string, string> = {
   periods_left_out: msg('Some periods have no figure'),
   time_order: msg('Taken in file order'),
   rows_for_times: msg('A row for each time, not a column'),
+  rows_for_raters: msg('A row for each rating, not a column for each rater'),
   same_people: msg('The same people in more than one group'),
   several_each: msg('Several rows for each person'),
   not_all_over: msg('Some may not be over yet'),
@@ -516,7 +517,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'rows_for_raters', 'several_in_a_cell', 'counted_in_words', 'several_a_period', 'time_order', 'studies'].includes(c.kind) && t('You can still go on.')}
         </Notice>
       ))}
       {change && file && (
