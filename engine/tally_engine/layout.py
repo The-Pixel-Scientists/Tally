@@ -157,6 +157,10 @@ def left_out(heads: list, rows: list[list], first: int) -> tuple[set[int], list[
     return gone | {kept[i] for i in (*totals, *under)}, notes + said_of([kept[i] for i in totals], said, first), units
 
 
+# What a row of units holds. "absent" in the row of somebody with no name is none of them.
+_A_UNIT = re.compile(r"\(.{1,14}\)|\[.{1,14}\]|.*[%£$€°²³/].*|[kmcµu]?g|[kmcµn]?m|m?l|[mk]?wh|tonnes?|lbs?|st|stones?|oz|ft|feet|in|inch(es)?|mi|miles?|yards?|lit(re|er)s?|s|secs?|seconds?|mins?|minutes?|h|hrs?|hours?|days?|weeks?|months?|years?|yrs?|c|f|bpm|mmhg|[kmg]?w|v|a|hz|db|ppm|ppb|no\.?|n|number|count|score|points?", re.I)
+
+
 def _word(c) -> bool:
     return isinstance(c, str) and not blank(c) and number(c) is None
 
@@ -174,7 +178,7 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
     given = {j: rows[0][j].strip() for j in range(1, width) if _word(rows[0][j])}
     if given and not blank(rows[1][0]) and (blank(rows[0][0]) or str(rows[0][0]).strip().casefold() in ("unit", "units")) and sum(not blank(c) for c in rows[0][1:]) == len(given):
         under = {j: [r[j] for r in rows[1:200] if not blank(r[j])] for j in given}
-        if all(len(u) <= 16 and len(under[j]) >= 2 and not blank(heads[j]) and all(number(c) is not None for c in under[j]) for j, u in given.items()):
+        if all(_A_UNIT.fullmatch(u) and len(under[j]) >= 2 and not blank(heads[j]) and all(number(c) is not None for c in under[j]) for j, u in given.items()):
             gone.add(0)
             units = {j: u.strip("()[] ") for j, u in given.items()}
             notes.append(f"Row {first:,} gives the units, so it is not counted as a case. They are in the labels.")
@@ -208,6 +212,8 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
         figures = lambda part: {j for j in range(width) if (have := [r[j] for r in part if not blank(r[j])]) and len(have) >= 2 and all(number(c) is not None for c in have)}
         a, b = figures(above), figures(below)
         if not a & set(filled) or not b & set(filled):
+            continue
+        if any(str(r[j]).strip().casefold() == rows[i][j].strip().casefold() for part in (above, below) for r in part for j in filled[1:]):        # a heading is not an answer too
             continue
         # "Dan, absent" after a gap is a case. A table of its own has a column more, or one that holds something else.
         if not any(blank(heads[j]) or (j in a) != (j in b) and all(sum(not blank(r[j]) for r in part) >= 2 for part in (above, below)) for j in filled):

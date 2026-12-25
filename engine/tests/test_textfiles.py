@@ -620,6 +620,8 @@ def test_a_second_table_lower_down_is_left_out_and_named(tmp_path, title):
     [["Name", "Score", "Town"], ["", "absent", "Hull"], ["Bob", "3", "York"], ["Cat", "4", "Hull"], ["Dan", "5", "Hull"]],
     [["Name", "Score"], ["Ann", "3"], ["Bob", "4"], ["Cat", "2"], ["", ""], ["Dan", "absent"], ["Eve", "3"], ["Flo", "4"], ["Guy", "3"]],                        # after a gap
     [["Name", "First", "Second"], ["Ann", "3", "1"], ["Bob", "4", "2"], ["Cat", "2", "2"], ["", "", ""], ["Dan", "absent", "ill"], ["Eve", "3", "4"], ["Flo", "4", ""], ["Guy", "3", ""]],
+    [["Name", "First", "Second"], ["Ann", "3", "1"], ["Bob", "4", "2"], ["Cat", "2", "2"], ["", "", ""], ["Dan", "absent", "ill"], ["Eve", "absent", "4"], ["Flo", "4", "3"], ["Guy", "3", "2"]],
+    [["Name", "First", "Second"], ["", "absent", "absent"], ["Bob", "4", "2"], ["Cat", "2", "2"], ["Dan", "3", "1"]],                                             # somebody with no name
     [["Name", "Town"], ["Ann", "Hull"], ["Bob", "York"], ["Cat", "Hull"], ["", ""], ["Dan", "Hull"], ["Eve", "York"], ["Flo", "York"], ["Guy", "Hull"]],
 ])
 def test_cases_are_not_taken_for_headings_lower_down(rows):
