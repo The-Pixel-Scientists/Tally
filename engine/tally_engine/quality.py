@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 15
+RULES = 16
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5

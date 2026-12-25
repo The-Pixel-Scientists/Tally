@@ -1172,6 +1172,19 @@ def name_and_label(col, taken: set[str]) -> tuple[str, str]:
     return name, (str(col) if str(col) != name else "")
 
 
+def said_of_blank(col, label: str, s: pd.Series) -> str:
+    """The label of a column with no heading, once it is read. R and pandas
+    write a first one that counts the rows, or names them, and "Row number"
+    says more of it in a result than "Column 1 (no heading)"."""
+    blank = NO_HEADING.match(str(col))
+    if not blank or blank.group(1) != "0" or len(s) < 2 or s.isna().any():
+        return label
+    if pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
+        x = s.to_numpy(dtype="float64")
+        return "Row number" if x[0] in (0, 1) and np.array_equal(x, np.arange(len(x)) + x[0]) else label
+    return "Row name" if pd.api.types.is_string_dtype(s) and s.is_unique else label
+
+
 def adopt_frame(df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple[pd.DataFrame, list[dict]]:
     """Rename the columns to names an expression can use, keep the original
     as the label where there is none, and describe every variable."""
@@ -1183,7 +1196,7 @@ def adopt_frame(df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple
         renamed[col] = name
         k = dict(known.get(col) or {})
         if not k.get("label") and label:
-            k["label"] = label
+            k["label"] = said_of_blank(col, label, df[col])
         info[name] = k
     df = df.rename(columns=renamed)
     df = tidy_frame(pd.DataFrame({n: measured(df[n], n, info[n]) for n in df.columns}, index=df.index))
@@ -1776,7 +1789,7 @@ class Files:
             for col, (n, label) in zip(original[i:i + batch], named_as[i:i + batch]):          # once read, as only then is all of it known
                 info[n] = dict(known.get(col) or {})
                 if not info[n].get("label") and label:
-                    info[n]["label"] = label
+                    info[n]["label"] = said_of_blank(col, label, got[col])
             part, each = {}, dict(got.items())                  # by name, as a column taken out of a frame rebuilds it
             del got
             for col, n in zip(original[i:i + batch], names[i:i + batch]):

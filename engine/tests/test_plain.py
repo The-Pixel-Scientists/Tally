@@ -1,12 +1,14 @@
 """Basic's plain words before the statistics (#275) and Wilcoxon's labels (#277)."""
 
+import io
 import json
 import re
 
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import data
+from conftest import Study, data
+from openpyxl import load_workbook
 
 from tally_engine import chooser, export, results
 from tally_engine.datasets import Problem
@@ -494,7 +496,7 @@ def test_a_chart_labels_its_bars_with_figures_that_differ(study):
 def test_a_column_of_small_figures_keeps_enough_places_to_tell_them_apart():
     made = results.Result("T").table("Means", [results.col("g", "Group", "text"), results.col("mean", "Mean"), results.col("sd", "SD"), results.col("b", "B"), results.col("t", "t")], [
         {"g": "North", "mean": 0.00194, "sd": 0.000348, "b": 0.002, "t": None}, {"g": "West", "mean": 0.00286, "sd": 0.0003712, "b": 1.5, "t": 0.0}]).to_dict()["blocks"][0]
-    assert export.table_cells(made) == [["North", "0.00194", "0.000348", "0.002", ""], ["West", "0.00286", "0.000371", "1.500", "0.000"]]
+    assert export.table_cells(made) == [["North", "0.00194", "0.000348", "0.00200", ""], ["West", "0.00286", "0.000371", "1.500", "0.000"]]
 
 
 def test_a_single_predictor_is_not_told_as_one_of_several(study):
@@ -522,9 +524,82 @@ def test_a_steep_slope_on_a_small_unit_is_told(study):
 
 def test_a_very_small_figure_beside_a_small_one_is_not_nought():
     made = results.Result("T").table("Coefficients", [results.col("t", "", "text"), results.col("b", "B")], [{"t": "(Intercept)", "b": 0.002}, {"t": "income", "b": 3e-7}]).to_dict()["blocks"][0]
-    assert export.table_cells(made) == [["(Intercept)", "0.002"], ["income", "3.00e-07"]]
+    assert export.table_cells(made) == [["(Intercept)", "0.00200"], ["income", "3.00e-07"]]
 
 
 def test_a_series_that_never_strays_is_not_forecast_to_twelve_places():
     assert results.in_step([1e-13], [1995.0, 1996.0])(1995.0) in ("1,995", "1,995.00")
     assert results.in_step([0.0004], [0.002])(0.00194) == "0.00194"
+
+
+def test_a_model_no_better_than_a_guess_says_so(study):
+    rng = np.random.default_rng(21)
+    x = rng.normal(size=500)
+    df = pd.DataFrame({"x": x, "rare": np.where(0.3 * x - 2 + rng.logistic(size=500) > 0, "Yes", "No"), "even": np.where(3 * x + rng.logistic(size=500) > 0, "Yes", "No")})
+    s = study(df)
+    common = 100 * (df["rare"] == "No").mean()
+    assert f"no better than the {common:.0f}% that come of always guessing “No”. " in s.run("regression_logistic", dependent=["rare"], covariates=["x"]).plain()[0]
+    assert re.search(r"on the right side of “Yes” or not, against 5\d% by always guessing “(Yes|No)”\.", s.run("regression_logistic", dependent=["even"], covariates=["x"]).plain()[0])
+
+
+def test_variables_that_hardly_go_together_are_not_called_sets(study):
+    rng = np.random.default_rng(22)
+    a, b = rng.normal(size=300), rng.normal(size=300)
+    noise = lambda: rng.normal(size=300) / 2
+    s = study(pd.DataFrame({"a1": a + noise(), "a2": a + noise(), "a3": a + noise(), "b1": b + noise(), "b2": b + noise(), "b3": b + noise(), "lone": rng.normal(size=300), **{f"n{i}": rng.normal(size=300) for i in range(4)}}))
+    said = s.run("factor", {"count": "fixed", "n": 2}, vars=["a1", "a2", "a3", "b1", "b2", "b3"]).plain()[0]
+    assert said.startswith("The 6 variables fall into 2 sets, each of things that go together: ") and "apart" not in said
+    assert s.run("factor", {"count": "fixed", "n": 3}, vars=["a1", "a2", "a3", "b1", "b2", "b3", "lone"]).plain()[0].endswith(" lone stands apart.")
+    assert "hardly go together" in s.run("factor", {"count": "fixed", "n": 2}, vars=["n0", "n1", "n2", "n3"]).plain()[0]
+
+
+def test_every_pair_is_said_as_every_pair(study):
+    rng = np.random.default_rng(23)
+    x = rng.normal(size=200)
+    s = study(pd.DataFrame({"a": x, "b": x + rng.normal(size=200), "c": x + rng.normal(size=200), "d": rng.normal(size=200)}))
+    assert "All 3 links are larger than chance would easily give." in s.run("correlations", vars=["a", "b", "c"]).plain()[0]
+    assert "There is evidence for a relationship in every pair." in s.run("bayes_correlation", vars=["a", "b", "c"]).plain()[0]
+
+
+def test_filling_gaps_is_not_offered_where_there_are_none(study):
+    df = pd.DataFrame({"a": np.arange(50) % 7, "b": np.arange(50) % 11 / 2})
+    offered = lambda d: [x["procedure"] for x in chooser.fitting(study(d).meta, "missing", {"vars": ["a", "b"]})]
+    assert offered(df) == ["missing_analysis"]
+    assert offered(df.assign(b=df["b"].where(df["a"] != 3))) == ["missing_analysis", "multiple_imputation"]
+
+
+def test_answers_that_come_up_alike_have_no_most_and_least(study):
+    s = study(pd.DataFrame({"arm": list("ABC") * 20}))
+    assert s.run("chisquare_gof", vars=["arm"]).plain()[0] == "For arm, each of the 3 answers came up equally often, 20 times."
+
+
+def test_a_series_with_no_dates_counts_its_periods(study):
+    """The 2,001st of 2,000 values was forecast "for 2001", as if that were a year."""
+    out = study(pd.DataFrame({"y": np.random.default_rng(2).normal(50, 4, 1200)})).run("smoothing", series=["y"])
+    assert " for period 1201, " in out.plain()[0] and "The forecast for period 1212 is " in out.sentences()[0]
+
+
+def test_a_small_figure_in_a_table_is_written_out_on_the_page_and_in_excel():
+    for v, text in ((0.0003484, "0.000348"), (-0.003124, "-0.00312"), (0.0123, "0.012"), (0.00000234, "2.34e-06"), (0.0, "0.000"), (1.5, "1.500")):
+        assert results.format_value(v) == text
+    made = results.Result("T").table("Coefficients", [results.col("t", "", "text"), results.col("b", "B")], [{"t": "(Intercept)", "b": 2.0}, {"t": "age", "b": 0.0003484}]).to_dict()
+    book = load_workbook(io.BytesIO(export.to_xlsx([made], {"name": "x"})))
+    assert next(c.number_format for ws in book for row in ws.iter_rows() for c in row if c.value == 0.0003484) == "0.000000"
+
+
+def test_a_change_over_time_says_where_it_turned_and_whether_the_groups_differ(files):
+    rng = np.random.default_rng(4)
+    who, form = rng.normal(50, 8, 90), np.repeat(["7A", "7B"], 45)
+    up = np.where(form == "7A", 1.0, 9.0)
+    s = Study(files, pd.DataFrame({"form": form, "autumn": who + rng.normal(0, 2, 90), "spring": who + 12 + rng.normal(0, 2, 90), "summer": who + up + rng.normal(0, 2, 90), "again": who + 0.5 + rng.normal(0, 2, 90)}))
+    said = lambda **slots: " ".join(s.run("anova_repeated", **slots).plain())
+    plain = said(measures=["autumn", "summer"], between=["form"])
+    assert re.search(r"went from [\d.]+ \(autumn\) to [\d.]+ \(summer\)\. This change is unlikely to be chance alone\. The change was not the same in every group of form: up (8|9)\.\d\d for “7B” and up (0|1)\.\d\d for “7A”\.$", plain), plain
+    plain = said(measures=["autumn", "again"], between=["form"])
+    assert plain.endswith("There is no clear sign that the change differed between the groups of form.")
+    s = Study(files, pd.DataFrame({"form": form, "a": who + rng.normal(0, 2, 90), "b": who + 10.0 * (form == "7A") + rng.normal(0, 2, 90), "c": who + 10 + rng.normal(0, 2, 90)}))
+    plain = said(measures=["a", "b", "c"], between=["form"])        # the groups part only in the middle
+    assert "went from" in plain and plain.endswith("The change was not the same in every group of form.")
+    s = Study(files, pd.DataFrame({"autumn": who + rng.normal(0, 2, 90), "spring": who + 12 + rng.normal(0, 2, 90), "again": who + 0.5 + rng.normal(0, 2, 90)}))
+    plain = said(measures=["autumn", "spring", "again"])         # up and down again: the two ends say nothing of that
+    assert re.search(r"over 3 occasions, the average was lowest at [\d.]+ \((autumn|again)\) and highest at [\d.]+ \(spring\)\. This difference is unlikely", plain), plain

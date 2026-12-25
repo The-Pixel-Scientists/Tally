@@ -645,8 +645,9 @@ def regression_logistic(ctx, slots, o):
     res.table("Classification (cut at 0.5)", [col("obs", "Observed", "text"), col("p0", f"Predicted {no}", "n"), col("p1", f"Predicted {yes}", "n"), col("right", "% correct", "pct")], [
         {"obs": no, "p0": tn, "p1": fp, "right": 100 * tn / (tn + fp) if tn + fp else None}, {"obs": yes, "p0": fn_, "p1": tp, "right": 100 * tp / (tp + fn_) if tp + fn_ else None},
         {"obs": "Overall", "right": 100 * (tp + tn) / ww.sum(), "_total": True}], [f"Area under the ROC curve = {area:.3f} (0.5 is chance, 1 is perfect)."])
-    alone = only_one(rows, d) if not fixed else ""
-    res.plain(f"{f'On its own, {alone} puts' if alone else 'Together, these put'} {100 * (tp + tn) / ww.sum():.0f}% of cases on the right side of “{yes}” or not. " + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d, held=bool(fixed)))
+    alone, right = only_one(rows, d) if not fixed else "", 100 * (tp + tn) / ww.sum()
+    usual, most = (yes, 100 * (tp + fn_) / ww.sum()) if tp + fn_ >= tn + fp else (no, 100 * (tn + fp) / ww.sum())
+    res.plain(f"{f'On its own, {alone} puts' if alone else 'Together, these put'} {right:.0f}% of cases on the right side of “{yes}” or not, {'against' if right > most + 0.5 else 'no better than the'} {most:.0f}% {'by' if right > most + 0.5 else 'that come of'} always guessing “{usual}”. " + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d, held=bool(fixed)))
     res.sentence(fit_text + f", and it classified {100 * (tp + tn) / ww.sum():.1f}% of cases correctly (AUC = {fmt_num(area, 3)}). " + effects_sentence(d, rows, exp=True).replace("Significant predictors:", f"Significant predictors of “{yes}” (change in the odds):"))
     if o["chart"]:
         res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio (log scale)", ref=1.0, log=True),

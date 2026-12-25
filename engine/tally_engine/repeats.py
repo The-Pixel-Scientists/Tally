@@ -37,7 +37,7 @@ def tells_when(files, meta: dict, v: dict) -> bool:
     else:
         words = [str(w) for w in (v.get("values") or {}).values()]
     order = ratings.in_order(words) if len(words) > 1 else None
-    return order is not None and not order.rating
+    return order is not None and not order.rating and not order.ranked
 
 
 def in_use(files, meta: dict, names: list[str] | None = None):

@@ -10,7 +10,7 @@ import pytest
 from conftest import Study, figures_only, run_shown, same_figures
 from test_sketch import RUNS, frame, same_model, shown  # noqa: F401  (frame is the study data)
 
-from tally_engine import quality, transforms
+from tally_engine import quality, ratings, transforms
 from tally_engine.datasets import Problem
 from tally_engine.procedures import run
 from tally_engine.ratings import in_order
@@ -212,3 +212,42 @@ def test_how_bad_how_far_and_how_well(steps, rating):
 
 def test_none_beside_places_is_no_step():
     assert in_order(("Hull", "None", "York")) is None
+
+
+@pytest.mark.parametrize("said", [
+    "Minor;Moderate;Major;Catastrophic", "Rare;Unlikely;Possible;Likely;Almost certain", "Fail;Pass;Merit;Distinction", "Inadequate;Requires improvement;Good;Outstanding",
+    "Working towards;Expected;Greater depth", "No risk;Low risk;Moderate risk;High risk", "Low income;Lower middle income;Upper middle income;High income", "Low;Middle;High",
+    "1 - Most deprived;2;3;4;5;6;7;8;9;10 - Least deprived", "Never;Less than monthly;Monthly;Weekly;Daily"])
+def test_answers_that_say_how_much_are_put_in_order(said):
+    steps = tuple(said.split(";"))
+    found = ratings.in_order(tuple(sorted(steps)))
+    assert found.steps == steps and found.rating and not found.ranked
+
+
+@pytest.mark.parametrize("said", [
+    "Red;Amber;Green", "Bronze;Silver;Gold;Platinum", "First;2:1;2:2;Third", "No qualifications;GCSE;A level;Degree;Masters;PhD", "Less than high school;High school;Some college;Bachelor's degree;Graduate degree",
+    "A*;A;B;C;U", "A+;A;A-;B+;B;B-", "3-;3=;3+;4-;4=;4+", "AAA;AA;A;BBB;BB;B;CCC", "Stage I;Stage IIA;Stage IIB;Stage III;Stage IX", "Child;Teenager;Adult;Older adult", "Placebo;Low dose;High dose",
+    "New;Open;In progress;Closed", "Never smoked;Former smoker;Current smoker", "Micro;Small;Medium;Large", "XS;S;M;L;XL", "Underweight;Normal;Overweight;Obese"])
+def test_ranks_are_put_in_order_and_say_neither_how_much_nor_when(said):
+    steps = tuple(said.split(";"))
+    found = ratings.in_order(tuple(sorted(steps)))
+    assert found.steps == steps and not found.rating and found.ranked
+
+
+@pytest.mark.parametrize("said", [
+    "2021/22;2022/23;2023/24", "Jan-Mar;Apr-Jun;Jul-Sep;Oct-Dec", "Dec-Feb;Mar-May;Jun-Aug;Sep-Nov", "Mon AM;Mon PM;Tue AM", "Reception;Year 1;Year 2;Year 10", "Control;10mg;20mg;100mg",
+    "None;One;Two;Three or more", "1960-64;1965-69;1970-74", "2023-01;2023-02;2023-10;2024-01", "2008-09;2009-10;2010-11", "Never;Once;Twice;Three or more times", "One;Two;Three;Four"])
+def test_times_and_counts_in_words_are_put_in_order(said):
+    steps = tuple(said.split(";"))
+    found = ratings.in_order(tuple(sorted(steps)))
+    assert found.steps == steps and not found.rating and not found.ranked
+
+
+def test_what_the_words_do_not_say_is_left_to_the_alphabet():
+    for words in ("Pass;Fail", "S;M", "A;B;C", "A+;B+;AB+;O-", "7A;7B;8A", "Red;Blue;Green", "Primary;Private", "Gold;Copper;Silver", "2021/25;2022/23", "I;Me"):
+        assert ratings.in_order(tuple(words.split(";"))) is None, words
+
+
+def test_other_goes_after_the_steps_and_before_those_who_gave_no_answer():
+    assert ratings.sort_words(["Gold", "Not known", "Other (please say)", "Silver", "Bronze"]) == ["Bronze", "Silver", "Gold", "Other (please say)", "Not known"]
+    assert ratings.sort_words(["Zebra", "Other", "Horse"]) == ["Horse", "Other", "Zebra"]

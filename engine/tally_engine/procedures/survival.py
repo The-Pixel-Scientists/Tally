@@ -97,11 +97,16 @@ def nice_ticks(top: float, count: int = 7) -> list[float]:
     return [round(k * step, 10) for k in range(int(top // step) + 1)]
 
 
+def whole_or(fig):
+    """What writes a time: 250 as it is, and 22.35 as fig has it."""
+    return lambda x: f"{x:,.0f}" if float(x).is_integer() else fig(x)
+
+
 def in_time(ctx, name: str):
     """How a length of time is said: "43 days" and "After 43 days" where the
     variable's name says what it counts, and by its name where it does not."""
     unit = re.search(r"\b(hour|day|week|month|year)s?\b", f"{ctx.label(name)} {name}".replace("_", " "), re.IGNORECASE)
-    figure = lambda x: f"{x:,.0f}" if float(x).is_integer() else fmt_num(x)
+    figure = lambda x: f"{x:,.0f}" if float(x).is_integer() or x >= 1000 else fmt_num(x)
     if unit is None:
         return (lambda x: f"until {figure(x)}"), (lambda x: f"By {figure(x)} on {ctx.short(name, 40)}")
     long = lambda x: f"{figure(x)} {unit[1].lower()}{'' if x == 1 else 's'}"
@@ -152,7 +157,7 @@ def kaplan_meier_proc(ctx, slots, o):
         lr = log_rank(time, event, codes, len(levels))
         res.table("Log-rank test", [col("group", ctx.short(by, 30), "text"), col("obs", "Events observed", "int"), col("exp", "Events expected", "num1")],
                   [{"group": labels[i], "obs": lr["observed"][i], "exp": lr["expected"][i]} for i in range(len(levels))], [f"Chi-square({lr['df']}) = {lr['chi']:.3f}, {fmt_p(lr['p'])}."])
-        fig = in_step([float(time.std())])
+        fig = whole_or(in_step([float(time.std())]))
         meds = ", ".join(f"“{labels[i]}” {fig(km['median']) if km['median'] is not None else 'not reached'}" for i, km in enumerate(kms))
         half = [(labels[i], km["median"]) for i, km in enumerate(kms) if km["median"] is not None]
         if len(half) > 1:
@@ -167,7 +172,7 @@ def kaplan_meier_proc(ctx, slots, o):
         res.plain(f"{said} {chance(lr['p'])}")
         res.sentence(f"Survival {'differed' if significant(lr['p']) else 'did not differ significantly'} between the groups of {ctx.short(by, 40)}, log-rank χ²({lr['df']}) = {fmt_num(lr['chi'])}, {fmt_p(lr['p'])}. Median survival times: {meds}.")
     else:
-        km, fig = kms[0], in_step([float(time.std())])
+        km, fig = kms[0], whole_or(in_step([float(time.std())]))
         res.plain((f"The only case {'had' if km['events'] else 'did not have'} the event. " if km["n"] == 1 else f"{fmt_n(km['events'])} of the {fmt_n(km['n'])} cases had the event ({what}). ") + (f"Allowing for those not followed to the end, half had had it {After(km['median'])[0].lower()}{After(km['median'])[1:]}." if km["median"] is not None else "Fewer than half had it in the time they were followed."))
         res.sentence(f"Of {km['n']:,} cases, {km['events']:,} had the event and {km['n'] - km['events']:,} were censored. " + (f"Median survival time was {fig(km['median'])} (95% CI {fig(km['median_lo']) if km['median_lo'] is not None else 'not reached'} to {fig(km['median_hi']) if km['median_hi'] is not None else 'not reached'})." if km["median"] is not None else "Fewer than half had the event, so the median survival time was not reached."))
     if o["chart"]:

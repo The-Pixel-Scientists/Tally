@@ -484,7 +484,10 @@ def bayes_correlation(ctx, slots, o):
         top = max(done, key=lambda r: r["_v"])
         close = max(done, key=lambda r: abs(r["r"]))
         res.plain(f"The closest link of the {len(done)} pairs is between {close['a']} and {close['b']}: cases higher on one tended to be {'higher' if close['r'] > 0 else 'lower'} on the other ({fmt_num(close['r'])}, where 0 is no link). "
-                  f"There is evidence for {says} in {len(yes)} of the pairs, evidence against it in {len(no)}, and too little to tell in {len(done) - len(yes) - len(no)}.")
+                  + (f"There is evidence for {says} in {len(yes)} of the pairs, evidence against it in {len(no)}, and too little to tell in {len(done) - len(yes) - len(no)}." if yes and no else
+                     f"There is evidence for {says} in {len(yes)} of the pairs, and too little to tell in the rest." if 0 < len(yes) < len(done) else f"There is evidence for {says} in every pair." if yes else
+                     f"There is evidence against {says} in {len(no)} of the pairs, and too little to tell in the rest." if 0 < len(no) < len(done) else f"There is evidence against {says} in every pair." if no else
+                     "There is too little here to tell for any of the pairs."))
         res.sentence(f"Of the {len(done)} pairs, {len(yes)} {'has' if len(yes) == 1 else 'have'} at least moderate evidence for {says}, {len(no)} {'has' if len(no) == 1 else 'have'} at least moderate evidence against it, and {len(done) - len(yes) - len(no)} {'has' if len(done) - len(yes) - len(no) == 1 else 'have'} too little to tell."
                      + (f" The strongest evidence is for {top['a']} and {top['b']} (r = {fmt_num(top['r'])}): these data are {times(top['_v'])} as likely if they are related as if they are not." if yes else ""))
         if o["robust"]:

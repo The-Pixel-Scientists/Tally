@@ -23,7 +23,7 @@ MOST = 30               # different answers a scale in words may have
 MOST_IN_TURN = 1200     # and as many months as anyone has
 
 # Answers that stand beside a scale and not on it.
-NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n/?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|"
+NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n/?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
                        r"^(i'?m |i am )?(not sure|unsure)|^(can'?t|cannot|could not|couldn'?t) (say|choose|decide|remember)|^(-+|\.+|\?+|null|nan|nil)$")
 NEUTRAL = re.compile(r"^(neither|neutral|undecided|mixed|in between|unchanged|(about |much |roughly )?(the )?same|(about |stayed )?(the )?same|no (change|difference)|medium|moderate|average|middling)\b")
 
@@ -52,20 +52,60 @@ PAIRS = {low: (high, -1) for low, high in (
 SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] for scale in (
     "never|none of the time|not at all;almost never|hardly ever|very rarely|hardly any of the time;rarely|seldom|a little of the time;occasionally|once in a while|now and then;sometimes|some of the time;about half the time|half the time;"
     "often|frequently|regularly|a good bit of the time;very often|very frequently;usually|most of the time|mostly;almost always|nearly always|almost all of the time;always|all of the time|all the time",
-    "never|not at all;less than once a year;yearly|annually|once a year|every year;a few times a year|several times a year;quarterly|every quarter;less than once a month;monthly|once a month|every month;fortnightly|every two weeks|a few times a month|several times a month|two or three times a month;"
-    "less than once a week;weekly|once a week|every week;two or three times a week|2-3 times a week|a few times a week|several times a week;most days|almost every day|nearly every day;daily|once a day|every day;several times a day|more than once a day|many times a day",
+    "never|not at all;less than once a year|less than yearly;yearly|annually|once a year|every year;a few times a year|several times a year;quarterly|every quarter;less than once a month|less than monthly;monthly|once a month|every month;fortnightly|every two weeks|a few times a month|several times a month|two or three times a month;"
+    "less than once a week|less than weekly;weekly|once a week|every week;two or three times a week|2-3 times a week|a few times a week|several times a week;most days|almost every day|nearly every day;daily|once a day|every day;several times a day|more than once a day|many times a day",
     "not at all;several days;more than half the days;nearly every day",
     "terrible|awful|dreadful;extremely poor|extremely bad;very poor|very bad;poor|bad;below average;fair|average|ok|okay|acceptable|adequate|satisfactory|so-so|neither good nor bad|neither good nor poor|neutral;above average;good;very good;excellent|outstanding|extremely good|exceptional",
     "not at all|none|nothing|none at all;hardly any|very little|hardly at all;a little|slightly|a small amount|a little bit|not very much|not much|to a small extent;some|somewhat|to some extent;a moderate amount|moderately|to a moderate extent;a fair amount|quite a bit|quite a lot;"
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",
     "definitely not|definitely no|definitely would not|definitely will not|definitely won't;probably not|probably no|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps;probably|probably yes|probably would|probably will;definitely|definitely yes|definitely would|definitely will",
     "no;partly|to some extent|somewhat|sometimes|maybe|in part;yes",
-    "none|nil|no risk;very low;low;medium|moderate|average;high;very high;extreme|critical",
+    "none|nil|no|no risk;very low;low;medium|moderate|average|middle|mid;high;very high;extreme|critical",
+    "low|lower;lower middle|lower-middle;middle;upper middle|upper-middle;upper|high|higher",
+    "bottom;middle;top",
     "none|nil|absent;minimal|very mild;mild|slight|minor;mild to moderate;moderate;moderate to severe;severe|major|serious;very severe|critical|extreme;life threatening|life-threatening;fatal|death",
+    "none|nil|no harm;negligible|insignificant|trivial;minor|slight;moderate|medium|significant;major|serious;severe|critical;catastrophic|extreme|fatal",
+    "rare|remote|very unlikely|highly unlikely;unlikely;possible|occasional;likely|probable;almost certain|very likely|highly likely|certain|frequent",
+    "fail|failed|ungraded|unclassified|refer;pass|passed;merit|credit;distinction;distinction*|starred distinction|high distinction",
+    "inadequate|special measures;requires improvement|satisfactory;good;outstanding",
+    "well below|well below expected|pre-key stage;below|below expected|working below|working towards|working towards expected|towards|emerging|developing;expected|at expected|as expected|at|met|meeting|secure|working at;"
+    "above|above expected|working above|exceeding|exceeded|greater depth|mastered;well above|well above expected",
+    "unskilled;semi-skilled|semi skilled|partly skilled;skilled;highly skilled",
+    "novice;advanced beginner;competent;proficient;expert",
     "not met;partly met|partially met|nearly met;met|fully met;exceeded",
     "none;partial|partly|in part;full|fully|complete",
     "complete beginner;beginner|novice;elementary;intermediate;upper intermediate;advanced;expert|fluent|native",
 )]
+
+# What runs in an order that says nothing of when, and that nobody would average.
+RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] for rank in (
+    "red;amber|yellow|orange;green",
+    "bronze;silver;gold;platinum;diamond",
+    "free;basic|starter;standard|plus;premium|pro|professional;enterprise",
+    "freshman;sophomore;junior;senior",
+    "trainee|apprentice|intern;junior|entry level|entry-level;mid|mid-level|mid level|middle|intermediate;senior;lead|principal;manager;director",
+    "first|1st|first class|1st class|first class honours;2:1|2.1|2i|upper second|upper second class;2:2|2.2|2ii|lower second|lower second class;third|3rd|third class|3rd class;pass|ordinary;fail|failed",
+    "none|no education|no formal education|no schooling|no qualifications|no qualification|no formal qualifications;some primary;primary|primary school|primary education|elementary|elementary school|elementary education;"
+    "less than high school|did not finish high school|some high school|some secondary|lower secondary|middle school|incomplete secondary;"
+    "secondary|secondary school|secondary education|high school|high school graduate|high school diploma|hs graduate|hs grad|gcse|gcses|gcse or equivalent|gcses or equivalent;"
+    "a level|a levels|a-level|a-levels|a level or equivalent|a levels or equivalent|sixth form|upper secondary|some college|some university|further education|vocational|vocational training|technical|trade school;"
+    "college|associate|associates|associate degree|associate's degree|associates degree|diploma|foundation degree|hnd;"
+    "tertiary|tertiary education|university|university degree|higher|higher education|degree|undergraduate|undergraduate degree|bachelor|bachelors|bachelor's|bachelor degree|bachelors degree|bachelor's degree|college graduate|college degree;"
+    "graduate;postgraduate|post-graduate|post graduate|postgraduate degree|graduate degree|graduate school|master|masters|master's|master degree|masters degree|master's degree|advanced degree|professional degree;"
+    "phd|ph.d.|ph.d|doctorate|doctoral|doctoral degree|doctorate degree",
+    "never|never smoked|never smoker|non-smoker|non smoker;former|former smoker|ex-smoker|ex smoker|past smoker|past;current|current smoker|smoker",
+    "underweight;normal|normal weight|healthy|healthy weight;overweight;obese;severely obese|morbidly obese",
+    "infant|baby;toddler;child|children;teenager|teen|teenagers|teens|adolescent|adolescents|youth|young person;young adult|young adults|young;adult|adults;middle-aged|middle aged;older adult|older adults|senior|seniors|elderly|old|older",
+    "breakfast;lunch;dinner|supper|evening meal",
+    "short;medium|average;long", "light;medium|moderate;heavy", "slow;medium|moderate|average;fast", "freezing;cold;cool;mild;warm;hot", "dry;damp|moist;wet", "early;mid|middle;late", "young;middle-aged|middle aged;old",
+    "control|placebo|none|no dose|vehicle;low|low dose;medium|mid|medium dose|mid dose|middle dose;high|high dose",
+    "new;not started|open|to do|todo|planned|backlog;in progress|started|under way|underway|ongoing|doing;on hold|waiting;resolved;completed|complete|done|finished|closed",
+    "micro;xxs|2xs;extra small|xs|x-small|very small;small|s;medium|m|medium-sized|mid-sized;large|l;extra large|xl|x-large|very large;xxl|2xl;xxxl|3xl",
+)]
+_LETTER = re.compile(r"^([a-gu])(\*{1,2}|[+-])?$")
+_CREDIT = re.compile(r"^([a-d])\1{0,2}([+-])?$")
+_STEPPED = re.compile(r"^(\d{1,2})([-=+])?$")
+_ROMAN = re.compile(r"^(?:([a-z]+) )?(x|ix|iv|v?i{0,3})([a-d])?$")
 
 _NUMBERED = re.compile(r"^(\d+)(?:\s*[-–—.:)=(\[]\s*|\s+)(?=[^\W\d])(.+?)[)\]]?$")
 _AMOUNT = r"[£$€]?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m|%)?"
@@ -81,12 +121,14 @@ _NOUGHT = ("none", "never", "nothing")
 class Order:
     """steps: the answers from lowest to highest. beside: those that are no
     answer to the question, such as "Don't know". rating: words that say how
-    much, and not bands of a number. listed: only the numbers in front give
+    much, and not bands of a number. ranked: words that say neither how much
+    nor when, such as school grades and sizes. listed: only the numbers in front give
     the order ("1. North", "2. South"), which may count nothing at all."""
     steps: tuple[str, ...]
     beside: tuple[str, ...]
     rating: bool = True
     listed: bool = False
+    ranked: bool = False
 
 
 def _plain(word: str) -> str:
@@ -99,9 +141,14 @@ _TIME = re.compile(r"\b(year|yr|month|week|day|hour|min)(?:ute)?s?\b(?! old)")
 _KIND = re.compile(r"[£$€]|\bmiles?\b|\bkm\b")
 
 
+_FIGURES = {**{w: i for i, w in enumerate(("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"))}, "once": 1, "twice": 2}
+_FIGURE = re.compile(rf"(?:^|(?<=than )|(?<=least )|(?<=to ))(?:{'|'.join(_FIGURES)})\b(?! (?:a|every|per) )")          # Once a month says how often
+
+
 def _said(word: str) -> str:
     """An answer's own words, with the one in "less than a year" as a figure."""
-    return re.sub(r"\b(under|less than|over|more than|up to|at least|about) (?:a|an|one)\b(?= (?:year|month|week|day|hour|min))", r"\1 1", text_key(word))
+    said = re.sub(r"\b(under|less than|over|more than|up to|at least|about) (?:a|an|one)\b(?= (?:year|month|week|day|hour|min))", r"\1 1", text_key(word))
+    return _FIGURE.sub(lambda m: str(_FIGURES[m[0]]), said) if _FIGURE.search(said) else said
 
 
 def _size(found: re.Match, at: int) -> float:
@@ -134,7 +181,7 @@ def _bands(words: list[str]) -> dict[str, float] | None:
     by = _in_units(words)
     if by is None:
         return None
-    out, ranges, kinds = {}, False, {}
+    out, ranges, back, kinds = {}, False, False, {}
     for w in words:
         s = _said(w)
         if m := _UNDER.match(s):
@@ -146,6 +193,7 @@ def _bands(words: list[str]) -> dict[str, float] | None:
             kinds[w] = "over"
             ranges = True
         elif m := _BAND.match(s):
+            back = back or _size(m, 3) < _size(m, 1)
             out[w] = _size(m, 1) * by[w]
             kinds[w] = "band"
             ranges = True
@@ -159,6 +207,8 @@ def _bands(words: list[str]) -> dict[str, float] | None:
     at = lambda kind: [out[w] for w, k in kinds.items() if k == kind]
     if at("band") and (max(at("under"), default=-1.0) > min(at("band")) or min(at("over"), default=float("inf")) < max(at("band"))):
         return None
+    if back and len(set(out.values())) < len(out):          # 2023-01 and 2023-02 are months; 1960-64 and 1965-69 are bands
+        return None
     return out if ranges else None
 
 
@@ -169,6 +219,10 @@ def _numbered(words: list[str]) -> dict[str, float] | None:
         return None
     if any(re.match(rf"{_UNIT}$", " " + m.group(2)) for m in found.values() if m):       # "2 times" is an amount
         return None
+    if len(words) > 3 and 1 <= sum(map(bool, found.values())) <= 2:          # 1 - Most deprived, 2, 3 ... 10 - Least deprived
+        at = {w: float(found[w].group(1) if found[w] else text_key(w)) for w in words}
+        if {w for w in words if found[w]} <= {min(at, key=at.get), max(at, key=at.get)}:
+            return at
     said = {w: re.sub(r"^\d+", "", text_key(w)) for w in words}
     named = {w: found[w].group(2) for w in words if found[w]}
     if not (len(words) >= 3 and len(set(said.values())) >= 2 and _named([*named.values()]) is not None):
@@ -176,13 +230,53 @@ def _numbered(words: list[str]) -> dict[str, float] | None:
     return {w: float(found[w].group(1) if found[w] else text_key(w)) for w in words}
 
 
+def _on_a_list(plain: dict[str, str], lists) -> dict[str, float] | None:
+    """The places of the answers on the first list that has every one of
+    them, each a step of its own: as they are, or without the words they
+    share (Low income, High income)."""
+    same = None
+    for said in (plain, _bare(plain)):
+        for steps in lists if said else ():
+            at = {step: i for i, words in enumerate(steps) for step in words}
+            if all(p in at for p in said.values()):
+                found = {w: float(at[p]) for w, p in said.items()}
+                if len(set(found.values())) == len(found):
+                    return found
+                same = same or found
+    return same
+
+
+def _marks(said: dict[str, str]) -> dict[str, float] | None:
+    """School marks and credit ratings: A*, A, B, or A+, A, A-, or 4-, 4=, 4+,
+    or AAA, AA, A, BBB. Only where a sign or a doubled letter is there, as
+    letters by themselves are in order already."""
+    sign = {"**": -2, "*": -1, "+": -1, None: 0, "=": 0, "-": 1}
+    if all(got := [_LETTER.match(p) for p in said.values()]) and any(m[2] for m in got):
+        return {w: ord(m[1]) * 10.0 + sign[m[2]] for w, m in zip(said, got)}
+    if all(got := [_CREDIT.match(p) for p in said.values()]) and any(len(p.rstrip("+-")) == 3 for p in said.values()):
+        return {w: ord(m[1]) * 100.0 - 10 * len(p.rstrip("+-")) + sign[m[2]] for (w, p), m in zip(said.items(), got)}
+    if all(got := [_STEPPED.match(p) for p in said.values()]) and len({m[2] for m in got} - {None}) > 1:
+        return {w: int(m[1]) * 10.0 - sign[m[2]] for w, m in zip(said, got)}
+    return None
+
+
+def _romans(said: dict[str, str]) -> dict[str, float] | None:
+    """Stage I, Stage IIa, Stage IV, Stage IX."""
+    got = {w: _ROMAN.match(p) for w, p in said.items()}
+    if len(got) < 2 or not all(m and m[2] for m in got.values()) or len({m[1] for m in got.values()}) > 1 or not any(len(m[2]) > 1 for m in got.values()):
+        return None
+    size = {"i": 1, "v": 5, "x": 10}
+
+    def number(r):
+        return sum(-size[a] if size[a] < size.get(b, 0) else size[a] for a, b in zip(r, r[1:] + " "))
+    return {w: number(m[2]) * 10.0 + " abcd".index(m[3] or " ") for w, m in got.items()}
+
+
 def _named(words: list[str]) -> dict[str, float] | None:
     """Answers that each say how much of one thing."""
     plain = {w: _plain(w) for w in words}
-    for scale in SCALES:
-        at = {step: i for i, steps in enumerate(scale) for step in steps}
-        if all(p in at for p in plain.values()):
-            return {w: float(at[p]) for w, p in plain.items()}
+    if found := _on_a_list(plain, SCALES):
+        return found
     out, things, bare = {}, set(), False
     for w, p in plain.items():
         if NEUTRAL.match(p):
@@ -220,6 +314,9 @@ _PART = r"[\s,./_–—-]*"
 _MONTH_YEAR = re.compile(rf"^{_MONTH}(?:\s*(?:-|–|—|to)\s*(?:{'|'.join(MONTHS)})\.?)?{_PART}{_YEAR}$")          # Jan-20, January 2020, Jan to Mar 2020
 _YEAR_MONTH = re.compile(rf"^(\d{{4}}){_PART}{_MONTH}$")
 _NUMBER_YEAR = re.compile(r"^(?:m(?:onth)? ?)?(0?[1-9]|1[0-2])[\s/.-]+(\d{4})$")
+_YEARS = re.compile(r"^(?:fy ?)?(\d{4})\s*[/–—-]\s*(\d{4}|\d{2})$")                 # 2023/24 and 2023-2024: a school or a financial year
+_MONTHS_OF = re.compile(rf"^{_MONTH}\s*(?:-|–|—|to)\s*{_MONTH}$")
+_DAY_PART = re.compile(rf"^({'|'.join(DAYS)})\.?,? (am|pm|morning|afternoon|evening|night)$")
 _YEAR_NUMBER = re.compile(r"^(\d{4})(?:[/.-]| ?m)(0?[1-9]|1[0-2])$")
 _QUARTER_YEAR = re.compile(rf"^(?:q|h|quarter |half )([1-4]){_PART}{_YEAR}$")
 _YEAR_QUARTER = re.compile(rf"^(\d{{4}}){_PART}(?:q|h|quarter |half )([1-4])$")
@@ -235,8 +332,7 @@ TURNS = [[[text_key(w) for w in step.split("|")] for step in turn.split(";")] fo
     "baseline|before|pre|pre-test|pretest|pre test|start;during|midline|mid|midpoint|interim;after|post|post-test|posttest|post test|endline|end;follow-up|follow up|followup",
     "first|1st;second|2nd;third|3rd;fourth|4th;fifth|5th;sixth|6th;seventh|7th;eighth|8th;ninth|9th;tenth|10th",
     "morning;afternoon;evening;night|overnight",
-    "not started;in progress|started|under way|underway|ongoing;completed|complete|done|finished",
-    "xxs|2xs;extra small|xs|x-small;small|s;medium|m;large|l;extra large|xl|x-large;xxl|2xl;xxxl|3xl",
+    "zero|none|never;one|once;two|twice;three;four;five;six;seven;eight;nine;ten",
 )]
 
 
@@ -288,6 +384,13 @@ def calendar(words) -> dict[str, float] | None:
         at = {w: next((i for i, n in enumerate(names) if re.fullmatch(rf"{n}\.?", p)), None) for w, p in plain.items()}
         if None not in at.values():
             return {w: float(i) for w, i in at.items()}
+    part = lambda said: ("am", "pm", "morning", "afternoon", "evening", "night").index(said)
+    years = all_of(_YEARS, lambda m: int(m[1]) if int(m[2]) % 100 == (int(m[1]) + 1) % 100 else math.nan)
+    if years and not any(map(math.isnan, years.values())):       # otherwise 2023-01 is a month
+        return years
+    if found := (all_of(_MONTHS_OF, lambda m: month(m[1]) - 12 * (month(m[1]) > month(m[2])))
+                 or all_of(_DAY_PART, lambda m: 10 * next(i for i, d in enumerate(DAYS) if re.fullmatch(d, m[1])) + part(m[2]))):
+        return found
     year = _years([m[2] for p in plain.values() if (m := _MONTH_YEAR.match(p) or _QUARTER_YEAR.match(p))])
     if got := all_of(_MONTH_YEAR, lambda m: year(m[2]) * 12 + month(m[1])):
         try:
@@ -332,7 +435,7 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
             at = {step: i for i, steps in enumerate(turn) for step in steps}
             if all(p in at and len(p) > 1 for p in bare.values()):
                 return {w: float(at[p]) for w, p in bare.items()}
-    first = {step: i for i, step in enumerate(TURNS[1][0])}
+    first = {**{step: -1.0 for step in TURNS[1][0]}, "control": -1.0, "placebo": -1.0, "reception": -1.0, "kindergarten": -1.0, "pre-k": -2.0, "preschool": -2.0, "pre-school": -2.0, "nursery": -2.0}
     for turn in TURNS:
         at = {step: i for i, steps in enumerate(turn) for step in steps}
         if all(p in at for p in plain.values()) and (len(words) > 2 or max(map(len, plain.values())) > 1):       # S and M alone are single and married
@@ -340,7 +443,7 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
     counted = {w: m for w, p in plain.items() if (m := _COUNTED.match(p))}
     # "Baseline", "Month 3", "Month 6": what the count starts from has no number.
     if len(counted) >= 2 and len({(m[1], m[3]) for m in counted.values()}) == 1 and any(c.isalpha() for m in counted.values() for c in m[1] + m[3]) and all(w in counted or p in first for w, p in plain.items()):
-        return {w: float(counted[w][2]) if w in counted else -1.0 for w in words}
+        return {w: float(counted[w][2]) if w in counted else first[plain[w]] for w in words}
     led = {w: _LED.match(p) for w, p in plain.items()}
     return {w: float(m[1]) for w, m in led.items()} if all(led.values()) else None
 
@@ -356,8 +459,11 @@ def _order(words: tuple[str, ...]) -> Order | None:
         bands = _bands(steps)
         at = bands or _numbered(steps) or _named(steps)
     if at is None:
+        plain = {w: text_key(w) for w in steps}
         turn = _in_turn(steps)
-        return Order(tuple(sorted(steps, key=turn.get)), beside, False, all(_LED.match(text_key(w)) for w in steps)) if turn and len(set(turn.values())) == len(steps) else None
+        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _marks(plain) or _romans(plain)
+        turn = turn or rank
+        return Order(tuple(sorted(steps, key=turn.get)), beside, False, all(_LED.match(text_key(w)) for w in steps), bool(rank)) if turn and len(set(turn.values())) == len(steps) else None
     if len(set(at.values())) < len(steps) or steps_say_little(steps, bands):
         return None
     return Order(tuple(sorted(steps, key=at.get)), beside, bands is None)
@@ -365,7 +471,7 @@ def _order(words: tuple[str, ...]) -> Order | None:
 
 def steps_say_little(steps: list[str], bands) -> bool:
     """Yes and No have no order that anyone needs, and neither do two bands."""
-    return bands is None and {text_key(s) for s in steps} <= {"yes", "no"}
+    return bands is None and {text_key(s) for s in steps} in ({"yes", "no"}, {"pass", "fail"}, {"passed", "failed"})
 
 
 def in_order(words) -> Order | None:
@@ -382,14 +488,20 @@ def in_order(words) -> Order | None:
     if found is None:
         return None
     spread = lambda some: tuple(w for s in some for w in groups[text_key(s)])
-    return Order(spread(found.steps), spread(found.beside), found.rating, found.listed)
+    return Order(spread(found.steps), spread(found.beside), found.rating, found.listed, found.ranked)
+
+
+_OTHER = re.compile(r"^other\b(?!.*\d)", re.IGNORECASE)
 
 
 def sort_words(words: list) -> list:
     """Answers in the order their words give, with those that are no answer
     last, and in the order of the alphabet where the words do not say."""
     found = in_order(tuple(words))
-    return sorted(words) if found is None else [*found.steps, *found.beside, *(w for w in words if not w.strip())]
+    rest = [] if found is not None or not all(isinstance(w, str) for w in words) else [w for w in words if _OTHER.match(w.strip())]
+    if rest:                                    # Bronze, Silver, Gold and Other
+        found = in_order(tuple(w for w in words if w not in rest))
+    return sorted(words) if found is None else [*found.steps, *rest, *found.beside, *(w for w in words if not w.strip())]
 
 
 SCALE_SAID = re.compile(r"[(\[]\s*(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s*[)\]]|\b(?:from|scale of)\s+(\d{1,2})\s+to\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s+scale\b", re.IGNORECASE)

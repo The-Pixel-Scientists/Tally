@@ -141,6 +141,12 @@ def fmt_n(v) -> str:
     return f"{v:,.0f}" if float(v).is_integer() or abs(v) >= COUNT_WHOLE_FROM else f"{v:,.1f}"
 
 
+def places_of_small(v: float) -> int:
+    """The decimals of a small figure in a table, or 0 for one that has the
+    usual three: 0.00312 and 0.000348 say more than 0.003 and 3.48e-04."""
+    return 2 - math.floor(math.log10(abs(v))) if 1e-5 <= abs(v) < 0.01 else 0
+
+
 def format_value(v, fmt: str = "num") -> str:
     """A table cell as the page shows it. The interface must follow the
     same rules, so the page, Word and Excel agree."""
@@ -174,6 +180,8 @@ def format_value(v, fmt: str = "num") -> str:
         return f"{v:,.{int(fmt[3:])}f}"
     if fmt == "auto" and whole and abs(v) < 1e15:
         return f"{v:,.0f}"
+    if fmt != "bf" and (places := places_of_small(v)):
+        return f"{v:.{places}f}"
     if v != 0 and abs(v) < 0.001 or fmt == "bf" and v >= 1e6:      # a Bayes factor can run to hundreds of digits
         return f"{v:.2e}"
     return f"{v:,.2f}" if abs(v) >= 100 else f"{v:.3f}"
