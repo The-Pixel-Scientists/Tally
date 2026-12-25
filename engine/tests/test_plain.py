@@ -457,3 +457,27 @@ def test_a_forecast_of_millions_has_no_pence(study):
     rng = np.random.default_rng(6)
     said = study(pd.DataFrame({"when": pd.date_range("2020-01-01", periods=60, freq="MS"), "sales": (3e7 + rng.normal(0, 2e6, 60)).round(2)})).run("smoothing", {}, series=["sales"], time=["when"])
     assert re.search(r"comes to about \d\d,\d{3},\d{3} for", said.plain()[0]) and not re.search(r"\d,\d{3}\.\d", said.plain()[0] + said.sentences()[0])
+
+
+def test_medians_and_odds_are_written_in_step_too(study):
+    rng = np.random.default_rng(1)
+    n = 200
+    df = pd.DataFrame({"sex": np.tile(["Woman", "Man"], n // 2), "rate": rng.normal(0.0020, 0.0004, n), "income": rng.normal(35000, 9000, n)})
+    df["later"] = df["rate"] * 1.2
+    df["share"] = df["income"] / 1e7 + rng.normal(0, 0.0004, n)
+    s = study(df)
+    assert re.search(r"Mdn = 0\.00\d\d.*Mdn = 0\.00\d\d", s.run("mann_whitney", vars=["rate"], by=["sex"]).sentences()[0])
+    assert re.search(r"Mdn = 0\.00\d\d.*Mdn = 0\.00\d\d", s.run("wilcoxon", first=["rate"], second=["later"]).sentences()[0])
+    said = s.run("bayes_ttest_independent", vars=["rate"], by=["sex"]).sentences()[0]
+    assert "0.00 " not in said, said
+    said = s.run("bayes_regression", dependent=["share"], covariates=["income"]).sentences()[0]
+    assert re.search(r"For each 1,000 more of income, share is about 0\.000\d+ higher", said), said
+
+
+def test_groups_as_spread_out_as_one_another_are_not_ranked_by_it(study):
+    rng = np.random.default_rng(9)
+    df = pd.DataFrame({"team": np.repeat(["North", "South"], 200), "score": rng.normal(50, 10, 400)})
+    df["wide"] = np.where(df["team"] == "North", df["score"] * 3, df["score"])
+    s = study(df)
+    assert "about as spread out in every group" in s.run("explore", vars=["score"], by=["team"]).plain()[0]
+    assert "The answers of “North” are the most spread out." in s.run("explore", vars=["wide"], by=["team"]).plain()[0]

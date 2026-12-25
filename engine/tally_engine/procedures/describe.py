@@ -473,15 +473,20 @@ def descriptives(ctx, slots, o):
 
 # ---------------------------------------------------------------- explore
 
+WIDER = 1.2             # times the smallest standard deviation, before one group is said to be the most spread out
+
+
 def spread_plain(name: str, rows: list[dict]) -> str:
     """What a measure's values look like, in everyday words (#275)."""
     if len(rows) > 1:
         top, low = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
-        wide = max(rows, key=lambda r: r["sd"] if r["sd"] == r["sd"] else -1)
+        several = [r for r in rows if r["sd"] == r["sd"]]            # one case has no spread
+        wide, least = (pick(several, key=lambda r: r["sd"], default={"sd": 0.0}) for pick in (max, min))
+        spread = (f" The answers of “{wide['group']}” are the most spread out." if wide["sd"] > WIDER * least["sd"] else " The answers are about as spread out in every group.") if len(several) > 1 and wide["sd"] > 0 else ""
         fig = in_step([r["sd"] for r in rows], [top["mean"], low["mean"]])
         if fig(top["mean"]) == fig(low["mean"]):
-            return f"On average, {name} was {fig(top['mean'])} in every group." + (f" The answers of “{wide['group']}” are the most spread out." if wide["sd"] > 0 else "")
-        return f"On average, {name} was highest for “{top['group']}” ({fig(top['mean'])}) and lowest for “{low['group']}” ({fig(low['mean'])}). The answers of “{wide['group']}” are the most spread out."
+            return f"On average, {name} was {fig(top['mean'])} in every group." + spread
+        return f"On average, {name} was highest for “{top['group']}” ({fig(top['mean'])}) and lowest for “{low['group']}” ({fig(low['mean'])}).{spread}"
     r = rows[0] if rows else {"mean": float("nan"), "median": float("nan"), "skew": float("nan")}
     lean = r.get("skew")
     lean = 0.0 if lean is None or lean != lean else lean

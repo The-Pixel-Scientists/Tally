@@ -15,7 +15,7 @@ from scipy.special import expit
 from .. import survey
 from ..datasets import Problem
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
-from ..results import Result, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
@@ -260,19 +260,6 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
         return "No single predictor was significant on its own."
     more = len(said) - limit
     return "Significant predictors: " + "; ".join(said[:limit]) + (f"; and {more} more" if more > 0 else "") + "."
-
-
-def a_step(x) -> tuple[float, str]:
-    """How much more of a predictor to speak of, and in words. One more, as
-    a year of age, unless one is nothing beside how far the cases differ, as
-    a pound of income (each 10,000 more), or more than all of it, as a share
-    from 0 to 0.2 (each 0.01 more). x: the predictor, case by case."""
-    sd = float(np.asarray(x, dtype="float64").std()) if x is not None else 1.0
-    if not np.isfinite(sd) or sd <= 0 or 0.1 <= sd < 100:
-        return 1.0, "each one more"
-    size = math.floor(math.log10(sd))
-    step = 10.0 ** size
-    return step, f"each {fmt_num(step, max(0, -size))} more"
 
 
 def taken(d, name: str):
@@ -1308,7 +1295,7 @@ def mediation(ctx, slots, o):
     res.plain((f"{'The' if kind == 'full' else 'Part of the'} link between {ctx.short(x, 40)} and {ctx.short(y, 40)} seems to run through {ctx.short(m, 40)}: cases higher on {ctx.short(x, 40)} tended to be {run(a)} on {ctx.short(m, 40)}, "
                f"and cases higher on {ctx.short(m, 40)} tended to be {run(b)} on {ctx.short(y, 40)}. That fits one thing leading to the next, and does not prove it.") if real
               else f"There is no clear sign that a link between {ctx.short(x, 40)} and {ctx.short(y, 40)} runs through {ctx.short(m, 40)}.")
-    res.sentence(f"The indirect effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} through {ctx.short(m, 40)} was {'significant' if real else 'not significant'}, a × b = {fmt_num(ind, 3)}, 95% bootstrap CI [{fmt_num(lo, 3)}, {fmt_num(hi, 3)}]. "
+    res.sentence(f"The indirect effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} through {ctx.short(m, 40)} was {'significant' if real else 'not significant'}, a × b = {fmt_effect(ind, 3)}, 95% bootstrap CI [{fmt_effect(lo, 3)}, {fmt_effect(hi, 3)}]. "
                  + (f"The direct effect {'remained significant' if significant(pc) else 'was no longer significant'} (c′ = {fmt_num(cp, 3)}, {fmt_p(pc)}), a pattern of {kind} mediation." if real else "There is no evidence of mediation."))
     if o["chart"]:
         pa, pb, pcc, pcp = path_rows
@@ -1323,7 +1310,7 @@ def mediation(ctx, slots, o):
                                  else f"No sign that {ctx.short(x, 40)} worked on {ctx.short(y, 40)} through {ctx.short(m, 40)}"),
                        description=(f"A path diagram: {ctx.short(x, 40)} to {ctx.short(m, 40)} (a = {fmt_num(pa['b'], 3)}, {fmt_p(pa['p'])}), {ctx.short(m, 40)} to {ctx.short(y, 40)} allowing for {ctx.short(x, 40)} "
                                     f"(b = {fmt_num(pb['b'], 3)}, {fmt_p(pb['p'])}), and the direct effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (c′ = {fmt_num(pcp['b'], 3)}, {fmt_p(pcp['p'])}). "
-                                    f"The indirect effect a × b is {fmt_num(ind, 3)}, 95% bootstrap interval {fmt_num(lo, 3)} to {fmt_num(hi, 3)}; the total effect c is {fmt_num(pcc['b'], 3)}."),
+                                    f"The indirect effect a × b is {fmt_effect(ind, 3)}, 95% bootstrap interval {fmt_effect(lo, 3)} to {fmt_effect(hi, 3)}; the total effect c is {fmt_effect(pcc['b'], 3)}."),
                        n=n))
     res.code = ctx.code_intro([x, m, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, m, y] + covs!r}].dropna()\na = smf.ols('{m} ~ {' + '.join([x] + covs)}', d).fit().params[{x!r}]\nb = smf.ols('{y} ~ {' + '.join([x, m] + covs)}', d).fit().params[{m!r}]\nprint('indirect effect', a * b)\n")
     return res

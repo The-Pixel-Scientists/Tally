@@ -82,6 +82,19 @@ def in_step(spreads, values=()):
     return lambda v: fmt_num(v, places)
 
 
+def a_step(x) -> tuple[float, str]:
+    """How much more of a predictor to speak of, and in words. One more, as
+    a year of age, unless one is nothing beside how far the cases differ, as
+    a pound of income (each 10,000 more), or more than all of it, as a share
+    from 0 to 0.2 (each 0.01 more). x: the predictor, case by case."""
+    sd = float(np.asarray(x, dtype="float64").std()) if x is not None else 1.0
+    if not np.isfinite(sd) or sd <= 0 or 0.1 <= sd < 100:
+        return 1.0, "each one more"
+    size = math.floor(math.log10(sd))
+    step = 10.0 ** size
+    return step, f"each {fmt_num(step, max(0, -size))} more"
+
+
 def fmt_effect(v, d: int = 2, about: float = 0.0, small: float | None = None) -> str:
     """An effect in a sentence, with d decimal places, or enough to tell it
     from none: a slope of -0.0034 a year is "-0.0034", not "0.00", and a
