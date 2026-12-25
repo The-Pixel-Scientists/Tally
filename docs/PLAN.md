@@ -21,7 +21,7 @@ Safety Evidence Centre's staff site. Its engine is reused, not rewritten.
 | --- | --- |
 | Engine (FastAPI, pandas, SciPy, statsmodels, scikit-learn) | Kept, as a package of its own |
 | 55 analyses in 11 families, each declared with the boxes and options its dialog needs | Kept; the interface draws dialogs from the same declarations |
-| Reference tests that compare every analysis with R | Kept as the release gate |
+| Reference tests that compare the analyses with R | Kept as the release gate |
 | Survey weights, strata and clusters, with design-based standard errors | Kept |
 | Data changes (compute, recode, select, merge, aggregate, restructure and more), each undoable | Kept |
 | Data check with one-click fixes | Kept |
@@ -66,7 +66,8 @@ This list was built early, in December 2026, and is in the test versions:
 
 ## Rules that carry over
 
-- Every analysis is checked against R before release.
+- An analysis is checked against R before release. Where it is not, its tests
+  check that it behaves as it should, and the guide says so.
 - The engine uses only permissively licensed libraries.
 - No value from a data file, no variable name and no file name goes into a
   log.

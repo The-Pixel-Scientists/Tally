@@ -1,6 +1,6 @@
 # engine/tests/reference
 
-The figures every analysis is checked against, and the R script that worked them out.
+The figures the analyses are checked against, and the R script that worked them out.
 
 - `make_reference.R`: makes the made-up data in `../data/` and runs each analysis on it in R, with the
   packages statisticians already trust for it (survey, car, lme4, survival, metafor and others, named at
