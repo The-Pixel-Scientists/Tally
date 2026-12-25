@@ -253,3 +253,31 @@ def written_once(read, names: list[str], rows: int) -> list[str]:
             break
         found.append(n)
     return found
+
+
+def section_rows(read, names: list[str], rows: int) -> list[int]:
+    """The rows that only name the part of the table under them, as a budget
+    has Staff, then its items, then Premises: something in the first column
+    and nothing in any other. read(name) gives a column with its missing
+    answers set aside.
+
+    People who sent a form back empty look a little like this. So the table
+    has to open with one, two never run together, no name comes twice, the
+    rows between them are filled, and there are at least twice as many of
+    those."""
+    if not 6 <= rows <= MOST or len(names) < 2:
+        return []
+    first = read(names[0])
+    if not first.notna().all():
+        return []
+    held = np.zeros(rows, dtype=int)
+    for n in names[1:]:
+        held += read(n).notna().to_numpy()
+        if held[0]:                         # most files are told here, by their first row
+            return []
+    at = np.flatnonzero(held == 0)
+    between = np.diff([*at, rows]) - 1
+    if len(at) < 2 or between.min() < 1 or rows - len(at) < 2 * len(at):
+        return []
+    said = first.iloc[at].astype(str).str.strip().str.casefold()
+    return [int(i) for i in at] if said.nunique() == len(at) else []

@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 13
+RULES = 14
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -879,6 +879,28 @@ def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
         fix={"label": "Fill each blank from above", "op": "fill_down", "args": {"vars": names}})]
 
 
+def _sections(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
+    """Rows that name a part of the table, and a button that makes them a variable."""
+    from .layout import section_rows
+    from .transforms import missing_mask
+
+    info = {v["name"]: v for v in variables}
+    if not variables or variables[0]["type"] != "text" or len(variables) > 200:
+        return []
+    read = lambda n: (col := df.one(n)).mask(missing_mask(col, info[n]))
+    at = section_rows(read, list(info), len(df))
+    if not at:
+        return []
+    first = variables[0]["name"]
+    names = [str(x) for x in read(first).iloc[at[:3]]]
+    return [_finding(
+        "sections", "fix", "Headings among the cases",
+        f"{_n(len(at), 'row')} hold{'s' if len(at) == 1 else ''} a name and nothing else, such as {_show(names[0][:40])} and {_show(names[1][:40])}, and {'names' if len(at) == 1 else 'name'} the rows below. "
+        "They count as cases until they are taken out. Give each row below its heading in a variable of its own, and the parts can be compared.",
+        [{"name": first, "note": f"{', '.join(x[:40] for x in names)}{' and so on' if len(at) > 3 else ''}"}],
+        cases=len(at), fix={"label": "Make the headings a variable", "op": "section_names", "args": {"var": first}})]
+
+
 def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     """Every finding for a file, the heaviest first. df: the file's table,
     or a Columns that reads it a batch of variables at a time."""
@@ -888,8 +910,9 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
     added = [] if waiting else _counted(df, meta, variables)
     named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
+    parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + named + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    findings = [] if waiting else _opening(meta) + added + named + parts + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

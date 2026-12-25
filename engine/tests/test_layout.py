@@ -275,3 +275,34 @@ def test_codes_typed_as_text_in_a_sheet_keep_their_noughts(tmp_path, monkeypatch
     assert out["phone"].dropna().tolist() == ["07700900123", "0208555123", "447700900456"] and out["id"].tolist() == df["id"].tolist() and out["case"].tolist() == df["case"].tolist()
     assert out["age"].tolist() == [34, 41, 9, 57, 62] and out["place"].tolist() == [1001, 1002, 1003, 1004, 1005]
     assert details["notes"] == ["“phone”, “id” and “case” hold codes that start with 0, such as 07700900123, so they were kept as text and no 0 was lost."]
+
+
+# ---------------------------------------------------------------- headings among the rows
+
+BUDGET = [["Item", "Budget", "Spent"], ["Staff"], ["Wages", 900, 850], ["Training", 60, 75], ["Premises"], ["Rent", 400, 400], ["Heating", 90, 130], ["Repairs", 50, 20], ["Travel"], ["Trains", 80, 60], ["Fuel", 40, 45]]
+
+
+def test_headings_among_the_rows_become_a_variable(study):
+    s = study(pd.DataFrame([[*r, *[None] * (3 - len(r))] for r in BUDGET[1:]], columns=BUDGET[0]))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert found["sections"]["cases"] == 3 and "“Staff” and “Premises”" in found["sections"]["detail"] and "numbers_as_text" not in found
+    fix = found["sections"]["fix"]
+    done = transforms.apply(s.files, s.meta["id"], fix["op"], fix["args"])
+    df = s.files.read_frame(done["meta"])
+    assert list(df.columns) == ["Section", "Item", "Budget", "Spent"] and df["Section"].tolist() == ["Staff"] * 2 + ["Premises"] * 3 + ["Travel"] * 2
+    assert df["Item"].tolist() == ["Wages", "Training", "Rent", "Heating", "Repairs", "Trains", "Fuel"] and df["Spent"].notna().all()
+    assert done["say"] == "3 headings taken out of the cases and put in Section, a new variable."
+    assert "sections" not in {f["id"] for f in quality.check(done["meta"], df)["findings"]}
+    with pytest.raises(Problem, match="No row of Item"):
+        transforms.apply(s.files, s.meta["id"], "section_names", {"var": "Item"})
+
+
+@pytest.mark.parametrize("rows", [
+    [["Ann", 3, 4], ["Bob", None, None], ["Cat", 3, 1], ["Dan", None, None], ["Eve", 4, 4], ["Flo", 3, 3], ["Gus", 1, 2], ["Hal", 1, 2]],                   # two who sent nothing back
+    [["Ann", None, None], ["Bob", None, None], ["Cat", 3, 1], ["Dan", 3, 3], ["Eve", 4, 4], ["Flo", 3, 3], ["Gus", 1, 2], ["Hal", 1, 2]],
+    [["Ann", None, None], ["Bob", 3, None], ["Cat", None, None], ["Dan", 3, 3], ["Eve", None, None], ["Flo", 3, 3], ["Gus", None, None], ["Hal", 1, 2]],
+    [["Item", None, None], ["Bob", 3, 3], ["Cat", 3, 1], ["Item", None, None], ["Eve", 1, 2], ["Flo", 3, 3], ["Gus", 2, 2], ["Hal", 1, 2]],
+])
+def test_people_who_said_nothing_are_no_headings(study, rows):
+    s = study(pd.DataFrame(rows, columns=["who", "a", "b"]))
+    assert "sections" not in {f["id"] for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
