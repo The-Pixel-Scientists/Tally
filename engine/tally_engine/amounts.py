@@ -494,6 +494,23 @@ def _flagged(answers: list[str]):
     return {a: n for a, (_, n) in marked.items()} | {a: _number(a) for a in answers if _BARE.match(a)}, ""
 
 
+_SIGNIFICANT = re.compile(rf"^(-?){_N}\s?(\*{{1,4}}|[†‡§]{{1,2}})$")
+
+
+def _with_stars(answers: list[str]):
+    """.62** and -.41*, as a paper marks what is significant or has a note
+    at its foot; and hotels of 3* and 5*, where every one has its star."""
+    marked = {a: m for a in answers if (m := _SIGNIFICANT.match(a))}
+    bare = {a: _number(a.lstrip("-")) * (-1 if a.startswith("-") else 1) for a in answers if re.match(r"^-?" + _BARE.pattern[1:], a)}
+    if not marked or len(marked) + len(bare) < 2:
+        return None
+    hotels = not bare and all(m[3] == "*" and m[2] in "1234567" for m in marked.values())
+    return {a: (-1 if m[1] else 1) * _number(m[2]) for a, m in marked.items()} | bare, "stars" if hotels else ""
+
+
+_AFTER_THE_FIRST = re.compile(r"^\+(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d(?:\.\d+)?)$")
+
+
 _PENCE = re.compile(rf"^(-?){_N}\s?(?:p|pence)$", re.I)
 
 
@@ -932,12 +949,14 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if len(answers) > 20 * LOOK and read(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
         return None
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
+    if any(t.startswith("+") for t in held.values()) and not re.search(r"\b(utc|gmt|(time ?)?zone|offset)\b", label, re.I):                 # +0:37 behind the winner is minutes and seconds
+        held = {a: f"{int(m[1] or 0)}:{int(m[2]):02}:{m[3]}" if (m := _AFTER_THE_FIRST.match(t)) else t for a, t in held.items()}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label))
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label), _with_stars)
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
