@@ -607,11 +607,19 @@ def beside_said(plan: dict, other_name: str, cases: int, matched: int, rows: int
 
 def look(files, meta: dict, o: dict) -> dict:
     """What adding the other file would do, for the dialog. Nothing changes."""
+    from . import later
+
     other = files.read_meta(str(o.get("other") or ""))
+    if o.get("how") == "later":
+        found = later.look(files, meta, other)
+        if not found:
+            raise Problem(f"{other['name']} does not look like a later download of this file.")
+        return {"shared": 0, "asks": [], "notes": found["notes"], "rows": found["rows"], "later": found}
     if (o.get("how") or "add_cases") == "add_cases":
         plan = line_up(meta, other, o, files.read_frame)
         rows = int(meta.get("rows") or 0) + int(other.get("rows") or 0)
-        return {"shared": len(plan.shared), "asks": plan.asks, "notes": plan.notes, "rows": rows}
+        same = later.look(files, meta, other)        # it may be these cases again, with more
+        return {"shared": len(plan.shared), "asks": plan.asks, "notes": plan.notes, "rows": rows, **({"later": same} if same else {})}
     plan = beside(meta, other, o)
     keys = plan["keys"]
     mine, theirs = files.read_frame(meta, keys), files.read_frame(other, keys)

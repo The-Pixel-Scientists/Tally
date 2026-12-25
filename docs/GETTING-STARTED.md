@@ -211,6 +211,30 @@ The data check points such questions out too, with a **Sort the answers** button
   you like: after a new wave is added, only answers not seen before are left to
   sort.
 
+### Downloading your answers again later
+
+Answers often keep coming in after you have started. Download them again, open
+the new file, and Tally says which of your files it looks like. Choose **Bring
+in what is new**, look over what will happen, then choose **Add**.
+
+- Only the new cases are added, below the ones you have. What you did to the
+  file is done to them too: ticks made, codes marked, answers sorted, scales and
+  bands worked out. Codes and bands stay as they were.
+- If someone has gone back and changed an answer, the later one is used. A
+  variable you typed values into stays as it is for the people already here, and
+  so does anything made from it, or drawn at random. Tally says when that leaves
+  a later answer out.
+- Nothing is taken away. A case or a variable the new download does not have
+  stays as it is.
+- Tally says what it could not do for the new cases, such as a weight, which has
+  to be worked out again.
+- Your Report stays. Its results say the file has changed: choose **Run again**.
+- **Undo** puts the file back.
+
+Cases are matched by a time, an ID or anything else that differs for each
+person, or by their order. The same people asked again are not taken for a later
+download, because their answers differ.
+
 ### Adding another file, such as a new wave
 
 Open both files, then choose **Change**, **Combine and reshape files**, **Add cases or variables from another

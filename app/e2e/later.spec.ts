@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// A form's answers downloaded again a week later: only the new people come
+// into the file already worked on, that work is done to them too, and the
+// Report runs again on them all, with the real engine.
+
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+
+import { settled } from './settled.ts';
+
+const USED = ['Bus', 'Train', 'Walking'];
+const row = (i: number) => `2025/11/${String(1 + Math.floor(i / 6)).padStart(2, '0')} 9:00:${10 + (i % 50)} am GMT,${['North', 'South'][i % 2]},"${(i >= 45 ? ['Scooter', 'Bus'] : USED.filter((_, k) => (i + k) % (k + 2) !== 0)).join(', ')}"`;
+const csv = (people: number) => ['Timestamp,Region,Which of these do you use?', ...Array.from({ length: people }, (_, i) => row(i))].join('\n');
+
+test('a later download brings only what is new into the file already worked on', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  const clean = async () => {
+    await settled(page);
+    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => `${v.id} ${v.nodes[0]?.html}`)).toEqual([]);
+  };
+  const open = (name: string, people: number) => page.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(csv(people)) });
+
+  await open('e2e weekly.csv', 40);
+  await expect(page.getByRole('heading', { name: 'e2e weekly', level: 1 })).toBeVisible();
+  await page.getByRole('tab', { name: /^Data check/ }).click();
+  await page.getByRole('button', { name: 'Make a tick for each answer' }).click();
+  await expect(page.getByText(/now has a tick for each of 3 answers/)).toBeVisible();
+  await page.keyboard.press('Control+2');
+  await page.getByRole('button', { name: /^Describe/ }).click();
+  await page.getByRole('button', { name: /^Add a variable to/ }).first().click();
+  await page.getByRole('option', { name: /Add all 3/ }).click();
+  await page.keyboard.press('Tab');
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Multiple response' }).click();
+  await expect(page.getByRole('article', { name: 'Multiple response' })).toBeVisible();
+
+  await open('e2e weekly later.csv', 60);
+  await expect(page.getByText('This looks like e2e weekly, downloaded again later')).toBeVisible();
+  await clean();
+  await page.getByRole('button', { name: 'Bring in what is new' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('radio', { name: /^Only what is new in it/ })).toBeChecked();
+  await expect(dialog.getByText('20 new cases are added below the 40 that are here already, and the file will have 60.')).toBeVisible();
+  await expect(dialog.getByText('Nobody here had given this answer before: “Scooter”.')).toBeVisible();
+  await clean();
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'e2e weekly', level: 1 })).toBeVisible();
+  await expect(page.getByText(/20 new cases brought in/)).toBeVisible();
+
+  await page.keyboard.press('Control+3');
+  await page.getByRole('button', { name: /^Run again/ }).first().click();
+  await expect(page.getByRole('article', { name: 'Multiple response' }).getByRole('row', { name: /^Scooter 15/ })).toBeVisible();
+});

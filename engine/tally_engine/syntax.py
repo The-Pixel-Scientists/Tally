@@ -20,7 +20,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from .datasets import NAME_RE, Problem, apply_missing, build_variables, clean_name, code_key, count_answers, missing_mask, once_trimmed, safe_var_name
+from .datasets import NAME_RE, Problem, apply_missing, build_variables, clean_name, code_key, count_answers, missing_mask, numbers_for, once_trimmed, safe_var_name
 from .expressions import FormulaError, evaluate, parse
 from .expressions import mask as formula_mask
 
@@ -1158,9 +1158,15 @@ class Work:
             free = int(v["type"] == "text" and blank and not down and s.isna().any())
             shifted += [target] * free
             coded = {x: float(i) for i, x in enumerate(valid + codes, 1 + free)}
-            labels = v.get("values") or {}
-            self.put(self.new_name(target), s.map(coded).astype("float64"), label=v.get("label") or name, measure="nominal", decimals=0,
-                     values={code_key(i): labels.get(code_key(x), code_key(x)) for x, i in coded.items()}, missing=[coded[x] for x in codes])
+            labels, new = v.get("values") or {}, self.new_name(target)
+            values = {code_key(i): labels.get(code_key(x), code_key(x)) for x, i in coded.items()}
+            if was := (first(new) if (first := self.meta.get("as_first")) else None):       # done again on a later download (later.py)
+                change = numbers_for(values, was)
+                coded = {x: change[i] for x, i in coded.items()}
+                values = {code_key(change[float(c)]): label for c, label in values.items()}
+            self.put(new, s.map(coded).astype("float64"), label=v.get("label") or name, measure="nominal", decimals=0,
+                     values=values, missing=[coded[x] for x in codes])
+            self.variables[new]["numbered"] = {**(was or {}), **values}
         return f"{several(len(into))} made: the answers in order as codes, with the old answers as labels." + (
             f" Blank texts stay blank, and 1 is left free for them in {listed(shifted)}, so the codes are SPSS's." if shifted else "")
 
