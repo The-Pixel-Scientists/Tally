@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from tally_engine import chooser
-from tally_engine.happened import answered_of, happened_of, treated_of, yes_of
+from tally_engine.happened import answered_of, control_of, happened_of, treated_of, yes_of
 
 
 @pytest.mark.parametrize("name,answers,what", [
@@ -57,3 +57,12 @@ def test_how_long_so_far_is_not_averaged_as_if_it_were_over(study):
     assert not chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Spend"], "groups": ["Plan"]})
     leave = study(d.rename(columns={"Tenure (months)": "Days", "Churned": "Status"}).assign(Status=np.where(d["Churned"] == "Yes", "Approved", "Rejected")))
     assert not chooser.cautions(leave.files, leave.meta, "groups", {"outcome": ["Days"], "groups": ["Plan"]}), "a leave request approved is not a thing still going on"
+
+
+@pytest.mark.parametrize("answers,what", [
+    (["Drug A", "Drug B", "Placebo"], "Placebo"), (["Current", "Former", "Never"], "Never"), (["Healthy weight", "Obese", "Overweight"], "Healthy weight"), (["Course", "Usual care"], "Usual care"),
+    (["Cancer", "No cancer"], "No cancer"), (["No", "Yes"], "No"), (["Better", "No change", "Worse"], "No change"), (["Man", "Non-binary", "Woman"], None), (["Agree", "Disagree", "No opinion"], None),
+    (["North", "South"], None), (["None of these", "Bus", "Train"], None), (["None", "Primary", "Secondary"], "None")])
+def test_which_group_the_rest_are_measured_against(answers, what):
+    i = control_of(answers)
+    assert (None if i is None else answers[i]) == what

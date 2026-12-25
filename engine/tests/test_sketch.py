@@ -111,6 +111,7 @@ def study_frame():
     df["effect"], df["error"] = np.nan, np.nan
     df.loc[:11, "effect"], df.loc[:11, "error"] = rng.normal(0.3, 0.3, 12), rng.uniform(0.1, 0.3, 12)
     df.loc[df.index % 9 == 0, "income"] = np.nan
+    df["arm"] = np.random.default_rng(6).choice(["Drug A", "Nobody's drug", "Placebo"], len(df))
     return df
 
 
@@ -298,3 +299,13 @@ def test_the_lines_follow_the_options(files, frame):
     assert "# Not in these lines: the direction looked for" in out.result["code"]
     out, said = printed("meta_analysis", {"exp": True}, effect=["effect"], se=["error"])
     assert says(said, out.table('Pooled')['rows'][0]['est'])
+
+
+def test_a_model_is_against_the_placebo_and_its_lines_too(files, frame):
+    """The placebo comes last in the alphabet, and it is what the drugs are measured against."""
+    given = frame.assign(arm=frame["arm"].replace("Placebo", "The hospital's usual care"))
+    for proc, outcome, table in (("regression_linear", "score1", "Coefficients"), ("regression_logistic", "satisfied", "Coefficients")):
+        out = Study(files, given).run(proc, dependent=[outcome], covariates=["age"], factors=["arm"])
+        rows = out.table(table)["rows"]
+        assert {r["term"] for r in rows} == {"(Intercept)", "age", "arm: Drug A", "arm: Nobody's drug"}
+        same_model(rows, shown(out, given)[1]["model"], 2e-3)

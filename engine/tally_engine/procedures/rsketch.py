@@ -84,6 +84,8 @@ class Lines:
         for n in names:
             order = self.ctx.worded.get(n)
             self.add(f"df${name(n)} <- factor(df${name(n)}{', levels = ' + vector(order) if order else ''})")
+            if n in self.ctx.against:
+                self.add(f"df${name(n)} <- relevel(df${name(n)}, ref = {value(str(plain_code(self.ctx.against[n])))})")
 
     def complete(self, *names: str) -> None:
         self.add(f"df <- df[complete.cases(df[{vector(names)}]), ]")

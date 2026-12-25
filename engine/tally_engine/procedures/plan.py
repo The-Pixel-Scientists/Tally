@@ -467,5 +467,5 @@ def propensity(ctx, slots, o):
     use = [t_name] + covs + factors + ([out_name] if out_name else [])
     res.unsaid.append("the matching, and what follows from it")
     res.code = ctx.code_intro(use) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={use!r}).copy()\nd['treated'] = (d[{t_name!r}] == {target(df[t_name], t)}).astype(int)\n"
-                                      f"d['score'] = smf.logit('treated ~ {terms(covs, factors)}', d).fit().predict()\nprint(d.groupby('treated')['score'].describe())\n")
+                                      f"d['score'] = smf.logit('treated ~ {terms(covs, factors, ctx.against)}', d).fit().predict()\nprint(d.groupby('treated')['score'].describe())\n")
     return res

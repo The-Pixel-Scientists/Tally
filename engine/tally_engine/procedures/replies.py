@@ -190,7 +190,7 @@ def nonresponse(ctx, slots, o):
         + (f"d = d[d[{start!r}] > 0]\n" if start else "")
         + f"d['answered'] = (d[{name!r}] == {target(df[name], answered)}).astype(int)\n"
         f"d['base'] = {f'd[{start!r}] / d[{start!r}].mean()' if start else '1.0'}\n"
-        f"d['chance'] = smf.glm('answered ~ {terms(covs, factors)}', d, family=sm.families.Binomial(), freq_weights=d['base']).fit().predict().round({FIGURES})\n"
+        f"d['chance'] = smf.glm('answered ~ {terms(covs, factors, plain.against)}', d, family=sm.families.Binomial(), freq_weights=d['base']).fit().predict().round({FIGURES})\n"
         + (f"edges = d['chance'].quantile([k / {int(o['groups'])} for k in range(1, {int(o['groups'])})]).round({FIGURES}).drop_duplicates()\n"
            "d['group'] = edges.searchsorted(d['chance'], side='left')\n"
            + (f"# This leaves out the joining of groups in which fewer than {LEAST} answered, so its weights are not quite the ones here. Copy script gives the ones here.\n" if joined else "")

@@ -6,6 +6,7 @@ what every analysis shares is done here."""
 
 from __future__ import annotations
 
+import json
 import re
 
 from . import plain_code
@@ -23,9 +24,12 @@ def target(values, chosen) -> str:
     return literal(values[chosen].iloc[0])
 
 
-def terms(covs: list[str], factors: list[str]) -> str:
-    """The predictors of a model as a formula has them."""
-    return " + ".join(covs + [f"C({x})" for x in factors])
+def terms(covs: list[str], factors: list[str], against: dict = {}, r: bool = False) -> str:        # noqa: B006 — read, never written
+    """The predictors of a model as a formula has them. against: the group
+    each factor's others are compared with, where it is not the first."""
+    code = lambda x: re.sub("'", r"\\u0027", json.dumps(v, ensure_ascii=False)) if isinstance(v := plain_code(against[x]), str) else literal(against[x])
+    one = lambda x: (f"relevel(factor({x}), ref = {json.dumps(str(plain_code(against[x])), ensure_ascii=False)})" if r else f"C({x}, Treatment({code(x)}))") if x in against else f"{'factor' if r else 'C'}({x})"
+    return " + ".join(covs + [one(x) for x in factors])
 
 
 def clustered(cluster: str | None) -> str:
@@ -33,15 +37,15 @@ def clustered(cluster: str | None) -> str:
     return f"cov_type='cluster', cov_kwds={{'groups': pd.factorize(d[{cluster!r}])[0]}}" if cluster else ""
 
 
-def clustered_sketch(y: str, event: str | None, covs: list[str], factors: list[str], cluster: str, slope: str | None, family: str) -> str:
+def clustered_sketch(y: str, event: str | None, covs: list[str], factors: list[str], cluster: str, slope: str | None, family: str, against: dict = {}) -> str:        # noqa: B006 — read, never written
     """A mixed model of a yes-or-no answer or a count, which statsmodels has
     not got by maximum likelihood: the likelihood written out, averaged over
     a grid of what the clusters' own effects might be. In R it is one line."""
     each = {"logit": "y * eta - np.logaddexp(0, eta)", "poisson": "y * eta - np.exp(eta) - gammaln(y + 1)",
             "negbin": "gammaln(y + size) - gammaln(size) - gammaln(y + 1) + size * np.log(size) + y * eta - (y + size) * np.logaddexp(eta, np.log(size))"}[family]
-    shape = terms(covs, factors) or "1"
+    shape = terms(covs, factors, against) or "1"
     left = f"({y} == {event})" if event is not None else y
-    r = f"{left} ~ {shape.replace('C(', 'factor(')} + ({slope or 1} | {cluster}), data = df, "
+    r = f"{left} ~ {terms(covs, factors, against, r=True) or "1"} + ({slope or 1} | {cluster}), data = df, "
     r = f"glmmTMB::glmmTMB({r}family = nbinom2)" if family == "negbin" else f"lme4::glmer({r}family = {'binomial' if family == 'logit' else 'poisson'}{'' if slope else ', nAGQ = 25'})"
     return f"""# In R: {r}
 import patsy

@@ -263,7 +263,7 @@ def cox(ctx, slots, o):
 
         res.chart(told(forest_chart("Hazard ratios with 95% confidence intervals", [{"label": x["term"], "est": x["exp"], "lo": x["exp_lo"], "hi": x["exp_hi"]} for x in rows if x["exp_hi"] < 1e6], x_label="Hazard ratio (log scale)", ref=1.0, log=True),
                        **ratio_words(rows, "Hazard ratio", "the hazard of the event", n)))
-    res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == {target(df[e_name], event)}).astype(int)\n{large_units(df, covs)}print(smf.phreg('{t_name} ~ {terms(covs, factors)}', d, status=status, ties='efron').fit().summary())\n"
+    res.code = ctx.code_intro([t_name, e_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df[{[t_name, e_name] + covs + factors!r}].dropna()\nstatus = (d[{e_name!r}] == {target(df[e_name], event)}).astype(int)\n{large_units(df, covs)}print(smf.phreg('{t_name} ~ {terms(covs, factors, ctx.against)}', d, status=status, ties='efron').fit().summary())\n"
     return res
 
 

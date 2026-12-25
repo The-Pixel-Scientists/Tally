@@ -14,7 +14,7 @@ from scipy.special import expit
 
 from .. import survey
 from ..datasets import Problem
-from ..happened import yes_of
+from ..happened import control_of, yes_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
 from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
@@ -24,7 +24,7 @@ from .describe import weights_note
 CAT = ("nominal", "ordinal")
 NUM = ("scale", "ordinal")
 PREDICTORS = [Slot("covariates", "Predictors that are measures", measures=NUM, min=0, max=None, hint="Numbers, such as age or a score"),
-              Slot("factors", "Predictors that are groups", measures=CAT, types=("number", "text"), min=0, max=None, most=50, hint="Categories, such as region; each is compared with its first group")]
+              Slot("factors", "Predictors that are groups", measures=CAT, types=("number", "text"), min=0, max=None, most=50, hint="Categories, such as region; each is compared with its control, such as Placebo or Never, or else its first group")]
 R2_CUTS = (0.02, 0.13, 0.26)
 
 
@@ -495,7 +495,7 @@ def regression_linear(ctx, slots, o):
             res.chart(predicted_line(ctx, d, f, df, w, c, lambda e: e, int(n), what=f"predicted {ctx.short(y_name, 40)}", outcome=f"The model's average {ctx.short(y_name, 40)}", uses_t=True))
     used = [y_name] + covs + factors + fixed + ([cluster] if cluster else [])
     errors = clustered(cluster) + ", use_t=True" if cluster else "cov_type='HC1', use_t=True" if ctx.weighted else "cov_type='HC3', use_t=True" if robust else ""
-    res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nmodel = smf.{'wls' if ctx.weighted else 'ols'}('{y_name} ~ {terms(covs, factors + fixed)}', data=d{', weights=w[d.index]' if ctx.weighted else ''}).fit({errors})\n"
+    res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nmodel = smf.{'wls' if ctx.weighted else 'ols'}('{y_name} ~ {terms(covs, factors + fixed, ctx.against)}', data=d{', weights=w[d.index]' if ctx.weighted else ''}).fit({errors})\n"
                                        "print(model.summary())" + ("  # Tally's standard errors are the survey kind, a little different from these" if ctx.weighted else "") + "\n")
     return res
 
@@ -678,7 +678,7 @@ def regression_logistic(ctx, slots, o):
         res.save = to_save(df, f"{ctx.short(y_name)} is “{yes}”", f.mu, y, "Predicted chance that")
     used = [y_name] + covs + factors + fixed + ([cluster] if cluster else [])
     res.code = ctx.code_intro(used) + (f"import statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\nd['outcome'] = (d[{y_name!r}] == {target(df[y_name], y == 1)}).astype(int)\n" + (without_flat_groups("outcome", fixed, "logit") if left_out else "")
-                                       + f"model = smf.logit('outcome ~ {terms(covs, factors + fixed)}', data=d).fit({clustered(cluster)})\nprint(model.summary())\nprint(np.exp(model.params))  # odds ratios\n")
+                                       + f"model = smf.logit('outcome ~ {terms(covs, factors + fixed, ctx.against)}', data=d).fit({clustered(cluster)})\nprint(model.summary())\nprint(np.exp(model.params))  # odds ratios\n")
     return res
 
 
@@ -811,7 +811,7 @@ def glm(ctx, slots, o):
     used = [y_name] + covs + factors + fixed + ([exposure] if exposure else []) + ([cluster] if cluster else [])
     exposed = f", exposure=d[{exposure!r}]" if exposure else ""
     res.code = ctx.code_intro(used) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={used!r})\n" + (without_flat_groups(y_name, fixed, fam) if left_out else "") + (
-        large_units(df, covs) + f"model = smf.negativebinomial('{y_name} ~ {terms(covs, factors + fixed)}', data=d{exposed}).fit(maxiter=500)" if fam == "negbin" else f"model = smf.glm('{y_name} ~ {terms(covs, factors + fixed)}', data=d, family=sm.families.{sm_family}{exposed}).fit({clustered(cluster)})") + "\nprint(model.summary())" + (
+        large_units(df, covs) + f"model = smf.negativebinomial('{y_name} ~ {terms(covs, factors + fixed, ctx.against)}', data=d{exposed}).fit(maxiter=500)" if fam == "negbin" else f"model = smf.glm('{y_name} ~ {terms(covs, factors + fixed, ctx.against)}', data=d, family=sm.families.{sm_family}{exposed}).fit({clustered(cluster)})") + "\nprint(model.summary())" + (
         "  # Tally's clustered standard errors are those of R's sandwich package, a little different from these" if cluster and fam in ("gamma", "probit") else "") + "\n"
     return res
 
@@ -824,7 +824,7 @@ FEW_CLUSTERS = "The sample has too few clusters to test a model with this many c
 @procedure(
     "regression_multinomial", "predict", "Multinomial logistic regression", "Which things predict an outcome with three or more unordered categories?",
     slots=[Slot("dependent", "Outcome (categories)", measures=CAT, types=("number", "text"), most=12)] + PREDICTORS,
-    options=[Opt("reference", "Reference category (empty: the first)", "text", "", levels_of="dependent"), Opt("chart", "Chart of the relative risk ratios", "check", True),
+    options=[Opt("reference", "Reference category (empty: one such as None or Placebo, or the first)", "text", "", levels_of="dependent"), Opt("chart", "Chart of the relative risk ratios", "check", True),
              Opt("predicted", "Predicted chance of each category across each measure, with 95% bands", "check", False, hint=PREDICTED_HINT + " For an outcome of up to eight categories.")],
     about="Each outcome category is compared with a reference category; the ratios are relative risk ratios. With a survey weight the standard errors allow for the weighting and the file's strata and clusters.",
     one_of=ONE_PREDICTOR,
@@ -841,12 +841,14 @@ def regression_multinomial(ctx, slots, o):
         raise Problem(f"{ctx.short(y_name)} has {len(levels)} categories among the cases used; with two, use binary logistic regression.")
     if len(levels) > 12:
         raise Problem(f"{ctx.short(y_name)} has {len(levels)} categories, which is too many for this model. Combine some first.")
-    refl = levels[0]
+    refl = levels[control_of([ctx.vlabel(y_name, l) for l in levels]) or 0]
     if o["reference"].strip():
         match = [l for l in levels if o["reference"].strip().lower() in (str(l).lower(), ctx.vlabel(y_name, l).lower())]
         if not match:
             raise Problem(f"{ctx.short(y_name)} has no category “{o['reference']}”.")
         refl = match[0]
+    elif refl != levels[0]:
+        ctx.against[y_name] = refl
     order = [refl] + [l for l in levels if l != refl]
     codes = df[y_name].map({l: i for i, l in enumerate(order)}).to_numpy()
     d = build_design(ctx, df, factors=factors, covariates=covs)
@@ -918,7 +920,7 @@ def regression_multinomial(ctx, slots, o):
               + (f"What is linked with it more clearly than chance would give: {in_a_line(linked)}.{may_be_chance(pm)}" if linked else "No single thing in the model has a link clearer than chance would give."))
     res.sentence(fit_text + f", and put {right:.1f}% of cases in the right category. "
                  + ("Compared with “" + ctx.vlabel(y_name, refl) + "”, significant predictors were: " + "; ".join(sig[:6]) + (f"; and {len(sig) - 6} more." if len(sig) > 6 else ".") if sig else "No single predictor was significant on its own."))
-    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].map({{{', '.join(f'{literal(l)}: {i}' for i, l in enumerate(order))}}})  # 0 is the category the others are compared with\nprint(smf.mnlogit('outcome ~ {terms(covs, factors)}', data=d).fit().summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].map({{{', '.join(f'{literal(l)}: {i}' for i, l in enumerate(order))}}})  # 0 is the category the others are compared with\nprint(smf.mnlogit('outcome ~ {terms(covs, factors, ctx.against)}', data=d).fit().summary())\n"
     return res
 
 
@@ -1092,9 +1094,9 @@ def mixed(ctx, slots, o):
         res.chart(coefficient_chart(rows, ctx.short(y_name), n))
     if o["save"]:
         res.save = to_save(df, ctx.short(y_name), mixed_predicted(f, y, d.X, pd.factorize(groups)[0], df[slope].to_numpy(dtype="float64") if slope else None), y)
-    shape = terms(covs, factors) or "1"
+    shape = terms(covs, factors, ctx.against) or "1"
     res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r})\nmodel = smf.mixedlm('{y_name} ~ {shape}', data=d, groups=d[{cluster!r}]{', re_formula=' + repr('~' + slope) if slope else ''}).fit(reml={o['reml']}{", method=['powell', 'lbfgs']" if slope else ", method='bfgs', gtol=1e-8"})\nprint(model.summary())  # Tally's standard errors are lme4's, a little different from these\n" + (
-        f"# With an effect that varies, statsmodels can stop short of the answer. In R, lme4 gives Tally's figures:\n#   lmer({y_name} ~ {shape.replace('C(', 'factor(')} + ({slope} | {cluster}), data = df, REML = {str(o['reml']).upper()})\n" if slope else "")
+        f"# With an effect that varies, statsmodels can stop short of the answer. In R, lme4 gives Tally's figures:\n#   lmer({y_name} ~ {terms(covs, factors, ctx.against, r=True) or '1'} + ({slope} | {cluster}), data = df, REML = {str(o['reml']).upper()})\n" if slope else "")
     return res
 
 
@@ -1159,7 +1161,7 @@ def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o):
                        **ratio_words(rows, ratio_name, f"the odds of “{yes}”" if fam == "logit" else outcome, n)))
     if o["save"]:
         res.save = to_save(df, outcome, f.mu, y, "Predicted chance that" if fam == "logit" else "Predicted")
-    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + clustered_sketch(y_name, target(df[y_name], y == 1) if fam == "logit" else None, covs, factors, cluster, slope, "poisson" if fam == "negbin" and f.spread is None else fam)
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + clustered_sketch(y_name, target(df[y_name], y == 1) if fam == "logit" else None, covs, factors, cluster, slope, "poisson" if fam == "negbin" and f.spread is None else fam, ctx.against)
     return res
 
 
@@ -1248,7 +1250,7 @@ def gee(ctx, slots, o):
                            **ratio_words(rows, ratio_name, ctx.short(y_name), len(df))))
         else:
             res.chart(coefficient_chart(rows, ctx.short(y_name), len(df)))
-    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
+    res.code = ctx.code_intro([y_name] + covs + factors + [cluster]) + f"import statsmodels.api as sm\nimport statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors + [cluster]!r}).sort_values({cluster!r}, kind='stable')\nmodel = smf.gee('{y_name} ~ {terms(covs, factors, ctx.against)}', groups={cluster!r}, data=d, family=sm.families.{type(family).__name__}(), cov_struct=sm.cov_struct.{type(struct).__name__}({'grid=True' if o['structure'] == 'ar1' else ''})).fit(maxiter=200)\nprint(model.summary())\n"
     return res
 
 
