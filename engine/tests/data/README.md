@@ -13,6 +13,8 @@ person, survey or grant is in any of these files.
   together, written by `../reference/make_r_files.R`.
 - `old.xls`: a workbook of two made-up sheets, one with merged cells and a total, saved by LibreOffice Calc as
   Excel 97 to 2003 does.
+- `saved-by-0.1.0.tally`: a project of `study.csv` with a result from each of 44 analyses, saved with the first
+  Tally there was (the `v0.1.0` tag), so a change that stops an old project from opening is found here.
 - `clinic.db`: an SQLite database of two made-up tables and a saved query.
 - `study50.ods`: the first 50 cases of `study.csv`, saved by LibreOffice Calc, so the OpenDocument
   reader is tested on the layout a real spreadsheet program writes.

@@ -8,7 +8,7 @@ import zipfile
 
 import pytest
 
-from conftest import data
+from conftest import DATA, data
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
 
 
@@ -334,3 +334,28 @@ def test_the_changes_in_a_project_are_checked_on_the_way_in(client, tmp_path):
     assert set(one) == {"id", "op", "say", "at"} and one["id"] != "../../x" and len(one["say"]) == 2000 and one["at"] == ""
     assert opened([{"say": "Made x.", "by": "assistant"}])[0]["by"] == "assistant"
     assert len(opened([{"say": f"Step {i}"} for i in range(1200)])) == 1000
+
+
+# Figures that are found by searching, and are now found more closely than the first Tally found them.
+CLOSER = {"mixed": 1e-4, "regression_ordinal": 1e-4}
+
+
+def test_a_project_the_first_tally_saved_opens_and_gives_the_same_figures(client):
+    opened = client.post("/files/open", json={"path": str(DATA / "saved-by-0.1.0.tally")})
+    assert opened.status_code == 200, opened.text
+    url = f"/files/{opened.json()['file']['id']}"
+    held = [r for r in client.get(f"{url}/output").json()["results"] if r.get("procedure")]
+    assert len(held) == 44 and client.get(f"{url}/output/changed").json()["changed"] == {}
+    for was in held:
+        now = client.post(f"{url}/run", json={"procedure": was["procedure"], "spec": was["spec"]})
+        assert now.status_code == 200, (was["procedure"], now.text)
+        tables = {b.get("title"): b["rows"] for b in now.json()["result"]["blocks"] if b.get("rows") is not None}
+        for b in was["blocks"]:
+            if b.get("rows") is None or not b.get("columns"):
+                continue
+            rows = tables[b.get("title")]
+            assert len(rows) == len(b["rows"]), (was["procedure"], b.get("title"))
+            for before, after in zip(b["rows"], rows):
+                for k, v in before.items():
+                    if isinstance(v, (int, float)) and not k.startswith("_"):
+                        assert after[k] == pytest.approx(v, rel=CLOSER.get(was["procedure"], 1e-5), abs=1e-9), (was["procedure"], b.get("title"), k)
