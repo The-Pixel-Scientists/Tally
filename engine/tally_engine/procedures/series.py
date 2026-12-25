@@ -84,6 +84,12 @@ def by_the_file(res, ctx, slots) -> None:
 SPACING = {"day": (1, 1, 7, "D"), "week": (7, 7, 52, "W"), "month": (28, 31, 12, "M"), "quarter": (89, 92, 4, "Q"), "year": (365, 366, 0, "Y")}
 
 
+def season(unit: str, when: pd.Series) -> int:
+    """How many periods make a season. A week of days is five of them where
+    no date is a Saturday or a Sunday."""
+    return 5 if unit == "day" and bool((pd.to_datetime(when).dt.weekday < 5).all()) else SPACING[unit][2]
+
+
 def spacing(when: pd.Series) -> tuple[str, int] | None:
     """What the periods of these dates are, by the commonest gap from one to
     the next, and how many of them have no row between the first and the last."""

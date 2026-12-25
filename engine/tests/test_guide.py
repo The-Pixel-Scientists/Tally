@@ -383,6 +383,19 @@ def test_a_number_to_weight_by_opens_its_bands(files):
     assert "cuts" not in spent["values"], "only the person knows where a census cuts an amount"
 
 
+@pytest.mark.parametrize("freq", ["7D", "MS", "QS", "YS"])
+def test_dates_already_a_week_or_more_apart_are_the_periods(files, freq):
+    """Three shops' figures for each month were added up by week, with a nought for each week between."""
+    when = pd.date_range("2015-01-01", periods=36, freq=freq)
+    df = pd.DataFrame([(w, shop, 100.0 + i) for i, w in enumerate(when) for shop in "abc"], columns=["When", "Shop", "Sales"])
+    for rows in (df, df[:3 * 9]):
+        s = Study(files, rows.reset_index(drop=True))
+        (c,) = chooser.cautions(files, s.meta, "series", {"series": ["Sales"], "time": ["When"]})
+        assert "every" not in c["fix"]
+        got = files.read_frame(after(files, s.meta, c))
+        assert len(got) == len(rows) / 3 and (got["Sales_sum"] >= 300).all()
+
+
 def test_a_date_for_each_visit_is_added_up_by_month_with_none_skipped(files):
     """Gifts come on any day, so a figure a day goes up and down by who came: a month's worth is what can be followed."""
     rng = np.random.default_rng(15)
@@ -407,7 +420,7 @@ def test_the_season_comes_from_the_dates(files):
     """Twelve is right for months. A figure a day was fitted a season of 12 days."""
     n = 60
     y = np.arange(n) + 10 * np.sin(np.arange(n)) + np.random.default_rng(16).normal(0, 1, n)
-    for freq, season in (("D", 7), ("B", 7), ("W", 52), ("MS", 12), ("QS", 4), ("YS", 0)):
+    for freq, season in (("D", 7), ("B", 5), ("W", 52), ("MS", 12), ("QS", 4), ("YS", 0)):
         s = Study(files, pd.DataFrame({"when": pd.date_range("1960-01-01", periods=n, freq=freq), "y": y}))
         found = {x["procedure"]: x for x in chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})}
         assert found["smoothing"]["options"]["period"] == season and "refused" not in found["smoothing"], freq

@@ -905,7 +905,7 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     for s in found:
         if unit and any(o.id == "period" for o in procs[s["procedure"]].options):
-            s["options"]["period"] = series.SPACING[unit][2]
+            s["options"]["period"] = series.season(unit, col)
 
 
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -928,8 +928,11 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     what, when = (variables[n].get("label") or n for n in (name, time))
     every = ""
     if variables[time]["type"] == "date":           # visits and sales come on any day, so what goes up and down is a week or a month of them
-        span = (pd.to_datetime(d[time]).max() - pd.to_datetime(d[time]).min()).days
+        days = pd.Series(pd.to_datetime(d[time]).dt.normalize().unique()).sort_values()
+        span, apart = (days.max() - days.min()).days, days.diff().dt.days.dropna()
         every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else ""
+        if every and (apart.median() >= (28 if every == "month" else 7) or (apart == 7).mean() > 0.8):
+            every = ""                              # one date a week, a month or a quarter already: those are the periods, and any between would be made up
     one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
     rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""

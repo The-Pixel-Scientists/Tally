@@ -539,8 +539,13 @@ def _years_last(got: pd.DataFrame, way: str) -> bool:
     through the days of the month; and 1.2.10 is a heading's number as soon
     as a date, unless one of the others has a day past the 12th."""
     first, last = pd.to_numeric(got[0]), pd.to_numeric(got[3])
-    if last.max() <= 31 and first.nunique() < last.nunique():
-        return False
+    if last.max() <= 31:
+        few, many = first.nunique(), last.nunique()
+        if few < many or few == many and got[1].eq("-").all():
+            return False
+        # A figure for each month or quarter is on the same day of every one: 23-01-01, 23-02-01.
+        if many == 1 and len(got) >= 3 * few and (last.iloc[0] == 1 or got[1].eq("-").all()):
+            return False
     return way != "either" or bool(got[1].eq("/").all())
 
 

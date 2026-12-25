@@ -84,6 +84,8 @@ def test_the_data_check_offers_it_and_the_guide_too(files):
     (["3/13/24", "11/1/2023", "2/28/98"], "2024-03-13", "month"),
     (["03/04/24", "05/06/24", "07/08/24"], "2024-04-03", "either"),
     (["13.3.24", "1.11.23", "28.2.24"], "2024-03-13", "day"),
+    ([f"15/{m:02d}/24" for m in range(1, 13)], "2024-01-15", "day"),
+    (["13-03-24", "21-04-24", "02-05-24", "28-06-24"], "2024-03-13", "day"),
 ])
 def test_dates_with_two_figures_for_the_year(typed, first, way):
     got, how, _ = textfiles.dates(pd.Series(typed))
@@ -92,6 +94,10 @@ def test_dates_with_two_figures_for_the_year(typed, first, way):
 
 @pytest.mark.parametrize("typed", [
     ["24/03/13", "24/03/14", "24/04/15", "23/01/30"],           # the year first
+    [f"{y}-{m:02d}-01" for y in (23, 24) for m in range(1, 13)],                    # and the first of every month
+    [f"{y}/{m:02d}/01" for y in (23, 24) for m in range(1, 13)],
+    [f"{y}-{m:02d}-15" for y in (23, 24) for m in range(1, 13)],
+    ["23-03-31", "23-06-30", "23-09-30", "23-12-31", "24-03-31"],                   # the end of each quarter
     ["1.2.10", "1.2.11", "2.1.10", "2.3.12"],                   # numbers of headings
 ])
 def test_what_may_not_be_a_date_stays_as_it_is(typed):
@@ -115,3 +121,11 @@ def test_lengths_of_time_in_a_workbook_are_numbers(files, tmp_path):
     for described in (variables, meta["variables"]):
         assert [(v["name"], v["type"], v.get("label")) for v in described] == [("Call_length", "number", "Call length (minutes)"), ("Leave", "number", "Leave (days)"), ("Team", "text", "")]
     assert frame["Call_length"].iloc[1] == 67.5 and files.read_frame(meta)["Leave"].tolist() == [1, 2, 3, 4, 5, 6]
+
+
+def test_a_few_amounts_in_thousands_among_plain_ones_are_kept(files):
+    """The button said it would read them all, and lost each one with a k."""
+    paid = [f"£{n}" for n in range(500, 530)] + [f"£1.{n}k" for n in range(1, 10)] + ["£2k"]
+    s = Study(files, pd.DataFrame({"Paid": paid}))
+    made = transforms.as_numbers(s.meta, files.read_frame(s.meta), {"vars": ["Paid"]})
+    assert made["df"]["Paid"].notna().all() and made["df"]["Paid"].max() == 2000 and "missing" not in made["say"]
