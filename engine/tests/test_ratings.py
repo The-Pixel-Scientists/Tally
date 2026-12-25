@@ -47,6 +47,32 @@ Less than a year;1 to 2 years;3 or more years
 1 - Strongly disagree;2;3;4;5 - Strongly agree
 1 (Poor);2 (Fair);3 (Good);4 (Very good)
 Decreased a lot;Decreased a little;Stayed the same;Increased a little;Increased a lot
+Hardly ever;A few times a month;A few times a week;Every day
+Never;Less often;Once a week;2-3 times a week;Daily
+Never;Less than once a week;Once or twice a week;Most days;Every day
+Never;Rarely;Monthly;Weekly;Daily
+Never;Less often;At least once a month;At least once a week
+Never;Every few months;Every month;Every week;Every day
+Less often;1-2 times a week;3-4 times a week;5 or more times a week
+Once a week or less;Once every few days;About once a day;More than once a day
+Within the last week;Within the last month;Within the last year;More than a year ago;Never
+Not in the last 12 months;Less often than that;Once or twice a month;At least once a week;Every day or almost every day
+Today;Within the last 7 days;1 to 4 weeks ago;1 to 6 months ago;More than 6 months ago;I have never been
+Never;Less than once a year;Once or twice a year;Once every 2 or 3 months;About once a month;Two or three times a month;Once a week;Several times a week;Daily
+Never;Once a month or less;2-4 times a month;2-3 times a week;4+ times a week
+Never;Less than monthly;Monthly;Weekly;Daily or almost daily
+In the last month;In the last 3 months;In the last 6 months;In the last year;Longer ago;Never
+Less than a year ago;1-2 years ago;3-5 years ago;Over 5 years ago
+Yearly;Every six months;Quarterly;Monthly;Fortnightly;Weekly
+Never;Once every couple of years;Once a year;Twice a year or more
+Never;Once;2 to 3 times;4 or more times
+Less than 1 year;1 to 3 years;More than 3 years
+Under 1 month;1-6 months;7-12 months;Over 12 months
+Never;Occasionally;Weekly;Daily
+Less than once a month;Once a month;Every two weeks;Once a week;More than once a week
+Less than once a day;Once a day;Twice a day;3 times a day;4 or more times a day
+Never;Not very often;Fairly often;Very often
+None;1-2 days a week;3-4 days a week;5+ days a week
 """.strip().splitlines()])
 def test_the_words_say_their_order(scale):
     words = scale.split(";")
@@ -56,7 +82,8 @@ def test_the_words_say_their_order(scale):
 
 
 @pytest.mark.parametrize("words", ["Yes;No", "Male;Female;Other", "Bath;York", "Car;Bus;Train;None", "Red;Very red", "Poor;Bad;Good", "Very good;Very bad;Cost", "Not employed;Employed", "Full time;Part time;Not working", "1 High Street;2 Low Road;3 Mill Lane", "Often;Weekly;Red", "White;Black;Mixed", "High Wycombe;Low Fell", "Under £20k;£20-£30;£30-£40", "Under £20;£20-30k;£30-40k;Over £40",
-                                   "Under 5 miles;5 to 10 km;Over 10 km", "1 to 2 times a week;1 to 3 times a month;Over 3 times a month", "Under 6;6 to 12 months;1 to 2 years"])
+                                   "Under 5 miles;5 to 10 km;Over 10 km", "1 to 2 times a week;1 to 3 times a month;Over 3 times a month", "Under 6;6 to 12 months;1 to 2 years",
+                                   "More than 2 times a week;Once a day;Never", "Weekly shop;Monthly shop;Never", "1 to 3 years;In the city;Never", "Last week;Never"])
 def test_words_that_do_not_say_are_left_alone(words):
     assert in_order(words.split(";")) is None
 
@@ -257,3 +284,20 @@ def test_compass_points_go_round_and_faces_from_sad_to_glad():
     assert ratings.sort_words(["E", "N", "NE", "NW", "S", "SE", "SW", "W"]) == ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
     faces = ratings.in_order(("😀", "😐", "🙁", "🙂"))
     assert faces.steps == ("🙁", "😐", "🙂", "😀") and faces.rating
+
+
+def test_how_often_is_worked_out_from_any_way_to_put_it():
+    """Random ways to say a rate, held against the rate itself."""
+    rng, per = random.Random(11), {"day": 365.25, "week": 52.18, "month": 12, "year": 1}
+    ways = lambda n, u: [f"{n} times a {u}", f"{n} times per {u}", f"About {n} times each {u}", f"{n} times every {u}"] if n > 2 else [["Once", "Twice"][n - 1] + f" a {u}", ["One time", "Two times"][n - 1] + f" a {u}", f"{['Once', 'Twice'][n - 1]} {dict(day='daily', week='weekly', month='monthly', year='yearly')[u]}"]
+    for _ in range(300):
+        some = {}
+        for u, most in rng.sample([("day", 5), ("week", 6), ("month", 3), ("year", 6)], 3):
+            n = rng.randint(1, most)
+            some[rng.choice(ways(n, u))] = n * per[u]
+        some[rng.choice(["Never", "Not at all", "I never do"])] = 0
+        some[rng.choice(["Less often", "Hardly ever", "Rarely"])] = 0.5
+        rates = sorted(some.values())
+        if any(b < a * 1.05 for a, b in zip(rates[1:], rates[2:])):
+            continue
+        assert list(in_order(rng.sample(list(some), len(some))).steps) == sorted(some, key=some.get), some

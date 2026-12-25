@@ -48,6 +48,7 @@ NEVER = ["", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "
 # "None" is an answer: none of these.
 BLANKS = ["NA", "N/A", "n/a"]
 NONE = ["None"]
+DASHES = ["-", "--", "\u2013", "\u2014", ".", ".."]          # typed in a gap; an answer only beside other signs, such as +
 TICKS = {"TRUE": 1.0, "True": 1.0, "true": 1.0, "FALSE": 0.0, "False": 0.0, "false": 0.0}
 _TWO = re.compile(r"^[A-Z]{2}$")
 _COUNTRY = re.compile(r"country|nation|\biso|iso2|(^|[^a-z])cc($|[^a-z])", re.I)
@@ -138,12 +139,13 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     text = pd.api.types.infer_dtype(have, skipna=True) == "string"
     if not text and have.map(lambda v: isinstance(v, (bool, np.bool_))).all():
         return s.astype("float64")
-    if text and not (have.isin([*BLANKS, *NONE]).any() or have.str.strip().eq("").any()):
+    if text and not (have.isin([*BLANKS, *NONE, *DASHES]).any() or have.str.strip().eq("").any()):
         return s
     words = have if text else have[have.map(lambda v: isinstance(v, str))]
     empty = words.str.strip().eq("").to_numpy(dtype=bool)
     blank, none = words.isin(BLANKS).to_numpy(dtype=bool), words.isin(NONE).to_numpy(dtype=bool)
-    apart = empty | blank | none
+    dash = words.isin(DASHES).to_numpy(dtype=bool)
+    apart = empty | blank | none | dash
     rest = have.drop(words.index[apart])
     if len(rest) and pd.to_numeric(rest.iloc[:20], errors="coerce").notna().all():           # words are known by a few of them
         numbers = pd.to_numeric(rest, errors="coerce")
@@ -162,7 +164,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     if not short_codes(name, different if text else [v for v in different if isinstance(v, str)]):
         gone = gone | blank
     if len(different) and all(DATE.match(str(v)) for v in different[:LOOK]):
-        gone = gone | none
+        gone = gone | none | dash
     return s.mask(s.index.isin(words.index[gone]))
 
 
@@ -170,6 +172,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
 
 _WHOLE = r"(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)"
 _MONEY = re.compile(rf"(?P<out>\()?\s*(?P<less>[-+\u2212])?\s*(?P<sign>[£$€])\s*(?P<also>[-+\u2212])?\s*(?P<n>{_WHOLE}(?:\.\d+)?)\s*(?(out)\))")
+_NOUGHT = re.compile(r"([£$€])\s*[-\u2013]")                  # how Excel's accounting format shows 0
 _SHARE = re.compile(r"(?P<less>[-+\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)")
 _THOUSANDS = re.compile(rf"(?P<out>\()?(?P<less>[-+\u2212])?(?P<n>{_WHOLE}(?:\.\d+)?)(?(out)\))")
 # A comma that can only stand between thousands: two of them, or one beside a decimal point.
@@ -204,13 +207,20 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     have = s.dropna()
     if len(have) < 3 or not isinstance(have.iloc[0], str):
         return None
-    way = next((w for w in (_MONEY, _SHARE, _THOUSANDS) if w.fullmatch(have.iloc[0].strip())), None)          # most columns, told by one answer
+    first = have.iloc[0].strip()
+    if _NOUGHT.fullmatch(first):
+        first = next((a.strip() for a in have.unique() if isinstance(a, str) and not _NOUGHT.fullmatch(a.strip())), first)
+    way = next((w for w in (_MONEY, _SHARE, _THOUSANDS) if w.fullmatch(first)), None)          # most columns, told by one answer
     if way is None:
         return None
-    if len(have) > 5_000 and (quick := _all_alike(s, have.iloc[0].strip())) is not None:
+    if len(have) > 5_000 and (quick := _all_alike(s, first)) is not None:
         return quick
     read, signs, sure = {}, set(), way is not _THOUSANDS
     for a in have.unique():
+        if way is _MONEY and isinstance(a, str) and (m := _NOUGHT.fullmatch(a.strip())):
+            signs.add(m[1])
+            read[a] = 0.0
+            continue
         m = way.fullmatch(a.strip()) if isinstance(a, str) else None
         if m is None:
             return None

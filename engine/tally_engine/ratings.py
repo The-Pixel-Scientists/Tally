@@ -17,6 +17,7 @@ from datetime import date
 from functools import lru_cache
 
 from .datasets import text_key
+from .rates import how_long_ago, how_often
 from .textfiles import whole_year
 
 MOST = 30               # different answers a scale in words may have
@@ -50,7 +51,7 @@ PAIRS = {low: (high, -1) for low, high in (
 )}
 # Scales whose steps are words of their own, lowest first. Words on one line mean the same step.
 SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] for scale in (
-    "never|none of the time|not at all;almost never|hardly ever|very rarely|hardly any of the time;rarely|seldom|a little of the time;occasionally|once in a while|now and then;sometimes|some of the time;about half the time|half the time;"
+    "never|none of the time|not at all;almost never|hardly ever|very rarely|hardly any of the time;rarely|seldom|not very often|not often|infrequently|a little of the time;occasionally|once in a while|now and then;sometimes|some of the time;about half the time|half the time;fairly often|quite often;"
     "often|frequently|regularly|a good bit of the time;very often|very frequently;usually|most of the time|mostly;almost always|nearly always|almost all of the time;always|all of the time|all the time",
     "never|not at all;less than once a year|less than yearly;yearly|annually|once a year|every year;a few times a year|several times a year;quarterly|every quarter;less than once a month|less than monthly;monthly|once a month|every month;fortnightly|every two weeks|a few times a month|several times a month|two or three times a month;"
     "less than once a week|less than weekly;weekly|once a week|every week;two or three times a week|2-3 times a week|a few times a week|several times a week;most days|almost every day|nearly every day;daily|once a day|every day;several times a day|more than once a day|many times a day",
@@ -459,7 +460,9 @@ def _order(words: tuple[str, ...]) -> Order | None:
     bands = at = None
     if len(steps) <= MOST:
         bands = _bands(steps)
-        at = bands or _numbered(steps) or _named(steps)
+        at = bands or _numbered(steps) or _named(steps) or how_often(steps)
+        if at is None:
+            at = bands = how_long_ago(steps)
     if at is None:
         plain = {w: text_key(w) for w in steps}
         turn = _in_turn(steps)

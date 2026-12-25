@@ -435,6 +435,9 @@ def test_answers_in_peoples_own_words_are_pointed_to_the_sorting(client):
 def test_one_answer_typed_several_ways():
     from tally_engine.datasets import best_spelling
 
+    assert best_spelling({"J. Smith": 5, "J Smith": 3, "St Mary's": 4, "St. Mary's": 1, "A. Khan": 2, "1. North": 1, "1 North": 2}) == {
+        "J. Smith": "J. Smith", "J Smith": "J. Smith", "St Mary's": "St Mary's", "St. Mary's": "St Mary's", "A. Khan": "A. Khan", "1. North": "1. North", "1 North": "1 North"}
+
     assert best_spelling({"M": 9, "F": 8, "Female": 2, "male": 1, "Other": 1}) == {"M": "male", "F": "Female", "Female": "Female", "male": "male", "Other": "Other"}
     assert best_spelling({"Part-time": 3, "part time": 2, "Yes.": 1, "yes": 4, "Health & Safety": 1, "Health and safety": 2, "Don’t know": 1, "Don't know": 2}) == {
         "Part-time": "Part-time", "part time": "Part-time", "Yes.": "yes", "yes": "yes", "Health & Safety": "Health and safety", "Health and safety": "Health and safety", "Don’t know": "Don't know", "Don't know": "Don't know"}

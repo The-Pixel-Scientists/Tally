@@ -648,3 +648,17 @@ def test_row_names_and_an_answer_with_a_comma_open_together(opened):
     rows, meta = opened('"","name","place"\n' + "".join(f'"{i}",{i * 3},c(35.{i}, 31.{i})\n' for i in range(1, 9)))
     assert rows["name"] == [i * 3 for i in range(1, 9)], "each value stays under its heading"
     assert "more values than there are headings" in notes(meta)
+
+
+@pytest.mark.parametrize("how", ["csv", "xlsx"])
+def test_a_dash_in_a_gap_does_not_make_words_of_numbers_or_dates(tmp_path, how):
+    d = pd.DataFrame({"score": ["5", "4", "-", "3", "1", "2"] * 3, "closed": ["2025-01-06", "-", "2025-01-08", "2025-02-01", "2025-02-02", "--"] * 3,
+                      "result": ["+", "-", "+", "+", "-", "-"] * 3, "word": ["Yes", "-", "No", "Yes", "No", "No"] * 3, "paid": [" £-   ", " £1,250.50 ", " £3,000.00 ", " £-   ", " £4.00 ", "£5"] * 3})
+    if how == "xlsx":
+        d["score"] = [v if v == "-" else int(v) for v in d["score"]]
+    path = tmp_path / f"d.{how}"
+    d.to_excel(path, index=False) if how == "xlsx" else d.to_csv(path, index=False)
+    df, _, _ = datasets.read_upload(str(path), path.name)
+    assert df["score"].isna().sum() == 3 and df["score"].sum() == 45
+    assert df["result"].tolist() == d["result"].tolist() and df["word"].tolist() == d["word"].tolist()
+    assert df["closed"].isna().sum() == 6 and df["paid"].tolist()[:6] == [0, 1250.5, 3000, 0, 4, 5]          # as Excel's accounting format has them

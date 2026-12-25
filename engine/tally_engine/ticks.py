@@ -124,7 +124,8 @@ def split_cells(cells: list[str], sep: str) -> list[list[str]]:
     of an answer, so where one piece starts with a small letter and is never
     seen but straight after the same other piece, which is never seen
     without such a piece after it, the two are one answer: "Yes, often" and
-    "Yes, sometimes"."""
+    "Yes, sometimes". So are two capitals that are never one without the
+    other in six different mixes: "Tableau, Power BI or similar"."""
     rows = [parts_of(c, sep) for c in cells]
     if sep != ",":
         return rows
@@ -139,6 +140,7 @@ def split_cells(cells: list[str], sep: str) -> list[list[str]]:
         small = {text_key(x) for r in rows for x in r if x[:1].islower()}
         big = any(x[:1].isupper() for r in rows for x in r)
         pairs = {a: to for a, to in after.items() if to <= small and all(before[b] == {a} for b in to)} if big else {}
+        pairs |= {a: to for a, to in after.items() if big and len(to) == 1 and None not in to and seen[a] >= 6 and all(before[b] == {a} and seen[b] == seen[a] for b in to)}
         pairs = {a: to for a, to in pairs.items() if not to & set(pairs)}       # the last two of three first, then the first with them
         if not pairs:
             return rows

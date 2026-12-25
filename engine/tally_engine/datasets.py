@@ -191,6 +191,9 @@ _MARKS = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
 _JOINED = re.compile(r"(?<=[^\W\d_])\s*[-‐‑–]\s*(?=[^\W\d_])")
 
 
+_ABBREVIATED = re.compile(r"(?<=[^\W\d_])\.(?=\s)")
+
+
 def one_answer(answers) -> dict[str, str]:
     """What each spelling of an answer is an instance of, by which those that
     are one answer are brought together: "Male" and " MALE", "part-time" and
@@ -200,7 +203,7 @@ def one_answer(answers) -> dict[str, str]:
     for a in answers:
         key = text_key(a)
         plain = _JOINED.sub(" ", key.translate(_MARKS).replace("&", " and ")) if not key.isalnum() else key
-        plain = " ".join(plain.split())
+        plain = " ".join(_ABBREVIATED.sub("", plain).split())           # J. Smith and J Smith, St. Mary's and St Mary's
         out[a] = plain.rstrip(".,;") or key
     held = set(out.values())
     letters = {k for k in held if len(k) == 1 and k.isalpha()}

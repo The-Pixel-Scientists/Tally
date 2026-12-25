@@ -141,6 +141,9 @@ def test_an_answer_with_a_comma_or_brackets_is_one_answer():
     assert ticks.parts_of("Bus; Other (tram; ferry);", ";") == ["Bus", "Other (tram; ferry)"]
     assert ticks.parts_of('["Bus","Train, or tram"]', ",") == ["Bus", "Train, or tram"]
     assert ticks.split_cells(["Yes, often, Post", "Yes, sometimes, Post", "Post", "Yes, often"], ",") == [["Yes, often", "Post"], ["Yes, sometimes", "Post"], ["Post"], ["Yes, often"]]
+    mixes = ["Excel, Tableau, Power BI", "R, Tableau, Power BI", "Tableau, Power BI, SPSS", "Tableau, Power BI", "Excel, R, Tableau, Power BI", "Excel, Tableau, Power BI, SPSS", "R, SPSS"]
+    assert ticks.split_cells(mixes, ",")[1:3] == [["R", "Tableau, Power BI"], ["Tableau, Power BI", "SPSS"]]
+    assert ticks.split_cells([*mixes, "Tableau"], ",")[1] == ["R", "Tableau", "Power BI"]         # once by itself, so an answer of its own
 
 
 def test_what_it_cannot_split_it_says(files):
