@@ -293,8 +293,8 @@ def factor(ctx, slots, o):
         raise Problem(f"{names[int(np.argmin(sd))]} is the same for every case.")
     R = np.corrcoef(X, rowvar=False)
     if np.linalg.matrix_rank(R) < p:
-        told = made_of_the_rest(X)
-        raise the_repeat(ctx.short(names[told]), "other variables") if told is not None else Problem("Some variables repeat one another exactly, so their correlations cannot be factored. Take one out.")
+        spare = made_of_the_rest(X)
+        raise the_repeat(ctx.short(names[spare]), "other variables") if spare is not None else Problem("Some variables repeat one another exactly, so their correlations cannot be factored. Take one out.")
     kb = kmo_bartlett(R, n)
     res.table("Do the variables suit factoring?", [col("kmo", "Kaiser-Meyer-Olkin measure"), col("chi", "Bartlett's chi-square"), col("df", "df", "int"), col("p", "p", "p")], [kb],
               [f"KMO is {kmo_word(kb['kmo'])} (above 0.6 is wanted). Bartlett's test should be significant: it asks whether the variables are related at all.", f"{n:,} cases with every variable."])

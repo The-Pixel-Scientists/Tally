@@ -649,8 +649,8 @@ def bayes_regression(ctx, slots, o):
     try:
         models = {w: bayes.Regression(X, Y, width) for w, width in SLOPE_WIDTHS.items()}
     except np.linalg.LinAlgError as e:
-        told = made_of_the_rest(X)
-        raise the_repeat(ctx.short(xs[told]), "other predictors") if told is not None else Problem("The predictors fit the outcome exactly, so there is nothing left to weigh the evidence by." if "exactly" in str(e) else "Some predictors repeat one another exactly. Take one of them out.")
+        spare = made_of_the_rest(X)
+        raise the_repeat(ctx.short(xs[spare]), "other predictors") if spare is not None else Problem("The predictors fit the outcome exactly, so there is nothing left to weigh the evidence by." if "exactly" in str(e) else "Some predictors repeat one another exactly. Take one of them out.")
     m = models[o["prior"]]
     without = {w: [models[w].log_bf - (bayes.Regression(np.delete(X, j, axis=1), Y, SLOPE_WIDTHS[w]).log_bf if k > 1 else 0.0) for j in range(k)] for w in (SLOPE_WIDTHS if o["robust"] else [o["prior"]])}
     ly = ctx.short(y)
