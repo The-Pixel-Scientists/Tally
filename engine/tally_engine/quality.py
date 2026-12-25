@@ -1080,10 +1080,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         written = [i for i in written if i["name"] not in named]
         out.append(_finding(
             "who_people_are", "note", "Details that say who people are",
-            f"{_n(len(named), 'variable')} {'says' if one else 'say'} who somebody is. Nothing leaves this computer unless you send it, but a copy of the file or a saved project takes {'it' if one else 'them'} along. "
-            "A code can stand in place of each answer, the same code wherever the same answer comes back. "
+            f"{_n(len(named), 'variable')} {'says' if one else 'say'} who somebody is, and {'goes' if one else 'go'} along with any copy or project you send. A code can stand in place of each answer, the same code for the same answer. "
             f"Join any other files to this one first, as they could not be matched by {'it' if one else 'them'} afterwards."
-            + (f" The {_list(left)} are left as they are, and beside other answers they can tell who somebody is too: make ages or areas from them, and then delete them." if left else ""),
+            + (f" {_list(left)[0].upper()}{_list(left)[1:]} can tell who somebody is too, beside other answers: make ages or areas from them, and then delete them." if left else ""),
             whose, fix={"label": "Put codes in their place", "op": "codes_for_people", "args": {"vars": named}}))
     if written:
         one = len(written) == 1

@@ -706,3 +706,8 @@ def test_full_time_among_the_parts_of_one_and_time_added_on():
     assert amounts.read(["1.0", "0.6", "FT", "0.8"], "FTE") == ({"1.0": 1.0, "0.6": 0.6, "FT": 1.0, "0.8": 0.8}, "")
     assert amounts.read(["FT", "PT", "Bank"], "Contract") is None
     assert amounts.read(["45+2'", "12'", "90+3'"], "Minute") == ({"45+2'": 47.0, "12'": 12.0, "90+3'": 93.0}, "minutes")
+
+
+def test_how_long_ago_as_a_web_page_tells_it():
+    said, unit = amounts.read(["Yesterday", "3 days ago", "2 weeks ago", "Today", "a week ago", "12 hours ago"], "Last visit")
+    assert unit == "days ago" and said == {"Yesterday": 1.0, "3 days ago": 3.0, "2 weeks ago": 14.0, "Today": 0.0, "a week ago": 7.0, "12 hours ago": 0.5}

@@ -65,7 +65,7 @@ def test_the_data_check_says_so_and_codes_put_it_right(files):
     s = Study(files, people(DOB=pd.to_datetime(["1980-01-02"] * 20), Phone=[None, *range(447700900100, 447700900119)]))
     told = finding(s)
     assert told["level"] == "note" and told["fix"]["args"]["vars"] == ["RecipientLastName", "RecipientEmail", "Phone"]
-    assert "The dates of birth are left as they are" in told["detail"]
+    assert "Dates of birth can tell who somebody is too" in told["detail"]
     done = transforms.apply(s.files, s.meta["id"], told["fix"]["op"], told["fix"]["args"])
     df = s.files.read_frame(done["meta"])
     assert done["say"].startswith("44 codes put in place of what RecipientLastName, RecipientEmail and Phone held.")

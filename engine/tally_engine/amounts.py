@@ -973,6 +973,16 @@ def _so_late(answers: list[str]):
     return found | dict.fromkeys(at_nought, 0.0), "minutes"
 
 
+_AGO = re.compile(rf"^(?:about |over |nearly )?(\d+(?:\.\d+)?|an?|{'|'.join(list(_WORDS)[:12])})\s?({_OF_TIME})\s+ago$", re.I)
+_JUST_NOW = {"today": 0.0, "just now": 0.0, "this morning": 0.0, "yesterday": 1.0, "last week": 7.0, "last month": 30.44, "last year": 365.25}
+
+
+def _so_long_ago(answers: list[str]):
+    """Today, yesterday, 3 days ago and 2 weeks ago, as a web page tells when something was: days since."""
+    found = {a: (_WORDS.get(m[1].lower()) or 1.0 if m[1][0].isalpha() else float(m[1])) * _LONG[f"{_part(m[2])}s"] / _LONG["days"] for a in answers if (m := _AGO.match(a))}
+    return (found | {a: _JUST_NOW[a.lower()] for a in answers if a.lower() in _JUST_NOW}, "days ago") if found else None
+
+
 _CARRIED = re.compile(r"\b(gestations?|gestational|GA|EGA|POG|weeks pregnant)\b", re.I)
 _WEEKS_AND_DAYS = re.compile(r"^(\d{1,2})\s?(?:w(?:ee)?ks?|w)?(?:\s?\+?\s?([0-6])\s?(?:/7|d(?:ays?)?)?)?(?:\s?/\s?40)?$", re.I)
 _BOTH_WRITTEN = re.compile(r"\+|/40|\dw|\d w", re.I)
@@ -1047,6 +1057,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_kilometres, *(w for w in ways if w is not _money))
     if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I):         # 120p may be a book's pages
         ways = (_pence, *ways)
+    if any(a.endswith(" ago") for a in plain):
+        ways = (_so_long_ago, *ways)
     if any(_BARE.match(a) for a in plain):
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
     for heading, way in ((_LATE, _so_late), (_CARRIED, _weeks_carried), (_A_MINUTE, _time_added), (_FULL_TIME, _full_time)):
