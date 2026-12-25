@@ -1016,3 +1016,23 @@ def test_a_postcode_is_grouped_by_its_area(files):
     leeds = [f"LS{i % 9 + 1} {i % 7 + 1}A{'BDEFGH'[i % 6]}" for i in range(n)] + ["M1 1AA"]
     assert beginnings.of(leeds)[0] == "postcode district" and beginnings.of(leeds)[1]["M1 1AA"] == "M1"
     assert beginnings.of(["Q1", "Q2", "Q3", "Q4", "Q5"]) is None is beginnings.of(["A1", "B2", "C3", "D4", "E5", "F6"])
+
+
+def test_a_case_opened_is_timed_to_when_it_closed_and_not_to_its_deadline(files):
+    opened = pd.Series(pd.date_range("2025-01-01", periods=40, freq="3D"))
+    s = Study(files, pd.DataFrame({"Opened": opened, "Due": opened + pd.Timedelta(days=5), "Resolved": opened + pd.to_timedelta([i % 30 + 10 for i in range(40)], unit="D")}))
+    (one,) = [c for c in chooser.cautions(s.files, s.meta, "survival", {"time": ["Opened"], "event": []}) if c["kind"] == "dates_to_time"]
+    assert one["fix"]["end"] == "Resolved"
+
+
+def test_no_name_is_given_to_two_patterns():
+    """The second would quietly take the place of the first, everywhere it is used."""
+    import ast
+    import pathlib
+
+    import tally_engine
+
+    for f in pathlib.Path(tally_engine.__file__).parent.rglob("*.py"):
+        named = [t.id for x in ast.parse(f.read_text(encoding="utf-8")).body if isinstance(x, ast.Assign) for y in x.targets for t in (y.elts if isinstance(y, ast.Tuple) else [y]) if isinstance(t, ast.Name)]
+        twice = {n for n in named if named.count(n) > 1 and n.isupper()}
+        assert not twice, f"{f.name}: {twice}"

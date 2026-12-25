@@ -1946,14 +1946,14 @@ def each_added_up(found: list[dict], meta: dict, slots: dict) -> None:
         called = called[:1]
     if as_list(slots.get("groups")) or not 2 <= len(names) <= 8 or not 2 <= rows <= 40 or design_of_file(meta)["weight"] or len(called) != 1 or any(p.search(f"{called[0]['name']} {called[0].get('label') or ''}".replace("_", " ")) for p in (_SOMEBODY, WHO)):
         return
-    if not all(adds_up(variables[n]) or _PLANNED.search(n.replace("_", " ")) and variables[n]["type"] == "number" for n in names):
+    if not all(adds_up(variables[n]) or _A_BUDGET.search(n.replace("_", " ")) and variables[n]["type"] == "number" for n in names):
         return
     said = called[0].get("label") or called[0]["name"]
     found.insert(0, {"procedure": "means", "title": load_all()["means"].title, "why": f"There is a row for each {said}, so this sets the figures side by side, with what each adds up to and the gap between them.", "best": False,
                      "slots": {"vars": names, "by": [called[0]["name"]]}, "options": {"total": True}})
 
 
-_PLANNED = re.compile(r"\b(budget(ed)?|actuals?|forecast|planned|target|spen[dt]|outturn|committed)\b", re.I)
+_A_BUDGET = re.compile(r"\b(budget(ed)?|actuals?|forecast|planned|target|spen[dt]|outturn|committed)\b", re.I)
 
 
 def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
