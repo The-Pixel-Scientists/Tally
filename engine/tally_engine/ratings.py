@@ -692,7 +692,7 @@ def side_by_side(words: list[str]) -> bool:
     return len(set(said)) > 1 and not any(any(c.isdigit() for c in w) or _WHEN.search(w) for w in said) and not one_after_another(said) and in_order(tuple(said)) is None
 
 
-_NUMBERED = re.compile(r"(.*?[^\W\d_])[\s_.\-]*(?:\b|_)(?:rep(?:licate|eat)?|reading|run|attempt|measurement)?[\s_.\-]*#?(\d{1,2})", re.I)
+_READING = re.compile(r"(.*?[^\W\d_])[\s_.\-]*(?:\b|_)(?:rep(?:licate|eat)?|reading|run|attempt|measurement)?[\s_.\-]*#?(\d{1,2})", re.I)
 _A_NUMBERED_TIME = re.compile(r"(?:^|[^a-z])(t|w|d|m|q|h|week|day|month|year|yr|wave|round|visit|session|time|hour|hr|min|minute|quarter|phase|stage|term|step|item|question|no|age|year ?group)$", re.I)
 
 
@@ -702,7 +702,7 @@ def taken_again(words: list[str]) -> dict[str, list[int]] | None:
     word is, by the thing it is a reading of. Week 1 and HR visit 2 are times."""
     found: dict[str, dict[int, int]] = {}
     for i, w in enumerate(words):
-        m = _NUMBERED.fullmatch(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w.strip()))
+        m = _READING.fullmatch(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w.strip()))
         if not m or _A_NUMBERED_TIME.search(m[1]) or int(m[2]) in (one := found.setdefault(m[1].replace("_", " ").strip(), {})):
             return None
         one[int(m[2])] = i
