@@ -111,3 +111,9 @@ def test_a_long_season_takes_seconds_and_gives_the_same_figures(monkeypatch):
     monkeypatch.setattr(autoregress, "LONG_SEASON", 10 ** 6)
     slow = autoregress.fit(y, (1, 0, 1), (0, 1, 1), 26)
     assert quick.llf == pytest.approx(slow.llf, abs=1e-5) and quick.params == pytest.approx(slow.params, rel=1e-3) and quick.se == pytest.approx(slow.se, rel=1e-3, nan_ok=True)
+
+
+def test_a_season_too_long_for_the_model_is_refused_at_once(study):
+    s = study(pd.DataFrame({"sales": np.random.default_rng(1).normal(100, 5, 800)}))
+    with pytest.raises(Problem, match="A season of 365 periods is too long"):
+        s.run("arima", {"p": 1, "d": 0, "q": 1, "sp": 0, "sd": 1, "sq": 1, "period": 365}, series=["sales"])

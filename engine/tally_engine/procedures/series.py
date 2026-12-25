@@ -29,6 +29,7 @@ from . import Opt, Slot, procedure
 
 SERIES = Slot("series", "The series (one value for each period)", measures=("scale", "ordinal"))
 TIME = Slot("time", "Time order (a date or a period number)", measures=("scale", "ordinal", "nominal"), types=("number", "date", "text"), min=0, hint="Left empty, the file's current order is used")
+LONGEST_SEASONS = 350         # periods a seasonal ARIMA may look back over. Every state of the model is one of them, and the time goes up with their cube
 PERIOD = Opt("period", "Periods in a season (12 for months, 4 for quarters, 7 for days; 0 or 1 for none)", "number", 12, min=0, max=366)
 
 
@@ -535,6 +536,8 @@ def arima(ctx, slots, o):
     need = order[0] + order[1] + order[2] + (sum(seas) * period if seasonal else 0) + 8
     if len(y) < need:
         raise Problem(f"The series has {len(y)} periods, too few for this model (it needs about {need}).")
+    if seasonal and seas[1] * period + max(seas[0], seas[2]) * period > LONGEST_SEASONS:
+        raise Problem(f"A season of {period} periods is too long for a seasonal ARIMA model, which would take many minutes and most of the computer's memory. Add the series up to weeks or months first (Data, Change, Summarise by group into a new file), or use Exponential smoothing.")
     res = Result("ARIMA")
     file_order(res, ctx, slots)
     flat = order[1] + seas[1] == 0
