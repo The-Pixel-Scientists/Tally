@@ -50,7 +50,7 @@ from .. import survey
 from ..datasets import Problem, apply_missing, base_of_file, code_key, json_value, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
 from ..ratings import sort_words
-from ..results import ENOUGH, Result, resting, stamp_charts
+from ..results import ENOUGH, Result, resting, stamp_charts, years
 
 FAMILIES = [
     ("describe", "Describe"),
@@ -1011,6 +1011,17 @@ def few_warning(ctx: Ctx, blocks: list[dict]) -> list[str]:
             for name, few in (ctx.shared.get("few") or {}).items() if not any(re.match(rf"\d+ groups? of {re.escape(ctx.short(name))} ha(s|ve) fewer than", t) for t in said)]
 
 
+def of_years(meta: dict, names: list[str]) -> tuple[float, float] | None:
+    """The first and the last year among the variables an analysis is of,
+    where any of them holds years: whole numbers, every one from 1600 to 2199."""
+    ends = []
+    for v in meta["variables"]:
+        low, high = ((v.get("stats") or {}).get(k) for k in ("min", "max"))
+        if v["name"] in names and v["type"] == "number" and not v.get("decimals") and low is not None and high is not None and 1600 <= low <= high < 2200:
+            ends.append((low, high))
+    return (min(low for low, _ in ends), max(high for _, high in ends)) if ends else None
+
+
 def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:
     """Run one analysis and return its result as JSON-ready data. With a
     split on the file, it runs once per group and the results follow one
@@ -1035,6 +1046,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
     shared["beside"] = list(dict.fromkeys(n for box in spec["slots"].values() for n in box))
 
     def one(c):
+        dated = years.set(of_years(c.meta, shared["beside"]) if c is not None else None)
         # With strata, clusters or known population figures on, an estimate made without them stops the analysis (engine/survey.py).
         rests = resting.set(None)
         for said in ("rests", "few"):               # what the last group of a split file had to say
@@ -1066,6 +1078,7 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         finally:
             survey.expects_design.reset(guard)
             resting.reset(rests)
+            years.reset(dated)
 
     split = [s for s in (meta.get("split") or [])] if (meta and proc.split and proc.needs_file) else []
     if not split:

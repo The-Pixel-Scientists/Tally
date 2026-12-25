@@ -1216,7 +1216,7 @@ def to_pptx(items, meta, images, charts, figure=None, theme=None) -> bytes:
 
 # ---------------------------------------------------------------- Excel
 
-EXCEL_FORMATS = {"int": "#,##0", "pct": '0.0"%"', "p": '[<0.001]"<.001";0.000', "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num3": "#,##0.000", "num4": "0.0000", **{f"num{k}": "0." + "0" * k for k in range(5, 10)}, "bf": "[<0.001]0.00E+00;[<1000000]#,##0.000;0.00E+00", "n": "#,##0.0", "auto": "General"}
+EXCEL_FORMATS = {"int": "#,##0", "year": "0", "pct": '0.0"%"', "p": '[<0.001]"<.001";0.000', "num": "0.000", "num1": "#,##0.0", "num2": "#,##0.00", "num3": "#,##0.000", "num4": "0.0000", **{f"num{k}": "0." + "0" * k for k in range(5, 10)}, "bf": "[<0.001]0.00E+00;[<1000000]#,##0.000;0.00E+00", "n": "#,##0.0", "auto": "General"}
 
 
 def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
@@ -1332,7 +1332,7 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                         if isinstance(v, (int, float)) and fmt in EXCEL_FORMATS:
                             # a count is shown whole when it is, or when it is large and weighted, as on the page; the cell still holds the full figure
                             whole = fmt == "n" and (float(v).is_integer() or abs(v) >= COUNT_WHOLE_FROM)
-                            small = places_of_small(v) if fmt == "num" else 0
+                            small = places_of_small(v) if fmt == "num" else 2 if fmt == "year" and not float(v).is_integer() else 0
                             cell.number_format = "#,##0" if whole else "0." + "0" * small if small else EXCEL_FORMATS[fmt]
                         if row.get("_total") or row.get("_section"):
                             cell.font = Font(bold=True)
