@@ -489,8 +489,8 @@ def test_amounts_are_added_up_for_each_group(files):
 
 def test_a_few_round_sums_are_money_and_not_groups(files):
     """£5, £10 and £20 opened as Groups in order, so nobody was told what they came to."""
-    s = Study(files, pd.DataFrame({"Donation": [5, 10, 20] * 9, "Pledge (£)": [25, 50, 100] * 9, "spend_band": [1, 2, 3] * 9, "Spend": [1, 2, 3] * 9, "region": [11, 12, 13] * 9}))
-    assert [v["measure"] for v in s.meta["variables"]] == ["scale", "scale", "ordinal", "ordinal", "ordinal"]
+    s = Study(files, pd.DataFrame({"Donation": [5, 10, 20] * 9, "Pledge (£)": [25, 50, 100] * 9, "spend_band": [1, 2, 3] * 9, "Spend": [1, 2, 3] * 9, "Nights": [1, 2, 7] * 9, "Number of children": [0, 1, 2] * 9, "Children group": [1, 2, 3] * 9, "region": [11, 12, 13] * 9}))
+    assert [v["measure"] for v in s.meta["variables"]] == ["scale", "scale", "ordinal", "ordinal", "scale", "scale", "ordinal", "ordinal"]
 
 
 def test_money_going_both_ways_has_no_shares(files):

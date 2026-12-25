@@ -315,7 +315,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
     distinct: the series' number of different values, when already
     counted (column_stats does), so a large file is not counted twice.
     said: its name and label. £5, £10 and £20 are few, and money all the same;
-    1 to 6 under a heading that says money are the codes of its bands."""
+    1 to 6 under a heading that says money are the codes of its bands.
+    Nights and Number of children are counts, however few there are."""
     if kind == "text":
         return "nominal"
     if kind == "date":
@@ -329,7 +330,7 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "ordinal"
     if labelled >= distinct / 2:
         return "nominal"
-    if whole and distinct <= 10 and (valid.max() <= 10 or not re.search("[£$€]", said) and not textfiles.amounts_to_add(said)):
+    if whole and distinct <= 10 and not textfiles.a_count(said) and (valid.max() <= 10 or not re.search("[£$€]", said) and not textfiles.amounts_to_add(said)):
         return "ordinal"
     return "scale"
 

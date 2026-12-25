@@ -95,6 +95,16 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 # neither is a person's pay or age, which is a fact about each.
 _ADDS_UP = re.compile(r"\b(amounts?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|total)\b", re.I)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
+# Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity)\b(?! (id|no|number|type|group|band|rating|score))", re.I)
+
+
+def a_count(said: str) -> bool:
+    """Whether a heading asks how many: a small count is a number, though it has few different answers."""
+    said = said.replace("_", " ")
+    return bool(_COUNTED.search(said)) and not re.search(r"\bbands?\b", said, re.I)
+
+
 def amounts_to_add(said: str) -> bool:
     """Whether a heading plainly names amounts to add together: Donations, Hours worked, Cost."""
     said = said.replace("_", " ")
