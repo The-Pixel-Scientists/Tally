@@ -21,7 +21,7 @@ from . import amounts, cells, counted, duck, later, opentext, survey, syntax, te
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
-from .quality import OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers
+from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers
 from .ratings import in_order
 
 
@@ -1744,6 +1744,34 @@ def as_numbers(meta, df, o):
     return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" Of the readings past a limit, {' and '.join(past)}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
 
 
+def as_dates(meta, df, o):
+    """Read text that is dates but for a word or two (On loan, Ongoing) as
+    dates. The words say something too, so a variable at the end keeps them."""
+    asked = _need(meta, o.get("vars"))
+    info = _vars(meta)
+    names = [n for n in asked if info[n]["type"] == "text"]
+    if not names and not (asked and all(info[n]["type"] == "date" for n in asked)):         # dates already, as a later download opens, are left so
+        raise Problem("Choose the text variables to read as dates.")
+    out, known, said = df.copy(), {}, []
+    for n in names:
+        read = textfiles.dates_beside_words(df[n].mask(missing_mask(df[n], info[n])))
+        if read is None:
+            raise Problem(f"{n} does not hold dates with a few words among them, so it is left as it is.")
+        label, (when, way, words) = info[n].get("label") or n, read
+        out[n] = when
+        known[n] = {"label": info[n].get("label") or "", "measure": "scale", **({"either_way": True} if way == "either" and textfiles.could_be_swapped(when) else {})}
+        if all(text_key(w) in NO_ANSWER_TEXT - {"none", "nil"} for w in words):           # N/A says no more than a gap does, and None may mean never
+            continue
+        beside = free_name(f"{n[:55]}_or_not", list(out.columns))
+        out[beside] = pd.Series([_DATED if pd.notna(d) else " ".join(x.split()) if isinstance(x, str) and x.strip() else None for d, x in zip(when, df[n])], index=df.index, dtype=object)
+        known[beside] = {"label": clean_name(f"{label}: a date, or what was written", 400), "measure": "nominal"}
+        said.append(f"{beside} says which cases have a date and which have {_listed([f'“{w}”' for w in words[:3]], 'or') if len(words) <= 3 else 'a word'}")
+    return {"df": out, "known": known, "say": f"{_plural(len(names), 'variable')} now read as dates." + "".join(f" {x}." for x in said)}
+
+
+_DATED = "Has a date"
+
+
 def split_pair(meta, df, o):
     """120/80 as two numbers, each in a variable of its own beside the one
     they came from."""
@@ -2100,7 +2128,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
@@ -2108,7 +2136,7 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age"}
 
 
 def _named(value) -> list[str]:

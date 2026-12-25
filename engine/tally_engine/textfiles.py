@@ -952,6 +952,26 @@ def dates_with_no_year(s: pd.Series, today: dt.date | None = None) -> tuple[pd.S
     return None
 
 
+MOST_WORDS = 5          # different things written where a date would be, before the column is one of remarks
+
+
+def dates_beside_words(s: pd.Series) -> tuple[pd.Series, str, list[str]] | None:
+    """Dates with a few words where some of them would be: when each book came
+    back, or On loan. (The dates, which way round they were written as dates()
+    says it, and the words, the commonest first.)"""
+    have = s.dropna()
+    first = [str(x) for x in have.iloc[:LOOK]]
+    if len(have) < 6 or sum(bool(DATE.match(x)) for x in first) < 0.3 * len(first):
+        return None
+    have = have[have.map(lambda x: isinstance(x, str) and bool(x.strip()))]
+    dated = have.map(lambda x: any(c.isdigit() for c in x)).astype(bool)
+    words = have[~dated].map(lambda x: " ".join(x.split())).value_counts().index.tolist()
+    if not 1 <= len(words) <= MOST_WORDS or dated.sum() < 5:
+        return None
+    made, way, lost = dates(have[dated])
+    return None if made is None or lost else (made.reindex(s.index), way, words)
+
+
 def _by_the_clock(when: pd.Series, n: int) -> str:
     """Which way round readings through the day were written, where nothing
     past the 12th says: one way they are a run of days, and the other the

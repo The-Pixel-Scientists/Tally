@@ -1006,6 +1006,10 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
                 "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second} is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
+    if not found and (dated := quality.beside_words(v["name"], answers)):
+        return {"kind": "dates_as_text", "variable": v["name"],
+                "text": f"{label} holds dates, with {' or '.join(f'“{w}”' for w in dated[2][:3])} where some would be, so it is stored as text and each date is a group of its own. Read as dates, they can be grouped by month or counted between.",
+                "fix": {"op": "as_dates", "vars": [v["name"]]}, "fix_label": f"Read {label} as dates"}
     if not found:
         return None
     return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average."

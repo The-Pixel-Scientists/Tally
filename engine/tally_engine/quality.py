@@ -600,9 +600,18 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
     return next((f for f in found if f["id"] in ("numbers_as_text", "amounts_as_text", "past_limits")), None)
 
 
+def beside_words(name: str, s: pd.Series):
+    """textfiles.dates_beside_words, of a variable that may hold dates by its name."""
+    from .datasets import NO_DATE
+    from .textfiles import dates_beside_words
+
+    return None if NO_DATE.search(name.replace("_", " ")) else dates_beside_words(s)
+
+
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks, ticked_or_blank = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    part_dates: list[dict] = []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -701,7 +710,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
             between = separator_in([spell[i] for i in real_at], [cases[i] for i in real_at]) if len(real_at) > 2 else None
-            if between:
+            if (part := beside_words(name, s)) is not None:
+                part_dates.append({"name": name, "note": f"{_list([_show(x) for x in part[2][:3]])}{' and more' if len(part[2]) > 3 else ''} beside {_n(int(part[0].notna().sum()), 'date')}"})
+            elif between:
                 if clean_name(v.get("label") or name, 200) not in ticked:
                     apart = dict(zip(spell, split_cells(spell, between)))
                     most = max(spell, key=lambda x: (len(apart[x]) in (2, 3), counts[x]))
@@ -859,6 +870,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "far_out", "look", "Values far from the rest",
             f"{_n(len(far), 'measure')} {'has' if len(far) == 1 else 'have'} values a long way outside the range of most cases. They may be real, a slip of a decimal point, or a missing code. A few of them can move a mean or a regression a good deal.",
             far))
+    if part_dates:
+        out.append(_finding(
+            "dates_as_text", "fix", "Dates stored as text",
+            f"{_n(len(part_dates), 'variable')} {'holds' if len(part_dates) == 1 else 'hold'} dates, and words where some of them would be. As text they cannot be put in order, grouped by month or counted between.",
+            part_dates, fix={"label": "Read them as dates, and keep the words beside them", "op": "as_dates", "args": {"vars": [i["name"] for i in part_dates]}}))
     if either:
         out.append(_finding(
             "dates_either_way", "look", "Dates that could have day and month swapped",

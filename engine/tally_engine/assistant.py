@@ -91,6 +91,7 @@ CHANGES = {
     "dummies": ("A 0 or 1 variable for each category", {"var": "gender"}),
     "split_answers": ("Several answers in one cell, such as Email;Phone, to a 0 or 1 variable for each answer and a set of them for multiple_response; sep, one of ; , |, is worked out when left out", {"vars": ["contact"]}),
     "as_numbers": ("Text that holds numbers, read as numbers", {"vars": ["word"]}),
+    "as_dates": ("Text that is dates but for a word or two (On loan, Ongoing), read as dates, with a second variable that keeps the words", {"vars": ["returned"]}),
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
     "fill_down": ("Blanks take the last value above them, where a group is named on its first row only", {"vars": ["region"]}),
     "mark_answers": ("Marks a quiz whose right answers are a row of the file (KEY): 1 or 0 for each question, and the number right", {}),
