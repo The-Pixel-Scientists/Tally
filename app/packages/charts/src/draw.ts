@@ -410,6 +410,25 @@ function heatCircles(c: HeatChart, p: ChartTheme, width: number): Built {
   return { plot, legend: [] };
 }
 
+/** How light a colour is, from 0 to 1, as WCAG reckons it; null for one that is written neither #rrggbb nor rgb(). */
+function lightness(colour: string): number | null {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(colour.trim())?.[1];
+  const parts = hex
+    ? (hex.length === 3 ? [...hex].map((x) => x + x) : [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4, 6)]).map((x) => parseInt(x, 16))
+    : (/^rgba?\(([^)]+)\)$/i.exec(colour.trim())?.[1] ?? '').split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number);
+  if (parts.length < 3 || parts.some((x) => !Number.isFinite(x))) return null;
+  const [r, g, b] = parts.map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** The ink or the paper's colour, whichever is easier to read on a coloured cell, in either scheme. */
+export function clearerOn(fill: string, p: Pick<ChartTheme, 'ink' | 'surface'>): string {
+  const [on, ink, surface] = [lightness(fill), lightness(p.ink), lightness(p.surface)];
+  if (on === null || ink === null || surface === null) return p.ink;
+  const apart = (a: number) => (Math.max(a, on) + 0.05) / (Math.min(a, on) + 0.05);
+  return apart(surface) > apart(ink) ? p.surface : p.ink;
+}
+
 function heat(c: HeatChart, p: ChartTheme, width: number): Built {
   if (c.marks === 'circles' && c.rows.length === c.cols.length) return heatCircles(c, p, width);
   const cells = c.rows.flatMap((r, i) => c.cols.map((col, j) => ({ r, col, v: c.values[i]?.[j] ?? null })));
@@ -419,14 +438,15 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
   // A long list, such as every answer to every question, takes flatter rows so that it can be read in one look.
   const tall = c.rows.length > 12 && c.rows.length > c.cols.length ? Math.min(size, 28) : size;
   const sequential = c.scale === 'sequential';
-  const mid = (c.min + c.max) / 2;
-  const half = (c.max - c.min) / 2 || 1;
-  const strong = (v: number | null) => v !== null && (sequential ? (v - c.min) / (2 * half) > 0.6 : Math.abs(v - mid) / half > 0.6);
   // Long column names lean, and need the room above and to the right that leaning takes.
   const longest = Math.max(...c.cols.map((x) => x.length));
   const lean = longest > 6;
   const top = (lean ? Math.min(120, 14 + longest * 4.2) : 30) + (c.x_label ? 18 : 6);
   const right = lean ? Math.min(90, longest * 5.5) : 20;
+  const shades = sequential
+    ? ({ type: 'linear', domain: [c.min, c.max], range: [p.diverge[1], p.diverge[2]], interpolate: 'rgb' } as const)
+    : ({ type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' } as const);
+  const shade = Plot.scale({ color: shades });
   const plot = render({
     width: Math.min(width, margin + 10 + right + size * c.cols.length),
     height: top + 4 + tall * c.rows.length,
@@ -436,13 +456,10 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
     style: { color: p.muted, background: 'transparent' },
     x: { axis: 'top', label: c.x_label || null, labelAnchor: 'center', labelArrow: 'none', domain: c.cols, tickRotate: lean ? -30 : 0 },
     y: { label: c.y_label || null, labelAnchor: 'center', labelArrow: 'none', domain: c.rows, tickFormat: left.label },
-    color: sequential
-      ? { type: 'linear', domain: [c.min, c.max], range: [p.diverge[1], p.diverge[2]], interpolate: 'rgb' }
-      : { type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' },
+    color: shades,
     marks: [
       Plot.cell(cells, { x: called('col', 'Column'), y: called('r', 'Row'), fill: called('v', 'Value'), inset: 1, rx: 3, tip: { format: { fill: (v: number) => figure(v, c.decimals) } } }),
-      // A strongly coloured cell takes its figure in the surface colour, so it stays legible in either scheme.
-      Plot.text(cells, { x: 'col', y: 'r', text: (d: { v: number | null }) => (d.v === null ? '' : figure(d.v, c.decimals)), fill: (d: { v: number | null }) => (strong(d.v) ? p.surface : p.ink), fontSize: 11 }),
+      Plot.text(cells, { x: 'col', y: 'r', text: (d: { v: number | null }) => (d.v === null ? '' : figure(d.v, c.decimals)), fill: (d: { v: number | null }) => (d.v === null ? p.ink : clearerOn(String(shade.apply(d.v)), p)), fontSize: 11 }),
     ],
   });
   return { plot, legend: [] };
@@ -785,8 +802,6 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
   const segs = divergingSegments(c);
   const colour = Plot.scale({ color: { type: 'diverging', domain: [0, k - 1], pivot: (k - 1) / 2, range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' } });
   const fill = c.categories.map((_, i) => String(colour.apply(i)));
-  // The outer answers are strong enough to need light writing on them.
-  const strong = (i: number) => Math.abs(i - (k - 1) / 2) / ((k - 1) / 2 || 1) > 0.6;
   const reach = Math.max(10, ...segs.map((s) => Math.max(-s.x1, s.x2)));
   const fmt = (v: number) => `${figure(v, c.decimals)}%`;
   const left = beside(c.items.map((i) => i.name));
@@ -814,7 +829,7 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
       }),
       Plot.text(
         rows.filter((r) => r.share >= 7 && r.index !== c.neutral),
-        { y: 'key', x: 'mid', text: (d: (typeof rows)[number]) => figure(d.share, 0), fill: (d: (typeof rows)[number]) => (strong(d.index) ? p.surface : p.ink), fontSize: 11 },
+        { y: 'key', x: 'mid', text: (d: (typeof rows)[number]) => figure(d.share, 0), fill: (d: (typeof rows)[number]) => clearerOn(fill[d.index] ?? '', p), fontSize: 11 },
       ),
       // The middle answer's figure sits just right of the centre line, clear of it.
       Plot.text(
