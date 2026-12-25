@@ -828,3 +828,10 @@ def test_a_column_of_words_is_not_made_a_column_of_gaps(files):
     assert "Plant has no numbers in it" in done["say"] and "10 values" in done["say"]
     frame = files.read_frame(done["meta"])
     assert frame["Plant"].tolist()[:2] == ["Fern", "Ivy"] and frame["Day_21"].tolist()[:3] == [9.1, 10.2, 8.8] and frame["Day_21"].isna().sum() == 10
+
+
+def test_a_row_for_each_week_is_not_a_list_of_cases(files):
+    s = Study(files, pd.DataFrame({"Week": range(1, 41), "Case": range(1, 41), "Sales": [(i * 37) % 23 + i for i in range(40)], "id": [i % 8 for i in range(40)], "Side": ["L", "R"] * 20}))
+    said = lambda **slots: [c["kind"] for c in chooser.cautions(files, s.meta, "relate" if "vars" in slots else "groups", slots)]
+    assert "case_number" not in said(vars=["Week", "Sales"]) and "case_number" in said(vars=["Case", "Sales"])
+    assert "case_number" in said(outcome=["id"], groups=["Side"]), "who it is, though there are only eight of them"

@@ -10,7 +10,7 @@ _NOT = re.compile(r"(no|not|non|never|none|without|negative|absent|false|normal|
 _UN = re.compile(r"(un|non|not|no|in)\W?", re.I)
 _NONE = re.compile(r"(no|never|none|without|negative|normal|healthy)\b", re.I)
 _NO_ANSWER = re.compile(r"no (answer|reply|response|opinion|idea|data|comment|information|one)\b|non(e of|e given| binary)", re.I)
-GIVEN = re.compile(r"\b(controls?|placebo|sham|usual (care|practice)|standard( care)?|wait(ing)? ?list|comparison|untreated|nothing|as usual)\b", re.I)
+GIVEN = re.compile(r"\b(controls?|cont|ctrl|ctl|placebo|sham|usual (care|practice)|standard( care)?|wait(ing)? ?list|comparison|untreated|nothing|as usual)\b", re.I)
 _UNANSWERED = re.compile(r"\b(refus\w*|declin\w*|no (reply|answer|response|contact)|non ?respon\w*|unanswered|bounced|unreturned|missing)\b", re.I)
 _NOT_YET = re.compile(r"\b(no|not|non|never|none|false|alive|surviv\w*|censor\w*|still|current(ly)?|active|open|ongoing|on going|pending|retain\w*|stay\w*|remain\w*|working|running|employed|"
                       r"in (progress|post|work|remission|use)|unsold|unresolved|(event|disease|relapse) free|healthy|well)\b", re.I)

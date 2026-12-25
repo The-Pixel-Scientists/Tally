@@ -1779,6 +1779,7 @@ _KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barc
 _AN_ID = re.compile(r"(^|[^a-zA-Z])([Ii][Dd]|uuid|guid|UUID|GUID)$|[a-z]ID$")              # PatientID, and not Covid
 # The number of a thing there are many cases of, which nobody has more or less of: School no, Store number, Ward code
 _NUMBER_OF_ONE = re.compile(r"(^|[^a-z])(school|store|shop|branch|site|ward|team|staff|employee|customer|client|account|patient|subject|participant|pupil|student|member|household|family|region|area|district|product|item|project|course|teacher|class|room|route|dept|department|cost cent(re|er)|supplier|practice|hospital|station) ?(no|nr|num|number|code|ref)$", re.I)
+_RUNS_ON = re.compile(r"(^|[^a-z])(age|years?|months?|weeks?|days?|hours?|minutes?|quarters?|periods?|time|rank|ranking|position|place|round|lap|generation|dose|distance|depth)([^a-z]|$)|^age", re.I)          # one row for each week is no list of cases
 MOST_IDS = 12           # up to so many, an ID in numbers may be groups
 
 
@@ -1797,7 +1798,7 @@ def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) 
     stats = stats.get("said") or stats
     valid, distinct = stats.get("valid", 0), stats.get("distinct", 0)
     known_by = next((x for x in (name, v["name"]) if _AN_ID.search(x.replace("_", " ").rstrip("?:. ")) or distinct < 0.9 * valid and _NUMBER_OF_ONE.search(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", x.replace("_", " ").rstrip("?:. ")))), None)
-    if v["type"] == "number" and known_by and not v.get("decimals") and role_id not in (*GROUP_ROLES, "allow") and distinct > MOST_IDS:
+    if v["type"] == "number" and known_by and not v.get("decimals") and role_id not in (*GROUP_ROLES, "allow") and (distinct > MOST_IDS or role_id == "outcome" and distinct > 4):
         return f"{name} says which one each case is of, and its numbers are only names. An average of it, or a link with it, would mean nothing." + (
             " To allow for which one each case is of, choose it under “Cases come in clusters of” instead." if role_id == "predictors" and distinct < 0.5 * valid else "")
     if valid < MOST_LIKE_NUMBERS or distinct < 0.9 * valid:
@@ -1814,7 +1815,7 @@ def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) 
             return f"{name} has {every}, so it looks like {'a name or a case number' if v['type'] == 'text' else 'a case number'}, not groups. Choose the variable that says which group each case is in."
         return f"{name} has {every}, so {'each group would be one case' if distinct == valid else 'most groups would be one case'}. " + (
             "Cut it into bands first (Data, Change, Cut into bands), or choose the variable that says which group each case is in." if v["type"] == "number" else "Choose the variable that says which group each case is in.")
-    if whole and distinct == valid and low in (0, 1) and high - low + 1 == distinct:
+    if whole and distinct == valid and low in (0, 1) and high - low + 1 == distinct and not _RUNS_ON.search(name.replace("_", " ")):
         return f"{name} counts up from {low:g} to {high:,.0f} with {every}, so it looks like a case number, not something you measured."
     if whole and distinct == valid and low >= 100 and _KNOWN_BY.search(name.replace("_", " ").rstrip("?:. ")) and sum(_as_large(x, high) for x in beside) < 2:
         return f"{name} has {every}, and its name says that it is what each one is known by. An average of it, or a link with it, would mean nothing."
