@@ -34,6 +34,12 @@ same headings, such as one for each month, the first choice is to open them
 together, with a variable that says which sheet each case is from. Each sheet opens as a
 file of its own, so open the workbook again for another.
 
+Several files can be opened at once, by choosing them all or dropping them on the
+window. Where they have the same headings, such as an export for each month,
+Tally offers to **put them together** as one new file, with a variable that says
+which file each case is from. Files with labelled answers, such as two waves of a
+survey, are better added with **Add cases**, which lines their answers up.
+
 An R file (.rds, or .RData with several data frames to choose from) brings its
 data frames. A factor's answers keep their order, and labels and missing codes
 from the haven package come across. Tally never runs anything in the file.

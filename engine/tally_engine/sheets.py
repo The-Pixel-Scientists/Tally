@@ -24,11 +24,12 @@ def _plain(heading) -> str:
     return " ".join(str(heading).split()).casefold()
 
 
-def alike(sheets: list[tuple[str, list]]) -> list[str]:
+def alike(sheets: list[tuple[str, list]], files: bool = False) -> list[str]:
     """The names of the sheets with the same headings, given as (name, its
     headings): the most there are of a kind, or none. A sheet with a column
-    more than the rest is one of them; a summary at the front is not."""
-    heads = {name: {_plain(h) for h in said if h is not None and _plain(h)} for name, said in sheets if not _NOT_A_PART.fullmatch(name)}
+    more than the rest is one of them; a summary at the front is not. files:
+    the person chose them all, so none is left out by its name."""
+    heads = {name: {_plain(h) for h in said if h is not None and _plain(h)} for name, said in sheets if files or not _NOT_A_PART.fullmatch(name)}
     best: list[str] = []
     for name, own in heads.items():
         if len(own) < 2 or all(re.fullmatch(r"[\d.,/ :-]*", h) for h in own):
@@ -39,19 +40,19 @@ def alike(sheets: list[tuple[str, list]]) -> list[str]:
     return best if len(best) > 1 else []
 
 
-def called(names: list[str], taken) -> str:
+def called(names: list[str], taken, one: str = "Sheet") -> str:
     """What the variable that says which sheet is called: Month where every
-    sheet is named after one, and so on."""
+    sheet is named after one, and so on. one: what each is, a Sheet or a File."""
     said = [" ".join(n.split()) for n in names]
-    kind = next((word for word, shape in (("Month", _MONTH), ("Year", _YEAR), ("Week", _WEEK)) if all(shape.fullmatch(n) for n in said)), "Sheet")
+    kind = next((word for word, shape in (("Month", _MONTH), ("Year", _YEAR), ("Week", _WEEK)) if all(shape.fullmatch(n) for n in said)), one)
     have = {_plain(t) for t in taken}
-    return next(n for n in (kind, "Sheet", "From sheet", *(f"Sheet {i}" for i in range(2, 10_000))) if _plain(n) not in have)
+    return next(n for n in (kind, one, f"From {one.lower()}", *(f"{one} {i}" for i in range(2, 10_000))) if _plain(n) not in have)
 
 
-def together(parts: list[tuple[str, pd.DataFrame, dict[str, dict], list[str]]], left: list[str]) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
+def together(parts: list[tuple[str, pd.DataFrame, dict[str, dict], list[str]]], left: list[str], one: str = "Sheet") -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     """Sheets one under another, each given as (name, its table, what is known
     of its variables, its notes). left: sheets of the workbook that are not
-    among them."""
+    among them. one: what each part is, a Sheet or a File."""
     parts = [p for p in parts if len(p[1])]
     first: dict[str, str] = {}                      # each heading, as the first sheet to have it writes it
     where: dict[str, list[str]] = {}
@@ -59,7 +60,7 @@ def together(parts: list[tuple[str, pd.DataFrame, dict[str, dict], list[str]]], 
         for c in df.columns:
             first.setdefault(_plain(c), c)
             where.setdefault(_plain(c), []).append(name)
-    says = called([p[0] for p in parts], first.values())
+    says = called([p[0] for p in parts], first.values(), one)
     stacked, known, notes = [], {}, []
     for name, df, about, _ in parts:
         df = df.rename(columns={c: first[_plain(c)] for c in df.columns})
@@ -71,13 +72,13 @@ def together(parts: list[tuple[str, pd.DataFrame, dict[str, dict], list[str]]], 
     if says == "Year" and out[says].str.fullmatch(r"\d{4}").all():
         out[says] = out[says].astype("float64")
     known[says] = {"label": says, "measure": "ordinal" if says == "Year" else "nominal"}
-    notes.append(f"{len(parts):,} sheets with the same headings are put one under another. {says} says which sheet each case is from." + (f" Not among them: {_some(left)}." if left else ""))
+    notes.append(f"{len(parts):,} {one.lower()}s with the same headings are put one under another. {says} says which {one.lower()} each case is from." + (f" Not among them: {_some(left)}." if left else ""))
     odd = [(first[k], on) for k, on in where.items() if len(on) < len(parts)]
     for heading, on in odd[:3]:
         lacking = [p[0] for p in parts if p[0] not in on]
         notes.append(f"“{heading}” is only on {_some(on)}, so it is empty for the rest." if len(on) <= len(lacking) else f"“{heading}” is not on {_some(lacking)}, so it is empty there.")
     if len(odd) > 3:
-        notes.append(f"{len(odd) - 3:,} more headings are not on every sheet.")
+        notes.append(f"{len(odd) - 3:,} more headings are not on every {one.lower()}.")
     seen: dict[str, list[str]] = {}
     for name, _, _, said in parts:
         for note in said:
@@ -85,6 +86,29 @@ def together(parts: list[tuple[str, pd.DataFrame, dict[str, dict], list[str]]], 
     every = [note for note, on in seen.items() if len(on) == len(parts)]
     some = [f"{_some(on)}: {note}" for note, on in seen.items() if len(on) < len(parts)]
     return out, known, [*notes, *every, *some[:5], *([f"{len(some) - 5:,} more notes like these are about single sheets."] if len(some) > 5 else [])]
+
+
+def told_apart(names: list[str]) -> list[str]:
+    """What tells files apart by their names: jan and feb of sales-jan and
+    sales-feb. Their whole names where that would leave one with nothing, or
+    only a figure or two."""
+    if len(names) < 2:
+        return names
+    parts = [re.split(r"([\s_\-.()]+)", n) for n in names]
+    least = min(len(p) for p in parts)
+    front = next((i for i in range(least) if len({p[i].casefold() for p in parts}) > 1), least)
+    back = next((i for i in range(least - front) if len({p[-1 - i].casefold() for p in parts}) > 1), 0)
+    short = ["".join(p[front:len(p) - back]).strip(" _-.()") for p in parts]
+    return names if any(re.fullmatch(r"\d{0,3}", s) for s in short) or len(set(short)) < len(names) else short
+
+
+def in_turn(name: str) -> tuple:
+    """Where a part goes among the rest: months by the calendar, and week 10
+    after week 9."""
+    if m := _MONTH.fullmatch(" ".join(name.split())):
+        year = re.search(r"\d+$", name)
+        return (0, int(year[0]) % 100 if year else 0, ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec").index(m[1][:3].casefold()), "")
+    return (1, *(int(x) if x.isdigit() else 0 for x in re.findall(r"\d+", name)[:1]), 0, name.casefold()) if re.search(r"\d", name) else (2, 0, 0, name.casefold())
 
 
 def _some(names: list[str]) -> str:

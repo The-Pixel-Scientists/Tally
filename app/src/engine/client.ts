@@ -244,6 +244,10 @@ export interface Engine {
   paste(text: string, name?: string): Promise<DataFile>;
   renameFile(id: string, name: string): Promise<DataFile>;
   duplicateFile(id: string): Promise<FileSummary>;
+  /** Whether files opened at once have the same headings, so they could be one. */
+  filesAlike(ids: string[]): Promise<boolean>;
+  /** Those files as one new file, with a variable that says which each case is from. */
+  putTogether(ids: string[]): Promise<FileSummary>;
   /** Saves the file, its results and steps as a .tally project: to path, or where it was last saved. over: even when the project there has changed or gone since. drawn: its charts, for the documents that take figures from it. */
   saveProject(id: string, path?: string, over?: boolean, drawn?: ChartDrawings): Promise<DataFile>;
   /** The MCP server's settings (#128). */

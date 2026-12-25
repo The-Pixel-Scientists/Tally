@@ -621,6 +621,22 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     def describe(files: Files, meta: dict) -> dict:
         return {**meta, "base": base_of_file(meta), "steps": told(meta.get("steps")), "earlier": told(meta.get("earlier")), "can_undo": files.can_undo(meta["id"]), "redo": files.can_redo(meta), "unsaved": project.unsaved(files, meta)}
 
+    @app.post("/files/together")
+    async def put_together(request: Request):
+        """Files opened at once with the same headings, as one new file:
+        {"files": [ids], "look": true} only asks whether they can be."""
+        data, files = await body(request), files_for(request)
+        ids = [i for i in data.get("files") or [] if isinstance(i, str)]
+
+        def work():
+            made = files.together(ids, look=data.get("look") is True)
+            if data.get("look") is True:
+                return {"alike": made is not None}
+            if made is None:
+                raise Problem("Those files do not have the same headings, so they cannot be put one under another.")
+            return {"file": summary(made)}
+        return await run_in_threadpool(work)
+
     @app.post("/files/{file_id}/save")
     async def save_project(file_id: str, request: Request):
         """Save the file as a project: to "path" (Save as), or to where it

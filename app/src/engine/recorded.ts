@@ -147,6 +147,10 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
     saveProject: async () => {
       throw cannot('save a project');
     },
+    filesAlike: async () => false,
+    putTogether: async () => {
+      throw cannot('put files together');
+    },
     duplicateFile: async (id) => {
       const own = opened.get(id);
       if (!own) throw cannot('copy the sample file');

@@ -87,7 +87,7 @@ export function TableChoiceDialog() {
         <>
           <Button onClick={() => answerTable(null)}>{t('Cancel')}</Button>
           <Button variant="primary" disabled={!table} onClick={() => table && answerTable({ table: table.name, ...(every && { history: true }) })}>
-            {picked === TOGETHER ? t('Open them together') : words ? tr(words.open) : table ? t('Open {table}', { table: table.label.charAt(0).toLowerCase() + table.label.slice(1) }) : t('Open table')}
+            {picked === TOGETHER || picked?.endsWith(`/${TOGETHER}`) ? t('Open them together') : words ? tr(words.open) : table ? t('Open {table}', { table: table.label.charAt(0).toLowerCase() + table.label.slice(1) }) : t('Open table')}
           </Button>
         </>
       }
