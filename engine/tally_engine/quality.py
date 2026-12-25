@@ -62,8 +62,8 @@ EVERYONE_HAS = re.compile(r"(^|[^a-z])(towns?|city|cities|place|location|region|
 # pspwght and anweight (the European Social Survey), PERWT (IPUMS), _LLCPWT (BRFSS).
 WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weights?|weighting)($|_|\d)|^wt(mec|int|saf|ss|comb|nr|fin|fact)|(wght|wgt|weight)$|^_?(proj|final|per|hh|asec|llcp|samp)wt($|_|\d)", re.I)
 WEIGHT_LABEL = re.compile(r"\b(survey|sampling|design|post-?\s?strat\w*|population|cross-?sectional|longitudinal|grossing|non-?response)\b[^.]*\bweight\b|\b(interview|sample|respondent)\s+weighting\b|\b(interview|sample)\s+weight\b|\bweight(ing)?\s+(factor|variable)\b", re.I)
-_ANY_WEIGHT = re.compile(r"_?([a-z_]*?)_?(?:wt|wgt|wght|weight)s?_?\d*$", re.I)
-_A_SURVEYS = re.compile(r"(an|d|p|ps|psp|pop\w*|proj|final|fin|per|person|ind\w*|hh|house\w*|asec|llcp|samp\w*|survey|svy|design|rim|rak\w*|cal\w*|resp\w*|post\w*|norm\w*|trim\w*|gross\w*|cross\w*|long\w*|non\w*|eq\w*)$", re.I)
+_ANY_WEIGHT = re.compile(r"_?([a-z_]*?)_?(?:wt|wgt|wght|weight)s?(?:_?\d*|_([a-z]+)_?\d*)$", re.I)
+_A_SURVEYS = re.compile(r"(an|d|p|ps|psp|pop\w*|proj|final|fin|per|person|ind\w*|hh|house\w*|asec|llcp|samp\w*|survey|svy|design|rim|rak\w*|cal\w*|resp\w*|post\w*|norm\w*|trim\w*|gross\w*|cross\w*|long\w*|non\w*|eq\w*|wave\w*|scal\w*|adj\w*|comb\w*|total|all|main|core|web|phone|uk|gb|us|national|adult\w*)$", re.I)
 NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi|overweight|underweight|lost|gain|current|ideal|desired|self|['’]s\b", re.I)
 # How the sample was drawn, by the names such surveys give it: SDMVSTRA and SDMVPSU, vstrat and vpsu, stratum and psu.
 STRATA_NAME = re.compile(r"(^|_)(v?strat|strata|stratum|sdmvstra|sampstrat|ststr)($|_|\d)", re.I)
@@ -407,7 +407,7 @@ def _like_a_weight(var: dict, w: pd.Series, design: bool = False) -> bool:
     if NOT_A_SURVEY_WEIGHT.search(f"{var['name']} {label}") or not (WEIGHT_NAME.search(var["name"]) or WEIGHT_LABEL.search(label)):
         return False
     m = _ANY_WEIGHT.match(var["name"])
-    if WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or design:
+    if WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or _A_SURVEYS.match(m[2] or "") or design:
         return True
     w = w[w.notna()].to_numpy(dtype="float64")
     if not len(w):
@@ -513,7 +513,7 @@ def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> li
         low, high = min(rest), max(rest)
         clear = max(3.0, 0.5 * (high - low))
         # in a measure with many values, one stray case proves nothing: the code has to come up more than once
-        often = 2 if len(values) > 60 else 1
+        often = 2 if len(values) > 20 else 1
         for x in maybe:
             if counts[x] < often:
                 continue

@@ -550,10 +550,10 @@ def test_what_somebody_weighs_is_not_the_weight_of_a_survey():
         return "weight_not_set" in run(pd.DataFrame({"q": rng.integers(1, 4, 200).astype(float), name: w, **more}))
 
     people, cars, babies = rng.normal(72, 12, 200).round(1), rng.normal(2900, 400, 200).round(), rng.normal(3.2, .5, 200).round(2)
-    for name, w in (("weight", people), ("Wt", people), ("wgt", babies), ("curbWeight", cars), ("Weight", cars), ("litter_weight", people)):
+    for name, w in (("weight", people), ("Wt", people), ("wgt", babies), ("curbWeight", cars), ("Weight", cars), ("litter_weight", people), ("weight_europe", people)):
         assert not flagged(name, w), name
     assert flagged("weight", rng.lognormal(0, .4, 200)) and flagged("weight", rng.lognormal(8, 1, 200)) and flagged("weight", rng.lognormal(8, 1, 200).round())
-    assert flagged("dweight", people) and flagged("wt_final", people)
+    assert flagged("dweight", people) and flagged("wt_final", people) and flagged("weight_uk", people)
     assert flagged("weight", people, stratum=np.repeat(np.arange(1.0, 6), 40), psu=np.repeat(np.arange(1.0, 21), 10)), "a file with a sample's strata and clusters in it"
     slip = np.r_[people[:-1], [720.0]]
     assert names(run(pd.DataFrame({"weight": slip}))["far_out"]) == ["weight"], "and a slip in it is found"
@@ -570,6 +570,7 @@ def test_the_low_end_of_a_scale_is_not_marked_as_no_answer():
     said = lambda *v: run(pd.DataFrame({"q": np.array(v * 12, float)})).get("no_answer_codes")
     assert not said(-2, -1, 0, 1, 2) and not said(-3, -2, -1, 0, 1, 2, 3)
     assert said(-2, -1, 0, 1, 2, 3)["fix"] and said(-1, 1, 2, 3)["fix"]
+    assert not run(pd.DataFrame({"skin": np.r_[np.arange(7.0, 61), np.arange(7.0, 61), [90, 99]]})).get("no_answer_codes"), "one 99 at the end of a measure"
     worse = said(-1, 0, 1)
     assert "one end of a scale" in worse["vars"][0]["note"] and not worse.get("fix"), "said, and not done for them in one press"
     assert run(pd.DataFrame({"q": np.array([0, 1] * 60 + [-1], float)}))["no_answer_codes"]["fix"]
