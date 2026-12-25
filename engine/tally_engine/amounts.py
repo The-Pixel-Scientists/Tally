@@ -10,6 +10,7 @@ column is written the same way.
 
 from __future__ import annotations
 
+import itertools
 import re
 import statistics
 
@@ -138,14 +139,16 @@ def hours_between(pairs) -> dict[tuple[str, str], tuple[float, str]]:
     that ends earlier on the clock than it began does: "night" for 22:00 to
     06:00, "half" for 9:00 to 5:30 where nothing says which half of the day
     either is in. A pair with an end that is no time of day is left out."""
-    pairs = [(a, b) for a, b in pairs if time_of_day(a) is not None and time_of_day(b) is not None]
-    says = {t: bool(_SAYS_HALF.search(str(t).strip())) for pair in pairs for t in pair}
-    by_24 = {t: not says[t] and (str(t).strip().startswith("0") or not 1 <= time_of_day(t) < 13) for t in says}
+    pairs = list(pairs)
+    at = {t: time_of_day(t) for t in {t for pair in pairs for t in pair}}
+    pairs = [(a, b) for a, b in pairs if at[a] is not None and at[b] is not None]
+    says = {t: bool(_SAYS_HALF.search(str(t).strip())) for t, hour in at.items() if hour is not None}
+    by_24 = {t: not says[t] and (str(t).strip().startswith("0") or not 1 <= at[t] < 13) for t in says}
     whole = any(by_24.values())                                 # one 17:30 or 09:00 in the column, and all are on the 24-hour clock
     out = {}
     for a, b in pairs:
-        gap = (time_of_day(b) - time_of_day(a)) % 24
-        turned = time_of_day(b) < time_of_day(a)
+        gap = (at[b] - at[a]) % 24
+        turned = at[b] < at[a]
         if says[a] and says[b] or whole and not says[a] and not says[b] or by_24[a] or by_24[b]:
             out[a, b] = gap, "night" if turned else ""
         elif says[a] or says[b] or turned:                      # 1:00-5:00pm, 9am-5:30 and 9:00-5:30: the shorter way round the clock
@@ -173,8 +176,16 @@ _SIDES = {"l": "length", "w": "width", "h": "height", "d": "depth"}
 _IN_BRACKETS = re.compile(rf"^(-?(?:0(?=\D)|[1-9]|\.)[\d,.]*)\s?%?\s*\((-?{_N})\s?(%|[a-z]{{2,}}(?: [a-z]+)?)?\)$", re.I)
 
 
+def _likely(way: re.Pattern, answers) -> bool:
+    """Whether a long column is worth going through whole: half of its first few hundred answers have the form."""
+    some = [" ".join(str(a).replace("\u2212", "-").split()) for a in itertools.islice(answers, 300)]
+    return len(some) < 300 or 2 * sum(bool(way.match(a)) for a in some) >= len(some)
+
+
 def _beside_brackets(answers) -> tuple[dict[str, tuple[float, float]], str] | None:
     """4.5 (120 reviews), 12 (40%) and 5.3 (1.2): both numbers, and what is in the brackets."""
+    if not _likely(_IN_BRACKETS, answers):
+        return None
     found = {a: m for a in answers if (m := _IN_BRACKETS.match(str(a).strip())) and re.fullmatch(_N, m[1].lstrip("-"))}
     if len(found) < FEWEST or len(found) < 0.9 * len(answers):
         return None
@@ -194,6 +205,8 @@ def with_ends(answers) -> dict[str, tuple[float, float, float]] | None:
     """1.25 (0.98 to 1.60), as a paper prints an effect and its interval, or a
     median and its quartiles: the figure, and the two it lies between. A
     group the others are set against, 1.00 (reference), has no interval."""
+    if not _likely(_WITH_ENDS, answers):
+        return None
     number = lambda x: (-1 if x.startswith("-") else 1) * _number(x.lstrip("-"))
     found = {a: (number(m[1]), number(m[3]), number(m[5])) for a in answers if (m := _WITH_ENDS.match(" ".join(str(a).replace("\u2212", "-").split())))}
     if len(found) < FEWEST or not all(low <= x <= high for x, low, high in found.values()) or all(low == high for _, low, high in found.values()):
@@ -228,6 +241,8 @@ def multiplied(answers, label: str = "") -> tuple[dict[str, tuple[float, ...]], 
     and 3 x 10 @ 60kg: the numbers in each answer, and what to call them. None
     where two of them are in different units, as 60kg and 130lb are not one
     measure."""
+    if not _likely(_MULTIPLIED, answers):
+        return None
     said = {a: m for a in answers if (m := _MULTIPLIED.match(" ".join(str(a).split())))}
     if len(said) < FEWEST or len(said) < 0.9 * len(answers):
         return None
@@ -846,6 +861,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     None. An answer that is not written as the rest are is left out. label:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
+    answers = list(answers)
+    if len(answers) > 20 * LOOK and read(answers[:: len(answers) // (2 * LOOK)], label) is None:           # names and references, by the hundred thousand
+        return None
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}

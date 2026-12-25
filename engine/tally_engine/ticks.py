@@ -316,9 +316,11 @@ def so_many(cells: list[str]) -> tuple[dict[str, dict[str, int]], dict[str, str]
             called.setdefault(k, collections.Counter())[" ".join(thing.split())] += 1 + (n > 1) * len(cells)        # as it is written of more than one
         held[cell] = here
         several += len(here) > 1
+    if not 2 <= len(called) <= _MOST_THINGS or several < (1 if times >= counted else 2) or counted < 2 * bare:
+        return None
     amounts = {k: {h[k] for h in held.values() if k in h} for k in called}
     uses = [sum(k in h for h in held.values()) for k in called]
-    if (not 2 <= len(called) <= _MOST_THINGS or several < (1 if times >= counted else 2) or counted < 2 * bare or all(len(a) == 1 for a in amounts.values())
+    if (all(len(a) == 1 for a in amounts.values())
             or times < counted and sum(n for n in uses if n > 1) < 0.7 * sum(uses)):
         return None
     return held, {k: c.most_common(1)[0][0] for k, c in called.items()}

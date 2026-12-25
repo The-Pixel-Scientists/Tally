@@ -13,6 +13,7 @@ _PAGE = re.compile(r"^(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/?
 _CODE = re.compile(r"^([A-Z]{1,8})[-_/. ]?\d[\dA-Z]*(?:[-_/. ][\dA-Z]+)*$", re.I)
 _A_POSTCODE = re.compile(r"post ?code|postal", re.I)
 MOST = 0.95             # of the different answers, how many have to be written that way
+LOOK = 300
 GROUPS = 40             # more beginnings than this are no groups
 
 
@@ -22,8 +23,11 @@ def of(answers, label: str = "") -> tuple[str, dict[str, str]] | None:
     typed = {a: " ".join(str(a).split()) for a in answers}
     if len(typed) < 5:
         return None
+    some = [*typed.values()][:LOOK]
 
     def by(way, part) -> dict[str, str]:
+        if sum(bool(way.match(said)) for said in some) < 0.8 * len(some):              # a long column is known by a few of its answers
+            return {}
         found = {a: part(m) for a, said in typed.items() if (m := way.match(said))}
         return found if len(found) >= MOST * len(typed) else {}
 
