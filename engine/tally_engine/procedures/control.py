@@ -210,7 +210,7 @@ def control_chart(ctx, slots, o):
     along = float(stats.spearmanr(np.arange(len(y)), values)[0])
     way = 0 if once or not found or abs(along) < 0.85 else 1 if along > 0 else -1               # it climbs, or falls, the whole way
     change = (seen[at], fig(judged[0][0][0]), fig(judged[1][0][0]), judged[1][0][0] > judged[0][0][0],
-              [part.start + i for (part, _), (m, l, h, _) in zip(sides, judged) for i in np.flatnonzero((values[part] < l) | (values[part] > h))]) if once else None
+              [(part.start or 0) + i for (part, _), (m, l, h, _) in zip(sides, judged) for i in np.flatnonzero((values[part] < l) | (values[part] > h) | (np.abs(values[part] - m) > (hi - mid)[part]))]) if once else None
     res.plain(_in_words(called, found, seen, values, mid, lo, hi, fig, own, level, len(y), change, way))
     out = [s for s in found if s["what"] in ("above", "below")]
     res.sentence(f"The {ctx.short(name, 40)} control chart ({KINDS[kind].split('(')[1].rstrip(')')}, {fmt_n(len(y))} points) had a mean of {', then '.join(fig(float(d[0][0])) for d in drawn)}" + (f" and limits of {fig(lo[0])} to {fig(hi[0])}" if level else "")

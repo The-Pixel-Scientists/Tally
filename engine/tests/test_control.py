@@ -138,6 +138,11 @@ def test_a_stock_that_drifts_has_limits_too_narrow_and_a_change_of_level_does_no
     assert not any("much like" in n for n in chart([50, 53, 49, 51, 52, 48, 50, 51, 49, 52, 50, 48, 60, 62, 59, 61, 60, 63, 61, 59, 62, 60]).notices())
 
 
+def test_a_month_out_of_the_ordinary_after_a_change_is_still_said(chart):
+    late = [12, 10, 13, 11, 12, 13, 14, 12, 14, 11, 11, 13, 18, 17, 18, 16, 16, 15, 17, 14, 28, 15]
+    assert "The change seems to have come at about Jan-24: the average was 12.1% until then and 17.3% since. Even so, Sep-24 (28.0%) stands out." in told(chart(late, base=("Calls_taken", [100 + i % 2 for i in range(22)])))
+
+
 def test_the_nile_fell_when_everybody_says_it_did(study):
     """Cobb (1978) and others since: a drop of about 250 after 1898."""
     from statsmodels.datasets import nile

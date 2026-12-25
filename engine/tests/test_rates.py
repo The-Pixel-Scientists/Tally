@@ -131,3 +131,8 @@ def test_two_versions_of_a_page_as_they_are_exported(files, tmp_path):
     assert datasets.read_upload(str(path), "ab.csv")[0]["Users"].tolist() == [12400, 3100, 1240, 868]
     top = chooser.suggest_tried(files, meta, "groups", {"outcome": ["conversions"], "groups": ["variant"]})[0]
     assert top["procedure"] == "rates" and top["slots"]["base"] == ["visitors"]
+
+
+@pytest.mark.parametrize("said, is_one", [("Calls taken", True), ("Items_checked", True), ("Number of patients seen", True), ("Inspected", True), ("Parts produced", True), ("Tests failed", False), ("Patients readmitted", False), ("Orders late", False), ("Units", False)])
+def test_things_gone_through_are_what_the_faulty_ones_are_out_of(said, is_one):
+    assert out_of(said) is is_one
