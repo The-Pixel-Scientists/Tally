@@ -181,7 +181,7 @@ def _bands(words: list[str]) -> dict[str, float] | None:
     by = _in_units(words)
     if by is None:
         return None
-    out, ranges, kinds = {}, False, {}
+    out, ranges, back, kinds = {}, False, False, {}
     for w in words:
         s = _said(w)
         if m := _UNDER.match(s):
@@ -193,6 +193,7 @@ def _bands(words: list[str]) -> dict[str, float] | None:
             kinds[w] = "over"
             ranges = True
         elif m := _BAND.match(s):
+            back = back or _size(m, 3) < _size(m, 1)
             out[w] = _size(m, 1) * by[w]
             kinds[w] = "band"
             ranges = True
@@ -205,6 +206,8 @@ def _bands(words: list[str]) -> dict[str, float] | None:
     # "Under" begins below every band and "over" above them. Where a k left out says otherwise, the words do not say their order.
     at = lambda kind: [out[w] for w, k in kinds.items() if k == kind]
     if at("band") and (max(at("under"), default=-1.0) > min(at("band")) or min(at("over"), default=float("inf")) < max(at("band"))):
+        return None
+    if back and len(set(out.values())) < len(out):          # 2023-01 and 2023-02 are months; 1960-64 and 1965-69 are bands
         return None
     return out if ranges else None
 
@@ -382,10 +385,12 @@ def calendar(words) -> dict[str, float] | None:
         if None not in at.values():
             return {w: float(i) for w, i in at.items()}
     part = lambda said: ("am", "pm", "morning", "afternoon", "evening", "night").index(said)
-    if found := (all_of(_YEARS, lambda m: int(m[1]) if int(m[2]) % 100 == (int(m[1]) + 1) % 100 else math.nan)
-                 or all_of(_MONTHS_OF, lambda m: month(m[1]) - 12 * (month(m[1]) > month(m[2])))
+    years = all_of(_YEARS, lambda m: int(m[1]) if int(m[2]) % 100 == (int(m[1]) + 1) % 100 else math.nan)
+    if years and not any(map(math.isnan, years.values())):       # otherwise 2023-01 is a month
+        return years
+    if found := (all_of(_MONTHS_OF, lambda m: month(m[1]) - 12 * (month(m[1]) > month(m[2])))
                  or all_of(_DAY_PART, lambda m: 10 * next(i for i, d in enumerate(DAYS) if re.fullmatch(d, m[1])) + part(m[2]))):
-        return None if any(map(math.isnan, found.values())) else found
+        return found
     year = _years([m[2] for p in plain.values() if (m := _MONTH_YEAR.match(p) or _QUARTER_YEAR.match(p))])
     if got := all_of(_MONTH_YEAR, lambda m: year(m[2]) * 12 + month(m[1])):
         try:

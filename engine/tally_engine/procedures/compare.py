@@ -848,11 +848,12 @@ def anova_repeated(ctx, slots, o):
              f"For the same {fmt_n(n)} cases over {k} occasions, the average was lowest at {fig(means[low])} ({labels[low]}) and highest at {fig(means[high])} ({labels[high]})")
     plain += f". {chance(p_time, 'change' if steady else 'difference')}"
     if bname:
+        # over more occasions the groups may part in the middle, where the two ends do not show it
         grew = {l: float(Y[groups == l, -1].mean() - Y[groups == l, 0].mean()) for l in glev}
         least, most = min(grew, key=grew.get), max(grew, key=grew.get)
         by = lambda d: "no change" if fig(abs(d)) == fig(0.0) else f"{'up' if d > 0 else 'down'} {fig(abs(d))}"
         plain += (f" There is no clear sign that the change differed between the groups of {ctx.short(bname)}." if not significant(p_int) else
-                  f" The change was not the same in every group of {ctx.short(bname)}" + (f": {by(grew[most])} for “{ctx.vlabel(bname, most)}” and {by(grew[least])} for “{ctx.vlabel(bname, least)}”." if steady else "."))
+                  f" The change was not the same in every group of {ctx.short(bname)}" + (f": {by(grew[most])} for “{ctx.vlabel(bname, most)}” and {by(grew[least])} for “{ctx.vlabel(bname, least)}”." if k == 2 else "."))
     res.plain(plain)
     if o["posthoc"] and not bname and 2 < k <= 10:
         m = k * (k - 1) // 2

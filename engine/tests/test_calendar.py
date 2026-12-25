@@ -16,7 +16,7 @@ from tally_engine.ratings import in_order
 
 TURNS = [
     ["Jan", "Feb", "March", "Apr."], ["Mon", "Tuesday", "Wed", "Sunday"], ["Jan-20", "Feb-20", "Apr-20", "Jan-21"], ["January 2020", "April 2020"], ["2020 Q1", "2020 Q2", "2021 Q1"],
-    ["Q1 2020", "Q2 2020", "Q1 2021"], ["Q1", "Q2", "Q3"], ["01/2020", "02/2020", "01/2021"], ["2020M01", "2020M02", "2021M01"], ["Jan to Mar 2020", "Apr to Jun 2020"], ["Spring", "Autumn"],
+    ["Q1 2020", "Q2 2020", "Q1 2021"], ["Q1", "Q2", "Q3"], ["2023-01", "2023-02", "2023-10"], ["2022/11", "2022/12", "2023/01"], ["01/2020", "02/2020", "01/2021"], ["2020M01", "2020M02", "2021M01"], ["Jan to Mar 2020", "Apr to Jun 2020"], ["Spring", "Autumn"],
     ["Jan-98", "Feb-98", "Jan-99", "Jan-00"], ["Nov-29", "Dec-29", "Jan-30", "Feb-30"], ["Q4 2029", "Q1 2030"], ["Q4 29", "Q1 30"], ["Jan-03", "Jan-14", "Feb-20"], ["3 Jan", "14 Jan", "1 Feb"],
     ["Wave 1", "Wave 2", "Wave 10"], ["Baseline", "Week 1", "Week 2", "Week 10"], ["Year 7", "Year 8", "Year 10", "Don't know"], ["Before", "After"], ["Pre", "Post"], ["First", "Second", "Third"],
     ["1. North", "2. South", "10. Wales"], ["5 miles", "10 miles"], ["Small", "Medium", "Large"], ["S", "M", "L", "XL"],

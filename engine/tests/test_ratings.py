@@ -236,7 +236,7 @@ def test_ranks_are_put_in_order_and_say_neither_how_much_nor_when(said):
 
 @pytest.mark.parametrize("said", [
     "2021/22;2022/23;2023/24", "Jan-Mar;Apr-Jun;Jul-Sep;Oct-Dec", "Dec-Feb;Mar-May;Jun-Aug;Sep-Nov", "Mon AM;Mon PM;Tue AM", "Reception;Year 1;Year 2;Year 10", "Control;10mg;20mg;100mg",
-    "None;One;Two;Three or more", "Never;Once;Twice;Three or more times", "One;Two;Three;Four"])
+    "None;One;Two;Three or more", "1960-64;1965-69;1970-74", "2023-01;2023-02;2023-10;2024-01", "2008-09;2009-10;2010-11", "Never;Once;Twice;Three or more times", "One;Two;Three;Four"])
 def test_times_and_counts_in_words_are_put_in_order(said):
     steps = tuple(said.split(";"))
     found = ratings.in_order(tuple(sorted(steps)))
