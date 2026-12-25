@@ -497,3 +497,11 @@ def test_money_going_both_ways_has_no_shares(files):
     s = Study(files, pd.DataFrame({"who": ["a", "b", "c"] * 4, "paid": [10.0, -30, 5] * 4}))
     table = next(b for b in s.run("means", {"total": True}, vars=["paid"], by=["who"]).result["blocks"] if b["type"] == "table")
     assert [r["sum"] for r in table["rows"]] == [40, -120, 20, -60] and "share" not in {c["id"] if "id" in c else c.get("key") for c in table["columns"]}
+
+
+def test_a_staff_number_is_nothing_to_average_and_a_date_is_told_once(files):
+    s = Study(files, pd.DataFrame({"Staff no": np.random.default_rng(1).permutation(np.arange(1000, 1060)), "Number sold": np.random.default_rng(2).permutation(np.arange(1000, 1060)), "pay": np.arange(60) % 17 + 0.5, "started": pd.date_range("2024-01-03", periods=60, freq="9D")}))
+    (said,) = chooser.cautions(files, s.meta, "describe", {"vars": ["Staff_no"]})
+    assert said["kind"] == "case_number" and "known by" in said["text"]
+    assert "case_number" not in kinds(s, "describe", {"vars": ["Number_sold"]})
+    assert kinds(s, "describe", {"vars": ["pay"], "by": ["started"]}) == ["dates_apart"]

@@ -1068,6 +1068,9 @@ GROUP_ROLES = ("groups", "by", "cluster")
 MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says little
 
 
+_KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
+
+
 def case_number(v: dict, role_id: str, goal: str = "") -> str:
     """What to say of a variable that numbers or names the cases instead of
     saying something about them, chosen by a slip; empty for any other."""
@@ -1081,6 +1084,8 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
     whole = v["type"] == "number" and not v.get("decimals") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and float(low).is_integer()
     # Survival is "compared or predicted by": a number there is a predictor, which Cox regression takes as it is.
     groups = role_id in GROUP_ROLES and not (goal == "survival" and v["type"] == "number")
+    if groups and v["type"] == "date" and role_id in DATED:
+        return ""                       # that dates are put together by month first is said already, with a button
     if groups or v.get("measure") == "nominal":
         if v["type"] == "text" or whole and distinct == valid:
             return f"{name} has {every}, so it looks like {'a name or a case number' if v['type'] == 'text' else 'a case number'}, not groups. Choose the variable that says which group each case is in."
@@ -1088,6 +1093,8 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
             "Cut it into bands first (Data, Change, Cut into bands), or choose the variable that says which group each case is in." if v["type"] == "number" else "Choose the variable that says which group each case is in.")
     if whole and distinct == valid and low in (0, 1) and high - low + 1 == distinct:
         return f"{name} counts up from {low:g} to {high:,.0f} with {every}, so it looks like a case number, not something you measured."
+    if whole and distinct == valid and low >= 100 and _KNOWN_BY.search(name.replace("_", " ").rstrip("?:. ")):
+        return f"{name} has {every}, and its name says that it is what each one is known by. An average of it, or a link with it, would mean nothing."
     return ""
 
 
