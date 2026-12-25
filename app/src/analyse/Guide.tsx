@@ -212,7 +212,7 @@ function Look({ goal }: { goal: Goal }) {
   const warned = useCautions(goal);
   const dated = warned.some((c) => c.kind === 'time_order');
   // The guide's own warning goes on with the new variables, so the data check does not say it again.
-  const parted = warned.some((c) => c.kind === 'several_in_a_cell');
+  const saidAbove = warned.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []);
   const names = chosenNames(goal, guide.slots);
 
   useEffect(() => {
@@ -230,7 +230,7 @@ function Look({ goal }: { goal: Goal }) {
   if (!file) return null;
   const variables = names.map((n) => file.variables.find((v) => v.name === n)).filter((v): v is Variable => Boolean(v));
   // What is true of several of them is said once, above them: its button mends them all.
-  const found = (check?.findings ?? []).filter((f) => !(parted && f.id === 'several_answers'));
+  const found = (check?.findings ?? []).filter((f) => !saidAbove.includes(f.id));
   const shared = found.filter((f) => f.id !== 'own_words' && f.vars.filter((x) => names.includes(x.name)).length > 1);
   const together = (which: (f: Finding) => boolean) =>
     shared.filter(which).map((f) => (
@@ -396,6 +396,9 @@ function useCautions(goal: Goal): Caution[] {
   return found;
 }
 
+// The finding of the data check that says the same as a caution of the guide's own.
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', two_readings: 'two_readings' };
+
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
   no_overlap: msg('No case answers all of these'),
@@ -403,10 +406,12 @@ const CAUTION_TITLES: Record<string, string> = {
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
   counted_up: msg('A table that is already counted up'),
+  date_of_birth: msg('A date of birth, not an age'),
   dates_apart: msg('A date, day by day'),
   dates_to_time: msg('A date where a length of time is needed'),
   numbers_as_text: msg('Numbers stored as text'),
   ratings_as_words: msg('Ratings held as words'),
+  two_readings: msg('Two numbers in one answer'),
   several_in_a_cell: msg('Several answers in one cell'),
   several_a_period: msg('More than one row for a period'),
   periods_left_out: msg('Some periods have no figure'),

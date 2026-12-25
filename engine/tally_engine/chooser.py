@@ -28,7 +28,7 @@ import re
 import threading
 from collections import OrderedDict
 
-from . import counted
+from . import amounts, counted
 from .textfiles import amounts_to_add
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
@@ -916,12 +916,42 @@ def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict 
         return None
     by = "weekday" if days < 14 else "week" if days < 60 else "month" if days < (366 if few else 3 * 366) else "quarter" if few and days < 2 * 366 else "year"
     word = {"weekday": "day of the week"}.get(by, by)
+    if ages := born(variables, v):
+        return ages
     taken = {n.lower() for n in variables}
     into = next(x for x in (f"{name[:50]}_{by}", *(f"{name[:50]}_{by}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
     label, distinct = v.get("label") or name, stats.get("distinct", 0)
     return {"kind": "dates_apart", "variable": name, "becomes": into,
             "text": f"{label} is a date, with {distinct:,} different {'day' if distinct == 1 else 'days'} in it. Group them first, and each group can be counted and compared.",
             "fix": {"op": "date_groups", "var": name, "into": into, "by": by}, "fix_label": f"Group {label} by {word}"}
+
+
+_BORN = re.compile(r"\b(d ?o ?b|birth ?(date|day)s?|dates? of birth|born)\b", re.IGNORECASE)
+
+
+def born(variables: dict[str, dict], v: dict) -> dict | None:
+    """What to say of a date of birth: what is wanted is how old people were.
+    That is on the day in the file's one other date, where it comes after
+    every birth and hardly anybody lacks it, or else today."""
+    said = lambda x: re.sub(r"(?<=[a-z])(?=[A-Z])", " ", f"{x['name']} {x.get('label') or ''}").replace("_", " ").replace(".", " ")
+    day = lambda x, end: dt.date.fromisoformat(x["stats"][end][:10])
+    if not _BORN.search(said(v)):
+        return None
+    today, dates = dt.date.today(), [x for x in variables.values() if x["type"] == "date" and x["name"] != v["name"]]
+    try:
+        first, last = day(v, "min"), day(v, "max")
+        other = dates[0] if len(dates) == 1 and day(dates[0], "min") >= last and dates[0]["stats"].get("valid", 0) >= 0.95 * v["stats"].get("valid", 0) else None
+        upto = day(other, "max") if other else today
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not 5 <= upto.year - first.year <= 130 or last > today:          # when a baby was born, or dates that are something else
+        return None
+    label, taken = v.get("label") or v["name"], {n.lower() for n in variables}
+    into = next(x for x in ("Age", f"{v['name'][:50]}_age", *(f"{v['name'][:50]}_age{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+    on = f"at {other.get('label') or other['name']}" if other else "today"
+    return {"kind": "date_of_birth", "variable": v["name"], "becomes": into,
+            "text": f"{label} is a date of birth. Work out how old each person was, and their ages can be described, compared and cut into bands.",
+            "fix": {"op": "age", "start": v["name"], "into": into, **({"end": other["name"]} if other else {"on": today.isoformat()})}, "fix_label": f"Work out ages {on}"}
 
 
 def said_in_words(files, meta: dict, v: dict) -> dict | None:
@@ -932,13 +962,22 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
     distinct = (v.get("stats") or {}).get("distinct", 0)
     if v["type"] != "text" or distinct < 3:
         return None
+    label = v.get("label") or v["name"]
     try:
-        found = quality.numbers_as_text(meta, v, files.read_frame(meta, [v["name"]])[v["name"]])
+        answers = files.read_frame(meta, [v["name"]])[v["name"]]
+        found = quality.numbers_as_text(meta, v, answers)
+        pairs = None if found else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
+    if pairs:
+        first, second = amounts.two_names(f"{label} {v['name']}")
+        stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
+        into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
+        return {"kind": "two_readings", "variable": v["name"], "becomes": into,
+                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second} is beside it in the file.",
+                "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
     if not found:
         return None
-    label = v.get("label") or v["name"]
     return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average.",
             "fix": {"op": "as_numbers", "vars": [v["name"]]}, "fix_label": f"Read {label} as numbers"}
 

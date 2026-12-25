@@ -556,3 +556,14 @@ def test_a_yes_or_no_is_told_for_each_group_whichever_was_picked_first(files):
     for vs, rows in ((["priority", "met"], "met"), (["met", "priority"], "met"), (["priority", "seen"], "seen"), (["seen", "met"], "seen")):
         best = chooser.suggest_tried(files, s.meta, "relate", {"vars": vs})[0]
         assert best["procedure"] == "crosstabs" and best["slots"]["rows"] == [rows], vs
+
+
+def test_a_blood_pressure_is_split_before_it_is_compared(files, study):
+    rng = np.random.default_rng(3)
+    low = rng.integers(60, 95, 60)
+    s = study(pd.DataFrame({"BP": [f"{a + b}/{a}" for a, b in zip(low, rng.integers(30, 60, 60))], "smoker": ["Yes", "No"] * 30}))
+    (c,) = [c for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["BP"], "groups": ["smoker"]}) if c["variable"] == "BP"]
+    assert c["kind"] == "two_readings" and c["becomes"] == "BP_systolic" and "the diastolic is beside it" in c["text"]
+    after = transforms.apply(files, s.meta["id"], c["fix"]["op"], {k: v for k, v in c["fix"].items() if k != "op"})["meta"]
+    assert [v["name"] for v in after["variables"]] == ["BP", "BP_systolic", "BP_diastolic", "smoker"]
+    assert not chooser.cautions(files, after, "groups", {"outcome": ["BP_systolic"], "groups": ["smoker"]})
