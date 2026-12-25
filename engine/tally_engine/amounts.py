@@ -115,11 +115,19 @@ def hours_between(pairs) -> dict[tuple[str, str], tuple[float, str]]:
 _PAIR = re.compile(r"^(\d{2,3}(?:\.\d)?)\s*/\s*(\d{2,3}(?:\.\d)?)(?:\s*mm\s?hg)?$", re.I)
 _PRESSURE = re.compile(r"(?<![a-z])(bp|blood pressures?)(?![a-z])", re.I)
 
+_SCORE = re.compile(r"^(\d{1,3})\s*[-\u2013:]\s*(\d{1,3})$")
+_SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?time|goals|sets)(?![a-z])", re.I)
+
 
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
     """120/80, a blood pressure: two numbers in one answer, the higher first.
+    Or 2-1, under a heading that says it is a score.
     None for anything that may be a date (25/12), a fraction (30/50) or a mark
     (45/60, where the second is the same or no less every time)."""
+    if _SCORED.search(label.replace("_", " ")) and (scored := {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip()))}):
+        # 2-1: one side's and the other's. A score sheet of times would run past 59 on neither side, and 7:30 is a time.
+        clock = all(":" in a and len(_SCORE.match(str(a).strip())[2]) == 2 for a in scored)
+        return scored if len(scored) >= FEWEST and len(scored) >= 0.9 * len(answers) and not clock else None
     if 2 * sum(1 for a in answers[:LOOK] if _PAIR.match(str(a).strip())) < len(answers[:LOOK]):
         return None
     found = {a: (float(m[1]), float(m[2])) for a in answers if (m := _PAIR.match(str(a).strip()))}
@@ -132,6 +140,8 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
 
 def two_names(label: str) -> tuple[str, str]:
     """What the two halves are."""
+    if _SCORED.search(label.replace("_", " ")) and not _PRESSURE.search(label.replace("_", " ")):
+        return ("first", "second")
     return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) else ("first number", "second number")
 
 

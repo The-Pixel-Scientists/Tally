@@ -55,6 +55,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "never|not at all;less than once a year|less than yearly;yearly|annually|once a year|every year;a few times a year|several times a year;quarterly|every quarter;less than once a month|less than monthly;monthly|once a month|every month;fortnightly|every two weeks|a few times a month|several times a month|two or three times a month;"
     "less than once a week|less than weekly;weekly|once a week|every week;two or three times a week|2-3 times a week|a few times a week|several times a week;most days|almost every day|nearly every day;daily|once a day|every day;several times a day|more than once a day|many times a day",
     "not at all;several days;more than half the days;nearly every day",
+    "😡|😠|🤬;🙁|☹|☹️|😞|😟|😢|😕;😐|😑;🙂|😊|☺|☺️;😀|😃|😄|😁|😍",
     "terrible|awful|dreadful;extremely poor|extremely bad;very poor|very bad;poor|bad;below average;fair|average|ok|okay|acceptable|adequate|satisfactory|so-so|neither good nor bad|neither good nor poor|neutral;above average;good;very good;excellent|outstanding|extremely good|exceptional",
     "not at all|none|nothing|none at all;hardly any|very little|hardly at all;a little|slightly|a small amount|a little bit|not very much|not much|to a small extent;some|somewhat|to some extent;a moderate amount|moderately|to a moderate extent;a fair amount|quite a bit|quite a lot;"
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",
@@ -80,6 +81,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
 # What runs in an order that says nothing of when, and that nobody would average.
 RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] for rank in (
     "red;amber|yellow|orange;green",
+    "n;nne;ne;ene;e;ese;se;sse;s;ssw;sw;wsw;w;wnw;nw;nnw",
     "bronze;silver;gold;platinum;diamond",
     "free;basic|starter;standard|plus;premium|pro|professional;enterprise",
     "freshman;sophomore;junior;senior",

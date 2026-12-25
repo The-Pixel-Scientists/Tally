@@ -1687,7 +1687,7 @@ def split_pair(meta, df, o):
         label = info[n].get("label") or n
         halves = amounts.two_readings(df[n].dropna().unique().tolist(), f"{label} {n}")
         if halves is None:
-            raise Problem(f"The answers to {n} are not all two numbers with a stroke between them, such as 120/80.")
+            raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, such as 120/80 or 2-1.")
         taken = {c.lower() for c in out.columns}
         for i, what in enumerate(amounts.two_names(f"{label} {n}")):
             stem = f"{n[:50]}_{what.split()[0]}"

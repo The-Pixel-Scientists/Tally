@@ -230,14 +230,28 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     return s.map(read).astype("float64"), signs.pop()
 
 
+def _unmarked(s: pd.Series) -> pd.Series | None:
+    """A column of '30-12-45, as banks write a sort code, without the mark."""
+    said = s.dropna()
+    if not len(said) or not isinstance(first := said.iloc[0], str) or first[:1] != "'":
+        return None
+    kinds = said.unique()
+    if not all(isinstance(a, str) and len(a) > 1 and a[0] == "'" and a[1].isdigit() and "'" not in a[1:] for a in kinds):          # the '90s, and 'quoted', are words
+        return None
+    return s.map({a: a[1:] for a in kinds}).astype(s.dtype)
+
+
 def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = False) -> list[str]:
     """Every such column of a file made numbers, its sign kept in its label.
     What to tell the person."""
     told: dict[str, list[str]] = {}
-    guessed = []
+    guessed, marked = [], []
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
+        if (bare := _unmarked(df.iloc[:, i])) is not None:
+            df.isetitem(i, bare)
+            marked.append(f"“{name}”")
         found = _figures(df.iloc[:, i], commas_part)
         if found is None:
             continue
@@ -252,6 +266,8 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
             told.setdefault(sign, []).append(f"“{name}”")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    if marked:
+        out.append(f"The apostrophe in front of every value of {some(marked)}, which Excel uses to say that a cell holds text, was taken off.")
     if guessed:
         such = guessed[0][1]
         out.append(f"The commas in {some([f'“{n}”' for n, _ in guessed])} were taken to stand between thousands, so {such} is {float(such.replace(',', '')):.0f}. Where they stand before decimals, divide by 1,000 with Compute.")
