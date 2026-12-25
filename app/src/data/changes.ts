@@ -169,8 +169,8 @@ export const CHANGES: Change[] = [
     about: msg('Works out how old each person was, in whole years, on the day they answered or on one day for everybody.'),
     fields: [
       { kind: 'vars', id: 'start', label: msg('Date of birth'), min: 1, max: 1, types: ['date'] },
-      { kind: 'vars', id: 'end', label: msg('Age at'), hint: msg('Another date, such as the day of the visit. Left empty, it is one day for everybody.'), min: 0, max: 1, types: ['date'] },
-      { kind: 'text', id: 'on', label: msg('Age on'), hint: msg('One day for everybody, such as 2025-06-30. Left empty, it is today.'), when: (v) => many(v, 'end').length === 0 },
+      { kind: 'vars', id: 'end', label: msg('On the day in'), hint: msg('Another date, such as the day of the visit. Left empty, it is one day for everybody.'), min: 0, max: 1, types: ['date'] },
+      { kind: 'text', id: 'on', label: msg('On one day'), hint: msg('Such as 2025-06-30. Left empty, it is today.'), when: (v) => many(v, 'end').length === 0 },
       { kind: 'text', id: 'into', label: msg('New variable'), hint: msg('Left empty, it is named Age.'), name: true },
     ],
     body: (v) => {

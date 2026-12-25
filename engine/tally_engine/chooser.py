@@ -769,7 +769,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 continue
             names.append(n)
             said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal)
-            words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") else None
+            grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12          # 0, 100 and 200 kg to the hectare are the groups that were wanted
+            words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") and not grouped else None
             if words:
                 numbered.append(words)
             elif said:

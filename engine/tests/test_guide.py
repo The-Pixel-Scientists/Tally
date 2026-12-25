@@ -600,3 +600,10 @@ def test_a_price_is_no_count(files, study):
     s = study(pd.DataFrame({"visits": rng.poisson(3, 80).astype(float), "price": rng.integers(1000, 9000, 80).astype(float), "x": rng.normal(size=80)}))
     asked = lambda y: [r["procedure"] for r in chooser.suggest(s.meta, "predict", {"outcome": [y], "predictors": ["x"]})]
     assert "glm" in asked("visits") and "glm" not in asked("price")
+
+
+def test_a_few_doses_are_groups_and_many_amounts_are_not(files, study):
+    s = study(pd.DataFrame({"dose": ["0 kg/ha", "100 kg/ha", "200 kg/ha"] * 20, "rent": [f"£{400 + 7 * i}" for i in range(60)], "y": np.arange(60.0)}))
+    kinds = lambda **slots: [c["kind"] for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["y"], **slots})]
+    assert "numbers_as_text" not in kinds(groups=["dose"])
+    assert "numbers_as_text" in kinds(groups=["rent"])
