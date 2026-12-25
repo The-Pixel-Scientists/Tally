@@ -225,9 +225,9 @@ def written_once(read, names: list[str], rows: int) -> list[str]:
         at = np.flatnonzero(col.notna().to_numpy())
         if len(at) < 2 or at[0] != 0 or len(at) > rows * 0.6:
             break
-        if col.dtype.kind == "f" and (col.iloc[at] % 1 != 0).any():         # 268208.71 is a measurement, and names nothing
-            break
         said = col.iloc[at].astype(str).to_numpy()
+        if any(re.fullmatch(r"\s*-?\d+\.\d*[1-9]0*\s*", s) for s in said):         # 268208.71 is a measurement, and names nothing
+            break
         blocks = np.diff([*at, rows])
         if (said[1:] == said[:-1]).any() and not found or (blocks > 1).mean() < FIRSTS or len(at) > 4 and blocks.std() > UNEVEN * blocks.mean():
             break

@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Amounts typed with their units (amounts.py): read as a person reads them,
+all in one unit, and nothing that is not an amount."""
+
+import pandas as pd
+import pytest
+
+from conftest import Study
+from tally_engine import amounts, chooser, quality, textfiles, transforms
+
+
+@pytest.mark.parametrize("typed, numbers, unit", [
+    (["00:16:06", "1:02:30", "0:45:00"], [16.1, 62.5, 45], "minutes"),
+    (["72:05", "8:30", "45:12"], [72 + 5 / 60, 8.5, 45.2], "minutes"),
+    (["1h 20m", "2 hours", "45 mins", "1 hour and 5 minutes"], [80, 120, 45, 65], "minutes"),
+    (["27 mins", "5 min", "90 minutes"], [27, 5, 90], "minutes"),
+    (["2 years 3 months", "18 months", "4 yrs"], [27, 18, 48], "months"),
+    (["3 days", "1 day", "12 days"], [3, 1, 12], "days"),
+    (["2 days 6 hours", "5 days", "9 days 12h"], [2.25, 5, 9.5], "days"),
+    (["7/10", "10/10", "3 / 10"], [7, 10, 3], "out of 10"),
+    (["7 out of 10", "2 out of 10", "3/10"], [7, 2, 3], "out of 10"),
+    (["£1.2k", "£900", "£2.5m"], [1200, 900, 2_500_000], ""),
+    (["15k", "2.5k", "900"], [15_000, 2500, 900], ""),
+    (["5'11\"", "6'", "5’ 4”"], [71, 72, 64], "inches"),
+    (["11 st 4 lb", "9 stone", "12st 10lbs"], [158, 126, 178], "pounds"),
+    (["12 kg", "9.5kg", "1,200 kg"], [12, 9.5, 1200], "kg"),
+    (["5 stars", "1 star", "3 stars"], [5, 1, 3], "stars"),
+    (["5m", "12m", "7.5m"], [5, 12, 7.5], "m"),
+    (["−3 °C", "4 °C", "11.5 °C"], [-3, 4, 11.5], "°C"),
+])
+def test_an_amount_is_read_as_it_is_said(typed, numbers, unit):
+    table, said = amounts.read(typed)
+    assert [table[t] for t in typed] == pytest.approx(numbers) and said == unit
+
+
+@pytest.mark.parametrize("typed", [
+    ["14:05:33", "09:12:01", "18:44:10"],                       # times of day
+    ["14:05", "09:12", "18:44"],
+    ["18-24", "25-34", "35-44", "45+"],
+    ["1st", "2nd", "3rd", "4th"],
+    ["7B", "8B", "9B"],
+    ["HU1 2AB", "LS2 9JT", "YO1 7HH"],
+    ["3 March", "4 March", "5 March"],
+    ["1/2", "3/4", "5/8"],
+    ["1 or more", "2 or more", "3 or more"],
+    ["10 and under", "11 and under", "12 and under"],
+    ["Week 1", "Week 2", "Week 3"],
+    ["5 stars", "5 star"],                                      # one amount
+    ["2 High Street", "7 Station Road", "9 Church Lane"],
+    ["1 month", "10 days", "2 years"],                          # a month is no fixed number of days
+])
+def test_what_is_no_amount_is_left_alone(typed):
+    found = amounts.read(typed)
+    assert found is None or len(found[0]) < 0.9 * len(typed)
+
+
+def test_the_label_says_the_unit_once():
+    assert amounts.named("Time taken", "minutes") == "Time taken (minutes)"
+    assert amounts.named("Time taken (mins)", "minutes") == "Time taken (mins)"
+    assert amounts.named("Score /10", "out of 10") == "Score /10" and amounts.named("Score", "out of 10") == "Score (out of 10)"
+    assert amounts.named("Pay", "") == "Pay" and amounts.named("Weight in kg", "kg") == "Weight in kg"
+
+
+def test_the_data_check_offers_it_and_the_guide_too(files):
+    n = 40
+    df = pd.DataFrame({"Time taken": [f"00:{10 + i:02d}:30" for i in range(n)], "Score": [f"{1 + i % 10}/10" for i in range(n)], "Team": ["Red", "Blue"] * 20})
+    df.loc[3, "Time taken"] = "N/A"
+    s = Study(files, df)
+    found = {f["id"]: f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"]}
+    assert [v["note"] for v in found["amounts_as_text"]["vars"]] == ["such as “00:10:30”, read as 10.5 minutes", "such as “1/10”, read as 1 out of 10"]
+    (c,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["Time_taken"], "groups": ["Team"]})
+    assert c["kind"] == "numbers_as_text"
+    done = transforms.apply(files, s.meta["id"], c["fix"]["op"], {"vars": ["Time_taken", "Score"]})
+    got, info = files.read_frame(done["meta"]), {v["name"]: v for v in done["meta"]["variables"]}
+    assert got["Time_taken"].iloc[0] == 10.5 and got["Time_taken"].isna().sum() == 1 and got["Score"].iloc[9] == 10
+    assert info["Time_taken"]["label"] == "Time taken (minutes)" and info["Score"]["label"] == "Score (out of 10)" and info["Time_taken"]["type"] == "number"
+    assert not {"amounts_as_text", "numbers_as_text"} & {f["id"] for f in quality.check(done["meta"], got)["findings"]}
+
+
+@pytest.mark.parametrize("typed, first, way", [
+    (["13/03/24", "01/11/23", "28/02/29"], "2024-03-13", "day"),
+    (["3/13/24", "11/1/2023", "2/28/98"], "2024-03-13", "month"),
+    (["03/04/24", "05/06/24", "07/08/24"], "2024-04-03", "either"),
+    (["13.3.24", "1.11.23", "28.2.24"], "2024-03-13", "day"),
+])
+def test_dates_with_two_figures_for_the_year(typed, first, way):
+    got, how, _ = textfiles.dates(pd.Series(typed))
+    assert got is not None and got.iloc[0] == pd.Timestamp(first) and how == way
+
+
+@pytest.mark.parametrize("typed", [
+    ["24/03/13", "24/03/14", "24/04/15", "23/01/30"],           # the year first
+    ["1.2.10", "1.2.11", "2.1.10", "2.3.12"],                   # numbers of headings
+])
+def test_what_may_not_be_a_date_stays_as_it_is(typed):
+    assert textfiles.dates(pd.Series(typed))[0] is None

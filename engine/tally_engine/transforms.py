@@ -17,11 +17,11 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import cells, counted, duck, later, opentext, survey, syntax, textfiles, ticks, waves
+from . import amounts, cells, counted, duck, later, opentext, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
-from .quality import empty_cases, text_key, to_numbers
+from .quality import as_amounts, empty_cases, text_key, to_numbers
 from .ratings import in_order
 
 
@@ -1629,7 +1629,8 @@ def clean_cases(meta, df, o):
 
 def as_numbers(meta, df, o):
     """Read text variables as numbers. "1,250", "12,5", "£40" and "35%" read
-    as a person would read them; anything else becomes missing."""
+    as a person would read them, and so do "1h 20m" and "7/10", in the one
+    unit the label then gives; anything else becomes missing."""
     names = [n for n in _need(meta, o.get("vars")) if _vars(meta)[n]["type"] == "text"]
     if not names:
         raise Problem("Choose the text variables to read as numbers.")
@@ -1637,6 +1638,10 @@ def as_numbers(meta, df, o):
     for n in names:
         nums = to_numbers(df[n])
         var = dict(_vars(meta)[n])
+        units = as_amounts(df[n]) if nums.notna().sum() < df[n].notna().sum() / 2 else None
+        if units is not None and units[0].notna().sum() > nums.notna().sum():
+            nums = units[0]
+            var["label"] = amounts.named(var.get("label") or n, units[1])
         # its codes and labels, read the way its answers are, so “99” marked as missing is not 99 of something
         codes = {t: v for t, v in zip(df[n], nums) if isinstance(t, str) and v == v}
         read = lambda t: codes.get(t, _value(t))

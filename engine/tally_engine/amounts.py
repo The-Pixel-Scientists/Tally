@@ -1,0 +1,154 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Amounts typed with their units.
+
+A sheet people fill in says how long and how much the way a person would:
+1h 20m, 00:12:35, 27 mins, 7/10, £1.2k, 5'11". Held as text they are so many
+different answers, with no average and nothing to put in order. Here each is
+read as a number of one unit, which is said, and only where nearly all of a
+column is written the same way.
+"""
+
+from __future__ import annotations
+
+import re
+import statistics
+
+LOOK = 200              # answers looked at first
+FEWEST = 3              # different amounts, below which a column is a few answers that begin with a number
+_N = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
+_CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
+_MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
+_SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
+_OUT_OF = re.compile(rf"^{_N}\s*(?:/|out of)\s*{_N}$", re.I)
+_MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|bn|thousand|million|billion)?$", re.I)
+_FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
+_STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
+_UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|[a-z]{{1,4}}[²³])$", re.I)
+_NO_UNIT = re.compile(r"^(st|nd|rd|th|am|pm|a|b|c|d|e|x|or|to|and|plus|up|less|more|under|over|below|above|upwards|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b", re.I)
+_TIMES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9}
+_SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86_400, "week": 604_800}
+
+
+def _number(text: str) -> float:
+    return float(text.replace(",", ""))
+
+
+def _part(word: str) -> str:
+    word = word.lower()
+    if word == "m":
+        return "minute"
+    return next(full for start, full in (("mo", "month"), ("mt", "month"), ("mi", "minute"), ("s", "second"), ("h", "hour"), ("d", "day"), ("w", "week"), ("y", "year")) if word.startswith(start))
+
+
+def _best(seconds: dict[str, float]) -> tuple[dict[str, float], str]:
+    """Lengths of time in the unit a person would tell them in."""
+    middle = statistics.median(seconds.values())
+    size, unit = (1, "seconds") if max(seconds.values()) < 120 else (60, "minutes") if middle < 6 * 3600 else (3600, "hours") if middle < 4 * 86_400 else (86_400, "days")
+    return {k: v / size for k, v in seconds.items()}, unit
+
+
+def _clock(answers: list[str]):
+    """00:12:35, and 72:05 where some minutes are past 23. A time of day is
+    left as it is: how long after midnight is nobody's question."""
+    three = {a: int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) for a in answers if (m := _CLOCK.match(a))}
+    if three:
+        hours = [v / 3600 for v in three.values()]
+        return None if max(hours) < 24 and (statistics.median(hours) >= 6 or max(hours) >= 12) else _best(three)
+    two = {a: int(m[1]) * 60 + float(m[2]) for a in answers if (m := _MINUTES.match(a))}
+    return _best(two) if two and max(two.values()) >= 24 * 60 else None
+
+
+def _spans(answers: list[str]):
+    """1h 20m, 27 mins, 2 years 3 months."""
+    read: dict[str, list[tuple[float, str]]] = {}
+    bare = True
+    for a in answers:
+        parts, at = [], 0
+        while at < len(a) and (m := _SPAN.match(a, at)):
+            parts.append((_number(m[1]), _part(m[2])))
+            bare &= m[2].lower() == "m"
+            at = m.end()
+        if parts and at == len(a):
+            read[a] = parts
+    if not read or bare:                    # 5m by itself may as well be five metres
+        return None
+    used = {unit for parts in read.values() for _, unit in parts}
+    if len(used) == 1:
+        return {a: sum(n for n, _ in parts) for a, parts in read.items()}, f"{used.pop()}s"
+    if used <= {"month", "year"}:
+        return {a: sum(n * (12 if u == "year" else 1) for n, u in parts) for a, parts in read.items()}, "months"
+    if used & {"month", "year"}:            # a month is no fixed number of days
+        return None
+    return _best({a: sum(n * _SECONDS[u] for n, u in parts) for a, parts in read.items()})
+
+
+def _out_of(answers: list[str]):
+    """7/10 and 7 out of 10, where all are out of the same."""
+    found = {a: (_number(m[1]), _number(m[2])) for a in answers if (m := _OUT_OF.match(a))}
+    whole = {of for _, of in found.values()}
+    if len(whole) != 1 or (of := whole.pop()) < 3 or any(n > of for n, _ in found.values()):
+        return None
+    return {a: n for a, (n, _) in found.items()}, f"out of {of:g}"
+
+
+def _money(answers: list[str]):
+    """£1.2k and £2.5m, beside £900. Without a currency sign, m is as likely metres."""
+    found = {a: m for a in answers if (m := _MONEY.match(a))}
+    ends = {(m[4] or "").lower() for m in found.values()} - {""}
+    if not ends or not any(m[2] for m in found.values()) and ends & {"m"}:
+        return None
+    return {a: (-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, ""
+
+
+def _two_units(answers: list[str]):
+    """5'11" in inches and 11 st 4 lb in pounds."""
+    for form, size, unit, sure in ((_FEET, 12, "inches", re.compile(r"\"|”|″|''|ft|feet|in", re.I)), (_STONES, 14, "pounds", re.compile(r"stone|lb|pound", re.I))):
+        found = {a: int(m[1]) * size + float(m[2] or 0) for a in answers if (m := form.match(a))}
+        if found and any(sure.search(a) for a in found):
+            return found, unit
+    return None
+
+
+def _one_unit(answers: list[str]):
+    """12 kg, 5 stars and 1 star: the commonest unit, and what is written with it."""
+    by: dict[str, dict[str, float]] = {}
+    said: dict[str, str] = {}
+    for a in answers:
+        m = _UNIT.match(a)
+        if not m or _NO_UNIT.match(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
+            continue
+        unit = " ".join(m[3].split()).rstrip(".")
+        key = re.sub(r"(?<=[a-z]{2})s$", "", unit.lower())
+        by.setdefault(key, {})[a] = (-1 if m[1] else 1) * _number(m[2])
+        if len(unit) > len(said.get(key, "")):
+            said[key] = unit
+    if not by:
+        return None
+    key = max(by, key=lambda k: len(by[k]))
+    return by[key], said[key]
+
+
+def read(answers) -> tuple[dict[str, float], str] | None:
+    """The number each answer stands for, and the unit they are all in, or
+    None. An answer that is not written as the rest are is left out."""
+    held = {a: " ".join(str(a).replace("\u2212", "-").split()) for a in answers}
+    plain = list(dict.fromkeys(held.values()))
+    if not any(c.isdigit() for a in plain[:50] for c in a):
+        return None
+    if len(plain) > 2 * LOOK:               # a long column of something else is known by a few of its answers
+        some = plain[:: len(plain) // LOOK]
+        if (first := read(some)) is None or len(first[0]) < len(some) / 2:
+            return None
+    found = [f for way in (_clock, _spans, _out_of, _money, _two_units, _one_unit) if (f := way(plain)) and len(set(f[0].values())) >= FEWEST]
+    if not found:
+        return None
+    table, unit = max(found, key=lambda f: len(f[0]))
+    return {a: table[t] for a, t in held.items() if t in table}, unit
+
+
+def named(label: str, unit: str) -> str:
+    """The label with the unit it is in now, where it does not say so already."""
+    if unit.startswith("out of") and re.search(rf"(/|out of)\s*{unit.split()[-1]}\b", label, re.I):
+        return label
+    stem = re.sub(r"s$", "", unit.lower())
+    return label if not unit or stem and re.search(rf"(^|[^a-z]){re.escape(stem[:3] if stem in ('minute', 'second') else stem)}", label.lower()) else f"{label} ({unit})"

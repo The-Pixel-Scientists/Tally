@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import counted
+from . import amounts, counted
 from .datasets import apply_missing, clean_name, code_key, json_value, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -137,6 +137,21 @@ def to_numbers(series: pd.Series) -> pd.Series:
     comma = comma_is_decimal(seen)
     table = {v: _as_number(v, comma) for v in seen}
     return pd.Series([np.nan if v is None or v != v or table.get(v) is None else table[v] for v in series], index=series.index, dtype="float64")
+
+
+def as_amounts(series: pd.Series) -> tuple[pd.Series, str] | None:
+    """A text column of amounts with their units (amounts.py) as numbers, and
+    the unit, where that reads nearly all of it and to_numbers does not."""
+    cases = series.dropna().astype(str)
+    cases = cases[~cases.map(text_key).isin(NO_ANSWER_TEXT)]
+    counts = cases.value_counts()
+    found = amounts.read(counts.index) if len(cases) else None
+    if found is None or counts[counts.index.isin(found[0])].sum() < AMOUNTS * len(cases):
+        return None
+    return pd.Series([found[0].get(str(v), np.nan) if v is not None and v == v else np.nan for v in series], index=series.index, dtype="float64"), found[1]
+
+
+AMOUNTS = 0.9           # of the answers, how many have to be written the same way
 
 
 # ---------------------------------------------------------------- the pieces of a finding
@@ -467,12 +482,12 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
     """Whether a variable held as text is a number to a person ("£1,250"), by
     the rule the check goes by: its finding, with the fix, or None."""
     found = _variables(Columns([var["name"]], len(series), lambda _: series.to_frame(var["name"])), {**meta, "sets": [], "filter": None}, [var])
-    return next((f for f in found if f["id"] == "numbers_as_text"), None)
+    return next((f for f in found if f["id"] in ("numbers_as_text", "amounts_as_text")), None)
 
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written = [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -563,6 +578,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 as_text.append({"name": name, "note": "every value is a number" if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
+            elif real >= 3 and (read := amounts.read([spell[i] for i in real_at])) and sum(cases[i] for i in real_at if spell[i] in read[0]) >= AMOUNTS * real:
+                like = next(spell[i] for i in real_at if spell[i] in read[0])
+                measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at]) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -636,6 +654,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "numbers_as_text", "fix", "Numbers stored as text",
             f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure.",
             as_text, fix={"label": "Read them as numbers (anything that is not a number becomes missing)", "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
+    if measured_in:
+        one = len(measured_in) == 1
+        out.append(_finding(
+            "amounts_as_text", "fix", "Amounts typed with their units",
+            f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, with the unit beside each. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
+            measured_in, fix={"label": "Read them as numbers, all in one unit", "op": "as_numbers", "args": {"vars": [i["name"] for i in measured_in]}}))
     if untidy:
         out.append(_finding(
             "untidy_text", "fix", "The same answer spelt more than one way",
