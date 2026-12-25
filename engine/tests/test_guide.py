@@ -847,7 +847,26 @@ def test_a_few_periods_are_drawn_where_nothing_can_be_worked_out_from_them(files
     s = Study(files, pd.DataFrame({"Day": pd.date_range("2025-12-01", periods=6), "Max": [8.2, 9.0, 6.1, 4.9, 7.7, 10.3]}))
     given = {"series": ["Max"], "time": ["Day"]}
     first = chooser.suggest_tried(s.files, s.meta, "series", given)[0]
-    assert (first["procedure"], first["options"], chooser.cautions(s.files, s.meta, "series", given)) == ("chart", {"kind": "line"}, [])
+    assert (first["procedure"], first["options"], chooser.cautions(s.files, s.meta, "series", given)) == ("chart", {"kind": "line", "figure": "mean"}, [])
     assert s.run("chart", first["options"], show=["Max"], along=["Day"]).plain()[0].startswith("Max rose from 8.20")
     longer = Study(files, pd.DataFrame({"Day": pd.date_range("2025-12-01", periods=30), "Max": np.random.default_rng(1).normal(8, 2, 30)}))
     assert chooser.suggest_tried(longer.files, longer.meta, "series", given)[0]["procedure"] == "smoothing"
+
+
+def test_the_names_down_the_side_of_a_short_table_are_what_its_figures_are_for(files):
+    table = pd.DataFrame({"Question": ["I like my job", "My manager listens", "I am paid fairly"], "Agree": [62.0, 48, 30], "Disagree": [38.0, 52, 70]})
+    s = Study(files, table)
+    everything = {"vars": ["Question", "Agree", "Disagree"], "by": []}
+    first = chooser.suggest_tried(s.files, s.meta, "describe", everything)[0]
+    assert (first["procedure"], first["slots"]) == ("means", {"vars": ["Agree", "Disagree"], "by": ["Question"]})
+    people = Study(files, pd.DataFrame({"Name": [f"Person {i}" for i in range(30)], "Mark": np.arange(30.0)}))
+    assert chooser.suggest_tried(people.files, people.meta, "describe", {"vars": ["Name", "Mark"], "by": []})[0]["procedure"] != "means", "a class is averaged"
+
+
+def test_a_line_that_dips_and_comes_back_says_when(files):
+    def said(when, figures):
+        return Study(files, pd.DataFrame({"When": when, "Max": figures})).run("chart", {"kind": "line", "figure": "mean"}, show=["Max"], along=["When"]).plain()
+
+    assert said(["1 Dec", "2 Dec", "3 Dec", "4 Dec"], [8.2, 4.9, 7.7, 10.3]) == ["Max rose from 8.20 on 1 Dec to 10.30 on 4 Dec. It was lowest on 2 Dec (4.90)."]
+    assert said(["Week 9", "Week 10", "Week 11"], [3.0, 5.0, 9.0]) == ["Max rose from 3.00 in Week 9 to 9.00 in Week 11."]
+    assert said(["North", "South", "West"], [3.0, 5.0, 9.0]) == [], "places are in no order"

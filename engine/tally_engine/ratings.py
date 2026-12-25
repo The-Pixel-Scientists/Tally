@@ -598,6 +598,15 @@ def sort_words(words: list) -> list:
     return sorted(words) if found is None else [*found.steps, *rest, *found.beside, *(w for w in words if not w.strip())]
 
 
+_PERIOD = re.compile(rf"(?:(?:\d{{1,2}}[-/ ])?{_MONTH}(?:[-/ ]'?\d{{2,4}})?|(?:week|day|month|year|wave|round|quarter|q)\s?\d{{1,3}})", re.IGNORECASE)
+
+
+def one_after_another(words: list[str]) -> bool:
+    """1 Dec, 2 Dec and 3 Dec, or Week 1 and Week 2: words for when, whose
+    order the words themselves give."""
+    return len(words) > 1 and all(_PERIOD.fullmatch(w.strip()) for w in words) and in_order(tuple(words)) is not None
+
+
 SCALE_SAID = re.compile(r"[(\[]\s*(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s*[)\]]|\b(?:from|scale of)\s+(\d{1,2})\s+to\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s+scale\b", re.IGNORECASE)
 
 

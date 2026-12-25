@@ -94,7 +94,25 @@ def suggest(meta: dict, goal: str, slots: dict) -> list[dict]:
     options, best, refused?}], from the file's description alone. refused:
     why the analysis will not run on these variables; such a one comes last
     and is never the best."""
-    return ranked(fitting(meta, goal, slots))
+    return ranked(fitting(meta, goal, named_by(meta, goal, slots)))
+
+
+SHORT_TABLE = 12
+
+
+def named_by(meta: dict, goal: str, slots: dict) -> dict:
+    """The names down the side of a short table are what its figures are for.
+    Picked along with the figures, as “Add all” does, they would be counted,
+    each once, and the figures averaged over a handful of unlike things."""
+    names = list(dict.fromkeys(as_list((slots or {}).get("vars"))))
+    rows = int((meta or {}).get("rows") or 0)
+    if goal != "describe" or as_list(slots.get("by")) or not 3 <= rows <= SHORT_TABLE or design_of_file(meta)["weight"]:
+        return slots
+    of = {v["name"]: v for v in meta.get("variables", [])}
+    words = [n for n in names if n in of and of[n]["type"] == "text"]
+    if len(words) != 1 or (of[words[0]].get("stats") or {}).get("distinct") != rows or not all(n in of and of[n]["type"] in ("number", "text") and not of[n].get("values") for n in names) or len(names) < 2:
+        return slots
+    return {**slots, "vars": [n for n in names if n not in words], "by": words}
 
 
 def ranked(found: list[dict]) -> list[dict]:
@@ -275,6 +293,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         trial = _trials.get(key)
     if trial is None:
         meta = as_in_use(files, meta, slots)
+        slots = named_by(meta, goal, slots)
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
         if goal == "series":
             in_seasons(found, files, meta, slots)
@@ -784,13 +803,13 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         short = 0 < min((((variables[n].get("stats") or {}).get("valid") or 0) for n in got["series"]), default=0) < 8
         line = got["series"] and got["time"] and {"show": got["series"][:1], "along": got["time"][:1], "colour": []}
         if line and short:
-            add("chart", "A line shows how it went. There are too few periods here to work out a trend or a forecast from.", line, {"kind": "line"})
+            add("chart", "A line shows how it went. There are too few periods here to work out a trend or a forecast from.", line, {"kind": "line", "figure": "mean"})
         add("smoothing", "A forecast from the level, trend and season of the series, with little to decide.", base)
         add("decomposition", "Splits the series into trend, season and what is left over.", base)
         add("autocorrelation", "Shows whether each value depends on the ones before, which guides an ARIMA model.", base)
         add("arima", "An ARIMA model, when you know the terms you want.", base)
         if line and not short:
-            add("chart", "Only the line itself, with no model behind it.", line, {"kind": "line"})
+            add("chart", "Only the line itself, with no model behind it.", line, {"kind": "line", "figure": "mean"})
     elif goal == "missing":
         vs = got["vars"]
         add("missing_analysis", "Counts what is missing, shows the patterns and tests whether the gaps are at random.", {"vars": vs})
@@ -831,6 +850,7 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     """What a person should know of these variables, and for a series the
     variable that would put it in time order."""
     meta = as_in_use(files, meta, slots)
+    slots = named_by(meta, goal, slots)
     found = judged(files, meta, goal, slots)
     when = time_order(files, meta, slots) if goal == "series" and meta else None
     return [when, *found] if when else found
