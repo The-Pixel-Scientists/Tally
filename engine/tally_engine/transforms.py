@@ -962,6 +962,30 @@ def weight_cases(meta, df, o):
     return {"say": f"Cases are weighted by {name}" + (", with " + " and ".join(parts) if parts else "") + "."}
 
 
+def averages(meta, df, o):
+    """The same readings taken more than once, put together as their average:
+    {"sets": {"WT": ["WT_1", "WT_2", "WT_3"], "KO": [...]}}. A case with some
+    of them has the average of those."""
+    asked = o.get("sets") if isinstance(o.get("sets"), dict) else {}
+    if not asked:
+        raise Problem("Choose at least two variables to average.")
+    info, out, known, say = _vars(meta), df.copy(), {}, []
+    for into, vars_ in asked.items():
+        names = _need(meta, vars_)
+        if len(names) < 2:
+            raise Problem("Choose at least two variables to average.")
+        for n in names:
+            if info[n]["type"] != "number":
+                raise Problem(f"{n} is not a number, so it has no average.")
+        name = _name(into, {*out.columns, *info})
+        X = pd.DataFrame({n: df[n].mask(missing_mask(df[n], info[n])).astype("float64") for n in names})
+        out[name] = X.mean(axis=1)
+        known[name] = {"label": f"{name.replace('_', ' ')} (average of {len(names)})", "measure": "scale", "decimals": 2}
+        some = int((X.notna().any(axis=1) & X.isna().any(axis=1)).sum())
+        say.append(f"{name} is the average of {_listed(names, 'and')}" + (f", or of those there are, for {_cases(some)}." if some else "."))
+    return {"df": out, "known": known, "say": " ".join(say)}
+
+
 def measures(meta, df, o):
     """Say of several variables at once what they are: {"measures": {name:
     nominal, ordinal or scale}}."""
@@ -2389,7 +2413,7 @@ OPS = {
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
-    "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
+    "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 

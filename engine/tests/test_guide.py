@@ -1045,3 +1045,26 @@ def test_a_baby_s_age_is_in_months(files):
     assert one["kind"] == "date_of_birth" and one["fix"]["unit"] == "months"
     got = transforms.OPS["time_between"](s.meta, s.files.read_frame(s.meta), one["fix"])["df"][one["becomes"]]
     assert got.min() == pytest.approx(1.97, abs=0.01) and got.max() == pytest.approx(5.91, abs=0.01)
+
+
+def test_three_readings_each_of_two_things_are_not_six_occasions(files):
+    rng = np.random.default_rng(3)
+    names = ["WT_1", "WT_2", "WT_3", "KO_1", "KO_2", "KO_3"]
+    s = Study(files, pd.DataFrame({n: rng.normal(200 + 40 * n.startswith("KO"), 20, 40).round(1) for n in names}))
+    (one,) = chooser.cautions(s.files, s.meta, "repeated", {"measures": names})
+    assert one["kind"] == "taken_again" and "three readings each of WT and KO" in one["text"]
+    assert one["fills"] == {"measures": ["WT", "KO"]}
+    made = transforms.OPS["averages"](s.meta, s.files.read_frame(s.meta), one["fix"])
+    assert made["df"]["WT"].equals(s.files.read_frame(s.meta)[names[:3]].astype("float64").mean(axis=1))
+    said = " ".join(s.run("anova_repeated", {}, measures=names).plain())
+    assert "occasion" not in said
+
+
+@pytest.mark.parametrize("words, sets", [
+    (["BP before 1", "BP before 2", "BP after 1", "BP after 2"], {"BP before": [0, 1], "BP after": [2, 3]}),
+    (["Control rep1", "Treated rep1", "Control rep2", "Treated rep2"], {"Control": [0, 2], "Treated": [1, 3]}),
+    (["Week 1", "Week 2", "Day 1", "Day 2"], None), (["HR_visit1", "HR_visit2", "BP_visit1", "BP_visit2"], None),
+    (["Q1", "Q2", "Q3"], None), (["Test 1", "Test 2"], None), (["Sales 2023", "Sales 2024", "Costs 2023", "Costs 2024"], None)])
+def test_readings_taken_again(words, sets):
+    from tally_engine import ratings
+    assert ratings.taken_again(words) == sets

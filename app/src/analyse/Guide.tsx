@@ -445,6 +445,7 @@ const CAUTION_TITLES: Record<string, string> = {
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
   unlike: msg('Two different things'),
+  taken_again: msg('The same thing measured more than once'),
   no_event: msg('Not something that happened'),
   counted_up: msg('A table that is already counted up'),
   for_everybody: msg('Everybody is in here twice'),

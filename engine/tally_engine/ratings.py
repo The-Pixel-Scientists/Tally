@@ -687,7 +687,29 @@ def side_by_side(words: list[str]) -> bool:
     """Red and Blue, or Labour, Conservative and Green: things set beside one
     another for the same cases, where nothing in the names says when."""
     said = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w).replace("_", " ") for w in words]
+    if found := taken_again(words):                             # WT 1 to WT 3 beside KO 1 to KO 3
+        return side_by_side(list(found))
     return len(set(said)) > 1 and not any(any(c.isdigit() for c in w) or _WHEN.search(w) for w in said) and not one_after_another(said) and in_order(tuple(said)) is None
+
+
+_NUMBERED = re.compile(r"(.*?[^\W\d_])[\s_.\-]*(?:\b|_)(?:rep(?:licate|eat)?|reading|run|attempt|measurement)?[\s_.\-]*#?(\d{1,2})", re.I)
+_A_NUMBERED_TIME = re.compile(r"(?:^|[^a-z])(t|w|d|m|q|h|week|day|month|year|yr|wave|round|visit|session|time|hour|hr|min|minute|quarter|phase|stage|term|step|item|question|no|age|year ?group)$", re.I)
+
+
+def taken_again(words: list[str]) -> dict[str, list[int]] | None:
+    """The same few readings taken again of each of several things: WT_1, WT_2,
+    WT_3, KO_1, KO_2 and KO_3 are three of WT and three of KO. Where each
+    word is, by the thing it is a reading of. Week 1 and HR visit 2 are times."""
+    found: dict[str, dict[int, int]] = {}
+    for i, w in enumerate(words):
+        m = _NUMBERED.fullmatch(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", w.strip()))
+        if not m or _A_NUMBERED_TIME.search(m[1]) or int(m[2]) in (one := found.setdefault(m[1].replace("_", " ").strip(), {})):
+            return None
+        one[int(m[2])] = i
+    sizes = {len(x) for x in found.values()}
+    if len(found) < 2 or min(sizes) < 2 or any(sorted(x) != list(range(1, len(x) + 1)) for x in found.values()):
+        return None
+    return {k: [x[i] for i in sorted(x)] for k, x in found.items()}
 
 
 SCALE_SAID = re.compile(r"[(\[]\s*(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s*[)\]]|\b(?:from|scale of)\s+(\d{1,2})\s+to\s+(\d{1,2})\b|\b(\d{1,2})\s*(?:[-\u2013\u2014]|to)\s*(\d{1,2})\s+scale\b", re.IGNORECASE)

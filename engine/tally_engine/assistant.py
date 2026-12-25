@@ -88,6 +88,7 @@ CHANGES = {
     "standardise": ("z-scores of numbers, as new variables", {"vars": ["score1"]}),
     "rank": ("Rank cases on a number, within groups if given", {"var": "score3", "into": "score3_rank", "by": ["region"]}),
     "count": ("Count, for each case, how many of some variables hold given values", {"vars": ["q1", "q2", "q3"], "into": "fives", "values": ["5"]}),
+    "averages": ("The same reading taken several times put together as its average, a new variable for each set", {"sets": {"WT": ["WT_1", "WT_2"], "KO": ["KO_1", "KO_2"]}}),
     "scale": ("One score from several questions, some turned round: score mean, sum or percent (0 to 100); least is how many must be answered", {"vars": ["q1", "q2", "q3"], "into": "content", "reverse": ["q3"], "score": "mean", "least": 2}),
     "dummies": ("A 0 or 1 variable for each category", {"var": "gender"}),
     "split_answers": ("Several answers in one cell, such as Email;Phone, to a 0 or 1 variable for each answer and a set of them for multiple_response; sep, one of ; , |, is worked out when left out. Where each says how many (2 adults, 1 child), a number for each and one for all", {"vars": ["contact"]}),

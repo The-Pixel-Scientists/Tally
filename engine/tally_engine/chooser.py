@@ -980,6 +980,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += order_unused(files, meta, goal, variables, slots)
     if goal == "repeated" and not numbered:
         numbered += unlike([variables[n] for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables])
+        if one := taken_again(variables, list(dict.fromkeys(as_list(slots.get("measures"))))):
+            numbered = [one]
     if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
             and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
         return [one]
@@ -1606,6 +1608,27 @@ def not_all_over(files, meta: dict, variables: dict[str, dict], goal: str, slots
                 "text": f"{label(n)} looks like whether it was over for each case. Where it was not, {label(times[0])} says only how long it had gone on so far, so an average makes those cases shorter than they are. “Time until something happens” allows for them.",
                 "fix_label": "Ask how long until it happens"}
     return None
+
+
+def taken_again(variables: dict[str, dict], names: list[str]) -> dict | None:
+    """Three readings of each of two things are not six occasions: averaged
+    first, the two are compared once."""
+    from .ratings import taken_again as readings
+
+    said = [str(variables[n].get("label") or n) if n in variables else n for n in names]
+    sets = readings(said) if all(n in variables and variables[n]["type"] == "number" and not variables[n].get("values") for n in names) else None
+    if not sets:
+        return None
+    held, into = {n.lower() for n in variables}, {}
+    for stem, at in sets.items():
+        short = re.sub(r"\W+", "_", stem).strip("_")[:50] or "Average"
+        free = next(x for x in ((short if not short[0].isdigit() else f"Mean_{short}"), *(f"{short}_mean{i or ''}" for i in range(10_000))) if x.lower() not in held and x[0].isalpha())
+        held.add(free.lower())
+        into[free] = [names[i] for i in at]
+    each = {len(x) for x in sets.values()}
+    many = f"{('two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten')[k - 2] if (k := each.pop()) <= 10 else k} readings" if len(each) == 1 else "more than one reading"
+    return {"kind": "taken_again", "text": f"There look to be {many} each of {in_a_line(list(sets))}. Compared as they are, a difference between two readings of the same thing counts as much as one between {in_a_line(list(sets))}. Average the readings first, and each is compared once.",
+            "fix": {"op": "averages", "sets": into}, "fills": {"measures": list(into)}, "fix_label": "Average the readings"}
 
 
 def unlike(variables: list[dict]) -> list[dict]:
