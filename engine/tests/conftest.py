@@ -49,9 +49,12 @@ _COPIES = tempfile.TemporaryDirectory()
 
 
 CLOSE = 1e-12          # relative: about the last three of a double's 16 figures
+# These step towards their answer and stop when a step gains next to nothing. A last figure that wobbles (same_figures)
+# moves where they stop, so the answer wobbles too, a little further up: by one or two parts in 100,000,000,000 on an Intel Mac.
+STEPPED = {"smoothing": 1e-9, "arima": 1e-9, "latent_class": 1e-9}
 
 
-def same_figures(a, b, path: str = "") -> str | None:
+def same_figures(a, b, path: str = "", close: float = CLOSE) -> str | None:
     """None when two results are the same: every word, kind and count
     exactly, and every number with a fraction to 12 significant figures
     (more than the engine ever shows). Otherwise where they first differ.
@@ -64,18 +67,18 @@ def same_figures(a, b, path: str = "") -> str | None:
         if a.keys() != b.keys():
             return f"{path}: keys {sorted(a)} against {sorted(b)}"
         for k in a:
-            if (why := same_figures(a[k], b[k], f"{path}.{k}")):
+            if (why := same_figures(a[k], b[k], f"{path}.{k}", close)):
                 return why
         return None
     if isinstance(a, list) and isinstance(b, list):
         if len(a) != len(b):
             return f"{path}: {len(a)} items against {len(b)}"
         for i, (x, y) in enumerate(zip(a, b)):
-            if (why := same_figures(x, y, f"{path}[{i}]")):
+            if (why := same_figures(x, y, f"{path}[{i}]", close)):
                 return why
         return None
     if isinstance(a, float) and isinstance(b, float):
-        if a == b or (math.isnan(a) and math.isnan(b)) or abs(a - b) <= CLOSE * max(abs(a), abs(b)):
+        if a == b or (math.isnan(a) and math.isnan(b)) or abs(a - b) <= close * max(abs(a), abs(b)):
             return None
         return f"{path}: {a!r} against {b!r}"
     if type(a) is not type(b) or a != b:
@@ -88,14 +91,15 @@ def run_again(files, meta: dict, result: dict) -> None:
     script runs it (engine/replay.py): from the data as a person downloads
     it and the three things the script holds (the reading of the file, the
     analysis and the choices). The two results must be the same, every
-    number to 12 significant figures (same_figures). So a script from the page is held to the page's own answer for
+    number to 12 significant figures (same_figures), or 9 for the few that
+    search for their answer (STEPPED). So a script from the page is held to the page's own answer for
     every analysis and option the tests use, not for a chosen few."""
     copy = Path(_COPIES.name) / f"{meta['id']}-{meta.get('tag', '')}" / replay.data_name(meta["name"])   # named as the script asks for it
     if not copy.is_file():
         copy.parent.mkdir(exist_ok=True)
         copy.write_bytes(export_frame(files.read_frame(meta), meta, "parquet", False)[0])
     again = replay.replay(copy, result.get("reading"), result["procedure"], result["spec"]).result
-    why = same_figures(again["blocks"], result["blocks"])
+    why = same_figures(again["blocks"], result["blocks"], close=STEPPED.get(result["procedure"], CLOSE))
     assert why is None, f"{result['procedure']}: the script a person downloads does not give the result the page gave ({why})"
 
 
