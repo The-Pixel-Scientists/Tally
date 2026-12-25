@@ -170,7 +170,7 @@ def as_amounts(series: pd.Series, label: str = "") -> tuple[pd.Series, str] | No
     cases = cases[~cases.map(text_key).isin(NO_ANSWER_TEXT)]
     counts = cases.value_counts()
     found = amounts.read(counts.index, label) if len(cases) else None
-    if found is None or counts[counts.index.isin(found[0])].sum() < AMOUNTS * len(cases):
+    if found is None or counts[counts.index.isin(found[0])].sum() < AMOUNTS * (len(cases) - counts[counts.index.isin(amounts.without_a_time(counts.index, found[1]))].sum()):
         return None
     return pd.Series([found[0].get(str(v), np.nan) if v is not None and v == v else np.nan for v in series], index=series.index, dtype="float64"), found[1]
 
@@ -723,10 +723,10 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
-            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * real and covered > ok:
+            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1])))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
-                measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}"})
+                measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}" + (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
@@ -986,7 +986,7 @@ def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
 
 def _sections(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
     """Rows that name a part of the table, and a button that makes them a variable."""
-    from .layout import section_rows
+    from .layout import parts_above, section_rows
     from .transforms import missing_mask
 
     info = {v["name"]: v for v in variables}
@@ -994,9 +994,17 @@ def _sections(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
         return []
     read = lambda n: (col := df.one(n)).mask(missing_mask(col, info[n]))
     at = section_rows(read, list(info), len(df))
+    first = variables[0]["name"]
+    if not at and (at := parts_above(read, list(info), len(df))):
+        names = [str(x)[:40] for x in read(first).iloc[at[:3]]]
+        return [_finding(
+            "sections", "fix", "Totals among the cases",
+            f"{_n(len(at), 'row')} each sum up the rows below, such as {_show(names[0])} and {_show(names[1])}, as a pivot table has them. They count as cases until they are taken out, so everything is counted twice. "
+            "Give each row below a total its group in a variable of its own, and the groups can be compared.",
+            [{"name": first, "note": f"{', '.join(names)}{' and so on' if len(at) > 3 else ''}"}],
+            cases=len(at), fix={"label": "Make the groups a variable", "op": "section_names", "args": {"var": first}})]
     if not at:
         return []
-    first = variables[0]["name"]
     names = [str(x) for x in read(first).iloc[at[:3]]]
     return [_finding(
         "sections", "fix", "Headings among the cases",

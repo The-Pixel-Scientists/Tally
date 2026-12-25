@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amounts, layout, memory, published, readers, sheets, textfiles
+from . import amounts, layout, memory, parted, published, readers, sheets, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -1024,7 +1024,15 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 use, asked = _which(table, [_offered(n, list(d.columns), len(d)) for n, (d, _, _) in series.items()][::-1], "table")
                 df, known, said = series[use]
                 return df, known, {**details, "notes": [said], **({"table": use} if asked else {})}
-            read = textfiles.look_at_file(path, ext)
+            if held := parted.in_text(path, textfiles.encoding):
+                long = {n: x for n, x in held.items() if x[2] > 1} or held          # a table of one row says what the report is of
+                use, asked = _which(table, [_offered(n, heads, rows) for n, (_, heads, rows) in long.items()], "table")
+                if asked:
+                    details["table"] = use
+                read = textfiles.look_at_text(held[use][0])
+                read.notes.append(parted.note(use, held))
+            else:
+                read = textfiles.look_at_file(path, ext)
             df, known, details["notes"], commas_part = read.read(), read.known, read.notes, read.sep == ","
             if named in readers.BOOKS:
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]

@@ -374,7 +374,7 @@ def headings_at(rows: list[list]) -> int:
             heads = [c for c in r if _is_word(c) or c in years]
             at = i + 1 + (_said(rows[i + 1][0] if rows[i + 1] else None).casefold() in ("", "unit", "units"))         # past (kg) and (cm), if they are given
             under = [[(row[j] if j < len(row) else None) for row in rows[at:at + 3]] for j in range(len(r)) if _is_word(r[j]) or r[j] in years]
-            apart = any(have and not any(_is_word(c) for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
+            apart = any(have and not any(_is_word(c) and layout.number(c) is None for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
             alike = 2 * len({_as_heading(h).casefold() for h in heads}) <= width          # conf beside each of several measures is only repeated
             return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else 0
     return 0
@@ -827,14 +827,14 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 
 # ---------------------------------------------------------------- dates
 
-_TIME = r"(?:(?:,?\s+(?:at\s+)?|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
+_TIME = r"(?:(?:,?\s+(?:at\s+)?|T|:)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
 # Sun 05 Jul 2026: the day of the week in front adds nothing
 _WEEKDAY = r"^\s*(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
 _YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
 _YEAR_LAST = rf"{_WEEKDAY}(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
-_IN_WORDS = rf"{_WEEKDAY}(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}[-, ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
+_IN_WORDS = rf"{_WEEKDAY}(\d{{1,2}})(?:st|nd|rd|th)?[-/. ]{_MONTH}[-/,. ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
 _MONTH_FIRST = rf"{_WEEKDAY}{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}\s*$"
 DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}|{_MONTH_FIRST}", re.I)
 

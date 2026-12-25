@@ -58,14 +58,26 @@ def _best(seconds: dict[str, float]) -> tuple[dict[str, float], str]:
     return {k: v / size for k, v in seconds.items()}, unit
 
 
+# What stands in place of a time in the results of a race: did not start, did not finish, disqualified, no time, scratched
+NO_TIME = {"dns", "dnf", "dnc", "dq", "dsq", "nt", "ns", "scr", "ret"}
+
+
+def without_a_time(answers, unit: str) -> set[str]:
+    """Those of the answers that say why there is no time, where the rest are times."""
+    return {a for a in answers if str(a).strip().casefold() in NO_TIME} if unit in ("seconds", "minutes", "hours") else set()
+
+
 def _clock(answers: list[str]):
     """00:12:35, and 72:05 where some minutes are past 23. A time of day is
-    left as it is: how long after midnight is nobody's question."""
+    left as it is: how long after midnight is nobody's question. Of a race,
+    59:32 beside 1:04:12 is in minutes, and 56.93 beside 1:04.23 in seconds."""
     three = {a: int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) for a in answers if (m := _CLOCK.match(a))}
+    two = {a: int(m[1]) * 60 + float(m[2]) for a in answers if (m := _MINUTES.match(a))}
     if three:
         hours = [v / 3600 for v in three.values()]
-        return None if max(hours) < 24 and (statistics.median(hours) >= 6 or max(hours) >= 12) else _best(three)
-    two = {a: int(m[1]) * 60 + float(m[2]) for a in answers if (m := _MINUTES.match(a))}
+        return None if max(hours) < 24 and (statistics.median(hours) >= 6 or max(hours) >= 12) else _best({**three, **two})
+    if any("." in a for a in two):
+        return _best({**two, **{a: float(a) for a in answers if re.fullmatch(r"[1-5]?\d\.\d{1,3}", a)}})
     return _best(two) if two and max(two.values()) >= 24 * 60 else None
 
 

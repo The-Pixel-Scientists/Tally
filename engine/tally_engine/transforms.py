@@ -2121,15 +2121,18 @@ def fill_down(meta, df, o):
 
 
 def section_names(meta, df, o):
-    """Rows that only name the part of the table under them become a
-    variable, Section, in front: each row below has its own, and the rows of
-    names go."""
+    """Rows that only name the part of the table under them, or name it and
+    hold its totals, become a variable, Section, in front: each row below has
+    its own, and the rows of names go."""
     from .later import ROW
-    from .layout import section_rows
+    from .layout import parts_above, section_rows
 
     var, info = _one(meta, o.get("var")), _vars(meta)
     names = [var, *(n for n in info if n not in (var, ROW))]            # the count of rows that a later download is given is no answer beside a heading
-    at = section_rows(lambda n: df[n].mask(missing_mask(df[n], info[n])), names, len(df))
+    read = lambda n: df[n].mask(missing_mask(df[n], info[n]))
+    at = section_rows(read, names, len(df))
+    totals = [] if at else parts_above(read, names, len(df))
+    at = at or totals
     if not at:
         raise Problem(f"No row of {var} is a heading with nothing beside it and rows of its own below.")
     made = free_name("Section", list(df.columns))
@@ -2138,7 +2141,7 @@ def section_names(meta, df, o):
     out = df.copy()
     out.insert(0, made, heads.ffill())
     out = out.drop(df.index[at]).reset_index(drop=True)
-    return {"df": out, "known": {made: {"measure": "nominal"}}, "say": f"{_plural(len(at), 'heading')} taken out of the cases and put in {made}, a new variable."}
+    return {"df": out, "known": {made: {"measure": "nominal"}}, "say": f"{_plural(len(at), 'group total' if totals else 'heading')} taken out of the cases and put in {made}, a new variable."}
 
 
 def mark_answers(meta, df, o):
