@@ -333,7 +333,7 @@ def mann_whitney(ctx, slots, o):
         else:
             res.sentence(f"There was no significant difference in {ctx.short(name)} between “{la}” (Mdn = {fmt_num(m1)}) and “{lb}” (Mdn = {fmt_num(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)}.")
         if o["chart"]:
-            res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", [(la, x1), (lb, x2)], y_label=ctx.short(name), x_label=ctx.short(by)),
+            res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", [(la, x1), (lb, x2)], y_label=ctx.short(name), x_label=ctx.short(by), words=ctx.words(name)),
                            headline=(f"{ctx.short(name)} was {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” than for “{lb}”" if significant(t.pvalue)
                                      else f"No clear difference in {ctx.short(name)} between “{la}” and “{lb}”"),
                            description=f"Two box plots of {ctx.short(name)}: the median is {fmt_num(m1)} for “{la}” and {fmt_num(m2)} for “{lb}”; each box spans the middle half of the cases ({fmt_p(float(t.pvalue))}).",
@@ -416,7 +416,7 @@ def kruskal_wallis(ctx, slots, o):
         else:
             res.sentence(f"{ctx.short(name)} did not differ significantly between the groups of {ctx.short(by)}, H({k - 1}) = {fmt_num(H)}, {fmt_p(p)}.")
         if o["chart"] and k <= 30:
-            res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", list(zip(labels, groups)), y_label=ctx.short(name), x_label=ctx.short(by)),
+            res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", list(zip(labels, groups)), y_label=ctx.short(name), x_label=ctx.short(by), words=ctx.words(name)),
                            headline=(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}" if significant(p) else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
                            description=f"Box plots of {ctx.short(name)} for each of {k} groups of {ctx.short(by)}: each box spans the middle half of the group's cases, with a line at its median ({fmt_p(p)}).",
                            n=sum(len(g) for g in groups)))
@@ -522,7 +522,7 @@ def wilcoxon(ctx, slots, o):
     if o["slope"]:
         sa, sb = ctx.short(a, 40), ctx.short(b, 40)
         centres = [{"mean": med, "lo": ci[0], "hi": ci[1]} for med, ci in ((ma, median_ci(x)), (mb, median_ci(y)))]
-        c = slope_chart(f"{ctx.short(a)} and {ctx.short(b)}, case by case", [sa, sb], x, y, centres, y_label="Value")
+        c = slope_chart(f"{ctx.short(a)} and {ctx.short(b)}, case by case", [sa, sb], x, y, centres, y_label="Value", words=ctx.words(a, b))
         c["centre"] = "median"
         k = c["counts"]
         res.chart(told(c, headline=(f"{ctx.short(b)} tended to be {'higher' if pos > neg else 'lower'} than {ctx.short(a)}" if significant(p)

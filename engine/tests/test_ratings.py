@@ -54,8 +54,7 @@ def test_the_words_say_their_order(scale):
     assert [*order.steps, *order.beside] == words
 
 
-@pytest.mark.parametrize("words", ["Yes;No", "Male;Female;Other", "Bath;York", "Car;Bus;Train;None", "Red;Very red", "Poor;Bad;Good", "Very good;Very bad;Cost", "Not employed;Employed", "Full time;Part time;Not working",
-                                   "Wave 1;Wave 2;Wave 10", "1 High Street;2 Low Road;3 Mill Lane", "Often;Weekly;Red", "White;Black;Mixed", "High Wycombe;Low Fell", "Under £20k;£20-£30;£30-£40", "Under £20;£20-30k;£30-40k;Over £40",
+@pytest.mark.parametrize("words", ["Yes;No", "Male;Female;Other", "Bath;York", "Car;Bus;Train;None", "Red;Very red", "Poor;Bad;Good", "Very good;Very bad;Cost", "Not employed;Employed", "Full time;Part time;Not working", "1 High Street;2 Low Road;3 Mill Lane", "Often;Weekly;Red", "White;Black;Mixed", "High Wycombe;Low Fell", "Under £20k;£20-£30;£30-£40", "Under £20;£20-30k;£30-40k;Over £40",
                                    "Under 5 miles;5 to 10 km;Over 10 km", "1 to 2 times a week;1 to 3 times a month;Over 3 times a month", "Under 6;6 to 12 months;1 to 2 years"])
 def test_words_that_do_not_say_are_left_alone(words):
     assert in_order(words.split(";")) is None

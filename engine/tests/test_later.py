@@ -59,6 +59,7 @@ WORK = [
     ("standardise", {"vars": ["Km"]}),
     ("variable", {"name": "Miles", "rename": "Distance", "label": "Miles travelled"}),
     ("delete_variables", {"vars": ["Used"]}),
+    ("date_groups", {"var": "Timestamp", "into": "Came_week", "by": "week"}),
 ]
 
 
@@ -80,6 +81,7 @@ def test_a_later_download_gives_what_the_whole_of_it_would_have(shelf):
     assert got["Km_band"].iloc[60:].notna().all()
     assert var(files, first, "Distance")["label"] == "Miles travelled" and var(files, first, "Happy")["missing"] == [5]
     assert "Used" not in got.columns
+    assert var(files, first, "Came_week")["values"] == {"20251027": "Week of 27 Oct 2025", "20251103": "Week of 3 Nov 2025"}
     meta = files.read_meta(first)
     assert meta["sets"][0]["vars"] == [n for n in got.columns if n.startswith("Used_")]
     files.undo(first)

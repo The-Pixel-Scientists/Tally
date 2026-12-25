@@ -1019,6 +1019,8 @@ def propensity(c: Lines):
 def _series(c: Lines, frequency: bool) -> None:
     at, y, period = c.one("time"), c.one("series"), int(c.o.get("period") or 1)
     if at:
+        if at in c.ctx.worded:
+            c.groups(at)
         c.add(f"df <- df[order(df${name(at)}), ]")
     c.add(f"y <- ts(na.omit(df${name(y)}){f', frequency = {period}' if frequency and period > 1 else ''})" if not at else f"y <- ts(df${name(y)}[complete.cases(df[{vector([y, at])}])]{f', frequency = {period}' if frequency and period > 1 else ''})")
 

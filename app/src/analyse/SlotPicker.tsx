@@ -79,6 +79,7 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
 
   const eligible = useMemo(() => variables.filter((v) => fits(slot, v)), [variables, slot]);
   const left = variables.length - eligible.length;
+  const datesWait = !slot.types.includes('date') && slot.measures.some((m) => m !== 'scale') && variables.some((v) => v.type === 'date');
   const q = query.trim().toLowerCase();
   const taken = new Set(chosen);
   const asked = new Map(sets.flatMap((s) => s.vars.map((v) => [v, s.label.toLowerCase()] as const)));
@@ -317,6 +318,7 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
                     types: orList(slot.types.map((x) => tr(TYPE_WORDS[x]).toLowerCase())),
                   })}
                   {slot.two && ` ${t('Questions with two answers, such as yes and no, fit whatever their level.')}`}
+                  {datesWait && ` ${t('To use a date, group it first, such as by month: Data, Change, Group dates.')}`}
                 </p>
               )}
             </Popover.Content>

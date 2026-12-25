@@ -214,3 +214,15 @@ def test_pictures_go_first_when_there_is_too_much(monkeypatch):
 ])
 def test_what_rows_are_called(block, rows):
     assert figures._table({"title": "T", **block})["rows"] == rows
+
+
+def test_a_charts_axis_is_told_what_a_rating_says():
+    """Where the variables of a chart all say the same, and never a code that means no answer."""
+    from tally_engine.procedures import Ctx
+
+    says = {"1": "Never", "2": "Sometimes", "9": "Refused"}
+    meta = {"variables": [{"name": n, "type": "number", "measure": "ordinal", "values": v, "missing": [9]} for n, v in (("a", says), ("b", dict(says)), ("c", {"1": "No"}), ("d", {}))]}
+    ctx = Ctx.__new__(Ctx)
+    ctx.vars = {v["name"]: v for v in meta["variables"]}
+    assert ctx.words("a") == ctx.words("a", "b") == {"1": "Never", "2": "Sometimes"}
+    assert ctx.words("a", "c") == ctx.words("d") == ctx.words("a", "d") == {}

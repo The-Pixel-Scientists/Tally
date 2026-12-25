@@ -239,6 +239,16 @@ def test_group_letters_join_the_groups_that_did_not_differ():
     assert group_letters([1, 2, 3], [(0, 1), (0, 2), (1, 2)]) == ["c", "b", "a"]
 
 
+def test_no_letters_when_no_groups_differed():
+    """The same letter over every bar would say nothing."""
+    from tally_engine.procedures.compare import letters_for
+
+    rows = [{"mean": 3}, {"mean": 2}, {"mean": 1}]
+    pairs = [{"i": 0, "j": 1, "p": 0.4}, {"i": 0, "j": 2, "p": 0.01}, {"i": 1, "j": 2, "p": 0.6}]
+    assert letters_for(rows, pairs, "Tukey HSD")["letters"] == ["a", "ab", "b"]
+    assert letters_for(rows, [{**p, "p": 0.3} for p in pairs], "Tukey HSD") == {}
+
+
 def test_one_way_anova_letters_come_from_its_post_hoc_table(s):
     out = s.run("anova_oneway", vars=["score1"], by=["region"])
     [c] = out.charts()

@@ -136,7 +136,7 @@ def _spread(ctx, res, kind, show, along, colour) -> None:
                            f"A histogram of {ctx.short(show)}" + (f" for “{label}”" if by else "") + f", {fmt_n(len(part))} cases, from {float(part[show].min()):,.6g} to {float(part[show].max()):,.6g}.", n=len(part)))
     else:
         if kind == "box":
-            c = box_chart(title, [(label, part[show].to_numpy()) for label, part in parts], y_label=ctx.short(show), x_label=groups)
+            c = box_chart(title, [(label, part[show].to_numpy()) for label, part in parts], y_label=ctx.short(show), x_label=groups, words=ctx.words(show))
             what = "each box spans the middle half of the cases, with a line at the median; points beyond the whiskers are unusual values"
         else:
             c = rain_chart(title, [(label, part[show].to_numpy(), ctx.w(part) if ctx.weighted else None) for label, part in parts], x_label=ctx.short(show), y_label=groups)

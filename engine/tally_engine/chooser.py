@@ -21,6 +21,7 @@ ranks, which does not.
 
 from __future__ import annotations
 
+import datetime as dt
 import itertools
 import json
 import re
@@ -621,6 +622,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
 
 LONG_ORDERED = 12      # labelled answers beyond which an "ordered" variable reads like a list of names
 FEW_CASES = 30
+VERY_FEW = 10
 
 
 def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
@@ -644,15 +646,19 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 continue
             names.append(n)
             said = "" if r["id"] == "time" or goal in ("population", "missing") else case_number(variables[n], r["id"], goal)
-            if said:
+            words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") else None
+            if words:
+                numbered.append(words)
+            elif said:
                 numbered.append({"kind": "case_number", "variable": n, "text": said})
+    dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
-        if v["type"] != "text" and (v.get("measure") == "scale" or v["type"] == "date"):
+        if v["type"] != "text" and v["type"] != "date" and v.get("measure") == "scale":
             bands.append({"kind": "needs_bands", "variable": v["name"],
-                          "text": f"{v.get('label') or v['name']} is a {'date' if v['type'] == 'date' else 'number'} with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
-                                  + ("" if v["type"] == "date" else "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. ") + "As it is, it will be left out."})
-    out = bands + numbered + about_together(files, meta, names)
+                          "text": f"{v.get('label') or v['name']} is a number with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
+                                  "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. As it is, it will be left out."})
+    out = dates + bands + numbered + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
     first = next(iter(fitting(meta, goal, slots)), None)
@@ -660,6 +666,56 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if refused:
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
     return out
+
+
+DATED = ("vars", "groups", "by", "predictors", "cluster")          # places where a date is wanted by its month or its year, and not as so many days
+
+
+def as_list(given) -> list[str]:
+    return [given] if isinstance(given, str) else [n for n in given or [] if isinstance(n, str)]
+
+
+def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict | None:
+    """What to say of a date where groups are wanted, with the grouping that
+    suits how long the dates run for as a change the page can make. few: each
+    group is a predictor of its own, so a dozen is enough."""
+    v = variables.get(name)
+    if not v or v["type"] != "date":
+        return None
+    stats = v.get("stats") or {}
+    try:
+        days = (dt.date.fromisoformat(stats["max"][:10]) - dt.date.fromisoformat(stats["min"][:10])).days
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not days:
+        return None
+    by = "weekday" if days < 14 else "week" if days < 60 else "month" if days < (366 if few else 3 * 366) else "quarter" if few and days < 2 * 366 else "year"
+    word = {"weekday": "day of the week"}.get(by, by)
+    taken = {n.lower() for n in variables}
+    into = next(x for x in (f"{name[:50]}_{by}", *(f"{name[:50]}_{by}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+    label, distinct = v.get("label") or name, stats.get("distinct", 0)
+    return {"kind": "dates_apart", "variable": name, "becomes": into,
+            "text": f"{label} is a date, with {distinct:,} different {'day' if distinct == 1 else 'days'} in it. Group them first, and each group can be counted and compared.",
+            "fix": {"op": "date_groups", "var": name, "into": into, "by": by}, "fix_label": f"Group {label} by {word}"}
+
+
+def said_in_words(files, meta: dict, v: dict) -> dict | None:
+    """What to say of a number held as text, such as “£1,250”, picked as it
+    is: read as words it is no measure, and no groups either."""
+    from . import quality
+
+    distinct = (v.get("stats") or {}).get("distinct", 0)
+    if v["type"] != "text" or distinct < 3:
+        return None
+    try:
+        found = quality.numbers_as_text(meta, v, files.read_frame(meta, [v["name"]])[v["name"]])
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if not found:
+        return None
+    label = v.get("label") or v["name"]
+    return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average.",
+            "fix": {"op": "as_numbers", "vars": [v["name"]]}, "fix_label": f"Read {label} as numbers"}
 
 
 GROUP_ROLES = ("groups", "by", "cluster")
@@ -773,7 +829,7 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
                                           "text": f"Among the {together:,} cases that answer {all_of}, {label(n)} is always “{said}”, so no test can show how it goes with the {'others' if len(these) > 2 or len(sets) == 1 else 'other'}. "
                                                   "A variable asked only of some people, such as one country's regions, often does this."})
         if together < FEW_CASES:
-            found["few_cases"].append({"kind": "few_cases", "text": f"Only {together:,} of the {rows:,} cases answer {all_of}, so any test on them will be very uncertain."})
+            found["few_cases"].append({"kind": "few_cases", "text": f"Only {together:,} of the {rows:,} cases answer {all_of}, " + ("so any test on them will be very uncertain." if together < VERY_FEW else "so only a large difference or a strong link would show.")})
     for said in found.values():
         out += said[:MOST_SAID]
         if len(said) > MOST_SAID:

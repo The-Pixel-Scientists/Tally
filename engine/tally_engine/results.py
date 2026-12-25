@@ -405,14 +405,14 @@ def box_stats(values) -> dict | None:
             "hi": float(inside.max()) if len(inside) else float(q3), "mean": float(v.mean()), "n": int(len(v)), "outliers": [float(o) for o in outliers]}
 
 
-def box_chart(title, groups, *, y_label="", x_label=""):
-    """groups: [(name, values)]."""
+def box_chart(title, groups, *, y_label="", x_label="", words=None):
+    """groups: [(name, values)]; words: what a rating's points say, for the axis to name them (ctx.words)."""
     out = []
     for name, values in groups:
         s = box_stats(values)
         if s:
             out.append({"name": str(name), **s})
-    return {"kind": "box", "title": title, "x_label": x_label, "y_label": y_label, "groups": out} if out else None
+    return {"kind": "box", "title": title, "x_label": x_label, "y_label": y_label, "groups": out, **({"words": words} if words else {})} if out else None
 
 
 def bandwidth_nrd0(x) -> float:
@@ -678,12 +678,12 @@ def estimation_chart(title, groups, difference, *, y_label="", decimals=2, limit
     return chart
 
 
-def slope_chart(title, labels, x, y, means, *, y_label="", decimals=2, limit=200, seed=1):
+def slope_chart(title, labels, x, y, means, *, y_label="", decimals=2, limit=200, seed=1, words=None):
     """Each case's two values joined by a line (a random `limit` of the
     cases in a larger file), with the two means and their 95% intervals,
     as the analysis's own table gives them. means: [{"mean", "lo", "hi"}]
     for the first and second measure. Counts of cases higher, lower and
-    the same on the second use every case."""
+    the same on the second use every case. words: as in box_chart."""
     x, y = np.asarray(x, dtype="float64"), np.asarray(y, dtype="float64")
     keep = ~(np.isnan(x) | np.isnan(y))
     x, y = x[keep], y[keep]
@@ -694,6 +694,8 @@ def slope_chart(title, labels, x, y, means, *, y_label="", decimals=2, limit=200
         note = f"A random {limit:,} of {len(x):,} cases are drawn as lines; the means, intervals and counts use every case."
     chart = {"kind": "slope", "title": title, "y_label": y_label, "labels": [str(v) for v in labels], "pairs": [[float(x[i]), float(y[i])] for i in idx],
              "means": means, "counts": {"up": int((y > x).sum()), "down": int((y < x).sum()), "same": int((y == x).sum())}, "decimals": decimals}
+    if words:
+        chart["words"] = words
     if note:
         chart["note"] = note
     return chart

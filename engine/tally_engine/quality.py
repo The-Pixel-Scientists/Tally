@@ -462,6 +462,13 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     return sorted(found)
 
 
+def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
+    """Whether a variable held as text is a number to a person ("£1,250"), by
+    the rule the check goes by: its finding, with the fix, or None."""
+    found = _variables(Columns([var["name"]], len(series), lambda _: series.to_frame(var["name"])), {**meta, "sets": [], "filter": None}, [var])
+    return next((f for f in found if f["id"] == "numbers_as_text"), None)
+
+
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written = [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
