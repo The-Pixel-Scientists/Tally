@@ -33,6 +33,7 @@ SAMPLE = 4000                                   # sets of answers the random sta
 FLOOR = 1e-12                                   # a chance of nought, kept off nought for its logarithm
 MOST_SETS = 1000                                # possible sets of answers for each case, above which a test over them all says nothing
 STILL, FURTHER = 1e-14, 300                     # how little the figures move once they are as good as they get, and the most steps to spend on it
+FULL = 200_000                                  # cells of a table of answers small enough to be written out in full
 SAME = 0.01                                     # two fits whose log-likelihoods are this close are one
 
 
@@ -48,11 +49,13 @@ class Answers:
 
     @property
     def n(self) -> float:
-        return float(self.w.sum())
+        return self.cases
 
-    @property
-    def item(self) -> np.ndarray:
-        return np.repeat(np.arange(len(self.sizes)), self.sizes)
+    def __post_init__(self):
+        self.cases = float(self.w.sum())
+        self.item = np.repeat(np.arange(len(self.sizes)), self.sizes)
+        # A small table is multiplied several times faster written out in full, nought by nought.
+        self.by = self.X.toarray() if self.X.shape[0] * self.X.shape[1] <= FULL else self.X
 
 
 def answers(codes: np.ndarray, sizes: list[int], w: np.ndarray | None = None) -> Answers:
@@ -105,17 +108,18 @@ def _step(a: Answers, log_share: np.ndarray, log_chance: np.ndarray):
     log_chance: answers by (fits x classes). Returns the next two and the
     log-likelihood of the ones given."""
     s, k = log_share.shape
-    L = (a.X @ log_chance + log_share.ravel()).reshape(-1, s, k)
-    most = L.max(axis=2, keepdims=True)
-    R = np.exp(L - most)
-    total = R.sum(axis=2, keepdims=True)
-    R *= a.w[:, None, None] / total
-    R = R.reshape(-1, s * k)
-    counts = a.X.T @ R
+    # Fits by classes by sets of answers: the long side last, which is the way numpy adds up quickly.
+    L = np.ascontiguousarray((a.by @ log_chance).T).reshape(s, k, -1) + log_share[:, :, None]
+    most = L.max(axis=1, keepdims=True)
+    L -= most
+    R = np.exp(L, out=L)
+    total = R.sum(axis=1, keepdims=True)
+    R *= a.w / total
+    counts = a.by.T @ R.reshape(s * k, -1).T
     given = np.add.reduceat(counts, a.first, axis=0)[a.item]
-    chance = np.where(given > 0, counts / np.where(given > 0, given, 1), np.exp(log_chance))
-    share = R.sum(axis=0).reshape(s, k) / a.n
-    return np.log(np.maximum(share, FLOOR)), np.log(np.maximum(chance, FLOOR)), (a.w[:, None] * (most + np.log(total))[:, :, 0]).sum(axis=0)
+    chance = counts / given if given.min() > 0 else np.where(given > 0, counts / np.where(given > 0, given, 1), np.exp(log_chance))
+    share = R.sum(axis=2) / a.n
+    return np.log(np.maximum(share, FLOOR)), np.log(np.maximum(chance, FLOOR)), (most + np.log(total))[:, 0] @ a.w
 
 
 def _settle(a: Answers, log_share: np.ndarray, log_chance: np.ndarray, gain: float, steps: int, further: int = 0):
@@ -136,7 +140,8 @@ def _settle(a: Answers, log_share: np.ndarray, log_chance: np.ndarray, gain: flo
 
     def proper(x):
         s, c = x[:k], x[k:].reshape(-1, k)
-        s = s - logsumexp(s)
+        s = s - s.max()
+        s = s - math.log(np.exp(s).sum())
         c = c - np.maximum.reduceat(c, a.first, axis=0)[a.item]          # so that the sum below is never nought
         c = c - np.log(np.add.reduceat(np.exp(c), a.first, axis=0))[a.item]
         return np.maximum(np.concatenate([s, c.ravel()]), math.log(FLOOR))

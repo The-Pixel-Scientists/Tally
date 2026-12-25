@@ -57,8 +57,21 @@ def settings(env=os.environ) -> tuple[str, int, str]:
     return host, port, token
 
 
+def share_the_computer(env=os.environ) -> None:
+    """Have the maths libraries' helpers rest while they wait for work.
+
+    They spin otherwise, each holding a processor, so when the computer is
+    busy with something else they stand in the way of the one that has work:
+    a test of a quarter of a second took 4 to 10. Resting costs nothing
+    that can be measured on an idle computer. This has to be said before
+    numpy is first imported."""
+    env.setdefault("OPENBLAS_THREAD_TIMEOUT", "4")      # the shortest there is: 2 to the 4th turns, not the 26th
+    env.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+
+
 def main() -> None:
     host, port, token = settings()
+    share_the_computer()
     from . import addons
 
     addons.load()

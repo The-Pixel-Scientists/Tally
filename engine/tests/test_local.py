@@ -601,3 +601,14 @@ def test_an_add_on_is_found_in_the_folders_the_shell_names(tmp_path, monkeypatch
     app = TestClient(create_app(LocalStore(tmp_path / "store")))
     assert app.get("/health").json()["addons"] == {"tally_test_addon": "2.0.1"}
     assert "tally_test_addon" not in sys.modules, "nothing imports an add-on until a step needs it"
+
+
+def test_the_maths_libraries_are_told_to_rest_before_they_are_loaded():
+    """Helpers that spin while they wait made a test take 40 times as long on a busy computer."""
+    said = subprocess.run([sys.executable, "-c", "import sys, os; from tally_engine.__main__ import share_the_computer; share_the_computer(); "
+                           "print('numpy' in sys.modules, os.environ['OPENBLAS_THREAD_TIMEOUT'], os.environ['OMP_WAIT_POLICY'])"], capture_output=True, text=True, check=True,
+                          env={k: v for k, v in os.environ.items() if k not in ("OPENBLAS_THREAD_TIMEOUT", "OMP_WAIT_POLICY")}).stdout.split()
+    assert said == ["False", "4", "PASSIVE"]
+    env = {"OPENBLAS_THREAD_TIMEOUT": "20"}
+    launch.share_the_computer(env)
+    assert env["OPENBLAS_THREAD_TIMEOUT"] == "20"             # what the person set stands

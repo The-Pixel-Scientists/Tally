@@ -14,7 +14,7 @@ from scipy.special import expit
 from .. import survey
 from ..datasets import Problem
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, must_vary, roc_points, vif
-from ..results import Result, bar_chart, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
@@ -229,12 +229,15 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
     return "Significant predictors: " + "; ".join(said[:limit]) + (f"; and {more} more" if more > 0 else "") + "."
 
 
-def plain_link(rows, outcome: str, odds_of: str | None = None, d=None) -> str:
+def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bool = False, leans: tuple[str, str] | None = None) -> str:
     """Basic's words for a model's clearest single link (#275): the
     predictor with the largest test statistic among those clearer than
     chance, said as a change in the outcome (or in the odds of odds_of),
     others held steady. A group is said against the model's comparison
-    group, which is what its term ("Region: South") means."""
+    group, which is what its term ("Region: South") means. times: the model
+    multiplies the outcome, as with counts. leans: what is said of the cases
+    where the predictor raises the outcome and where it lowers it, for a
+    model whose figure is no amount of anything."""
     sig = [r for r in rows if r["term"] != "(Intercept)" and significant(r["p"]) and np.isfinite(r.get("stat", np.nan))]
     if not sig:
         return "No single thing in the model has a link clearer than chance would give."
@@ -245,7 +248,12 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None) -> str:
     for f in getattr(d, "factors", []) or []:
         if d.short[f] == name:
             against = f"“{d.labels[f][d.reference[f]]}”"
-    if odds_of is not None:
+    if leans:
+        said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on it {leans[int(r['b'] < 0)]}"
+    elif times:
+        change = changed(r["exp"])
+        said = f"{outcome} was {change} for “{group}” than for {against}" if group else f"each one more of it goes with {outcome} {change}"
+    elif odds_of is not None:
         ratio = r["exp"]
         change = changed(ratio)
         said = (f"the odds of “{odds_of}” were {change} for “{group}” than for {against}" if group
@@ -255,6 +263,10 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None) -> str:
         said = (f"{outcome} was {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
                 else f"each one more of it goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
     return f"The clearest link is with {name}: {said}, other things held steady."
+
+
+def alike_said(ctx, cluster: str) -> str:
+    return f" This allows for cases with the same {ctx.short(cluster, 40)} being alike."
 
 
 # ---------------------------------------------------------------- linear
@@ -695,6 +707,7 @@ def glm(ctx, slots, o):
     ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")])
     res.table("Coefficients", ccols, rows, [reference_note(d, fixed), f"{ratio_name}s multiply: 1.10 means 10% more for one more unit of the predictor." if ratio else "", f"Rates per unit of {ctx.short(exposure)}." if exposure else "",
                                             fixed_note(ctx, df, fixed), left_out, se_note])
+    res.plain(plain_link(rows, ctx.short(y_name), d=listed, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {"leans": (f"“1” on {ctx.short(y_name, 40)} was likelier", f"“1” on {ctx.short(y_name, 40)} was less likely")} if fam == "probit" else {})))
     res.sentence(f"The model of {ctx.short(y_name)} was {'significant' if significant(pm) else 'not significant'}, {test_text}. " + effects_sentence(d, rows, exp=ratio))
     if o["chart"] and ratio and p <= 40:
         res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
@@ -813,6 +826,11 @@ def regression_multinomial(ctx, slots, o):
     hit = f.mu.argmax(axis=1) == codes
     right = float(np.average(hit, weights=None if w is None else np.asarray(w)) * 100)
     sig = [f"{x['term']} for “{x['outcome']}” (ratio {fmt_ratio(x['exp'])}, {fmt_p(x['p'])})" for x in rows if "exp" in x and significant(x["p"])]
+    ww = np.ones(len(codes)) if w is None else np.asarray(w)
+    common = 100 * max(float(ww[codes == c].sum()) for c in np.unique(codes)) / float(ww.sum())
+    linked = list(dict.fromkeys(x["term"].split(": ", 1)[0] for x in sorted(rows, key=lambda x: x["p"]) if "exp" in x and significant(x["p"])))
+    res.plain(f"Going by these, {right:.0f}% of cases could be put in the right group of {ctx.short(y_name)}, against {common:.0f}% by always guessing the commonest. "
+              + (f"What is linked with it more clearly than chance would give: {in_a_line(linked)}." if linked else "No single thing in the model has a link clearer than chance would give."))
     res.sentence(fit_text + f", and put {right:.1f}% of cases in the right category. "
                  + ("Compared with “" + ctx.vlabel(y_name, refl) + "”, significant predictors were: " + "; ".join(sig[:6]) + (f"; and {len(sig) - 6} more." if len(sig) > 6 else ".") if sig else "No single predictor was significant on its own."))
     res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].map({{{', '.join(f'{literal(l)}: {i}' for i, l in enumerate(order))}}})  # 0 is the category the others are compared with\nprint(smf.mnlogit('outcome ~ {terms(covs, factors)}', data=d).fit().summary())\n"
@@ -896,6 +914,7 @@ def regression_ordinal(ctx, slots, o):
         for c in covs[:3]:
             res.chart(predicted_shares(ctx, d, f, df, w, c, y_name, [ctx.vlabel(y_name, l) for l in levels], chances, n))
     res.table("Thresholds", [col("cut", "Between", "text"), col("b", "Estimate"), col("se", "Std. error")], [{"cut": f"{ctx.vlabel(y_name, levels[k])} | {ctx.vlabel(y_name, levels[k + 1])}", "b": f.beta[p + k], "se": se[p + k]} for k in range(K - 1)])
+    res.plain(plain_link(rows, ctx.short(y_name), d=d, leans=(f"tended to be higher on {ctx.short(y_name)}", f"tended to be lower on {ctx.short(y_name)}")))
     res.sentence(fit_text + effects_sentence(d, rows, exp=o["link"] == "logit").replace("Significant predictors:", "Significant predictors of a higher category:" if o["link"] != "logit" else "Significant predictors of a higher category (change in the odds):"))
     res.code = ctx.code_intro([y_name] + covs + factors) + (
         f"from statsmodels.miscmodels.ordinal_model import OrderedModel\nd = df.dropna(subset={[y_name] + covs + factors!r})\n{large_units(df, covs)}"
@@ -979,6 +998,7 @@ def mixed(ctx, slots, o):
         ll0 = -n / 2 * (math.log(2 * math.pi * ols.sse / n) + 1)
         lr = max(0.0, 2 * (f.llf - ll0))
         res.blocks[-1]["footnotes"].append(f"Against a model with no clusters: likelihood-ratio chi-square(1) = {lr:.2f}, {fmt_p(0.5 * float(stats.chi2.sf(lr, 1)))} (halved, as a variance cannot be negative).")
+    res.plain(plain_link(rows, ctx.short(y_name), d=d) + alike_said(ctx, cluster))
     res.sentence(f"With {int(n_groups)} clusters of {ctx.short(cluster, 30)} allowed for" + (f" (intraclass correlation = {fmt_num(icc, 3)})" if not slope else "") + ", " + effects_sentence(d, rows)[0].lower() + effects_sentence(d, rows)[1:])
     if o["chart"] and 1 < d.p <= 41:        # a model with no predictors has no effect to draw
         res.chart(coefficient_chart(rows, ctx.short(y_name), n))
@@ -1044,6 +1064,7 @@ def _mixed_ratios(ctx, res, df, y_name, covs, factors, cluster, slope, fam, o):
     res.table("Variance components", [col("part", "", "text"), col("var", "Variance"), col("sd", "Std. deviation")], parts,
               notes + [f"Maximum likelihood by adaptive quadrature. Log likelihood = {f.llf:.2f}."])
     words = effects_sentence(d, rows, exp=True)
+    res.plain(plain_link(rows, ctx.short(y_name), d=d, **({"odds_of": yes} if fam == "logit" else {"times": True})) + alike_said(ctx, cluster))
     res.sentence(f"With {codes.max() + 1} clusters of {short} allowed for{alike}, " + words[0].lower() + words[1:])
     if o["chart"] and 1 < d.p <= 41:
         res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
@@ -1090,16 +1111,28 @@ def gee(ctx, slots, o):
     d = build_design(ctx, df, factors=factors, covariates=covs)
     family = {"gaussian": sm.families.Gaussian(), "logit": sm.families.Binomial(), "poisson": sm.families.Poisson()}[fam]
     struct = {"exchangeable": sm.cov_struct.Exchangeable(), "independence": sm.cov_struct.Independence(), "ar1": sm.cov_struct.Autoregressive(grid=True)}[o["structure"]]
+    # How alike a cluster's cases are is worked out from the pairs of cases that share one.
+    shared = np.bincount(groups)
+    if o["structure"] != "independence" and float((shared * (shared - 1) / 2).sum()) <= d.p:
+        alone = int((shared > 1).sum())
+        raise Problem(f"{'None' if not alone else 'Only ' + str(alone)} of the {n_groups:,} clusters of {ctx.short(cluster)} {'has' if alone < 2 else 'have'} more than one case, too few to say how alike the cases of a cluster are. "
+                      "Check that this variable is the one that says which cases belong together, or choose Unrelated under How a cluster's cases relate.")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
-            r = sm.GEE(y, d.X, groups=groups, family=family, cov_struct=struct).fit(maxiter=200)
+            r = sm.GEE(y, d.X, groups=groups, family=family, cov_struct=struct).fit(maxiter=100)
         except ValueError:
             raise Problem("The model could not be fitted to these data. Try fewer predictors, or another kind of outcome.") from None
     beta, se = np.asarray(r.params), np.asarray(r.bse)
     ratio = fam in ("logit", "poisson")
     if ratio:
         check_settled(beta, np.asarray(r.cov_naive), d.X, NOUGHT if fam == "poisson" else SEPARATED)
+    alike = getattr(struct, "dep_params", None)
+    possible = o["structure"] == "independence" or alike is None or np.all(np.abs(alike) < 1)          # no correlation is past 1
+    if not (possible and np.isfinite(beta).all() and np.isfinite(se).all()):
+        raise Problem("The model has no answer on these data. Try fewer predictors, or choose Unrelated under How a cluster's cases relate.")
+    if not r.converged:
+        res.notice("The model did not settle on one answer, so its figures are only near. Fewer predictors may help.", "warn")
     rows = []
     for j, name in enumerate(d.names):
         z = beta[j] / se[j]
@@ -1116,6 +1149,7 @@ def gee(ctx, slots, o):
     ratio_name = "Odds ratio" if fam == "logit" else "Rate ratio"
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Robust std. error"), col("stat", "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")]), rows,
               [reference_note(d), "Standard errors are the robust (sandwich) ones, which hold even if the working correlation is wrong."])
+    res.plain(plain_link(rows, ctx.short(y_name), d=d, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {})) + alike_said(ctx, cluster))
     res.sentence(f"Allowing for cases in the same cluster of {ctx.short(cluster, 30)} being alike, " + effects_sentence(d, rows, exp=ratio)[0].lower() + effects_sentence(d, rows, exp=ratio)[1:])
     if o["chart"] and d.p <= 41:
         if ratio:
@@ -1195,6 +1229,10 @@ def mediation(ctx, slots, o):
     real = lo > 0 or hi < 0
     _, pc = fb.t_test(1)
     kind = ("full" if not significant(pc) else "partial") if real else "no"
+    run = lambda b: "higher" if b > 0 else "lower"
+    res.plain((f"{'The' if kind == 'full' else 'Part of the'} link between {ctx.short(x, 40)} and {ctx.short(y, 40)} seems to run through {ctx.short(m, 40)}: cases higher on {ctx.short(x, 40)} tended to be {run(a)} on {ctx.short(m, 40)}, "
+               f"and cases higher on {ctx.short(m, 40)} tended to be {run(b)} on {ctx.short(y, 40)}. That fits one thing leading to the next, and does not prove it.") if real
+              else f"There is no clear sign that a link between {ctx.short(x, 40)} and {ctx.short(y, 40)} runs through {ctx.short(m, 40)}.")
     res.sentence(f"The indirect effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} through {ctx.short(m, 40)} was {'significant' if real else 'not significant'}, a × b = {fmt_num(ind, 3)}, 95% bootstrap CI [{fmt_num(lo, 3)}, {fmt_num(hi, 3)}]. "
                  + (f"The direct effect {'remained significant' if significant(pc) else 'was no longer significant'} (c′ = {fmt_num(cp, 3)}, {fmt_p(pc)}), a pattern of {kind} mediation." if real else "There is no evidence of mediation."))
     if o["chart"]:
@@ -1278,6 +1316,10 @@ def moderation(ctx, slots, o):
     res.table(f"Effect of {ctx.short(x, 30)} at levels of {ctx.short(mod, 30)}", [col("at", ctx.short(mod, 30), "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")], [{k: v for k, v in s.items() if k != "_at"} for s in slopes])
     ti, pi = f.t_test(3)
     lows, highs = slopes[0], slopes[-1]
+    each = lambda s: f"{ctx.short(y, 40)} {fmt_effect(abs(s['b']))} {'higher' if s['b'] > 0 else 'lower'}"
+    where = lambda s, word: f"for “{s['at']}”" if two else f"where {ctx.short(mod, 40)} is {word}"
+    res.plain(f"The link between {ctx.short(x, 40)} and {ctx.short(y, 40)} is not the same for everybody: {where(lows, 'low')}, each one more of {ctx.short(x, 40)} goes with {each(lows)}, and {where(highs, 'high')} with {each(highs)}. {chance(pi)}" if significant(pi)
+              else f"The link between {ctx.short(x, 40)} and {ctx.short(y, 40)} is much the same whatever {ctx.short(mod, 40)} is. What difference there is could easily be chance.")
     res.sentence(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} {'depended' if significant(pi) else 'did not depend significantly'} on {ctx.short(mod, 40)} (interaction B = {fmt_num(f.beta[3], 3)}, t({int(f.df_resid)}) = {fmt_num(ti)}, {fmt_p(pi)}). "
                  + (f"It was {fmt_num(lows['b'], 3)} at “{lows['at']}” ({fmt_p(lows['p'])}) and {fmt_num(highs['b'], 3)} at “{highs['at']}” ({fmt_p(highs['p'])})." if significant(pi) else ""))
     if o["jn"] and not two:

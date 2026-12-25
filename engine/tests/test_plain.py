@@ -1,11 +1,17 @@
 """Basic's plain words before the statistics (#275) and Wilcoxon's labels (#277)."""
 
 import json
+import re
 
+import numpy as np
 import pandas as pd
+import pytest
 from conftest import data
 
 from tally_engine import chooser, export
+from tally_engine.datasets import Problem
+from tally_engine.procedures import classify
+from tally_engine.results import just_one
 
 KNOWN = {"region": {"values": {"1": "North", "2": "South", "3": "East", "4": "West"}, "measure": "nominal", "label": "Region"},
          "gender": {"values": {"1": "Women", "2": "Men"}, "measure": "nominal", "label": "Gender"}}
@@ -80,6 +86,88 @@ def test_more_analyses_open_with_plain_words(study):
     assert said["regression_linear"][0].startswith("Together, these account for 7% of the differences in score1. The clearest link is with Region: score1 was 5.12 higher for “West” than for “North”")
     assert "odds of “1”" in said["regression_logistic"][0]
     assert said["reliability"][0].startswith("The 3 items ")
+
+
+GRUBBY = ("p =", "p <", "χ²", "R²", "df", "nan", "None", "  ", "..")
+
+
+@pytest.mark.parametrize("proc, options, slots, starts", [
+    ("cox", {}, {"time": ["t"], "event": ["left"], "factors": ["who"]}, "The clearest link is with who: “Women” tended to have the event later than “Men”"),
+    ("kaplan_meier", {}, {"time": ["t"], "event": ["left"], "by": ["who"]}, "By 10.40 on t, half of “Men” had had the event; for “Women” it took until"),
+    ("regression_ordinal", {}, {"dependent": ["sat"], "factors": ["who"]}, "The clearest link is with who: “Women” tended to be lower on sat than “Men”"),
+    ("regression_multinomial", {}, {"dependent": ["area"], "covariates": ["age"]}, "Going by these, "),
+    ("glm", {}, {"dependent": ["visits"], "factors": ["who"]}, "The clearest link is with who: visits was "),
+    ("mixed", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "The clearest link is with age: each one more of it goes with y 0.1"),
+    ("mixed", {"family": "logit"}, {"dependent": ["left"], "cluster": ["clinic"], "covariates": ["age"]}, ""),
+    ("gee", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "The clearest link is with age"),
+    ("moderation", {}, {"x": ["age"], "y": ["y"], "w": ["m"]}, "The link between age and y is "),
+    ("mediation", {"samples": 1000}, {"x": ["age"], "y": ["y2"], "m": ["m"]}, "The link between age and y2 seems to run through m: "),
+    ("anova_factorial", {}, {"dependent": ["y"], "factors": ["who", "area"]}, "On average, y differs by who (highest for “Men”"),
+    ("manova", {}, {"dependents": ["y", "m"], "factors": ["who"]}, "Taken together, y and m differ by who."),
+    ("means", {}, {"vars": ["y"], "by": ["who"]}, "On average, y was highest for “Men” ("),
+    ("explore", {}, {"vars": ["t"]}, "On average, t was "),
+    ("normality", {}, {"vars": ["t"]}, "The values of t are not spread like a bell curve: they have a long tail to the high side."),
+    ("runs_test", {}, {"vars": ["row"]}, "High values of row tend to come together in the file"),
+    ("median_test", {}, {"vars": ["y"], "by": ["who"]}, "Half of “Men” are above "),
+    ("correspondence", {}, {"row": ["area"], "column": ["sat"]}, "“"),
+    ("partial_correlation", {}, {"vars": ["y", "m"], "controls": ["age"]}, "Among cases alike on age, cases with a higher y tended to have a higher m"),
+    ("descriptives", {}, {"vars": ["y", "m"]}, "On average, y was "),
+    ("kmeans", {}, {"vars": ["y", "m", "age"]}, "The 400 cases were sorted into 3 groups, of "),
+    ("discriminant", {}, {"group": ["who"], "vars": ["y", "m"]}, "Going by these measures, "),
+    ("factor", {"count": "fixed", "n": 1}, {"vars": ["y", "m", "y2", "noise"]}, "m, y2 and y go together as one set, and noise does not go with them."),
+    ("multiple_imputation", {}, {"vars": ["y", "gaps"], "dependent": []}, "40 gaps were filled with what each case's other answers suggest"),
+    ("missing_analysis", {}, {"vars": ["y", "gaps"]}, "40 of the 400 cases (10%) lack at least one of these."),
+    ("roc", {}, {"tests": ["age"], "state": ["who"]}, "Take one “Women” case and one other: age is "),
+    ("power", {}, {}, "You need "),
+], ids=lambda v: v if isinstance(v, str) and v.isidentifier() else "-")
+def test_the_rest_open_with_words_anyone_can_read(people, proc, options, slots, starts):
+    out = people.run(proc, options, **slots)
+    said = out.plain()
+    assert len(said) == 1 and out.result["blocks"][0].get("plain"), "the words come before the tables"
+    assert not [g for g in GRUBBY if g in said[0]], said[0]
+    assert said[0][-1] == "." and {proc: said[0]} == {proc: starts + said[0].removeprefix(starts)}
+
+
+@pytest.fixture(scope="module")
+def survey():
+    r, n = np.random.default_rng(4), 400
+    who, area, age = r.choice(["Men", "Women"], n), r.choice(["North", "South", "West"], n), r.integers(18, 80, n)
+    t = np.round(r.exponential(np.where(who == "Men", 10, 20)), 1) + 0.1
+    lean = age / 30 + (who == "Men") * 1.0 + r.logistic(size=n)
+    d = pd.DataFrame({"who": who, "area": area, "age": age, "t": t, "left": (r.random(n) < 0.7).astype(int), "sat": np.digitize(lean, [1, 2, 3]) + 1, "visits": r.poisson(np.exp(0.3 + (who == "Men") * 0.6)),
+                      "clinic": r.integers(1, 20, n), "y": lean * 5, "m": lean + r.normal(size=n), "noise": r.normal(size=n), "row": np.arange(n)})
+    return d.assign(y2=d.m * 2 + r.normal(size=n), gaps=d.age.where(r.permutation(n) >= 40))
+
+
+@pytest.fixture
+def people(study, survey):
+    return study(survey, known={"sat": {"measure": "ordinal"}})
+
+
+def test_forecasts_and_seasons_in_words(study):
+    i, r = np.arange(60), np.random.default_rng(1)
+    s = study(pd.DataFrame({"month": pd.date_range("2018-01-01", periods=60, freq="MS").strftime("%b-%y"), "sales": 1000 + 5 * i + 80 * np.sin(i * np.pi / 6) + r.normal(size=60) * 10, "flat": 100 + r.normal(size=60)}))
+    say = lambda proc, options=None, of="sales", **more: s.run(proc, options or {}, series=[of], **more).plain()[0]
+    for proc in ("smoothing", "arima"):
+        assert re.match(r"If things go on as they have, sales comes to about [\d,.]+ for Jan-23, and most likely between [\d,.]+ and [\d,.]+\. By Dec-23 it comes to about ", say(proc, time=["month"])), proc
+        assert "for period 61," in say(proc)
+    assert say("decomposition", time=["month"]).endswith("It is usually highest in April and lowest in October, and that pattern is strong.")
+    assert "highest at the 4th of every 12 periods" in say("decomposition")
+    assert "stayed about level" in say("decomposition", of="flat") and "hardly any pattern" in say("decomposition", of="flat")
+    assert say("autocorrelation", of="flat") == "One value of flat says little about the next."
+    assert say("autocorrelation").startswith("A high value of sales tends to be followed by another high one")
+    assert say("autocorrelation", {"difference": True}, of="flat").startswith("A large rise in flat tends to be followed by a fall")
+
+
+def test_matching_that_makes_things_worse_says_so(study):
+    """It said that the difference "fell from 0.69 to 1.54"."""
+    r = np.random.default_rng(2)
+    treated = r.random(300) < 0.7                       # more treated cases than others to set them beside
+    s = study(pd.DataFrame({"treated": treated.astype(int), "age": np.where(treated, 50, 40) + r.normal(size=300) * 12, "y": r.normal(size=300)}))
+    out = s.run("propensity", {"caliper": 0}, treatment=["treated"], covariates=["age"], outcome=["y"])
+    text = out.sentences()[0]
+    first, last = map(float, re.search(r"difference (?:fell|went) from ([\d.]+) to ([\d.]+)", text).groups())
+    assert ("fell" in text) == (last < first) and ("less alike" in " ".join(out.notices())) == (last > first)
 
 
 def test_each_group_of_a_split_file_keeps_its_own_answer(study):
@@ -193,3 +281,48 @@ def test_a_small_effect_is_not_written_as_none():
     assert [fmt_effect(x) for x in (12.345, 0.123, -0.0034, 0.0996, 1.94e-5, 1.94e-7, 0, None)] == ["12.35", "0.12", "-0.0034", "0.100", "0.000019", "1.9e-07", "0.00", "not available"]
     assert [fmt_ratio(x) for x in (1.27, 1.04, 1.0041, 0.99966, 0.0123, 1.0)] == ["1.27", "1.04", "1.0041", "0.99966", "0.012", "1.00"]
     assert [changed(x) for x in (1.27, 1.0041, 0.99966, 0.5, 1)] == ["27% higher", "0.41% higher", "0.034% lower", "50% lower", "0% higher"]
+
+
+def test_a_score_that_tells_nobody_apart_has_no_dividing_line(study):
+    """It named infinity as the best one."""
+    s = study(pd.DataFrame({"dose": [1, 2, 3, 4] * 10, "state": ["Well"] * 20 + ["Ill"] * 20, "good": [*range(20), *range(30, 50)]}))
+    out = s.run("roc", tests=["dose"], state=["state"])
+    assert out.plain()[0].endswith("50 times in 100, where 50 would be no better than tossing a coin. No dividing line picks them out any better than that.")
+    assert "No cut-off did better than chance." in out.sentences()[0] and "inf" not in json.dumps(out.result["blocks"]).replace("information", "")
+    (cut,) = next(t for t in out.tables() if "cut-off" in t["title"].lower())["rows"]
+    assert cut["cut"] is None and cut["sens"] is None and not out.charts()[0].get("points")
+    both = s.run("roc", tests=["dose", "good"], state=["state"])
+    assert len(both.charts()[0]["points"]) == 1
+
+
+def test_clusters_that_could_as_well_be_others_come_out_the_same_every_time(study):
+    """Answers in whole numbers often sort two ways that are exactly as good. Which one came out turned on the
+    last figure of a sum, so running it again, or the downloaded script, could give other clusters."""
+    r = np.random.default_rng(5)
+    s = study(pd.DataFrame({"hour": np.tile([1, 2, 3, 4, 5], 48), "age": np.repeat(r.normal(size=16).round(2), 15)}))
+    seen = {json.dumps(s.run("kmeans", vars=["hour", "age"]).tables()[1]["rows"]) for _ in range(4)}
+    assert len(seen) == 1
+    labels = classify.by_size(np.array([4, 4, 0, 0, 2, 2, 2]))
+    assert labels.tolist() == [1, 1, 2, 2, 0, 0, 0], "the biggest first, and of two as big the one the file comes to first"
+    with pytest.raises(Problem, match="only 2 different sets of values"):
+        study(pd.DataFrame({"a": [1, 2] * 10})).run("kmeans", vars=["a"])
+
+
+def test_a_model_with_no_answer_says_so_and_never_that_nothing_matters(study):
+    """Clusters of one case each gave a table of blanks, and "no single predictor was significant"."""
+    r = np.random.default_rng(6)
+    d = pd.DataFrame({"y": r.normal(size=60), "x": r.normal(size=60), "id": np.arange(60)})
+    d.loc[1, "id"] = 0
+    with pytest.raises(Problem, match="Only 1 of the 59 clusters of id has more than one case.*choose Unrelated"):
+        study(d).run("gee", dependent=["y"], covariates=["x"], cluster=["id"])
+    assert study(d).run("gee", {"structure": "independence"}, dependent=["y"], covariates=["x"], cluster=["id"]).plain()
+
+
+def test_two_questions_with_no_link_at_all_have_no_map(study):
+    with pytest.raises(Problem, match="nothing to do with each other"):
+        study(pd.DataFrame([(a, b) for a in "xyz" for b in "pqr"] * 5, columns=["a", "b"])).run("correspondence", row=["a"], column=["b"])
+
+
+@pytest.mark.parametrize("said, better", [("Of 1 cases, 1 had it", "Of 1 case, 1 had it"), ("holding 60, 1, 1 cases", None), ("21 cases", None), ("1,001 cases", None), ("0.1 cases", None)])
+def test_one_case_is_a_case(said, better):
+    assert just_one(said) == (better or said)

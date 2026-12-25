@@ -11,7 +11,7 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..models import build_design, check_settled
-from ..results import Result, col, fmt_num, fmt_p, forest_chart, significant, told
+from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, in_a_line, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .sketch import target, terms
 from .predict import fmt_ratio, large_units, ratios, reference_note
@@ -139,9 +139,20 @@ def kaplan_meier_proc(ctx, slots, o):
         res.table("Log-rank test", [col("group", ctx.short(by, 30), "text"), col("obs", "Events observed", "int"), col("exp", "Events expected", "num1")],
                   [{"group": labels[i], "obs": lr["observed"][i], "exp": lr["expected"][i]} for i in range(len(levels))], [f"Chi-square({lr['df']}) = {lr['chi']:.3f}, {fmt_p(lr['p'])}."])
         meds = ", ".join(f"“{labels[i]}” {fmt_num(km['median']) if km['median'] is not None else 'not reached'}" for i, km in enumerate(kms))
+        half = [(labels[i], km["median"]) for i, km in enumerate(kms) if km["median"] is not None]
+        if len(half) > 1:
+            soon, late = min(half, key=lambda x: x[1]), max(half, key=lambda x: x[1])
+            never = [labels[i] for i, km in enumerate(kms) if km["median"] is None]
+            said = (f"By {fmt_num(soon[1])} on {ctx.short(t_name, 40)}, half of “{soon[0]}” had had the event" + (f"; for “{late[0]}” it took until {fmt_num(late[1])}" if late[1] > soon[1] else ", and so had half of the others")
+                    + (f". Fewer than half of {in_a_line(f'“{x}”' for x in never)} had it" if never else "") + ".")
+        else:
+            most, least = max(range(len(kms)), key=lambda i: kms[i]["events"] / kms[i]["n"]), min(range(len(kms)), key=lambda i: kms[i]["events"] / kms[i]["n"])
+            said = f"{fmt_n(kms[most]['events'])} of the {fmt_n(kms[most]['n'])} cases of “{labels[most]}” had the event, and {fmt_n(kms[least]['events'])} of the {fmt_n(kms[least]['n'])} of “{labels[least]}”."
+        res.plain(f"{said} {chance(lr['p'])}")
         res.sentence(f"Survival {'differed' if significant(lr['p']) else 'did not differ significantly'} between the groups of {ctx.short(by, 40)}, log-rank χ²({lr['df']}) = {fmt_num(lr['chi'])}, {fmt_p(lr['p'])}. Median survival times: {meds}.")
     else:
         km = kms[0]
+        res.plain((f"The only case {'had' if km['events'] else 'did not have'} the event. " if km["n"] == 1 else f"{fmt_n(km['events'])} of the {fmt_n(km['n'])} cases had the event. ") + (f"Allowing for those not followed to the end, half had had it by {fmt_num(km['median'])} on {ctx.short(t_name, 40)}." if km["median"] is not None else "Fewer than half had it in the time they were followed."))
         res.sentence(f"Of {km['n']:,} cases, {km['events']:,} had the event and {km['n'] - km['events']:,} were censored. " + (f"Median survival time was {fmt_num(km['median'])} (95% CI {fmt_num(km['median_lo']) if km['median_lo'] is not None else 'not reached'} to {fmt_num(km['median_hi']) if km['median_hi'] is not None else 'not reached'})." if km["median"] is not None else "Fewer than half had the event, so the median survival time was not reached."))
     if o["chart"]:
         ticks = nice_ticks(float(time.max()))
@@ -220,6 +231,9 @@ def cox(ctx, slots, o):
               ["A hazard ratio above 1 means the event comes sooner as the predictor rises; below 1, later.", reference_note(d)])
     sig = [f"{x['term']} (hazard ratio {fmt_ratio(x['exp'])}, {fmt_p(x['p'])})" for x in rows if significant(x["p"])]
     plr = float(stats.chi2.sf(lr, p))
+    from .predict import plain_link
+
+    res.plain(plain_link(rows, "", d=d, leans=("tended to have the event sooner", "tended to have the event later")))
     res.sentence(f"The model was {'significant' if significant(plr) else 'not significant'}, likelihood-ratio χ²({p}) = {fmt_num(lr)}, {fmt_p(plr)}, concordance = {fmt_num(conc, 3)}. " + ("Significant predictors: " + "; ".join(sig[:6]) + "." if sig else "No single predictor was significant on its own."))
     if o["chart"]:
         from .predict import ratio_words

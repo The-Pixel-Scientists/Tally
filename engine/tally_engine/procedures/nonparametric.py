@@ -223,6 +223,9 @@ def runs_test(ctx, slots, o):
         z = (runs - mean) / math.sqrt(var)
         p = float(2 * stats.norm.sf(abs(z)))
         rows.append({"variable": ctx.short(name), "cut": cut, "below": n2, "above": n1, "runs": runs, "expected": mean, "z": z, "p": p})
+        res.plain(f"High and low values of {ctx.short(name)} follow one another about as they would by chance, so the order of the cases says nothing about them." if not significant(p) else
+                  f"High values of {ctx.short(name)} tend to come together in the file, and so do low ones, so something changed along the way." if runs < mean else
+                  f"High and low values of {ctx.short(name)} take turns down the file more than chance would have them do.")
         res.sentence(f"The order of {ctx.short(name)} {'was not random' if significant(p) else 'showed no departure from randomness'}: {runs:,} runs against {mean:,.1f} expected, z = {fmt_num(z)}, {fmt_p(p)}."
                      + (f" There were {'fewer' if runs < mean else 'more'} runs than chance gives, so values {'cluster' if runs < mean else 'alternate'} in sequence." if significant(p) else ""))
         if o["chart"]:
@@ -268,6 +271,8 @@ def normality(ctx, slots, o):
         rows.append(row)
         p = row.get("sw_p", row["ks_p"])
         test = f"Shapiro-Wilk W = {fmt_num(row['sw'], 3)}" if "sw" in row else f"Kolmogorov-Smirnov D = {fmt_num(row['ks'], 3)}"
+        lean = f"long tail to the {'high' if row['skew'] > 0 else 'low'} side" if abs(row["skew"]) > 0.5 else ""
+        res.plain(f"The values of {ctx.short(name)} are {'not ' if significant(p) else ''}spread like a bell curve{f': they have a {lean}' if significant(p) and lean else ''}." + (" With this many cases even a slight difference shows, so go by the chart." if significant(p) and len(x) > 1000 else ""))
         res.sentence(f"{ctx.short(name)} {'departed significantly from' if significant(p) else 'showed no significant departure from'} a normal distribution, {test}, {fmt_p(p)} (skewness {fmt_num(row['skew'])}).")
     res.blocks.insert(0, Result("").table("Tests of normality", [col("variable", "", "text"), col("n", "N", "int"), col("ks", "Kolmogorov-Smirnov D", "num4"), col("ks_p", "p", "p"), col("sw", "Shapiro-Wilk W", "num4"), col("sw_p", "p", "p"), col("skew", "Skewness"), col("kurt", "Kurtosis")], rows,
                                           ["Kolmogorov-Smirnov p values use Lilliefors' correction and are not reported below .001 or above .2 exactly.", "Shapiro-Wilk is given for up to 5,000 cases."]).blocks[0])
@@ -458,6 +463,9 @@ def median_test(ctx, slots, o):
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("median", "Median"), col("above", "Above the overall median", "int"), col("below", "At or below it", "int")],
                   [{"group": labels[i], "n": len(g), "median": float(np.median(g)), "above": above[i], "below": below[i]} for i, g in enumerate(groups)], [f"Overall median = {grand:g}."])
         res.table("Test", [col("chi", "Chi-square"), col("df", "df", "int"), col("p", "p", "p")], [{"chi": float(chi), "df": int(dfree), "p": float(p)}])
+        middles = sorted(((float(np.median(g)), labels[i]) for i, g in enumerate(groups)), key=lambda m: m[0])
+        res.plain(f"The middle value of {ctx.short(name)} is {fmt_num(grand)} in every group." if middles[0][0] == middles[-1][0] else
+                  f"Half of “{middles[-1][1]}” are above {fmt_num(middles[-1][0])} on {ctx.short(name)}, the highest middle value, and half of “{middles[0][1]}” above {fmt_num(middles[0][0])}, the lowest. {chance(float(p))}")
         res.sentence(f"The medians of {ctx.short(name)} {'differed' if significant(p) else 'did not differ significantly'} between the groups of {ctx.short(by)}, χ²({int(dfree)}) = {fmt_num(float(chi))}, {fmt_p(float(p))}.")
         if o["chart"]:
             over = [100 * float(a / (a + b)) for a, b in zip(above, below)]

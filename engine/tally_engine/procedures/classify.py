@@ -13,7 +13,7 @@ from scipy import stats
 from .. import memory
 from ..datasets import Problem
 from ..models import auc, roc_points
-from ..results import Result, bar_chart, col, confusion_chart, fmt_n, fmt_num, fmt_p, line_chart, listed, scatter_chart, significant, told
+from ..results import Result, bar_chart, chance, col, confusion_chart, fmt_n, fmt_num, fmt_p, in_a_line, line_chart, listed, scatter_chart, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .sketch import target
 from .compare import oneway_anova
@@ -27,6 +27,35 @@ def standardise(X: np.ndarray) -> np.ndarray:
     sd = X.std(axis=0, ddof=1)
     sd[sd == 0] = 1.0
     return (X - X.mean(axis=0)) / sd
+
+
+def first_met(labels: np.ndarray) -> np.ndarray:
+    """The same clusters, numbered in the order their first cases stand in the file."""
+    _, first, at = np.unique(labels, return_index=True, return_inverse=True)
+    return np.argsort(np.argsort(first))[at]
+
+
+def by_size(labels: np.ndarray) -> np.ndarray:
+    """The same clusters, the biggest first. Of two as big, the one the file comes to first."""
+    met = first_met(labels)
+    order = np.argsort(-np.bincount(met), kind="stable")
+    return np.argsort(order)[met]
+
+
+def best_of_ten(Z: np.ndarray, k: int, seed: int) -> tuple[np.ndarray, int]:
+    """K-means from ten starts, and the clusters that lie closest together,
+    with the rounds it took to find them.
+
+    Answers on a scale of whole numbers often have two ways of sorting that
+    are exactly as good. Which of them came out then turned on the last
+    figure of a sum, and that can change from one run to the next. So of
+    those as good as the best, the one taken is settled by who is in it."""
+    from sklearn.cluster import KMeans
+
+    rng = np.random.RandomState(seed)               # one source for all ten, as KMeans(n_init=10) draws them
+    runs = [KMeans(n_clusters=k, n_init=1, random_state=rng).fit(Z) for _ in range(10)]
+    best = min(r.inertia_ for r in runs)
+    return min(((first_met(r.labels_), int(r.n_iter_)) for r in runs if r.inertia_ <= best * (1 + 1e-9)), key=lambda x: (x[0].astype(">u2").tobytes(), x[1]))
 
 
 def cluster_tables(ctx, res, names, X, labels, k):
@@ -56,6 +85,15 @@ def cluster_chart(ctx, names, Z, labels, k):
     return bar_chart("Cluster profiles (standardised means)", [ctx.short(v, 24) for v in names], series, y_label="Standard deviations from the overall mean", decimals=2, horizontal=len(names) > 6)
 
 
+def sorted_plain(n: int, labels, top: list[dict], sil: float | None) -> str:
+    """What a sorting into clusters came to, in everyday words (#275): how
+    many of each, what sets them apart, and how far they are real."""
+    sizes = [fmt_n(c) for c in np.bincount(labels)]
+    clear = ("" if sil is None else " The groups are clear of one another." if sil >= 0.5 else " The groups run into one another at the edges." if sil >= 0.25
+             else " The groups are barely there: take them as a handy way to cut these cases up, and not as kinds of case.")
+    return f"The {fmt_n(n)} cases were sorted into {len(sizes)} groups, of {in_a_line(sizes, 6)}. They differ most on {in_a_line(r['variable'] for r in top)}.{clear}"
+
+
 @procedure(
     "kmeans", "classify", "K-means cluster analysis", "Can the cases be sorted into a number of groups that are alike?",
     slots=[Slot("vars", "Variables to cluster on", measures=NUM, min=1, max=100)],
@@ -65,8 +103,6 @@ def cluster_chart(ctx, names, Z, labels, k):
     about="Sorts cases into the number of clusters you ask for, so that cases in a cluster are as alike as possible. Try a few numbers and compare the silhouette.",
 )
 def kmeans(ctx, slots, o):
-    from sklearn.cluster import KMeans
-
     names = slots["vars"]
     k = int(o["k"])
     res = Result("K-means cluster analysis")
@@ -75,11 +111,10 @@ def kmeans(ctx, slots, o):
     if len(X) < k * 2:
         raise Problem("There are too few complete cases for that many clusters.")
     Z = standardise(X) if o["standardise"] else X
-    km = KMeans(n_clusters=k, n_init=10, random_state=int(o["seed"])).fit(Z)
-    order = np.argsort(-np.bincount(km.labels_, minlength=k), kind="stable")      # biggest cluster first
-    relabel = np.empty(k, dtype=int)
-    relabel[order] = np.arange(k)
-    labels = relabel[km.labels_]
+    if len(X) < 5000 and (kinds := len(np.unique(X, axis=0))) < k:
+        raise Problem(f"These cases have only {kinds} different sets of values, so they cannot be sorted into {k} clusters.")
+    found, rounds = best_of_ten(Z, k, int(o["seed"]))
+    labels = by_size(found)
     rows = cluster_tables(ctx, res, names, X, labels, k)
     sil = silhouette(Z, labels, int(o["seed"]))
     total_ss = float(((Z - Z.mean(axis=0)) ** 2).sum())
@@ -88,9 +123,10 @@ def kmeans(ctx, slots, o):
     # one run to the next, and a result has to come out the same when it is run again.
     within = float(sum(((Z[labels == c] - Z[labels == c].mean(axis=0)) ** 2).sum() for c in range(k)))
     res.table("Fit", [col("within", "Within-cluster sum of squares"), col("share", "Variation between clusters", "pct"), col("sil", "Average silhouette", "num3"), col("iter", "Iterations", "int")],
-              [{"within": within, "share": 100 * (1 - within / total_ss) if total_ss > 0 else None, "sil": sil, "iter": int(km.n_iter_)}],
+              [{"within": within, "share": 100 * (1 - within / total_ss) if total_ss > 0 else None, "sil": sil, "iter": rounds}],
               ["The silhouette runs from −1 to 1: above about 0.5 the clusters are clear, below 0.25 they are barely there.", f"Seed {int(o['seed'])}; the best of 10 starts." + (" Variables standardised." if o["standardise"] else "")])
     top = sorted(rows, key=lambda r: -(r["eta"] or 0))[:3]
+    res.plain(sorted_plain(len(X), labels, top, sil))
     res.sentence(f"The {len(X):,} cases were sorted into {k} clusters holding {', '.join(f'{c:,}' for c in np.bincount(labels))} cases" + (f" (average silhouette {fmt_num(sil)})" if sil is not None else "") + f". The clusters differed most on {', '.join(r['variable'] for r in top)}.")
     if o["chart"]:
         sizes = np.bincount(labels)
@@ -134,15 +170,13 @@ def hierarchical(ctx, slots, o):
     link = linkage(Z, method=o["method"], metric="euclidean")
     raw = fcluster(link, t=k, criterion="maxclust") - 1
     kk = int(raw.max()) + 1
-    order = np.argsort(-np.bincount(raw, minlength=kk), kind="stable")
-    relabel = np.empty(kk, dtype=int)
-    relabel[order] = np.arange(kk)
-    labels = relabel[raw]
+    labels = by_size(raw)
     rows = cluster_tables(ctx, res, names, X, labels, kk)
     last = link[-min(12, len(link)):][::-1]
     res.table("The last joins", [col("step", "Clusters left", "int"), col("height", "Distance at which they joined"), col("size", "Cases in the new cluster", "int")],
               [{"step": i + 1, "height": float(r[2]), "size": int(r[3])} for i, r in enumerate(last)], ["A big jump in distance between one row and the next suggests stopping before that join."])
     sil = silhouette(Z, labels, 1)
+    res.plain(sorted_plain(n, labels, sorted(rows, key=lambda r: -(r["eta"] or 0))[:3], sil))
     res.sentence(f"Cut into {kk} clusters by {dict(ward='Ward’s method', average='average linkage', complete='complete linkage', single='single linkage')[o['method']]}, the {n:,} cases fell into groups of {', '.join(f'{c:,}' for c in np.bincount(labels))}"
                  + (f" (average silhouette {fmt_num(sil)})." if sil is not None else "."))
     if o["chart"]:
@@ -248,6 +282,8 @@ def discriminant(ctx, slots, o):
               [f"{acc:.1f}% of cases classified correctly; {acc_cv:.1f}% when each case is left out of the sums that classify it ({'leave-one-out' if n <= 3000 else 'ten-fold'}).", f"By chance alone (always guessing the biggest group): {100 * sizes.max() / n:.1f}%."])
     f1 = frows[0]
     best = names[int(np.argmax(np.abs(struct[:, 0])))]
+    res.plain(f"Going by these measures, {acc_cv:.0f}% of cases could be put in the right group of {ctx.short(g_name, 40)}, against {100 * sizes.max() / n:.0f}% by always guessing the biggest. "
+              + (f"{ctx.short(best, 40)} does most to tell the groups apart. " if significant(f1["p"]) else "") + chance(f1["p"], "difference between the groups"))
     res.sentence(f"The measures {'told' if significant(f1['p']) else 'did not significantly tell'} the groups of {ctx.short(g_name, 40)} apart, Wilks' Λ = {fmt_num(f1['wilks'], 3)}, χ²({f1['df']}) = {fmt_num(f1['chi'])}, {fmt_p(f1['p'])}. "
                  f"{acc_cv:.1f}% of cases were classified correctly on cross-validation (chance: {100 * sizes.max() / n:.1f}%), and {ctx.short(best, 40)} followed the first function most closely.")
     if o["chart"] and m >= 1:
@@ -433,29 +469,36 @@ def roc(ctx, slots, o):
         j = np.array([tp - fp for fp, tp in pts])
         best = int(np.argmax(j))
         cut = thr[best] if best < len(thr) else float("nan")
+        none = not math.isfinite(cut) or j[best] <= 1e-9           # no line does better than calling every case the same
         rows.append({"test": ctx.short(name, 40), "auc": a, "se": se, "lo": max(0.0, a - 1.959964 * se), "hi": min(1.0, a + 1.959964 * se), "p": float(2 * stats.norm.sf(abs(z))), "n1": int(y.sum()), "n0": int(len(y) - y.sum()),
-                     "cut": float(-cut if flipped else cut), "_word": None, "dir": "at or below" if flipped else "at or above", "sens": 100 * pts[best][1], "spec": 100 * (1 - pts[best][0]), "_yes": yes})
+                     "cut": None if none else float(-cut if flipped else cut), "_word": None, "dir": None if none else "at or below" if flipped else "at or above", "sens": None if none else 100 * pts[best][1], "spec": None if none else 100 * (1 - pts[best][0]), "_yes": yes})
         thin = roc_points(y, s)
-        curves.append({"name": ctx.short(name, 30), "points": thin, "best": pts[best], "cut": rows[-1]["cut"]})
+        curves.append({"name": ctx.short(name, 30), "points": thin, "best": pts[best], "cut": rows[-1]["cut"]})           # None where no line is worth drawing
         word = rows[-1]["_word"] = "outstanding" if a >= 0.9 else "excellent" if a >= 0.8 else "acceptable" if a >= 0.7 else "poor" if a >= 0.6 else "little better than chance"
+        r = rows[-1]
+        res.plain(f"Take one “{yes}” case and one other: {ctx.short(name, 40)} is {'lower' if flipped else 'higher'} for the “{yes}” case {round(100 * a)} times in 100, where 50 would be no better than tossing a coin. "
+                  + ("No dividing line picks them out any better than that." if none else
+                     f"The dividing line that does best is {r['cut']:g} or {'below' if flipped else 'above'}: it finds {r['sens']:.0f}% of the “{yes}” cases, and wrongly picks {100 - r['spec']:.0f}% of the others."))
         res.sentence(f"{ctx.short(name, 40)} picked out “{yes}” with {word} accuracy, AUC = {fmt_num(a, 3)}, 95% CI [{fmt_num(rows[-1]['lo'], 3)}, {fmt_num(rows[-1]['hi'], 3)}], {fmt_p(rows[-1]['p'])}. "
-                     f"The best cut-off was a score {rows[-1]['dir']} {rows[-1]['cut']:g} (sensitivity {rows[-1]['sens']:.1f}%, specificity {rows[-1]['spec']:.1f}%)." + (" Lower scores went with the outcome." if flipped else ""))
-    res.blocks.insert(0, Result("").table("Area under the curve", [col("test", "", "text"), col("auc", "AUC", "num4"), col("se", "Std. error", "num4"), col("lo", "95% CI from", "num4"), col("hi", "to", "num4"), col("p", "p (against 0.5)", "p"), col("n1", f"With the outcome", "int"), col("n0", "Without", "int")],
+                     + ("No cut-off did better than chance." if none else f"The best cut-off was a score {r['dir']} {r['cut']:g} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%).") + (" Lower scores went with the outcome." if flipped else ""))
+    first = next((i for i, b in enumerate(res.blocks) if not b.get("plain")), 0)             # the tables follow the plain words
+    res.blocks.insert(first, Result("").table("Area under the curve", [col("test", "", "text"), col("auc", "AUC", "num4"), col("se", "Std. error", "num4"), col("lo", "95% CI from", "num4"), col("hi", "to", "num4"), col("p", "p (against 0.5)", "p"), col("n1", f"With the outcome", "int"), col("n0", "Without", "int")],
                                           [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows], [f"Picking out {ctx.short(state, 40)} = {rows[0]['_yes']}. Standard errors by DeLong's method."]).blocks[0])
-    res.blocks.insert(1, Result("").table("Best cut-off (Youden's index)", [col("test", "", "text"), col("dir", "Positive when the score is", "text"), col("cut", "Cut-off", "auto"), col("sens", "Sensitivity", "pct"), col("spec", "Specificity", "pct")],
+    res.blocks.insert(first + 1, Result("").table("Best cut-off (Youden's index)", [col("test", "", "text"), col("dir", "Positive when the score is", "text"), col("cut", "Cut-off", "auto"), col("sens", "Sensitivity", "pct"), col("spec", "Specificity", "pct")],
                                           [{k: r[k] for k in ("test", "dir", "cut", "sens", "spec")} for r in rows], ["The cut-off where sensitivity plus specificity is highest. Whether that balance suits depends on the cost of each kind of mistake."]).blocks[0])
     if o["chart"]:
         grid = [i / 100 for i in range(101)]
         series = [{"name": c["name"], "values": [float(np.interp(g, [p[0] for p in c["points"]], [p[1] for p in c["points"]])) for g in grid]} for c in curves]
         series.append({"name": "Chance", "values": grid, "dashed": True})
         top = max(rows, key=lambda r: r["auc"])
-        marked = [{"series": c["name"], "x": float(c["best"][0]), "y": float(c["best"][1]), "label": f"Cut-off {c['cut']:g}"} for c in curves]
+        marked = [{"series": c["name"], "x": float(c["best"][0]), "y": float(c["best"][1]), "label": f"Cut-off {c['cut']:g}"} for c in curves if c["cut"] is not None]
+        lines = [r for r in rows if r["cut"] is not None]
         res.chart(told(line_chart("ROC curve", grid, series, x_label="1 − specificity", y_label="Sensitivity", numeric_x=True, studio=False, y_min=0, y_max=1, points=marked),
                        (f"{top['test']} picked out “{top['_yes']}” with {top['_word']} accuracy (AUC = {fmt_num(top['auc'], 3)})" if len(rows) == 1
                         else f"Of the {len(rows)} scores, {top['test']} had the largest area under the curve ({fmt_num(top['auc'], 3)})"),
                        f"The share of “{top['_yes']}” cases picked out (sensitivity) against the share of others wrongly picked out, at every cut-off"
                        + (f", for each of the {len(rows)} scores" if len(rows) > 1 else "") + ". The dashed line is chance; a curve nearer the top left picks out the cases better. "
-                       + "The marked point" + ("s are" if len(rows) > 1 else " is") + " the best cut-off by Youden's index: " + "; ".join(f"{r['test']} {r['dir']} {r['cut']:g} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%)" for r in rows) + ".",
+                       + ("The marked point" + ("s are" if len(lines) > 1 else " is") + " the best cut-off by Youden's index: " if lines else "No cut-off did better than chance") + "; ".join(f"{r['test']} {r['dir']} {r['cut']:g} (sensitivity {r['sens']:.1f}%, specificity {r['spec']:.1f}%)" for r in lines) + ".",
                        n=top["n1"] + top["n0"] if len(rows) == 1 else None))
     res.code = ctx.code_intro(tests + [state]) + "from sklearn.metrics import roc_auc_score\n" + "".join(
         f"d = df[[{t!r}, {state!r}]].dropna()\n{area}\n" for t, area in zip(tests, areas))

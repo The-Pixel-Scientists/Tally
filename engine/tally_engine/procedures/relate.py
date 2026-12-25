@@ -12,7 +12,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import must_vary
-from ..results import ENOUGH, Result, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, resting, scatter_chart, significant, size_word, told
+from ..results import ENOUGH, Result, chance, col, fmt_n, fmt_num, fmt_p, fit_band, heat_chart, in_a_line, resting, scatter_chart, significant, size_word, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
 
 R_CUTS = (0.1, 0.3, 0.5)
@@ -235,6 +235,8 @@ def partial_correlation(ctx, slots, o):
     for a, b in res.each(itertools.combinations(names[:4], 2), lambda pair: " and ".join(ctx.short(n) for n in pair)):
         c, z = cells[(a, b)], plain[(a, b)]
         change = "about the same as" if abs(abs(c["r"]) - abs(z["r"])) < 0.05 else "weaker than" if abs(c["r"]) < abs(z["r"]) else "stronger than"
+        found = plain_pair(ctx, a, b, c)
+        res.plain(f"Among cases alike on {in_a_line(ctx.short(x, 30) for x in controls)}, {'c' + found[1:] if found.startswith('Cases ') else found}")
         res.sentence(f"Allowing for {ctl}, {ctx.short(a, 40)} and {ctx.short(b, 40)} were {'significantly' if significant(c['p']) else 'not significantly'} related, partial r({dfree}) = {fmt_num(c['r'])}, {fmt_p(c['p'])}; "
                      f"that is {change} the plain correlation (r = {fmt_num(z['r'])}).")
     if o["chart"] and len(names) == 2:

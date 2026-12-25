@@ -12,6 +12,7 @@ it in a form a separate charting tool can open.
 from __future__ import annotations
 
 import math
+import re
 from contextvars import ContextVar
 
 import numpy as np
@@ -155,12 +156,28 @@ def chance(p, what: str = "difference") -> str:
     return f"This {what} is unlikely to be chance alone." if significant(p) else f"This {what} could easily be chance."
 
 
+def in_a_line(words, most: int = 4) -> str:
+    """Names in a sentence: "a, b and c", or "a, b, c and 5 more"."""
+    words = list(words)
+    if len(words) > most + 1:
+        words = [*words[:most], f"{len(words) - most} more"]
+    return " and ".join([", ".join(words[:-1]), words[-1]] if len(words) > 1 else words)
+
+
 def size_word(value: float, cuts: tuple[float, float, float], words=("negligible", "small", "medium", "large")) -> str:
     v = abs(value)
     for cut, word in zip(cuts, words):
         if v < cut:
             return word
     return words[-1]
+
+
+ONE = re.compile(r"(?<!, )(?<![\d,.\u2013-])\b1 (case|period)s\b")
+
+
+def just_one(text: str) -> str:
+    """"1 cases" as anyone would say it. A list of counts ("60, 1, 1 cases") stands as it is."""
+    return ONE.sub(r"1 \1", text)
 
 
 class Result:
@@ -205,7 +222,7 @@ class Result:
 
     def sentence(self, text: str) -> Result:
         """The finding in plain words, written from a template."""
-        return self._add({"type": "sentence", "text": text})
+        return self._add({"type": "sentence", "text": just_one(text)})
 
     def plain(self, text: str) -> Result:
         """The answer in everyday words, with the counts that carry it, for
@@ -214,7 +231,7 @@ class Result:
         finding in the usual form, so they leave it out. It goes before
         every other block, after any plain sentence already there."""
         at = next((i for i, b in enumerate(self.blocks) if not b.get("plain")), len(self.blocks))
-        self.blocks.insert(at, {"type": "sentence", "plain": True, "text": text})
+        self.blocks.insert(at, {"type": "sentence", "plain": True, "text": just_one(text)})
         return self
 
     def text(self, text: str) -> Result:

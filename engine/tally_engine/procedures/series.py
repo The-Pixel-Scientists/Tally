@@ -105,6 +105,31 @@ def future_labels(labels: list[str], h: int) -> list[str]:
         return [f"+{i + 1}" for i in range(h)]
 
 
+def in_season(labels: list[str], at: int, period: int) -> str:
+    """When in a season a position comes: in March, or at the 3rd of every 12 periods."""
+    word = {12: "%B", 7: "%A"}.get(period)
+    for said in PERIODS if word else ():
+        try:
+            dates = pd.to_datetime(pd.Series(labels), format=said)
+        except (ValueError, TypeError):
+            continue
+        same = {d.strftime(word) for d in dates[at::period]}
+        if len(same) == 1:
+            return f"{'on a' if period == 7 else 'in'} {same.pop()}"
+    if period == 4 and (q := QUARTER.match(labels[at])):
+        return f"in quarter {q['q'] or q['r']}"
+    nth = f"{at + 1}{'th' if at + 1 in (11, 12, 13) else {1: 'st', 2: 'nd', 3: 'rd'}.get((at + 1) % 10, 'th')}"
+    return f"at the {nth} of every {period} periods"
+
+
+def next_plain(ctx, slots, labels, mean, lo, hi) -> str:
+    """A forecast in everyday words (#275): the next period, the last one, and what it rests on."""
+    what, by = ctx.short(slots["series"][0], 40), ctx.short(slots["time"][0], 30) if slots["time"] else "period"
+    labels = [f"{by} {x}" if x.isdigit() and len(x) < 4 else x for x in labels]          # "period 61", and "2027" as it is
+    say = lambda i: f"{fmt_num(float(mean[i]))} for {labels[i]}, and most likely between {fmt_num(float(lo[i]))} and {fmt_num(float(hi[i]))}"
+    return (f"If things go on as they have, {what} comes to about {say(0)}." + (f" By {labels[-1]} it comes to about {fmt_num(float(mean[-1]))}, between {fmt_num(float(lo[-1]))} and {fmt_num(float(hi[-1]))}." if len(mean) > 1 else ""))
+
+
 def accuracy(y: np.ndarray, fitted: np.ndarray) -> dict:
     ok = ~np.isnan(fitted)
     e = y[ok] - fitted[ok]
@@ -169,6 +194,13 @@ def autocorrelation(ctx, slots, o):
     res.table(f"{ctx.label(name)}" + (" (differenced)" if o["difference"] else ""), [col("lag", "Lag", "int"), col("acf", "Autocorrelation", "num3"), col("pacf", "Partial autocorrelation", "num3"), col("q", "Ljung-Box Q"), col("p", "p", "p")], rows,
               [f"{n:,} periods. A value beyond ±{bound:.3f} differs from zero at the 5% level.", "Ljung-Box asks whether the autocorrelations up to that lag are all zero."])
     big = [r["lag"] for r in rows if abs(r["acf"]) > bound]
+    near = float(a[1])
+    what, high, again, low = ("rise", f"A large rise in {ctx.short(name, 40)}", "another", "a fall") if o["difference"] else ("value", f"A high value of {ctx.short(name, 40)}", "another high one", "a low one")
+    far = max(rows, key=lambda r: abs(r["acf"]))           # among many lags one stands out by chance, so it has to stand out by more
+    clear = abs(far["acf"]) > stats.norm.ppf(1 - 0.025 / lags) / math.sqrt(n)
+    res.plain(f"{high} tends to be followed by {again if near > 0 else low}: each {'change' if o['difference'] else what} says something about the next." if abs(near) > bound else
+              f"{high} tends to come with {again if far['acf'] > 0 else low} {far['lag']} periods later, and says little about the next one." if clear else
+              f"One {what} of {ctx.short(name, 40)} says little about the next." if what == "value" else f"One change in {ctx.short(name, 40)} says little about the next.")
     res.sentence(f"The series {'was' if significant(rows[-1]['p']) else 'was not significantly'} autocorrelated over {lags} lags (Ljung-Box Q = {fmt_num(rows[-1]['q'])}, {fmt_p(rows[-1]['p'])})." + (f" Lags beyond the bounds: {', '.join(str(b) for b in big[:12])}." if big else ""))
     for key, title in (("acf", "Autocorrelations"), ("pacf", "Partial autocorrelations")):
         beyond = [r["lag"] for r in rows if abs(r[key]) > bound]
@@ -213,6 +245,10 @@ def decomposition(ctx, slots, o):
     t_ok = d.trend[ok]
     change = t_ok[-1] - t_ok[0]
     hi, lo = int(np.argmax(seas)), int(np.argmin(seas))
+    level = abs(change) < np.nanstd(y - d.trend - d.seasonal if o["model"] == "additive" else y - d.trend * d.seasonal)       # less than one period strays by
+    res.plain(f"With the season taken out, {ctx.short(name, 40)} " + (f"stayed about level, near {fmt_num(float(np.mean(t_ok)))}. " if level else f"went {'up' if change > 0 else 'down'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}. ")
+              + (f"It is usually highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, and that pattern is strong." if strength > 0.64 else
+                 f"It tends to be highest {in_season(labels, hi, period)} and lowest {in_season(labels, lo, period)}, though not every time." if strength > 0.4 else "There is hardly any pattern by season."))
     res.sentence(f"Over the series the trend {'rose' if change > 0 else 'fell'} from {fmt_num(t_ok[0])} to {fmt_num(t_ok[-1])}. The season is {'strong' if strength > 0.64 else 'moderate' if strength > 0.4 else 'weak'} (strength {fmt_num(strength)}): "
                  f"highest at position {hi + 1} of {period} ({'+' if o['model'] == 'additive' and seas[hi] > 0 else ''}{fmt_num(seas[hi])}) and lowest at position {lo + 1} ({fmt_num(seas[lo])}).")
     nn = lambda arr: [None if v != v else float(v) for v in arr]
@@ -285,7 +321,8 @@ def smoothing(ctx, slots, o):
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
               ["The intervals are approximate: they widen with the level's weight and take no account of uncertainty in the trend or season."])
-    res.sentence(f"{titles[best]} smoothing fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
+    res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
+    res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(lo[-1]))} to {fmt_num(float(hi[-1]))}).")
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, np.asarray(r.fittedvalues), fl, mean, lo, hi, ctx.short(name, 40),
                              mean - 1.281552 * sigma * grow, mean + 1.281552 * sigma * grow))
     args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
@@ -347,6 +384,7 @@ def arima(ctx, slots, o):
     ci = np.asarray(fc.conf_int(alpha=0.05))
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(ci[i, 0]), "hi": float(ci[i, 1])} for i in range(h)])
+    res.plain(next_plain(ctx, slots, fl, mean, ci[:, 0], ci[:, 1]))
     res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fmt_num(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {fl[-1]} is {fmt_num(float(mean[-1]))} (95% interval {fmt_num(float(ci[-1, 0]))} to {fmt_num(float(ci[-1, 1]))}).")
     ci80 = np.asarray(fc.conf_int(alpha=0.2))
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, ci[:, 0], ci[:, 1], ctx.short(name, 40), ci80[:, 0], ci80[:, 1]))

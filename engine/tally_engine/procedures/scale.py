@@ -11,7 +11,7 @@ from scipy import stats
 
 from .. import survey
 from ..datasets import Problem
-from ..results import Result, col, fmt_num, fmt_p, heat_chart, line_chart, scatter_chart, significant, told
+from ..results import Result, chance, col, fmt_num, fmt_p, heat_chart, in_a_line, line_chart, scatter_chart, significant, told
 from . import Opt, Slot, procedure
 from .describe import weights_note
 
@@ -330,6 +330,13 @@ def factor(ctx, slots, o):
         mine = [ctx.short(names[i], 30) for i in sort_rows if top[i] == j and abs(Lr[i, j]) >= max(hide, 0.3)]
         if mine:
             groups.append(f"{word.lower()} {j + 1} gathers {', '.join(mine[:6])}" + (f" and {len(mine) - 6} more" if len(mine) > 6 else ""))
+    sets = [[ctx.short(names[i], 40) for i in sort_rows if top[i] == j and abs(Lr[i, j]) >= max(hide, 0.3)] for j in range(m)]
+    if m == 1:
+        out = [ctx.short(names[i], 40) for i in sort_rows if abs(Lr[i, 0]) < max(hide, 0.3)]
+        res.plain((f"The {p} variables go together as one set" if not out else f"{in_a_line(sets[0], 5)} go together as one set, and {in_a_line(out)} {'does' if len(out) == 1 else 'do'} not go with them" if len(sets[0]) > 1 else f"These {p} variables hardly go together at all")
+                  + (": cases high on one tended to be high, or low, on the rest." if not out else "."))
+    elif any(sets):
+        res.plain(f"The {p} variables fall into {m} sets, each of things that go together: {'; '.join(in_a_line(s, 5) for s in sets if s)}.")
     res.sentence(f"{m} {word.lower()}{'s' if m != 1 else ''} explained {vals[:m].sum() / p * 100:.1f}% of the variance in the {p} variables (KMO = {fmt_num(kb['kmo'])}; Bartlett's χ²({kb['df']}) = {fmt_num(kb['chi'])}, {fmt_p(kb['p'])}). "
                  + ("; ".join(groups).capitalize() + "." if groups else ""))
     if o["chart"]:
@@ -406,6 +413,8 @@ def correspondence(ctx, slots, o):
     k = min(len(rl), len(cl)) - 1
     sv = sv[:k]
     inertia = sv ** 2
+    if inertia.sum() < 1e-12:
+        raise Problem(f"{ctx.short(a)} and {ctx.short(b)} have nothing to do with each other here: every group of the one gave the answers of the other in just the same shares, so there is nothing to map.")
     F = (U[:, :k] * sv) / np.sqrt(r)[:, None]            # row principal coordinates
     G = (Vt.T[:, :k] * sv) / np.sqrt(c)[:, None]
     chi = total * inertia.sum()
@@ -423,6 +432,11 @@ def correspondence(ctx, slots, o):
     rlab, clab = ctx.level_labels(a, rl), ctx.level_labels(b, cl)
     points(rlab, F, r, f"Row points: {ctx.short(a, 40)}")
     points(clab, G, c, f"Column points: {ctx.short(b, 40)}")
+    pull = np.sort(S.ravel())[::-1]
+    i, j = np.unravel_index(int(S.argmax()), S.shape)
+    lo_i, lo_j = np.unravel_index(int(S.argmin()), S.shape)
+    res.plain(f"“{rlab[i]}” on {ctx.short(a, 40)} and “{clab[j]}” on {ctx.short(b, 40)} go together most: more cases gave both than you would expect if the two had nothing to do with each other. “{rlab[lo_i]}” and “{clab[lo_j]}” go together least.{' ' + chance(p, 'link') if p is not None else ''}"
+              if pull[0] > 1e-9 else f"{ctx.short(a, 40)} and {ctx.short(b, 40)} have nothing to do with each other here.")
     res.sentence(f"The first {'two dimensions' if d2 == 2 else 'dimension'} hold {cum[d2 - 1]:.1f}% of the association between {ctx.short(a, 40)} and {ctx.short(b, 40)}"
                  + (f" (χ²({dfree}) = {fmt_num(chi)}, {fmt_p(p)})." if p is not None else "."))
     if o["chart"] and d2 == 2:
