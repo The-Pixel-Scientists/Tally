@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from conftest import Study
 from tally_engine import chooser, transforms
 
 
@@ -144,3 +145,11 @@ def test_pupil_one_of_every_school_is_not_one_pupil(study):
     r = np.random.default_rng(1)
     df = pd.DataFrame({"School": np.repeat([f"S{i}" for i in range(20)], 15), "Pupil": np.tile(np.arange(15) + 1.0, 20), "Sex": r.choice(["Girl", "Boy"], 300), "Mark": r.normal(50, 10, 300).round(1)})
     assert not said(study(df), "groups", outcome=["Mark"], groups=["Sex"])
+
+
+def test_plots_and_trees_are_cases_too_but_the_size_of_a_tank_is_not(files):
+    d = pd.DataFrame([(f"P{p}", ["Control", "Feed"][p % 2], w, p + w * 2.0 + (p * w) % 3) for p in range(12) for w in range(1, 7)], columns=["Plot", "Treatment", "Week", "Height"])
+    for heading, value, told in (("Plot", d["Plot"], True), ("Tank", d["Plot"].str[1:].astype(float) * 2.5 + 40, False)):
+        s = Study(files, d.assign(Plot=value).rename(columns={"Plot": heading}))
+        found = [c["kind"] for c in chooser.cautions(files, s.meta, "groups", {"outcome": ["Height"], "groups": ["Treatment"]})]
+        assert ("several_each" in found) == told

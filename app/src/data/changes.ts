@@ -657,6 +657,33 @@ export const CHANGES: Change[] = [
     verb: msg('Swap'),
   },
   {
+    op: 'one_date',
+    title: msg('Date from its parts'),
+    group: 'Variables',
+    about: msg('Makes one date of a year, a month and a day that are in variables of their own. Without a day, it is the first of the month.'),
+    fields: [
+      { kind: 'vars', id: 'year', label: msg('Year'), min: 1, max: 1, types: ['number'] },
+      { kind: 'vars', id: 'month', label: msg('Month'), hint: msg('A number from 1 to 12, or a name.'), min: 1, max: 1, types: ['number', 'text'] },
+      { kind: 'vars', id: 'day', label: msg('Day'), hint: msg('Optional.'), min: 0, max: 1, types: ['number'] },
+      { kind: 'text', id: 'into', label: msg('New variable'), placeholder: msg('Optional'), name: true },
+    ],
+    body: (v) => ({ year: one(v, 'year'), month: one(v, 'month'), ...(one(v, 'day') ? { day: one(v, 'day') } : {}), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
+    verb: msg('Make the date'),
+  },
+  {
+    op: 'one_date',
+    title: msg('Date and time together'),
+    group: 'Variables',
+    about: msg('Puts a date and the time of day beside it together, as the moment of each case.'),
+    fields: [
+      { kind: 'vars', id: 'date', label: msg('Date'), min: 1, max: 1, types: ['date'] },
+      { kind: 'vars', id: 'time', label: msg('Time of day'), hint: msg('Such as 09:30 or 5.30 pm, or hours from 0 to 24.'), min: 1, max: 1, types: ['text', 'number'] },
+      { kind: 'text', id: 'into', label: msg('New variable'), placeholder: msg('Optional'), name: true },
+    ],
+    body: (v) => ({ date: one(v, 'date'), time: one(v, 'time'), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
+    verb: msg('Put them together'),
+  },
+  {
     op: 'split_pair',
     title: msg('Two readings in one answer'),
     group: 'Values',

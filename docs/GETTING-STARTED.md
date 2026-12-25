@@ -75,13 +75,28 @@ settles that from the whole file and tells you when there is something to know:
 - **A cell merged down the sheet** counts for every row it covers.
 - **Two rows of headings**, as SurveyMonkey writes them, are put together: the
   question, then its answer. The second row is not counted as a person.
+- **Several tables on one sheet or in one text file**, one under another as Zoom
+  and Teams write attendance, or side by side, are offered to choose from. A line
+  about the meeting above the table is left out, and Tally says so.
+- **A pivot table** has each group's total above its parts. The data check takes
+  those rows out in one press and gives each part its group.
 - **Published statistics** open as they are downloaded, among them those of the
   Office for National Statistics, the World Bank, Nomis, Eurostat and the Met
   Office. A mark beside a figure (9.9 e,
   110.3*) is left out, and one in place of a figure ([c], :) counts as missing.
   Tally says so. Columns lined up with spaces are read too.
-- **A column for each year**, quarter or month is right for comparing two of them.
-  For a chart over time, the Data check makes a row for each in one press.
+- **A column for each year**, quarter, month, day or time of day is right for
+  comparing two of them. For a chart over time, the Data check makes a row for each
+  in one press. Rotas, registers and smart meter readings come this way.
+- **A comma for the decimal point** (61,4) is read as one where semicolons part the
+  columns, as Excel writes files in much of Europe.
+- **A date in parts**, with the year in one column and the month (and perhaps the
+  day) in others, is pointed out by the data check, and by the guide when you ask
+  for a series over time. One press makes one date of them. **Change**, **Date
+  from its parts** does the same for columns you choose. A date and the time of
+  day beside it, as loggers write them, are put together the same way.
+- **Years that run across two**, written 202122, are labelled 2021/22 and kept in
+  order. A column headed Month or Period that holds 202203 is read as March 2022.
 
 To try Tally before using your own data, choose **Try the sample survey**. It is
 600 made-up respondents to a clinic survey, with labels on every question.

@@ -13,6 +13,7 @@ import pandas as pd
 
 from .. import survey
 from ..datasets import Problem
+from ..published import across_two, through_a_day
 from ..results import Result, bar_chart, box_chart, col, fmt_n, histogram, in_step, line_chart, listed, rain_chart, scatter_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, of_years, procedure
 from .describe import CAT, describe_numbers, logit_ci, proportion_ci, small_base_notice, weights_note
@@ -192,7 +193,7 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
     elif along and kind == "line" and _is_measure(ctx, along):
         places = [(v, f"{v:.0f}" if of_years(ctx.meta, [along]) else v) for v in ctx.levels(along, df[along])]         # in proportion, so any number of them can be read
     else:
-        places = _groups(ctx, df, along, MOST_PLACES, "along the bottom") if along else []
+        places = _groups(ctx, df, along, 24 * 12 if kind == "line" and through_a_day(ctx.var(along)) else MOST_PLACES, "along the bottom") if along else []
     colours = _groups(ctx, df, colour, MOST_COLOURS, "colours") if colour else []
     of_answers = figure != "mean" and not o["answer"]
     only = _answer(ctx, df, show, o["answer"]) if figure == "percent" and o["answer"] else None
@@ -267,7 +268,13 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
 def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bool) -> None:
     """How far each line went, in words, where what is along the bottom runs in time."""
     dated = ctx.var(along)["type"] == "date"
-    if not dated and not of_years(ctx.meta, [along]):
+    if through_a_day(ctx.var(along)):
+        if len(cells) == 1 and len(held := [(str(at), r["v"]) for (_, at), r in zip(places, cells[0]) if r["v"] is not None and r["v"] == r["v"]]) > 1:
+            fig = in_step([float(np.std([v for _, v in held])) or 1.0])
+            high, low = max(held, key=lambda h: h[1]), min(held, key=lambda h: h[1])
+            res.plain(f"{ctx.short(show) if alone else f'The average of {ctx.short(show)}'} was highest at {high[0]} ({fig(high[1])}) and lowest at {low[0]} ({fig(low[1])}).")
+        return
+    if not dated and not of_years(ctx.meta, [along]) and not across_two(ctx.var(along)):
         return
     at_ = "on" if dated and len(str(places[0][0])) > 7 else "in"
     ends = []

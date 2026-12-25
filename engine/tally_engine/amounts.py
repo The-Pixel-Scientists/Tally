@@ -58,14 +58,26 @@ def _best(seconds: dict[str, float]) -> tuple[dict[str, float], str]:
     return {k: v / size for k, v in seconds.items()}, unit
 
 
+# What stands in place of a time in the results of a race: did not start, did not finish, disqualified, no time, scratched
+NO_TIME = {"dns", "dnf", "dnc", "dq", "dsq", "nt", "ns", "scr", "ret"}
+
+
+def without_a_time(answers, unit: str) -> set[str]:
+    """Those of the answers that say why there is no time, where the rest are times."""
+    return {a for a in answers if str(a).strip().casefold() in NO_TIME} if unit in ("seconds", "minutes", "hours") else set()
+
+
 def _clock(answers: list[str]):
     """00:12:35, and 72:05 where some minutes are past 23. A time of day is
-    left as it is: how long after midnight is nobody's question."""
+    left as it is: how long after midnight is nobody's question. Of a race,
+    59:32 beside 1:04:12 is in minutes, and 56.93 beside 1:04.23 in seconds."""
     three = {a: int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) for a in answers if (m := _CLOCK.match(a))}
+    two = {a: int(m[1]) * 60 + float(m[2]) for a in answers if (m := _MINUTES.match(a))}
     if three:
         hours = [v / 3600 for v in three.values()]
-        return None if max(hours) < 24 and (statistics.median(hours) >= 6 or max(hours) >= 12) else _best(three)
-    two = {a: int(m[1]) * 60 + float(m[2]) for a in answers if (m := _MINUTES.match(a))}
+        return None if max(hours) <= 24 and (statistics.median(hours) >= 6 or max(hours) >= 12) else _best({**three, **two})
+    if any("." in a for a in two):
+        return _best({**two, **{a: float(a) for a in answers if re.fullmatch(r"[1-5]?\d\.\d{1,3}", a)}})
     return _best(two) if two and max(two.values()) >= 24 * 60 else None
 
 
@@ -116,7 +128,7 @@ _PAIR = re.compile(r"^(\d{2,3}(?:\.\d)?)\s*/\s*(\d{2,3}(?:\.\d)?)(?:\s*mm\s?hg)?
 _PRESSURE = re.compile(r"(?<![a-z])(bp|blood pressures?)(?![a-z])", re.I)
 
 _SCORE = re.compile(r"^(\d{1,3})\s*[-\u2013:]\s*(\d{1,3})$")
-_SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?time|goals|sets)(?![a-z])", re.I)
+_SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?time|goals|sets|gf\W*ga|for\W*against)(?![a-z])", re.I)
 
 
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
@@ -126,7 +138,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     (45/60, where the second is the same or no less every time)."""
     if _SCORED.search(label.replace("_", " ")) and (scored := {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip()))}):
         # 2-1: one side's and the other's. A score sheet of times would run past 59 on neither side, and 7:30 is a time.
-        clock = all(":" in a and len(_SCORE.match(str(a).strip())[2]) == 2 for a in scored)
+        clock = all(":" in a and len(_SCORE.match(str(a).strip())[2]) == 2 for a in scored) and max(low for _, low in scored.values()) < 60
         return scored if len(scored) >= FEWEST and len(scored) >= 0.9 * len(answers) and not clock else None
     if 2 * sum(1 for a in answers[:LOOK] if _PAIR.match(str(a).strip())) < len(answers[:LOOK]):
         return None

@@ -666,3 +666,27 @@ def test_one_word_and_gaps_can_be_two_groups(study):
     meta = s.files.read_meta(s.meta["id"])
     assert s.files.read_frame(meta)["Code"].value_counts().to_dict() == {"None": 60, "SAVE10": 20}
     assert chooser.suggest_tried(s.files, meta, "groups", {"outcome": ["Total"], "groups": ["Code"]})[0]["procedure"] == "ttest_independent"
+
+
+@pytest.mark.parametrize("hours, unit", [(9, "hours"), (200, "days")])
+def test_a_date_as_the_outcome_becomes_how_long_it_took(files, hours, unit):
+    began = pd.date_range("2025-03-01 09:00", periods=60, freq="7h")
+    ended = pd.Series(began + pd.to_timedelta([hours + 3 * (i % 5) for i in range(60)], unit="h")).where(np.arange(60) % 10 != 0)
+    s = Study(files, pd.DataFrame({"opened": began, "closed": ended, "type": ["Bug", "Story", "Task"] * 20}))
+    (c,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["closed"], "groups": ["type"]})
+    assert c["kind"] == "dates_to_time" and c["fills"] == {"outcome": [f"{unit}_to_closed"]} and "6 cases have no closed yet" in c["text"]
+    made = after(files, s.meta, c)
+    assert "refused" not in chooser.suggest_tried(files, made, "groups", {"outcome": [f"{unit}_to_closed"], "groups": ["type"]})[0]
+
+
+def test_a_date_as_the_outcome_with_no_other_date(files):
+    s = Study(files, pd.DataFrame({"born": pd.date_range("1980-01-01", periods=40, freq="90D"), "sex": ["F", "M"] * 20}))
+    (c,) = chooser.cautions(files, s.meta, "predict", {"outcome": ["born"], "predictors": ["sex"]})
+    assert c["kind"] == "dates_to_time" and "fix" not in c and "an average of dates says little" in c["text"]
+
+
+def test_time_spent_on_projects_is_added_up_and_other_durations_are_not(files):
+    s = Study(files, pd.DataFrame({"Duration (minutes)": np.random.default_rng(3).integers(5, 200, 60) + 0.5, "Project": ["Web", "Ads", "Admin"] * 20, "Ward": ["A", "B"] * 30}))
+    first = chooser.suggest_tried(files, s.meta, "describe", {"vars": ["Duration_minutes"], "by": ["Project"]})[0]
+    assert first["procedure"] == "means" and first["options"]["total"] is True
+    assert not any(x["options"].get("total") for x in chooser.suggest_tried(files, s.meta, "describe", {"vars": ["Duration_minutes"], "by": ["Ward"]}))

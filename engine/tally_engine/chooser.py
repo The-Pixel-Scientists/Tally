@@ -342,6 +342,17 @@ def adds_up(v: dict) -> bool:
     return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']} {v.get('label') or ''}")
 
 
+_SPENT = re.compile(r"\b(duration|time( spent)?|hours|hrs|minutes|mins|logged|tracked)\b", re.I)
+_SPENT_ON = re.compile(r"\b(projects?|clients?|tasks?|activit(y|ies)|matters?|jobs?|work ?(package|type|stream)|cost cent(re|er)|budget code)\b", re.I)
+
+
+def time_spent(v: dict, by: dict) -> bool:
+    """Whether these are lengths of time by what they were spent on, as a
+    timesheet has them: added up they say more than their average does."""
+    said = lambda x: f"{x['name']} {x.get('label') or ''}".replace("_", " ")
+    return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by)))
+
+
 def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     """The decision table: the analyses that fit a goal and these variables,
     in the order a textbook gives them. count: see crowded."""
@@ -452,7 +463,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
-            sums = [] if weighted else [n for n in num if adds_up(variables[n])]
+            sums = [] if weighted else [n for n in num if adds_up(variables[n]) or time_spent(variables[n], variables[by[0]])]
             if sums and alone:
                 out[0]["options"].update(total=True, order="total")
                 out[0]["title"] = "Totals and means"
@@ -808,13 +819,16 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
+    if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
+            and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
+        return [one]
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
     if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
         out_of = [one]
     else:
         out_of = []
-    if goal == "survival" and (one := two_dates(files, meta, variables, slots)):
+    if goal == "survival" and (one := two_dates(files, meta, variables, slots)) or goal in ("groups", "predict") and (one := how_long(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
     out = dates + bands + numbered + out_of + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
@@ -830,6 +844,28 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
 _PERIOD = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b|\bq[1-4]\b|\b(week|wk|month|day|year|quarter|period)\s*\d+\b|\b(19|20)\d\d\b", re.I)
 _WHICH_YEAR = re.compile(r"\b(19|20)\d\d\b|\D['’ /-]\d\d\b")
 _COUNTED = re.compile(r"^(year|month|week|day|quarter|period|time)s?([_ ]?(no|num|number))?$", re.I)
+
+
+def _date_in_parts(files, meta: dict) -> dict | None:
+    from . import dated
+    from .transforms import free_name
+
+    try:
+        df = files.read_frame(meta)
+        both = dated.moment(meta["variables"], lambda n: df[n])
+        parts = None if both else dated.parts(meta["variables"], lambda n: df[n])
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    variables = {v["name"]: v for v in meta["variables"]}
+    if both:
+        day, time = (variables[n].get("label") or n for n in both.values())
+        return {"kind": "date_in_parts", "variable": both["date"], "fills": {"time": free_name("When", variables)}, "fix": {"op": "one_date", **both}, "fix_label": "Put them together",
+                "text": f"{day} says the day and {time} the time of day. Together they put each case in its place, where {day} alone leaves several in one."}
+    if not parts:
+        return None
+    said = [variables[n].get("label") or n for n in parts.values()]
+    return {"kind": "date_in_parts", "variable": parts["year"], "fills": {"time": free_name(dated.label(parts), variables)}, "fix": {"op": "one_date", **parts}, "fix_label": "Make one date of them",
+            "text": f"{' and '.join([', '.join(said[:-1]), said[-1]])} each hold a part of the date. As one date they give the series its order, and date its forecasts."}
 
 
 def time_order(files, meta: dict, slots: dict) -> dict | None:
@@ -857,6 +893,10 @@ def time_order(files, meta: dict, slots: dict) -> dict | None:
                 found.append(v)
         elif v["type"] == "number" and held["distinct"] == rows and _COUNTED.match(v["name"]):
             found.append(v)
+    if len(found) > 1 and all(v["type"] == "date" for v in found) and len(sole := [v for v in found if v["type"] == "date" and v["stats"]["distinct"] == rows]) == 1:          # the moment of each reading, and not only its day
+        found = sole
+    if (not found or len(found) == 1 and found[0]["type"] == "date" and found[0]["stats"]["distinct"] < rows) and (made := _date_in_parts(files, meta)):
+        return made
     if len(found) != 1:
         return None
     name, label = found[0]["name"], found[0].get("label") or found[0]["name"]
@@ -941,6 +981,30 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
              "text": f"{said(given[0])} is a date, and this needs how long it took. Tally can work out the days from {said(first)} to {said(last)}"
                      + (f". {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet, and {'counts' if open_ == 1 else 'count'} as not over." if open_ else ", which every case has." if not frame[last].isna().any() else "."),
              "fix": {"op": "time_between", "start": first, "end": last, "into": into, "into_event": over}, "fix_label": f"Work out the days from {said(first)} to {said(last)}"}]
+
+
+def how_long(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
+    """A date as what is compared or predicted, such as the day each case was
+    closed: how long it took is, where another date says when it began."""
+    import pandas as pd
+
+    given = [n for n in as_list(slots.get("outcome")) if n in variables and variables[n]["type"] == "date"]
+    if not given:
+        return []
+    if not (one := two_dates(files, meta, variables, {"time": given[0]})) or "fix" not in one[0]:
+        said = variables[given[0]].get("label") or given[0]
+        return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said} is a date, and an average of dates says little. Compare something counted or measured, or choose {said} as the groups to compare by month or year."}]
+    first, last, into = (one[0]["fix"][k] for k in ("start", "end", "into"))
+    said = lambda n: variables[n].get("label") or n
+    frame = files.read_frame(meta, [first, last])
+    gap = (pd.to_datetime(frame[last]) - pd.to_datetime(frame[first])).dropna()
+    unit = "hours" if gap.abs().median() < pd.Timedelta(days=3) and any((frame[n].dropna() != frame[n].dropna().dt.normalize()).any() for n in (first, last)) else "days"
+    into = into.replace("days_to_", f"{unit}_to_", 1) if into.replace("days_to_", f"{unit}_to_", 1) not in variables else into
+    open_ = int((frame[first].notna() & frame[last].isna()).sum())
+    return [{"kind": "dates_to_time", "variable": given[0], "fills": {"outcome": [into if n == given[0] else n for n in as_list(slots["outcome"])]},
+             "text": f"{said(given[0])} is a date, and an average of dates says little. Tally can work out the {unit} from {said(first)} to {said(last)}, and use that."
+                     + (f" {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet and {'is' if open_ == 1 else 'are'} left out. “Time until something happens” can allow for {'it' if open_ == 1 else 'them'}." if open_ else ""),
+             "fix": {"op": "time_between", "start": first, "end": last, "unit": unit, "open": "leave", "into": into}, "fix_label": f"Work out the {unit} from {said(first)} to {said(last)}"}]
 
 
 DATED = ("vars", "groups", "by", "predictors", "cluster")          # places where a date is wanted by its month or its year, and not as so many days
@@ -1067,9 +1131,11 @@ def banded(v: dict, variables: dict[str, dict]) -> dict:
 
 
 def years_of(variables: list[dict]) -> bool:
+    from . import published
     from .procedures import of_years
 
-    return bool(of_years({"variables": variables}, [v["name"] for v in variables]))
+    return bool(of_years({"variables": variables}, [v["name"] for v in variables])) or any(published.across_two(v) or published.through_a_day(v) for v in variables)
+
 
 
 def to_be_cut(v: dict, role_id: str, goal: str) -> bool:
@@ -1538,7 +1604,7 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
     for n in names:
         v = variables[n]
         distinct = (v.get("stats") or {}).get("distinct", 0)
-        if v.get("measure") == "ordinal" and len(v.get("values") or {}) > LONG_ORDERED and distinct > LONG_ORDERED:
+        if v.get("measure") == "ordinal" and len(v.get("values") or {}) > LONG_ORDERED and distinct > LONG_ORDERED and not years_of([v]):
             ordered, groups = ("groups in order", "groups") if plain else ("ordinal", "nominal")
             out.append({"kind": "long_ordered", "variable": n,
                         "text": f"{label(n)} is marked as {ordered}, but it has {distinct:,} different answers with names, which reads like a list such as countries. "

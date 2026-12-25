@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import chooser, published, quality, transforms
+from tally_engine import chooser, published, quality, textfiles, transforms
 from tally_engine.datasets import Files, Problem, read_upload
 from tally_engine.procedures import run
 from tally_engine.storage import LocalStore
@@ -173,3 +173,73 @@ def test_a_series_from_the_ons_has_years_quarters_and_months(tmp_path):
     c = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
     assert len(c["x"]) == 72 and c["x_label"] == "Month"
     assert read_upload(str(path), path.name, table="Years")[0]["Year"].tolist() == [2019, 2020, 2021, 2022, 2023, 2024]
+
+
+def test_years_across_two_are_labelled_and_run_in_order(opened):
+    files, meta, _ = opened("time_period,place,rate\n" + "".join(f"{y}{(y + 1) % 100:02d},{p},{b + (y - 2015) * step:.1f}\n" for y in range(2015, 2024) for p, b, step in (("Leeds", 5, 0.4), ("York", 4, 0.1))), "s.csv")
+    assert list(meta["variables"][0]["values"].items())[0] == ("201516", "2015/16") and "run across two" in notes(meta)
+    first = chooser.suggest_tried(files, meta, "describe", {"vars": ["rate"], "by": ["time_period"]})[0]
+    assert (first["procedure"], first["options"]) == ("chart", {"kind": "line"})
+    out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, meta)
+    assert "“Leeds”, which rose from 5.00 in 2015/16 to 8.20 in 2023/24" in " ".join(b["text"] for b in out["blocks"] if b.get("plain"))
+
+
+@pytest.mark.parametrize("heading, held, read", [
+    ("Month", [202111, 202112, 202201], True), ("yyyymm", [202001, 202002, 202103], True), ("Month", [202011, 202112, 201910], True),
+    ("period", [201011, 201112, 201213], False), ("Month", [202213, 202112, 201910], False), ("Order", [202111, 202112, 202201], False),
+])
+def test_a_year_and_month_in_six_figures(heading, held, read):
+    made = textfiles.numbered_dates(heading, pd.Series([*held * 2, None]))
+    assert (made is not None) == read and (not read or made.iloc[0] == pd.Timestamp(held[0] // 100, held[0] % 100, 1) and made.isna().sum() == 1)
+
+
+def laid_out(files, meta):
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["title"].startswith("A column for each"))
+    made = files.read_meta(transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])["new_file"]["id"])
+    return found, made, files.read_frame(made)
+
+
+def test_a_rota_has_a_row_for_each_day(opened):
+    files, meta, _ = opened("Name,Role,Mon 6 Jan,Tue 7 Jan,Wed 8 Jan,Thu 9 Jan\n" + "".join(f"N{i},{'Nurse' if i % 2 else 'HCA'},{','.join('ELNA'[(i + d) % 4] for d in range(4))}\n" for i in range(8)), "rota.csv")
+    found, made, long = laid_out(files, meta)
+    assert found["title"] == "A column for each day" and [(v["name"], v["type"]) for v in made["variables"]] == [("Name", "text"), ("Role", "text"), ("Date", "date"), ("Value", "text")]
+    assert len(long) == 32 and [f"{d:%a %d %b}" for d in long["Date"][:4]] == ["Mon 06 Jan", "Tue 07 Jan", "Wed 08 Jan", "Thu 09 Jan"]
+
+
+def test_a_register_of_ones_and_noughts(opened):
+    files, meta, _ = opened("Pupil,06/01/2025,13/01/2025,20/01/2025\n" + "".join(f"P{i},{i % 2},1,{(i + 1) % 2}\n" for i in range(10)), "register.csv")
+    _, made, long = laid_out(files, meta)
+    assert long["Date"].iloc[:3].tolist() == [pd.Timestamp("2025-01-06"), pd.Timestamp("2025-01-13"), pd.Timestamp("2025-01-20")] and made["variables"][-1]["type"] == "number"
+
+
+def test_a_smart_meters_half_hours(opened):
+    heads = [f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30)]
+    files, meta, _ = opened("Date," + ",".join(heads) + "\n" + "".join(f"{d:02d}/01/2025," + ",".join(f"{0.1 + 0.01 * ((d + i) % 30):.2f}" for i in range(48)) + "\n" for d in range(1, 21)), "meter.csv")
+    found, made, long = laid_out(files, meta)
+    assert found["title"] == "A column for each time of day" and [v["name"] for v in made["variables"]] == ["Date", "Time", "When", "Value"]
+    assert len(long) == 960 and long["When"].iloc[1] == pd.Timestamp("2025-01-01 00:30") and long["When"].is_unique and made["variables"][1]["values"]["48"] == "23:30"
+
+
+@pytest.mark.parametrize("text", [
+    "Name,Q1 5,Q2 6,Q3 7\nA,1,2,3\nB,2,3,4\n", "Name,Start 09:00,End 10:00\nA,1,2\nB,2,3\n", "Name,1:1,2:1,3:2\nA,1,2,3\nB,2,3,4\n",
+])
+def test_headings_that_are_no_days(opened, text):
+    _, meta, _ = opened(text, "t.csv")
+    assert published.periods(meta["variables"]) is None
+
+
+@pytest.mark.parametrize("corner", ["", "<>"])
+def test_a_plate_with_figures_for_headings(opened, corner):
+    _, meta, df = opened(f"Plate 1\n{corner}," + ",".join(map(str, range(1, 13))) + "\n" + "".join(f"{r}," + ",".join(f"{0.1 * i + 0.05:.3f}" for i in range(12)) + "\n" for r in "ABCDEFGH"), "plate.csv")
+    assert df.shape == (8, 13) and [v["label"] for v in meta["variables"]][1:] == [str(i) for i in range(1, 13)] and "looks like a title" in notes(meta)
+
+
+def test_readings_through_the_day_are_charted_and_run_in_order(opened):
+    heads = [f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30)]
+    files, meta, _ = opened("Date," + ",".join(heads) + "\n" + "".join(f"{d:02d}/01/2025," + ",".join(f"{0.5 + 0.4 * np.sin((i - 24) / 48 * 2 * np.pi) + 0.001 * d:.3f}" for i in range(48)) + "\n" for d in range(1, 21)), "meter.csv")
+    _, made, _ = laid_out(files, meta)
+    assert [c["fills"] for c in chooser.cautions(files, made, "series", {"series": ["Value"]}) if c["kind"] == "time_order"] == [{"time": "When"}], "and not the day, which has 48 readings"
+    assert "long_ordered" not in [c["kind"] for c in chooser.cautions(files, made, "describe", {"vars": ["Value"], "by": ["Time"]})]
+    first = chooser.suggest_tried(files, made, "describe", {"vars": ["Value"], "by": ["Time"]})[0]
+    out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, made)
+    assert first["options"] == {"kind": "line"} and any("was highest at 18:00 (0.91) and lowest at 06:00 (0.11)" in (b.get("text") or "") for b in out["blocks"])

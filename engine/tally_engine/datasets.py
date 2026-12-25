@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amounts, layout, memory, published, readers, sheets, textfiles
+from . import amounts, layout, memory, parted, published, readers, sheets, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -718,7 +718,7 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
 
             def take(names):
                 got = table.read(names)
-                notes.extend(n for n in textfiles.read_figures(got, known, table.sep == ",") if n not in notes)
+                notes.extend(n for n in textfiles.read_figures(got, known, table.sep) if n not in notes)
                 return got
             if named in readers.BOOKS:
                 notes.insert(0, readers.AS_EXCEL.format(kind="text"))
@@ -887,6 +887,38 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
     return df, known, notes
 
 
+def _on_the_sheet(book, sheet: str) -> dict[str, tuple[list[list], list[str], int]] | None:
+    """The tables on a sheet that has several, one under another: (its rows,
+    its headings, how many rows are under them) by the name of the sheet and its own."""
+    if book.engine == "calamine":
+        one = book.book.get_sheet_by_name(sheet)
+        if one.total_height > layout.MOST or one.total_height * one.total_width > layout.CELLS:
+            return None
+        rows = one.to_python()
+    else:
+        one = book.book[sheet]
+        if one.max_row > layout.MOST or one.max_row * one.max_column > layout.CELLS:
+            return None
+        rows = [list(r) for r in one.iter_rows(values_only=True)]
+    if len(found := parted.apart(rows)) < 2 or not any(len(held) > 2 for _, held in found):
+        return None
+    names = parted.names([t for t, _ in found])
+    return {f"{sheet}{parted.ON}{n}": (held, [c for c in held[0] if not layout.blank(c)], len(held) - 1) for n, (_, held) in zip(names, found)}
+
+
+def _read_part(rows: list[list]) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
+    """Some rows of a sheet, read as a sheet of their own."""
+    import openpyxl
+
+    alone, out = openpyxl.Workbook(), io.BytesIO()
+    for r in rows:
+        alone.active.append([None if layout.blank(c) else c for c in r])
+    alone.save(out)
+    with pd.ExcelFile(out, engine="openpyxl") as book:
+        book.path = None
+        return _read_sheet(book, book.sheet_names[0])
+
+
 def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | None) -> tuple[pd.DataFrame, dict[str, dict], dict]:
     """A sheet of a workbook, and what is said of the file. calamine reads
     every kind and is three times as fast on a long sheet. openpyxl says more
@@ -898,8 +930,10 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
             if merged is not None:
                 book.merged = merged
             book.path = path if new else None
-            held = _sheets(_tops(book)) if table or not sheet else []
-            use, asked = _which(table or sheet, held, "sheet") if held else (sheet, False)
+            of, _, part = (table or "").partition(parted.ON)               # a table on a sheet of several
+            on_sheet, wanted = (of, part) if part and of in book.sheet_names else (table, None)
+            held = _sheets(_tops(book)) if on_sheet or not sheet else []
+            use, asked = _which(on_sheet or sheet, held, "sheet") if held else (sheet, False)
             if use == sheets.TOGETHER:
                 held = held[0]["sheets"]
                 more = {"sheets": list(book.sheet_names), "sheet": None, "table": use}
@@ -907,7 +941,14 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
             else:
                 use = use if use in book.sheet_names else book.sheet_names[0]
                 more = {"sheets": list(book.sheet_names), "sheet": use, **({"table": use} if asked else {})}
-                df, known, more["notes"] = _read_sheet(book, use)
+                if on := _on_the_sheet(book, use):
+                    name, asked = _which(f"{use}{parted.ON}{wanted}" if wanted else None, [_offered(n, heads, rows) for n, (_, heads, rows) in on.items() if rows > 1], "table")
+                    if asked:
+                        more["table"] = name
+                    df, known, more["notes"] = _read_part(on[name][0])
+                    more["notes"] = [parted.note(name, on), *more["notes"]]
+                else:
+                    df, known, more["notes"] = _read_sheet(book, use)
             coded = [i for i in range(df.shape[1]) if not pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and textfiles.typed_codes(df.iloc[:, i].dropna())]
             if coded:
                 more["notes"] = [*more["notes"], textfiles.codes_note([str(df.columns[i]) for i in coded], next(v for v in df.iloc[:, coded[0]].dropna() if v.startswith("0") and len(v) > 3))]
@@ -1006,7 +1047,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem(OPENS)
     known: dict[str, dict] = {}
     details: dict = {"format": FILE_TYPES[ext]}
-    commas_part = False                      # whether it is commas that part its columns
+    sep = ""                                 # what parts its columns, in a text file
     if ext == "zip":                    # app.take_in takes the data file out of one; a script is given that file itself
         raise Problem("Take the data file out of the .zip file, and use that.")
     named = ext
@@ -1024,8 +1065,16 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 use, asked = _which(table, [_offered(n, list(d.columns), len(d)) for n, (d, _, _) in series.items()][::-1], "table")
                 df, known, said = series[use]
                 return df, known, {**details, "notes": [said], **({"table": use} if asked else {})}
-            read = textfiles.look_at_file(path, ext)
-            df, known, details["notes"], commas_part = read.read(), read.known, read.notes, read.sep == ","
+            if held := parted.in_text(path, textfiles.encoding):
+                long = {n: x for n, x in held.items() if x[2] > 1} or held          # a table of one row says what the report is of
+                use, asked = _which(table, [_offered(n, heads, rows) for n, (_, heads, rows) in long.items()], "table")
+                if asked:
+                    details["table"] = use
+                read = textfiles.look_at_text(held[use][0])
+                read.notes.append(parted.note(use, held))
+            else:
+                read = textfiles.look_at_file(path, ext)
+            df, known, details["notes"], sep = read.read(), read.known, read.notes, read.sep
             if named in readers.BOOKS:
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
         elif ext in readers.BOOKS:
@@ -1094,7 +1143,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem("That file is empty: there are no columns in it.")
     if df.shape[1] > MAX_VARIABLES:
         raise Problem(f"That file has {df.shape[1]:,} columns; Tally takes up to {MAX_VARIABLES:,}.")
-    if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known, commas_part)):
+    if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known, sep)):
         details["notes"] = [*(details.get("notes") or []), *figures]
     return df, known, details
 

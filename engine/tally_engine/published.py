@@ -242,12 +242,83 @@ def said(v: dict) -> str:
     return re.sub(r"\s*\[YR\d{4}\]$", "", " ".join(str(v.get("label") or v["name"]).split()))
 
 
+_OF_YEARS = re.compile(r"(^|[^a-z])(years?|periods?|seasons?|sessions?|ay|fy|cohorts?)($|[^a-z])", re.I)
+
+
+def school_years(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
+    """Years that run across two, written 202122 as the Department for
+    Education and the Treasury write them, are labelled 2021/22 and are in
+    order. Otherwise they are numbers 101 apart. What to tell the person."""
+    found = []
+    for i, name in enumerate(df.columns):
+        if not _OF_YEARS.search(str(name).replace("_", " ")) or known.get(name, {}).get("values"):
+            continue
+        s = df.iloc[:, i]
+        if not pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
+            continue
+        have = s.dropna()
+        if len(have) and 1900_01 <= have.iloc[0] <= 2099_99 and (have % 1 == 0).all() and have.nunique() >= 2 and have.between(1900_01, 2099_99).all() and (have % 100 == (have // 100 + 1) % 100).all():
+            each = sorted(int(x) for x in have.unique())
+            known[name] = {**known.get(name, {}), "values": {str(x): f"{x // 100}/{x % 100:02d}" for x in each}, "measure": "ordinal"}
+            found.append(str(name))
+    if not found:
+        return []
+    names = ", ".join(f"“{n}”" for n in found[:4]) + (f" and {len(found) - 4} more" if len(found) > 4 else "")
+    return [f"{names} {'holds' if len(found) == 1 else 'hold'} years that run across two, such as 202122, so they are labelled 2021/22 and kept in order."]
+
+
+def across_two(v: dict) -> bool:
+    """Whether a variable holds years labelled 2021/22."""
+    said = list((v.get("values") or {}).values())
+    return v["type"] == "number" and len(said) > 1 and all(re.fullmatch(r"(19|20)\d\d/\d\d", str(x)) for x in said)
+
+
+_CLOCK = re.compile(r"(\d{1,2})[:.]([0-5]\d)(?::00)?\s*([ap]m)?", re.I)
+EACH = {"Time": "time of day"}                  # what a column is for, where that is not the name of the variable
+
+
+def days(variables: list[dict]) -> dict[str, pd.Timestamp]:
+    """The day each variable is headed with, 06/01/2025 or Mon 6 Jan, as a
+    rota or a register has them. Nothing where fewer than three are."""
+    from . import textfiles
+
+    at = {v["name"]: said(v) for v in variables if len(said(v)) <= 30 and re.search(r"\d", said(v))}
+    for only in (lambda s: textfiles.DATE.match(s), lambda s: any(x.match(s) for x in textfiles._NO_YEAR)):
+        some = {n: s for n, s in at.items() if only(s)}
+        if len(some) < 3:
+            continue
+        heads = pd.Series(list(some.values()), dtype=object)
+        when = (textfiles.dates(heads) if textfiles.DATE.match(heads[0]) else textfiles.dates_with_no_year(heads) or (None,))[0]
+        if when is not None and when.notna().all() and when.is_unique:
+            return dict(zip(some, when))
+    return {}
+
+
+def clocks(variables: list[dict]) -> dict[str, int]:
+    """The minutes after midnight each variable is headed with, as a smart
+    meter's half hours are. Nothing unless six or more run through a day."""
+    held = {v["name"]: m for v in variables if (m := _CLOCK.fullmatch(said(v)))}
+    at = {n: (int(m[1]) % 12 + 12 * (m[3].lower() == "pm") if m[3] else int(m[1])) * 60 + int(m[2]) for n, m in held.items()}
+    turn = list(at.values())
+    return at if len(at) >= 6 and all(b > a for a, b in zip(turn, turn[1:-1])) and len(set(turn)) == len(turn) and max(turn) <= 24 * 60 else {}
+
+
+def through_a_day(v: dict) -> bool:
+    """Whether a variable holds times of day, labelled 00:30 and so on."""
+    said = list((v.get("values") or {}).values())
+    return v["type"] == "number" and len(said) >= 6 and all(_CLOCK.fullmatch(str(x)) for x in said)
+
+
 def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     """Columns that hold one measure at different times, headed 2019, 2020 and
-    so on, or by months or quarters: (what each is, their names in turn)."""
+    so on, or by months, quarters, days or times of day: (what each is, their
+    names in turn)."""
     from .ratings import calendar
     from .sheets import called
 
+    for kind, at in (("Day", days(variables)), ("Time", clocks(variables))):
+        if len(at) >= 3 and len({v["type"] for v in variables if v["name"] in at} - {"date"}) == 1 and 2 * len(at) > sum(v["type"] == "number" for v in variables):
+            return kind, sorted(at, key=at.get)
     number = [v for v in variables if v["type"] == "number"]
     dated = {said(v): v["name"] for v in number if not v.get("values") and re.search(r"(19|20)\d\d|^[a-z]{3,9}$", said(v), re.I)}
     kind = called([n for n in dated if (called([n], ()) in ("Year", "Month", "Quarter"))], ()) if dated else None
@@ -269,14 +340,16 @@ def finding(df, variables: list[dict]) -> dict | None:
     kind, names = found
     of = {v["name"]: v for v in variables}
     rest = [v["name"] for v in variables if v["name"] not in names and not df.one(v["name"]).isna().all()]
-    if not any(of[n]["type"] == "text" for n in rest) and len(df) > 1 or all(df.one(n).nunique() < 3 and len(df) > 5 for n in names):          # ticks, in a survey
+    daily = kind in ("Day", "Time")             # one or nought under each day is a register, and under each year perhaps ticks in a survey
+    if not any(of[n]["type"] == "text" or daily and of[n]["type"] == "date" for n in rest) and len(df) > 1 or not daily and all(df.one(n).nunique() < 3 and len(df) > 5 for n in names):
         return None
+    word, index = EACH.get(kind, kind.lower()), "Date" if kind == "Day" else kind
     several = next((n for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and 2 <= df.one(n).nunique() <= MOST_MEASURES and not df.one(n).isna().any()
                     and not pd.DataFrame({m: df.one(m) for m in rest}).duplicated().any()), None)
     label = next((str(df.one(n).dropna().iloc[0]) for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and df.one(n).nunique() == 1 and " " in str(df.one(n).dropna().iloc[0])), "Value")
     a, z = (said(of[n]) for n in (names[0], names[-1]))
-    return {"title": f"A column for each {kind.lower()}", "names": names, "each": {n: said(of[n]) for n in names},
-            "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {kind.lower()} in each. That is right for comparing one {kind.lower()} with another. "
-                      f"To chart it over time, or look for a trend, it takes a row for each {kind.lower()}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
-            "fix": {"label": f"Make a row for each {kind.lower()}", "op": "restructure",
-                    "args": {"to": "long", "id": rest, "vars": names, "index_name": kind, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}
+    return {"title": f"A column for each {word}", "names": names, "each": {n: said(of[n]) for n in names},
+            "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {word} in each. That is right for comparing one {word} with another. "
+                      f"To chart it over time, or look for a trend, it takes a row for each {word}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
+            "fix": {"label": f"Make a row for each {word}", "op": "restructure",
+                    "args": {"to": "long", "id": rest, "vars": names, "index_name": index, "value_name": "Value", "value_label": label[:200], "periods": True, **({"measures_in": several} if several else {})}}}

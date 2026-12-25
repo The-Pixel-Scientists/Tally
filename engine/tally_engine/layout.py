@@ -17,6 +17,7 @@ import re
 import statistics
 
 import numpy as np
+import pandas as pd
 
 from . import published
 
@@ -65,6 +66,22 @@ def _adds_up(row: list, over: list[list]) -> bool:
     for j, value in here.items():
         have = [x for r in over if (x := number(r[j])) is not None]
         good += bool(value) and len(have) > 1 and abs(value - sum(have)) <= max(_near(row[j]), 1e-9 * abs(value))
+    return good >= 1 and 2 * good >= len(here)
+
+
+def _of_heading(row: list, of: str, over: list[list], j: int) -> bool:
+    """Whether Total Overheads sums up the rows since the one that says Overheads and nothing else."""
+    at = next((k for k in range(len(over) - 1, -1, -1) if isinstance(over[k][j], str) and over[k][j].strip().casefold() == of.strip().casefold()), None)
+    if at is None or at == len(over) - 1 or sum(not blank(c) for c in over[at]) != 1:
+        return False
+    here = {k: v for k, c in enumerate(row) if (v := number(c)) is not None}
+    return bool(here) and 2 * sum(abs(v - sum(number(r[k]) or 0 for r in over[at + 1:])) <= max(_near(row[k]), 1e-9 * abs(v)) for k, v in here.items()) >= len(here) and any(here.values())
+
+
+def _twice(row: list, over: list[list]) -> bool:
+    """Whether it sums up rows that hold their own totals as well: each figure counted twice, North and its towns."""
+    here = _figures(row, over)
+    good = sum(bool(v) and len(have := [x for r in over if (x := number(r[j])) is not None]) > 5 and any(abs(n * v - sum(have)) <= n * max(_near(row[j]), 1e-9 * abs(v)) for n in (2, 3)) for j, v in here.items())
     return good >= 1 and 2 * good >= len(here)
 
 
@@ -141,7 +158,7 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
         block = [rows[k] for k in range(start, i) if full[k]]
         if m := TOTAL.fullmatch(word):
             least = 4 if m["of"] else 2         # "Total nonsense" is an answer too
-            if any(len(over) >= least and _adds_up(rows[i], over) for over in (block, above)) or full[i] == 1 and not m["of"] and (usual >= 3 or j == 0 and not any(full[i + 1:end])):       # its sums were not saved
+            if any(len(over) >= least and _adds_up(rows[i], over) for over in (block, above)) or m["of"] and _of_heading(rows[i], m["of"], above, j) or not any(full[i + 1:end]) and _twice(rows[i], above) or full[i] == 1 and not m["of"] and (usual >= 3 or j == 0 and not any(full[i + 1:end])):       # its sums were not saved
                 totals.append(i)
                 start = i + 1
         elif MIDDLE.fullmatch(word) and end - i <= 5 and sum(str(r[j]).strip() == word for r in rows) == 1 and len(above) > 2 and _in_the_middle(rows[i], above):
@@ -357,6 +374,39 @@ def written_once(read, names: list[str], rows: int) -> list[str]:
             break
         found.append(n)
     return found
+
+
+def parts_above(read, names: list[str], rows: int) -> list[int]:
+    """The rows that name a group and hold its totals, over the rows they sum
+    up, as Excel writes a pivot table: North, then its four quarters. Every
+    row has to be one or under one, and most columns of figures have to say so."""
+    if not 6 <= rows <= MOST or len(names) < 2:
+        return []
+    first = read(names[0])
+    if not first.notna().all() or first.nunique() == rows and rows < 9:
+        return []
+    held = [col.fillna(0).to_numpy(dtype=float) for n in names[1:] if pd.api.types.is_numeric_dtype(col := read(n)) and not pd.api.types.is_bool_dtype(col)]
+    if not held or len(held) > 200:
+        return []
+    figures = np.column_stack(held)
+    need = figures.shape[1] / 2
+    found, i, sure = [], 0, 0
+    while i < rows:
+        sums = np.cumsum(figures[i + 1:], axis=0)
+        same = (np.abs(sums - figures[i]) <= 1e-6 * np.maximum(1, np.abs(figures[i]))) & (figures[i] != 0)
+        good = np.flatnonzero(same.sum(axis=1) >= need)
+        if not len(good):
+            return []
+        end = i + 1 + int(good[0]) + 1
+        while end < rows and not figures[end].any():                # a row of noughts is under this one too
+            end += 1
+        found.append(i)
+        sure += good[0] > 0                                         # with one row under it the two are only alike
+        i = end
+        if len(found) == 1 and rows - end < 2:
+            return []
+    said = first.iloc[found].astype(str)
+    return found if len(found) > 1 and 2 * sure > len(found) and said.nunique() == len(found) else []
 
 
 def section_rows(read, names: list[str], rows: int) -> list[int]:

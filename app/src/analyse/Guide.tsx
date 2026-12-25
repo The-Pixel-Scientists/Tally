@@ -210,7 +210,7 @@ function Look({ goal }: { goal: Goal }) {
   const remedy = useRemedy();
   const [check, setCheck] = useState<Check | null>(null);
   const warned = useCautions(goal);
-  const dated = warned.some((c) => c.kind === 'time_order');
+  const dated = warned.some((c) => c.kind === 'time_order' || c.kind === 'date_in_parts');
   // The guide's own warning goes on with the new variables, so the data check does not say it again.
   const saidAbove = warned.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []);
   const names = chosenNames(goal, guide.slots);
@@ -406,6 +406,7 @@ const CAUTION_TITLES: Record<string, string> = {
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
   counted_up: msg('A table that is already counted up'),
+  date_in_parts: msg('A date in parts'),
   over_time: msg('A column for each time'),
   date_of_birth: msg('A date of birth, not an age'),
   dates_apart: msg('A date, day by day'),

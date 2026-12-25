@@ -17,7 +17,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, cells, counted, duck, later, opentext, published, survey, syntax, textfiles, ticks, waves
+from . import amounts, cells, counted, dated, duck, later, opentext, published, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -1612,13 +1612,20 @@ def restructure(meta, df, o):
         if years:                                   # a year still to come has a column and no figures
             long = long[~long["__which"].isin([n for n in names if long.loc[long["__which"] == n, value_name].isna().all()])]
         long[index_name] = long["__which"].map({n: float(years[n]) if in_years else float(i + 1) for i, n in enumerate(names)})
-        long = long[ids + [index_name, value_name]]
+        whens = {}
+        if years and (at := published.days([info[n] for n in names])).keys() == set(names):
+            long[index_name], whens = long["__which"].map(at), {index_name: index_name}
+        elif years and (at := published.clocks([info[n] for n in names])).keys() == set(names) and len(by := [n for n in ids if info[n]["type"] == "date"]) == 1:
+            when = free_name("When", [*ids, index_name, value_name])          # the day and the time together, for a series
+            long[when], whens = pd.to_datetime(long[by[0]]).dt.normalize() + pd.to_timedelta(long["__which"].map(at), unit="min"), {when: "When"}
+        long = long[ids + [index_name, *(n for n in whens if n != index_name), value_name]]
         if ids:
             long = long.sort_values(ids + [index_name], kind="mergesort").reset_index(drop=True)
         known = {i: info[i] for i in ids}
         known[index_name] = {"label": "Which measurement", "values": {str(i + 1): (info[n].get("label") or n) for i, n in enumerate(names)}, "measure": "nominal"}
         if years:
             known[index_name] = {"label": index_name, "measure": "scale"} if in_years else {**known[index_name], "label": index_name, "measure": "ordinal"}
+        known |= {n: {"label": label, "measure": "scale"} for n, label in whens.items()}
         known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": labels, **(marks or {})}
         if o.get("measures_in"):
             long, known = _a_column_each(long, known, ids, _one(meta, o["measures_in"]), list(df[o["measures_in"]].dropna().unique()), index_name, value_name)
@@ -1822,6 +1829,38 @@ def split_pair(meta, df, o):
             made.append(new)
     lost = sum(int((out[m].isna() & df[n].notna()).sum()) for m, n in zip(made[::2], names))
     return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without two numbers {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
+
+
+def one_date(meta, df, o):
+    """The year in one column and the month in another, with the day if there
+    is one, as a single date: {"year", "month", "day": variables}. Or a date
+    and the time of day beside it, as one moment: {"date", "time"}."""
+    info = _vars(meta)
+    if o.get("date") or o.get("time"):
+        day, time = _one(meta, o.get("date")), _one(meta, o.get("time"))
+        if info[day]["type"] != "date":
+            raise Problem(f"{day} does not hold dates. Choose the date, and the time of day beside it.")
+        made = dated.with_time(df[day], df[time], f"{info[time].get('label') or time} hour" if info[time]["type"] == "number" else time)
+        if not made.notna().any():
+            raise Problem(f"{time} does not hold times of day such as 09:30, or hours from 0 to 24.")
+        name = _name(o["into"], {*df.columns, *info}) if o.get("into") else free_name("When", [*df.columns, *info])
+        out = df.copy()
+        out.insert(max(list(out.columns).index(n) for n in (day, time)) + 1, name, made)
+        return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "scale"}}, "say": f"{name} made from {day} and {time}."}
+    held = {k: _one(meta, o[k]) for k in ("year", "month", "day") if o.get(k)}
+    if "year" not in held or "month" not in held:
+        raise Problem("Choose the variable that holds the year, and the one that holds the month.")
+    if len(set(held.values())) < len(held):
+        raise Problem("The same variable is in two places. The year, the month and the day are in one each.")
+    made = dated.joined({k: df[n] for k, n in held.items()})
+    if not made.notna().any():
+        raise Problem("Those do not make a date in any case. The year needs four figures, such as 2025, and the month a number from 1 to 12 or a name.")
+    name = _name(o["into"], {*df.columns, *info}) if o.get("into") else free_name(dated.label(held), [*df.columns, *info])
+    out = df.copy()
+    out.insert(max(list(out.columns).index(n) for n in held.values()) + 1, name, made)
+    lost = int((made.isna() & df[list(held.values())].notna().all(axis=1)).sum())
+    return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "scale"}},
+            "say": f"{name} made from {_listed(list(held.values()), 'and')}{'' if 'day' in held else ', as the first of each month'}." + (f" {_plural(lost, 'case')} had no such day in the calendar, and {'has' if lost == 1 else 'have'} no date." if lost else "")}
 
 
 def swap_dates(meta, df, o):
@@ -2101,15 +2140,18 @@ def fill_down(meta, df, o):
 
 
 def section_names(meta, df, o):
-    """Rows that only name the part of the table under them become a
-    variable, Section, in front: each row below has its own, and the rows of
-    names go."""
+    """Rows that only name the part of the table under them, or name it and
+    hold its totals, become a variable, Section, in front: each row below has
+    its own, and the rows of names go."""
     from .later import ROW
-    from .layout import section_rows
+    from .layout import parts_above, section_rows
 
     var, info = _one(meta, o.get("var")), _vars(meta)
     names = [var, *(n for n in info if n not in (var, ROW))]            # the count of rows that a later download is given is no answer beside a heading
-    at = section_rows(lambda n: df[n].mask(missing_mask(df[n], info[n])), names, len(df))
+    read = lambda n: df[n].mask(missing_mask(df[n], info[n]))
+    at = section_rows(read, names, len(df))
+    totals = [] if at else parts_above(read, names, len(df))
+    at = at or totals
     if not at:
         raise Problem(f"No row of {var} is a heading with nothing beside it and rows of its own below.")
     made = free_name("Section", list(df.columns))
@@ -2118,7 +2160,7 @@ def section_names(meta, df, o):
     out = df.copy()
     out.insert(0, made, heads.ffill())
     out = out.drop(df.index[at]).reset_index(drop=True)
-    return {"df": out, "known": {made: {"measure": "nominal"}}, "say": f"{_plural(len(at), 'heading')} taken out of the cases and put in {made}, a new variable."}
+    return {"df": out, "known": {made: {"measure": "nominal"}}, "say": f"{_plural(len(at), 'group total' if totals else 'heading')} taken out of the cases and put in {made}, a new variable."}
 
 
 def mark_answers(meta, df, o):
@@ -2157,7 +2199,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
