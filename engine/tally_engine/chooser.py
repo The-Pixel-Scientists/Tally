@@ -834,6 +834,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
+    if goal in ("groups", "relate", "predict") and not numbered:
+        numbered += ratings_in_words(files, meta, [variables[n] for r in ("outcome", "vars") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and _numbers_with_ends(files, meta, variables[n])], False)
     if goal == "repeated" and not numbered:
         numbered += unlike([variables[n] for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables])
     if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
@@ -1620,6 +1622,14 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
                     "fix": {"op": "split_answers", "vars": [n]}, "fix_label": "Give each answer its own variable",
                     "fills": {r["id"]: [x for g in given for x in (each if g == n else [g])] if many else [often if g == n else g for g in given]}}
     return None
+
+
+def _numbers_with_ends(files, meta: dict, v: dict) -> bool:
+    """0 - Not at all likely, 1, 2 and so on to 10 - Extremely likely, as SurveyMonkey hands them out: numbers to anybody."""
+    if v["type"] != "text" or not 5 <= (v.get("stats") or {}).get("distinct", 0) <= 12:
+        return False
+    said = [str(a).strip() for a in files.read_frame(meta, [v["name"]])[v["name"]].dropna().unique()]
+    return sum(a.isdigit() for a in said) >= len(said) / 2 and sum(not re.match(r"\d{1,2}\b", a) for a in said) < 2                # and Don't know
 
 
 def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[dict]:

@@ -31,13 +31,13 @@ _MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
 _SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
 _OUT_OF = re.compile(rf"^{_N}\s*(?:/|out of)\s*{_N}$", re.I)
 _EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|/) ?(?:year|yr)|annually", "a month": r"pcm|(?:per|a|/) ?(?:calendar )?month", "a week": r"pw|(?:per|a|/) ?(?:week|wk)", "an hour": r"p/?h|(?:per|an|/) ?(?:hour|hr)"}
-_MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
+_MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|b|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
 _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
 _UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|[a-z]{{1,4}}[²³])$", re.I)
 _NO_UNIT = re.compile(r"^(st|nd|rd|th|am|pm|a|b|c|d|e|x|or|to|and|plus|up|less|more|under|over|below|above|upwards|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b", re.I)
 _STREET = re.compile(r"\s(st|street|rd|road|ave|avenue|lane|ln|close|drive|dr|way|court|ct|place|terrace|gardens|crescent|square|row|hill|park|grove|mews)\.?$", re.I)          # 12 High Street is where, and no amount
-_TIMES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9}
+_TIMES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9, "billion": 1e9}
 _SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86_400, "week": 604_800}
 _LONG = {**{f"{unit}s": n for unit, n in _SECONDS.items()}, "months": 86_400 * 365.25 / 12, "years": 86_400 * 365.25}
 _EACH = re.compile(r"\b(?:per|an?|each|every|last|past|next|this|the|one|typical|average|usual|previous|first|\d+)\s+(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b", re.I)          # hours each week are hours
@@ -266,13 +266,17 @@ def _spans(answers: list[str]):
     used = {unit for parts in read.values() for _, unit in parts}
     if len(used) == 1:
         return {a: sum(n for n, _ in parts) for a, parts in read.items()}, f"{used.pop()}s"
-    if used == {"minute", "year"} and all(m[2].lower() in ("m", "y") for a in read for m in _SPAN.finditer(a)):          # 5y 8m
+    if "minute" in used and used & {"year", "week"} and not used & {"hour", "second"} and all(m[2].lower() == "m" for a in read for m in _SPAN.finditer(a) if _part(m[2]) == "minute"):          # 5y 8m; 14 wks, 3m
         read = {a: [(n, "month" if u == "minute" else u) for n, u in parts] for a, parts in read.items()}
-        used = {"month", "year"}
+        used = used - {"minute"} | {"month"}
     if used <= {"month", "year"}:
         return {a: sum(n * (12 if u == "year" else 1) for n, u in parts) for a, parts in read.items()}, "months"
-    if used & {"month", "year"}:            # a month is no fixed number of days
-        return None
+    if used & {"month", "year"}:
+        if not used <= {"week", "month", "year"}:            # a month is no fixed number of days: near enough only for how old a kitten is
+            return None
+        into = "years" if "year" in used else "months"
+        days = {"week": 7, "month": 365.25 / 12, "year": 365.25}
+        return {a: parts[0][0] if len(parts) == 1 and f"{parts[0][1]}s" == into else round(sum(n * days[u] for n, u in parts) / days[into[:-1]], 2) for a, parts in read.items()}, into
     return _best({a: sum(n * _SECONDS[u] for n, u in parts) for a, parts in read.items()})
 
 
@@ -338,7 +342,7 @@ def _money(answers: list[str]):
     every = {next(each for each, said in _EVERY.items() if re.fullmatch(said, m[5], re.I)) for m in found.values() if m[5]}
     if len(every) > 1 or not ends and not every:
         return None
-    if not any(m[2] for m in found.values()) and (ends & {"m"} or every and max(_number(m[3]) for m in found.values()) < 1000):          # 3 a week is how often
+    if not any(m[2] for m in found.values()) and (ends & {"m", "b"} or every and max(_number(m[3]) for m in found.values()) < 1000):          # 3 a week is how often
         return None
     return {a: (-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, every.pop() if every else ""
 

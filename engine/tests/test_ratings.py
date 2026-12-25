@@ -10,7 +10,7 @@ import pytest
 from conftest import Study, figures_only, run_shown, same_figures
 from test_sketch import RUNS, frame, same_model, shown  # noqa: F401  (frame is the study data)
 
-from tally_engine import quality, ratings, transforms
+from tally_engine import chooser, quality, ratings, transforms
 from tally_engine.datasets import Problem
 from tally_engine.procedures import run
 from tally_engine.ratings import in_order
@@ -347,3 +347,15 @@ def test_an_answer_that_says_it_does_not_apply_stands_beside_the_scale():
 def test_more_of_what_runs_in_an_order(words):
     steps = tuple(words.split(";"))
     assert in_order(tuple(reversed(steps))).steps == steps
+
+
+def test_a_score_out_of_ten_keeps_its_own_numbers(files):
+    said = ["0 - Not at all likely", "5", "7", "9", "10 - Extremely likely", "8", "Don't know"]
+    s = Study(files, pd.DataFrame({"nps": said * 6, "role": ["Staff", "Visitor", "Student"] * 14}))
+    (told,) = [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["nps"], "groups": ["role"]}) if c["kind"] == "ratings_as_words"]
+    meta = transforms.apply(s.files, s.meta["id"], told["fix"]["op"], {"vars": told["fix"]["vars"], "replace": True})["meta"]
+    v = next(v for v in meta["variables"] if v["name"] == "nps")
+    assert s.files.read_frame(meta)["nps"].tolist()[:7] == [0, 5, 7, 9, 10, 8, 11] and v["missing"] == [11] and v["measure"] == "scale"
+    # and one that starts at nought and has words all the way keeps them too
+    s = Study(files, pd.DataFrame({"pain": ["0 = none", "1 = mild", "3 = severe"] * 6}))
+    assert s.files.read_frame(transforms.apply(s.files, s.meta["id"], "autorecode", {"vars": ["pain"], "replace": True})["meta"])["pain"].tolist()[:3] == [0, 1, 3]

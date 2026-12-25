@@ -414,3 +414,21 @@ def test_times_of_day_run_on_past_midnight():
     assert amounts.hours_on(["09:00", "17:30", "0710"]) == {"09:00": 9, "17:30": 17.5, "0710": 7 + 10 / 60}
     assert amounts.hours_on(["09:00", "late"]) == {}
     assert amounts.start_and_finish({"a": "What time did you go to bed?", "b": "What time did you wake up?"}) == ("a", "b")
+
+
+def test_ages_from_weeks_to_years():
+    table, unit = amounts.read(["12 wks", "3m", "2y 6m", "8y"], "Age")
+    assert unit == "years" and (table["12 wks"], table["3m"], table["2y 6m"], table["8y"]) == (0.23, 0.25, 2.5, 8)
+    assert amounts.read(["12 wks", "3m", "10 weeks", "14 wks"], "Age of kitten") == ({"12 wks": 2.76, "3m": 3, "10 weeks": 2.3, "14 wks": 3.22}, "months")
+    assert amounts.read(["2 years", "3 hours", "4 hours", "5 hours"], "Wait") is None or "2 years" not in amounts.read(["2 years", "3 hours", "4 hours", "5 hours"], "Wait")[0]
+
+
+def test_a_billion_is_said_with_a_b():
+    assert amounts.read(["$846K", "$1.80B", "$44.5M", "$2B"], "Box office")[0] == {"$846K": 846e3, "$1.80B": 1.8e9, "$44.5M": 44.5e6, "$2B": 2e9}
+
+
+@pytest.mark.parametrize("answers, nought", [
+    (["£2.50", "Free", "£3.00"], {"Free"}), (["-4", "E", "+3", "-1"], {"E"}), (["A", "E", "+3", "4"], set()), (["2", "Free", "3"], set()), (["1", "2", "3", "E"], set()),
+])
+def test_words_for_nought(answers, nought):
+    assert quality.words_for_nought(answers) == nought

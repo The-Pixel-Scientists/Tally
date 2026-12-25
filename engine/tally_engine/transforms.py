@@ -22,7 +22,7 @@ from . import amounts, cells, counted, dated, duck, later, opentext, published, 
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
-from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers
+from .quality import NO_ANSWER_TEXT, OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers, words_for_nought
 from .ratings import in_order
 
 
@@ -356,6 +356,20 @@ def _listed(items: list[str], word: str) -> str:
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {word} {items[-1]}"
 
 
+_ITS_NUMBER = re.compile(r"(\d{1,3})(?:\s*[-\u2013\u2014.:)=(\[]\s*(?=[^\W\d]).*)?")
+
+
+def _own_numbers(steps: list[str]) -> list[float] | None:
+    """0, 5, 7 and 10 of 0 - Not at all likely, 5, 7 and 10 - Extremely
+    likely, which are the scores people gave: nobody's 5 is to become a 2 as
+    no one chose 1 to 4. None where the numbers do not run up with the answers."""
+    found = [_ITS_NUMBER.fullmatch(s) for s in steps]
+    if len(steps) < 2 or not all(found):
+        return None
+    own = [float(m[1]) for m in found]
+    return own if all(a < b for a, b in zip(own, own[1:])) else None
+
+
 def autorecode(meta, df, o):
     """Text, or numbers with gaps, into the codes 1, 2, 3... with the old
     values as labels: in new variables, or (replace) in place of the words.
@@ -416,7 +430,10 @@ def autorecode(meta, df, o):
         order = in_order(tuple(t["words"]))
         steps = list(dict.fromkeys(text_key(w) for w in order.steps))
         t["codes"] = {k: float(i + 1) for i, k in enumerate(steps + [k for k in dict.fromkeys(text_key(w) for w in order.beside) if k not in steps])}
-        t["steps"], t["listed"] = len(steps), order.listed
+        t["steps"], t["listed"], t["scored"] = len(steps), order.listed, False
+        if own := _own_numbers(steps):
+            t["codes"] = dict(zip(steps, own)) | {k: own[-1] + i + 1 for i, k in enumerate(k for k in t["codes"] if k not in steps)}
+            t["steps"], t["scored"] = own[-1], own[-1] >= 7 and sum(s.isdigit() for s in steps) >= len(steps) / 2
         spelt = pd.concat([df[n].map(words(n)) for n in t["vars"]]).dropna().value_counts()
         t["label"] = {}
         for w in sorted(spelt.index, key=lambda w: (-spelt[w], w)):
@@ -432,8 +449,8 @@ def autorecode(meta, df, o):
             said = words(n)
             mapping = {v: t["codes"][text_key(w)] for v, w in said.items()}
             gone = [c for c in t["codes"].values() if c > t["steps"] and c in mapping.values()]
-            labels = {code_key(c): t["label"][k] for k, c in t["codes"].items() if c <= t["steps"] or c in gone}
-            more = len(t["codes"])
+            labels = {code_key(c): t["label"][k] for k, c in t["codes"].items() if (c <= t["steps"] or c in gone) and not (t["scored"] and k.isdigit())}
+            more = int(max(t["codes"].values()))
         else:
             said = sorted((v for v in held[n] if v not in marked[n]), key=lambda v: (str(type(v)), v))
             mapping = {v: float(i + 1) for i, v in enumerate(said)}
@@ -446,7 +463,7 @@ def autorecode(meta, df, o):
             labels[code_key(mapping[v])] = (var.get("values") or {}).get(code_key(v), code_key(v))
             gone.append(mapping[v])
         out[into[n]] = df[n].map(mapping).astype("float64")
-        fresh = {"values": labels, "numbered": dict(labels), "measure": "ordinal" if t and not t["listed"] else "nominal", "missing": gone[:MOST_MISSING]}
+        fresh = {"values": labels, "numbered": {code_key(c): t["label"][k] for k, c in t["codes"].items() if c <= t["steps"]} | labels if t else dict(labels), "measure": "scale" if t and t["scored"] else "ordinal" if t and not t["listed"] else "nominal", "missing": gone[:MOST_MISSING]}
         if replace:
             known[n] = {**{k: v for k, v in var.items() if k not in ("missing_range", "decimals")}, "type": "number", **fresh}
         else:
@@ -1770,6 +1787,8 @@ def as_numbers(meta, df, o):
         if nums.isna().sum() > df[n].isna().sum() and (near := amounts.roughly(answers, said)):
             by_hand.update(df[n][nums.isna() & df[n].isin(list(near))].tolist())
             nums = nums.where(nums.notna(), df[n].map(near))
+        if free := words_for_nought(answers):
+            nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if a in free else np.nan))
         if none_is_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
         marked = {text_key(str(m)) for m in missing_codes_of(var)}

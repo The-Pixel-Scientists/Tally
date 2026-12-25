@@ -218,6 +218,21 @@ def nil_is_nought(answers) -> bool:
     return read is not None and len(read[0]) >= 0.9 * len(others)
 
 
+_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing"}
+
+
+def words_for_nought(answers) -> set[str]:
+    """Free among £2.50 and £3.00, and E or Even among -4 and +3 to par: answers that are nought."""
+    said = list(map(str, answers))
+    figures = [a for a in said if _as_number(a) is not None]
+    if len(figures) < 2:
+        return set()
+    out = {a for a in said if text_key(a) in _FREE} if any(re.search(r"[£$€]", a) for a in figures) else set()
+    if all(re.match(r"\s*(?:[-+\u2212]\s?\d|0\s*$)", a) for a in figures) and any("+" in a for a in figures):
+        out |= {a for a in said if text_key(a) in ("e", "even", "level", "par", "ev")}
+    return out
+
+
 def none_is_nought(answers, label: str) -> bool:
     """Whether "None" is how many, and not that nobody said: beside 1, 2 and
     3 or more, or under How many children?, where nobody has 0."""
@@ -728,7 +743,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             comma = comma_is_decimal([spell[i] for i in real_at])
             if real >= 3 and all(amounts.time_of_day(spell[i]) is not None for i in real_at):
                 clocks.append(name)
-            nums = {i: 0.0 if keys[i] in ("none", "nil") else _as_number(spell[i], comma) for i in real_at}
+            free = words_for_nought([spell[i] for i in real_at])
+            nums = {i: 0.0 if keys[i] in ("none", "nil") or spell[i] in free else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
@@ -766,8 +782,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") or amounts.in_units_of_time(about) else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
+                zero = f"with {', '.join(_show(x) for x in sorted(free))} read as 0" if free else ""
                 money = sorted(set(amounts.currencies(spell).values()))
-                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
+                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}{', ' + zero if zero else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -847,7 +864,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         out.append(_finding(
             "numbers_as_text", "fix", "Numbers stored as text",
             f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure.",
-            as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
+            as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS or i["note"].startswith("with ") for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:
         units = amounts.in_one_unit({i["name"]: i["_unit"] for i in measured_in}, {i["name"]: i["_about"] for i in measured_in})
         measured_in = [{"name": i["name"], "note": f"such as {_show(i['_like'])}, read as {_show(round(i['_read'] * units[i['name']][1], 2))}{' ' + units[i['name']][0] if units[i['name']][0] else ''}{i['note']}"} for i in measured_in]
