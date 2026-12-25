@@ -44,8 +44,8 @@ def test_every_chart_on_a_weighted_file_counts_cases_and_draws_design_based_inte
             continue
         seen.add(name)
         options = dict(case["options"])
-        for o in procs[name].options:             # every chart the analysis can draw
-            if o.type == "check" and o.id != "save" and not o.id.startswith("robust"):
+        for o in procs[name].options:             # every chart the analysis can draw; ratings are no ranking, and are refused as one (places)
+            if o.type == "check" and o.id not in ("save", "places") and not o.id.startswith("robust"):
                 options.setdefault(o.id, True)
         out = s.run(name, options, **case["slots"])
         figures = table_figures(out)
