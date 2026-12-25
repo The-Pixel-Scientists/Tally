@@ -9,7 +9,7 @@ import { EngineError, isPlugin } from './client.ts';
 import { runInRoom } from '../plugins/room.ts';
 import type { RoomWork } from '../plugins/room.ts';
 import type { Engine, Found, PluginFile, ReportBlocks } from './client.ts';
-import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Plugin, Plugins } from './types.ts';
+import type { Assistant, AssistantCall, Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Plugin, Plugins } from './types.ts';
 
 import type { EngineState } from './client.ts';
 import { t } from '../i18n/index.ts';
@@ -183,15 +183,17 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     saveProject: async (id, path, over, drawn) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, { ...(path ? { path } : {}), ...(over ? { over } : {}), ...drawn })).file,
     setReportTheme: async (id, theme) => (await call<{ file: DataFile }>('PUT', `${f(id)}/report`, { theme })).file,
     duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
-    deleteFile: async (id) => {
-      await call('DELETE', f(id));
-    },
+    deleteFile: async (id) => (await call<{ kept?: boolean }>('DELETE', f(id))).kept !== false,
+    removedFiles: () => call<Removed>('GET', '/removed'),
+    bringBack: async (id) => (await call<{ file: FileSummary }>('POST', `/removed/${encodeURIComponent(id)}`)).file,
+    forgetRemoved: (id) => call<Removed>('DELETE', `/removed/${encodeURIComponent(id)}`),
     shares: async (id, request) => (await call<{ margins: Margin[] }>('POST', `${f(id)}/shares`, request)).margins,
     transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>('POST', `${f(id)}/transform`, body),
     answers: (id, body) => call<OpenAnswers>('POST', `${f(id)}/answers`, body),
     lineUp: (id, body) => call<LineUp>('POST', `${f(id)}/line-up`, body),
     laterOf: async (id) => (await call<{ later: LaterOf | null }>('GET', `${f(id)}/later`)).later,
     lookAtSyntax: (id, text) => call<SyntaxLook>('POST', `${f(id)}/syntax`, { text }),
+    redo: (id, times) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/redo`, times ? { times } : undefined),
     undo: (id, to) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`, to ? { to } : undefined),
     exportOutput: async (id, request) => {
       if (request.path) return (await call<{ saved: string }>('POST', `${f(id)}/output/export`, request)).saved;

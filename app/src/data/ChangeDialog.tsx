@@ -10,6 +10,7 @@ import type { FormEvent } from 'react';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
 import type { DataFile, Slot, Variable } from '../engine/types.ts';
 import { SlotPicker } from '../analyse/SlotPicker.tsx';
@@ -32,6 +33,7 @@ const slotOf = (f: Extract<Field, { kind: 'vars' }>): Slot => ({
 
 export function ChangeDialog({ change, file, onClose }: { change: Change; file: DataFile; onClose: () => void }) {
   const { transform } = useStore();
+  useStay(onClose);
   const id = useId();
   const [values, setValues] = useState<Values>(() => ({ ...change.start, ...change.now?.(file) }));
   const [saving, setSaving] = useState(false);

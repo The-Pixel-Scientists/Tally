@@ -8,6 +8,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 
+import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
 import type { ExportFormat } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
@@ -58,6 +59,7 @@ export function groupFileNames(base: string, groups: readonly Group[], ext: stri
 
 export function GroupReports({ onClose }: { onClose: () => void }) {
   const { engine, file, output, keepWriting, mode } = useStore();
+  useStay(onClose);
   const { chosen } = themesFor(file, useThemes());
   const [variable, setVariable] = useState('');
   const [found, setFound] = useState<{ title: string; groups: Group[] } | null>(null);

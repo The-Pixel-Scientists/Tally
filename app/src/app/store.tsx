@@ -21,7 +21,7 @@ import type { PluginStore } from '../plugins/usePlugins.ts';
 import type { Engine } from '../engine/index.ts';
 import type { EngineState, NotSaved, SnapshotTable, TablePick } from '../engine/client.ts';
 import { isResult } from '../engine/types.ts';
-import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Result, RunRequest, Step } from '../engine/types.ts';
+import type { Catalogue, DataFile, FileSummary, OptionValue, OutputItem, OwnItem, Removed, Result, RunRequest, Step } from '../engine/types.ts';
 import type { ChartEdits } from '@tally/charts';
 import sampleUrl from '../samples/sample-survey.sav?url';
 import { plural, t, tr } from '../i18n/index.ts';
@@ -120,8 +120,14 @@ interface Store {
   setFinding: (open: boolean) => void;
   renameFile: (id: string, name: string) => Promise<void>;
   duplicateFile: (id: string) => Promise<void>;
-  /** Takes a file off the list at once, with Undo; the engine deletes it when the toast closes. */
+  /** Takes a file off the list at once, with Undo; the engine puts it away when the toast closes. */
   removeFile: (id: string) => void;
+  /** The files the engine still has put away, for a week each. */
+  removedFiles: Removed;
+  /** Back on the list, with its results, and open. Says whether it came. */
+  bringBack: (id: string) => Promise<boolean>;
+  /** Deletes one of them for good. */
+  forgetRemoved: (id: string) => Promise<boolean>;
   /** A file the engine warned may not fit in memory, waiting for the person to say. */
   tooBig: TooBig | null;
   answerTooBig: (open: boolean) => void;
@@ -161,6 +167,8 @@ interface Store {
   steps: Step[];
   /** Goes back to just before a step of the open file: the newest by default. */
   undoChange: (to?: string) => Promise<void>;
+  /** Does again the change undone last, or that many of them. */
+  redoChange: (times?: number) => Promise<void>;
   /** Ctrl+Z outside a text box: brings back what was just removed, or takes back the last change to the data. */
   undoLast: () => void;
   /** Until called with null, a file that is opened joins the list and is handed over, and this file stays the one shown. */
@@ -343,6 +351,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   // take a file opened since off it again, such as one started while the first
   // list was still on its way.
   const lists = useRef({ asked: 0, shown: 0 });
+  const [removedFiles, setRemovedFiles] = useState<Removed>({ files: [], days: 7 });
+  const showRemoved = useCallback((from: Engine) => from.removedFiles().then(setRemovedFiles).catch(() => undefined), []);     // beside the point of whatever asked for it
   const showFiles = useCallback(async (from: Engine, still: () => boolean = () => true) => {
     const mine = ++lists.current.asked;
     const list = (await from.files()).filter((f) => !removing.current.has(f.id));
@@ -410,7 +420,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           setResults([]);
         }
       }
-      const toast = say(t('Removed {name} and its results.', { name: gone.name }), 'neutral', {
+      const toast = say(plural(removedFiles.days, 'Removed {name} and its results. You can bring them back for {n} day.', 'Removed {name} and its results. You can bring them back for {n} days.', { name: gone.name }), 'neutral', {
         action: {
           label: t('Undo'),
           run: () => {
@@ -428,14 +438,49 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           const r = removing.current.get(id);
           const done = engine
             .deleteFile(id)
+            .then((kept) => void (kept || say(t('The disk is full, so {name} was not kept and cannot be brought back.', { name: gone.name }), 'danger')))
             .catch(fail)
-            .finally(() => removing.current.delete(id));
+            .finally(() => removing.current.delete(id))
+            .then(() => showRemoved(engine));
           if (r) r.gone = done;
         },
       });
       removing.current.set(id, { toast });
     },
-    [engine, files, file, openFile, say, fail],
+    [engine, files, file, openFile, say, fail, removedFiles.days, showRemoved],
+  );
+
+  const bringBack = useCallback(
+    async (id: string) => {
+      if (!engine) return false;
+      try {
+        const back = await engine.bringBack(id);
+        await showFiles(engine);
+        await openFile(back.id);
+        say(t('Brought back {name}.', { name: back.name }), 'success');
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      } finally {
+        await showRemoved(engine);
+      }
+    },
+    [engine, fail, openFile, say, showFiles, showRemoved],
+  );
+
+  const forgetRemoved = useCallback(
+    async (id: string) => {
+      if (!engine) return false;
+      try {
+        setRemovedFiles(await engine.forgetRemoved(id));
+        return true;
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+    },
+    [engine, fail],
   );
 
   // Follow the engine where it starts and restarts on its own (the desktop
@@ -469,6 +514,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         if (!live) return;
         loaded.current = true;
         setCatalogue(cat);
+        void showRemoved(engine);
         // The first file opens unless the person, or the system, has already asked for one.
         if (list[0] && choice.current === 0) await opener.current(list[0].id, 0);
       } catch (error) {
@@ -480,7 +526,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     return () => {
       live = false;
     };
-  }, [engine, ready, tries, showFiles]);
+  }, [engine, ready, tries, showFiles, showRemoved]);
 
   // Changes to the Report go to the engine one at a time, in the order they
   // were made, so that each is made to the Report the last one left.
@@ -878,6 +924,23 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     [engine, file, fail, say, showFiles, openFile, showChanged],
   );
 
+  // What has been taken out of each Report, the newest last: Ctrl+Z puts it back there after its message has gone too.
+  // So it does with results as they were before they were last run again, which the engine keeps too.
+  const takenOut = useRef<{ file: string; id: string; title: string | null; ranAgain?: () => Promise<unknown> }[]>([]);
+  const putBack = useCallback(
+    async (of: string, id: string) => {
+      const one = takenOut.current.find((r) => r.file === of && r.id === id);
+      takenOut.current = takenOut.current.filter((r) => r !== one);
+      try {
+        showOutput(of, await inTurn(() => engine!.restoreResult(of, id)));
+        return one;
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, fail, inTurn, showOutput],
+  );
+
   const deleteResult = useCallback(
     async (id: string) => {
       if (!engine || !file) return;
@@ -890,13 +953,15 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       // a move made next goes without it. The engine keeps it for Undo.
       const gone = inTurn(() => engine.deleteResult(fileId, id));
       const toast = say(words, 'neutral', {
-        action: { label: t('Undo'), run: () => void inTurn(() => engine.restoreResult(fileId, id)).then((items) => showOutput(fileId, items), fail) },
+        action: { label: t('Undo'), run: () => void putBack(fileId, id) },
       });
+      takenOut.current.push({ file: fileId, id, title: isResult(removed) ? removed.title : removed.kind === 'heading' ? removed.text : null });
       try {
         await gone;
         // The answer to something asked before it may have come back since with this still in it.
         if (shownFile.current === fileId) setResults((list) => list.filter((r) => r.id !== id));
       } catch (error) {
+        takenOut.current = takenOut.current.filter((r) => r.id !== id);
         dismiss(toast);
         fail(error);
         await engine.output(fileId).then(
@@ -905,7 +970,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         );
       }
     },
-    [engine, file, output, fail, say, dismiss, inTurn, showOutput],
+    [engine, file, output, fail, say, dismiss, inTurn, showOutput, putBack],
   );
 
   const addToReport = useCallback(
@@ -1038,8 +1103,14 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         await settled(items);
         const not = skipped.length > 0 ? t('Not run, and left as it was: {list}.', { list: skipped.map((k) => `${k.title} (${k.reason.replace(/\.$/, '')})`).join('; ') }) : '';
         if (ran === 0) return void say(not || t('Those results have already gone.'), 'danger');
+        const others = () => takenOut.current.filter((r) => r.file !== of || !r.ranAgain);
+        const ranAgain = () => {
+          takenOut.current = others();
+          return engine.runAgain(of, 'undo').then((back) => settled(back.results).then(() => true), fail);
+        };
+        takenOut.current = [...others(), { file: of, id: '', title: null, ranAgain }];
         say([plural(ran, 'Ran {n} analysis again.', 'Ran {n} analyses again.'), not].filter(Boolean).join(' '), not ? 'neutral' : 'success', {
-          action: { label: t('Undo'), run: () => void engine.runAgain(of, 'undo').then((back) => settled(back.results), fail) },
+          action: { label: t('Undo'), run: () => void ranAgain() },
         });
       } catch (error) {
         fail(error);
@@ -1053,6 +1124,31 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const [kept, setKept] = useState<Record<string, Step[]>>({});
   const steps = useMemo<Step[]>(() => (file ? (file.steps ?? kept[file.id] ?? []) : []), [file, kept]);
   const lastChange = useRef(0);
+
+  /** Does again what was undone last in a file, which another may have taken the place of since the message that offers it. */
+  const redoIn = useCallback(
+    async (id: string, times?: number) => {
+      if (!engine) return;
+      try {
+        lastChange.current += 1;
+        const { file: next, say: words } = await engine.redo(id, times);
+        showChanged(next);
+        setShown(shown.current.filter((shownToast) => shownToast.change !== id));
+        say(words, 'success');
+      } catch (error) {
+        fail(error);
+      }
+    },
+    [engine, fail, say, showChanged, setShown],
+  );
+  const redoChange = useCallback(
+    async (times?: number) => {
+      if (!file) return;
+      if (file.redo) await redoIn(file.id, times);
+      else say(t('There is nothing to redo.'));
+    },
+    [file, redoIn, say],
+  );
 
   /** Goes back to just before a step: the newest by default. */
   const undoChange = useCallback(
@@ -1070,21 +1166,29 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         markUndone(id);
         showChanged(back);
         setShown(shown.current.filter((shownToast) => shownToast.change !== id));
-        say(words, 'success');
+        // One Undo too many, or the wrong step: the way back is beside the words.
+        const gone = (file.steps?.length ?? 0) - (back.steps?.length ?? 0);
+        const change = lastChange.current;
+        say(words, 'success', back.redo ? { change: id, action: { label: t('Redo'), run: () => void redoIn(id, change === lastChange.current ? Math.max(1, gone) : 1) } } : undefined);
       } catch (error) {
         fail(error);
       }
     },
-    [engine, file, fail, say, showChanged, setShown],
+    [engine, file, fail, say, showChanged, setShown, redoIn],
   );
 
   /** What Ctrl+Z and Edit, Undo take back outside a text box (#396): what a message still offers to bring back, or else the last change to the data. */
   const undoLast = useCallback(() => {
     // A message about a change to another file says nothing of this one.
     const offers = shown.current.findLast((toast) => toast.action?.label === t('Undo') && (!toast.change || toast.change === file?.id));
+    const gone = workspace === 'report' && file ? takenOut.current.findLast((r) => r.file === file.id) : undefined;
     if (offers && !offers.change) act(offers.id);
+    else if (gone?.ranAgain && !offers) void gone.ranAgain().then((back) => back && say(t('Put back the results from before they were run again.'), 'success'));
+    else if (gone && !offers && file) {
+      void putBack(file.id, gone.id).then((back) => back && say(back.title === null ? t('Put back the note.') : t('Put back “{title}”.', { title: back.title }), 'success'));
+    }
     else if (!file || steps.length === 0) say(t('There is nothing to undo.'));
-    // Out of sight of the data, a change made a while ago may not be what the person means, and it cannot be put back: ask.
+    // Out of sight of the data, a change made a while ago may not be what the person means: ask.
     else if (!offers && workspace !== 'data') {
       const change = lastChange.current;
       setShown(shown.current.filter((toast) => toast.change !== file.id));      // asked already
@@ -1093,7 +1197,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         action: { label: t('Undo it'), run: () => (change === lastChange.current ? void undoChange() : say(t('Only the last change can be undone from here. Earlier ones are under Steps.'))) },
       });
     } else void undoChange();
-  }, [act, file, say, setShown, steps, undoChange, workspace]);
+  }, [act, file, putBack, say, setShown, steps, undoChange, workspace]);
 
   // Once a session at most: the engine did a step on a very large file the
   // slow way, and the DuckDB add-on would take less memory (#137). Quiet,
@@ -1195,8 +1299,8 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [guided, fileId, file?.variables]);
 
   const value = useMemo<Store>(
-    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, wantedChange, setWantedChange, justStarted, setJustStarted, finding, setFinding, renameFile, duplicateFile, removeFile, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
-    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, wantedChange, justStarted, finding, renameFile, duplicateFile, removeFile, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
+    () => ({ engine, catalogue, files, file, output, results, workspace, setWorkspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, wantedChange, setWantedChange, justStarted, setJustStarted, finding, setFinding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, tooBig: waiting[0] ?? null, answerTooBig, notSaved: notSavedYet, answerNotSaved, tableChoice: tableChoices[0] ?? null, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, engineState: life.state, engineMessage: life.message ?? null, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved }),
+    [engine, catalogue, files, file, output, results, workspace, procedureId, chooseProcedure, draft, keptSetup, keepSetup, mode, setMode, guide, setGuide, focusResult, openFile, upload, openPath, pasteTable, openSample, startEmpty, wantedChange, justStarted, finding, renameFile, duplicateFile, removeFile, removedFiles, bringBack, forgetRemoved, waiting, answerTooBig, notSavedYet, answerNotSaved, tableChoices, answerTable, plugins, run, cancelRun, deleteResult, addToReport, editReportItem, moveReportItem, moveReportSection, replayReport, outOfDate, runAgain, transform, steps, undoChange, redoChange, undoLast, openBeside, toasts, say, act, dismiss, loading, life, opening, retryLoad, keepWriting, saveProject, setReportTheme, unsaved],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }

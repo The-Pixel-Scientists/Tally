@@ -19,6 +19,7 @@ import { ResultChart } from './ResultChart.tsx';
 import type { ChartEditing } from './ResultChart.tsx';
 import { useStore } from '../app/store.tsx';
 import { ResultTable } from './ResultTable.tsx';
+import { copyText, useCopy } from './useCopy.ts';
 import { usedIn } from '../data/folders.ts';
 import { ENGINE_LANGUAGE, locale, t } from '../i18n/index.ts';
 
@@ -100,7 +101,7 @@ export function expertOrder(blocks: readonly Block[]): number[] {
 }
 
 export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: () => void; highlight: boolean; tools?: ReactNode; /** What has changed in the file since, when the result is out of date. */ since?: string; onAgain?: () => Promise<void>; onKeyDown?: KeyboardEventHandler }>(function ResultCard({ result, onDelete, highlight, tools, since, onAgain, onKeyDown }, ref) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
   const [running, setRunning] = useState(false);
   const { editReportItem, chooseProcedure, catalogue, mode, file } = useStore();
   const known = catalogue?.procedures.some((p) => p.id === result.procedure) ?? false;
@@ -157,10 +158,7 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
           <button
             type="button"
             onClick={() => {
-              void navigator.clipboard?.writeText(result.script).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1600);
-              });
+              copy(() => copyText(result.script));
             }}
             className="inline-flex min-h-control items-center gap-1.5 rounded-md px-2.5 text-sm text-muted hover:bg-sunken hover:text-ink"
           >

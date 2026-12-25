@@ -38,8 +38,8 @@ const workspaces: {
   { id: 'report', label: msg('Report'), icon: 'report', key: '3' },
 ];
 
-export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferences }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onShortcuts: () => void; onPreferences: () => void }) {
-  const { workspace, setWorkspace, files, file, upload, results, engine, engineState, opening } = useStore();
+export function Shell({ children, onPalette, onOpenFile, onRemoved, onShortcuts, onPreferences }: { children: ReactNode; onPalette: () => void; onOpenFile: () => void; onRemoved: () => void; onShortcuts: () => void; onPreferences: () => void }) {
+  const { workspace, setWorkspace, files, file, upload, results, engine, engineState, opening, removedFiles } = useStore();
   const picker = useRef<HTMLInputElement>(null);
   const narrow = useNarrow();
   const [folded, setFolded] = useState(false);
@@ -131,6 +131,12 @@ export function Shell({ children, onPalette, onOpenFile, onShortcuts, onPreferen
             </li>
           )}
         </ul>
+        {removedFiles.files.length > 0 && (
+          <button type="button" aria-haspopup="dialog" onClick={onRemoved} className="flex min-h-target items-center gap-2 rounded-md px-2.5 text-left text-xs text-muted hover:text-ink">
+            <Icon name="trash" />
+            {t('Removed files')} ({removedFiles.files.length})
+          </button>
+        )}
       </section>
 
       <div className="flex flex-col gap-3 px-1">

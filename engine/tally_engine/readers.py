@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 
-from . import memory, textfiles
+from . import layout, memory, textfiles
 
 MOST_XML = 512 * 1024 * 1024      # content.xml unpacked; the data file's own limit is checked before
 MOST_CELLS = 50_000_000            # cells in one sheet, empties included
@@ -146,13 +146,16 @@ def read_ods(tables: list[ET.Element], sheet: str | None) -> tuple[pd.DataFrame,
     header = [("" if v is None else str(v)) for v in rows[0]] + [""] * (width - len(rows[0]))
     header = [h if h.strip() else f"V{i + 1}" for i, h in enumerate(header)]
     body = [r + [None] * (width - len(r)) for r in rows[1:]]
+    totals, under, said = layout.not_cases(body)
+    notes = ([textfiles.title_note(above)] if above else []) + layout.said_of(totals, said, above + 2)
+    body = [r for i, r in enumerate(body) if i not in {*totals, *under}]
     df = pd.DataFrame(body, columns=header)
     df = df.dropna(how="all").reset_index(drop=True)
     for col in df.columns:            # a column of numbers arrives as numbers, not objects
         s = df[col]
         if s.map(lambda v: v is None or isinstance(v, (int, float)) and not isinstance(v, bool)).all():
             df[col] = pd.to_numeric(s)
-    return df, {"sheets": names, "sheet": use, **({"notes": [textfiles.title_note(above)]} if above else {})}
+    return df, {"sheets": names, "sheet": use, **({"notes": notes} if notes else {})}
 
 
 # ---------------------------------------------------------------- jamovi files

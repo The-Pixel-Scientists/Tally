@@ -44,6 +44,7 @@ reaches a route (guard below). The person's files are their own folder
     GET    /files/<id>/later                 the open file this one is the same as, downloaded again later (later.py); the change "later" brings in what is new
     POST   /files/<id>/line-up               how another file's cases or variables would line up with these; the change "merge" adds them
     POST   /files/<id>/undo                  take back the last change, or {"to": a step's id} and all after it
+    POST   /files/<id>/redo                  do again the change undone last, or {"times": n} of them
     POST   /files/<id>/suggest               which analysis fits these variables
     POST   /files/<id>/cautions              what to know before testing them together
     POST   /files/<id>/check-spec            the same for one analysis in Expert ({procedure, slots} -> {warnings})
@@ -84,7 +85,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from starlette.concurrency import run_in_threadpool
 
 from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
-from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
+from .datasets import (FILE_TYPES, KEPT_DAYS, OPENS, UNDO_LEVELS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
                        read_in_pieces, read_sent, read_upload, summary)
 from .expressions import FUNCTION_HELP
 from .preview import Previews
@@ -226,6 +227,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
     store.delete_prefix("staging")      # uploads a closed or crashed run left half done
     store.clear_parts()
     the_files = Files(store)
+    the_files.forget_old()
     the_plugins = plugins.Plugins(store)
     previews = Previews()
     for_groups = bygroup.Held()
@@ -262,7 +264,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
-    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|later|line-up|answers|undo|check|download|codebook|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|later|line-up|answers|undo|redo|check|download|codebook|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
 
     @app.middleware("http")
     async def tidy(request: Request, call_next):
@@ -582,7 +584,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         return [{k: v for k, v in s.items() if k != "o"} for s in steps or []]
 
     def describe(files: Files, meta: dict) -> dict:
-        return {**meta, "base": base_of_file(meta), "steps": told(meta.get("steps")), "earlier": told(meta.get("earlier")), "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
+        return {**meta, "base": base_of_file(meta), "steps": told(meta.get("steps")), "earlier": told(meta.get("earlier")), "can_undo": files.can_undo(meta["id"]), "redo": files.can_redo(meta), "unsaved": project.unsaved(files, meta)}
 
     @app.post("/files/{file_id}/save")
     async def save_project(file_id: str, request: Request):
@@ -645,10 +647,25 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
 
     @app.delete("/files/{file_id}")
     def delete_file(file_id: str, request: Request):
+        """Out of the list. It is kept for a week, with its results, and can
+        be brought back until then."""
         files = files_for(request)
         meta = files.read_meta(file_id)
-        files.delete(file_id)
-        return {"ok": True, "id": file_id, "name": meta["name"]}
+        return {"ok": True, "id": file_id, "name": meta["name"], "kept": files.remove(file_id)}
+
+    @app.get("/removed")
+    def removed_files(request: Request):
+        return {"files": files_for(request).removed_files(), "days": KEPT_DAYS}
+
+    @app.post("/removed/{file_id}")
+    def bring_back(file_id: str, request: Request):
+        return {"file": summary(files_for(request).bring_back(file_id))}
+
+    @app.delete("/removed/{file_id}")
+    def forget_removed(file_id: str, request: Request):
+        files = files_for(request)
+        files.forget(file_id)
+        return {"files": files.removed_files(), "days": KEPT_DAYS}
 
     @app.post("/files/{file_id}/duplicate")
     def duplicate_file(file_id: str, request: Request):      # a plain def: it reads no body, and is given a thread
@@ -861,6 +878,24 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             last = str(was[-1].get("say") or "") if was else ""
             say = f"The last {gone} changes were undone." if gone > 1 else f"Undone: {last}" if last else "The last change was undone."
             return {"file": describe(files, meta), "say": say}
+        return await run_in_threadpool(work)
+
+    @app.post("/files/{file_id}/redo")
+    async def redo(file_id: str, request: Request):
+        """Do again the change undone last, or with {"times": n} the last n."""
+        files = files_for(request)
+        data = await body(request) if await request.body() else {}
+        times = data.get("times", 1) if isinstance(data, dict) else 1
+        if not isinstance(times, int) or isinstance(times, bool) or not 1 <= times <= UNDO_LEVELS:
+            raise Problem("Say how many changes to do again.")
+
+        def work():
+            with files.changing(file_id):
+                before = len(files.read_meta(file_id).get("steps") or [])
+                meta = files.redo(file_id, times)
+            steps = meta.get("steps") or []
+            back = len(steps) - before
+            return {"file": describe(files, meta), "say": f"{back} changes were done again." if back > 1 else f"Done again: {steps[-1].get('say') or ''}"}
         return await run_in_threadpool(work)
 
     @app.post("/files/{file_id}/suggest")

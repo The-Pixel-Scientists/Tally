@@ -60,6 +60,10 @@ settles that from the whole file and tells you when there is something to know:
   out, and Tally says which row it took the headings from.
 - **Numbers with more than about 15 digits**, such as some IDs, are kept as text
   so that no two of them become the same.
+- **A Total row**, at the foot or under each group, is left out when it says it
+  is one and adds up. So is a line of notes under the table. Tally says which
+  rows it left out.
+- **A cell merged down the sheet** counts for every row it covers.
 - **Two rows of headings**, as SurveyMonkey writes them, are put together: the
   question, then its answer. The second row is not counted as a person.
 
@@ -90,7 +94,16 @@ reading it, and you choose whether to go ahead.
   are not in use. Where one safe change would fix it, the check offers it as a
   button.
 - **Steps** lists every change you have made to the file. Undo the newest, or
-  go back to before any step.
+  go back to before any step. Gone back too far? **Redo** brings the changes
+  back, until you change something else.
+
+### Remove a file, and bring it back
+
+Press Delete on a file in the side column, or choose **Remove** from its menu.
+Tally keeps it for a week with its results and its steps, under **Removed files**
+below the list, where you can bring it back. To clear the data off your computer
+at once, choose **Delete now** there. The file you first opened it from is not
+touched.
 
 ### Find a value, a case or a variable
 

@@ -551,7 +551,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if clean_name(v.get("label") or name, 200) not in ticked:
                     most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
-            elif real and ok / real >= 0.9 and ok >= 3 and not coded:
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None})):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 as_text.append({"name": name, "note": "every value is a number" if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
@@ -696,6 +696,14 @@ def _opening(meta: dict) -> list[dict]:
     """What Tally had to settle, or could not hold, when it read the file."""
     said = [str(n) for n in (meta.get("source") or {}).get("notes") or []]
     return [_finding("opening", "note", "What Tally did when it opened this file", " ".join(said))] if said else []
+
+
+def _measured_but_for(words: list[str], numbers: set[float]) -> bool:
+    """Whether what is not a number among many different ones is one word or
+    two, however often they are written: "abs" in a column of marks, "not
+    detected" in one of readings. "10+" and "<5" hold a figure of their own,
+    and a few numbers among words are codes."""
+    return len({text_key(w) for w in words}) <= 2 and len(numbers) >= 10 and not any(c.isdigit() for w in words for c in w)
 
 
 def check(meta: dict, df: pd.DataFrame | Columns) -> dict:

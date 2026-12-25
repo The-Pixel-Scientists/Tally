@@ -5,7 +5,7 @@
 // (recorded.ts), which let the interface run in a plain browser and in tests.
 
 import type { ChartEdits, ChartTable } from '@tally/charts';
-import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
+import type { Catalogue, Check, DataFile, FileSummary, Group, GroupOutput, Margin, OutputItem, OwnItem, Result, RowWindow, Skipped, RunRequest, Suggestion, Caution, SpecWarning, LineUp, LaterOf, OpenAnswers, SyntaxLook, Removed, Assistant, AssistantCall, Plugin, Plugins } from './types.ts';
 
 /** The engine's warning that a file may not fit in this computer's free memory. Nothing has been read yet. */
 export function tooBig(error: unknown): { message: string; neededBytes: number; availableBytes: number } | null {
@@ -199,6 +199,8 @@ export interface Engine {
   transform(id: string, body: Record<string, unknown>): Promise<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>;
   /** Takes back the newest change to the file, or, given a step, goes back to just before it. */
   undo(id: string, to?: string): Promise<{ file: DataFile; say: string }>;
+  /** Does again the change undone last, or that many of them. */
+  redo(id: string, times?: number): Promise<{ file: DataFile; say: string }>;
   /** Takes a result, heading or note out of the Report. */
   deleteResult(id: string, resultId: string): Promise<void>;
   /** Puts back one taken out a moment ago, where it was. Answers with the whole Report. */
@@ -250,6 +252,11 @@ export interface Engine {
   removePlugin(id: string): Promise<Plugins>;
   /** Ends a plugin's run by closing the room it is in. True when there was one. The engine is left alone. */
   stopPlugin?: () => boolean;
-  /** Removes a file and its results for good. */
-  deleteFile(id: string): Promise<void>;
+  /** Takes a file and its results off the list. They are kept a while, and can be brought back: false when a full disk left no room for that. */
+  deleteFile(id: string): Promise<boolean>;
+  /** The files that can be brought back. */
+  removedFiles(): Promise<Removed>;
+  bringBack(id: string): Promise<FileSummary>;
+  /** Deletes a removed file for good. */
+  forgetRemoved(id: string): Promise<Removed>;
 }

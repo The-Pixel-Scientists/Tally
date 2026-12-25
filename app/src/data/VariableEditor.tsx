@@ -9,6 +9,7 @@ import type { FormEvent } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
 import type { Measure, Variable } from '../engine/types.ts';
 import { useMeasureWords } from '../ui/icons.tsx';
@@ -26,6 +27,7 @@ export function parseCodes(text: string): string[] {
 export function VariableEditor({ variable, onClose }: { variable: Variable; onClose: () => void }) {
   const measureWords = useMeasureWords();
   const { transform } = useStore();
+  useStay(onClose);
   const id = useId();
   const [name, setName] = useState(variable.name);
   const [label, setLabel] = useState(variable.label);

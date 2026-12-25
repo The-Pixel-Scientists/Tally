@@ -45,6 +45,7 @@ pub const INTERFACE_ACTIONS: &[(&str, &str)] = &[
     ("save", "Save"),
     ("preferences", "Preferences…"),
     ("undo", "Undo"),
+    ("redo", "Redo"),
     ("new-file", "New Empty File"),
 ];
 
@@ -72,7 +73,15 @@ const WITH_KEYS: &[&str] = &[
     "preferences",
     "shortcuts",
     "undo",
+    "redo",
 ];
+
+/// Where each system's own programs have it.
+const REDO_KEYS: &str = if cfg!(windows) {
+    "CmdOrCtrl+Y"
+} else {
+    "CmdOrCtrl+Shift+Z"
+};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct MenuAction {
@@ -202,10 +211,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .item(&item(QUIT, "Quit Tally", Some("CmdOrCtrl+Q"))?);
 
     let edit = SubmenuBuilder::new(app, "Edit")
-        // Ours and not the system's, which knows only about typing: the page
+        // Ours and not the system's, which know only about typing: the page
         // undoes the typing in a text box, and elsewhere the last change to the data (#396).
         .item(&item("undo", "Undo", Some("CmdOrCtrl+Z"))?)
-        .redo()
+        .item(&item("redo", "Redo", Some(REDO_KEYS))?)
         .separator()
         .cut()
         .copy()
@@ -486,7 +495,8 @@ mod tests {
     fn every_menu_shortcut_reaches_the_page_on_windows() {
         let source = include_str!("menu.rs");
         let menus = &source[..source.find("/// Handles a menu item chosen").unwrap()];
-        let shortcuts = menus.matches("Some(\"CmdOrCtrl+").count();
+        let shortcuts =
+            menus.matches("Some(\"CmdOrCtrl+").count() + menus.matches("Some(REDO_KEYS)").count();
         // Preferences is in the app menu on macOS and in Edit elsewhere.
         assert_eq!(shortcuts, WITH_KEYS.len() + 1);
         let page = include_str!("../../app/src/shell/shortcuts.ts");

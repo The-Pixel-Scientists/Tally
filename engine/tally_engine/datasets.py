@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import memory, readers, textfiles
+from . import layout, memory, readers, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -574,12 +574,48 @@ def _settled(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """A sheet as read, without what was put in it for people to read
+    (layout.py). above: the rows of the sheet left out so far, from 0."""
+    if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
+        return _settled(df), []
+    with book.book[how["sheet_name"]]._get_source() as f:
+        merged, unanswered = layout.looks_in_sheet(f)
+    first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
+    while first in above:
+        first += 1
+    rows = df.astype(object).where(df.notna(), None).to_numpy(dtype=object).tolist()
+    filled = layout.fill_merged(rows, merged, first + 1)
+    totals, under, said = layout.not_cases(rows)
+    leave = {*totals, *under}
+    names = list(df.columns)
+    if leave:
+        df = pd.read_excel(book, skiprows=[*above, *(first + i for i in leave)], **how).iloc[:len(rows) - len(leave)].reset_index(drop=True)
+        df.columns = names
+        rows = [r for i, r in enumerate(rows) if i not in leave]
+    for j in filled:
+        df.isetitem(j, pd.Series([r[j] for r in rows], dtype=object).infer_objects())
+    notes = layout.said_of(totals, said, first + 1)
+    if filled:
+        notes.append(f"Cells merged down the sheet, in {_some_names([str(names[j]) for j in filled])}, are given in every row they cover.")
+    unanswered = sum(row > first and row - first - 1 not in leave for row in unanswered)
+    if unanswered:
+        notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
+    held = [j for j, c in enumerate(names) if not NO_HEADING.match(str(c)) or df.iloc[:, j].notna().any()]          # a gap between columns is not a variable
+    return _settled(df.iloc[:, held] if held else df), notes
+
+
+def _some_names(names: list[str]) -> str:
+    return ", ".join(names[:3]) + f" and {len(names) - 3} more" if len(names) > 4 else " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
+
+
 def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
     first = pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist()
     above = 0 if textfiles.two_rows(first) else textfiles.headings_at(first)
     if above:
-        return _settled(pd.read_excel(book, skiprows=above, **how)), {}, [textfiles.title_note(above)]
+        df, notes = _laid_out(book, how, list(range(above)), pd.read_excel(book, skiprows=above, **how))
+        return df, {}, [textfiles.title_note(above), *notes]
     df = pd.read_excel(book, **how)
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
         known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
@@ -590,8 +626,10 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
         if both:
             df = pd.read_excel(book, skiprows=[1], **how)
             df.columns = [name for name, _ in both]
-            return _settled(df), {name: {"label": label} for name, label in both if label != name}, [textfiles.TWO_ROWS]
-    return _settled(df), {}, []
+            df, notes = _laid_out(book, how, [1], df)
+            return df, {name: {"label": label} for name, label in both if label != name}, [textfiles.TWO_ROWS, *notes]
+    df, notes = _laid_out(book, how, [], df)
+    return df, {}, notes
 
 
 def _offered(name: str, headings: list, rows: int | None = None, about: str = "") -> dict:
@@ -867,6 +905,9 @@ def to_parquet_bytes(df: pd.DataFrame) -> bytes:
     return buf.getvalue()
 
 
+REMOVED, KEPT_DAYS = "removed", 7   # where a removed file is kept, and how long
+
+
 class Files:
     """The person's files in the store. Tally runs for one person on their
     own computer, so there is one set of files and no owner to check."""
@@ -958,11 +999,20 @@ class Files:
         import pyarrow.parquet as pq
 
         base, best = self.paths(file_id).base, None
+        undone = set()                  # newer than the data as it is, and not what the person left
+        for key in self._undone(file_id):
+            try:
+                undone.add(json.loads(self.store.read(key) or b"").get("tag"))
+            except (ValueError, AttributeError):
+                continue
         for key in self.store.list(base + "/"):
             m = re.fullmatch(r"data(?:-([A-Za-z0-9_-]+))?\.parquet", key[len(base) + 1:])
+            if not m:
+                continue
             path = self.store.local_path(key)
-            if m and (best is None or path.stat().st_mtime > best[0]):
-                best = (path.stat().st_mtime, path, m.group(1))
+            rank = (m.group(1) not in undone, path.stat().st_mtime)
+            if best is None or rank > best[0]:
+                best = (rank, path, m.group(1))
         if best is None:
             raise Problem("That file's description was damaged and its data is not here, so it cannot be opened. Open the original again.", 404)
         with self._reading():
@@ -1027,7 +1077,7 @@ class Files:
         an open file, so one that is busy is left for the next time)."""
         base = self.paths(meta["id"]).base
         keep = {self.data_key(meta).rsplit("/", 1)[-1]}
-        for key in self._snapshots(meta["id"]):           # the data Undo would bring back
+        for key in [*self._snapshots(meta["id"]), *self._undone(meta["id"])]:          # the data Undo or Redo would bring back
             kept = json.loads(self.store.read(key) or b"{}")
             keep.add(self.paths(meta["id"]).data_for(kept.get("tag")).rsplit("/", 1)[-1])
         for key in self.store.list(base + "/"):
@@ -1210,6 +1260,7 @@ class Files:
             self.record_step(meta, step)
         else:
             meta["steps"] = []
+            self.store.delete_prefix(f"{p.base}/redo/")
         self.write_meta(meta)
         self._sweep(meta)
         return meta
@@ -1396,6 +1447,9 @@ class Files:
         stands for Undo, and add the change to meta's steps. The steps are
         never more than the changes Undo can take back."""
         self.snapshot(meta["id"])
+        if self._undone(meta["id"]):        # what was undone no longer follows from this, so neither is its data wanted
+            self.store.delete_prefix(f"{self.paths(meta['id']).base}/redo/")
+            self._sweep(meta)
         add_step(meta, step)
         undoable(meta, len(self._snapshots(meta["id"])))
 
@@ -1419,17 +1473,10 @@ class Files:
             levels = len(ids) - ids.index(to)
             if levels > len(kept):
                 raise Problem("That step is too far back to undo.")
-        meta = json.loads(self.store.read(kept[-levels]))
-        meta["name"] = current.get("name") or meta["name"]
-        if current.get("project"):
-            meta["project"] = current["project"]
-        meta.pop("report", None)
-        if "report" in current:
-            meta["report"] = current["report"]
-        meta["changed_at"] = iso()
-        meta["opened_at"] = iso()
+        meta = self._as_now(json.loads(self.store.read(kept[-levels])), current)
         if self.store.size(self.data_key(meta)) is None:
             raise Problem("The data from before that change is no longer there, so it cannot be undone.")
+        self._keep_undone(file_id, kept[-levels + 1:] if levels > 1 else [])
         left = len(kept) - levels
         undoable(meta, left)        # the steps the changes still kept can undo
         self.write_meta(meta)
@@ -1437,6 +1484,73 @@ class Files:
             self.store.delete_prefix(key)
         self._sweep(meta)
         return meta
+
+    def _as_now(self, meta: dict, current: dict) -> dict:
+        """An earlier or a later state of the file, with what is no change to the data as it is now."""
+        meta["name"] = current.get("name") or meta["name"]
+        if current.get("project"):
+            meta["project"] = current["project"]
+        meta.pop("report", None)
+        if "report" in current:
+            meta["report"] = current["report"]
+        meta["changed_at"] = meta["opened_at"] = iso()
+        return meta
+
+    # -- redo
+    def _undone(self, file_id: str) -> list[str]:
+        """The descriptions Redo would bring back, the next one last."""
+        return sorted(k for k in self.store.list(f"{self.paths(file_id).base}/redo/") if UNDO_RE.match(k.rsplit("/", 1)[-1]))
+
+    def _keep_undone(self, file_id: str, between: list[str]) -> None:
+        """Before an undo: the file as it stands goes on Redo's pile, and on
+        top of it the states between it and the one gone back to."""
+        p = self.paths(file_id)
+        there = self._undone(file_id)
+        if there and not self._follows(file_id, self.read_meta(file_id)):
+            self.store.delete_prefix(f"{p.base}/redo/")
+            there = []
+        seq = int(there[-1].rsplit("/", 1)[-1][:6]) if there else 0
+        for key in [p.meta, *reversed(between)]:
+            seq += 1
+            self.store.write(f"{p.base}/redo/{seq:06d}.json", self.store.read(key), "application/json")
+
+    def _follows(self, file_id: str, meta: dict) -> dict | None:
+        """The step Redo would do again, when what is kept for it is one change on from the file as it is."""
+        there = self._undone(file_id)
+        if not there:
+            return None
+        try:
+            after = json.loads(self.store.read(there[-1]) or b"")
+        except ValueError:
+            return None
+        now, then = ([s.get("id") for s in [*(m.get("earlier") or []), *(m.get("steps") or [])]] for m in (meta, after))
+        if not then or then[-2:-1] != now[-1:]:
+            return None
+        return after["steps"][-1] if after.get("steps") and self.store.size(self.data_key(after)) is not None else None
+
+    def can_redo(self, meta: dict) -> str | None:
+        """What the change Redo would do again said, or None when there is none."""
+        step = self._follows(meta["id"], meta)
+        return str(step.get("say") or "") if step else None
+
+    def redo(self, file_id: str, times: int = 1) -> dict:
+        """Do again the change undone last, or that many of them."""
+        with self.changing(file_id):
+            meta = self.read_meta(file_id)
+            for done in range(max(1, times)):
+                if not self._follows(file_id, meta):
+                    if done:
+                        break
+                    raise Problem("There is nothing to redo.")
+                key = self._undone(file_id)[-1]
+                after = self._as_now(json.loads(self.store.read(key)), meta)
+                self.snapshot(file_id)
+                undoable(after, len(self._snapshots(file_id)))
+                self.write_meta(after)
+                self.store.delete_prefix(key)
+                meta = after
+            self._sweep(meta)
+            return meta
 
     def can_undo(self, file_id: str) -> bool:
         return bool(self._snapshots(file_id))
@@ -1464,10 +1578,75 @@ class Files:
                 pass
         return meta
 
-    def delete(self, file_id: str) -> None:
+    # -- files the person has removed, kept a week in case they are wanted after all
+    def remove(self, file_id: str) -> bool:
+        """Out of the list, with its results and its undo steps, all of it
+        kept as it is for KEPT_DAYS. False when the disk had no room even
+        for the note of when, so that it went for good."""
+        from .saving import kind
+
         # The results' turn too: one kept as the file goes would leave a folder that nothing lists.
         with self.changing(file_id), self.changing_output(file_id):
-            self.store.delete_prefix(self.paths(file_id).base)
+            base = self.paths(file_id).base
+            try:
+                self.store.write(f"{base}/gone.json", json.dumps({"at": iso()}).encode("utf-8"), "application/json")
+            except OSError as e:
+                if kind(e) != "full":   # held by another program, say: the file stays, and the person can try again
+                    raise
+                self.store.delete_prefix(base)      # removing it may be meant to make room
+                return False
+            self.store.delete_prefix(self._kept(file_id))
+            self.store.move_folder(base, self._kept(file_id))
+        self.forget_old()
+        return True
+
+    def _kept(self, file_id: str) -> str:
+        self.paths(file_id)             # only an id is part of a path
+        return f"{REMOVED}/{file_id}"
+
+    def removed_files(self) -> list[dict]:
+        """What can be brought back, the last removed first."""
+        out = []
+        for key in self.store.list(REMOVED + "/"):
+            m = re.fullmatch(rf"{REMOVED}/([A-Za-z0-9_-]{{22}})/gone\.json", key)
+            if not m:
+                continue
+            base = self._kept(m.group(1))
+            try:
+                at = json.loads(self.store.read(key) or b"")["at"]
+                meta = _description(self.store.read(f"{base}/meta.json") or b"")
+                parse_iso(at)
+            except (ValueError, KeyError, TypeError, OSError):
+                continue
+            try:
+                results = sum(isinstance(r, dict) and r.get("kind") not in ("note", "heading") for r in json.loads(self.store.read(f"{base}/output.json") or b"[]"))
+            except (ValueError, TypeError, OSError):
+                results = 0
+            out.append({**summary(meta), "removed_at": at, "results": results, "size": sum(self.store.size(k) or 0 for k in self.store.list(base))})
+        return sorted(out, key=lambda f: f["removed_at"], reverse=True)
+
+    def bring_back(self, file_id: str) -> dict:
+        with self.changing(file_id):
+            if self.store.read(f"{self._kept(file_id)}/meta.json") is None:
+                raise Problem("That file is not kept any more.", 404)
+            if self.store.read(self.paths(file_id).meta) is None:
+                self.store.delete_prefix(self.paths(file_id).base)          # what a run finishing late may have left there
+                self.store.move_folder(self._kept(file_id), self.paths(file_id).base)
+            self.store.delete_prefix(f"{self.paths(file_id).base}/gone.json")
+            return self.read_meta(file_id)
+
+    def forget(self, file_id: str) -> None:
+        """A removed file, deleted for good."""
+        with self.changing(file_id):
+            self.store.delete_prefix(self._kept(file_id))
+
+    def forget_old(self) -> None:
+        """The removed files whose week is over. One too damaged to be on
+        the list goes by the age of what is there."""
+        when = {f["id"]: parse_iso(f["removed_at"]) for f in self.removed_files()}
+        for file_id in {key.split("/")[1] for key in self.store.list(REMOVED + "/")}:
+            if ID_RE.match(file_id) and (now() - (when.get(file_id) or self.store.changed(self._kept(file_id)))).days >= KEPT_DAYS:
+                self.forget(file_id)
 
     def duplicate(self, file_id: str, name: str | None = None) -> dict:
         with self.changing(file_id):

@@ -271,6 +271,17 @@ def test_numbers_read_out_of_text_as_a_person_would_read_them():
     assert got.isna().tolist() == [False] * 7 + [True, True, True, False]
 
 
+def test_one_word_among_many_numbers_however_often():
+    rng = np.random.default_rng(3)
+    marks = [str(x) for x in rng.integers(20, 99, 40)]
+    some = lambda words, every: [words[i // every % len(words)] if i % every == 0 else m for i, m in enumerate(marks)]
+    df = pd.DataFrame({"maths": some(["abs"], 2), "lead": some(["<5"], 4), "visits": some(["once", "a few", "many"], 3), "boat": [*map(str, range(1, 39)), "C", "D"],
+                       "code": some(["x"], 2)[:40]})
+    df["code"] = ["x" if i % 2 else str(i % 3) for i in range(40)]
+    got = run(df)["numbers_as_text"]
+    assert names(got) == ["maths", "boat"] and got["vars"][0]["note"] == "every value but “abs”"
+
+
 def test_each_remedy_puts_its_finding_right_and_can_be_undone(client):
     f = upload(client, faulty().rename(columns={"w": "wt"}), "messy.csv")
     url, change = f"/files/{f['id']}/check", f"/files/{f['id']}/transform"

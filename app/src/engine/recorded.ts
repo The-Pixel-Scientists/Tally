@@ -12,7 +12,7 @@ import { EngineError } from './client.ts';
 import type { Engine } from './client.ts';
 import { parseCsv } from './csv.ts';
 import { isResult } from './types.ts';
-import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, Result, RowWindow, Skipped, Suggestion, Caution, SpecWarning } from './types.ts';
+import type { Catalogue, Cell, Check, DataFile, FileSummary, OutputItem, RemovedFile, Result, RowWindow, Skipped, Suggestion, Caution, SpecWarning } from './types.ts';
 
 export interface Recording {
   catalogue: Catalogue;
@@ -42,6 +42,7 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
   const cannot = (what: string) =>
     new EngineError(`Tally is replaying recorded answers and cannot ${what}. That needs the engine, which the desktop app starts for you.`, 400);
   const removed = new Set<string>();
+  const kept = new Map<string, { summary: RemovedFile; back: () => void }>();
   const find = (id: string) => {
     if (id === sample.id && !removed.has(id)) return sample;
     const own = opened.get(id);
@@ -154,10 +155,32 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       return summary(twin.file);
     },
     deleteFile: async (id) => {
-      find(id);
+      const own = opened.get(id);
+      const had = results.get(id);
+      kept.set(id, {
+        summary: { ...summary(find(id)), removed_at: new Date().toISOString(), results: (had ?? []).filter(isResult).length, size: 48_000 },
+        back: () => {
+          removed.delete(id);
+          if (own) opened.set(id, own);
+          if (had) results.set(id, had);
+        },
+      });
       if (id === sample.id) removed.add(id);
       opened.delete(id);
       results.delete(id);
+      return true;
+    },
+    removedFiles: async () => ({ files: [...kept.values()].map((k) => k.summary).reverse(), days: 7 }),
+    bringBack: async (id) => {
+      const one = kept.get(id);
+      if (!one) throw new EngineError('That file is not kept any more.', 404);
+      one.back();
+      kept.delete(id);
+      return summary(find(id));
+    },
+    forgetRemoved: async (id) => {
+      kept.delete(id);
+      return { files: [...kept.values()].map((k) => k.summary).reverse(), days: 7 };
     },
     file: async (id) => copy(find(id)),
     rows: async (id, { offset, limit, first = 0, count = 200, sort }): Promise<RowWindow> => {
@@ -394,6 +417,9 @@ export function recordedEngine(recording: Recording, options: { keepResults?: bo
       edits.set(id, last.edits);
       if (file === sample) sampleCols = last.cols;
       return { file: copy(file), say: 'The last change was undone.' };
+    },
+    redo: async () => {
+      throw new EngineError('There is nothing to redo.', 400);
     },
     deleteResult: async (id, resultId) => {
       const list = results.get(id) ?? [];

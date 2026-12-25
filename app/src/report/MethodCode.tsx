@@ -4,12 +4,13 @@
 // analyses that have it. The language chosen under one result is the one
 // under all of them, and the one next time.
 
-import { useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
 import type { Result } from '../engine/types.ts';
 import { t } from '../i18n/index.ts';
 import { Icon } from '../ui/icons.tsx';
+import { copyText, useCopy } from './useCopy.ts';
 
 type Language = 'python' | 'r';
 
@@ -49,7 +50,7 @@ const small = 'inline-flex min-h-target items-center gap-1.5 rounded-md px-2.5 t
 
 export function MethodCode({ result }: { result: Pick<Result, 'code' | 'r'> }) {
   const wanted = useSyncExternalStore(subscribe, current);
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy();
   const language: Language = result.r ? wanted : 'python';
   const lines = language === 'r' ? result.r! : result.code;
   return (
@@ -69,10 +70,7 @@ export function MethodCode({ result }: { result: Pick<Result, 'code' | 'r'> }) {
         <button
           type="button"
           onClick={() => {
-            void navigator.clipboard?.writeText(lines).then(() => {
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1600);
-            });
+            copy(() => copyText(lines));
           }}
           className={cx(small, 'ml-auto')}
         >

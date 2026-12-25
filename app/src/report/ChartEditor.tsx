@@ -10,6 +10,7 @@ import type { Chart, ChartEdits, ChartSize } from '@tally/charts';
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 
+import { useStay } from '../app/stay.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -64,6 +65,7 @@ function startFrom(chart: Chart, edits: ChartEdits | undefined): Form {
 }
 
 export function ChartEditor({ chart, edits, onSave, onClose }: { chart: Chart; edits: ChartEdits | undefined; onSave: (edits: ChartEdits | null) => Promise<boolean>; onClose: () => void }) {
+  useStay(onClose);
   const id = useId();
   const [form, setForm] = useState<Form>(() => startFrom(chart, edits));
   const [saving, setSaving] = useState(false);

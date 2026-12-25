@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { TableChoiceDialog } from '../shell/TableChoiceDialog.tsx';
 import { PluginDialog } from '../plugins/PluginDialog.tsx';
 import { NotSavedDialog } from '../shell/NotSavedDialog.tsx';
+import { RemovedFiles } from '../shell/RemovedFiles.tsx';
 import { TooBigDialog } from '../shell/TooBigDialog.tsx';
 import { FirstOpen, PreferencesDialog } from '../shell/Preferences.tsx';
 import { ownWindow } from '../shell/ownWindow.ts';
@@ -46,7 +47,7 @@ function focusWorkspace() {
 }
 
 function Window() {
-  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, startEmpty, setFinding, file, unsaved, files } = useStore();
+  const { workspace, setWorkspace, loading, engineState, openPath, say, saveProject, keepWriting, undoLast, redoChange, startEmpty, setFinding, file, unsaved, files } = useStore();
   const sortings = useUnsavedSortings().some((s) => files.some((f) => f.id === s.file));
   // Set while the shell holds a close or quit for the person's answer (#157).
   const [closing, setClosing] = useState<boolean | null>(null);
@@ -72,10 +73,24 @@ function Window() {
   undoRef.current = () => {
     const at = document.activeElement;
     if (at instanceof HTMLElement && typing(at)) undoTyping(at);
-    else if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) undoLast();
+    else if (!behindADialog()) undoLast();
+  };
+  const redoRef = useRef(() => {});
+  redoRef.current = () => {
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && typing(at)) document.execCommand('redo');
+    else if (!behindADialog()) void redoChange();
   };
   const [palette, setPalette] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
+  const [removed, setRemoved] = useState(false);
+  const closeRemoved = useCallback(() => {
+    setRemoved(false);
+    // The button that opened it goes with the last file, so the keyboard goes to the workspace.
+    setTimeout(() => {
+      if (document.activeElement === document.body) document.getElementById(MAIN_ID)?.focus();
+    });
+  }, []);
   const [preferences, setPreferences] = useState(false);
   const [preferencesAt, setPreferencesAt] = useState<string | null>(null);
   const desktop = inDesktop();
@@ -108,11 +123,14 @@ function Window() {
       saveAs: (path) => void saveRef.current({ path }),
       closeRequested: (quitting) => void askRef.current(quitting),
       menu: (action) => {
+        // Nothing opens over a dialog, or takes the page from under one half filled in.
+        if (behindADialog() && !['save', 'undo', 'redo'].includes(action)) return;
         if (action === 'find') setPalette(true);
         else if (action === 'shortcuts') setShortcuts(true);
         else if (action === 'preferences') setPreferences(true);
         else if (action === 'save') void saveRef.current();
         else if (action === 'undo') undoRef.current();
+        else if (action === 'redo') redoRef.current();
         else if (action === 'new-file') emptyRef.current();
         else if (action === 'find-data') {
           openFind(() => {
@@ -164,7 +182,7 @@ function Window() {
     if (!desktop || !isWindows()) return;
     const onKey = (e: KeyboardEvent) => {
       const item = menuItemFor(e);
-      if (!item || (item === 'undo' && typing(e.target))) return; // the text box undoes its own typing
+      if (!item || ((item === 'undo' || item === 'redo') && typing(e.target))) return; // the text box undoes its own typing
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) void chooseMenuItem(item).catch((error: unknown) => say(error instanceof Error ? error.message : String(error), 'danger'));
@@ -178,16 +196,20 @@ function Window() {
       // ? opens the shortcuts, as the side column shows, except where it is typed (#279).
       if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) {
         e.preventDefault();
+        if (behindADialog()) return;
         setShortcuts(true);
         return;
       }
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === 'k') {
+      if (key === 'k' && (palette || !behindADialog())) {
         e.preventDefault();
         learnt('find');
         setPalette((open) => !open);
-      } else if (key === 'f' && !e.shiftKey && workspace === 'data' && file && !document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+      } else if (behindADialog() && (key === 'k' || key === ',' || key === '/' || (key === 'o' && !desktop) || byKey[key])) {
+        // The key does nothing, rather than what the browser has it for.
+        e.preventDefault();
+      } else if (key === 'f' && !e.shiftKey && workspace === 'data' && file && !behindADialog()) {
         e.preventDefault();
         openFind(() => setFinding(true));
       } else if (!desktop && key === 'o') {
@@ -207,6 +229,9 @@ function Window() {
         // Where the shell's Edit menu has taken the key it does not come here.
         e.preventDefault();
         undoRef.current();
+      } else if (((key === 'z' && e.shiftKey) || (key === 'y' && !isMac)) && !typing(e.target)) {
+        e.preventDefault();
+        redoRef.current();
       } else if (!desktop && key === '/') {
         e.preventDefault();
         setShortcuts(true);
@@ -219,11 +244,11 @@ function Window() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setWorkspace, setFinding, openFile, desktop, workspace, file]);
+  }, [setWorkspace, setFinding, openFile, desktop, workspace, file, palette]);
 
   return (
     <>
-      <Shell onPalette={() => setPalette(true)} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
+      <Shell onPalette={() => setPalette(true)} onOpenFile={openFile} onRemoved={() => setRemoved(true)} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)}>
         {(loading || engineState === 'failed') && <EngineWait />}
         {!loading && (
           // Out of sight and not gone when the engine will not start: a note half written is still there after "Try again".
@@ -232,7 +257,8 @@ function Window() {
           </div>
         )}
       </Shell>
-      <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)} />
+      <CommandPalette open={palette} onOpenChange={setPalette} onOpenFile={openFile} onRemoved={() => setRemoved(true)} onShortcuts={() => setShortcuts(true)} onPreferences={() => setPreferences(true)} />
+      {removed && <RemovedFiles onClose={closeRemoved} />}
       <TooBigDialog />
       <NotSavedDialog />
       <TableChoiceDialog />
@@ -282,6 +308,11 @@ export function App({ engine }: { engine?: Engine }) {
 function undoTyping(box: HTMLElement) {
   const key = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: !isMac, metaKey: isMac, bubbles: true, cancelable: true });
   if (box.isContentEditable ? box.dispatchEvent(key) : true) document.execCommand('undo');
+}
+
+/** Whether a dialog is open over the page. What drops down from a button is not one. */
+function behindADialog(): boolean {
+  return document.querySelector(':is([role="dialog"], [role="alertdialog"]):not([data-radix-popper-content-wrapper] *)') !== null;
 }
 
 function typing(target: EventTarget | null): boolean {

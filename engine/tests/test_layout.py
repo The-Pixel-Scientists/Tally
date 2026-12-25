@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Tables laid out for people to read (layout.py): what is not a case is not
+counted as one, and nothing that could be a case is lost."""
+
+import csv
+import datetime as dt
+import io
+
+import openpyxl
+import pytest
+
+from tally_engine import layout, readers, textfiles
+from tally_engine.datasets import maybe_dates, read_upload
+
+HEAD = ["ID", "Region", "Age", "Score", "Visited"]
+CASES = [[f"P{i:02d}", ["North", "South"][i % 2], 20 + i, 50.5 + i * 0.7, dt.date(2025, 3, 1 + i % 28)] for i in range(1, 31)]
+SUM = ["Total", None, None, round(sum(r[3] for r in CASES), 1), None]
+
+
+@pytest.fixture(params=["xlsx", "csv", "pasted"])
+def opened(tmp_path, request):
+    """A sheet saved as a workbook, as CSV, or copied, and read."""
+    def read(rows, merged=()):
+        kind = "xlsx" if merged else request.param
+        if kind == "xlsx":
+            book = openpyxl.Workbook()
+            for r in rows:
+                book.active.append(r)
+            for m in merged:
+                book.active.merge_cells(m)
+            book.save(tmp_path / "a.xlsx")
+            df, _, details = read_upload(str(tmp_path / "a.xlsx"), "a.xlsx")
+            return maybe_dates(df), details.get("notes") or []
+        said = [["" if c is None else c.isoformat() if isinstance(c, dt.date) else c for c in r] for r in rows]
+        text = io.StringIO(newline="")
+        csv.writer(text, delimiter="," if kind == "csv" else "\t").writerows(said)
+        if kind == "pasted":
+            df, _, notes = readers.read_pasted(text.getvalue())
+            return maybe_dates(df), notes
+        (tmp_path / "a.csv").write_text(text.getvalue(), encoding="utf-8", newline="")
+        df, _, details = read_upload(str(tmp_path / "a.csv"), "a.csv")
+        return maybe_dates(df), details.get("notes") or []
+    return read
+
+
+def test_a_total_and_a_note_at_the_foot_are_no_cases(opened):
+    want, none = opened([HEAD, *CASES])
+    got, notes = opened([HEAD, *CASES, SUM, [None] * 5, ["Note: scores are out of 100."] + [None] * 4, ["Collected by the clinic between March and May."] + [None] * 4])
+    assert got.equals(want) and list(got.dtypes) == list(want.dtypes) and not none
+    assert notes == ["Row 32 only sums up the rows above it, so it is not counted as a case.", "The 2 lines under the table are not counted as cases. The first says “Note: scores are out of 100.”"]
+
+
+def test_a_title_above_and_an_average_below(opened):
+    mean = ["Average", None, 35.5, round(sum(r[3] for r in CASES) / 30, 2), None]
+    got, notes = opened([["Clinic audit"] + [None] * 4, [None] * 5, HEAD, *CASES, SUM, mean])
+    assert len(got) == 30 and got["Age"].sum() == 1065
+    assert "Rows 34 and 35 only sum up others, so they are not counted as cases." in notes
+
+
+def test_a_total_under_each_group_and_one_for_all(opened):
+    rows, over = [["Region", "Branch", "Sales"]], []
+    for region, some in (("North", [5, 7, 9]), ("South", [4, 4]), ("East", [1, 2, 3, 4])):
+        rows += [[region, f"{region} {i}", s] for i, s in enumerate(some)] + [[f"{region} total", None, sum(some)]]
+        over += some
+    got, notes = opened([*rows, ["Grand total", None, sum(over)]])
+    assert got["Sales"].tolist() == over and notes == ["Rows 5, 8, 13 and 14 only sum up others, so they are not counted as cases."]
+
+
+@pytest.mark.parametrize("row", [
+    ["Total", None, None, 1234.5, None],                    # does not add up
+    ["P31", "North", 30, None, None],                       # a case with little in it
+    ["P31", "Total", 35, 60.0, dt.date(2025, 3, 2)],
+    ["Average", "North", 35, 60.0, None],
+])
+def test_what_could_be_a_case_is_kept(opened, row):
+    got, notes = opened([HEAD, *CASES, row])
+    assert len(got) == 31 and not notes
+
+
+def test_answers_in_words_like_these_are_kept(opened):
+    rows = [[i, ["Average", "Good", "Total rubbish", "Overall fine", "Mean"][i % 5], 1 + i % 5, 1 + (i * 3) % 5] for i in range(1, 41)]
+    got, notes = opened([["No", "Service", "Q1", "Q2"], *rows])
+    assert len(got) == 40 and not notes
+    # and the third row of a numbered list, where one and two make three
+    got, notes = opened([["No", "Word", "Q1"], [1, "Bill", 4], [2, "Sum", 4], [3, "Total", 5], [4, "Tax", 1]])
+    assert len(got) == 4 and not notes
+
+
+def test_a_cell_merged_down_the_sheet_speaks_for_every_row_it_covers(opened):
+    rows = [["Region", "Branch", "Sales"], ["North", "A", 5], [None, "B", 7], [None, "C", 9], ["North total", None, 21], ["South", "D", 4], [None, "E", None], [3, "F", 1], [None, "G", 2]]
+    got, notes = opened(rows, merged=["A2:A4", "A6:A7", "A8:A9"])
+    assert got["Region"].tolist() == ["North"] * 3 + ["South"] * 2 + [3, 3] and got["Sales"].tolist()[:4] == [5, 7, 9, 4]
+    assert notes == ["Row 5 only sums up the rows above it, so it is not counted as a case.", "Cells merged down the sheet, in Region, are given in every row they cover."]
+
+
+def test_formulas_with_no_answer_saved_are_said_and_gaps_are_no_variables(opened):
+    rows = [["Donor", None, "Gift", "Aid"], *([f"D{i}", None, 10 + i, f"=C{i + 2}*0.25"] for i in range(12)), ["Total", None, "=SUM(C2:C13)", None]]
+    got, notes = opened(rows, merged=["F1:F2"])
+    assert list(got.columns) == ["Donor", "Gift", "Aid"] and len(got) == 12 and got["Aid"].isna().all()
+    assert notes[-1].startswith("12 formulas have no answer saved in the file")
+
+
+def test_a_formula_that_answers_with_nothing_is_no_gap():
+    cell = lambda t, v: f'<c r="B{t}"{" t=" + chr(34) + "str" + chr(34) if v is None else ""}><f>IF(A{t}="","",A{t})</f><v></v></c>'
+    said = lambda *cells: layout.looks_in_sheet(io.BytesIO("".join(cells).encode()))[1]
+    assert said(cell(2, None), '<c t="str" r="B3" s="1"><f>A3</f><v/></c>') == [] and said(cell(2, None), cell(4, 0)) == [4]
+
+
+def test_a_row_with_a_value_too_many_is_said_by_its_own_line():
+    text = "Audit\n\nid,a,b\n" + "".join(f"P{i},{i},2\n" for i in range(1, 9)) + "P9,1,2,3\nTotal,36,16\n"
+    with pytest.raises(textfiles.ReadError, match="Line 12 of that file"):
+        textfiles.look_at_text(text).read()
+
+
+def test_a_column_with_a_heading_or_an_answer_is_kept(opened):
+    got, _ = opened([["A", None, None, "B"], [1, None, None, 2], [3, None, 7, 4], [5, None, None, 6]])
+    assert got.shape == (3, 3) and got.iloc[1, 1] == 7
+
+
+def test_an_opendocument_sheet_is_read_the_same_way(tmp_path):
+    import pandas as pd
+
+    rows = [HEAD[:4], *[r[:4] for r in CASES], SUM[:4], [None] * 4, ["Source: the clinic's own records."] + [None] * 3]
+    table = "".join("<table:table-row>" + "".join("<table:table-cell/>" if c is None else f'<table:table-cell office:value-type="float" office:value="{c}"/>' if isinstance(c, (int, float)) else f'<table:table-cell office:value-type="string"><text:p>{c}</text:p></table:table-cell>' for c in r) + "</table:table-row>" for r in rows)
+    import zipfile
+    with zipfile.ZipFile(tmp_path / "a.ods", "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
+        z.writestr("content.xml", '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="S">' + table + "</table:table></office:spreadsheet></office:body></office:document-content>")
+    df, _, details = read_upload(str(tmp_path / "a.ods"), "a.ods")
+    assert len(df) == 30 and pd.api.types.is_numeric_dtype(df["Score"]) and len(details["notes"]) == 2
+
+
+def test_a_long_file_is_read_as_it_stands(monkeypatch):
+    monkeypatch.setattr(layout, "MOST", 25)
+    text = "\n".join(["a,b", *(f"x{i},{i}" for i in range(30)), f"Total,{sum(range(30))}"])
+    assert len(textfiles.look_at_text(text).read()) == 31
+
+
+def test_a_file_that_cannot_be_read_to_its_end_is_not_written_out_again():
+    text = "a,b,c\n" + "".join(f"x{i},{i},1\n" for i in range(9)) + "Total,36,9\n\"never closed,1,2\n" + "y,1,2\n" * 40000
+    assert textfiles.look_at_text(text).notes == []

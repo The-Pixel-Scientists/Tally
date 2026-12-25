@@ -8,6 +8,7 @@ import type { FormEvent } from 'react';
 
 import { Button } from '../fairfold/Button.tsx';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
+import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
 import type { DataFile, Variable } from '../engine/types.ts';
 import { useRefused } from '../ui/Refused.tsx';
@@ -16,6 +17,7 @@ import { plural, t } from '../i18n/index.ts';
 
 export function FolderDialog({ file, variables, onClose }: { file: DataFile; variables: Variable[]; onClose: () => void }) {
   const { transform } = useStore();
+  useStay(onClose);
   const id = useId();
   const now = new Set(variables.map((v) => v.folder ?? ''));
   const [folder, setFolder] = useState(now.size === 1 ? [...now][0]! : '');

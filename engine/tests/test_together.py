@@ -151,7 +151,7 @@ def test_scores_are_not_saved_beside_cases_that_changed_meanwhile(client, files,
 
 
 def test_a_result_for_a_file_deleted_meanwhile_leaves_nothing_behind(client, store, file_id, monkeypatch, files):
-    ask = saver(monkeypatch, lambda: files.delete(file_id))
+    ask = saver(monkeypatch, lambda: files.remove(file_id))
     ask["spec"]["options"]["save"] = False
     assert client.post(f"/files/{file_id}/run", json=ask).status_code == 404
     assert not store.list(f"files/{file_id}")
@@ -164,7 +164,7 @@ def test_a_file_deleted_as_a_result_is_kept_goes_whole(client, store, file_id, m
     write, others = Files.add_to_output, []
 
     def slowly(self, fid, *rest):
-        others.append(threading.Thread(target=files.delete, args=(fid,)))
+        others.append(threading.Thread(target=files.remove, args=(fid,)))
         others[0].start()
         others[0].join(0.3)
         write(self, fid, *rest)

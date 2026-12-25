@@ -14,6 +14,11 @@ Layout inside the folder:
   files/<id>/check.json     the data check's last answer
   files/<id>/undo/...       the description, and the data if it changed,
                             as they were before the last change
+  files/<id>/redo/...       the same as they were before an undo; gone at
+                            the next change
+  removed/<id>/...          a file the person removed, whole, with gone.json
+                            saying when; deleted a week later, or when
+                            they say so
   staging/<upload id>/...   a file on its way in; cleared at each start
   locks/...                 empty files, held while something is changed, so
                             that two changes at once take turns (hold)
@@ -26,7 +31,7 @@ system's usual place for an application's data (platformdirs):
   Linux     ~/.local/share/Tally/engine  ($XDG_DATA_HOME if set)
 
 Nothing is deleted behind the person's back: a file stays until they
-delete it. Every write goes to a ".part" file of its own first and is then
+remove it. Every write goes to a ".part" file of its own first and is then
 moved into place, so a crash mid-write leaves the old copy whole, and two
 writes at once leave one or the other and never a mixture. It is put on the
 disk itself before it is moved (settle), so a power cut does no more.
@@ -257,6 +262,13 @@ class LocalStore:
         p = self._path(key)
         return p.stat().st_size if p.is_file() else None
 
+    def changed(self, key: str) -> dt.datetime:
+        """When a file or folder was last written to; now, if it is not there."""
+        try:
+            return dt.datetime.fromtimestamp(self._path(key).stat().st_mtime, dt.timezone.utc)
+        except OSError:
+            return dt.datetime.now(dt.timezone.utc)
+
     def list(self, prefix: str) -> list[str]:
         base = self._path(prefix.rstrip("/")) if prefix.strip("/") else self.dir
         if not base.is_dir():
@@ -307,6 +319,19 @@ class LocalStore:
             finally:
                 tmp.unlink(missing_ok=True)
         return True
+
+    def move_folder(self, src: str, dst: str) -> None:
+        """A folder and all in it, to another place in the store."""
+        a, b = self._path(src), self._path(dst)
+        if not a.is_dir():
+            return
+        b.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            _patiently(lambda: a.rename(b))
+        except PermissionError:         # Windows, while something in it is being read: all of it is copied, and what can go goes
+            for key in self.list(src):
+                self.keep_copy(key, dst + key[len(src):])
+            self.delete_prefix(src)
 
     def local_path(self, key: str) -> Path:
         """Where the file is on disk, to read it in place."""

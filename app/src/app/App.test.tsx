@@ -48,6 +48,17 @@ describe('Tally', () => {
     expect(screen.getByText('Recorded answers')).toBeTruthy();
   });
 
+  it('keeps the typing in the command palette when a dialog on its way out puts the keyboard elsewhere', async () => {
+    const user = userEvent.setup();
+    start();
+    const change = await screen.findByRole('button', { name: 'Change' });
+    await user.keyboard('{Control>}k{/Control}');
+    const search = await screen.findByRole('combobox');
+    expect(document.activeElement).toBe(search);
+    act(() => change.focus());
+    expect(document.activeElement).toBe(search);
+  });
+
   it('finds an analysis from the command palette and draws its dialog', async () => {
     const user = userEvent.setup();
     start();
