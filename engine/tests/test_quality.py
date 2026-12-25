@@ -630,3 +630,9 @@ def test_the_totals_of_a_few_teams_are_numbers():
 
     totals = pd.Series([31, 36, 43, 27, 31, 36, 29, 40, 31, 27, 43, 36, 29, 31.0])
     assert guess_measure(totals, "number", 0, said="Total") == "scale" and guess_measure(totals, "number", 0, said="Group code") == "ordinal"
+
+
+def test_when_a_lease_ends_may_be_years_ahead():
+    day = lambda y: pd.Timestamp(y, 3, 1)
+    df = pd.DataFrame({"Lease_end": [day(2031), day(2140), day(2026), day(2024)], "Visited": [day(2131), day(2025), day(2026), day(2024)]})
+    assert [(i["name"], i["note"]) for i in run(df)["odd_dates"]["vars"]] == [("Visited", "1 date more than a year ahead")]

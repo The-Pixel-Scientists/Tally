@@ -14,7 +14,7 @@ from .. import survey
 from ..happened import control_of, happened_of, told_of
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words
-from ..results import (Result, in_step, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
+from ..results import (Result, in_step, like_a_year, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, format_value, histogram, listed, rain_chart, rare_chart, rare_gap, rare_in_words, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
@@ -468,7 +468,8 @@ def descriptives(ctx, slots, o):
         r = rows[0]
         others = [x for x in rows[1:] if x.get("n")]
         fig = lambda r: in_step([r["sd"]], [r["mean"]])
-        res.plain(f"On average, {r['variable']} was {fig(r)(r['mean'])}, over {fmt_n(r['n'])} cases with an answer."
+        told_as = f"{r['mean']:.0f}" if like_a_year(r["mean"]) and r["sd"] and r["sd"] >= 1 else fig(r)(r["mean"])          # in 2013, and not 2013.38
+        res.plain(f"On average, {r['variable']} was {told_as}, over {fmt_n(r['n'])} cases with an answer."
                   + (f" {others[0]['variable']} was {fig(others[0])(others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
                   + (f" Added together, that is {fmt_num(r['sum'], 0 if float(r['sum']).is_integer() else 2)}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))

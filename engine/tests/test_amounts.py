@@ -692,3 +692,17 @@ def test_grams_and_their_share():
 def test_how_late_a_train_was():
     table, unit = amounts.read(["On time", "12 late", "+5", "3 early", "Cancelled"], "Delay")
     assert unit == "minutes" and table == {"On time": 0, "12 late": 12, "+5": 5, "3 early": -3}
+
+
+def test_weeks_and_days_as_midwives_write_them():
+    assert amounts.read(["37+6", "41+5", "38+0"], "Gestation") == ({"37+6": 37 + 6 / 7, "41+5": 41 + 5 / 7, "38+0": 38.0}, "weeks")
+    assert amounts.read(["37/40", "38+2/40", "41"], "GA at birth") == ({"37/40": 37.0, "38+2/40": 38 + 2 / 7, "41": 41.0}, "weeks")
+    assert amounts.read(["37w6d", "38w", "40w1d"], "Gestation")[1] == "weeks"
+    assert not amounts.a_guess("37+6") and amounts.a_guess("20+")
+    assert amounts.read(["1+1", "2+0", "0+3"], "Parity") is None
+
+
+def test_full_time_among_the_parts_of_one_and_time_added_on():
+    assert amounts.read(["1.0", "0.6", "FT", "0.8"], "FTE") == ({"1.0": 1.0, "0.6": 0.6, "FT": 1.0, "0.8": 0.8}, "")
+    assert amounts.read(["FT", "PT", "Bank"], "Contract") is None
+    assert amounts.read(["45+2'", "12'", "90+3'"], "Minute") == ({"45+2'": 47.0, "12'": 12.0, "90+3'": 93.0}, "minutes")

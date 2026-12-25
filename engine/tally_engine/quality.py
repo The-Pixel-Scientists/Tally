@@ -29,7 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import amounts, counted, dated, published, studies
+from . import amounts, counted, dated, personal, published, studies
 from .datasets import TICK_BOX, apply_missing, clean_name, code_key, json_value, one_answer, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -667,6 +667,8 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     return sorted(found)
 
 
+# Dates that are meant to be years ahead: when a lease or a warranty ends, or a loan is paid off
+_STILL_TO_COME = re.compile(r"\b(ends?|ending|expir\w+|due|renewals?|matur\w+|until|valid (to|till)|best before|use by|target|retire\w*|review|break|warranty|deadline|planned|forecast|next|completion)\b", re.I)
 _HEIGHT = re.compile(r"(?<![a-z])(heights?|how tall|stature)(?![a-z])", re.I)
 
 
@@ -709,6 +711,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     no_year: list[dict] = []
     any_way: list[dict] = []
     tall: list[dict] = []
+    whose: list[dict] = []                      # what says who people are
     letters: set[str] = set()                   # the answers of the ratings cut to their first letters, SA and SD
     short_of: dict[str, list[str]] = {}
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
@@ -741,6 +744,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
+        some = s.iloc[:: max(1, have // 2000)].unique()
+        if kind == "text" or kind == "number" and abs(float(some[0])) >= 1e8 and float(some[0]).is_integer():
+            told = personal.kind(personal.said(v), [str(x) if kind == "text" else f"{float(x):.0f}" for x in some], have)
+            if told:
+                whose.append({"name": name, "note": told[0], "_alone": told[1]})
+        elif kind == "date" and personal.born(personal.said(v)):
+            whose.append({"name": name, "note": "dates of birth", "_alone": False})
         if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and (v.get("values") or TICK_BOX) == TICK_BOX):
             ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
         elif distinct == 1 and n > 1:
@@ -896,9 +906,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 either.append({"name": name, "note": f"read as {_day(when.min())} to {_day(when.max())}"})
             if len(when):
                 early = int((when < pd.Timestamp(1900, 1, 1)).sum())
-                late = int((when > pd.Timestamp(today) + pd.Timedelta(days=366)).sum())
+                to_come = _STILL_TO_COME.search(f"{v.get('label') or ''} {name}".replace("_", " ")) is not None
+                late = int((when > pd.Timestamp(today) + pd.Timedelta(days=366 * (150 if to_come else 1))).sum())
                 if early or late:
-                    bits = ([f"{_n(early, 'date')} before 1900"] if early else []) + ([f"{_n(late, 'date')} more than a year ahead"] if late else [])
+                    ahead = "150 years" if to_come else "a year"
+                    bits = ([f"{_n(early, 'date')} before 1900"] if early else []) + ([f"{_n(late, 'date')} more than {ahead} ahead"] if late else [])
                     dates.append({"name": name, "note": " and ".join(bits)})
 
     out = []
@@ -1063,6 +1075,16 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             either, fix={"label": "Swap day and month", "op": "swap_dates", "args": {"vars": [i["name"] for i in either]}}))
     if dates:
         out.append(_finding("odd_dates", "look", "Dates that look wrong", f"{_n(len(dates), 'date variable')} {'holds' if len(dates) == 1 else 'hold'} dates before 1900 or more than a year from now.", dates))
+    if named := [i["name"] for i in whose if i["_alone"]]:
+        one, left = len(named) == 1, sorted({i["note"] for i in whose if not i["_alone"]})
+        written = [i for i in written if i["name"] not in named]
+        out.append(_finding(
+            "who_people_are", "note", "Details that say who people are",
+            f"{_n(len(named), 'variable')} {'says' if one else 'say'} who somebody is. Nothing leaves this computer unless you send it, but a copy of the file or a saved project takes {'it' if one else 'them'} along. "
+            "A code can stand in place of each answer, the same code wherever the same answer comes back. "
+            f"Join any other files to this one first, as they could not be matched by {'it' if one else 'them'} afterwards."
+            + (f" The {_list(left)} are left as they are, and beside other answers they can tell who somebody is too: make ages or areas from them, and then delete them." if left else ""),
+            whose, fix={"label": "Put codes in their place", "op": "codes_for_people", "args": {"vars": named}}))
     if written:
         one = len(written) == 1
         out.append(_finding(

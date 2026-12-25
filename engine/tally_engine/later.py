@@ -185,6 +185,9 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
                 out.typed[names.get(n, n)] = out.typed.get(names.get(n, n), 0) + cases
                 out.own.add(names.get(n, n))
             continue
+        if op == "codes_for_people" and not o.get("key"):       # a project does not hold what the codes were made with, so nobody can be told by them
+            out.sure = False
+            continue
         after = steps[at + 1:]
         first = lambda name, what: (here.get(_name_now(after, name)) or {}).get(what)  # noqa: B023 (used in this turn only)
         said = _said(o)

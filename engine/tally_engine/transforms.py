@@ -14,11 +14,12 @@ from __future__ import annotations
 import collections
 import copy
 import re
+import secrets
 
 import numpy as np
 import pandas as pd
 
-from . import amounts, beginnings, cells, counted, dated, duck, later, opentext, published, studies, survey, syntax, textfiles, ticks, waves
+from . import amounts, beginnings, cells, counted, dated, duck, later, opentext, personal, published, studies, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -2012,6 +2013,29 @@ def first_part(meta, df, o):
     return {"df": out, "known": known, "say": " ".join(said)}
 
 
+def codes_for_people(meta, df, o):
+    """A code in place of each name, email address or phone number: the same
+    one for the same answer in a variable, and nothing in it of whose it is
+    (personal.codes)."""
+    names, info = _need(meta, o.get("vars")), _vars(meta)
+    if not names or any(info[n]["type"] == "date" for n in names):
+        raise Problem("Choose the variables that say who people are, such as a name or an email address. A date cannot take a code.")
+    key = str(o.get("key") or secrets.token_hex(16))
+    out, known, given = df.copy(), {}, 0
+    for n in names:
+        have = df[n][~missing_mask(df[n], info[n])].dropna()
+        have = have[have.astype(str).str.strip().ne("")]
+        told = {a: f"{a:.0f}" if isinstance(a, (int, float)) and float(a).is_integer() else str(a) for a in have.unique()}
+        made = personal.codes(told.values(), f"{key} {n}")
+        out[n] = have.map(lambda a: made[told[a]]).reindex(df.index).astype(object)  # noqa: B023 (used in this turn only)
+        known[n] = {"values": {}, "missing": [], "measure": "nominal"}
+        given += len(set(made.values()))
+    if not given:
+        raise Problem("There is nothing in those variables to put a code in place of.")
+    return {"df": out, "known": known, "settled": {"key": key},
+            "say": f"{given:,} code{'s' if given != 1 else ''} put in place of what {_listed(names, 'and')} held. The same answer has the same code, and results already in the Report keep what they show."}
+
+
 def swap_dates(meta, df, o):
     """Give each date its day for its month and its month for its day: for
     dates typed one way round and read the other."""
@@ -2415,7 +2439,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "first_part": first_part, "codes_for_people": codes_for_people, "study_effects": study_effects, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "averages": averages, "syntax": syntax.use,
@@ -2423,7 +2447,7 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "as_dates", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between", "age", "first_part", "codes_for_people"}
 
 
 def _named(value) -> list[str]:

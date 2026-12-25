@@ -911,7 +911,7 @@ def a_guess(said: str) -> bool:
     """Whether what near made of it is as near as can be: 10-15 units, 20+ hours, about 6 miles. Not 9:00-17:30."""
     if (m := _TWO_GRADES.match(said)) and m[1] >= m[2]:                     # 7-6, two grades
         return False
-    return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+|\d.* (?:or|and) (?:more|over)$|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
+    return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+(?!\s?\d)|\d.* (?:or|and) (?:more|over)$|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
 
 
 def near(table: dict[str, float], plain: list[str], unit: str) -> dict[str, float]:
@@ -973,6 +973,38 @@ def _so_late(answers: list[str]):
     return found | dict.fromkeys(at_nought, 0.0), "minutes"
 
 
+_CARRIED = re.compile(r"\b(gestations?|gestational|GA|EGA|POG|weeks pregnant)\b", re.I)
+_WEEKS_AND_DAYS = re.compile(r"^(\d{1,2})\s?(?:w(?:ee)?ks?|w)?(?:\s?\+?\s?([0-6])\s?(?:/7|d(?:ays?)?)?)?(?:\s?/\s?40)?$", re.I)
+_BOTH_WRITTEN = re.compile(r"\+|/40|\dw|\d w", re.I)
+
+
+def _weeks_carried(answers: list[str]):
+    """37+6 as midwives write it, 38+2/40 and 40w1d: weeks, with the days as a part of one."""
+    found = {a: int(m[1]) + int(m[2] or 0) / 7 for a in answers if (m := _WEEKS_AND_DAYS.match(a)) and (_BOTH_WRITTEN.search(a) or a.isdigit() and len(a) < 3)}
+    return (found, "weeks") if any(_BOTH_WRITTEN.search(a) for a in found) and all(3 <= n <= 45 for n in found.values()) else None
+
+
+_A_MINUTE = re.compile(r"\b(min(ute)?s?|goal time|time of goal|scored)\b", re.I)
+_ADDED_ON = re.compile(r"^(45|90|105|120)\s?\+\s?(\d{1,2})\s?(?:['\u2019\u2032]|mins?)?$")
+
+
+def _time_added(answers: list[str]):
+    """90+3, of a match: three minutes into the time added on."""
+    found = {a: float(m[1]) + float(m[2]) for a in answers if (m := _ADDED_ON.match(a))}
+    return (found | {a: float(m[1]) for a in answers if (m := re.match(r"^(\d{1,3})\s?(?:['\u2019\u2032]|mins?)?$", a))}, "minutes") if found else None
+
+
+_FULL_TIME = re.compile(r"\b(f\.?t\.?e|w\.?t\.?e|(full|whole)[- ]?time equivalents?)\b", re.I)
+_ALL_OF_ONE = re.compile(r"f\.?/?t\.?|(full|whole)[- ]?time", re.I)
+
+
+def _full_time(answers: list[str]):
+    """FT beside 0.6, under FTE: the whole of one."""
+    whole = [a for a in answers if _ALL_OF_ONE.fullmatch(a)]
+    parts = {a: float(a) for a in answers if re.match(r"^[01]?(?:\.\d+)?$", a) and a}
+    return (parts | dict.fromkeys(whole, 1.0), "") if whole and parts else None
+
+
 _A_SHARE = re.compile(r"^(\d[\d,]*)\s*(?:/|of|out of)\s*(\d[\d,]*)\s*(?:\(|=|:|-)?\s*(\d+(?:\.\d+)?)\s?%\)?$", re.I)
 
 
@@ -1017,8 +1049,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_pence, *ways)
     if any(_BARE.match(a) for a in plain):
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
-    if _LATE.search(label):
-        ways = (_so_late, *ways)
+    for heading, way in ((_LATE, _so_late), (_CARRIED, _weeks_carried), (_A_MINUTE, _time_added), (_FULL_TIME, _full_time)):
+        if heading.search(label):
+            ways = (way, *ways)
     if _MILEAGE.search(label):
         ways = (lambda some: (far := _mileage(some)) and (far[0], "km") if re.search(r"\b(km|kms|kilomet\w+)\b", label, re.I) else _mileage(some), *ways)
     if _IN_MILLIONS.search(label):
