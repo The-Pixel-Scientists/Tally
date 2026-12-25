@@ -548,4 +548,8 @@ it('writes years with no comma, and the count of cases with its own', () => {
   expect(words.join(' ')).not.toMatch(/\d,\d/);
   expect(describeChart(chart)).toBe('Means of 1965.17 and 1984.56 over 1,960 cases, from 1950 to 2019.');
   expect(chartTable(chart)!.rows[0]).toContain('1965.17');
+  // The other axis keeps its commas, 2,000 among them.
+  const points = { kind: 'scatter', title: 'Visits by year', x_label: 'Year', y_label: 'Visits', years: [1990, 2020], points: [[1990, 0], [2005, 2000], [2020, 4000]] } as unknown as Chart;
+  const ticks = [...drawChart(points, { theme: palette, width: 640, document }).svg!.querySelectorAll('text')].map((e) => e.textContent!);
+  expect(ticks).toEqual(expect.arrayContaining(['2000', '2,000', '4,000']));
 });

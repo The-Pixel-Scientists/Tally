@@ -52,7 +52,11 @@ function cap(rows: string[][], what: string): { rows: string[][]; note?: string 
 /** The chart's figures as a table. */
 export function chartTable(chart: Chart): ChartTable | null {
   const table = tableOf(chart);
-  return table && chart.years ? { ...table, rows: table.rows.map((r) => r.map((cell) => withYears(cell, chart.years))) } : table;
+  if (!table || !chart.years) return table;
+  // A column at a time: one that counts to 3,000 keeps its 2,000.
+  const said = table.rows.map((r) => r.map((cell) => withYears(cell, chart.years)));
+  const mixed = table.columns.map((_, j) => said.some((r) => /\d,\d{3}/.test(r[j] ?? '')));
+  return { ...table, rows: table.rows.map((r, i) => r.map((cell, j) => (mixed[j] ? cell : said[i]![j]!))) };
 }
 
 function tableOf(chart: Chart): ChartTable | null {

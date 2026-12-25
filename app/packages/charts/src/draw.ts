@@ -1645,6 +1645,15 @@ export function build(chart: Chart, palette: ChartTheme, width: number): Built {
   }
 }
 
+/** Years with no comma: an axis or a set of labels at a time, as the other axis may count to 3,000 by way of 2,000. */
+function withoutCommas(plot: Element, years: [number, number]) {
+  for (const group of new Set([...plot.querySelectorAll('text')].map((t) => t.parentElement!))) {
+    const words = [...group.querySelectorAll('text, tspan')].filter((w) => !w.childElementCount && w.textContent);
+    const said = words.map((w) => withYears(w.textContent!, years));
+    if (!said.some((s) => /\d,\d{3}/.test(s))) words.forEach((w, i) => (w.textContent = said[i]!));
+  }
+}
+
 /** Draws a chart from the engine's description. */
 export function drawChart(chart: Chart, { theme, width, document }: DrawOptions): Drawn {
   target = document;
@@ -1652,7 +1661,7 @@ export function drawChart(chart: Chart, { theme, width, document }: DrawOptions)
     const built = build(chart, theme, width);
     if (built.plot) {
       built.plot.setAttribute('role', 'img');
-      if (chart.years) for (const word of built.plot.querySelectorAll('text, tspan')) if (!word.childElementCount && word.textContent) word.textContent = withYears(word.textContent, chart.years);
+      if (chart.years) withoutCommas(built.plot, chart.years);
       // Plot labels its mark groups for its own use; on a plain group the label is not allowed, and the picture is named as a whole.
       for (const g of built.plot.querySelectorAll('g[aria-label]')) if (!g.hasAttribute('role')) g.removeAttribute('aria-label');
       built.plot.setAttribute('aria-label', `${chart.title}. ${describeChart(chart)}`);
