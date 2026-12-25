@@ -1705,10 +1705,15 @@ def as_numbers(meta, df, o):
     names = [n for n in asked if _vars(meta)[n]["type"] == "text"]
     if not names and not (asked and all(_vars(meta)[n]["type"] == "number" for n in asked)):          # numbers already, as the file opens now, are left so
         raise Problem("Choose the text variables to read as numbers.")
-    out, known, lost, past = df.copy(), {}, 0, []
+    out, known, lost, past, abroad = df.copy(), {}, 0, [], ""
     for n in names:
         nums = to_numbers(df[n])
         var = dict(_vars(meta)[n])
+        if signs := amounts.currencies(df[n].dropna().unique()):            # €20 and £20 would both be 20, so which is which is kept
+            beside = free_name(f"{n[:55]}_currency", list(out.columns))
+            out[beside] = df[n].map(signs).astype(object)
+            known[beside] = {"label": clean_name(f"Currency of {var.get('label') or n}", 400), "measure": "nominal"}
+            abroad += f" {var.get('label') or n} is in {' and '.join(sorted(set(signs.values())))}, and {beside} says which each one is. Nothing was exchanged, so add up or average one currency at a time."
         units = as_amounts(df[n], f"{var.get('label') or ''} {n}") if nums.notna().sum() < df[n].notna().sum() else None
         if units is not None and units[0].notna().sum() > nums.notna().sum():
             nums = units[0]
@@ -1736,7 +1741,7 @@ def as_numbers(meta, df, o):
         var.pop("measure", None)
         var.pop("decimals", None)
         known[n] = var
-    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers." + (f" Of the readings past a limit, {' and '.join(past)}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
+    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" Of the readings past a limit, {' and '.join(past)}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
 
 
 def split_pair(meta, df, o):

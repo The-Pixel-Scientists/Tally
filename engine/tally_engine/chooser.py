@@ -1008,7 +1008,8 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
     if not found:
         return None
-    return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average.",
+    return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average."
+            + (f" Some are in {' and some in '.join(money)}, and nothing is exchanged, so look at one currency at a time: a second variable will say which each is in." if (money := sorted(set(amounts.currencies(answers.dropna().unique()).values()))) else ""),
             "fix": {"op": "as_numbers", "vars": [v["name"]]}, "fix_label": f"Read {label} as numbers"}
 
 

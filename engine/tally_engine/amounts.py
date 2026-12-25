@@ -200,6 +200,9 @@ def _spans(answers: list[str]):
     used = {unit for parts in read.values() for _, unit in parts}
     if len(used) == 1:
         return {a: sum(n for n, _ in parts) for a, parts in read.items()}, f"{used.pop()}s"
+    if used == {"minute", "year"} and all(m[2].lower() in ("m", "y") for a in read for m in _SPAN.finditer(a)):          # 5y 8m
+        read = {a: [(n, "month" if u == "minute" else u) for n, u in parts] for a, parts in read.items()}
+        used = {"month", "year"}
     if used <= {"month", "year"}:
         return {a: sum(n * (12 if u == "year" else 1) for n, u in parts) for a, parts in read.items()}, "months"
     if used & {"month", "year"}:            # a month is no fixed number of days
@@ -226,6 +229,28 @@ def _stars(answers: list[str]):
         return None
     whole = {of for (_, of), a in zip(found.values(), found) if "☆" in a}
     return {a: float(n) for a, (n, _) in found.items()}, f"out of {whole.pop()}" if len(whole) == 1 else "stars"
+
+
+_SIGN = re.compile(r"^[-+\u2212(\s]*([£$€])")
+
+
+def currencies(answers) -> dict[str, str]:
+    """The sign on each amount of money, where they are not all in one
+    currency; empty where they are, or none has a sign."""
+    found = {a: m[1] for a in answers if isinstance(a, str) and (m := _SIGN.match(a))}
+    return found if len(set(found.values())) > 1 else {}
+
+
+_PENCE = re.compile(rf"^(-?){_N}\s?(?:p|pence)$", re.I)
+
+
+def _pence(answers: list[str]):
+    """22p, in pence; and in pounds where others are, as £1.20 is."""
+    small = {a: (-1 if m[1] else 1) * _number(m[2]) for a in answers if (m := _PENCE.match(a))}
+    pounds = {a: (-1 if m[1] else 1) * _number(m[3]) for a in answers if (m := _MONEY.match(a)) and m[2] == "£" and not m[4]}
+    if not small:
+        return None
+    return ({a: n / 100 for a, n in small.items()} | pounds, "£") if pounds else (small, "pence")
 
 
 def _money(answers: list[str]):
@@ -379,6 +404,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
+    if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I):         # 120p may be a book's pages
+        ways = (_pence, *ways)
     if _PACED.search(label) or any(re.search(r":\d\d\s*(min\w*)?\s*(/|per)", a) for a in plain[:20]):
         ways = (_pace, *(w for w in ways if w is not _clock))
     if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
