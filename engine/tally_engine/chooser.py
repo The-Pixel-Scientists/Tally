@@ -32,7 +32,7 @@ from . import amounts, counted, studies
 from .textfiles import a_count, amounts_to_add
 from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
-from .procedures import NUMBER_THEM, design_of_file, load_all, run
+from .procedures import NUMBER_THEM, a_question, design_of_file, load_all, run
 from .ratings import ends_in_words, in_order
 from .results import in_a_line
 
@@ -465,7 +465,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
 
     def label(n):
         said = variables[n].get("label") or n
-        return f"“{said}”" if "?" in said else said         # a question in the middle of a sentence
+        return f"“{said}”" if a_question(said) else said         # a question in the middle of a sentence
 
     out = []
 

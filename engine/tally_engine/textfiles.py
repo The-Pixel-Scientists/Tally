@@ -103,7 +103,9 @@ _ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|ou
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|unit (cost|value)|cost (each|price)|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
 _COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|baths|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|stock|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(on|in) (hand|stock|order)|left|ordered|delivered|returned|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$"
-                      r"|^\W*(?:(?:total|raw|bird|animal|plant|egg|cell|colony|head|max|maximum|peak)[ -]?)?(?:counts?|abundance|individuals)\W*$|^\W*(?:number|no|count)\.? (?:seen|counted|observed|caught|found|spotted|trapped|ringed)\W*$", re.I | re.M)
+                      r"|^\W*(?:(?:total|raw|bird|animal|plant|egg|cell|colony|head|max|maximum|peak)[ -]?)?(?:counts?|abundance|individuals)\W*$|^\W*(?:number|no|count)\.? (?:seen|counted|observed|caught|found|spotted|trapped|ringed)\W*$"
+                      r"|^\W*(?:(?:total|no|num|number|count)\.?(?: of)? )?(?:falls|incidents|accidents|errors|mistakes|complaints|(?:re)?admissions|deaths|births|injuries|crashes|collisions|defects|faults|breaches|episodes|seizures|relapses|attacks|fatalities|arrests|offences|siblings|offspring|"
+                      r"leaves|flowers|fruits|seeds|pods|eggs|wins|losses|draws|staff (?:planned|actual|present|on duty|on shift|rostered|needed))\W*$", re.I | re.M)
 
 
 def a_count(said: str) -> bool:
