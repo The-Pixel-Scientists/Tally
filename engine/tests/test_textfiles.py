@@ -302,3 +302,51 @@ def test_a_portable_spss_file_opens_and_says_what_it_lost(opened):
     got, meta = opened(portable, "t.por")
     assert got == {"VOTE": [1, 2, 1, None], "NAME": ["a", "b", "c", "d"]}
     assert meta["variables"][0]["label"] == "How they voted" and "missing codes as blanks" in notes(meta)
+
+
+def sheet(tmp_path, cells, heading="Date seen", name="s.xlsx"):
+    from openpyxl import Workbook
+
+    book = Workbook()
+    book.active.append(["Name", heading])
+    for i, v in enumerate(cells):
+        book.active.append([f"p{i}", v])
+    book.save(tmp_path / name)
+    df = datasets.read_upload(str(tmp_path / name), name)[0]
+    told: dict = {}
+    return datasets.maybe_dates(df, told).iloc[:, 1], textfiles.date_notes(told)
+
+
+DAYS = [dt.datetime(2025, 1, 1) + dt.timedelta(days=(i * 47) % 360) for i in range(40)]
+
+
+def test_a_sheet_that_mixes_dates_with_dates_typed_as_text_keeps_both(tmp_path):
+    """The cells that were real dates came in as missing, and nothing said so."""
+    got, notes = sheet(tmp_path, [d if i % 2 else f"{d.day}/{d.month}/{d.year}" for i, d in enumerate(DAYS)])
+    assert got.tolist() == DAYS and notes == []
+    got, notes = sheet(tmp_path, [(d - dt.datetime(1899, 12, 30)).days if i % 3 else d for i, d in enumerate(DAYS)])
+    assert got.tolist() == DAYS, "Excel's own number for a day"
+    got, notes = sheet(tmp_path, [d if i % 10 else "TBC" for i, d in enumerate(DAYS)])
+    assert got.isna().sum() == 4 and notes == ["“TBC” in “Date seen” is not a date, so it counts as missing."]
+    got, _ = sheet(tmp_path, [d if i % 2 else "not yet" for i, d in enumerate(DAYS)])
+    assert not pd.api.types.is_datetime64_any_dtype(got), "half words is no column of dates"
+
+
+def test_dates_excel_took_the_wrong_way_round_are_turned_back(tmp_path):
+    british = [dt.datetime(d.year, d.day, d.month) if d.day <= 12 else d.strftime("%d/%m/%Y") for d in DAYS]
+    got, (note,) = sheet(tmp_path, british)
+    assert got.tolist() == DAYS and "turned back" in note
+    american = [dt.datetime(d.year, d.day, d.month) if d.day <= 12 else d.strftime("%m/%d/%Y") for d in DAYS]
+    assert sheet(tmp_path, american)[0].tolist() == DAYS
+    firsts = [dt.datetime(2025, m, 1) for m in range(1, 13)] + ["31/12/2025", "28/02/2025"]
+    assert sheet(tmp_path, firsts)[0].tolist()[:12] == firsts[:12], "the first of each month is no sign of it"
+
+
+@pytest.mark.parametrize("heading, values, first", [
+    ("Date", [45800, 45803, 45900], "2025-05-23"), ("Interview_date", [20250523, 20250601, 20250602], "2025-05-23"),
+    ("When", [20250500 + i for i in range(1, 25)], "2025-05-01"), ("DOB", [18000, 25000, 31000], "1949-04-12"),
+    ("Raised to date", [45800, 45803, 45900], None), ("Income", [45800, 45803, 45900], None), ("ID", [20250523 + i for i in range(30)], None), ("Dates", [3, 4, 5], None),
+])
+def test_dates_held_as_numbers(heading, values, first):
+    got = textfiles.numbered_dates(heading, pd.Series(values))
+    assert (got is None) if first is None else got.iloc[0] == pd.Timestamp(first)

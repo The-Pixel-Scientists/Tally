@@ -14,6 +14,7 @@ from __future__ import annotations
 import codecs
 import collections
 import csv
+import datetime as dt
 import io
 import itertools
 import re
@@ -610,6 +611,59 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     return pd.to_datetime(made), way, lost
 
 
+FIRST_DAY = pd.Timestamp(1899, 12, 30)      # what Excel counts its days from
+_A_DATE = re.compile(r"(^|[^a-z])(dates?|dob)($|[^a-z])", re.I)
+
+
+def sheet_dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str], bool]:
+    """A sheet's column where only some of the cells are dates, as dates():
+    the rest typed as text, left as the day's number, or a word such as TBC.
+    None unless four in five of them are dates.
+
+    The last says whether the cells that are dates had the day and month
+    the wrong way round and were turned. Excel set to American dates takes
+    05/03/2026 for 3 May and leaves 13/03/2026 as text, and so does Excel
+    set to British ones the other way about. What is left behind is a column
+    whose dates all have a day up to the 12th and whose text never does."""
+    have = s.dropna()
+    real = have[have.map(lambda v: isinstance(v, dt.date))]           # a datetime is one too
+    typed = have[have.map(lambda v: isinstance(v, str))]
+    days = have[have.map(lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 10_000 <= v < 60_000)].astype("float64")
+    if not len(real) or not len(typed) and not len(days):
+        return None, "", [], False
+    out = pd.Series(pd.NaT, index=s.index, dtype="datetime64[ns]")
+    out[real.index] = pd.to_datetime(real, errors="coerce").astype("datetime64[ns]")
+    out[days.index] = (FIRST_DAY + pd.to_timedelta(days, unit="D")).dt.round("s")
+    way, turned = "", False
+    if len(like := typed[typed.str.match(DATE)]):
+        read, way, _ = dates(like)
+        if read is None:
+            return None, way, [], False
+        out[like.index] = read
+        at = out[real.index].dropna()
+        turned = way in ("day", "month") and len(at) >= 6 and bool((at.dt.day <= 12).all()) and at.dt.day.nunique() >= 4 and bool((read.dropna().dt.day > 12).all())
+        if turned:
+            out[at.index] = swap_day_and_month(at)
+        way = "mixed" if way == "either" else way
+    if out.notna().sum() < 0.8 * len(have):
+        return None, "", [], False
+    return out, way, list(dict.fromkeys(str(v) for v in have[out[have.index].isna()])), turned
+
+
+def numbered_dates(name, s: pd.Series) -> pd.Series | None:
+    """Dates held as numbers: 20260513, and Excel's own 46155 where the
+    heading says that it is a date."""
+    have = s.dropna()
+    if not len(have) or not (have % 1 == 0).all():
+        return None
+    low, high = have.min(), have.max()
+    said = bool(_A_DATE.search(str(name).replace("_", " "))) and "to date" not in str(name).replace("_", " ").lower()
+    if low >= 1900_01_01 and high <= 2099_12_31 and (said or have.nunique() >= 10):
+        got = pd.to_datetime(have.astype("int64").astype("str"), format="%Y%m%d", errors="coerce")
+        return got.reindex(s.index) if got.notna().all() else None
+    return (FIRST_DAY + pd.to_timedelta(have, unit="D")).reindex(s.index) if said and low >= 7_306 and high <= 54_789 else None      # 1920 to 2049
+
+
 def swap_day_and_month(s: pd.Series) -> pd.Series:
     """Every date with its day and month the other way round. Only for a
     column in which every day could be a month."""
@@ -647,6 +701,10 @@ def date_notes(told: dict[str, dict]) -> list[str]:
         out.append(f"Nothing in {names(ways['either'])} says whether the day or the month comes first. The dates were read as day first; Data check can swap them.")
     if ways["mixed"]:
         out.append(f"Some dates in {names(ways['mixed'])} do not say whether the day or the month comes first, and were read as day first. If that is wrong, put them right in the file and open it again.")
+    if some := [f"“{n}”" for n, d in told.items() if d.get("excel")]:
+        out.append(f"{names(some)} mixed dates with dates left as text, all of those with a day past the 12th. That is what Excel leaves when it takes the day for the month: 05/03/2026 becomes 3 May where it can, and 13/03/2026 stays text. The ones it had turned were turned back.")
+    if some := [f"“{n}”" for n, d in told.items() if d.get("numbered")]:
+        out.append(f"{names(some)} held {'its' if len(some) == 1 else 'their'} dates as numbers, such as {next(d['numbered'] for d in told.values() if d.get('numbered'))}, and {'was' if len(some) == 1 else 'were'} read as dates.")
     for n, d in told.items():
         if d["lost"]:
             one = len(d["lost"]) == 1

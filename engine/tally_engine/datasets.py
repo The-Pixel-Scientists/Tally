@@ -914,7 +914,21 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
     out = df.copy()
     for col in out.columns:
         s = out[col]
-        if var_type(s) != "text" or not (pd.api.types.is_string_dtype(s.dtype) or pd.api.types.infer_dtype(s, skipna=True) == "string"):
+        kind = var_type(s)
+        if kind == "date":
+            continue
+        if kind == "number":
+            if (parsed := textfiles.numbered_dates(col, s)) is not None:
+                out[col] = parsed
+                if told is not None:
+                    told[col] = {"way": "", "lost": [], "swap": False, "numbered": f"{s.dropna().iloc[0]:.0f}"}
+            continue
+        if s.dtype == object and pd.api.types.infer_dtype(s, skipna=True) != "string":           # cells of more than one kind
+            parsed, way, lost, turned = textfiles.sheet_dates(s)
+            if parsed is not None:
+                out[col] = parsed
+            if told is not None and (way or lost or turned):
+                told[col] = {"way": way, "lost": lost, "swap": False, "excel": turned}
             continue
         parsed, way, lost = textfiles.dates(s)
         if parsed is not None:
