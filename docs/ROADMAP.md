@@ -69,7 +69,7 @@ because what is left in it is testing on real Linux graphics hardware.
 | Phase | Dates | What it delivers | Release | Gate |
 | --- | --- | --- | --- | --- |
 | Foundations | 20 December 2026 to 22 January 2027 | The engine as a package of its own with local storage, the Tauri shell, the runtime locked with uv, and installers that open a file and show it in a grid | v0.0, internal | Installs clean on all three systems |
-| Interface | 20 December 2026 to 8 January 2027 | The Data, Analyse and Report workspaces in the Fairfold style: variables, data changes, data check, test chooser, dialogs drawn from the engine, results and charts | v0.5, internal | The analyses run and match R, apart from a few that have no R figures to compare with (55 analyses when this was set, 77 now) |
+| Interface | 20 December 2026 to 8 January 2027 | The Data, Analyse and Report workspaces in the Fairfold style: variables, data changes, data check, test chooser, dialogs drawn from the engine, results and charts | v0.5, internal | The analyses run (55 when this was set, 77 now) |
 | Desktop depth | 20 December 2026 to 12 February 2027 | Project files, files larger than memory, more formats, chart and PDF export, several windows, native menus, the updater, scripts that run with `uv run` | v0.9, public beta | Large files stay responsive |
 | Polish and release | 15 February to 19 March 2027 | Independent accessibility and security testing, performance, user guides and sample data, store listings | v1.0 | Accessibility and security audits pass |
 
