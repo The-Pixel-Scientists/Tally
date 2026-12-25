@@ -70,6 +70,22 @@ def padded(answers: pd.Series) -> bool:
     return bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
 
 
+def typed_codes(answers: pd.Series) -> bool:
+    """The text cells of a sheet, of nothing but figures and some with a
+    nought in front of three more: a phone number or a student's. Excel takes the noughts off
+    anything it holds as a number, so somebody meant these to stay."""
+    if not len(answers) or not re.fullmatch(r"[0-9]+", str(answers.iloc[0]).strip()) or not all(isinstance(v, str) for v in answers):          # most columns, told by one answer
+        return False
+    said = answers.astype("str").str.strip()
+    return bool(said.str.fullmatch(r"[0-9]+").all()) and bool((said.str.startswith("0") & (said.str.len() >= 4)).any()) and said.nunique() > 1
+
+
+def codes_note(names: list[str], example: str) -> str:
+    listed = [f"“{n}”" for n in names[:3]] + ([f"{len(names) - 3} more"] if len(names) > 3 else [])
+    said = " and ".join(filter(None, [", ".join(listed[:-1]), listed[-1]]))
+    return f"{said} hold{'s' if len(names) == 1 else ''} codes that start with 0, such as {example}, so {'it was' if len(names) == 1 else 'they were'} kept as text and no 0 was lost."
+
+
 # A question that None is an answer to, and a number: nobody, and not that nobody said.
 HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(^|[^a-z])(children|kids|dependants|dependents|pets)($|[^a-z])", re.I)
 
@@ -108,7 +124,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     rest = have.drop(words.index[apart])
     if len(rest) and pd.to_numeric(rest.iloc[:20], errors="coerce").notna().all():           # words are known by a few of them
         numbers = pd.to_numeric(rest, errors="coerce")
-        if numbers.notna().all() and not (text and padded(rest)):
+        if numbers.notna().all() and not (text and (padded(rest) or typed and typed_codes(rest))):
             out = numbers.astype("float64").reindex(s.index)
             if noughts is not None and none.any() and is_nobody(name, numbers):
                 out[words.index[none]] = 0.0
@@ -383,9 +399,7 @@ class Table:
         self.notes += none_note(nobody)
         if noughts:
             noughts.sort(key=names.index)
-            listed = [f"“{c}”" for c in noughts[:3]] + ([f"{len(noughts) - 3} more"] if len(noughts) > 3 else [])
-            said = " and ".join(filter(None, [", ".join(listed[:-1]), listed[-1]]))
-            self.notes.append(f"{said} hold{'s' if len(noughts) == 1 else ''} codes that start with 0, such as {df[noughts[0]].dropna()[lambda x: x.str.startswith('0')].iloc[0]}, so {'it was' if len(noughts) == 1 else 'they were'} kept as text and no 0 was lost.")
+            self.notes.append(codes_note(noughts, df[noughts[0]].dropna()[lambda x: x.str.startswith("0")].iloc[0]))
         for col in names:
             if pd.api.types.is_float_dtype(df[col].dtype):
                 far = np.isinf(df[col].to_numpy(dtype="float64", na_value=np.nan))

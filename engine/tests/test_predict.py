@@ -323,13 +323,13 @@ def test_a_small_unit_is_not_a_separated_outcome(study):
         with pytest.raises(Problem, match="tiny: a change of one whole unit"):
             s.run(model, options, covariates=["tiny"], **slots)
         if model != "cox":
-            with pytest.raises(Problem, match="separate the outcome"):
+            with pytest.raises(Problem, match="with “1” for club have “1” for the outcome, so the model has no finite answer"):
                 s.run(model, options, factors=["club"], **slots)
     # the intercept is where the predictors are nought, which for a year is 2,000 years off
     assert s.run("regression_logistic", dependent=["later"], covariates=["year"]).row("Coefficients", term="year")["b"] == pytest.approx(0.2, abs=0.05)
     df["none"] = df["visits"].where(df["region"] != 1, 0)
     for options in ({"family": "poisson"}, {"family": "negbin"}):
-        with pytest.raises(Problem, match="all have a count of nought"):
+        with pytest.raises(Problem, match="cases with “North” for Region have “0” for the outcome"):
             study(df, known=KNOWN).run("glm", options, dependent=["none"], factors=["region"])
 
 

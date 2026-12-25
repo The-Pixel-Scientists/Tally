@@ -742,7 +742,7 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     leave = {*totals, *under}
     names = list(df.columns)
     if leave:
-        df = pd.read_excel(book, skiprows=[*above, *(first + i for i in leave)], **how).iloc[:len(rows) - len(leave)].reset_index(drop=True)
+        df = _cells(book, skiprows=[*above, *(first + i for i in leave)], **how).iloc[:len(rows) - len(leave)].reset_index(drop=True)
         df.columns = names
         rows = [r for i, r in enumerate(rows) if i not in leave]
     for j in filled:
@@ -765,22 +765,40 @@ def _some_names(names: list[str]) -> str:
 LONG_BOOK = 1_000_000            # bytes past which a workbook may hold a long sheet, which calamine reads three times as fast
 
 
+def _cells(book, **how) -> pd.DataFrame:
+    """A sheet as pandas reads it, which makes a number of a cell of text
+    where it can. Columns of codes are put back as they were typed."""
+    df = pd.read_excel(book, **how)
+    whole = [i for i in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and not pd.api.types.is_bool_dtype(df.dtypes.iloc[i]) and df.iloc[:, i].max() >= 100 and df.iloc[:, i].min() >= 0]
+    if whole:                                                                   # the top of the sheet says which of them are typed as text
+        top = pd.read_excel(book, **how, usecols=whole, dtype=object, nrows=textfiles.TITLE_ROWS)
+        whole = [i for j, i in enumerate(whole) if any(isinstance(v, str) and v.strip().isdigit() for v in top.iloc[:, j])]
+    if whole:
+        typed = pd.read_excel(book, **how, usecols=whole, dtype=object)
+        for j, i in enumerate(whole):
+            s = typed.iloc[:, j]
+            s = s.mask(s.isin([*textfiles.BLANKS, *textfiles.NONE]) | s.map(lambda v: isinstance(v, str) and not v.strip()))
+            if textfiles.typed_codes(s.dropna()):
+                df.isetitem(i, s.str.strip())
+    return df
+
+
 def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
     first = pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist()
     above = 0 if textfiles.two_rows(first) else textfiles.headings_at(first)
     if above:
-        df, notes = _laid_out(book, how, list(range(above)), pd.read_excel(book, skiprows=above, **how))
+        df, notes = _laid_out(book, how, list(range(above)), _cells(book, skiprows=above, **how))
         return df, {}, [textfiles.title_note(above), *notes]
-    df = pd.read_excel(book, **how)
+    df = _cells(book, **how)
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
         known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
-        return _settled(pd.read_excel(book, skiprows=[1, 2], **how), notes := []), known, [textfiles.QUALTRICS, *notes]
+        return _settled(_cells(book, skiprows=[1, 2], **how), notes := []), known, [textfiles.QUALTRICS, *notes]
     if len(df) > 1 and any(NO_HEADING.match(str(c)) or str(df.iat[0, i]).strip().casefold() in textfiles.ONE_ANSWER for i, c in enumerate(df.columns)):
         top = [None if NO_HEADING.match(str(c)) else c for c in df.columns]
         both = textfiles.two_rows([top, *df.iloc[:textfiles.LOOK].to_numpy(dtype=object).tolist()])
         if both:
-            df = pd.read_excel(book, skiprows=[1], **how)
+            df = _cells(book, skiprows=[1], **how)
             df.columns = [name for name, _ in both]
             df, notes = _laid_out(book, how, [1], df)
             return df, {name: {"label": label} for name, label in both if label != name}, [textfiles.TWO_ROWS, *notes]
@@ -803,6 +821,9 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
             use = use if use in book.sheet_names else book.sheet_names[0]
             more = {"sheets": list(book.sheet_names), "sheet": use, **({"table": use} if asked else {})}
             df, known, more["notes"] = _read_sheet(book, use)
+            coded = [i for i in range(df.shape[1]) if not pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and textfiles.typed_codes(df.iloc[:, i].dropna())]
+            if coded:
+                more["notes"] = [*more["notes"], textfiles.codes_note([str(df.columns[i]) for i in coded], next(v for v in df.iloc[:, coded[0]].dropna() if v.startswith("0") and len(v) > 3))]
         return df, known, more
 
     if not new:
