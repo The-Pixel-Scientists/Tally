@@ -100,7 +100,7 @@ GRUBBY = ("p =", "p <", "χ²", "R²", "df", "nan", "None", "  ", "..")
     ("mixed", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "The clearest link is with age: each one more of it goes with y 0.1"),
     ("mixed", {"family": "logit"}, {"dependent": ["left"], "cluster": ["clinic"], "covariates": ["age"]}, ""),
     ("gee", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "The clearest link is with age"),
-    ("moderation", {}, {"x": ["age"], "y": ["y"], "w": ["m"]}, "The link between age and y is "),
+    ("moderation", {}, {"x": ["age"], "y": ["y"], "w": ["m"]}, "Nothing shows that the link between age and y depends on m."),
     ("mediation", {"samples": 1000}, {"x": ["age"], "y": ["y2"], "m": ["m"]}, "The link between age and y2 seems to run through m: "),
     ("anova_factorial", {}, {"dependent": ["y"], "factors": ["who", "area"]}, "On average, y differs by who (highest for “Men”"),
     ("manova", {}, {"dependents": ["y", "m"], "factors": ["who"]}, "Taken together, y and m differ by who."),

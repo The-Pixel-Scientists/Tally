@@ -223,7 +223,7 @@ def runs_test(ctx, slots, o):
         z = (runs - mean) / math.sqrt(var)
         p = float(2 * stats.norm.sf(abs(z)))
         rows.append({"variable": ctx.short(name), "cut": cut, "below": n2, "above": n1, "runs": runs, "expected": mean, "z": z, "p": p})
-        res.plain(f"High and low values of {ctx.short(name)} follow one another about as they would by chance, so the order of the cases says nothing about them." if not significant(p) else
+        res.plain(f"High and low values of {ctx.short(name)} follow one another about as they would by chance: nothing shows that the order of the cases matters." if not significant(p) else
                   f"High values of {ctx.short(name)} tend to come together in the file, and so do low ones, so something changed along the way." if runs < mean else
                   f"High and low values of {ctx.short(name)} take turns down the file more than chance would have them do.")
         res.sentence(f"The order of {ctx.short(name)} {'was not random' if significant(p) else 'showed no departure from randomness'}: {runs:,} runs against {mean:,.1f} expected, z = {fmt_num(z)}, {fmt_p(p)}."
@@ -272,7 +272,9 @@ def normality(ctx, slots, o):
         p = row.get("sw_p", row["ks_p"])
         test = f"Shapiro-Wilk W = {fmt_num(row['sw'], 3)}" if "sw" in row else f"Kolmogorov-Smirnov D = {fmt_num(row['ks'], 3)}"
         lean = f"long tail to the {'high' if row['skew'] > 0 else 'low'} side" if abs(row["skew"]) > 0.5 else ""
-        res.plain(f"The values of {ctx.short(name)} are {'not ' if significant(p) else ''}spread like a bell curve{f': they have a {lean}' if significant(p) and lean else ''}." + (" With this many cases even a slight difference shows, so go by the chart." if significant(p) and len(x) > 1000 else ""))
+        res.plain((f"The values of {ctx.short(name)} are not spread like a bell curve{f': they have a {lean}' if lean else ''}." if significant(p) else
+                   f"The values of {ctx.short(name)} could well come from a bell curve." + (f" With only {fmt_n(len(x))} cases, though, it would be hard to see if they did not." if len(x) < 30 else ""))
+                  + (" With this many cases even a slight difference shows, so go by the chart." if significant(p) and len(x) > 1000 else ""))
         res.sentence(f"{ctx.short(name)} {'departed significantly from' if significant(p) else 'showed no significant departure from'} a normal distribution, {test}, {fmt_p(p)} (skewness {fmt_num(row['skew'])}).")
     res.blocks.insert(0, Result("").table("Tests of normality", [col("variable", "", "text"), col("n", "N", "int"), col("ks", "Kolmogorov-Smirnov D", "num4"), col("ks_p", "p", "p"), col("sw", "Shapiro-Wilk W", "num4"), col("sw_p", "p", "p"), col("skew", "Skewness"), col("kurt", "Kurtosis")], rows,
                                           ["Kolmogorov-Smirnov p values use Lilliefors' correction and are not reported below .001 or above .2 exactly.", "Shapiro-Wilk is given for up to 5,000 cases."]).blocks[0])

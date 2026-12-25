@@ -1319,7 +1319,7 @@ def moderation(ctx, slots, o):
     each = lambda s: f"{ctx.short(y, 40)} {fmt_effect(abs(s['b']))} {'higher' if s['b'] > 0 else 'lower'}"
     where = lambda s, word: f"for “{s['at']}”" if two else f"where {ctx.short(mod, 40)} is {word}"
     res.plain(f"The link between {ctx.short(x, 40)} and {ctx.short(y, 40)} is not the same for everybody: {where(lows, 'low')}, each one more of {ctx.short(x, 40)} goes with {each(lows)}, and {where(highs, 'high')} with {each(highs)}. {chance(pi)}" if significant(pi)
-              else f"The link between {ctx.short(x, 40)} and {ctx.short(y, 40)} is much the same whatever {ctx.short(mod, 40)} is. What difference there is could easily be chance.")
+              else f"Nothing shows that the link between {ctx.short(x, 40)} and {ctx.short(y, 40)} depends on {ctx.short(mod, 40)}. What difference there is could easily be chance.")
     res.sentence(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} {'depended' if significant(pi) else 'did not depend significantly'} on {ctx.short(mod, 40)} (interaction B = {fmt_num(f.beta[3], 3)}, t({int(f.df_resid)}) = {fmt_num(ti)}, {fmt_p(pi)}). "
                  + (f"It was {fmt_num(lows['b'], 3)} at “{lows['at']}” ({fmt_p(lows['p'])}) and {fmt_num(highs['b'], 3)} at “{highs['at']}” ({fmt_p(highs['p'])})." if significant(pi) else ""))
     if o["jn"] and not two:
