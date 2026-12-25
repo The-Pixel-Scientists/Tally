@@ -232,3 +232,14 @@ def test_headings_that_are_no_days(opened, text):
 def test_a_plate_with_figures_for_headings(opened, corner):
     _, meta, df = opened(f"Plate 1\n{corner}," + ",".join(map(str, range(1, 13))) + "\n" + "".join(f"{r}," + ",".join(f"{0.1 * i + 0.05:.3f}" for i in range(12)) + "\n" for r in "ABCDEFGH"), "plate.csv")
     assert df.shape == (8, 13) and [v["label"] for v in meta["variables"]][1:] == [str(i) for i in range(1, 13)] and "looks like a title" in notes(meta)
+
+
+def test_readings_through_the_day_are_charted_and_run_in_order(opened):
+    heads = [f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30)]
+    files, meta, _ = opened("Date," + ",".join(heads) + "\n" + "".join(f"{d:02d}/01/2025," + ",".join(f"{0.5 + 0.4 * np.sin((i - 24) / 48 * 2 * np.pi) + 0.001 * d:.3f}" for i in range(48)) + "\n" for d in range(1, 21)), "meter.csv")
+    _, made, _ = laid_out(files, meta)
+    assert [c["fills"] for c in chooser.cautions(files, made, "series", {"series": ["Value"]}) if c["kind"] == "time_order"] == [{"time": "When"}], "and not the day, which has 48 readings"
+    assert "long_ordered" not in [c["kind"] for c in chooser.cautions(files, made, "describe", {"vars": ["Value"], "by": ["Time"]})]
+    first = chooser.suggest_tried(files, made, "describe", {"vars": ["Value"], "by": ["Time"]})[0]
+    out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, made)
+    assert first["options"] == {"kind": "line"} and any("was highest at 18:00 (0.91) and lowest at 06:00 (0.11)" in (b.get("text") or "") for b in out["blocks"])

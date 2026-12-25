@@ -874,6 +874,8 @@ def time_order(files, meta: dict, slots: dict) -> dict | None:
                 found.append(v)
         elif v["type"] == "number" and held["distinct"] == rows and _COUNTED.match(v["name"]):
             found.append(v)
+    if len(found) > 1 and all(v["type"] == "date" for v in found) and len(sole := [v for v in found if v["type"] == "date" and v["stats"]["distinct"] == rows]) == 1:          # the moment of each reading, and not only its day
+        found = sole
     if not found and (made := _date_in_parts(files, meta)):
         return made
     if len(found) != 1:
@@ -1089,7 +1091,7 @@ def years_of(variables: list[dict]) -> bool:
     from . import published
     from .procedures import of_years
 
-    return bool(of_years({"variables": variables}, [v["name"] for v in variables])) or any(published.across_two(v) for v in variables)
+    return bool(of_years({"variables": variables}, [v["name"] for v in variables])) or any(published.across_two(v) or published.through_a_day(v) for v in variables)
 
 
 
@@ -1559,7 +1561,7 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
     for n in names:
         v = variables[n]
         distinct = (v.get("stats") or {}).get("distinct", 0)
-        if v.get("measure") == "ordinal" and len(v.get("values") or {}) > LONG_ORDERED and distinct > LONG_ORDERED:
+        if v.get("measure") == "ordinal" and len(v.get("values") or {}) > LONG_ORDERED and distinct > LONG_ORDERED and not years_of([v]):
             ordered, groups = ("groups in order", "groups") if plain else ("ordinal", "nominal")
             out.append({"kind": "long_ordered", "variable": n,
                         "text": f"{label(n)} is marked as {ordered}, but it has {distinct:,} different answers with names, which reads like a list such as countries. "

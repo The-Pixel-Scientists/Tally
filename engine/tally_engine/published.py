@@ -301,6 +301,12 @@ def clocks(variables: list[dict]) -> dict[str, int]:
     return at if len(at) >= 6 and all(b > a for a, b in zip(turn, turn[1:-1])) and len(set(turn)) == len(turn) and max(turn) <= 24 * 60 else {}
 
 
+def through_a_day(v: dict) -> bool:
+    """Whether a variable holds times of day, labelled 00:30 and so on."""
+    said = list((v.get("values") or {}).values())
+    return v["type"] == "number" and len(said) >= 6 and all(_CLOCK.fullmatch(str(x)) for x in said)
+
+
 def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     """Columns that hold one measure at different times, headed 2019, 2020 and
     so on, or by months, quarters, days or times of day: (what each is, their
