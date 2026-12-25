@@ -74,6 +74,7 @@ CASES = {
     "rates of two": ("rates", {"events": ["event"], "base": ["time"], "by": ["gender"]}, {"kind": "many"}, {}),
     "rates out of so many": ("rates", {"events": ["satisfied"], "base": ["one"], "by": ["gender"]}, {"kind": "once"}, {}),
     "a rate of everybody": ("rates", {"events": ["visits"], "base": ["age"]}, {}, {}),
+    "rates on one mix": ("rates", {"events": ["satisfied"], "base": ["one"], "by": ["region"], "within": ["gender"]}, {"kind": "many"}, {}),
     "agreement of three": ("agreement", {"raters": ITEMS[:3]}, {}, {}),
     "agreement of two on numbers": ("agreement", {"raters": ["score1", "score2"]}, {}, {}),
     "agreement of three on numbers": ("agreement", {"raters": ["score1", "score2", "score3"]}, {}, {}),

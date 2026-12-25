@@ -3008,6 +3008,36 @@
    "Rates/0/rate"
   ]
  },
+ "rates on one mix": {
+  "r": "library(epiR)\n\n# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"satisfied\", \"one\", \"region\", \"gender\")]), ]\ne <- tapply(df$satisfied, list(df$region, df$gender), sum); n <- tapply(df$one, list(df$region, df$gender), sum)\nsame <- epi.directadj(e, n, matrix(colSums(n), 1, dimnames = list(\"\", colnames(n))), units = 100)\nprint(same$crude.strata, digits = 7); print(same$adj.strata, digits = 7)\n",
+  "said": "  strata obs tar      est    lower    upper\n1      1  48 173 27.74566 20.45746 36.78673\n2      2  44 152 28.94737 21.03320 38.86049\n3      3  51 157 32.48408 24.18653 42.71056\n4      4  32 118 27.11864 18.54913 38.28343\n  strata obs tar      est    lower    upper\n1      1  48 173 28.06087 20.63316 37.37871\n2      2  44 152 27.38567 19.77875 37.19798\n3      3  51 157 32.47390 24.17895 42.69853\n4      4  32 118 27.45297 18.76445 38.83117\n",
+  "held": [
+   "Rates/0/hi",
+   "Rates/0/lo",
+   "Rates/0/rate",
+   "Rates/0/same",
+   "Rates/0/same_hi",
+   "Rates/0/same_lo",
+   "Rates/1/hi",
+   "Rates/1/lo",
+   "Rates/1/rate",
+   "Rates/1/same",
+   "Rates/1/same_hi",
+   "Rates/1/same_lo",
+   "Rates/2/hi",
+   "Rates/2/lo",
+   "Rates/2/rate",
+   "Rates/2/same",
+   "Rates/2/same_hi",
+   "Rates/2/same_lo",
+   "Rates/3/hi",
+   "Rates/3/lo",
+   "Rates/3/rate",
+   "Rates/3/same",
+   "Rates/3/same_hi",
+   "Rates/3/same_lo"
+  ]
+ },
  "agreement of three": {
   "r": "# Download this file from Tally as CSV (codes, not labels), then:\ndf <- read.csv(\"your-file.csv\", check.names = FALSE, na.strings = \"\")\ndf <- df[complete.cases(df[c(\"q1\", \"q2\", \"q3\")]), ]\nanswers <- c(1, 2, 3, 4, 5)\nn <- t(apply(df[c(\"q1\", \"q2\", \"q3\")], 1, function(x) table(factor(x, answers))))\nr <- sum(n[1, ])\nsame <- mean((rowSums(n^2) - r) / (r * (r - 1))); chance <- sum((colSums(n) / sum(n))^2)\nprint(c(same = 100 * same, kappa = (same - chance) / (1 - chance)), digits = 7)\n",
   "said": "     same     kappa \n38.305085  0.165882 \n",

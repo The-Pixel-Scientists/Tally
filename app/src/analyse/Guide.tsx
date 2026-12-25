@@ -469,6 +469,7 @@ const CAUTION_TITLES: Record<string, string> = {
   periods_left_out: msg('Some periods have no figure'),
   time_order: msg('Taken in file order'),
   rows_for_times: msg('A row for each time, not a column'),
+  mix_differs: msg('The groups are not made up alike'),
   rows_for_raters: msg('A row for each rating, not a column for each rater'),
   same_people: msg('The same people in more than one group'),
   several_each: msg('Several rows for each person'),

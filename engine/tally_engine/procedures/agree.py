@@ -55,11 +55,21 @@ def _alpha_from(met: np.ndarray, ordered: bool) -> float:
     return 1 - (n - 1) * float((met * d).sum()) / expected if expected > 1e-9 else math.nan
 
 
+def _patterns(counts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The different rows of a table of counts, and how often each is met:
+    each row as one number where that fits, which sorts far faster."""
+    top = int(counts.max()) + 1
+    if top ** counts.shape[1] >= 2 ** 62:
+        return np.unique(counts, axis=0, return_counts=True)
+    _, at, times = np.unique(counts @ (top ** np.arange(counts.shape[1], dtype="int64")), return_index=True, return_counts=True)
+    return counts[at], times
+
+
 def _with_ends(counts: np.ndarray, part, figure) -> dict:
     """A figure worked out from a sum with a part for each thing judged, and
     its 95% interval from leaving each thing out in turn (the jackknife).
     Things judged alike have the same part, so each pattern is left out once."""
-    patterns, times = np.unique(counts, axis=0, return_counts=True)
+    patterns, times = _patterns(counts)
     n = int(times.sum())
     total = sum(t * part(c) for c, t in zip(patterns.astype("float64"), times))
     value = figure(total)

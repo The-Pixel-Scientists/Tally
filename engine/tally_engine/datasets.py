@@ -354,6 +354,7 @@ _CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|year|yr|date|c
 
 
 _OUT_OF = re.compile(r"(?:(?<!\d)/|\bout of )\s*(?:[2-9]\d|\d{3})\s*[)\]]?\s*$", re.I)         # a mark: Pre-test /20, Score (out of 100)
+_HOW_MANY_LIVE = re.compile(r"\bpopulation\b|\b(?:person|patient|bed)[- _]*(?:years?|days?)\b", re.I)          # however few places there are, and however round the figures
 
 
 def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
@@ -370,7 +371,7 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "scale"
     valid = series.dropna()
     distinct = valid.nunique() if distinct is None else distinct
-    if distinct > 2 and not labelled and _OUT_OF.search(said) and valid.max() > 5:
+    if distinct > 2 and not labelled and (_OUT_OF.search(said) and valid.max() > 5 or _HOW_MANY_LIVE.search(said) and valid.max() > 100):
         return "scale"
     whole = bool(len(valid)) and bool(np.all(np.mod(valid.to_numpy(dtype="float64"), 1) == 0))
     if distinct <= 2:

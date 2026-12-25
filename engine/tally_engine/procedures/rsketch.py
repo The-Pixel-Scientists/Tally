@@ -715,9 +715,9 @@ def reliability(c: Lines):
 def rates(c: Lines):
     from .rate import _per, apart_by, once_each
 
-    e, n, by = c.one("events"), c.one("base"), c.one("by")
-    c.complete(*(v for v in (e, n, by) if v))
-    df = c.ctx.frame([v for v in (e, n, by) if v])
+    e, n, by, within = (c.one(s) for s in ("events", "base", "by", "within"))
+    c.complete(*(v for v in (e, n, by, within) if v))
+    df = c.ctx.frame([v for v in (e, n, by, within) if v])
     once = c.o["kind"] == "once" or c.o["kind"] == "auto" and once_each(c.ctx, n, df[e].to_numpy(dtype="float64"), df[n].to_numpy(dtype="float64"))
     exact = "prop.test(e, n, correct = FALSE)" if once else "poisson.test(e, n)"
     if not by:
@@ -725,6 +725,15 @@ def rates(c: Lines):
         c.add(f"e <- sum(df${name(e)}); n <- sum(df${name(n)})", f"print({per} * c(rate = e / n, {exact}$conf.int), digits = 7)")
         return None
     sums = df.groupby(by, observed=True)[[e, n]].sum()
+    if within:
+        phi, _ = apart_by(df[e].to_numpy(dtype="float64"), df[n].to_numpy(dtype="float64"), [((df[by] == a) & (df[within] == b)).to_numpy() for a in df[by].unique() for b in df[within].unique()], once)
+        if once or phi > 1:             # epiR has it for counts out of a population alone
+            return False
+        c.use("epiR")
+        c.add(f"e <- tapply(df${name(e)}, list(df${name(by)}, df${name(within)}), sum); n <- tapply(df${name(n)}, list(df${name(by)}, df${name(within)}), sum)",
+              f"same <- epi.directadj(e, n, matrix(colSums(n), 1, dimnames = list(\"\", colnames(n))), units = {int(c.o['per']) if c.o['per'] != 'auto' else _per(list(sums[e] / sums[n]), once)})",
+              "print(same$crude.strata, digits = 7); print(same$adj.strata, digits = 7)")
+        return None
     per = int(c.o["per"]) if c.o["per"] != "auto" else _per(list(sums[e] / sums[n]), once)
     c.add(f"t <- aggregate(df[{vector([e, n])}], list(group = df${name(by)}), sum); names(t) <- c(\"group\", \"events\", \"base\")", f"t$rate <- {per} * t$events / t$base; print(t)")
     if once:

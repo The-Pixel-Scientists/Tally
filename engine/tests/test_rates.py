@@ -88,3 +88,34 @@ def test_what_is_no_count_is_not(study):
     assert first(study(DEATHS.drop(columns="Population")), "groups", outcome=["Deaths"], groups=["Region"])[0] != "rates"
     assert out_of("Person-years") and out_of("Population") and out_of("live births") and out_of("Bed days") and not out_of("Base") and not out_of("Age")
     assert counts_of("Deaths") and not any(counts_of(x) for x in ("Mean score", "Visit", "Row number", "GDP", "Population"))
+
+
+TOWNS = pd.DataFrame([("Seaside", "0-39", 10, 8000), ("Seaside", "40-64", 40, 12000), ("Seaside", "65+", 700, 20000), ("Newtown", "0-39", 55, 40000), ("Newtown", "40-64", 80, 20000), ("Newtown", "65+", 160, 4000),
+                      ("Midton", "0-39", 20, 20000), ("Midton", "40-64", 70, 20000), ("Midton", "65+", 360, 10000)], columns=["Town", "Age band", "Deaths", "Population"])
+
+
+def test_an_older_town_is_put_on_the_same_mix_of_ages(study):
+    s = study(TOWNS)
+    out = s.run("rates", events=["Deaths"], base=["Population"], by=["Town"], within=["Age_band"])
+    rows = {r["group"]: r for r in out.table("Rates")["rows"]}
+    assert rows["Seaside"]["rate"] == pytest.approx(18.75)
+    of = {"0-39": 68000 / 154000, "40-64": 52000 / 154000, "65+": 34000 / 154000}
+    assert rows["Seaside"]["same"] == pytest.approx(1000 * (of["0-39"] * 10 / 8000 + of["40-64"] * 40 / 12000 + of["65+"] * 700 / 20000))
+    assert out.plain()[0].startswith("On the same mix of Age band, Newtown had the highest rate") and "Seaside looked highest (18.8)" in out.plain()[0]
+    assert out.table("Do the rates differ?")["rows"][0]["p"] > 0.05
+
+
+def test_the_guide_says_that_the_ages_differ(study):
+    s = study(TOWNS)
+    assert {v["name"]: v["measure"] for v in s.meta["variables"]}["Population"] == "scale"
+    (one,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Deaths"], "groups": ["Town"]})
+    assert one["kind"] == "mix_differs" and one["fills"]["allow"] == ["Age_band"] and "“65+” is 50% of Population in Seaside and 6% in Newtown" in one["text"]
+    assert first(s, "groups", **one["fills"]) == ("rates", {"events": ["Deaths"], "base": ["Population"], "by": ["Town"], "within": ["Age_band"]})
+    alike = TOWNS.assign(Population=[8000, 12000, 20000] * 3)
+    s = study(alike)
+    assert not [c for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Deaths"], "groups": ["Town"]}) if c["kind"] == "mix_differs"]
+
+
+def test_a_town_with_nobody_of_an_age_cannot_be_put_on_the_mix(study):
+    with pytest.raises(Problem, match="Newtown has no Population where Age band is “65\\+”"):
+        study(TOWNS.drop(index=5)).run("rates", events=["Deaths"], base=["Population"], by=["Town"], within=["Age_band"])

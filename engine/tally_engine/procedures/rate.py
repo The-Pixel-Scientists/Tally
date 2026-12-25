@@ -100,6 +100,43 @@ def test(e: np.ndarray, n: np.ndarray, once: bool, phi: float, df: float) -> dic
     return out | {"name": "chi", "p": float(stats.chi2.sf(chi, g - 1)), "least": float(expected.min())}
 
 
+def on_one_mix(e: np.ndarray, n: np.ndarray, rows_of: list, parts: list, once: bool, phi: float, df: float) -> tuple[np.ndarray, np.ndarray, list]:
+    """Each group's rate as it would be if every group were made up alike,
+    as all of them are together (direct standardisation): the rates, the
+    variances of their logs, and their 95% intervals (Fay and Feuer 1997,
+    or on the log scale for shares and for rows that differ by more than
+    chance). parts: the rows of each age, or whatever is held steady."""
+    share = np.array([n[p].sum() for p in parts])
+    share = share / share.sum()
+    a = np.array([[e[r & p].sum() for p in parts] for r in rows_of])
+    b = np.array([[n[r & p].sum() for p in parts] for r in rows_of])
+    each = a / b
+    rate = (share * each).sum(axis=1)
+    var = phi * (share ** 2 * each * ((1 - each) if once else 1) / b).sum(axis=1)
+    ends = []
+    for y, v, most in zip(rate, var, (share / b).max(axis=1)):
+        if not once and phi == 1:
+            up = v + most ** 2
+            ends.append((v / (2 * y) * float(stats.chi2.ppf(0.025, 2 * y * y / v)) if v else 0.0, up / (2 * (y + most)) * float(stats.chi2.ppf(0.975, 2 * (y + most) ** 2 / up))))
+        elif v:
+            half = (float(stats.t.ppf(0.975, df)) if phi > 1 else Z) * math.sqrt(v) / y
+            ends.append((y * math.exp(-half), min(y * math.exp(half), 1.0 if once else math.inf)))
+        else:
+            ends.append((math.nan, math.nan))
+    return rate, np.divide(var, rate ** 2, out=np.full(len(rate), np.nan), where=rate > 0), ends
+
+
+def test_logs(rate: np.ndarray, var: np.ndarray, phi: float, df: float) -> dict:
+    """Whether rates put on one mix differ, from their logs. A group with
+    none has no log, and is left out."""
+    use = np.isfinite(var) & (var > 0)
+    log, w = np.log(rate[use]), 1 / var[use]
+    q, d = float((w * (log - (w * log).sum() / w.sum()) ** 2).sum()), int(use.sum()) - 1
+    if d < 1:
+        return {"name": "chi", "chi": math.nan, "df": 0, "p": math.nan}
+    return {"name": "f", "chi": q * phi, "df": d, "f": q / d, "p": float(stats.f.sf(q / d, d, df))} if phi > 1 else {"name": "chi", "chi": q, "df": d, "p": float(stats.chi2.sf(q, d))}
+
+
 def _per(rates: list[float], once: bool) -> int:
     seen = [r for r in rates if r > 0]
     return 100 if once or not seen else next((p for p in PER if min(seen) * p >= 1), PER[-1])
@@ -109,7 +146,8 @@ def _per(rates: list[float], once: bool) -> int:
     "rates", "compare", "Compare rates", "How often did it happen, for how many people or how much time, and do the groups differ?",
     slots=[Slot("events", "How many it happened to, or how many times", measures=("scale", "ordinal", "nominal"), hint="A count, such as deaths, cases, accidents or sales"),
            Slot("base", "Out of how many, or how much time", measures=("scale", "ordinal", "nominal"), hint="Such as population, person-years, visitors or bed days"),
-           Slot("by", "Groups to compare", types=("number", "text"), min=0)],
+           Slot("by", "Groups to compare", types=("number", "text"), min=0),
+           Slot("within", "On the same mix of", types=("number", "text"), min=0, hint="Such as age band, so that an older place is not taken for a sicker one")],
     options=[Opt("per", "Rates for every", "select", "auto", (("auto", "Whichever reads best"), *((str(p), f"{p:,}") for p in PER))),
              Opt("kind", "What it is out of", "select", "auto", (("auto", "Judge by the heading"), ("once", "People or things that count once at most"), ("many", "A population or time, in which it can happen many times"))),
              Opt("against", "The group the others are compared with", "text", "", levels_of="by"),
@@ -120,9 +158,13 @@ def _per(rates: list[float], once: bool) -> int:
 def rates(ctx, slots, o):
     ev, base = slots["events"][0], slots["base"][0]
     by = slots["by"][0] if slots["by"] else None
-    if len({ev, base, by}) < 3:
+    within = slots["within"][0] if slots["within"] else None
+    chosen = [v for v in (ev, base, by, within) if v]
+    if len(set(chosen)) < len(chosen):
         raise Problem("Choose different variables: the count, what it is out of, and the groups.")
-    df = ctx.frame([ev, base, *([by] if by else [])], numeric=[ev, base])
+    if within and not by:
+        raise Problem(f"Choose the groups to compare as well. {ctx.short(within)} is held steady between them.")
+    df = ctx.frame(chosen, numeric=[ev, base])
     df = df[df[base] != 0] if (df.loc[df[base] == 0, ev] == 0).all() else df
     if not len(df):
         raise Problem("No case has a value for all of these.")
@@ -146,22 +188,35 @@ def rates(ctx, slots, o):
     rows_of = [(df[by] == l).to_numpy() if by else np.ones(len(df), dtype=bool) for l in levels]
     e, n = np.array([e_[r].sum() for r in rows_of]), np.array([n_[r].sum() for r in rows_of])
 
-    phi, left = apart_by(e_, n_, rows_of, once)
+    parts = [(df[within] == l).to_numpy() for l in ctx.levels(within, df[within])] if within else []
+    if len(parts) > MOST:
+        raise Problem(f"{ctx.short(within)} has {len(parts):,} groups, and this takes up to {MOST}.")
+    if within and (gap := next(((names[i], ctx.level_labels(within, ctx.levels(within, df[within]))[j]) for i, r in enumerate(rows_of) for j, p in enumerate(parts) if not n_[r & p].sum()), None)):
+        raise Problem(f"{gap[0]} has no {of} where {ctx.short(within)} is “{gap[1]}”, so it cannot be put on the same mix as the others. Put some groups of {ctx.short(within)} together, or leave {gap[0]} out with a filter.")
+    phi, left = apart_by(e_, n_, [r & p for r in rows_of for p in parts] if within else rows_of, once)
     spread = phi > 1
     rate = e / n
     per = int(o["per"]) if o["per"] != "auto" else _per(list(rate), once)
     unit = "%" if per == 100 and once else f"per {per:,} {of[0].lower() + of[1:] if of[1:2].islower() else of}"
     shown = lambda r: f"{fmt_num(per * r, 1 if per * r >= 10 or unit == '%' and per * r >= 1 else 2)}{'%' if unit == '%' else ''}"
     ends = [interval(a, b, once, phi, left) for a, b in zip(e, n)]
+    bare, logs = rate, np.divide(phi, e, out=np.full(len(e), np.nan), where=e > 0) - (phi / n if once else 0)
+    mix = ctx.short(within, 40) if within else ""
     places = "pct" if unit == "%" else "num"
     res = Result("Rates")
     head = "Rate (%)" if unit == "%" else f"Rate {unit}"
     table = [{"group": names[i], "events": e[i], "base": n[i], "rate": per * rate[i], "lo": per * ends[i][0], "hi": per * ends[i][1]} for i in range(len(levels))]
+    if within:
+        rate, logs, ends = on_one_mix(e_, n_, rows_of, parts, once, phi, left)
+        for i, r in enumerate(table):
+            r.update(same=per * rate[i], same_lo=per * ends[i][0], same_hi=per * ends[i][1])
     whole = interval(e.sum(), n.sum(), once, phi, left)
     if by:
         table.append({"group": "All of them", "events": e.sum(), "base": n.sum(), "rate": per * e.sum() / n.sum(), "lo": per * whole[0], "hi": per * whole[1]})
-    res.table("Rates", [col("group", ctx.short(by, 30) if by else "", "text"), col("events", what, "int"), col("base", of, "int" if (n == np.round(n)).all() else "num"), col("rate", head, places), col("lo", "95% CI from", places), col("hi", "to", places)], table,
-              [f"{len(df):,} rows, added up for each group." if by and len(df) > len(levels) else "",
+    res.table("Rates", [col("group", ctx.short(by, 30) if by else "", "text"), col("events", what, "int"), col("base", of, "int" if (n == np.round(n)).all() else "num"), col("rate", head, places), col("lo", "95% CI from", places), col("hi", "to", places),
+                        *([col("same", f"On one mix of {mix}", places), col("same_lo", "95% CI from", places), col("same_hi", "to", places)] if within else [])], table,
+              [f"On one mix of {mix}: what the rate would be if each group were made up as all of them are together (direct standardisation)." if within else "",
+               f"{len(df):,} rows, added up for each group." if by and len(df) > len(levels) else "",
                "Wilson's intervals for a share." if once and not spread else "Intervals from the Poisson distribution, for counts of things that happen on their own." if not spread else ""])
     if spread:
         res.notice(f"The rows of one group differ more than chance would have them ({fmt_num(phi, 1)} times as much), so {'other things matter besides these groups' if by else 'the rate is not the same all over'}. The intervals{' and the test' if by else ''} are wider to allow for it.")
@@ -169,7 +224,7 @@ def rates(ctx, slots, o):
         res.plain(f"{what}: {shown(rate[0])}{'' if unit == '%' else ' ' + unit}, from {fmt_n(e[0])} in {fmt_n(n[0])}. It could be anything from {shown(whole[0])} to {shown(whole[1])}.")
         res.sentence(f"The rate was {shown(rate[0])}{'' if unit == '%' else ' ' + unit} (95% CI {shown(whole[0])} to {shown(whole[1])}).")
     else:
-        t = test(e, n, once, phi, left)
+        t = test_logs(rate, logs, phi, left) if within else test(e, n, once, phi, left)
         if t.get("least", 9) < 5:
             res.notice("Some groups would have fewer than five by chance, so the chi-square test is rough. Put small groups together, or read the intervals.")
         asked = str(o["against"] or "").strip().casefold()
@@ -186,7 +241,7 @@ def rates(ctx, slots, o):
             if i == first or not e[i] or not e[first]:
                 ratios.append({"group": names[i], "ratio": 1.0 if i == first else rate[i] / rate[first] if e[first] else None})
                 continue
-            se = math.sqrt(phi * (1 / e[i] + 1 / e[first] - ((1 / n[i] + 1 / n[first]) if once else 0)))
+            se = math.sqrt(logs[i] + logs[first])
             z = float(stats.t.ppf(0.975, left)) if spread else Z
             r = rate[i] / rate[first]
             at = abs(math.log(r)) / se if se else math.inf
@@ -200,13 +255,19 @@ def rates(ctx, slots, o):
         measure = "" if unit == "%" else f" {unit}"
         times = f": {fmt_num(rate[top] / rate[low], 1)} times as high" if rate[low] and rate[top] / rate[low] >= 1.5 else ""
         most = int(np.argmax(e))
+        level = not significant(t["p"]) and rate[low] > 0 and rate[top] / rate[low] < 1.05
         text = f"{names[top]} had the higher rate of {what}, {shown(rate[top])}{measure} against {shown(rate[low])} in {names[low]}{times}." if len(levels) == 2 and rate[top] > rate[low] else f"{names[top]} had the highest rate of {what}, {shown(rate[top])}{measure}, and {names[low]} the lowest, {shown(rate[low])}{times}." if rate[top] > rate[low] else f"The rate of {what} was the same in every group, {shown(rate[top])}{measure}."
-        if most != top and rate[top] > rate[low]:
+        if level and rate[top] > rate[low]:
+            text = f"The rate of {what} was much the same in every group, {shown(e.sum() / n.sum())}{measure} in all."
+        if within:
+            looked = int(np.argmax(bare))
+            text = f"On the same mix of {mix}, {text[0].lower() + text[1:] if text.startswith('The ') else text}" + (f" Before that, {names[looked]} looked highest ({shown(bare[looked])}), because of its own mix." if looked != top and not level else "")
+        elif not level and most != top and rate[top] > rate[low]:
             text += f" {names[most]} had the most in number ({fmt_n(e[most])}), out of {fmt_n(n[most])}."
-        text += " The groups differ by more than chance would easily give." if significant(t["p"]) else " A difference like this could easily be chance." if rate[top] > rate[low] else ""
+        text += " The groups differ by more than chance would easily give." if significant(t["p"]) else " A difference like this could easily be chance." if rate[top] > rate[low] and not level else ""
         res.plain(text)
         stat = f"F({t['df']}, {left}) = {fmt_num(t['f'])}, " if spread else f"χ²({t['df']}) = {fmt_num(t['chi'])}, " if t["name"] == "chi" else "exact "
-        res.sentence(f"The rate of {what} {'differed' if significant(t['p']) else 'did not differ significantly'} between the groups of {ctx.short(by)}, {stat}{fmt_p(t['p'])}. "
+        res.sentence((f"With {mix} held steady, t" if within else "T") + f"he rate of {what} {'differed' if significant(t['p']) else 'did not differ significantly'} between the groups of {ctx.short(by)}, {stat}{fmt_p(t['p'])}. "
                      + (f"It ran from {shown(rate[low])} ({names[low]}) to {shown(rate[top])}{measure} ({names[top]})." if len(levels) > 2 else f"It was {shown(rate[0])} in {names[0]} and {shown(rate[1])}{measure} in {names[1]}."))
         in_turn = ctx.var(by)["type"] == "number" and ctx.var(by).get("measure") != "nominal" or in_order(tuple(names)) is not None
         if o["chart"]:
@@ -220,6 +281,11 @@ def rates(ctx, slots, o):
         rows = [{"label": what, "est": per * rate[0], "lo": per * whole[0], "hi": per * whole[1], "n": n[0]}]
         res.chart(told(dot_chart(f"{what}, {'%' if unit == '%' else unit}", rows, x_label=head), headline=f"{what}: {shown(rate[0])}{'' if unit == '%' else ' ' + unit}", description=f"One dot at {shown(rate[0])}, with its 95% interval from {shown(whole[0])} to {shown(whole[1])}."))
     group = f".groupby({by!r})" if by else ""
+    if within:
+        res.code = ctx.code_intro(chosen) + (
+            f"d = df.dropna(subset={chosen!r})\nt = d.groupby([{by!r}, {within!r}])[[{ev!r}, {base!r}]].sum()\nshare = t[{base!r}].groupby(level=1).sum() / t[{base!r}].sum()\n"
+            f"each = (t[{ev!r}] / t[{base!r}]).unstack()\nprint('Before', {per} * t[{ev!r}].groupby(level=0).sum() / t[{base!r}].groupby(level=0).sum())\nprint('On one mix', {per} * (each * share).sum(axis=1))\n")
+        return res
     res.code = ctx.code_intro([ev, base, *([by] if by else [])]) + (
         f"d = df.dropna(subset={[ev, base, *([by] if by else [])]!r})\n" + (f"t = d{group}[[{ev!r}, {base!r}]].sum()\n" if by else f"t = d[[{ev!r}, {base!r}]].sum().to_frame().T\n")
         + f"t['rate'] = {per} * t[{ev!r}] / t[{base!r}]\nprint(t)\n"

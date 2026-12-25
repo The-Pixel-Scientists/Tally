@@ -958,7 +958,11 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if goal == "describe" and (not (by := as_list(slots.get("by"))) or by[0] in variables and groups_in(variables[by[0]]) == int(meta.get("rows") or 0)):         # each is described by itself, and nothing is tested
         together = [c for c in together if c["kind"] == "long_ordered"]
     if set_against(files, meta, goal, slots):               # its rows are places and not people, and three of them are enough
-        return dates + bands + numbered + [c for c in together if c["kind"] != "few_cases"]
+        try:
+            mix = mix_differs(files, meta, goal, slots)
+        except Exception:       # noqa: BLE001 — a caution must never stop the guide
+            mix = None
+        return dates + bands + numbered + [c for c in together if c["kind"] != "few_cases"] + ([mix] if mix else [])
     out = dates + bands + numbered + out_of + together
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
@@ -1537,7 +1541,8 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
     said = lambda n: str(variables[n].get("label") or n).strip()
     given = {r: list(dict.fromkeys(as_list(x))) for r, x in slots.items()}
-    if given.get("allow") or meta.get("weight"):
+    steady = given.get("allow") or []
+    if len(steady) > 1 or meta.get("weight") or any(n not in variables or variables[n]["type"] == "date" or groups_in(variables[n]) > 40 for n in steady):
         return None
     if goal == "relate":
         picked, by = given.get("vars") or [], [n for n in given.get("vars") or [] if n in variables and variables[n].get("measure") == "nominal" and not (variables[n]["type"] == "number" and out_of(said(n)))]
@@ -1547,7 +1552,7 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     count = [n for n in picked if n in variables and not out_of(said(n))]
     if len(by) != 1 or by[0] not in variables or len(count) != 1 or len(picked) > 2 or not counts_of(said(count[0])):
         return None
-    of = [n for n in variables if n not in (*count, *by) and out_of(said(n))]
+    of = [n for n in variables if n not in (*count, *by, *steady) and out_of(said(n))]
     of = [n for n in picked if n in of] or ([] if len(picked) > 1 else of)
     if not of or variables[by[0]]["type"] == "date" or any(variables[n]["type"] != "number" or variables[n].get("values") for n in (count[0], of[0])):
         return None
@@ -1558,7 +1563,38 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     e, n = df[count[0]], df[of[0]]
     if len(df) < 2 or not whole(e) or (n < e).any() or not (n > 0).any() or n.nunique() < 2 and n.max() < 10 or e.sum() == 0 or n.sum() < 2 * e.sum() and not (n == n.round()).all():
         return None
-    return {"events": count, "base": of[:1], "by": by}
+    return {"events": count, "base": of[:1], "by": by, **({"within": steady} if steady else {})}
+
+
+_MADE_UP = re.compile(r"(^|[^a-z])(age|ages|sex|gender)($|[^a-z])", re.I)
+
+
+def mix_differs(files, meta: dict, goal: str, slots: dict) -> dict | None:
+    """Rates of places that are not made up alike, in a file that has a row
+    for each age: the older place has more deaths whatever else is true."""
+    given = set_against(files, meta, goal, slots)
+    if not given or given.get("within") or goal not in ("groups", "relate"):
+        return None
+    base, by = given["base"][0], given["by"][0]
+    for v in meta["variables"]:
+        said = str(v.get("label") or v["name"]).replace("_", " ")
+        if v["name"] in (base, by, *given["events"]) or not _MADE_UP.search(said) or v["type"] == "date" or not 2 <= groups_in(v) <= 40:
+            continue
+        there = files.read_frame(meta, [base, by, v["name"]]).dropna().pivot_table(index=by, columns=v["name"], values=base, aggfunc="sum", observed=True)
+        if there.isna().any().any() or (there <= 0).any().any():
+            continue
+        share = there.div(there.sum(axis=1), axis=0)
+        if (share.max() - share.min()).max() < 0.03:
+            continue
+        name = {x["name"]: str(x.get("label") or x["name"]) for x in meta["variables"]}
+        at = (share.max() - share.min()).idxmax()
+        most, least = share[at].idxmax(), share[at].idxmin()
+        shown = lambda n, x: str((next(z for z in meta["variables"] if z["name"] == n).get("values") or {}).get(str(int(x)) if isinstance(x, float) and x.is_integer() else str(x), int(x) if isinstance(x, float) and x.is_integer() else x))
+        fills = {**{r: as_list(x) for r, x in slots.items()}, "allow": [v["name"]]}
+        return {"kind": "mix_differs", "variable": v["name"], "fills": fills, "fix_label": f"Put them on the same mix of {name[v['name']]}",
+                "text": f"The groups of {name[by]} are not made up alike: “{shown(v['name'], at)}” is {100 * share[at].max():.0f}% of {name[base]} in {shown(by, most)} and {100 * share[at].min():.0f}% in {shown(by, least)}. "
+                        f"That alone can make one rate higher than another. Tally can work out what each rate would be with the same mix of {name[v['name']]}."}
+    return None
 
 
 def as_rates(found: list[dict], files, meta: dict, goal: str, slots: dict) -> None:
@@ -1569,7 +1605,8 @@ def as_rates(found: list[dict], files, meta: dict, goal: str, slots: dict) -> No
     named = {v["name"]: v.get("label") or v["name"] for v in meta["variables"]}
     proc, (e, n, by) = load_all()["rates"], (named[given[r][0]] for r in ("events", "base", "by"))
     found.insert(0, {"procedure": proc.id, "title": proc.title, "slots": given, "options": {}, "best": False, "_unweighted": False,
-                     "why": f"The groups of {by} differ in {n}, so the biggest would have the most {e} whatever the rate. This compares {e} for every so many of {n}, and checks whether the rates differ by more than chance would give."})
+                     "why": f"The groups of {by} differ in {n}, so the biggest would have the most {e} whatever the rate. This compares {e} for every so many of {n}, "
+                            + (f"with every group given the same mix of {named[given['within'][0]]}, " if given.get("within") else "") + "and checks whether the rates differ by more than chance would give."})
 
 
 def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:

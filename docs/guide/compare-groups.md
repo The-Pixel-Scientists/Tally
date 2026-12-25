@@ -14,7 +14,7 @@ The rest of this guide is in the [index](README.md).
 - Repeated-measures ANOVA gives Mauchly's test of sphericity, with the Greenhouse-Geisser and Huynh-Feldt corrections. Adding a grouping factor makes it a mixed design. Both are checked against `car::Anova` with a within-subjects design.
 - Compare rates adds up the rows of each group, then divides. For time or a population the intervals are the exact ones of a Poisson count (Garwood), two groups have the exact test and more have chi-square, and the rate ratios are what a Poisson regression gives. For people or things that count once at most, such as visitors who bought, the intervals are Wilson's and the test is Fisher's or chi-square.
 - Where the rows of a group differ by more than chance would have them, those intervals would be too narrow. The rates are then judged against how far the rows differ (Pearson's dispersion, as in a quasi-Poisson regression), and the result says so. It needs a count of one or more to be expected in most rows, and is left out below that.
-- A rate is not adjusted for age or anything else. To hold something steady, use a Poisson model under Predict, with the population or time as its exposure.
+- With something in "On the same mix of", such as age band, each group's rate is also given as it would be if every group were made up as all of them are together: direct standardisation, with Fay and Feuer's intervals. The ratios and the test then go by those rates. To hold more than one thing steady, use a Poisson model under Predict, with the population or time as its exposure.
 - MANOVA gives Pillai's trace, Wilks' lambda, the Hotelling-Lawley trace and Roy's largest root, each checked against car.
 - With a weight on, the t-test and one-way ANOVA are design-based (`svyttest`, and a Wald test from `svyglm`). Repeated measures and MANOVA have no accepted weighted form, so they run unweighted and say so.
 
@@ -182,6 +182,7 @@ What goes in its boxes:
 - **How many it happened to, or how many times** (one): any measure, numbers only. A count, such as deaths, cases, accidents or sales.
 - **Out of how many, or how much time** (one): any measure, numbers only. Such as population, person-years, visitors or bed days.
 - **Groups to compare** (optional): any measure, numbers or text.
+- **On the same mix of** (optional): any measure, numbers or text. Such as age band, so that an older place is not taken for a sicker one.
 
 Its options:
 
