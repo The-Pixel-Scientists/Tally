@@ -167,7 +167,7 @@ def test_the_guide_does_not_wait_for_a_slow_test(forms, monkeypatch):
 
 
 def test_what_takes_long_is_not_tried(files, monkeypatch):
-    s = Study(files, pd.DataFrame({"a": np.arange(40) % 7.0, "b": np.arange(40) % 5.0, "times": [400.0] * 40}))
+    s = Study(files, pd.DataFrame({"a": [np.nan, *(np.arange(1, 40) % 7.0)], "b": np.arange(40) % 5.0, "times": [400.0] * 40}))
     ran = []
     monkeypatch.setattr(chooser, "run", lambda procedure, *a, **k: ran.append(procedure))
     found = chooser.suggest_tried(files, s.meta, "missing", {"vars": ["a", "b"]})
