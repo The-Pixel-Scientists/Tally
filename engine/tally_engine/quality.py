@@ -35,7 +35,7 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
-from .textfiles import HOW_MANY, could_be_swapped, short_codes
+from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes
 from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_in
 
 # Raise this when a rule changes what a file is told, so that answers kept
@@ -621,7 +621,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 blank_at = [i for i in blank_at if keys[i] != "none"]
             if any(keys[i] == "nil" for i in blank_at) and nil_is_nought(spell):
                 blank_at = [i for i in blank_at if keys[i] != "nil"]                # nil beside 1, 2 and 5 is nought
-            if NONE_IS_AN_ANSWER.search(about):
+            if NONE_IS_AN_ANSWER.search(about) or any(keys[i] == "none" for i in blank_at) and len(spell) <= 12 and (turn := in_order(spell)) and any(text_key(x) == "none" for x in turn.steps):          # None, Mild, Moderate, Severe
                 blank_at = [i for i in blank_at if keys[i] != "none"]
             real_at = [i for i in range(len(keys)) if i not in set(blank_at)]
             blank = sorted(spell[i] for i in blank_at)
@@ -647,7 +647,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * real and covered > ok:
                 like = next(spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None)
                 measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}"})
-            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None})):
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 as_text.append({"name": name, "note": ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
@@ -830,12 +830,13 @@ def _opening(meta: dict) -> list[dict]:
     return [_finding("opening", "note", "What Tally did when it opened this file", " ".join(said))] if said else []
 
 
-def _measured_but_for(words: list[str], numbers: set[float]) -> bool:
+def _measured_but_for(words: list[str], numbers: set[float], least: int = 10) -> bool:
     """Whether what is not a number among many different ones is one word or
     two, however often they are written: "abs" in a column of marks, "not
     detected" in one of readings. "10+" and "<5" hold a figure of their own,
-    and a few numbers among words are codes."""
-    return len({text_key(w) for w in words}) <= 2 and len(numbers) >= 10 and not any(c.isdigit() for w in words for c in w)
+    and a few numbers among words are codes, except where the heading asks how
+    many (least): 0, 1, 3 and TBC under Days lost."""
+    return len({text_key(w) for w in words}) <= 2 and len(numbers) >= least and not any(c.isdigit() for w in words for c in w)
 
 
 def _counted(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:

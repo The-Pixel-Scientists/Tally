@@ -199,3 +199,16 @@ def test_words_around_the_ones_that_say_the_order(words):
 @pytest.mark.parametrize("words", ["Winter 2024;Spring 2025", "Our campaign;Their campaign", "Before;Something else"])
 def test_words_whose_order_is_not_sure_have_none(words):
     assert in_order(words.split(";")) is None
+
+
+@pytest.mark.parametrize("steps, rating", [
+    (["None", "Mild", "Moderate", "Severe"], True), (["Minor", "Moderate", "Major"], True), (["None", "Low", "Medium", "High", "Critical"], True),
+    (["Not met", "Partially met", "Met", "Exceeded"], True), (["None", "Partial", "Full"], True), (["Beginner", "Intermediate", "Advanced", "Fluent"], True), (["Not started", "In progress", "Complete"], False),
+])
+def test_how_bad_how_far_and_how_well(steps, rating):
+    found = in_order(tuple(sorted(steps)))
+    assert found.steps == tuple(steps) and found.rating is rating
+
+
+def test_none_beside_places_is_no_step():
+    assert in_order(("Hull", "None", "York")) is None

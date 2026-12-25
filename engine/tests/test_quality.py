@@ -502,3 +502,11 @@ def test_gaps_are_not_counted_as_no_where_some_refused(study, answers, missing):
     frame = pd.DataFrame({"q": answers * 5, "id": range(30)})
     s = study(frame, known={"q": {"missing": missing}})
     assert "ticked_or_blank" not in {f["id"] for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}, "the recode would make No of the refusals too"
+
+
+def test_none_is_the_lowest_step_of_a_scale(study):
+    s = study(pd.DataFrame({"reaction": ["None", "Mild", "Moderate", "Severe"] * 6, "Days lost": ["0", "1", "3", "TBC"] * 6, "town": ["None", "Hull", "York", "Leeds"] * 6}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"]
+    assert [v["name"] for v in found["ratings_as_words"]["vars"]] == ["reaction"]
+    assert [(v["name"], v["note"]) for v in found["numbers_as_text"]["vars"]] == [("Days_lost", "every value but “TBC”")]
