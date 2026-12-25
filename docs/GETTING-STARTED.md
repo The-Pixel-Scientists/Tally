@@ -132,6 +132,11 @@ each time in a new file, and carries on there. When nothing in the file says who
 is who, it offers to compare the times as groups of different people. **Compare
 groups** warns when the same people are in more than one of the groups.
 
+Where each person has many rows, such as every go in an experiment or every
+visit by a patient, a test would take 24 people for hundreds and find
+differences that are not there. **Compare groups** and **See whether things go
+together** say so, and offer to average each person's rows first, in a new file.
+
 ### A table that is already counted up
 
 Sometimes there are only totals: 1,000 visitors and 120 buyers for each version of

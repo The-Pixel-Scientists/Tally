@@ -46,7 +46,7 @@ def apply(s, fix) -> dict:
 def test_the_same_people_are_not_two_groups(s):
     one, = said(s, "groups", outcome=["Mark"], groups=["When"])
     assert one["kind"] == "same_people" and one["goal"] == "repeated" and one["fills"]["measures"] == ["Mark_Before_the_course", "Mark_After_the_course"]
-    assert not said(s, "groups", outcome=["Mark"], groups=["Sex"]), "a pupil has one sex"
+    assert [c["kind"] for c in said(s, "groups", outcome=["Mark"], groups=["Sex"])] == ["several_each"], "a pupil has one sex, and two rows of it"
 
 
 def test_different_people_each_time_are_compared_as_groups(study):
@@ -94,3 +94,44 @@ def test_rows_with_no_one_named_are_not_one_person(study):
     out = change(s, said(s, "repeated", measures=["Mark", "When"])[0]["fix"])
     made = s.files.read_frame(s.files.read_meta(out["new_file"]["id"]))
     assert made["Pupil_ID"].notna().all() and len(made) == 40 and "3 rows with no value for Pupil_ID were left out." in out["say"]
+
+
+def trials(people=12, each=10, seed=4) -> pd.DataFrame:
+    """An experiment: ten goes each at two kinds of card, and a person's sex and age in every row."""
+    r = np.random.default_rng(seed)
+    who = np.repeat(np.arange(people), 2 * each)
+    return pd.DataFrame({"Participant": [f"P{i:02}" for i in who], "Sex": np.where(who % 2, "Man", "Woman"), "Age": 20.0 + who * 3, "Card": np.tile(np.repeat(["Same", "Different"], each), people),
+                         "Go": np.tile(np.arange(each) + 1.0, 2 * people), "Time_ms": (500 + r.normal(0, 60, people)[who] + r.normal(0, 40, len(who))).round()})
+
+
+def test_many_goes_by_a_few_people_are_averaged_first(study):
+    s = study(trials())
+    one, = said(s, "groups", outcome=["Time_ms"], groups=["Card"])
+    assert one["kind"] == "several_each" and "240 rows come from only 12" in one["text"]
+    df = s.files.read_frame(s.meta)
+    new = s.files.read_meta(change(s, one["fix"])["new_file"]["id"])
+    made = s.files.read_frame(new)
+    assert len(made) == 24 and made["Time_ms_mean"].tolist() == df.groupby(["Participant", "Card"])["Time_ms"].mean().tolist() and set(made["Sex"]) == {"Man", "Woman"}
+    then, = chooser.cautions(s.files, new, "groups", one["fills"])
+    assert then["kind"] == "same_people", "and each can then be compared with themselves"
+
+
+def test_a_group_that_people_are_in_for_good_needs_one_row_each(study):
+    s = study(trials())
+    one, = said(s, "groups", outcome=["Time_ms"], groups=["Sex"])
+    assert one["fix"]["by"][:2] == ["Participant", "Sex"] and len(apply(s, one["fix"])["df"]) == 12
+
+
+def test_a_link_with_what_never_changes_for_a_person(study):
+    s = study(trials())
+    one, = said(s, "relate", vars=["Time_ms", "Age"])
+    assert one["fills"] == {"vars": ["Time_ms_mean", "Age_mean"]} and "pass for a link" in one["text"]
+    assert not said(s, "relate", vars=["Time_ms", "Go"]), "that link is within each person"
+    left, = said(s, "groups", outcome=["Time_ms"], groups=["Sex"], allow=["Go"])
+    assert left["kind"] == "several_each" and "fix" not in left, "the new file would have no Go to allow for"
+
+
+def test_pupil_one_of_every_school_is_not_one_pupil(study):
+    r = np.random.default_rng(1)
+    df = pd.DataFrame({"School": np.repeat([f"S{i}" for i in range(20)], 15), "Pupil": np.tile(np.arange(15) + 1.0, 20), "Sex": r.choice(["Girl", "Boy"], 300), "Mark": r.normal(50, 10, 300).round(1)})
+    assert not said(study(df), "groups", outcome=["Mark"], groups=["Sex"])

@@ -799,7 +799,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                                   "Cut it into bands first, the same ones as in the figures you have, such as 18 to 34 and 35 to 54. As it is, it will be left out."})
     if not numbered:
         bands += [number_as_groups(variables, n, goal, slots) for r in ("by", "groups") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables and to_be_cut(variables[n], r, goal)]
-    if goal in ("repeated", "groups") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+    if goal in ("repeated", "groups", "relate") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
