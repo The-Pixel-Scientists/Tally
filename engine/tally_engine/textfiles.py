@@ -201,6 +201,33 @@ def _all_alike(s: pd.Series, first: str) -> tuple[pd.Series, str] | None:
     return pd.Series(figures.to_numpy(zero_copy_only=False), index=s.index, name=s.name), sign
 
 
+_IN = {"GBP": "£", "EUR": "€", "USD": "$", "US$": "$"}
+_CODED = re.compile(rf"(?P<out>\()?(?P<less>[-+\u2212])?\s*(?:(?P<sign>[A-Z]{{3}}|US\$|A\$|C\$|[₹¥])\s*(?P<also>[-+\u2212])?\s*)?[£$€]?(?P<n>{_WHOLE}(?:\.\d+)?)(?:\s*(?P<after>[A-Z]{{3}}))?(?(out)\))")
+_CURRENCIES = frozenset("GBP EUR USD AUD CAD NZD CHF JPY CNY INR SEK NOK DKK PLN CZK HUF ZAR SGD HKD BRL MXN TRY AED SAR ILS KRW THB MYR IDR PHP NGN KES EGP PKR BDT LKR RON BGN ISK".split()) | {"US$", "A$", "C$", "₹", "¥"}
+
+
+def currency_said(text: str) -> tuple[str, str] | None:
+    """GBP 18.00 and 18.00 GBP as £18.00: the sign or the code of the
+    currency, and the amount as the rest of Tally reads one. None where the
+    capitals are of something else."""
+    m = _CODED.fullmatch(text.strip())
+    if m is None or bool(m["sign"]) == bool(m["after"]) or (code := m["sign"] or m["after"]) not in _CURRENCIES:
+        return None
+    below = "-" if m["out"] or (m["less"] or m["also"] or "+") != "+" else ""
+    return _IN.get(code, code), f"{below}{m['n']}"
+
+
+def _in_codes(have: pd.Series) -> dict | None:
+    """A column of amounts all in one currency, told by its code."""
+    if currency_said(str(have.iloc[0])) is None:
+        return None
+    read = {a: currency_said(a) if isinstance(a, str) else None for a in have.unique()}
+    signs = {x and x[0] for x in read.values()}
+    if len(signs) > 1 or None in signs or signs == {"€"} and any("," in a for a in read) and not any(_SURE.search(a) for a in read):
+        return None
+    return {a: float(n.replace(",", "")) for a, (_, n) in read.items()} | {"": signs.pop()}
+
+
 def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
     """A column of words that are all figures typed one way (£1,341.03, +24%
     or 12,500, and (300) for 300 below nought), as numbers, with the sign they had. None for any other, and
@@ -216,7 +243,9 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
         first = next((a.strip() for a in have.unique() if isinstance(a, str) and not _NOUGHT.fullmatch(a.strip())), first)
     way = next((w for w in (_MONEY, _SHARE, _THOUSANDS) if w.fullmatch(first)), None)          # most columns, told by one answer
     if way is None:
-        return None
+        if not re.match(r"[-+(\u2212]?\s*[A-Z₹¥]|.*[A-Z]{3}$", first) or (told := _in_codes(have)) is None:
+            return None
+        return s.map(told).astype("float64"), told[""]
     if len(have) > 5_000 and (quick := _all_alike(s, first)) is not None:
         return quick
     read, signs, sure = {}, set(), way is not _THOUSANDS
@@ -1225,6 +1254,33 @@ def days_of_no_year(s: pd.Series, latest: int | None = None, today: dt.date | No
         if latest or max(made.values()).date() <= today:
             return pd.to_datetime(s.astype("object").map(made)), year
     return None
+
+
+_A_YEAR = re.compile(r"(?<!\d)(1[0-9]{3}|20\d\d)(?!\d)(?:/\d{1,2}(?![\d/]))?")
+_YEAR_AT_END = re.compile(r"\d{1,2}([/.-])\d{1,2}\1(\d{2})")
+_BESIDE_A_YEAR = re.compile(r"(?:(?<![a-z])(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])|(?<!\d)\d{1,2}(?:st|nd|rd|th)?(?!\d)|spring|summer|autumn|fall|winter|christmas|easter|q[1-4]|early|mid|late|start|end|beginning|middle|about|abt|approx(?:imately)?|around|roughly|circa|ca|c|bef(?:ore)?|aft(?:er)?|since|in|of|the|or so|ish|probably|maybe|think|i|bapt?|born|est|s|[\s.,?~/()'\u2019-])", re.I)
+
+
+def years_typed(answers) -> dict[str, float] | None:
+    """Sept 2019, 01/09/2019, Spring 2022, 2018 and c. 1845 under one
+    heading: the year is all that each of them says. None where they are all
+    written alike, or where most have more to them than when it was."""
+    answers = [a for a in answers if isinstance(a, str) and a.strip()]
+    if len(answers) < 3 or not any(_A_YEAR.search(a) for a in answers[:10]):
+        return None
+    out, ways = {}, set()
+    for a in answers:
+        said = a.strip()
+        if m := _YEAR_AT_END.fullmatch(said):
+            year, rest = whole_year(m[2]), ""
+        elif len(years := _A_YEAR.findall(said)) == 1:
+            year, rest = int(years[0]), _A_YEAR.sub("", said)
+        else:
+            continue
+        if not _BESIDE_A_YEAR.sub("", rest):
+            out[a] = float(year)
+            ways.add(re.sub(r"[a-z]+", "a", re.sub(r"\d+", "9", said.lower())))
+    return out if len(out) >= 0.8 * len(answers) and len(ways) > 1 and len(set(out.values())) > 2 else None
 
 
 MOST_WORDS = 5          # different things written where a date would be, before the column is one of remarks

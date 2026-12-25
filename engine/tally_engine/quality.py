@@ -35,12 +35,12 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
-from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates
+from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates, years_typed
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_many, split_cells
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 25
+RULES = 26
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -104,7 +104,7 @@ _EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}
 
 
 # Most words are told from a number by their first letter, and most codes by what follows their first figures: 7382-38, 12A, 3/4.
-_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d½¼¾⅓⅔⅛⅜⅝⅞]")
+_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d½¼¾⅓⅔⅛⅜⅝⅞]|(?:GBP|EUR|USD|US\$)\s*\d")
 
 
 _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks write it, and (£5.00) as accountants do
@@ -113,7 +113,7 @@ _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks writ
 def _bare(text) -> str:
     """A number as typed, less its currency sign, percent sign and spaces,
     with brackets or a typeset minus made an ordinary minus."""
-    text = amounts.parts_as_decimals(str(text))
+    text = amounts.with_signs(amounts.parts_as_decimals(str(text)))
     parts = text.split()
     if len(parts) > 1 and all(p.isdigit() for p in parts) and (len(parts[0]) > 3 or parts[0][0] == "0" or any(len(p) != 3 for p in parts[1:])):          # 943 476 5919 is a number to be known by, and 07700 900123 one to ring
         return str(text)
@@ -652,6 +652,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     no_year: list[dict] = []
+    any_way: list[dict] = []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -755,6 +756,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 part_dates.append({"name": name, "note": f"{_list([_show(x) for x in part[2][:3]])}{' and more' if len(part[2]) > 3 else ''} beside {_n(int(part[0].notna().sum()), 'date')}"})
             elif not ok and real >= 3 and (found := days_of_no_year(s)):
                 no_year.append({"name": name, "note": f"such as {_show(spell[real_at[0]])}, read as {span_of(found[0])}", "_year": found[1]})
+            elif len(real_at) > 2 and not any(n.startswith(f"{name[:50]}_year") for n in by_name) and in_order(tuple(spell[i] for i in real_at)) is None and (years := years_typed([spell[i] for i in real_at])):
+                left = [spell[i] for i in real_at if spell[i] not in years]
+                any_way.append({"name": name, "note": f"such as {_list([_show(x) for x in list(years)[:3]])}, from {min(years.values()):.0f} to {max(years.values()):.0f}" + (f", with {_list([_show(x) for x in left[:3]])} missing" if left else "")})
             elif len(real_at) > 2 and (many := so_many([spell[i] for i in real_at])):
                 if not any(n.startswith(f"{name[:32]}_") and n.endswith("_in_all") for n in by_name):
                     like = max(many[0], key=lambda a: (len(many[0][a]) in (2, 3), cases[spell.index(a)]))
@@ -954,6 +958,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "dates_no_year", "fix", "Dates with no year",
             f"{_n(len(no_year), 'variable')} {'holds' if one else 'hold'} the day and the month and says no year, as Excel shows a date typed without one. As text they are in no order. Tally takes them as the latest that are not still to come. If they are of an earlier year, put the year in the file first.",
             no_year, fix={"label": "Read them as dates", "op": "as_dates", "args": {"vars": [i["name"] for i in no_year], "year": year}}))
+    if any_way:
+        one = len(any_way) == 1
+        out.append(_finding(
+            "years_typed", "fix", "Dates typed in different ways",
+            f"{_n(len(any_way), 'variable')} {'says' if one else 'say'} when something was in whatever way came to mind, some with a day or a month and some with only the year. As text they are in no order. The year is what all of them say. The answers as typed are kept.",
+            any_way, fix={"label": "Make a variable of the year in each", "op": "date_groups", "args": {"vars": [i["name"] for i in any_way], "by": "year"}}))
     if part_dates:
         out.append(_finding(
             "dates_as_text", "fix", "Dates stored as text",

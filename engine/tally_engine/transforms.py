@@ -1940,8 +1940,22 @@ def date_groups(meta, df, o):
     """The year, month, week and so on that each date falls in, as groups in
     their order. The codes say the period themselves (202503, 20250303), so
     they mean the same in every file, and a later download's too."""
+    if several := o.get("vars"):                    # each of them the same way, as the data check asks
+        made = []
+        for n in several:
+            step = date_groups({**meta, "variables": [*meta["variables"], *({"name": x, "type": "number"} for m in made for x in m["known"])]}, df, {"var": n, "by": o.get("by")})
+            df = step["df"]
+            made.append(step)
+        return {"df": df, "known": {k: v for m in made for k, v in m["known"].items()}, "say": " ".join(m["say"] for m in made)}
     n, by = _one(meta, o.get("var")), str(o.get("by") or "month")
     var = _vars(meta)[n]
+    if var["type"] == "text" and by == "year" and (years := textfiles.years_typed(df[n].dropna().unique())):
+        name = free_name(f"{n[:50]}_year", list(df.columns))
+        out = df.copy()
+        out.insert(list(df.columns).index(n) + 1, name, df[n].map(years).astype("float64"))
+        none = int(df[n].notna().sum() - out[name].notna().sum())
+        return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (year)", "measure": "scale"}},
+                "say": f"{name} made: the year in each answer of {var.get('label') or n}, from {out[name].min():.0f} to {out[name].max():.0f}." + (f" {_plural(none, 'answer')} with no year in {'it is' if none == 1 else 'them are'} missing there." if none else "")}
     if var["type"] != "date":
         raise Problem("Choose a date, such as the day someone answered.")
     if by not in DATE_GROUPS:

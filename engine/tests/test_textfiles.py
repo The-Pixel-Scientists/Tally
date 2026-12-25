@@ -845,3 +845,22 @@ def test_the_check_reads_dates_with_no_year(files):
 
 def test_a_time_with_a_full_stop():
     assert str(textfiles.dates(pd.Series(["01/05/2025 09.30", "22/05/2025 14.05"]))[0][1]) == "2025-05-22 14:05:00"
+
+
+def test_years_however_they_are_typed():
+    said = ["Sept 2019", "01/09/2019", "March 2021", "2022", "Spring 2022", "about 2018", "12/2020", "c. 1845", "1850/51", "03/04/19", "1907?", "1850s", "bef. 1846", "unknown"]
+    found = textfiles.years_typed(said)
+    assert [found.get(a) for a in said] == [2019, 2019, 2021, 2022, 2022, 2018, 2020, 1845, 1850, 2019, 1907, 1850, 1846, None]
+    assert textfiles.years_typed(["2019", "2020", "2021"]) is None and textfiles.years_typed(["World Cup 2018", "Euro 2016", "2014", "Marathon 2012"]) is None
+
+
+def test_the_check_makes_the_year_of_them(files):
+    df = pd.DataFrame({"Joined": ["Sept 2019", "01/09/2019", "2022", "Spring 2021", "unknown"] * 6, "Born": ["c. 1845", "1850", "3 Mar 1851", "abt 1860", "1861"] * 6})
+    meta = Study(files, df).meta
+    (said,) = [f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["id"] == "years_typed"]
+    assert "unknown" in said["vars"][0]["note"]
+    meta = transforms.apply(files, meta["id"], said["fix"]["op"], said["fix"]["args"])["meta"]
+    made = files.read_frame(meta)
+    assert made["Joined_year"].dropna().unique().tolist() == [2019, 2022, 2021] and made["Born_year"].min() == 1845
+    assert [v["measure"] for v in meta["variables"] if v["name"].endswith("_year")] == ["scale"] * 2
+    assert not [f for f in quality.check(meta, made)["findings"] if f["id"] == "years_typed"]

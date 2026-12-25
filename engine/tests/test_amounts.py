@@ -441,3 +441,27 @@ def test_degrees_and_so_many_of_so_many():
     assert amounts.read(["5 of 6", "4 of 6", "1 of 6"], "Sessions")[1] == "out of 6"
     rain = ["tr", "0", "0.4", "1.2", "5.6", "3.3", "2.2", "7", "8", "9.1", "10", "11"]
     assert quality.past_limits(rain, "Rain (mm)") == {"tr": (0.2, True)} and not quality.past_limits(rain, "Score")
+
+
+def test_an_amount_with_the_code_of_its_currency():
+    from tally_engine import textfiles
+    read = lambda *a: textfiles._figures(pd.Series(a))
+    assert [read("GBP 18.00", "GBP 1,200.00", "GBP 3.50")[0].tolist(), read("GBP 18.00", "GBP 1,200.00", "GBP 3.50")[1]] == [[18, 1200, 3.5], "£"]
+    assert read("18.00 USD", "-3.10 USD", "2 USD")[0].tolist() == [18, -3.1, 2] and read("AUD 3", "AUD 4", "AUD 5")[1] == "AUD" and read("₹300", "₹1,200", "₹400")[1] == "₹"
+    assert read("ABC 123", "ABC 124", "ABC 125") is None and read("GBP 5", "EUR 5", "GBP 6") is None and read("EUR 5,500", "EUR 1,200", "EUR 1,100") is None
+    assert amounts.currencies(["GBP 5", "6.00 EUR"]) == {"GBP 5": "£", "6.00 EUR": "€"}
+
+
+def test_results_that_a_laboratory_marked():
+    said = ["4.1", "4.4", "5.0", "4.8", "5.2 H", "5.9 (H)", "3.1 L"]
+    assert amounts.read(said, "Potassium") == ({"4.1": 4.1, "4.4": 4.4, "5.0": 5, "4.8": 4.8, "5.2 H": 5.2, "5.9 (H)": 5.9, "3.1 L": 3.1}, "")
+    assert amounts.read(["12", "14", "20", "2 H", "3 H"], "Room") is None               # what is marked high is not
+
+
+@pytest.mark.parametrize("label, said, found, names", [
+    ("GF:GA", ["24:13", "10:29", "33:17"], {"24:13": (24, 13), "10:29": (10, 29), "33:17": (33, 17)}, ("GF", "GA")),
+    ("Win:Loss", ["12:3", "9:14", "1:0"], {"12:3": (12, 3), "9:14": (9, 14), "1:0": (1, 0)}, ("win", "loss")),
+    ("Time (mins:secs)", ["24:13", "10:29", "33:17"], None, None),
+])
+def test_a_heading_with_a_colon(label, said, found, names):
+    assert amounts.two_readings(said, label) == found and (names is None or amounts.two_names(label) == names)
