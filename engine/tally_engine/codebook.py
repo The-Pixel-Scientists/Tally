@@ -57,7 +57,7 @@ def one(v: dict, series: pd.Series) -> dict:
     def tally(cases):
         return {json_value(k) if dates else code_key(k): int(c) for k, c in cases.value_counts().items()}
     counts = tally(valid) if labels or not dates else {}
-    set_aside = tally(series[marked & ~blank])
+    set_aside = tally(series[marked & ~blank]) if marked.any() else {}
     numbers, measured = v["type"] == "number", v["type"] == "number" and v["measure"] == "scale"
     # A code with a label is part of the codebook whether or not anyone has it.
     codes = {code_key(plain_code(c) if isinstance(c, (int, float)) else c) for c in v.get("missing") or []}

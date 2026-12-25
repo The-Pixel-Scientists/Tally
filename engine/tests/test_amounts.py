@@ -63,9 +63,9 @@ def test_what_is_no_amount_is_left_alone(typed):
     ("How long have you worked here? (years)", ["2", "7", "12", "3 yrs"], "years"),
     ("Weight in kilograms", ["61", "74", "82 kg"], "kg"),
     ("How long is your visit?", ["2 days", "3 days", "5 days", "4", "7"], "days"),
-    ("Years at this address", ["1", "2", "3", "5", "10", "6 months"], None),        # six months is no reason to make months of ten years
-    ("Hours worked each week", ["16", "20", "37.5", "30 mins"], None),
-    ("Age", ["4", "7", "9", "11", "8 months"], None),
+    ("Water drunk each day (litres)", ["1", "1.5", "2", "3", "2 litres"], "litres"),
+    ("Weight in kg at 6 weeks", ["9 lb", "10 lb", "11 lb", "5", "6"], None),
+    ("How many days or weeks were you away?", ["1", "2", "3", "5", "2 weeks"], None),
     ("How long have you lived here?", ["1", "2", "3", "5", "10", "6 months"], None),
     ("How long have you lived here?", ["2", "3", "5", "10", "4 months", "6 months"], None),
 ])
@@ -168,3 +168,18 @@ def test_readings_past_a_limit_are_numbers_and_not_left_out(files):
     assert got["Lead"].iloc[0] == 0.25 and got["CRP"].iloc[0] == 200 and got["Age"].tolist()[:4] == [18, 18, 90, 90] and got["How_many_cats"].iloc[0] == 0
     assert got[["Lead", "CRP", "Age", "How_many_cats"]].notna().all().all() and "9 below a limit now half of it" in made["say"] and "missing" not in made["say"]
     assert transforms.as_numbers(s.meta, files.read_frame(s.meta), {"vars": ["Marks"]})["df"]["Marks"].isna().sum() == 10
+
+
+@pytest.mark.parametrize("heading, typed, numbers, unit", [
+    ("Years at this address", ["1", "2", "3", "5", "10", "6 months"], [1, 2, 3, 5, 10, 0.5], "years"),       # and no month is made of ten years
+    ("How long in post (years)", ["1", "4", "18 months", "2 years 6 months", "9"], [1, 4, 1.5, 2.5, 9], "years"),
+    ("Hours worked each week", ["16", "20", "37.5", "30 mins"], [16, 20, 37.5, 0.5], "hours"),
+    ("In a typical week, how many hours do you care for someone?", ["10", "35", "90 minutes"], [10, 35, 1.5], "hours"),
+    ("Age", ["4", "7", "9", "11", "9 months"], [4, 7, 9, 11, 0.75], "years"),
+    ("Age of second child", ["4", "7", "9", "9 months"], [4, 7, 9, 0.75], "years"),
+    ("Age in months", ["14", "9", "20", "2 years"], [14, 9, 20, 24], "months"),
+    ("Time taken (minutes)", ["40", "25", "1h 20m", "1 hour"], [40, 25, 80, 60], "minutes"),
+])
+def test_a_heading_that_asks_for_a_unit_of_time_gets_all_in_it(heading, typed, numbers, unit):
+    table, said = amounts.read(typed, heading)
+    assert said == unit and [table[t] for t in typed] == pytest.approx(numbers)

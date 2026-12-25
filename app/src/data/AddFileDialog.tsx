@@ -15,7 +15,7 @@ import type { DataFile, LineUp, LineUpAsk } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { nextToAdd } from './changes.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
-import { msg, plural, t, tr } from '../i18n/index.ts';
+import { locale, msg, plural, t, tr } from '../i18n/index.ts';
 import { distinguish } from '../shell/FileItem.tsx';
 import { useRefused } from '../ui/Refused.tsx';
 
@@ -268,12 +268,12 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
                       <li>
                         {current.found.later.new === 0
                           ? t('It has no new cases.')
-                          : plural(current.found.later.new, '{n} new case is added below the {here} that are here already, and the file will have {total}.', '{n} new cases are added below the {here} that are here already, and the file will have {total}.', { here: current.found.later.here.toLocaleString(), total: current.found.rows.toLocaleString() })}
+                          : plural(current.found.later.new, '{n} new case is added below the {here} that are here already, and the file will have {total}.', '{n} new cases are added below the {here} that are here already, and the file will have {total}.', { here: current.found.later.here.toLocaleString(locale()), total: current.found.rows.toLocaleString(locale()) })}
                       </li>
                     )}
                     {how === 'add_cases' && (
                       <li>
-                        {plural(chosen.rows, '{n} case is added, and the file will have {total}.', '{n} cases are added, and the file will have {total}.', { total: current.found.rows.toLocaleString() })}{' '}
+                        {plural(chosen.rows, '{n} case is added, and the file will have {total}.', '{n} cases are added, and the file will have {total}.', { total: current.found.rows.toLocaleString(locale()) })}{' '}
                         {plural(current.found.shared, '{n} variable lines up.', '{n} variables line up.')}
                       </li>
                     )}

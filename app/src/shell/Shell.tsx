@@ -120,16 +120,17 @@ export function Shell({ children, onPalette, onOpenFile, onRemoved, onShortcuts,
             <span className="sr-only">{t('Open a file')}</span>
           </button>
         </div>
+        {/* Above the list, where the file will be: under a long list it was out of sight. */}
+        {opening !== null && (
+          <div className="flex shrink-0 flex-col gap-1.5 rounded-md px-2.5 py-2" role="status">
+            <span className="truncate text-sm font-medium">{t('Opening {name}…', { name: opening })}</span>
+            <Working label={t('Opening {name}', { name: opening })} />
+          </div>
+        )}
         <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto" aria-busy={opening !== null || undefined}>
           {files.map((f) => (
             <FileItem key={f.id} f={f} all={files} />
           ))}
-          {opening !== null && (
-            <li className="flex flex-col gap-1.5 rounded-md px-2.5 py-2" role="status">
-              <span className="truncate text-sm font-medium">{t('Opening {name}…', { name: opening })}</span>
-              <Working label={t('Opening {name}', { name: opening })} />
-            </li>
-          )}
         </ul>
         {removedFiles.files.length > 0 && (
           <button type="button" aria-haspopup="dialog" onClick={onRemoved} className="flex min-h-target items-center gap-2 rounded-md px-2.5 text-left text-xs text-muted hover:text-ink">

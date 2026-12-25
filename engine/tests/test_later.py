@@ -309,3 +309,19 @@ def test_cases_deleted_by_what_cannot_be_done_again_are_said(shelf):
     change(files, first, ("compute", {"target": "Draw", "expr": "rownum()"}), ("select", {"mode": "delete", "expr": "Draw > 5"}))
     say = apply(files, first, "later", {"other": second})["say"]
     assert len(frame(files, first)) == 90 and "deleted from this file in a way Tally cannot do again" in say
+
+
+@pytest.mark.parametrize("typed, kept", [("TBC", 20), ("2026-02-01", 24)])
+def test_a_date_that_comes_as_words_or_numbers_later_is_said_and_stops_nothing(shelf, typed, kept):
+    files, add = shelf
+    df = pd.DataFrame({"ID": np.arange(24) + 100, "Seen": pd.date_range("2025-03-01", periods=24).astype(str), "Score": np.arange(24) * 1.5})
+    here = add("a", df.iloc[:20])
+    assert var(files, here, "Seen")["type"] == "date"
+    words = df.assign(Seen=[*df["Seen"][:20], *[typed] * 4])
+    there = add("a", words)
+    plan = later.plan(files, files.read_meta(here), files.read_meta(there))
+    assert plan.new == 4 and plan.df["Seen"].notna().sum() == kept and pd.api.types.is_datetime64_any_dtype(plan.df["Seen"])
+    assert any("Seen" in n for n in plan.notes) == (typed == "TBC")
+    numbers = add("a", df.assign(Seen=np.arange(24) + 0.5))
+    plan = later.plan(files, files.read_meta(here), files.read_meta(numbers))
+    assert plan.new == 4 and plan.df["Seen"].notna().sum() == 20 and any("Seen" in n for n in plan.notes)

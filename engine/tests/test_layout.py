@@ -5,6 +5,8 @@ counted as one, and nothing that could be a case is lost."""
 import csv
 import datetime as dt
 import io
+import re
+import zipfile
 
 import numpy as np
 import openpyxl
@@ -12,7 +14,7 @@ import pandas as pd
 import pytest
 
 from conftest import Study
-from tally_engine import layout, quality, readers, textfiles, transforms
+from tally_engine import datasets, layout, quality, readers, textfiles, transforms
 from tally_engine.datasets import Problem, maybe_dates, read_upload
 
 HEAD = ["ID", "Region", "Age", "Score", "Visited"]
@@ -177,3 +179,80 @@ def test_an_answer_few_people_gave_is_not_a_group_named_once():
     once = outline()
     assert layout.written_once(once.get, ["Month", "Region", "Sales"], len(once)) == [], "a group comes before what is in it"
     assert layout.written_once({"x": pd.Series([2682.7, None, None, 2690.1, None, None]), "y": None}.get, ["x", "y"], 6) == [], "a measurement names nothing"
+
+
+def test_rows_a_filter_hides_are_said_to_be_here(tmp_path):
+    """A person who filtered a sheet to the North sees 10 rows and gets 30."""
+    book = openpyxl.Workbook()
+    sheet = book.active
+    for r in [["Region", "Score"], *([["North", "South", "East"][i % 3], i] for i in range(30))]:
+        sheet.append(r)
+    sheet.auto_filter.ref = "A1:B31"
+    for i in range(30):
+        sheet.row_dimensions[i + 2].hidden = i % 3 > 0
+    book.save(tmp_path / "f.xlsx")
+    df, _, details = read_upload(str(tmp_path / "f.xlsx"), "f.xlsx")
+    assert len(df) == 30 and any(n.startswith("20 rows are hidden in the workbook") for n in details["notes"])
+
+
+@pytest.mark.parametrize("name", ["f.xlsx", "f.ods"])
+def test_hidden_rows_are_said_in_a_long_sheet_too(tmp_path, monkeypatch, name):
+    if name == "f.ods":
+        from test_readers import cell, ods, row
+        rows = [row(cell("Region"), cell("Score")), *(row(cell("North"), cell(i, "float")) for i in range(10)), row(cell("South"), cell(1, "float"), repeat=20).replace("<table:table-row", '<table:table-row table:visibility="filter"')]
+        ods(tmp_path / name, {"S": rows})
+    else:
+        book = openpyxl.Workbook()
+        for r in [["Region", "Score"], *([["North", "South", "East"][i % 3], i] for i in range(30))]:
+            book.active.append(r)
+        for i in range(30):
+            book.active.row_dimensions[i + 2].hidden = i % 3 > 0
+        book.save(tmp_path / name)
+    monkeypatch.setattr(layout, "MOST", 20)
+    monkeypatch.setattr("tally_engine.datasets.LONG_BOOK", 1)
+    df, _, details = read_upload(str(tmp_path / name), name)
+    assert len(df) == 30 and any(n.startswith("20 rows are hidden in the workbook") for n in details["notes"])
+
+
+def test_hidden_rows_that_say_to_be_repeated_are_not_written_out():
+    import xml.etree.ElementTree as ET
+
+    from tally_engine import readers
+    table = ET.Element(f"{{{readers.T}}}table")
+    for _ in range(10_000):
+        ET.SubElement(table, f"{{{readers.T}}}table-row", {f"{{{readers.T}}}visibility": "filter", f"{{{readers.T}}}number-rows-repeated": "99999"})
+    (_, hidden), = readers.ods_looks([table]).values()
+    assert len(hidden) == 10_000
+
+
+@pytest.mark.parametrize("part, was, now", [
+    ("docProps/core.xml", rb"(<dcterms:created[^>]*>)[^<]*", rb"\1yesterday"),
+    ("xl/styles.xml", rb"<fill>.*?</fill>", rb"<fill></fill>"),
+])
+def test_a_workbook_one_reader_refuses_is_read_by_the_other(tmp_path, part, was, now):
+    """Programs that export workbooks write styles and dates of their own that stop openpyxl reading any of it."""
+    book = openpyxl.Workbook()
+    for r in (["Region", "Score"], ["North", 1], ["South", 2]):
+        book.active.append(r)
+    book.save(tmp_path / "good.xlsx")
+    with zipfile.ZipFile(tmp_path / "good.xlsx") as good, zipfile.ZipFile(tmp_path / "bad.xlsx", "w") as bad:
+        for name in good.namelist():
+            bad.writestr(name, re.sub(was, now, good.read(name), flags=re.S) if name == part else good.read(name))
+    with pytest.raises(Exception):
+        openpyxl.load_workbook(tmp_path / "bad.xlsx")
+    assert read_upload(str(tmp_path / "bad.xlsx"), "bad.xlsx")[0]["Score"].tolist() == [1, 2]
+
+
+def test_a_long_sheet_is_the_same_by_the_quick_reader(tmp_path, monkeypatch):
+    book = openpyxl.Workbook()
+    book.active.append(["n", "When", "Took", "Word", "Gap", "Yes"])
+    for i in range(60):
+        book.active.append([i / 4, dt.datetime(2025, 1, 1) + dt.timedelta(days=i), dt.timedelta(minutes=50 * i), f"w{i}", None if i % 3 else i, i % 2 == 0])
+    book.save(tmp_path / "long.xlsx")
+    slow = read_upload(str(tmp_path / "long.xlsx"), "long.xlsx")
+    monkeypatch.setattr(datasets, "LONG_BOOK", 10)
+    monkeypatch.setattr(layout, "MOST", 20)
+    monkeypatch.setattr(datasets, "_laid_out", lambda book, how, above, df: (datasets._settled(df), [book.engine]))
+    quick = read_upload(str(tmp_path / "long.xlsx"), "long.xlsx")
+    assert quick[2]["notes"] == ["calamine"]
+    pd.testing.assert_frame_equal(quick[0], slow[0])

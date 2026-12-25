@@ -229,8 +229,9 @@ def tidy_frame(df: pd.DataFrame) -> pd.DataFrame:
             # Kept as pandas' own text type, as the stored file reads back,
             # not as one Python object a value: a column of a million
             # answers takes tens of megabytes rather than hundreds.
-            blank = s.isna().to_numpy() | s.str.strip().eq("").fillna(False).to_numpy(dtype=bool)
-            s = s.astype("str").where(~blank)
+            s = s.astype("str")
+            if any(isinstance(v, str) and not v.strip() for v in s.unique()):
+                s = s.where(~s.str.strip().eq("").fillna(False).to_numpy(dtype=bool))
         else:
             if kinds == "boolean" and s.notna().any():          # yes and no with a gap, as one without a gap is read above
                 s = s.astype("float64")
@@ -318,12 +319,13 @@ def says(var: dict, series: pd.Series) -> None:
 
 def column_stats(series: pd.Series, kind: str) -> dict:
     valid = series.dropna()
-    out = {"valid": int(len(valid)), "distinct": int(valid.nunique())}
+    different = valid.unique()
+    out = {"valid": int(len(valid)), "distinct": len(different)}
     if kind == "number" and len(valid):
-        out["min"] = json_value(valid.min())
-        out["max"] = json_value(valid.max())
+        out["min"] = json_value(different.min())
+        out["max"] = json_value(different.max())
         if out["distinct"] <= FEW:
-            out["few"] = [json_value(x) for x in sorted(valid.unique())]
+            out["few"] = [json_value(x) for x in sorted(different)]
     elif kind == "date" and len(valid):
         out["min"] = json_value(valid.min())
         out["max"] = json_value(valid.max())
@@ -702,22 +704,38 @@ def _settled(df: pd.DataFrame, notes: list[str] | None = None) -> pd.DataFrame:
     return df
 
 
+def _hidden_rows(book, sheet: str) -> list[tuple[int, int]]:
+    """The hidden rows of a sheet, where the workbook is one of Excel's new kind."""
+    return readers.xlsx_hidden(book.path, sheet) if getattr(book, "path", None) else []
+
+
+def _said_hidden(hidden: list[tuple[int, int]], first: int, rows: int, leave: set[int]) -> list[str]:
+    """That some cases are rows the workbook hides. first: the row above the
+    first case; rows: how many there are, with those left out (leave)."""
+    spans = [(max(a, first + 1), min(b, first + rows)) for a, b in hidden]
+    n = sum(b - a + 1 for a, b in spans if a <= b) - sum(any(a <= first + 1 + i <= b for a, b in spans) for i in leave)
+    if not n:
+        return []
+    return [f"{n:,} row{' is' if n == 1 else 's are'} hidden in the workbook, as a filter leaves {'it' if n == 1 else 'them'}, and {'is a case' if n == 1 else 'are cases'} here like the rest. For only the rows that show, copy them to a new sheet and open that."]
+
+
 def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     """A sheet as read, without what was put in it for people to read
     (layout.py). above: the rows of the sheet left out so far, from 0."""
-    if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
-        return _settled(df, notes := []), notes
-    if hasattr(book, "merged"):             # an OpenDocument sheet
-        merged, unanswered = book.merged.get(how["sheet_name"], []), []
-    elif book.engine == "calamine":
-        merged = [(top + 1, bottom + 1, left + 1, right + 1) for (top, left), (bottom, right) in book.book.get_sheet_by_name(how["sheet_name"]).merged_cell_ranges or [] if bottom > top]
-        unanswered = []
-    else:
-        with book.book[how["sheet_name"]]._get_source() as f:
-            merged, unanswered = layout.looks_in_sheet(f)
     first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
     while first in above:
         first += 1
+    if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
+        hidden = book.merged.get(how["sheet_name"], ([], []))[1] if hasattr(book, "merged") else _hidden_rows(book, how["sheet_name"])
+        return _settled(df, notes := _said_hidden(hidden, first, len(df), set())), notes
+    if hasattr(book, "merged"):             # an OpenDocument sheet
+        (merged, hidden), unanswered = book.merged.get(how["sheet_name"], ([], [])), []
+    elif book.engine == "calamine":
+        merged = [(top + 1, bottom + 1, left + 1, right + 1) for (top, left), (bottom, right) in book.book.get_sheet_by_name(how["sheet_name"]).merged_cell_ranges or [] if bottom > top]
+        unanswered, hidden = [], _hidden_rows(book, how["sheet_name"])
+    else:
+        with book.book[how["sheet_name"]]._get_source() as f:
+            merged, unanswered, hidden = layout.looks_in_sheet(f)
     rows = df.astype(object).where(df.notna(), None).to_numpy(dtype=object).tolist()
     filled = layout.fill_merged(rows, merged, first + 1)
     totals, under, said = layout.not_cases(rows)
@@ -735,12 +753,16 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     unanswered = sum(row > first and row - first - 1 not in leave for row in unanswered)
     if unanswered:
         notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
+    notes += _said_hidden(hidden, first, len(rows) + len(leave), leave)
     held = [j for j, c in enumerate(names) if not NO_HEADING.match(str(c)) or df.iloc[:, j].notna().any()]          # a gap between columns is not a variable
     return _settled(df.iloc[:, held] if held else df, notes), notes
 
 
 def _some_names(names: list[str]) -> str:
     return ", ".join(names[:3]) + f" and {len(names) - 3} more" if len(names) > 4 else " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
+
+
+LONG_BOOK = 1_000_000            # bytes past which a workbook may hold a long sheet, which calamine reads three times as fast
 
 
 def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
@@ -764,6 +786,47 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
             return df, {name: {"label": label} for name, label in both if label != name}, [textfiles.TWO_ROWS, *notes]
     df, notes = _laid_out(book, how, [], df)
     return df, {}, notes
+
+
+def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | None) -> tuple[pd.DataFrame, dict[str, dict], dict]:
+    """A sheet of a workbook, and what is said of the file. calamine reads
+    every kind and is three times as fast on a long sheet. openpyxl says more
+    of a new one (new: .xlsx), such as which formulas have no answer, so a
+    sheet somebody may have laid out by hand is read by that. Each opens a
+    few files the other will not."""
+    def by(engine: str):
+        with pd.ExcelFile(path, engine=engine) as book:             # held open, it could not be moved or deleted on Windows
+            if merged is not None:
+                book.merged = merged
+            book.path = path if new else None
+            use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
+            use = use if use in book.sheet_names else book.sheet_names[0]
+            more = {"sheets": list(book.sheet_names), "sheet": use, **({"table": use} if asked else {})}
+            df, known, more["notes"] = _read_sheet(book, use)
+        return df, known, more
+
+    if not new:
+        return by("calamine")
+    if os.path.getsize(path) > LONG_BOOK:
+        try:
+            got = by("calamine")
+        except Problem:
+            raise
+        except Exception:       # noqa: BLE001 — the other may read it
+            got = None
+        if got and (len(got[0]) > layout.MOST or got[0].size > layout.CELLS):
+            return got
+    try:
+        return by("openpyxl")
+    except Problem:
+        raise
+    except Exception as e:      # noqa: BLE001 — a style no program should write is enough for openpyxl to refuse a whole file
+        try:
+            return by("calamine")
+        except Problem:
+            raise
+        except Exception:       # noqa: BLE001
+            raise e
 
 
 def _offered(name: str, headings: list, rows: int | None = None, about: str = "") -> dict:
@@ -840,15 +903,9 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
         elif ext in readers.BOOKS:
             details["format"] = FILE_TYPES[ext]
-            merged = readers.ods_merged(readers.ods_tables(path)) if ext == "ods" else None         # first, as it refuses what is not safe to read
-            with pd.ExcelFile(path, engine="openpyxl" if ext in ("xlsx", "xlsm") else "calamine") as book:          # held open, it could not be moved or deleted on Windows
-                if merged is not None:
-                    book.merged = merged
-                details["sheets"] = list(book.sheet_names)
-                use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
-                use = use if use in book.sheet_names else book.sheet_names[0]
-                details.update({"sheet": use, **({"table": use} if asked else {})})
-                df, known, details["notes"] = _read_sheet(book, use)
+            merged = readers.ods_looks(readers.ods_tables(path)) if ext == "ods" else None         # first, as it refuses what is not safe to read
+            df, known, more = _read_book(path, ext in ("xlsx", "xlsm"), merged, table, sheet)
+            details.update(more)
             if merged is not None:
                 df = _open_times(df)
         elif ext == "parquet":
@@ -1088,6 +1145,34 @@ def add_step(meta: dict, step: dict | None) -> None:
     undoable(meta, UNDO_LEVELS)
 
 
+_abouts: dict[tuple, tuple] = {}         # what the last few data files say of themselves
+
+
+def _about(path: str) -> tuple:
+    """A data file's own account of its columns, and how pandas is to hold
+    each. Kept for the next read: with 3,000 variables this took most of the
+    time to read one of them, and a data file is never written over."""
+    import pyarrow.parquet as pq
+
+    at = os.stat(path)
+    key = (path, at.st_mtime_ns, at.st_size)
+    if (held := _abouts.get(key)) is None:
+        about = pq.read_metadata(path)
+        said = json.loads((about.metadata or {}).get(b"pandas") or b"null")
+        held = about, said and {**said, "columns": {c["name"]: c for c in said["columns"]}}
+        while len(_abouts) >= 8:
+            _abouts.pop(next(iter(_abouts)), None)
+        _abouts[key] = held
+    return held
+
+
+def _as_frame(table, types: dict | None) -> pd.DataFrame:
+    """An Arrow table in pandas, told only of the columns it has."""
+    if types and all(c in types["columns"] for c in table.column_names):
+        table = table.replace_schema_metadata({b"pandas": json.dumps({**types, "columns": [types["columns"][c] for c in table.column_names]}).encode()})
+    return table.to_pandas()
+
+
 def write_parquet(df: pd.DataFrame, path: str) -> None:
     """The data as the store keeps it, written straight to a file."""
     import pyarrow as pa
@@ -1324,11 +1409,17 @@ class Files:
     def read_frame(self, meta: dict, columns: list[str] | None = None) -> pd.DataFrame:
         import pyarrow.parquet as pq
 
-        names = [v["name"] for v in meta["variables"]]
+        names = {v["name"]: None for v in meta["variables"]}
         cols = [c for c in (columns or names) if c in names]
         with self._reading():
-            table = pq.read_table(self.local_parquet(meta), columns=cols)
-        return table.to_pandas()[cols]
+            path = self.local_parquet(meta)
+            about, types = _about(path)
+            if about.num_row_groups > 1:            # read side by side
+                table = pq.read_table(path, columns=cols)
+            else:
+                with pq.ParquetFile(path, metadata=about) as pf:
+                    table = pf.read(columns=cols)
+        return _as_frame(table, types)[cols]
 
     def batches(self, meta: dict, columns: list[str] | None = None, size: int = 100_000):
         """The data a batch of cases at a time, straight from the file, so
@@ -1459,9 +1550,8 @@ class Files:
             frame = tidy_frame(got.reset_index(drop=True))
             del got
             variables += build_variables(frame, info)
-            for n in frame.columns:
-                arrays.append(pa.Table.from_pandas(frame[[n]], preserve_index=False).column(0))
-                empties[n] = frame[n].iloc[:0]
+            arrays += pa.Table.from_pandas(frame, preserve_index=False, nthreads=None if len(frame) > 100_000 else 1).columns
+            empties |= dict(frame.iloc[:0].items())
             del frame
         table = pa.Table.from_arrays(arrays, names=list(columns))
         table = table.replace_schema_metadata(pa.Table.from_pandas(pd.DataFrame(empties), preserve_index=False).schema.metadata)
@@ -1588,18 +1678,17 @@ class Files:
                 info[n] = dict(known.get(col) or {})
                 if not info[n].get("label") and label:
                     info[n]["label"] = label
-            part = {}
+            part, each = {}, dict(got.items())                  # by name, as a column taken out of a frame rebuilds it
+            del got
             for col, n in zip(original[i:i + batch], names[i:i + batch]):
-                s = got.pop(col)
+                s = each.pop(col)
                 s.index = index
                 part[n] = measured(s, n, info[n])
-            del got
             frame = tidy_frame(pd.DataFrame(part, index=index))
             del part
             variables += build_variables(frame, info)
-            for n in frame.columns:
-                arrays.append(pa.Table.from_pandas(frame[[n]], preserve_index=False).column(0))
-                empties[n] = frame[n].iloc[:0]
+            arrays += pa.Table.from_pandas(frame, preserve_index=False, nthreads=None if len(frame) > 100_000 else 1).columns
+            empties |= dict(frame.iloc[:0].items())
             del frame
         # Dates that could be read either way go by the file's others, when those are all American.
         unsure = [c for c in told if told[c]["swap"]]

@@ -64,8 +64,10 @@ def padded(answers: pd.Series) -> bool:
     """Codes written to one length with noughts in front, such as the student
     number 001234 or the American postcode 02139: read as numbers they would
     lose the noughts. Not for one to three figures, where 07 is as likely an age."""
+    if len(answers) < 2 or not re.fullmatch(r"[0-9]{4,}", str(answers.iloc[0]).strip()):         # most columns, told by one answer
+        return False
     said = answers.astype(str).str.strip()
-    return len(said) > 1 and len(said.iloc[0]) >= 4 and bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
+    return bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
 
 
 # A question that None is an answer to, and a number: nobody, and not that nobody said.
@@ -97,14 +99,14 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     text = pd.api.types.infer_dtype(have, skipna=True) == "string"
     if not text and have.map(lambda v: isinstance(v, (bool, np.bool_))).all():
         return s.astype("float64")
+    if text and not any(v in BLANKS or v in NONE or not v.strip() for v in have.unique()):
+        return s
     words = have if text else have[have.map(lambda v: isinstance(v, str))]
     empty = words.str.strip().eq("").to_numpy(dtype=bool)
     blank, none = words.isin(BLANKS).to_numpy(dtype=bool), words.isin(NONE).to_numpy(dtype=bool)
     apart = empty | blank | none
-    if text and not apart.any():
-        return s
     rest = have.drop(words.index[apart])
-    if len(rest):
+    if len(rest) and pd.to_numeric(rest.iloc[:20], errors="coerce").notna().all():           # words are known by a few of them
         numbers = pd.to_numeric(rest, errors="coerce")
         if numbers.notna().all() and not (text and padded(rest)):
             out = numbers.astype("float64").reindex(s.index)
@@ -321,6 +323,9 @@ class Table:
             return []
         first, out = self._pass(whole, dtype=str, nrows=PEEK), []
         for c in whole:
+            one = next((v for v in first[c].dropna() if v.strip() and v not in BLANKS + NONE), "0000")
+            if len(one.strip()) < 4:
+                continue
             said = first[c][~first[c].isin(BLANKS + NONE)].dropna().str.strip()
             long = said[said.ne("")].str.len().unique()
             if len(long) == 0 or len(long) == 1 and long[0] >= 4 and read[c].max() < 10.0 ** long[0] and read[c].min() < 10.0 ** (long[0] - 1):
@@ -583,9 +588,12 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
     have = s.dropna()
     if not len(have):
         return None, "", []
-    seen = pd.Series(have.unique()).astype("str")
-    if not have.iloc[:LOOK].astype("str").str.match(DATE).mean() >= 0.5:       # plainly not dates: no need to go through them all
+    # Plainly not dates: no need to go through them all. Each different one is held against the pattern by itself,
+    # as pandas works the pattern out afresh for every column, which was a third of the time to open 3,000 of them.
+    first = collections.Counter(have.iloc[:LOOK].tolist())
+    if sum(n for v, n in first.items() if DATE.match(str(v))) < first.total() / 2:
         return None, "", []
+    seen = pd.Series(have.unique()).astype("str")
     weight = seen.map(have.astype("str").value_counts())
     out = pd.Series(pd.NaT, index=seen.index, dtype="datetime64[ns]")
     way, left = "", pd.Series(True, index=seen.index)
@@ -700,6 +708,9 @@ def bands_back(s: pd.Series) -> tuple[pd.Series, list[str]] | None:
     band goes up, so its lower end is the smaller of the two whichever way
     round Excel read them. Only where all of the rest are bands."""
     ways, bands, years = {}, [], {}             # what each may have been
+    one = next((v for v in s if isinstance(v, (str, dt.date))), None)
+    if one is None or isinstance(one, str) and not _DAY_MONTH.match(one) and not _BAND.match(one):          # most columns, told by one answer
+        return None
     for v in s.dropna().unique():
         if isinstance(v, dt.datetime) and v.time() == dt.time() or type(v) is dt.date:
             ways[v] = _may_be(v.day, v.month, v.year % 100 if v.day == 1 else None)
@@ -728,7 +739,7 @@ def numbered_dates(name, s: pd.Series) -> pd.Series | None:
     """Dates held as numbers: 20260513, and Excel's own 46155 where the
     heading says that it is a date."""
     have = s.dropna()
-    if not len(have) or not (have % 1 == 0).all():
+    if not len(have) or have.iloc[0] < 7_306 or not (have % 1 == 0).all():           # most columns, told by one answer
         return None
     low, high = have.min(), have.max()
     said = bool(_A_DATE.search(str(name).replace("_", " "))) and "to date" not in str(name).replace("_", " ").lower()

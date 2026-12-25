@@ -232,3 +232,24 @@ def test_a_result_is_dated_by_this_computers_clock(monkeypatch):
 
 def test_a_figure_stays_with_what_it_is_of():
     assert export.unbroken("H(3) = 3.57, p < .001 = yes") == "H(3)\u00a0=\u00a03.57, p\u00a0<\u00a0.001 = yes"
+
+
+def test_a_cell_made_from_a_copy_is_the_one_word_would_get():
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+
+    from tally_engine.export import cells_docx
+
+    words = ["Leeds", "", " a space before", "two\nlines", "a\ttab", "Leeds", "", "5 < 6 & é"]
+    ours, theirs = (Document().add_table(rows=len(words), cols=1) for _ in range(2))
+    write = cells_docx(9)
+    for i, text in enumerate(words):
+        write(ours.rows[i].cells[0]._tc, text, i % 2 == 0, WD_ALIGN_PARAGRAPH.RIGHT)
+        cell = theirs.rows[i].cells[0]
+        cell.text = text
+        for par in cell.paragraphs:
+            par.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            for r in par.runs:
+                r.bold, r.font.size = i % 2 == 0, Pt(9)
+    assert ours._tbl.xml == theirs._tbl.xml

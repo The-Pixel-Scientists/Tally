@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from . import opentext
+from . import opentext, textfiles
 from .datasets import Problem, build_variables, code_key, numbers_for, tidy_frame, var_type
 from .expressions import FormulaError
 
@@ -330,7 +330,9 @@ def _as_here(s: pd.Series, kind: str) -> pd.Series:
         return s.map(lambda x: code_key(x) if there == "number" else str(x)[:10], na_action="ignore")
     if kind == "number" and there == "text":
         return pd.to_numeric(s, errors="coerce")
-    return s.where(False)
+    if kind == "date" and there == "text" and (read := textfiles.dates(s)[0]) is not None:
+        return read
+    return pd.Series(pd.NaT if kind == "date" else np.nan, index=s.index)
 
 
 def _found(meta: dict, mine: pd.DataFrame, now: Again) -> tuple[np.ndarray, np.ndarray] | None:

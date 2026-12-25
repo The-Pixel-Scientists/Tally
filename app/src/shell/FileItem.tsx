@@ -14,12 +14,17 @@ import { cutApart } from '../ui/cutApart.ts';
 import { Icon } from '../ui/icons.tsx';
 import { locale, plural, t } from '../i18n/index.ts';
 
+// Kept, as making one takes a thousand times as long as using it, and the list is drawn again with every change.
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
 /** When a file was opened: the day only if it was not today, since the column is narrow, and the seconds when asked. */
 const time = (iso: string, seconds = false) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const day: Intl.DateTimeFormatOptions = d.toDateString() === new Date().toDateString() ? {} : { day: 'numeric', month: 'short' };
-  return d.toLocaleString(locale(), { ...day, hour: '2-digit', minute: '2-digit', ...(seconds && { second: '2-digit' }) });
+  const today = d.toDateString() === new Date().toDateString();
+  const key = `${locale()} ${today} ${seconds}`;
+  if (!clocks.has(key)) clocks.set(key, new Intl.DateTimeFormat(locale(), { ...(!today && { day: 'numeric', month: 'short' }), hour: '2-digit', minute: '2-digit', ...(seconds && { second: '2-digit' }) }));
+  return clocks.get(key)!.format(d);
 };
 
 /** What tells this file apart from others with the same name. */

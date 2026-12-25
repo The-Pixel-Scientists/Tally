@@ -15,7 +15,7 @@ import type { DataFile, OpenAnswer, OpenAnswers } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
 import { cx } from '../fairfold/cx.ts';
 import { Icon } from '../ui/icons.tsx';
-import { plural, t } from '../i18n/index.ts';
+import { locale, plural, t } from '../i18n/index.ts';
 import { draftOf, keepDraft, lastQuestion } from './sortDrafts.ts';
 import type { Category, Draft, Sorted } from './sortDrafts.ts';
 
@@ -383,7 +383,7 @@ function Board({ draft, keep, unsavedId }: { draft: Draft; keep: (d: Draft) => v
           </ul>
           {found.length > most && (
             <div className="px-7 py-3">
-              <Button onClick={() => ((focusNext.current = most), setMost(most + DRAWN))}>{t('Show more ({shown} of {all})', { shown: most.toLocaleString(), all: found.length.toLocaleString() })}</Button>
+              <Button onClick={() => ((focusNext.current = most), setMost(most + DRAWN))}>{t('Show more ({shown} of {all})', { shown: most.toLocaleString(locale()), all: found.length.toLocaleString(locale()) })}</Button>
             </div>
           )}
         </div>
@@ -493,7 +493,7 @@ function CategoryRow({ category, digit, cases, ticked, onPut, onRename, onRemove
         <span className="min-w-0 flex-1 truncate font-medium">{category.label}</span>
       </button>
       <span className="shrink-0 px-1 text-xs text-muted tabular-nums">
-        {cases.toLocaleString()}
+        {cases.toLocaleString(locale())}
         <span className="sr-only"> {t('cases')}</span>
       </span>
       <button ref={rename} type="button" onClick={() => setTyping(category.label)} aria-label={t('Rename {category}', { category: category.label })} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken">
