@@ -85,6 +85,22 @@
   "checked_by": "engine/tests/test_other_families.py::test_arima"
  },
  {
+  "procedure": "control_chart",
+  "file": "series.csv",
+  "known": false,
+  "weight": null,
+  "slots": {
+   "series": [
+    "sales"
+   ],
+   "time": [
+    "month"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_control.py::test_single_figures_have_the_limits_the_handbook_gives"
+ },
+ {
   "procedure": "autocorrelation",
   "file": "series.csv",
   "known": false,

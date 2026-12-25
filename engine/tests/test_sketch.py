@@ -83,6 +83,7 @@ RUNS = {
     "roc": ({"tests": ["score1", "age"], "state": ["satisfied"]}, {"event": "0"}),
     "kaplan_meier": {"time": ["time"], "event": ["event"], "by": ["gender"]},
     "cox": ({"time": ["time"], "event": ["event"], "covariates": ["age"], "factors": ["gender"]}, {"happened": "0"}),
+    "control_chart": {"series": ["value"], "time": ["when"]},
     "autocorrelation": {"series": ["value"], "time": ["when"]},
     "decomposition": {"series": ["value"], "time": ["when"]},
     "smoothing": ({"series": ["value"], "time": ["when"]}, {"kind": "simple"}),

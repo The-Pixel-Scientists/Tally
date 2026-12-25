@@ -332,6 +332,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
         if goal == "series":
             in_seasons(found, files, meta, slots)
+            out_of_so_many(found, files, meta, slots)
         if goal == "describe":
             parts_of_a_whole(found, files, meta, slots)
             same_choices(found, files, meta, slots)
@@ -856,6 +857,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if line and short:
             add("chart", "A line shows how it went. There are too few periods here to work out a trend or a forecast from.", line, {"kind": "line", "figure": "mean"})
         add("smoothing", "A forecast from the level, trend and season of the series, with little to decide.", base)
+        if not short:
+            add("control_chart", "Shows whether it has really changed, or only goes up and down as it always has. A control chart, as used for waiting times, falls or faults.", {**base, "base": []})
         add("decomposition", "Splits the series into trend, season and what is left over.", base)
         add("autocorrelation", "Shows whether each value depends on the ones before, which guides an ARIMA model.", base)
         add("arima", "An ARIMA model, when you know the terms you want.", base)
@@ -1898,7 +1901,6 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
     """A count that was picked to be compared between groups, in a file that
     says out of how many: {"events", "base", "by"}. The biggest region has
     the most deaths whatever the rate."""
-    from .counted import whole
     from .procedures.rate import counts_of, out_of
 
     variables = {v["name"]: v for v in (meta or {}).get("variables", [])}
@@ -1917,16 +1919,41 @@ def set_against(files, meta: dict, goal: str, slots: dict) -> dict | None:
         return None
     of = [n for n in variables if n not in (*count, *by, *steady) and out_of(said(n))]
     of = [n for n in picked if n in of] or ([] if len(picked) > 1 else of)
-    if not of or variables[by[0]]["type"] == "date" or any(variables[n]["type"] != "number" or variables[n].get("values") for n in (count[0], of[0])):
-        return None
-    try:
-        df = files.read_frame(meta, [count[0], of[0]]).dropna()
-    except Exception:       # noqa: BLE001 — then the count is compared as it is
-        return None
-    e, n = df[count[0]], df[of[0]]
-    if len(df) < 2 or not whole(e) or (n < e).any() or not (n > 0).any() or n.nunique() < 2 and n.max() < 10 or e.sum() == 0 or n.sum() < 2 * e.sum() and not (n == n.round()).all():
+    if not of or variables[by[0]]["type"] == "date" or not _some_of(files, meta, count[0], of[0]):
         return None
     return {"events": count, "base": of[:1], "by": by, **({"within": steady} if steady else {})}
+
+
+def _some_of(files, meta: dict, count: str, of: str) -> bool:
+    """Whether the one is a count of some of the other, going by the figures."""
+    from .counted import whole
+
+    if any(v["type"] != "number" or v.get("values") for v in meta["variables"] if v["name"] in (count, of)):
+        return False
+    try:
+        df = files.read_frame(meta, [count, of]).dropna()
+    except Exception:       # noqa: BLE001 — then the count is taken as it is
+        return False
+    e, n = df[count], df[of]
+    return not (len(df) < 2 or not whole(e) or (n < e).any() or not (n > 0).any() or n.nunique() < 2 and n.max() < 10 or e.sum() == 0 or n.sum() < 2 * e.sum() and not (n == n.round()).all())
+
+
+def out_of_so_many(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """Falls each month beside the bed days: a control chart of the rate comes
+    first, as more patients have more falls whatever else is true."""
+    from .procedures.rate import counts_of, out_of
+
+    named = {v["name"]: str(v.get("label") or v["name"]).strip() for v in meta["variables"]}
+    chart = next((s for s in found if s["procedure"] == "control_chart"), None)
+    count, time = as_list(slots.get("series")), as_list(slots.get("time"))
+    if not chart or len(count) != 1 or count[0] not in named or not counts_of(named[count[0]]):
+        return
+    of = next((n for n in named if n not in (*count, *time) and out_of(named[n]) and _some_of(files, meta, count[0], n)), None)
+    if of and files.read_frame(meta, [of])[of].nunique() > 1:
+        chart["slots"] = {**chart["slots"], "base": [of]}
+        chart["why"] = f"{named[of]} differs from one time to the next, so this follows {named[count[0]]} for every so many of {named[of]}, and shows whether that has really changed. A control chart."
+        found.remove(chart)
+        found.insert(0, chart)
 
 
 _MADE_UP = re.compile(r"(^|[^a-z])(age|ages|sex|gender)($|[^a-z])", re.I)
