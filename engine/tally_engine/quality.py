@@ -70,7 +70,7 @@ RATED = 40           # different spellings of answers that may be a rating in wo
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
-ID_NAME = re.compile(r"(^|_)(id|uuid|guid|key|serial|respondent|record|case)(_?(id|no|num|number|key))?($|_)", re.I)
+ID_NAME = re.compile(r"(^|_)((id|uuid|guid|key|serial|respondent|record|case|nhs|upn|uprn)(_?(id|no|num|number|key))?|(patient|participant|pupil|student|customer|account|phone|mobile|telephone)_?(no|num|number|ref))($|_)", re.I)
 
 
 def signature(meta: dict) -> str:
@@ -100,7 +100,10 @@ _MAY_BE = re.compile(r"\s*[-+\u2212(£$€.,\d]")          # most words are told
 def _bare(text) -> str:
     """A number as typed, less its currency sign, percent sign and spaces,
     with brackets or a typeset minus made an ordinary minus."""
-    s = "".join(str(text).split()).replace("\u2212", "-").lstrip("£$€").rstrip("%")
+    parts = str(text).split()
+    if len(parts) > 1 and all(p.isdigit() for p in parts) and (len(parts[0]) > 3 or parts[0][0] == "0" or any(len(p) != 3 for p in parts[1:])):          # 943 476 5919 is a number to be known by, and 07700 900123 one to ring
+        return str(text)
+    s = "".join(parts).replace("\u2212", "-").lstrip("£$€").rstrip("%")
     return _IN_BRACKETS.sub(r"-\1", s)
 
 
@@ -523,7 +526,7 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -613,6 +616,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if clean_name(v.get("label") or name, 200) not in ticked:
                     most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
+            elif real >= 3 and ok < real and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
+                if any(x["name"] == f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" for x in meta["variables"]):          # given one each already
+                    continue
+                like = next(iter(halves))
+                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about)))}"})
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
@@ -702,6 +710,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "amounts_as_text", "fix", "Amounts typed with their units",
             f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, with the unit beside each. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
             measured_in, fix={"label": "Read them as numbers, all in one unit", "op": "as_numbers", "args": {"vars": [i["name"] for i in measured_in]}}))
+    if paired:
+        one = len(paired) == 1
+        out.append(_finding(
+            "two_readings", "fix", "Two readings in one answer",
+            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} two numbers in each answer, one each side of a stroke. Neither can be averaged until each has a variable of its own. The answers as typed are kept too.",
+            paired, fix={"label": "Give each reading its own variable", "op": "split_pair", "args": {"vars": [i["name"] for i in paired]}}))
     if limited:
         one = len(limited) == 1
         out.append(_finding(

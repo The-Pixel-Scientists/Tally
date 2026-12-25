@@ -183,3 +183,39 @@ def test_readings_past_a_limit_are_numbers_and_not_left_out(files):
 def test_a_heading_that_asks_for_a_unit_of_time_gets_all_in_it(heading, typed, numbers, unit):
     table, said = amounts.read(typed, heading)
     assert said == unit and [table[t] for t in typed] == pytest.approx(numbers)
+
+
+@pytest.mark.parametrize("said, hours", [("09:05", 9 + 5 / 60), ("17:45:00", 17.75), ("5:30 pm", 17.5), ("5.30pm", 17.5), ("12:15 a.m.", 0.25), ("12 pm", 12), ("9am", 9), ("noon", 12), ("Midnight", 0), ("24:00", 0),
+                                         ("9", None), ("9.30", None), ("25:00", None), ("13 pm", None), ("late", None), ("9:75", None)])
+def test_a_time_of_day_is_hours_after_midnight(said, hours):
+    assert amounts.time_of_day(said) == (hours if hours is None else pytest.approx(hours))
+
+
+def test_the_hours_between_two_times_of_day(study):
+    """A timesheet's Start and Finish, and a sleep diary's nights, had no way to a length of time."""
+    s = study(pd.DataFrame({"Start": ["9:05", "8:30 am", "22:15", None, "7:00", "10 pm"], "Finish": ["5:30 pm", "12 noon", "07:00", "17:00", "7:00", "6am"], "Day": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]}))
+    df = s.files.read_frame(s.meta)
+    df["Finish"] = df["Finish"].replace({"12 noon": "noon"})
+    made = transforms.time_between(s.meta, df, {"start": "Start", "end": "Finish", "unit": "days", "open": "so_far"})
+    assert made["df"]["hours_to_Finish"].fillna(-1).tolist() == [8.42, 3.5, 8.75, -1, 0, 8] and made["known"]["hours_to_Finish"]["label"] == "Hours from Start to Finish"
+    assert "2 cases end earlier on the clock than they start, so they are taken to end the next day." in made["say"]
+    with pytest.raises(datasets.Problem, match="two times of day such as 09:05 and 5:30 pm. Day holds answers such as “Mon”"):
+        transforms.time_between(s.meta, df, {"start": "Start", "end": "Day"})
+
+
+def test_a_blood_pressure_is_two_readings(study):
+    typed = ["120/80", "135/85", "118 / 76", "142/91 mmHg", None, "refused", "150/95", "128/79", "131/84", "125/70", "122/81", "119/77"]
+    s = study(pd.DataFrame({"BP": typed, "due": ["25/12", "14/11", "30/10"] * 4, "mark": ["55/60", "42/60", "58/60"] * 4, "NHS_no": [f"943 476 {5900 + i}" for i in range(12)], "ring": [f"07700 9001{i}" for i in range(10, 22)], "far": ["1 200", "13 450", "2 000 000"] * 4}))
+    df = s.files.read_frame(s.meta)
+    found = {f["id"]: f for f in quality.check(s.meta, df)["findings"]}
+    assert [v["name"] for v in found["two_readings"]["vars"]] == ["BP"] and "120 systolic and 80 diastolic" in found["two_readings"]["vars"][0]["note"]
+    # Three, three and four figures are a number somebody is known by, and "1 200" is how some write 1,200.
+    assert [v["name"] for v in found["numbers_as_text"]["vars"]] == ["far"]
+    fix = found["two_readings"]["fix"]
+    meta = transforms.apply(s.files, s.meta["id"], fix["op"], fix["args"])["meta"]
+    after = s.files.read_frame(meta)
+    assert [v["name"] for v in meta["variables"]][:3] == ["BP", "BP_systolic", "BP_diastolic"] and next(v["label"] for v in meta["variables"] if v["name"] == "BP_diastolic") == "BP (diastolic)"
+    assert after["BP_systolic"].fillna(0).tolist() == [120, 135, 118, 142, 0, 0, 150, 128, 131, 125, 122, 119] and after["BP_diastolic"].iloc[3] == 91
+    assert "two_readings" not in {f["id"] for f in quality.check(meta, after)["findings"]}
+    with pytest.raises(datasets.Problem, match="not all two numbers"):
+        transforms.split_pair(s.meta, df, {"vars": ["due"]})

@@ -68,6 +68,47 @@ def _clock(answers: list[str]):
     return _best(two) if two and max(two.values()) >= 24 * 60 else None
 
 
+_OF_DAY = re.compile(r"^(\d{1,2})(?:[:.]([0-5]\d)(?::([0-5]\d))?)?\s*(?:([ap])\.?\s?m\.?)?$", re.I)
+
+
+def time_of_day(answer) -> float | None:
+    """09:05, 17:45:00, 5.30 pm and noon, in hours after midnight. None for
+    anything else: 9 and 9.30 by themselves are as likely amounts."""
+    said = " ".join(str(answer).split()).casefold()
+    if said.removeprefix("12 ") in ("noon", "midday", "midnight"):
+        return 0.0 if said.endswith("midnight") else 12.0
+    m = _OF_DAY.match(said)
+    if not m or not (m[4] or ":" in said):
+        return None
+    hour, rest = int(m[1]), int(m[2] or 0) / 60 + int(m[3] or 0) / 3600
+    if m[4]:
+        return hour % 12 + rest + 12 * (m[4] == "p") if 1 <= hour <= 12 else None
+    return hour % 24 + rest if hour < 24 or hour == 24 and not rest else None
+
+
+_PAIR = re.compile(r"^(\d{2,3}(?:\.\d)?)\s*/\s*(\d{2,3}(?:\.\d)?)(?:\s*mm\s?hg)?$", re.I)
+_PRESSURE = re.compile(r"(?<![a-z])(bp|blood pressures?)(?![a-z])", re.I)
+
+
+def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
+    """120/80, a blood pressure: two numbers in one answer, the higher first.
+    None for anything that may be a date (25/12), a fraction (30/50) or a mark
+    (45/60, where the second is the same or no less every time)."""
+    if 2 * sum(1 for a in answers[:LOOK] if _PAIR.match(str(a).strip())) < len(answers[:LOOK]):
+        return None
+    found = {a: (float(m[1]), float(m[2])) for a in answers if (m := _PAIR.match(str(a).strip()))}
+    if len(found) < FEWEST or len(found) < 0.9 * len(answers) or not all(high > low for high, low in found.values()):
+        return None
+    if not _PRESSURE.search(label.replace("_", " ")) and not all(high >= 60 and low >= 30 for high, low in found.values()):
+        return None
+    return found if len({low for _, low in found.values()}) > 1 else None
+
+
+def two_names(label: str) -> tuple[str, str]:
+    """What the two halves are."""
+    return ("systolic", "diastolic") if _PRESSURE.search(label.replace("_", " ")) else ("first number", "second number")
+
+
 def _spans(answers: list[str]):
     """1h 20m, 27 mins, 2 years 3 months."""
     read: dict[str, list[tuple[float, str]]] = {}
