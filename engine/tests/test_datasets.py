@@ -44,3 +44,12 @@ def test_a_sort_code_is_no_date_and_loses_the_mark_excel_puts_before_it(tmp_path
     assert details["notes"] == ["The apostrophe in front of every value of “Sort Code”, which Excel uses to say that a cell holds text, was taken off."]
     out = datasets.maybe_dates(df)
     assert out["Sort Code"].tolist() == ["30-12-45", "20-11-10"] and str(out["Date"].dtype).startswith("datetime")
+
+
+def test_a_tick_box_is_read_in_the_words_it_was_typed_in(files, tmp_path):
+    """TRUE and FALSE, from a sheet's tick boxes, with a gap or without."""
+    for held in ("TRUE\nFALSE\nTRUE\n", "TRUE\nFALSE\n\"\"\n"):
+        (tmp_path / "t.csv").write_text("done,n\n" + "\n".join(f"{x},{i}" for i, x in enumerate(held.split("\n")[:3])))
+        df, known, details = datasets.read_upload(str(tmp_path / "t.csv"), "t.csv")
+        v = files.adopt("t", df, known, {"kind": "upload", **details})["variables"][0]
+        assert v["type"] == "number" and v["values"] == {"1": "True", "0": "False"} and v["measure"] == "nominal"
