@@ -693,7 +693,7 @@ class Table:
         want, first = len(self.header), int(self.headed) + len(self.under)
         long = [i for i in range(first, len(rows)) if len(rows[i]) > want]
         good = [r for r in rows[first:] if len(r) == want]
-        if not long or len(long) > len(good):
+        if not long or len(long) > len(good) or self.headed and rows and len(rows[0]) < want - 1:            # most columns have no heading: nothing says what belongs where
             return None
         kinds = [_what_fits([r[j].strip() for r in good[:2000]]) for j in range(want)]
         a_word = [fits is None or isinstance(fits, _Few) for fits in kinds]

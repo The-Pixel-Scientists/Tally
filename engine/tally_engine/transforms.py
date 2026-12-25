@@ -1756,6 +1756,7 @@ def as_numbers(meta, df, o):
             known[beside] = {"label": clean_name(f"Currency of {var.get('label') or n}", 400), "measure": "nominal"}
             abroad += f" {var.get('label') or n} is in {' and '.join(sorted(set(signs.values())))}, and {beside} says which each one is. Nothing was exchanged, so add up or average one currency at a time."
         if n in amount:
+            by_hand.update(df[n][nums.isna() & amount[n][0].notna()].loc[lambda s: s.map(amounts.a_guess)].tolist())
             nums = (amount[n][0] * alike[n][1]).round(4) if alike[n][1] != 1 else amount[n][0]
         if (label := amounts.named(var.get("label") or n, alike[n][0] if n in amount else "", df[n].dropna().unique())) != (var.get("label") or n):
             var["label"] = label
@@ -1871,6 +1872,23 @@ def one_date(meta, df, o):
     lost = int((made.isna() & df[list(held.values())].notna().all(axis=1)).sum())
     return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "scale"}},
             "say": f"{name} made from {_listed(list(held.values()), 'and')}{'' if 'day' in held else ', as the first of each month'}." + (f" {_plural(lost, 'case')} had no such day in the calendar, and {'has' if lost == 1 else 'have'} no date." if lost else "")}
+
+
+def clock_hours(meta, df, o):
+    """Times of day as hours after midnight, in a variable beside each: 23:30
+    is 23.5, and 00:30 is 24.5 where the times run on through the night."""
+    out, known, said = df.copy(), {}, []
+    for n in _need(meta, o.get("vars")):
+        v = _vars(meta)[n]
+        table = amounts.hours_on(df[n].dropna().unique()) if v["type"] == "text" else {}
+        if not table:
+            raise Problem(f"{n} does not hold times of day such as 09:30 or 5.30 pm.")
+        name = free_name(f"{n[:52]}_hours", list(out.columns))
+        late = max(table.values()) >= 24
+        out.insert(list(out.columns).index(n) + 1, name, df[n].map(table).astype("float64").round(4))
+        known[name] = {"label": clean_name(f"{v.get('label') or n} (hours after midnight)", 400), "measure": "scale", "decimals": 2}
+        said.append(f"{name} made from {n}, in hours after midnight: 9.5 is 09:30" + (", and as these run through the night, 24.5 is 00:30." if late else "."))
+    return {"df": out, "known": known, "say": " ".join(said)}
 
 
 def swap_dates(meta, df, o):
@@ -2209,7 +2227,7 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "as_dates": as_dates, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "one_date": one_date, "clock_hours": clock_hours, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,

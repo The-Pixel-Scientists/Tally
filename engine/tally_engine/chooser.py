@@ -806,7 +806,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             names.append(n)
             said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
             grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12          # 0, 100 and 200 kg to the hectare are the groups that were wanted
-            words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") and not grouped else None
+            words = said_in_words(files, meta, variables[n], r["id"] not in (*GROUP_ROLES, "time")) if goal not in ("population", "missing") and not grouped else None
             if words:
                 numbered.append(words)
             elif said:
@@ -1110,10 +1110,12 @@ def gaps_or_none(v: dict, rows: int, answers) -> dict | None:
             "fix": {"op": "recode", "vars": [v["name"]], "rules": [{"from": "missing", "to": none}, {"from": "else", "to": "copy"}]}, "fix_label": f"Count the gaps as “{none}”"}
 
 
-def said_in_words(files, meta: dict, v: dict) -> dict | None:
+def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | None:
     """What to say of a number held as text, such as “£1,250”, picked as it
-    is: read as words it is no measure, and no groups either."""
+    is: read as words it is no measure, and no groups either. measured:
+    whether it is to be a number, and not what the cases are grouped by."""
     from . import quality
+    from .transforms import free_name
 
     distinct = (v.get("stats") or {}).get("distinct", 0)
     if v["type"] != "text" or distinct < 3:
@@ -1123,7 +1125,8 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
         answers = files.read_frame(meta, [v["name"]])[v["name"]]
         found = quality.numbers_as_text(meta, v, answers)
         spans = None if found else periods_from_to(answers.dropna().unique().tolist())
-        pairs = None if found or spans else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
+        clock = {} if found or spans or not measured else amounts.hours_on(answers.dropna().unique().tolist())
+        pairs = None if found or spans or clock else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
     if spans:
@@ -1131,6 +1134,11 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
         return {"kind": "period_dates", "variable": v["name"], "becomes": into,
                 "text": f"{label} holds the first and last date of each period, such as {next(iter(spans))}, as words. Give each a variable of its own, and they are dates in their order. {into} is used here, and when each ended is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Make dates of {label}"}
+    if clock:
+        like = max(clock, key=clock.get)
+        return {"kind": "clock_hours", "variable": v["name"], "becomes": free_name(f"{v['name'][:52]}_hours", [x["name"] for x in meta["variables"]]),
+                "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",
+                "fix": {"op": "clock_hours", "vars": [v["name"]]}, "fix_label": f"Make {label} a number of hours"}
     if pairs:
         first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]])
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
@@ -1555,6 +1563,16 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
                 frame = files.read_frame(meta, [n])
                 cells = frame[n].dropna().astype(str).str.strip().value_counts()
                 cells = cells[cells.index != ""]
+                if held := ticks.so_many(list(cells.index)):
+                    if r["id"] in GROUP_ROLES:
+                        continue                        # 2 adults, 1 child is a kind of household to go by
+                    each = list(ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})["known"])
+                    many = r.get("max") is None
+                    return {"kind": "counted_in_words", "variable": n,
+                            "text": f"{v.get('label') or n} says how many there are of several things in one cell, such as “{next(c for c, h in held[0].items() if len(h) > 1)}”, so it cannot be averaged. "
+                                    + ("With a number for each, and one for all of them together, it can." if many else "With a number for each, it can. Tally starts with how many there are in all, and the others are under Variables."),
+                            "fix": {"op": "split_answers", "vars": [n]}, "fix_label": "Make a number for each",
+                            "fills": {r["id"]: [x for g in given for x in (each if g == n else [g])] if many else [each[-1] if g == n else g for g in given]}}
                 between = ticks.separator_in(list(cells.index), [int(x) for x in cells])
                 if between is None:
                     continue

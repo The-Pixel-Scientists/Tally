@@ -96,12 +96,17 @@ def _clock(answers: list[str]):
 _OF_DAY = re.compile(r"^(\d{1,2})(?:[:.]([0-5]\d)(?::([0-5]\d))?)?\s*(?:([ap])\.?\s?m\.?)?$", re.I)
 
 
+_FOUR = re.compile(r"^([01]\d|2[0-3])([0-5]\d)$")
+
+
 def time_of_day(answer) -> float | None:
     """09:05, 17:45:00, 5.30 pm and noon, in hours after midnight. None for
     anything else: 9 and 9.30 by themselves are as likely amounts."""
     said = " ".join(str(answer).split()).casefold()
     if said.removeprefix("12 ") in ("noon", "midday", "midnight"):
         return 0.0 if said.endswith("midnight") else 12.0
+    if m := _FOUR.match(said):                      # 0710
+        return int(m[1]) + int(m[2]) / 60
     m = _OF_DAY.match(said)
     if not m or not (m[4] or ":" in said):
         return None
@@ -109,6 +114,18 @@ def time_of_day(answer) -> float | None:
     if m[4]:
         return hour % 12 + rest + 12 * (m[4] == "p") if 1 <= hour <= 12 else None
     return hour % 24 + rest if hour < 24 or hour == 24 and not rest else None
+
+
+def hours_on(answers) -> dict[str, float]:
+    """Times of day as hours after midnight, to be averaged. Bedtimes from
+    22:30 to 01:05 run on past midnight, to 25.08, or the middle of them would
+    be at noon. {} where some answer is no time of day."""
+    table = {a: time_of_day(a) for a in answers}
+    if len(table) < 2 or any(t is None for t in table.values()):
+        return {}
+    at = sorted(set(table.values()))
+    gap, start = max(((b - a) % 24 or 24, b) for a, b in zip(at, [*at[1:], at[0]]))
+    return {a: t + 24 if gap >= 4 and t < start else t for a, t in table.items()}
 
 
 _SAYS_HALF = re.compile(r"[ap]\.?\s?m\.?$|noon$|midday$|midnight$", re.I)
@@ -205,7 +222,7 @@ def _worked(answers: list[str]):
     return (found, "hours") if found else None
 
 
-_STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:ed|al)|in|on|opens?|opening", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:ed|ure)|out|off|close[sd]?|closing"))
+_STARTS, _FINISHES = (re.compile(rf"(?<![a-z])(?:{words})(?![a-z])", re.I) for words in ("start(?:s|ed|ing)?|beg[ai]n|from|arriv(?:ed|al)|in|on|opens?|opening|bed ?time|(?:went |go )?to (?:bed|sleep)|asleep|lights out", "finish(?:es|ed|ing)?|end(?:s|ed|ing)?|until|till?|to|left|depart(?:ed|ure)|out|off|close[sd]?|closing|w[ao]ke(?:n|s)?|(?:got|get) up|wake ?up|awake"))
 
 
 def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
@@ -213,7 +230,7 @@ def start_and_finish(labels: dict[str, str]) -> tuple[str, str] | None:
     one that says when something began and the next that says when it ended."""
     began = None
     for name, label in labels.items():
-        starts, ends = (bool(p.search(label.replace("_", " "))) for p in (_STARTS, _FINISHES))
+        starts, ends = bool(_STARTS.search(label.replace("_", " "))), bool(_FINISHES.search(re.sub(r"_|\bto (?=bed|sleep)", " ", label)))
         if starts and not ends:
             began = name
         elif ends and not starts and began:
@@ -375,6 +392,11 @@ def _spelt(unit: str) -> str | None:
     return next((u for u, said in _SAID.items() if u not in _LONG and said.fullmatch(unit)), None)
 
 
+def a_unit(word: str) -> bool:
+    """Whether this is what something is measured in, and no thing to be counted."""
+    return any(said.fullmatch(word.strip()) for said in _SAID.values())
+
+
 def _unlike(answers: list[str]):
     """72 kg beside 11 st 4 lb, or 1.8 m beside 178 cm and 5'11": lengths or
     weights people gave in the units they think in, all in the commonest."""
@@ -396,25 +418,51 @@ def _unlike(answers: list[str]):
     return best
 
 
+def _in_the_headings(answers: list[str], label: str):
+    """3.2, 203g and 1.3kg under Yield (kg): all in kilograms, as the heading says."""
+    said = [u for u, how in _SAID.items() if u not in _LONG and how.search(label)]
+    kind = next((k for k in _KINDS if len(said) == 1 and said[0] in k), None)
+    if kind is None:
+        return None
+    out, others = {}, set()
+    for a in answers:
+        if _BARE.match(a):
+            out[a] = _number(a)
+        elif (m := _UNIT.match(a)) and (unit := _spelt(" ".join(m[3].split()).rstrip("."))) in kind:
+            out[a] = round((-1 if m[1] else 1) * _number(m[2]) * kind[unit] / kind[said[0]], 6)
+            others.add(unit)
+    return (out, said[0]) if others - {said[0]} and not others & {"lb", "inches", "miles"} else None          # beside 9 lb and 10 lb, 6 may be pounds
+
+
+def _known_by(unit: str) -> str:
+    """unit a week for units/week, units per week and Units a week; person with it for people with it."""
+    unit = re.sub(r"\s*/\s*|\s+(?:per|each|every)\s+", " a ", unit.lower())
+    unit = re.sub(r"\bpeople\b", "person", re.sub(r"\bchildren\b", "child", unit))
+    first, _, rest = unit.partition(" ")
+    return " ".join([re.sub(r"(?<=[a-z]{2})s$", "", first), *rest.split()])
+
+
 def _one_unit(answers: list[str]):
     """12 kg, 5 stars and 1 star: the commonest unit, and what is written with it."""
     by: dict[str, dict[str, float]] = {}
     said: dict[str, str] = {}
+    more: dict[str, bool] = {}
     for a in answers:
         m = _UNIT.match(a)
         if not m or _NO_UNIT.match(m[3]) or _STREET.search(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
             continue
         unit = " ".join(m[3].split()).rstrip(".")
-        key = _spelt(unit) or re.sub(r"(?<=[a-z]{2})s$", "", unit.lower())
+        key = _spelt(unit) or _known_by(unit)
         by.setdefault(key, {})[a] = (-1 if m[1] else 1) * _number(m[2])
         if key in _SAID and said.get(key, unit).lower() != unit.lower():
             said[key] = key                 # 5 mi, 3 miles
-        elif len(unit) > len(said.get(key, "")):
-            said[key] = unit
+        elif (_number(m[2]) != 1, len(unit)) > (more.get(key, False), len(said.get(key, ""))):           # people, though 1 person is there too
+            said[key], more[key] = unit, _number(m[2]) != 1
     if not by:
         return None
     key = max(by, key=lambda k: len(by[k]))
-    return by[key], said[key]
+    short = next((k for k in by if key.startswith(f"{k} a ")), None)              # 14 units beside 10 units a week
+    return {**by[key], **by.get(short, {})}, said[key]
 
 
 def _asked_in(label: str) -> str | None:
@@ -475,6 +523,24 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str)
     return {**table, **bare} if all(as_typed(a) for a in table) else table, unit          # 1h 20m is 80 minutes, and no guide to a bare 40
 
 
+def a_guess(said: str) -> bool:
+    """Whether what near made of it is as near as can be: 10-15 units, 20+ hours, about 6 miles. Not 9:00-17:30."""
+    return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+|\d.* (?:or|and) (?:more|over)$|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
+
+
+def near(table: dict[str, float], plain: list[str], unit: str) -> dict[str, float]:
+    """10-15 units and 20+ units a week, beside many that are plain: as near as can be (roughly)."""
+    if not unit or unit in ("£", "$", "€") or unit.startswith("out of"):
+        return {}
+    one = _known_by(unit).split(" a ")[0]
+    ours = lambda said: (_spelt(said) or _known_by(said).split(" a ")[0]) == one or _spelt(unit) == _spelt(said) is not None or unit in _LONG and (_SAID[unit].fullmatch(said) or said == unit[0])
+    held = {f"{n:g}": "" for n in table.values()}
+    for a in plain:
+        if a not in table and (m := re.match(r"^(.*?\d\s?\+?)\s*([^\W\d][^\d]*?)(\s(?:or|and) (?:more|over))?$", a)) and ours(m[2].strip()):
+            held[f"{m[1].strip()}{m[3] or ''}"] = a
+    return {held[said]: n for said, n in roughly(held, "").items() if held[said]}
+
+
 def _read_by(ways, plain: list[str], label: str):
     """The way that reads most of them, with what it makes of them, or None."""
     found = [(way, *_with_bare(*f, plain, label)) for way in ways if (f := way(plain))]
@@ -497,6 +563,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_kilometres, *(w for w in ways if w is not _money))
     if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I):         # 120p may be a book's pages
         ways = (_pence, *ways)
+    if any(_BARE.match(a) for a in plain):
+        ways = (*ways, lambda some: _in_the_headings(some, label))
     if _DONE.search(label):
         ways = (*ways, _share_of)
     if _SCHOOL_AGE.search(label):
@@ -511,6 +579,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if (best := _read_by(ways, plain, label)) is None:
         return None
     _, table, unit = best
+    if "0" in plain and unit and not unit.startswith("out of"):
+        table = {**table, "0": 0.0}
+    table = {**near(table, plain, unit), **table}
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
 
