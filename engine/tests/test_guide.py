@@ -12,7 +12,7 @@ import pytest
 from conftest import Study, data
 from test_compare import KNOWN
 
-from tally_engine import chooser
+from tally_engine import chooser, transforms
 from tally_engine.datasets import Problem
 from tally_engine.procedures import cut_apart, load_all, run
 from tally_engine.results import format_value
@@ -329,5 +329,55 @@ def test_what_a_test_leaves_out_is_said(files):
     assert chooser.suggest(s.meta, "groups", {"outcome": ["age", "calls"], "groups": ["plan"]})[0]["procedure"] == "ttest_independent", "one kind of measure has a test for all of it"
     # Clusters on the one number would be its low and high ends.
     themes = chooser.suggest(s.meta, "structure", {"vars": ["left", "heard", "age"]})
-    assert [x["procedure"] for x in themes][:2] == ["correspondence", "kmeans"] and themes[1]["why"].endswith("It does not use left and heard.")
+    assert [x["procedure"] for x in themes][:2] == ["crosstabs", "kmeans"] and themes[1]["why"].endswith("It does not use left and heard.")
     assert chooser.suggest(s.meta, "structure", {"vars": ["left", "age", "calls"]})[0]["procedure"] == "kmeans"
+    some = chooser.suggest(s.meta, "relate", {"vars": ["left", "heard", "age", "calls"]})
+    assert some[0]["procedure"] == "summary_table" and {x["procedure"]: x["slots"] for x in some}["crosstabs"] == {"rows": ["left"], "cols": ["heard"]}, "both kinds have a test, and neither of them leaves out its own"
+
+
+def after(files, meta, c, second=False):
+    """What the guide goes on with once the button is pressed: the file, and what is in each place."""
+    c = {**c, **c["or"]} if second else c
+    done = transforms.apply(files, meta["id"], c["fix"]["op"], c["fix"])
+    return files.read_meta(done["new_file"]["id"]) if done.get("new_file") else done["meta"]
+
+
+def test_a_set_of_questions_in_words_is_not_a_dead_end(files):
+    """The guide said that no test fits, with the button that would mend it left on the page before."""
+    rng = np.random.default_rng(13)
+    words = ["Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree"]
+    s = Study(files, pd.DataFrame({**{f"q{i}": rng.choice(words, 80) for i in range(3)}, **{f"r{i}": rng.choice(["Right", "Wrong"], 80) for i in range(3)}, **{f"b{i}": rng.choice(["Shell", "BP", "Esso"], 80) for i in range(2)}}))
+    for goal, slots, best in (("scale", {"items": ["q0", "q1", "q2"]}, "reliability"), ("scale", {"items": ["r0", "r1", "r2"]}, "reliability"), ("repeated", {"measures": ["q0", "q1"]}, "wilcoxon")):
+        s = Study(files, files.read_frame(s.meta))
+        (c,) = chooser.cautions(files, s.meta, goal, slots)
+        assert c["kind"] == "ratings_as_words" and "umber" in c["fix_label"]
+        assert chooser.suggest(after(files, s.meta, c), goal, slots)[0]["procedure"] == best
+    # Two answers to choose from need no numbers to be compared, and brands have none to give.
+    s = Study(files, files.read_frame(s.meta))
+    assert kinds(s, "repeated", {"measures": ["r0", "r1"]}) == [] and chooser.suggest(s.meta, "repeated", {"measures": ["r0", "r1"]})[0]["procedure"] == "mcnemar"
+    assert kinds(s, "repeated", {"measures": ["b0", "b1"]}) == [] and chooser.suggest(s.meta, "repeated", {"measures": ["b0", "b1"]})[0]["procedure"] == "crosstabs"
+    assert kinds(s, "scale", {"items": ["b0", "b1"]}) == []
+
+
+def test_a_series_with_several_rows_a_month_is_added_up_or_averaged(files):
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    df = pd.DataFrame([(m, shop, 100.0 * (i + 1) + 10 * j) for i, m in enumerate(months) for j, shop in enumerate(("Hull", "Leeds"))], columns=["Month", "Shop", "Sales"])
+    s = Study(files, df)
+    (c,) = chooser.cautions(files, s.meta, "series", {"series": ["Sales"], "time": ["Month"]})
+    assert c["kind"] == "several_a_period" and "24 rows for 12 different values of Month" in c["text"]
+    for second, january in ((False, 210), (True, 105)):
+        made = after(files, s.meta, c, second)
+        slots = {**c, **(c["or"] if second else {})}["fills"]
+        got = files.read_frame(made)
+        assert len(got) == 12 and got.set_index("Month")[slots["series"]]["Jan"] == january
+        best = chooser.suggest_tried(files, made, "series", {k: [v] for k, v in slots.items()})[0]
+        assert best["best"] and "refused" not in best and "several_a_period" not in kinds(Study(files, got), "series", {k: [v] for k, v in slots.items()})
+    one = Study(files, df[df.Shop == "Hull"].reset_index(drop=True))
+    assert "several_a_period" not in kinds(one, "series", {"series": ["Sales"], "time": ["Month"]})
+
+
+def test_a_number_to_weight_by_opens_its_bands(files):
+    s = Study(files, pd.DataFrame({"Age": np.arange(18.0, 78), "Spent": np.arange(60) * 7.5, "Age_band": ["x", "y"] * 30}))
+    age, spent = chooser.cautions(files, s.meta, "population", {"vars": ["Age", "Spent"]})
+    assert age["change"] == "bins" and age["values"] == {"var": ["Age"], "into": "Age_band2", "method": "cutpoints", "cuts": "24, 34, 44, 54, 64"} and age["fix_label"] == "Cut Age into bands"
+    assert "cuts" not in spent["values"], "only the person knows where a census cuts an amount"

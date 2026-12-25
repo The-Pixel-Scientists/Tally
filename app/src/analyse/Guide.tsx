@@ -17,6 +17,8 @@ import { Notice } from '../fairfold/layout/Notice.tsx';
 import { fileVersion } from '../app/fileVersion.ts';
 import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
+import { ChangeDialog } from '../data/ChangeDialog.tsx';
+import { CHANGES } from '../data/changes.ts';
 import type { Caution, Check, Finding, Goal, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
@@ -241,7 +243,7 @@ function Look({ goal }: { goal: Goal }) {
       <p className="text-muted">{t('The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.')}</p>
       {/* What has to be mended comes first, because it is often why the usual test is said not to run. */}
       {together((f) => f.level === 'fix')}
-      <Cautions goal={goal} saidBelow="numbers_as_text" />
+      <Cautions goal={goal} saidBelow={['numbers_as_text', 'ratings_as_words']} />
       {/* A series with no time order is read in the order of the cases (#193): say so before a test is chosen. */}
       {goal.id === 'series' && !(guide.slots['time'] ?? []).length && (
         <Notice tone="info" title={t('Taken in file order')}>
@@ -395,6 +397,8 @@ const CAUTION_TITLES: Record<string, string> = {
   dates_apart: msg('A date, day by day'),
   dates_to_time: msg('A date where a length of time is needed'),
   numbers_as_text: msg('Numbers stored as text'),
+  ratings_as_words: msg('Ratings held as words'),
+  several_a_period: msg('More than one row for a period'),
   rows_for_times: msg('A row for each time, not a column'),
   same_people: msg('The same people in more than one group'),
   needs_bands: msg('A number where categories are needed'),
@@ -406,20 +410,23 @@ const CAUTION_TITLES: Record<string, string> = {
  * where there is one. Basic warns and never refuses: the person can carry on
  * (Aaron, 22 Dec 2026).
  */
-function Cautions({ goal, saidBelow }: { goal: Goal; saidBelow?: string }) {
-  const { transform, guide, setGuide } = useStore();
+function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }) {
+  const { file, transform, guide, setGuide } = useStore();
+  const [asking, setAsking] = useState<Caution | null>(null);
+  const change = asking && CHANGES.find((x) => x.op === asking.change);
+  const after = (c: Caution) => (now: GuideState): GuideState => {
+    if (now.goal !== goal.id) return now;
+    const swapped = c.goal ? [] : Object.entries(now.slots).map(([role, names]) => [role, names.map((n) => (c.becomes && n === c.variable ? c.becomes : n))]);
+    const filled = Object.entries(c.fills ?? {}).map(([role, names]) => [role, [names].flat()]);
+    return { ...now, goal: c.goal ?? now.goal, slots: Object.fromEntries([...swapped, ...filled]) };
+  };
   const mend = (c: Caution) => {
-    const after = (now: GuideState): GuideState => {
-      if (now.goal !== goal.id) return now;
-      const swapped = c.goal ? [] : Object.entries(now.slots).map(([role, names]) => [role, names.map((n) => (c.becomes && n === c.variable ? c.becomes : n))]);
-      const filled = Object.entries(c.fills ?? {}).map(([role, names]) => [role, [names].flat()]);
-      return { ...now, goal: c.goal ?? now.goal, slots: Object.fromEntries([...swapped, ...filled]) };
-    };
-    if (c.fix) void transform(c.fix, { guide: after });
-    else setGuide(after(guide));
+    if (c.change) setAsking(c);
+    else if (c.fix) void transform(c.fix, { guide: after(c) });
+    else setGuide(after(c)(guide));
   };
   // A test that will not run says so on its own card, and so does a variable held as the wrong thing.
-  const cautions = useCautions(goal).filter((c) => c.kind !== saidBelow);
+  const cautions = useCautions(goal).filter((c) => !saidBelow.includes(c.kind));
   if (!cautions.length) return null;
   return (
     <div className="flex flex-col gap-3" role="status">
@@ -429,14 +436,26 @@ function Cautions({ goal, saidBelow }: { goal: Goal; saidBelow?: string }) {
           tone="warning"
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
-            (c.fix || c.goal) && c.fix_label ? (
-              <Button onClick={() => mend(c)}><span {...fromEngine(c.fix_label)} /></Button>
+            (c.fix || c.goal || c.change) && c.fix_label ? (
+              <div className="flex flex-wrap gap-2">
+                {[c, ...(c.or ? [{ ...c, ...c.or }] : [])].map((x) => (
+                  <Button key={x.fix_label} onClick={() => mend(x)}><span {...fromEngine(x.fix_label!)} /></Button>
+                ))}
+              </div>
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {c.kind !== 'rows_for_times' && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_a_period'].includes(c.kind) && t('You can still go on.')}
         </Notice>
       ))}
+      {change && file && (
+        <ChangeDialog
+          change={{ ...change, now: () => asking.values ?? {} }}
+          file={file}
+          onClose={() => setAsking(null)}
+          goOn={(body) => after({ ...asking, becomes: String(body['into']) })}
+        />
+      )}
     </div>
   );
 }
@@ -508,7 +527,7 @@ function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <Cautions goal={goal} saidBelow={featured.refused ? 'refused' : undefined} />
+      <Cautions goal={goal} saidBelow={featured.refused ? ['refused'] : []} />
       <section aria-labelledby="best" className="flex flex-col gap-3 rounded-xl border border-divider bg-surface p-5 shadow-(--shadow-raised)">
         <p className="text-xs font-semibold tracking-wide text-muted uppercase">{picked ? t('Your choice') : featured.best ? t('Recommended') : t('The nearest fit')}</p>
         <h2 ref={best} id="best" tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">
@@ -567,7 +586,7 @@ function Found({ goal, found }: { goal: Goal; found: Suggestion[] }) {
               {t('Set it up')}
             </Button>
           )}
-          <Button onClick={() => expert(featured)}>{t('Adjust its settings')}</Button>
+          {(needs === null || waiting) && <Button onClick={() => expert(featured)}>{t('Adjust its settings')}</Button>}
           {needs && !waiting && <span className="text-sm text-muted">{needs}</span>}
         </div>
       </section>

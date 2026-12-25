@@ -1811,12 +1811,29 @@ def tidy_text(meta, df, o):
         raise Problem("There is nothing to tidy.")
     return {"df": out, "say": f"{changed:,} value{'s' if changed != 1 else ''} respelt in {len(names):,} variable{'s' if len(names) != 1 else ''}."}
 
+
+def fill_down(meta, df, o):
+    """Each blank takes the last value above it, where a group is named on its first row only."""
+    names = _need(meta, o.get("vars"))
+    if not names:
+        raise Problem("Choose the variables to fill down.")
+    out, filled = df.copy(), 0
+    for n in names:
+        col = df[n].mask(df[n].astype(str).str.strip().eq("")) if _vars(meta)[n]["type"] == "text" else df[n]
+        new = col.ffill()
+        filled += int((col.isna() & new.notna()).sum())
+        out[n] = new
+    if not filled:
+        raise Problem("There is no blank with a value above it to take.")
+    return {"df": out, "say": f"{filled:,} blank{'s' if filled != 1 else ''} filled with the value above, in {len(names):,} variable{'s' if len(names) != 1 else ''}."}
+
+
 OPS = {
     "compute": compute, "recode": recode, "autorecode": autorecode, "bins": bins, "standardise": standardise, "rank": rank,
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates, "date_groups": date_groups, "time_between": time_between,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "swap_dates": swap_dates, "date_groups": date_groups, "time_between": time_between,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
@@ -1824,7 +1841,7 @@ OPS = {
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates", "date_groups", "time_between"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "fill_down", "swap_dates", "date_groups", "time_between"}
 
 
 def _named(value) -> list[str]:

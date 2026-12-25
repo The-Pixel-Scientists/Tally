@@ -6,11 +6,14 @@ import csv
 import datetime as dt
 import io
 
+import numpy as np
 import openpyxl
+import pandas as pd
 import pytest
 
-from tally_engine import layout, readers, textfiles
-from tally_engine.datasets import maybe_dates, read_upload
+from conftest import Study
+from tally_engine import layout, quality, readers, textfiles, transforms
+from tally_engine.datasets import Problem, maybe_dates, read_upload
 
 HEAD = ["ID", "Region", "Age", "Score", "Visited"]
 CASES = [[f"P{i:02d}", ["North", "South"][i % 2], 20 + i, 50.5 + i * 0.7, dt.date(2025, 3, 1 + i % 28)] for i in range(1, 31)]
@@ -139,3 +142,37 @@ def test_a_long_file_is_read_as_it_stands(monkeypatch):
 def test_a_file_that_cannot_be_read_to_its_end_is_not_written_out_again():
     text = "a,b,c\n" + "".join(f"x{i},{i},1\n" for i in range(9)) + "Total,36,9\n\"never closed,1,2\n" + "y,1,2\n" * 40000
     assert textfiles.look_at_text(text).notes == []
+
+
+def outline():
+    """Sales by region, branch and month, with each name on its first row only."""
+    return pd.DataFrame([(r if i + j == 0 else None, f"{r} {b}" if j == 0 else None, m, 100.0 * i + j) for r in ("North", "South", "East") for i, b in enumerate("AB") for j, m in enumerate(("Jan", "Feb", "Mar"))],
+                        columns=["Region", "Branch", "Month", "Sales"])
+
+
+def test_a_group_named_on_its_first_row_is_filled_down(files):
+    """As a pivot table writes it. Two in three rows belonged to no region, and every comparison left them out."""
+    s = Study(files, outline())
+    found = {f["id"]: f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"]}
+    assert [v["name"] for v in found["named_once"]["vars"]] == ["Region", "Branch"] and "mostly_missing" not in found
+    assert found["named_once"]["vars"][0]["note"] == "15 blanks under 3 names, such as “North”"
+    fix = found["named_once"]["fix"]
+    done = transforms.apply(files, s.meta["id"], fix["op"], fix["args"])
+    assert done["say"] == "27 blanks filled with the value above, in 2 variables."
+    got = files.read_frame(done["meta"])
+    assert got["Region"].value_counts().to_dict() == {"North": 6, "South": 6, "East": 6} and got["Branch"].iloc[4] == "North B" and got["Sales"].equals(outline()["Sales"])
+    assert "named_once" not in {f["id"] for f in quality.check(done["meta"], got)["findings"]}
+    with pytest.raises(Problem, match="no blank with a value above"):
+        transforms.apply(files, s.meta["id"], "fill_down", {"vars": ["Region"]})
+
+
+def test_an_answer_few_people_gave_is_not_a_group_named_once():
+    rng = np.random.default_rng(14)
+    for seed in range(300):
+        n = int(rng.integers(20, 400))
+        few = pd.Series(np.where(rng.random(n) < rng.uniform(0.05, 0.5), rng.choice(["Dr", "Prof", "Sir", "Dame", "Rev"], n), None))
+        few.iloc[0] = "Dr"
+        assert layout.written_once({"title": few}.get, ["title", "age"], n) == [] or few.notna().sum() <= 4, seed
+    once = outline()
+    assert layout.written_once(once.get, ["Month", "Region", "Sales"], len(once)) == [], "a group comes before what is in it"
+    assert layout.written_once({"x": pd.Series([2682.7, None, None, 2690.1, None, None]), "y": None}.get, ["x", "y"], 6) == [], "a measurement names nothing"

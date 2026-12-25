@@ -444,6 +444,11 @@ export interface Caution {
   fills?: Record<string, string | string[]>;
   /** The question of the guide to go on with instead, whose places `fills` names. */
   goal?: string;
+  /** A change that is the person's to finish: its dialog opens with these filled in, and what it makes takes the variable's place. */
+  change?: string;
+  values?: Record<string, string | string[]>;
+  /** A second way to mend it, as a button of its own. */
+  or?: Pick<Caution, 'fix' | 'fix_label' | 'fills'>;
 }
 
 /** What Expert's dialog says before an analysis runs (engine check-spec): it warns and never blocks. */
