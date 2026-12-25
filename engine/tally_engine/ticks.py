@@ -24,7 +24,7 @@ import re
 
 import pandas as pd
 
-from .amounts import a_unit
+from .amounts import a_unit, multiplied
 from .datasets import Problem, clean_name, code_key, missing_mask, safe_var_name, text_key
 
 SEPARATORS = {";": "semicolons", "|": "bars", "\n": "new lines", ",": "commas"}
@@ -298,7 +298,7 @@ def so_many(cells: list[str]) -> tuple[dict[str, dict[str, int]], dict[str, str]
     several things: "2 adults, 1 child", "Adult x2, Child x1" or "1x Tea +
     2x Cake". By cell, then by thing; and what each thing is called. None
     where they do not, or where nothing is ever there in two amounts."""
-    if not any(c.isdigit() for cell in cells[:50] for c in cell):
+    if not any(c.isdigit() for cell in cells[:50] for c in cell) or multiplied(cells):          # 30 x 40 x 15cm is one parcel
         return None
     held: dict[str, dict[str, int]] = {}
     called: dict[str, collections.Counter] = {}

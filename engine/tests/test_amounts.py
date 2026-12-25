@@ -453,6 +453,23 @@ def test_an_amount_with_the_code_of_its_currency():
     assert amounts.currencies(["GBP 5", "6.00 EUR"]) == {"GBP 5": "£", "6.00 EUR": "€"}
 
 
+@pytest.mark.parametrize("label, said, found, names", [
+    ("Set 1", ["60kg x 5", "62.5 kg x 8", "80kg × 3"], [(60, 5), (62.5, 8), (80, 3)], ("load in kg", "times")),
+    ("Weight x reps", ["60kg x 5", "62.5kg x 8", "80kg x 3"], [(60, 5), (62.5, 8), (80, 3)], ("weight in kg", "reps")),
+    ("Plan", ["3 x 10 @ 60kg", "5x5x80kg", "4 x 8 @ 70kg"], [(3, 10, 60), (5, 5, 80), (4, 8, 70)], ("sets", "reps", "load in kg")),
+    ("Dimensions (L x W x H)", ["30 x 40 x 15cm", "20 x 25 x 9cm", "31 x 12 x 7cm"], [(30, 40, 15), (20, 25, 9), (31, 12, 7)], ("length in cm", "width in cm", "height in cm")),
+    ("Size (cm)", ["30cm x 40cm", "20cm by 25cm", "31cm x 12cm"], [(30, 40), (20, 25), (31, 12)], ("first number", "second number")),
+    ("Set 1", ["60kg x 5", "130lb x 8", "80kg x 3"], None, None),                 # not one measure
+    ("Dose", ["2 x 500mg", "1 x 250mg", "2 x 250mg"], [(2, 500), (1, 250), (2, 250)], ("first number", "second number in mg")),
+])
+def test_numbers_with_a_times_sign_between_them(label, said, found, names):
+    assert amounts.two_readings(said, label) == (found and dict(zip(said, found)))
+    assert names is None or amounts.two_names(label, (), said) == names
+    if names and "Dim" in label:
+        from tally_engine import ticks
+        assert amounts.one_of_the_two(label, names[0]) == "Dimensions (length in cm)" and ticks.so_many(said) is None
+
+
 def test_results_that_a_laboratory_marked():
     said = ["4.1", "4.4", "5.0", "4.8", "5.2 H", "5.9 (H)", "3.1 L"]
     assert amounts.read(said, "Potassium") == ({"4.1": 4.1, "4.4": 4.4, "5.0": 5, "4.8": 4.8, "5.2 H": 5.2, "5.9 (H)": 5.9, "3.1 L": 3.1}, "")

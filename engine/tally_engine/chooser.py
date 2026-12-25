@@ -1291,6 +1291,7 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
                 "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {rest[0] if rest[0] != 'bracketed' else 'one in brackets'} is beside it in the file." if len(rest) == 1 else
+                        f"{label} holds three numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the other two are beside it in the file." if rest[0] != "low" else
                         f"{label} holds a figure and the two it lies between, such as {next(iter(pairs))}. Give each a variable of its own, and they can be compared and pooled. {into} is used here, and its interval is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
     if not found and (years := years_typed(answers.dropna().unique())) and in_order(tuple(answers.dropna().unique())) is None:

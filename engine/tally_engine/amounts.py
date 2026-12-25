@@ -214,12 +214,60 @@ def _headed(label: str) -> re.Match | None:
     return m if m and not any(w and _IN_A_DATE.match(w) for w in m.groups()) else None
 
 
+_BY = r"(?:[x×*@]|by)"
+_ONE_OF = r"(-?\d+(?:\.\d+)?)\s?((?!x)[a-z°%\"']{1,6})?"
+_MULTIPLIED = re.compile(rf"^(?!0x){_ONE_OF}\s?{_BY}\s?{_ONE_OF}(?:\s?{_BY}\s?{_ONE_OF})?$", re.I)
+_A_LENGTH = re.compile(r"(?:mm|cm|m|km|in|inch|inches|ins|ft|feet|foot|yd|yds|px|[\"'])$", re.I)
+_A_LOAD = re.compile(r"(?:kgs?|lbs?|kilos?|pounds?)$", re.I)
+_WORD = r"([a-z]{2,}|[lwhd](?![a-z]))"
+_THREE_NAMED = re.compile(rf"(?<![a-z]){_WORD}\s?[x×*]\s?{_WORD}\s?[x×*]\s?{_WORD}(?![a-z])", re.I)
+
+
+def multiplied(answers, label: str = "") -> tuple[dict[str, tuple[float, ...]], tuple[str, ...]] | None:
+    """60kg x 5 in a training log, 30cm x 40cm and 30 x 40 x 50 of a parcel,
+    and 3 x 10 @ 60kg: the numbers in each answer, and what to call them. None
+    where two of them are in different units, as 60kg and 130lb are not one
+    measure."""
+    said = {a: m for a in answers if (m := _MULTIPLIED.match(" ".join(str(a).split())))}
+    if len(said) < FEWEST or len(said) < 0.9 * len(answers):
+        return None
+    many = 3 if 2 * sum(m[5] is not None for m in said.values()) > len(said) else 2
+    said = {a: m for a, m in said.items() if (m[5] is not None) == (many == 3)}
+    if len(said) < 0.9 * len(answers):
+        return None
+    units = []
+    for i in range(many):
+        spelt = {u.lower().rstrip("s"): u for m in said.values() if (u := m[2 * i + 2])}
+        if len(spelt) > 1:
+            return None
+        units.append(next(iter(spelt.values()), ""))
+    lengths = {u.lower() for u in units if u and _A_LENGTH.match(u)}
+    if len(lengths) > 1:
+        return None
+    if units[-1] and _A_LENGTH.match(units[-1]) and not any(units[:-1]):          # 20 x 25cm
+        units = [units[-1]] * many
+    words = _THREE_NAMED.search(label.replace("_", " ")) if many == 3 else _headed(label)
+    if words:
+        named = [w for w in words.groups() if w]
+        names = [_SIDES.get(w.lower(), w if w.isupper() else w.lower()) for w in named]
+    elif many == 3 and _A_LOAD.match(units[2]) and not any(units[:2]):
+        names = ["sets", "reps", "load"]
+    elif many == 2 and _A_LOAD.match(units[0]) and not units[1]:
+        names = ["load", "times"]
+    else:
+        names = [f"{w} number" for w in ("first", "second", "third")[:many]]
+    names = [f"{w} in {u}" if u and not re.search(rf"(?<![a-z]){re.escape(u)}(?![a-z])", label, re.I) else w for w, u in zip(names, units)]
+    return {a: tuple(float(m[2 * i + 1]) for i in range(many)) for a, m in said.items()}, tuple(names)
+
+
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
     """120/80, a blood pressure: two numbers in one answer, the higher first.
     Or 2-1, under a heading that says it is a score.
     None for anything that may be a date (25/12), a fraction (30/50) or a mark
     (45/60, where the second is the same or no less every time)."""
-    two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip()))} if not _PRESSURE.search(label.replace("_", " ")) else {}
+    if times := multiplied(answers, label):
+        return times[0]
+    two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip())) and m[2] in "/|"} if not _PRESSURE.search(label.replace("_", " ")) else {}
     if (both := _headed(label)) and ":" in both[0]:                  # 24:13 under GF:GA, and 12:3 under Win:Loss
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
     if ends := with_ends(answers):
@@ -227,7 +275,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     if not two and (beside := _beside_brackets(answers)):
         return beside[0]
     if len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and (_headed(label) or not any("/" in str(a) or "|" in str(a) for a in two)):
-        return two                          # 30 x 40, or 12/3 under Max/min
+        return two                          # 12/3 under Max/min
     if _SCORED.search(label.replace("_", " ")) and (scored := {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip()))}):
         # 2-1: one side's and the other's. A score sheet of times would run past 59 on neither side, and 7:30 is a time.
         clock = all(":" in a and len(_SCORE.match(str(a).strip())[2]) == 2 for a in scored) and max(low for _, low in scored.values()) < 60
@@ -248,6 +296,8 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
     they were typed, for what is said of the second."""
     if with_ends(answers):
         return "estimate", "low", "high"
+    if times := multiplied(answers, label):
+        return times[1]
     if beside := _beside_brackets(answers):
         return "number" if beside[1] == "percent" else "figure", beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
@@ -278,8 +328,10 @@ def one_of_the_two(label: str, what: str) -> str:
         return bare if what == "estimate" else f"{bare}, {'lower' if what == 'low' else 'upper'} end" + (f" of {level[0]} interval" if level else "")
     if m := _OF_BOTH.fullmatch(label.strip()):
         return f"{m[1]}{m[2]}" if what in ("number", "figure") else f"{m[1]}({m[3]})" if m[3] == "%" else f"{m[1]}{m[3]}"
-    both = _BOTH.search(label) or _ON_TWO_SIDES.search(label)
-    return f"{label[:both.start()]}{what}{label[both.end():]}" if both and _headed(label) else f"{label} ({what})"
+    both = _THREE_NAMED.search(label) or _BOTH.search(label) or _ON_TWO_SIDES.search(label)
+    if not both or not (both.re is _THREE_NAMED or _headed(label)):
+        return f"{label} ({what})"
+    return f"{label[:both.start()]}{what if both.start() else what[:1].upper() + what[1:]}{label[both.end():]}"
 
 
 _IN_HOURS = re.compile(r"(?<![a-z])(hours?|hrs?|overtime|worked)(?![a-z])", re.I)

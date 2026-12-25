@@ -815,7 +815,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
             elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name, [spell[i] for i in real_at])[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
-                if len(halves[like]) == 3:
+                if times := amounts.multiplied(list(halves), about):
+                    paired.append({"name": name, "_three": len(times[1]) == 3, "note": f"such as {_show(like)}, {_list([f'{x:g} as {what}' for x, what in zip(halves[like], times[1])])}"})
+                elif len(halves[like]) == 3:
                     x, low, high = halves[like]
                     with_ends.append(name)
                     paired.append({"name": name, "note": f"such as {_show(like)}, {x:g} between {low:g} and {high:g}"})
@@ -940,7 +942,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         one = len(paired) == 1
         out.append(_finding(
             "two_readings", "fix", "Two readings in one answer" if not with_ends else "A figure and its interval in one answer" if len(with_ends) == len(paired) else "Several readings in one answer",
-            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} {'a figure and the two it lies between' if with_ends and len(with_ends) == len(paired) else 'two or three numbers' if with_ends else 'two numbers'} in each answer. {'None of them' if with_ends else 'Neither'} can be averaged until each has a variable of its own. The answers as typed are kept too.",
+            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} {'a figure and the two it lies between' if with_ends and len(with_ends) == len(paired) else 'two or three numbers' if with_ends or any(i.get('_three') for i in paired) else 'two numbers'} in each answer. {'None of them' if with_ends or any(i.get('_three') for i in paired) else 'Neither'} can be averaged until each has a variable of its own. The answers as typed are kept too.",
             paired, fix={"label": "Give each reading its own variable", "op": "split_pair", "args": {"vars": [i["name"] for i in paired]}}))
     if limited:
         one = len(limited) == 1
