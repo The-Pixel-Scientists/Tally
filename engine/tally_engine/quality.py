@@ -171,7 +171,8 @@ def as_amounts(series: pd.Series, label: str = "") -> tuple[pd.Series, str] | No
     cases = cases[~cases.map(text_key).isin(NO_ANSWER_TEXT)]
     counts = cases.value_counts()
     found = amounts.read(counts.index, label) if len(cases) else None
-    if found is None or counts[counts.index.isin(found[0])].sum() < AMOUNTS * (len(cases) - counts[counts.index.isin(amounts.without_a_time(counts.index, found[1]))].sum()):
+    apart = found and amounts.without_a_time(counts.index, found[1]) | _said_instead(list(counts.index), counts.tolist(), range(len(counts)), found[0], counts[counts.index.isin(found[0])].sum() / len(cases))
+    if found is None or counts[counts.index.isin(found[0])].sum() < AMOUNTS * (len(cases) - counts[counts.index.isin(apart)].sum()):
         return None
     return pd.Series([found[0].get(str(v), np.nan) if v is not None and v == v else np.nan for v in series], index=series.index, dtype="float64"), found[1]
 
@@ -644,6 +645,13 @@ def in_two_units(said: str, s: pd.Series) -> pd.Series | None:
     return metres if metres.sum() >= 2 and centimetres.sum() >= 2 and (metres | centimetres).all() else None
 
 
+def _said_instead(spell: list[str], cases: list[int], real_at: list[int], read: dict, share: float) -> set[str]:
+    """“died” for a few of the plants where the rest have 10.2cm: a word or
+    two that come up again and again, and are no amount."""
+    left = [i for i in real_at if spell[i] not in read]
+    return {spell[i] for i in left} if share >= 0.6 and len(left) <= 2 and all(cases[i] > 2 and not any(c.isdigit() for c in spell[i]) for i in left) else set()
+
+
 def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
     """Whether a variable held as text is a number to a person ("£1,250"), by
     the rule the check goes by: its finding, with the fix, or None."""
@@ -797,7 +805,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
-            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] == "nil")) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1])))) and covered > ok:
+            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] == "nil")) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a), not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
@@ -809,7 +817,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 zero = f"with {', '.join(_show(x) for x in sorted(free))} read as 0" if free else ""
                 money = sorted(set(amounts.currencies(spell).values()))
-                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}{', ' + zero if zero else ''}"})
+                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})

@@ -818,3 +818,13 @@ def test_what_the_guide_shows_with_a_filter_on(files):
     meta = transforms.apply(s.files, s.meta["id"], "select", {"expr": 'arm <> "C" or missing(arm)'})["meta"]
     got = chooser.counts_in_use(s.files, meta, ["arm", "score"])
     assert got["variables"]["arm"]["distinct"] == 2 and got["variables"]["score"] == {"valid": 50, "distinct": 2} and got["rows"] in (50, 75)
+
+
+def test_a_column_of_words_is_not_made_a_column_of_gaps(files):
+    s = Study(files, pd.DataFrame({"Plant": ["Fern", "Ivy", "Moss", "Rose"] * 10, "Day 21": ["9.1cm", "10.2cm", "8.8cm", "died"] * 10, "Day 14": ["7cm", "8.1cm", "6.5cm", "7.2cm"] * 10}))
+    with pytest.raises(Problem, match="left as it is"):
+        transforms.apply(files, s.meta["id"], "as_numbers", {"vars": ["Plant"]})
+    done = transforms.apply(files, s.meta["id"], "as_numbers", {"vars": ["Plant", "Day_21"]})
+    assert "Plant has no numbers in it" in done["say"] and "10 values" in done["say"]
+    frame = files.read_frame(done["meta"])
+    assert frame["Plant"].tolist()[:2] == ["Fern", "Ivy"] and frame["Day_21"].tolist()[:3] == [9.1, 10.2, 8.8] and frame["Day_21"].isna().sum() == 10

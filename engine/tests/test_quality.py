@@ -281,7 +281,7 @@ def test_one_word_among_many_numbers_however_often():
                        "code": some(["x"], 2)[:40]})
     df["code"] = ["x" if i % 2 else str(i % 3) for i in range(40)]
     got = run(df)["numbers_as_text"]
-    assert names(got) == ["maths", "boat"] and got["vars"][0]["note"] == "every value but “abs”"
+    assert names(got) == ["maths", "boat"] and got["vars"][0]["note"] == "every value but “abs” (20 cases)"
 
 
 def test_each_remedy_puts_its_finding_right_and_can_be_undone(client):
@@ -523,7 +523,7 @@ def test_none_is_the_lowest_step_of_a_scale(study):
     found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
     assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"]
     assert [v["name"] for v in found["ratings_as_words"]["vars"]] == ["reaction"]
-    assert [(v["name"], v["note"]) for v in found["numbers_as_text"]["vars"]] == [("Days_lost", "every value but “TBC”")]
+    assert [(v["name"], v["note"]) for v in found["numbers_as_text"]["vars"]] == [("Days_lost", "every value but “TBC” (6 cases)")]
 
 
 def test_a_code_that_begins_with_figures_is_no_number_and_what_reads_as_one_still_does():
