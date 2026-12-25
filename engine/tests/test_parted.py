@@ -102,3 +102,59 @@ def test_race_times(typed, read, unit):
 @pytest.mark.parametrize("typed", ["04/Mar/25 10:00 AM", "04/Mar/2025:10:00:00 +0000", "04.Mar.2025 10:00", "4-Mar-25 10:00"])
 def test_dates_with_a_month_in_words_between_marks(typed):
     assert textfiles.dates(pd.Series([typed] * 3))[0].tolist() == [pd.Timestamp("2025-03-04 10:00")] * 3
+
+
+def book(path, sheets):
+    import openpyxl
+    made = openpyxl.Workbook()
+    made.remove(made.active)
+    for name, rows in sheets.items():
+        sheet = made.create_sheet(name)
+        for r in rows:
+            sheet.append(r)
+    made.save(path)
+    return str(path)
+
+
+UNDER = [["Sales by region"], ["Region", "Sales", "Orders"], *[[r, 100 + i, 5 + i] for i, r in enumerate("NSEW")], [], ["Sales by month"], ["Month", "Total", "When"],
+         *[[m, 90 + i, pd.Timestamp(2025, i + 1, 1).to_pydatetime()] for i, m in enumerate(["Jan", "Feb", "Mar"])]]
+BESIDE = [["Region", "Sales", None, "Month", "Total"], *[[r, 100 + i, None, m, 90 + i] for i, (r, m) in enumerate(zip("NSEW", ["Jan", "Feb", "Mar", "Apr"]))], [None, None, None, "May", 77]]
+
+
+def test_tables_on_a_sheet_are_offered_and_after_the_sheet_where_there_are_several(tmp_path):
+    path = book(tmp_path / "one.xlsx", {"Dash": UNDER})
+    with pytest.raises(Problem) as asked:
+        read_upload(path, "one.xlsx")
+    assert [t["name"] for t in asked.value.extra["choose_table"]["tables"]] == ["Dash › Sales by region", "Dash › Sales by month"]
+    df, _, details = read_upload(path, "one.xlsx", table="Dash › Sales by month")
+    assert list(df) == ["Month", "Total", "When"] and len(df) == 3 and df["When"].iloc[1] == pd.Timestamp("2025-02-01") and details["sheet"] == "Dash"
+    path = book(tmp_path / "two.xlsx", {"Dash": UNDER, "Raw": [["a", "b"], [1, 2], [3, 4]]})
+    for pick, kind in ((None, "sheet"), ("Dash", "table")):
+        with pytest.raises(Problem) as asked:
+            read_upload(path, "two.xlsx", table=pick)
+        assert asked.value.extra["choose_table"]["kind"] == kind
+    assert len(read_upload(path, "two.xlsx", table="Raw")[0]) == 2 and len(read_upload(path, "two.xlsx", table="Dash › Sales by region")[0]) == 4
+
+
+def test_tables_side_by_side(tmp_path):
+    for name in ("beside.xlsx", "beside.csv"):
+        path = str(tmp_path / name)
+        if name.endswith("xlsx"):
+            book(path, {"S": BESIDE})
+        else:
+            pd.DataFrame(BESIDE).to_csv(path, header=False, index=False)
+        with pytest.raises(Problem) as asked:
+            read_upload(path, name)
+        second = asked.value.extra["choose_table"]["tables"][1]
+        df, _, details = read_upload(path, name, table=second["name"])
+        assert list(df) == ["Month", "Total"] and df["Total"].tolist() == [90, 91, 92, 93, 77] and any("holds 2 tables" in n for n in details["notes"])
+
+
+@pytest.mark.parametrize("rows", [
+    [["Name", "Age", None, "Score", "Rank"], ["A", 1, None, 2, 3], ["B", 1, None, 2, 3], ["C", 4, None, 5, 6]],              # one table with a gap down it
+    [["Name", "Age", None, "Score", "Rank"], ["A", 1, None, 2, 3], ["B", 1, None, 4, 3], ["C", 4, None, None, None]],         # and nothing from the last of them
+    [["Name", "Age", None, "Note"], ["A", 1, None, "x"], ["B", 1, None, None], ["C", 4, None, None]],                        # a remark beside it
+    [["Q1", "Q2", None, "Q3", "Q4"], ["Yes", "No", None, "Yes", "No"], ["Yes", "No", None, "Yes", "No"], ["Yes", "No", None, None, None]],
+])
+def test_a_gap_down_one_table(rows):
+    assert parted.apart(rows) == []

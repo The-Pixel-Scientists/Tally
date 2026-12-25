@@ -9,10 +9,11 @@ import io
 import itertools
 import os
 
-from .layout import NOTE, blank, number
+from .layout import MOST, NOTE, blank, number
 
 MOST_BYTES = 8_000_000          # a longer file is a table, and not a report
 MOST_TABLES = 40
+ON = " \u203a "                 # Sheet1 › Sales by region
 
 
 def _is_date(c) -> bool:
@@ -63,14 +64,68 @@ def tables(rows: list[list]) -> list[tuple[str, int, int]]:
         title = ""
     if not 2 <= len(found) <= MOST_TABLES or len({f[3] for f in found}) < len(found):
         return []
-    # Dan, absent after a gap is a case, where the columns go on holding what they did
-    if any(len(a[3]) == len(b[3]) and all(x is None or y is None or x == y for x, y in zip(a[4], b[4])) for a, b in itertools.pairwise(found)):
+    # Dan, absent after a gap is a case, where the columns go on holding what they did. With a
+    # title over it, or words over two columns of figures, it is headings.
+    if any(not b[0] and b[4].count(False) < 2 and len(a[3]) == len(b[3]) and all(x is None or y is None or x == y for x, y in zip(a[4], b[4])) for a, b in itertools.pairwise(found)):
         return []
     return [f[:3] for f in found]
 
 
+def beside(rows: list[list]) -> list[tuple[str, list[list]]]:
+    """Tables side by side with an empty column between them: (its title or
+    "", its rows from its headings on). None where it may be one table with a
+    gap down it: they have to end in different rows, or say a heading again."""
+    width = max(map(len, rows), default=0)
+    if not 4 <= width <= 500 or len(rows) < 4:
+        return []
+    held = [any(j < len(r) and not blank(r[j]) for r in rows) for j in range(width)]
+    found, ends = [], []
+    for some, at in itertools.groupby(range(width), lambda j: held[j]):
+        if not some:
+            continue
+        at = list(at)
+        mine = [[r[j] if j < len(r) else None for j in at] for r in rows]
+        full = [sum(not blank(c) for c in r) for r in mine]
+        while full and not full[-1]:
+            mine.pop(), full.pop()
+        first, title = next(i for i, n in enumerate(full) if n), ""
+        while first < len(mine) - 1 and full[first] <= 1 and len(at) > 1:
+            title = next((str(c).strip() for c in mine[first] if not blank(c)), title)
+            first += 1
+        heads, body = mine[first], mine[first + 1:]
+        if len(at) < 2 or len(body) < 2 or 0 in full[first:] or not all(_word(c) for c in heads) or len({c.strip().casefold() for c in heads}) < len(heads) or all(k is not False for k in _kinds(body, len(at))):
+            return []
+        by = [str(r[0]).strip().casefold() for r in body if not blank(r[0]) and number(r[0]) is None]
+        if len(by) < len(body) or len(set(by)) < len(by):            # each says what its own rows are; Score and Rank of the people further left do not
+            return []
+        found.append((title, mine[first:]))
+        ends.append((first, len(mine)))
+    said = [c.strip().casefold() for _, r in found for c in r[0]]
+    return found if 2 <= len(found) <= MOST_TABLES and (len(set(ends)) > 1 or len(set(said)) < len(said)) else []
+
+
+def apart(rows: list[list]) -> list[tuple[str, list[list]]]:
+    """The tables in these rows, whichever way they lie: (title, rows from the headings on)."""
+    return [(title, rows[first:end]) for title, first, end in tables(rows)] or beside(rows)
+
+
 def _short(said: str) -> str:
     return said if len(said) <= 60 else said[:59].rstrip() + "…"
+
+
+def names(titles: list[str]) -> list[str]:
+    """What each table is called: by its title, or its place in the file."""
+    out: list[str] = []
+    for i, title in enumerate(titles, 1):
+        name = _short(title) or f"Table {i}"
+        out.append(name if name not in out else f"{name} ({i})")
+    return out
+
+
+def _written(rows: list[list]) -> str:
+    out = io.StringIO(newline="")
+    csv.writer(out).writerows(rows)
+    return out.getvalue()
 
 
 def in_text(path: str, encoding) -> dict[str, tuple[str, list[str], int]] | None:
@@ -82,7 +137,9 @@ def in_text(path: str, encoding) -> dict[str, tuple[str, list[str], int]] | None
     with open(path, encoding=encoding(path)[0], newline="") as f:
         text = f.read()
     lines = text.splitlines(keepends=True)
-    if not any(not line.strip(" \t,;\r\n\"") for line in lines[1:-1]):
+    gap = any(not line.strip(" \t,;\r\n\"") for line in lines[1:-1])
+    side = len(lines) <= MOST and any(two in line for line in lines[:3] for two in (",,", ";;", "\t\t"))
+    if not gap and not side:
         return None
     for sep in ("\t", ",", ";"):
         if sep not in text:
@@ -95,12 +152,12 @@ def in_text(path: str, encoding) -> dict[str, tuple[str, list[str], int]] | None
                 ends.append(read.line_num)
         except csv.Error:
             continue
-        if not (found := tables(rows)):
-            continue
+        if not (found := tables(rows) if gap else []):
+            if not (found := beside(rows) if side else []):
+                continue
+            return {name: (_written(held), [c for c in held[0] if not blank(c)], len(held) - 1) for name, (_, held) in zip(names([t for t, _ in found]), found)}
         out: dict[str, tuple[str, list[str], int]] = {}
-        for i, (title, first, end) in enumerate(found):
-            name = _short(title) or f"Table {i + 1}"
-            name = name if name not in out else f"{name} ({i + 1})"
+        for name, (_, first, end) in zip(names([t for t, _, _ in found]), found):
             begin = ends[first - 1] if first else 0
             out[name] = ("".join(io.StringIO(text, newline="").readlines()[begin:ends[end - 1]]), [c for c in rows[first] if not blank(c)], end - first - 1)
         return out
@@ -110,4 +167,4 @@ def in_text(path: str, encoding) -> dict[str, tuple[str, list[str], int]] | None
 def note(use: str, held: dict[str, tuple[str, list[str], int]]) -> str:
     """What to say of the tables that were not opened."""
     others = [f"“{n}” ({rows:,} {'row' if rows == 1 else 'rows'} of {', '.join(heads[:3])}{' and more' if len(heads) > 3 else ''})" for n, (_, heads, rows) in held.items() if n != use]
-    return f"This file holds {len(held)} tables, one under another. This is “{use}”. Left out: {'; '.join(others[:4])}{f' and {len(others) - 4} more' if len(others) > 4 else ''}."
+    return f"This file holds {len(held)} tables. This is “{use}”. Left out: {'; '.join(others[:4])}{f' and {len(others) - 4} more' if len(others) > 4 else ''}."

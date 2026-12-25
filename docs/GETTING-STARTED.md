@@ -75,9 +75,9 @@ settles that from the whole file and tells you when there is something to know:
 - **A cell merged down the sheet** counts for every row it covers.
 - **Two rows of headings**, as SurveyMonkey writes them, are put together: the
   question, then its answer. The second row is not counted as a person.
-- **Several tables in one text file**, one under another as Zoom and Teams write
-  attendance, are offered to choose from. A line about the meeting above the
-  table is left out, and Tally says so.
+- **Several tables on one sheet or in one text file**, one under another as Zoom
+  and Teams write attendance, or side by side, are offered to choose from. A line
+  about the meeting above the table is left out, and Tally says so.
 - **A pivot table** has each group's total above its parts. The data check takes
   those rows out in one press and gives each part its group.
 - **Published statistics** open as they are downloaded, among them those of the
