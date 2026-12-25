@@ -30,7 +30,7 @@ use crate::files::Files;
 
 /// Emitted to one window with a [`MenuAction`] when its menu item is chosen.
 pub const MENU_EVENT: &str = "menu";
-/// Emitted to one window with an [`OpenFile`] when the user picks a file
+/// Emitted to one window with [`OpenFiles`] when the user picks files
 /// from File > Open.
 pub const OPEN_EVENT: &str = "file://open";
 
@@ -89,8 +89,8 @@ pub struct MenuAction {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct OpenFile {
-    pub path: PathBuf,
+pub struct OpenFiles {
+    pub paths: Vec<PathBuf>,
 }
 
 /// File types the Open dialog offers, as (name, extensions).
@@ -312,10 +312,12 @@ fn choose<R: Runtime>(app: &AppHandle<R>, id: &str, front: Option<WebviewWindow<
         OPEN => {
             let handle = app.clone();
             let target = front.as_ref().map(|w| w.label().to_string());
-            pick_data_file(app, front.as_ref(), move |path| {
-                if let (Some(path), Some(label)) = (path, target) {
-                    crate::files::add_recent(&handle, path.clone());
-                    let _ = handle.emit_to(label.as_str(), OPEN_EVENT, OpenFile { path });
+            pick_data_files(app, front.as_ref(), move |paths| {
+                if let (false, Some(label)) = (paths.is_empty(), target) {
+                    for path in &paths {
+                        crate::files::add_recent(&handle, path.clone());
+                    }
+                    let _ = handle.emit_to(label.as_str(), OPEN_EVENT, OpenFiles { paths });
                 }
             });
         }
@@ -343,7 +345,13 @@ fn choose<R: Runtime>(app: &AppHandle<R>, id: &str, front: Option<WebviewWindow<
             let index: Option<usize> = other[RECENT_PREFIX.len()..].parse().ok();
             let recent = app.state::<Files>().recent();
             if let (Some(path), Some(window)) = (index.and_then(|i| recent.get(i)), front) {
-                let _ = window.emit_to(window.label(), OPEN_EVENT, OpenFile { path: path.clone() });
+                let _ = window.emit_to(
+                    window.label(),
+                    OPEN_EVENT,
+                    OpenFiles {
+                        paths: vec![path.clone()],
+                    },
+                );
                 crate::files::add_recent(app, path.clone());
             }
         }
@@ -395,11 +403,11 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow
 }
 
 /// Shows the system's Open dialog for data files and calls `done` with the
-/// path picked, or `None` if the user cancelled. It opens over `owner`.
-pub fn pick_data_file<R: Runtime>(
+/// paths picked, none if the user cancelled. It opens over `owner`.
+pub fn pick_data_files<R: Runtime>(
     app: &AppHandle<R>,
     owner: Option<&WebviewWindow<R>>,
-    done: impl FnOnce(Option<PathBuf>) + Send + 'static,
+    done: impl FnOnce(Vec<PathBuf>) + Send + 'static,
 ) {
     let mut dialog = crate::files::over(app.dialog().file().set_title("Open"), owner);
     if let Some(folder) = crate::files::start_folder(app) {
@@ -409,30 +417,33 @@ pub fn pick_data_file<R: Runtime>(
         dialog = dialog.add_filter(*name, extensions);
     }
     let handle = app.clone();
-    dialog.pick_file(move |file| {
-        let path = file.and_then(|f| f.into_path().ok());
-        if let Some(path) = &path {
+    dialog.pick_files(move |files| {
+        let paths: Vec<PathBuf> = files
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|f| f.into_path().ok())
+            .collect();
+        if let Some(path) = paths.first() {
             crate::files::chose(&handle, path);
         }
-        done(path)
+        done(paths)
     });
 }
 
 /// Shows the Open dialog for the interface, such as from the plus beside
-/// Files. Returns the path picked, or nothing if the user cancelled.
+/// Files. Returns the paths picked, none if the user cancelled.
 #[tauri::command]
-pub async fn pick_data_file_command<R: Runtime>(
+pub async fn pick_data_files_command<R: Runtime>(
     app: AppHandle<R>,
     window: WebviewWindow<R>,
-) -> Option<PathBuf> {
+) -> Vec<PathBuf> {
     let (tx, rx) = std::sync::mpsc::channel();
-    pick_data_file(&app, Some(&window), move |path| {
-        let _ = tx.send(path);
+    pick_data_files(&app, Some(&window), move |paths| {
+        let _ = tx.send(paths);
     });
-    tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+    tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or_default())
         .await
-        .ok()
-        .flatten()
+        .unwrap_or_default()
 }
 
 /// Opens another window, for the interface's own New Window control. Off the

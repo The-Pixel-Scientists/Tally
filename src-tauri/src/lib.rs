@@ -117,7 +117,7 @@ pub fn run() {
             engine_info,
             engine_cancel,
             engine_restart,
-            menu::pick_data_file_command,
+            menu::pick_data_files_command,
             menu::new_window_command,
             menu::choose_menu_item,
             files::recent_files,

@@ -8,10 +8,10 @@ export type MenuAction = 'workspace-data' | 'workspace-analyse' | 'workspace-rep
 
 export const inDesktop = () => typeof globalThis !== 'undefined' && '__TAURI_INTERNALS__' in globalThis;
 
-/** The shell's native Open dialog: a path, or null when the person cancels. */
-export async function pickDataFile(): Promise<string | null> {
+/** The shell's native Open dialog: the paths, none when the person cancels. */
+export async function pickDataFiles(): Promise<string[]> {
   const { invoke } = await import('@tauri-apps/api/core');
-  return invoke<string | null>('pick_data_file_command');
+  return (await invoke<string[] | null>('pick_data_files_command')) ?? [];
 }
 
 /**
@@ -51,10 +51,10 @@ export async function newWindow(): Promise<void> {
  * Follows the shell's menus: File > Open sends a path, the View menu sends
  * an action. Returns a function that stops listening.
  */
-export async function listenToShell(handlers: { open: (path: string) => void; pending: () => void; menu: (action: MenuAction) => void; saveAs: (path: string) => void; closeRequested: (quitting: boolean) => void }): Promise<() => void> {
+export async function listenToShell(handlers: { open: (paths: string[]) => void; pending: () => void; menu: (action: MenuAction) => void; saveAs: (path: string) => void; closeRequested: (quitting: boolean) => void }): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
   const stops = await Promise.all([
-    listen<{ path: string }>('file://open', (e) => handlers.open(e.payload.path)),
+    listen<{ paths: string[] }>('file://open', (e) => handlers.open(e.payload.paths)),
     listen<{ action: MenuAction }>('menu', (e) => handlers.menu(e.payload.action)),
     listen('file://pending', () => handlers.pending()),
     // File > Save As: the shell has already asked where, and the path ends .tally.

@@ -84,10 +84,10 @@ files itself.
 | `invoke("engine_cancel")` | Nothing. The next `ready` status has the new address and token |
 | `invoke("engine_restart")` | Nothing. Tries again after `failed` |
 | Event `engine://status` | The same object as `engine_info`, at every change |
-| `invoke("pick_data_file_command")` | The path picked in the system's Open dialog, or `null` |
+| `invoke("pick_data_files_command")` | The paths picked in the system's Open dialog, `[]` when it is cancelled |
 | `invoke("new_window_command")` | Nothing. Opens another window on the same engine |
 | `invoke("choose_menu_item", { id })` | Nothing. Does what the menu item does, for the window that asks. Only items with a keyboard shortcut: `open`, `new-window`, `save`, `save-as`, `close-window`, `quit`, `preferences` and `shortcuts` |
-| Event `file://open` | `{ path }`, to the front window, after File > Open (Ctrl+O) |
+| Event `file://open` | `{ paths }`, to the front window, after File > Open (Ctrl+O): one, or more where several were picked |
 | Event `menu` | `{ action }`, to the front window: `workspace-data`, `workspace-analyse`, `workspace-report`, `find`, `shortcuts`, `save` or `preferences` |
 | Event `file://save-as` | `{ path }`, to the front window, after File > Save As (Ctrl+Shift+S); the path ends `.tally` |
 | Event `file://pending` | Nothing. Files the system asked Tally to open are waiting: call `take_pending_opens` |

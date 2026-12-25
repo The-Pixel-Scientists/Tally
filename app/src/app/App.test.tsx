@@ -384,7 +384,7 @@ describe('Tally', () => {
       shell.__TAURI_INTERNALS__ = {
         transformCallback: () => 1,
         metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-        invoke: async (cmd: string, args: unknown) => (asked.push([cmd, args]), cmd === 'pick_data_file_command' ? '/home/me/Clinic.tally' : null),
+        invoke: async (cmd: string, args: unknown) => (asked.push([cmd, args]), cmd === 'pick_data_files_command' ? ['/home/me/Clinic.tally'] : null),
       };
       shell.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
       localStorage.setItem('tally.mode', 'expert');
