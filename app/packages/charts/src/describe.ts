@@ -7,7 +7,7 @@
 // statistic. Where the engine sends its own description (chart description
 // version 2), that is used instead.
 
-import { figure } from './number.ts';
+import { figure, withYears } from './number.ts';
 import type { Chart, SurvivalChart, TreeNode } from './types.ts';
 
 export interface ChartTable {
@@ -51,6 +51,15 @@ function cap(rows: string[][], what: string): { rows: string[][]; note?: string 
 
 /** The chart's figures as a table. */
 export function chartTable(chart: Chart): ChartTable | null {
+  const table = tableOf(chart);
+  if (!table || !chart.years) return table;
+  // A column at a time: one that counts to 3,000 keeps its 2,000.
+  const said = table.rows.map((r) => r.map((cell) => withYears(cell, chart.years)));
+  const mixed = table.columns.map((_, j) => said.some((r) => /\d,\d{3}/.test(r[j] ?? '')));
+  return { ...table, rows: table.rows.map((r, i) => r.map((cell, j) => (mixed[j] ? cell : said[i]![j]!))) };
+}
+
+function tableOf(chart: Chart): ChartTable | null {
   switch (chart.kind) {
     case 'bar': {
       const v = (x: number | null | undefined) => (x === undefined || x === null ? '' : `${figure(x, chart.decimals)}${chart.suffix}`);
@@ -124,12 +133,23 @@ export function chartTable(chart: Chart): ChartTable | null {
         columns: [chart.y_label || 'Group', 'N', 'Lowest', 'Lower quartile', 'Median', 'Upper quartile', 'Highest', 'Mean'],
         rows: boxRows(chart.groups),
       };
-    case 'dots':
+    case 'dots': {
+      const held = chart.rows.some((r) => r.lo !== null && r.hi !== null);
+      const counted = chart.rows.some((r) => r.n !== undefined);
+      const lettered = chart.rows.some((r) => r.letters);
       return {
         caption: chart.title,
-        columns: ['', chart.x_label || 'Estimate', `${chart.level ?? 95}% ${chart.credible ? 'credible interval' : 'CI'} from`, 'to', ...(chart.rows.some((r) => r.n !== undefined) ? ['N'] : [])],
-        rows: chart.rows.map((r) => [r.label, num(r.est, chart.decimals), num(r.lo, chart.decimals), num(r.hi, chart.decimals), ...(chart.rows.some((x) => x.n !== undefined) ? [r.n === undefined ? '' : r.n.toLocaleString('en-GB')] : [])]),
+        columns: ['', chart.x_label || 'Estimate', ...(held ? [`${chart.level ?? 95}% ${chart.credible ? 'credible interval' : 'CI'} from`, 'to'] : []), ...(counted ? ['N'] : []), ...(lettered ? ['Letters'] : [])],
+        rows: chart.rows.map((r) => [
+          r.label,
+          num(r.est, chart.decimals),
+          ...(held ? [r.lo, r.hi].map((v) => (v === null ? '' : num(v, chart.decimals))) : []),
+          ...(counted ? [r.n === undefined ? '' : r.n.toLocaleString('en-GB')] : []),
+          ...(lettered ? [r.letters ?? ''] : []),
+        ]),
+        ...(lettered && chart.letters_note ? { note: chart.letters_note } : {}),
       };
+    }
     case 'estimation': {
       const g = chart.groups;
       const d = chart.difference;
@@ -254,6 +274,10 @@ export function chartTable(chart: Chart): ChartTable | null {
 
 /** What the chart shows, in a sentence or two. */
 export function describeChart(chart: Chart): string {
+  return withYears(sayChart(chart), chart.years);
+}
+
+function sayChart(chart: Chart): string {
   const own = chart.description;
   if (typeof own === 'string' && own.trim()) return own;
   switch (chart.kind) {
@@ -295,7 +319,7 @@ export function describeChart(chart: Chart): string {
     case 'rain':
       return `Raincloud plot of ${chart.x_label || 'values'}${chart.groups.length > 1 ? ` for ${plural(chart.groups.length, 'group')}` : ''}: for each, a curve for the shape of the spread, a box for the middle half of the cases with a line at the median (${list(chart.groups.map((g) => `${g.name}, ${auto(g.median)}`))}), and the cases as points.${chart.note ? ` ${chart.note}` : ''}`;
     case 'dots':
-      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}, each with a line for its ${chart.level ?? 95}% ${chart.credible ? 'credible' : 'confidence'} interval: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.${chart.band ? ` Shaded: ${chart.band.label}.` : ''}${chart.ref ? ` A dashed line marks ${chart.ref.label}.` : ''}`;
+      return `Dot plot of ${plural(chart.rows.length, 'estimate')}${chart.x_label ? ` of the ${chart.x_label.toLowerCase()}` : ''}${chart.rows.some((r) => r.lo !== null) ? `, each with a line for its ${chart.level ?? 95}% ${chart.credible ? 'credible' : 'confidence'} interval` : ''}: ${list(chart.rows.slice(0, 6).map((r) => `${r.label}, ${num(r.est, chart.decimals)}`))}${chart.rows.length > 6 ? ' and more' : ''}.${chart.band ? ` Shaded: ${chart.band.label}.` : ''}${chart.ref ? ` A dashed line marks ${chart.ref.label}.` : ''}${chart.rows.some((r) => r.letters) ? ` Each dot carries letters: ${chart.letters_note ?? 'groups that share a letter were not found to differ.'}` : ''}`;
     case 'estimation': {
       const d = chart.difference;
       const zero = d.lo > 0 || d.hi < 0 ? 'does not include zero' : 'includes zero';

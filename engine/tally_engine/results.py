@@ -21,7 +21,7 @@ from scipy import stats
 
 from .datasets import json_value
 
-FORMATS = ("text", "int", "n", "num", *(f"num{k}" for k in range(1, 10)), "pct", "p", "bf", "auto")
+FORMATS = ("text", "int", "n", "year", "num", *(f"num{k}" for k in range(1, 10)), "pct", "p", "bf", "auto")
 
 
 def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
@@ -34,11 +34,25 @@ def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
     return {"key": key, "label": label, "format": fmt, **extra}
 
 
+# The first and the last year in what an analysis is of, where it is of any, such as when each case was born: a mean of
+# 1983.62 has no comma then. Any other figure that happens to lie between them loses its comma too, which does no harm.
+years: ContextVar[tuple[float, float] | None] = ContextVar("years", default=None)
+
+
+def like_a_year(v) -> bool:
+    ends = years.get()
+    return ends is not None and isinstance(v, (int, float)) and not isinstance(v, bool) and ends[0] <= v <= ends[1]
+
+
 def small_figures(column: dict, rows: list[dict]) -> dict:
     """The column, with the places its figures need where all of them are
     under a hundredth: 0.00194, 0.00262 and 0.00286, not 0.002, 0.003 and
     0.003 (nor 3.48e-04, which few people read)."""
-    if column.get("format", "num") != "num":
+    if column.get("format", "num") not in ("num", "auto"):
+        return column
+    if years.get() and all(map(like_a_year, given := [v for r in rows if (v := r.get(column["key"])) is not None])) and given:
+        return column | {"format": "year"}
+    if column.get("format") == "auto":
         return column
     here = [abs(v) for r in rows if not r.get("_format") and isinstance(v := r.get(column["key"]), (int, float)) and not isinstance(v, bool)]
     biggest = max(here, default=0.0)
@@ -79,7 +93,7 @@ def fmt_p(p) -> str:
 def fmt_num(v, d: int = 2) -> str:
     if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))):
         return "not available"
-    out = f"{v:,.{d}f}"
+    out = f"{v:.{d}f}" if like_a_year(v) else f"{v:,.{d}f}"
     return "0" + out[2:] if out.startswith("-0") and float(out) == 0 else out
 
 
@@ -166,6 +180,8 @@ def format_value(v, fmt: str = "num") -> str:
         fmt = "num"
     if fmt == "int":
         return f"{v:,.0f}"
+    if fmt == "year":
+        return f"{v:.0f}" if whole else f"{v:.2f}"
     if fmt == "n":
         return f"{v:,.0f}" if whole or abs(v) >= COUNT_WHOLE_FROM else f"{v:,.1f}"
     if fmt == "pct":
@@ -309,7 +325,7 @@ class Result:
         return self
 
     def chart(self, chart: dict) -> Result:
-        return self._add({"type": "chart", "chart": clean(drawn_in_step(chart))})
+        return self._add({"type": "chart", "chart": clean(of_years(drawn_in_step(chart)))})
 
     def extend(self, other: Result) -> Result:
         self.blocks.extend(other.blocks)
@@ -433,6 +449,24 @@ def drawn_in_step(chart: dict) -> dict:
     if biggest >= 10_000 and max(shown) - min(shown) >= 100:
         return chart | {"decimals": 0}
     return chart
+
+
+def of_years(chart: dict) -> dict:
+    """A chart of years says them without a comma, and a mean of them is a
+    dot: bars from nought to 1965 and to 1984 look the same."""
+    if years.get() is None:
+        return chart
+    if chart.get("kind") == "bar" and len(chart["series"]) == 1 and not chart.get("suffix") and all(v is None or like_a_year(v) for v in chart["series"][0]["values"]):
+        cats, means = chart["categories"], chart["series"][0]["values"]
+        ends = (chart.get("errors") or [[None] * len(cats)])[0]             # none for a group of one, or where none were asked for
+        letters = chart.get("letters") or [None] * len(cats)
+        rows = [{"label": c, "est": v, "lo": e[0] if e else None, "hi": e[1] if e else None, **({"letters": x} if x else {})}
+                for c, v, e, x in zip(cats, means, ends, letters) if v is not None]
+        words = {k: chart[k] for k in ("headline", "footer", "credible", "letters_note") if k in chart}
+        if chart.get("description"):
+            words["description"] = re.sub(r"^(A bar chart|Bars\b)", lambda m: "Dots" if m[0] == "Bars" else "A chart of dots", chart["description"])
+        chart = dot_chart(chart["title"], rows, x_label=chart["y_label"], decimals=chart["decimals"]) | words
+    return chart | {"years": list(years.get())}
 
 
 def bar_chart(title, categories, series, *, x_label="", y_label="", stacked=False, horizontal=False, suffix="", decimals=1, errors=None, studio=True, percent_stack=False):

@@ -20,6 +20,7 @@ export function formatValue(v: Cell | boolean | undefined, format: ColumnFormat 
     f = 'num';
   }
   if (f === 'int') return commas(fixed(v, 0));
+  if (f === 'year') return fixed(v, whole ? 0 : 2);
   if (f === 'n') return commas(fixed(v, whole || Math.abs(v) >= 100 ? 0 : 1));
   if (f === 'pct') return `${fixed(v, 1)}%`;
   if (f === 'p') return v < 0.001 ? '<.001' : v < 1 ? fixed(v, 3).replace(/^0+/, '') : '1.000';

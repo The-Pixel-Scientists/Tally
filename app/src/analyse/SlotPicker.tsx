@@ -61,6 +61,8 @@ const Option = memo(function Option({ v, at, id, active, onReach, onAdd }: Optio
 });
 
 const NO_SETS: ResponseSet[] = [];
+const TAKES_ALL = new Set(['vars']);
+const MOST_AT_ONCE = 60;
 
 export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], chosen, onChange }: { slot: Slot; variables: Variable[]; /** The file's questions with a variable for each answer. */ sets?: ResponseSet[]; /** What the other slots hold. A question or folder that is all in use there is listed last. */ elsewhere?: string[]; chosen: string[]; onChange: (names: string[]) => void }) {
   const measureWords = useMeasureWords();
@@ -90,6 +92,12 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
   const used = new Set(elsewhere);
   const inUse = (f: Folder) => f.name !== null && f.variables.every((v) => used.has(v.name));
   const grouped = inFolders(offered, sets);
+  // All that a search finds is added at once, as in "reading" for a mark a term. With nothing typed only where every
+  // variable of a file is a sensible answer, and never where one folder or question says the same.
+  const together =
+    offered.length > 1 && offered.length <= room && (q || (TAKES_ALL.has(slot.id) && offered.length <= MOST_AT_ONCE)) && !grouped.some((f) => f.name !== null && f.variables.length === offered.length)
+      ? places.push(offered.map((v) => v.name)) - 1
+      : null;
   const folders = [...grouped.filter((f) => !inUse(f)), ...grouped.filter(inUse)].map((f) => {
     const names = f.variables.map((v) => v.name);
     const whole = f.name !== null && names.length > 1 && names.length <= room ? places.push(names) - 1 : null;
@@ -113,7 +121,8 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
     onChange(next);
     setQuery('');
     setActive(null);
-    if (slot.max !== null && next.length >= slot.max) setOpen(false);
+    // All at once, and nothing left to add: the list has done its work.
+    if ((slot.max !== null && next.length >= slot.max) || (names.length > 1 && next.length >= eligible.length)) setOpen(false);
   };
   const byName = useMemo(() => new Map(variables.map((v) => [v.name, v])), [variables]);
   const shortLabel = useMemo(() => {
@@ -281,6 +290,19 @@ export function SlotPicker({ slot, variables, sets = NO_SETS, elsewhere = [], ch
                 />
               </div>
               <ul id={listId} role="listbox" aria-label={t('Variables for {slot}', { slot: tr(slot.label) })} className="max-h-72 overflow-y-auto p-1">
+                {together !== null && (
+                  <li
+                    id={place(together)}
+                    role="option"
+                    aria-selected={together === active}
+                    onMouseEnter={() => setActive(together)}
+                    onClick={() => add(...places[together]!)}
+                    className={cx('flex cursor-pointer items-baseline justify-between gap-2.5 rounded-md px-2.5 py-2 text-xs', together === active && 'bg-accent-soft')}
+                  >
+                    <span className="min-w-0 truncate font-semibold">{q ? t('All with “{query}”', { query: query.trim() }) : t('Every variable here')}</span>{' '}
+                    <span className="shrink-0 font-medium text-accent">{t('Add all {n}', { n: offered.length })}</span>
+                  </li>
+                )}
                 {folders.map((f) =>
                   foldered ? (
                     <li key={f.name ?? ''} role="group" aria-label={f.name ?? loose}>

@@ -539,3 +539,31 @@ describe('Table figures', () => {
     expect(drawn.textContent).toContain('950.50');
   });
 });
+
+it('writes years with no comma, and the count of cases with its own', () => {
+  const chart = { kind: 'dots', title: 'Mean year opened', x_label: 'Mean of Year opened', decimals: 2, years: [1950, 2019], rows: [{ label: 'East', est: 1965.17, lo: 1960.2, hi: 1970.1 }, { label: 'North', est: 1984.56, lo: 1979.6, hi: 1989.5 }], description: 'Means of 1,965.17 and 1,984.56 over 1,960 cases, from 1,950 to 2,019.' } as unknown as Chart;
+  const { svg } = drawChart(chart, { theme: palette, width: 640, document });
+  const words = [...svg!.querySelectorAll('text')].map((e) => e.textContent!);
+  expect(words).toContain('1980');
+  expect(words.join(' ')).not.toMatch(/\d,\d/);
+  expect(describeChart(chart)).toBe('Means of 1965.17 and 1984.56 over 1,960 cases, from 1950 to 2019.');
+  expect(chartTable(chart)!.rows[0]).toContain('1965.17');
+  // The other axis keeps its commas, 2,000 among them.
+  const points = { kind: 'scatter', title: 'Visits by year', x_label: 'Year', y_label: 'Visits', years: [1990, 2020], points: [[1990, 0], [2005, 2000], [2020, 4000]] } as unknown as Chart;
+  const ticks = [...drawChart(points, { theme: palette, width: 640, document }).svg!.querySelectorAll('text')].map((e) => e.textContent!);
+  expect(ticks).toEqual(expect.arrayContaining(['2000', '2,000', '4,000']));
+});
+
+it('draws dots with no interval where none was worked out, and their letters', () => {
+  const rows = [{ label: 'East', est: 1965, lo: null, hi: null, letters: 'b' }, { label: 'North', est: 1984, lo: null, hi: null, letters: 'a' }];
+  const chart: Chart = { kind: 'dots', title: 'Mean year opened', x_label: 'Mean', decimals: 0, years: [1950, 2019], rows, letters_note: 'Groups that share a letter did not differ.' };
+  const { svg, legend } = drawChart(chart, { theme: palette, width: 640, document });
+  expect([...svg!.querySelectorAll('text')].map((e) => e.textContent)).toEqual(expect.arrayContaining(['a', 'b']));
+  expect(legend).toEqual([]);
+  expect(chartTable(chart)).toMatchObject({ columns: ['', 'Mean', 'Letters'], rows: [['East', '1965', 'b'], ['North', '1984', 'a']], note: 'Groups that share a letter did not differ.' });
+  expect(describeChart(chart)).not.toContain('interval');
+  // One group of a single case among others: its own line only is left out.
+  const some: Chart = { ...chart, rows: [rows[0]!, { label: 'North', est: 1984, lo: 1980, hi: 1988 }] };
+  expect(drawChart(some, { theme: palette, width: 640, document }).legend).toHaveLength(1);
+  expect(chartTable(some)!.rows[0]!.slice(2, 4)).toEqual(['', '']);
+});

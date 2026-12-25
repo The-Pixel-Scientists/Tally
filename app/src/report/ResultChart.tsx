@@ -100,7 +100,7 @@ export function ResultChart({ chart: described, editing }: { chart: Chart; editi
         <div ref={holder} className="tally-chart min-h-10 w-full text-muted" style={near ? undefined : { minHeight: '20rem' }} />
       </ChartKeys>
       {'note' in chart && chart.note ? <p className="text-xs text-muted">{chart.note}</p> : null}
-      {'letters_note' in chart && chart.letters?.length && chart.letters_note ? <p className="text-xs text-muted">{chart.letters_note}</p> : null}
+      {'letters_note' in chart && chart.letters_note && (chart.kind === 'dots' ? chart.rows.some((r) => r.letters) : chart.letters?.length) ? <p className="text-xs text-muted">{chart.letters_note}</p> : null}
       {!chart.headline && chart.subtitle && <p className="text-xs text-muted">{chart.subtitle}</p>}
       {footer && <p className="text-xs text-muted">{footer}</p>}
       {missed.length > 0 && (

@@ -603,3 +603,43 @@ def test_a_change_over_time_says_where_it_turned_and_whether_the_groups_differ(f
     s = Study(files, pd.DataFrame({"autumn": who + rng.normal(0, 2, 90), "spring": who + 12 + rng.normal(0, 2, 90), "again": who + 0.5 + rng.normal(0, 2, 90)}))
     plain = said(measures=["autumn", "spring", "again"])         # up and down again: the two ends say nothing of that
     assert re.search(r"over 3 occasions, the average was lowest at [\d.]+ \((autumn|again)\) and highest at [\d.]+ \(spring\)\. This difference is unlikely", plain), plain
+
+
+def test_an_average_year_has_no_comma_and_a_count_keeps_its_own(files):
+    rng = np.random.default_rng(2)
+    s = Study(files, pd.DataFrame({"opened": rng.integers(1950, 2020, 1960), "visits": rng.integers(0, 90000, 1960), "region": rng.choice(["North", "South"], 1960)}))
+    out = s.run("descriptives", vars=["opened"])
+    (table,) = out.tables()
+    formats = {c["label"]: c["format"] for c in table["columns"]}
+    assert formats["Mean"] == formats["Minimum"] == "year" and formats["N"] == "int"
+    assert results.format_value(1983.624, "year") == "1983.62" and results.format_value(1950.0, "year") == "1950"
+    said = " ".join(out.plain() + s.run("ttest_independent", vars=["opened"], by=["region"]).plain())
+    assert "1,960 cases" in said and re.search(r"was 198\d\.\d\d for “North”", said) and not re.search(r"1,9[78]\d\.\d", said), said
+    said = " ".join(s.run("descriptives", vars=["visits"]).plain())
+    assert re.search(r"\d\d,\d\d\d", said), said
+    book = load_workbook(io.BytesIO(export.to_xlsx([out.result], {"name": "x"})))
+    assert [(c.value, c.number_format) for ws in book for row in ws.iter_rows() for c in row if isinstance(c.value, float) and 1950 < c.value < 2020] == [(pytest.approx(table["rows"][0]["mean"]), "0.00")]
+
+
+def test_a_mean_year_is_drawn_as_a_dot_and_not_as_a_bar_from_nought(files):
+    rng = np.random.default_rng(2)
+    s = Study(files, pd.DataFrame({"opened": rng.integers(1950, 2020, 90), "visits": rng.integers(0, 90, 90), "region": rng.choice(["North", "South", "East"], 90)}))
+    (chart,) = s.run("anova_oneway", vars=["opened"], by=["region"]).charts()
+    assert chart["kind"] == "dots" and 1950 <= chart["years"][0] < chart["years"][1] <= 2019 and chart["description"].startswith("A chart of dots of") and [r["label"] for r in chart["rows"]] == ["East", "North", "South"]
+    (chart,) = s.run("anova_oneway", vars=["visits"], by=["region"]).charts()
+    assert chart["kind"] == "bar" and "years" not in chart
+
+
+def test_a_chart_of_mean_years_claims_no_interval_nobody_worked_out(files):
+    rng = np.random.default_rng(3)
+    d = pd.DataFrame({"opened": rng.integers(1950, 1990, 91).astype(float), "region": ["Alone", *np.resize(["North", "South", "East"], 90)]})
+    d.loc[d["region"] == "North", "opened"] += 30
+    d.loc[[5, 9], "opened"] = 9999                                          # no answer, and no year either
+    s = Study(files, d, known={"opened": {"missing": [9999]}})
+    chosen = {"show": ["opened"], "along": ["region"]}
+    (plain,) = s.run("chart", {"figure": "mean"}, **chosen).charts()
+    assert plain["kind"] == "dots" and plain["years"][1] < 2020 and {r["lo"] for r in plain["rows"]} == {None}
+    (held,) = s.run("chart", {"figure": "mean", "ci": True}, **chosen).charts()
+    assert {r["label"]: r["lo"] is None for r in held["rows"]} == {"Alone": True, "North": False, "South": False, "East": False}
+    (anova,) = s.run("anova_oneway", vars=["opened"], by=["region"]).charts()
+    assert {r["label"]: r.get("letters") for r in anova["rows"] if r["label"] != "Alone"} == {"North": "a", "South": "b", "East": "b"} and "share a letter" in anova["letters_note"]

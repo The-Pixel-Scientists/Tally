@@ -234,6 +234,16 @@ function readMode(): Mode | null {
   }
 }
 
+// The file on show, so that Tally opens again where the person left off and not on whichever was added last.
+const LAST_FILE_KEY = 'tally.file';
+function lastFile(): string | null {
+  try {
+    return localStorage.getItem(LAST_FILE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /** The mode, or null outside a StoreProvider (a part drawn on its own, as in a test). */
 export function useMode(): Mode | null {
   return useContext(StoreContext)?.mode ?? null;
@@ -262,6 +272,15 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, []);
   const fileNow = useRef<DataFile | null>(null);
   fileNow.current = file;
+  const shownId = file?.id;
+  useEffect(() => {
+    if (!shownId) return;
+    try {
+      localStorage.setItem(LAST_FILE_KEY, shownId);
+    } catch {
+      // Next time it opens on the newest file.
+    }
+  }, [shownId]);
   const showChanged = useCallback((changed: DataFile) => {
     if (fileNow.current?.id === changed.id) followRenames(changed.id, fileNow.current.variables, changed.variables);
     setFile((open) => (open?.id === changed.id ? changed : open));
@@ -516,8 +535,10 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         loaded.current = true;
         setCatalogue(cat);
         void showRemoved(engine);
-        // The first file opens unless the person, or the system, has already asked for one.
-        if (list[0] && choice.current === 0) await opener.current(list[0].id, 0);
+        // The file they were last in opens, or the newest, unless the person, or the system, has already asked for one.
+        const last = lastFile();
+        const first = list.find((f) => f.id === last) ?? list[0];
+        if (first && choice.current === 0) await opener.current(first.id, 0);
       } catch (error) {
         if (live) failer.current(error);
       } finally {

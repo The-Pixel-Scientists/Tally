@@ -356,7 +356,10 @@ export interface DotChart {
   /** The intervals are credible ones, from a Bayesian test, not confidence intervals. */
   credible?: boolean;
   x_label: string;
-  rows: { label: string; est: number; lo: number; hi: number; n?: number }[];
+  /** lo and hi are null where no interval was worked out. letters: as on a bar chart, one row's own. */
+  rows: { label: string; est: number; lo: number | null; hi: number | null; n?: number; letters?: string }[];
+  /** Which comparisons the letters come from. */
+  letters_note?: string;
   decimals: number;
   /** The figure the estimates are read against, such as the value a mean is tested against: a dashed line. */
   ref?: { value: number; label: string };
@@ -400,6 +403,8 @@ export interface ChartWords {
   footer?: { source: string; n?: number; n_label?: string };
   /** The text description, written by the engine from templates. */
   description?: string;
+  /** The first and the last year of a chart whose figures are years, which have no comma. */
+  years?: [number, number];
 }
 
 export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart | FactorsChart | FlowChart) & ChartWords;
