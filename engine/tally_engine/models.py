@@ -179,6 +179,8 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
         if spare:
             told = made_of_the_rest(d.X[:, list(of)])
             raise the_repeat(ctx, next((v for v in spare if told is not None and v == of[list(of)[told]]), spare[-1]))
+        if gap := _no_case(d, df, [t.vars for t in d.terms if t.kind == "interaction"]):
+            raise Problem(gap, empty=True)
         raise Problem("Some of the variables repeat one another exactly (or a combination of groups has no cases), so their effects cannot be told apart. Take one out.")
     return d
 
@@ -262,6 +264,19 @@ def must_leave_some(ctx, name: str, y: np.ndarray, resid: np.ndarray) -> None:
     made of it: F came to 580,014,173,346,331,757,275,045,167,104."""
     if np.max(np.abs(resid)) <= 1e-9 * np.ptp(y):
         raise Problem(f"{ctx.short(name)} follows exactly from the variables beside it, as a total does from the answers it adds up, so there is nothing left to test. Take out what it is made of.")
+
+
+def _no_case(d: Design, df, combos) -> str:
+    """Which groups nobody is in at once, where that is why an interaction cannot be told."""
+    for combo in sorted((c for c in combos if all(v in d.factors for v in c)), key=len):
+        for a, b in itertools.combinations(combo, 2):
+            held = pd.crosstab(df[a], df[b]).reindex(index=d.factors[a], columns=d.factors[b], fill_value=0)
+            if none := [(x, y) for x in held.index for y in held.columns if not held.at[x, y]]:
+                x, y = none[0]
+                more = f", and {len(none) - 1} more such {'pairs have' if len(none) > 2 else 'pair has'} none" if len(none) > 1 else ""
+                return (f"No case is both “{d.labels[a][x]}” on {d.short[a]} and “{d.labels[b][y]}” on {d.short[b]}{more}, so how the two work together cannot be told. "
+                        "Untick “Interactions between factors” to test each on its own, or combine some groups first (Data, Change, Recode).")
+    return ""
 
 
 def the_repeat(ctx, name: str, others: str = "variables beside it") -> Problem:

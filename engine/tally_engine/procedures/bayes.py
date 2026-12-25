@@ -550,7 +550,9 @@ def bayes_crosstab(ctx, slots, o):
                   f"For {ctx.short(r)}, every answer's share is about the same in each group: “{ra[i]}” was given by {fmt_num(pct[i, small], 0)}% to {fmt_num(pct[i, big], 0)}%. {weighed(v, *claims)}" if gaps.max() < 1.5 else
                   f"For {ctx.short(r)}, the share answering “{ra[i]}” differs most: {fmt_num(pct[i, big], 0)}% among “{ca[big]}” against {fmt_num(pct[i, small], 0)}% among “{ca[small]}”. {weighed(v, *claims)}")
         said = verdict(v, *claims, "the groups differ", "they do not")
-        said += f" The largest gap is in “{ra[i]}”: {pct[i, big]:.1f}% of “{ca[big]}” and {pct[i, small]:.1f}% of “{ca[small]}”."
+        gapped = gaps.max() >= 1e-9
+        widest = f" The largest gap is in “{ra[i]}”: {pct[i, big]:.1f}% of “{ca[big]}” and {pct[i, small]:.1f}% of “{ca[small]}”." if gapped else " Every answer has the same share in each group."
+        said += widest
         if len(cl) == 2:
             two = []
             for q in range(len(rl)):
@@ -559,7 +561,7 @@ def bayes_crosstab(ctx, slots, o):
                 two.append({"answer": ra[q], "diff": 100 * dm, "lo": 100 * dl, "hi": 100 * dh})
             res.table(f"“{ca[0]}” minus “{ca[1]}”, in percentage points", [col("answer", lr, "text"), col("diff", "Estimate", "num1"), col("lo", "95% interval from", "num1"), col("hi", "to", "num1")], two, [INTERVAL_NOTE])
             w = two[i] if big == 0 else {"lo": -two[i]["hi"], "hi": -two[i]["lo"]}
-            said += (" There" if v >= math.log(3) else " If the groups differ, there") + f" is a 95% chance that “{ca[big]}” is {between(w['lo'], w['hi'], d=1)} on this, in percentage points."
+            said += "" if not gapped else (" There" if v >= math.log(3) else " If the groups differ, there") + f" is a 95% chance that “{ca[big]}” is {between(w['lo'], w['hi'], d=1)} on this, in percentage points."
         res.sentence(said)
         if o["robust"]:
             values = {k: bayes.crosstab(t, o["fixed"], k) for k in sorted({1.0, 2.0, 5.0, float(a)})}
@@ -568,7 +570,7 @@ def bayes_crosstab(ctx, slots, o):
         if o["chart"] and len(rl) <= 8 and len(cl) <= 12:
             res.chart(told(bar_chart(f"{lr} by {lc}", ca, [{"name": ra[q], "values": list(pct[q])} for q in range(len(rl))], x_label=lc, y_label="% of group", suffix="%", errors=[[[lo[q, j], hi[q, j]] for j in range(len(cl))] for q in range(len(rl))]) | {"credible": True},
                            headline=headline(f"Evidence that {lr} differs between the groups of {lc}", f"Evidence that {lr} does not differ between the groups of {lc}", f"Too little evidence to say whether {lr} differs between the groups of {lc}")(v),
-                           description=f"Bars for the percentage of each group of {lc} giving each answer to {lr}, with 95% credible intervals. The largest gap is in “{ra[i]}”: {pct[i, big]:.1f}% of “{ca[big]}” and {pct[i, small]:.1f}% of “{ca[small]}”.",
+                           description=f"Bars for the percentage of each group of {lc} giving each answer to {lr}, with 95% credible intervals.{widest}",
                            n=int(n.sum())))
     r0 = slots["rows"][0]
     sample = {"total": 'sampleType = "jointMulti"', "cols": 'sampleType = "indepMulti", fixedMargin = "cols"', "rows": 'sampleType = "indepMulti", fixedMargin = "rows"'}[o["fixed"]]

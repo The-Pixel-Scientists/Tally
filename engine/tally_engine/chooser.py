@@ -282,7 +282,11 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
                 else:
                     run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
             except Problem as e:
-                s["refused"] = str(e)
+                if e.extra.get("empty") and runs(p.id, {"slots": s["slots"], "options": s["options"] | {"interactions": False}}, files, meta):
+                    s["options"] = s["options"] | {"interactions": False}
+                    s["why"] = f"{str(e).split(', so how ')[0]}, so this tests each on its own, and not how they work together."
+                else:
+                    s["refused"] = str(e)
             except Exception:       # noqa: BLE001 — trying must never stop the guide; running it will say what went wrong
                 pass
     finally:
@@ -291,6 +295,14 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
             _tried[key] = ranked(found)
             while len(_tried) > 20:
                 _tried.popitem(last=False)
+
+
+def runs(proc: str, spec: dict, files, meta: dict) -> bool:
+    try:
+        run(proc, spec, files, meta)
+    except Problem:
+        return False
+    return True
 
 
 def starting_margin(result: dict, s: dict) -> dict:
@@ -830,6 +842,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         out_of = [one]
     else:
         out_of = []
+    if goal == "survival" and (one := no_event(variables, slots)):
+        return [one]
     if goal == "survival" and (one := two_dates(files, meta, variables, slots)) or goal in ("groups", "predict") and (one := how_long(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
     out = dates + bands + numbered + out_of + about_together(files, meta, names)
@@ -1154,6 +1168,27 @@ def to_be_cut(v: dict, role_id: str, goal: str) -> bool:
 
     in_a_row = distinct == st.get("valid") and not v.get("decimals") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and high - low + 1 <= 1.5 * distinct
     return distinct > FEW_GROUPS and not in_a_row and not ID_NAME.search(v["name"])
+
+
+_WHO_THEY_ARE = re.compile(r"(^|[^a-z])(gender|sex|female|male|ethnicity|race|treatment|treat|trt|arm|group|grp|region|country|city|site|centre|center|school|hospital|cohort|smoker)$", re.I)
+_HAPPENED = re.compile(r"(^|[^a-z])(status|event|died|death|dead|deceased|cens|censor(ed|ing)?|relapsed?|recurrence|left|leaver|churn(ed)?|failed|failure|cancelled|returned|completed)($|[^a-z])", re.I)
+
+
+def no_event(variables: dict[str, dict], slots: dict) -> dict | None:
+    """Gender or treatment given as what happened: it says who the cases are,
+    and the share still without it means nothing. One press puts it among
+    what they are compared by, where the file has an event."""
+    given = next(iter(as_list(slots.get("event"))), None)
+    if given not in variables or not any(_WHO_THEY_ARE.search(str(s).replace("_", " ").strip()) for s in (given, variables[given].get("label") or "")):
+        return None
+    taken = {n for r in ("time", "event", "by") for n in as_list(slots.get(r))}
+    label = lambda n: variables[n].get("label") or n
+    event = next((n for n, v in variables.items() if n not in taken and any(_HAPPENED.search(str(s).replace("_", " ")) for s in (n, v.get("label") or "")) and 2 <= (v.get("stats") or {}).get("distinct", 0) <= 4), None)
+    out = {"kind": "no_event", "variable": given, "text": f"{label(given)} says who the cases are, or what they were given, and not something that happened to them, so “still without it” would mean nothing. "
+           + (f"{label(event)} looks like whether it happened, and {label(given)} can be what they are compared by." if event else f"Choose the variable that says whether it happened, such as died, left or relapsed, and put {label(given)} under what they are compared by.")}
+    if event:
+        out |= {"goal": "survival", "fills": {"time": as_list(slots.get("time")), "event": [event], "by": list(dict.fromkeys([*as_list(slots.get("by")), given]))}, "fix_label": f"Use {label(event)}, and compare by {label(given)}"}
+    return out
 
 
 def unlike(variables: list[dict]) -> list[dict]:
