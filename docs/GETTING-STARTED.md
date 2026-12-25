@@ -37,8 +37,8 @@ file of its own, so open the workbook again for another.
 Several files can be opened at once, by choosing them all or dropping them on the
 window. Where they have the same headings, such as an export for each month,
 Tally offers to **put them together** as one new file, with a variable that says
-which file each case is from. Files with labelled answers, such as two waves of a
-survey, are better joined with **Add cases or variables from another file**, which lines
+which file each case is from. Such files in one .zip can be opened together too. Files whose
+answers are labelled in different ways, such as two waves of a survey, are better joined with **Add cases or variables from another file**, which lines
 their answers up.
 
 An R file (.rds, or .RData with several data frames to choose from) brings its

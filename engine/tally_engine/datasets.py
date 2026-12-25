@@ -2126,12 +2126,13 @@ class Files:
     def together(self, ids: list[str], look: bool = False) -> dict | None:
         """Files with the same headings, such as an export for each month,
         put one under another as a new file. look: only whether they can be,
-        and what to say; None where they cannot. Files whose answers have
-        labels are for Add cases (waves.py), which lines those up."""
+        and what to say; None where they cannot. Files whose answers are not
+        labelled alike are for Add cases (waves.py), which lines those up."""
         metas = [self.read_meta(i) for i in dict.fromkeys(ids)]
         if not 2 <= len(metas) <= MOST_TOGETHER or sum(int(m.get("rows") or 0) for m in metas) > MOST_ROWS_TOGETHER:
             return None
-        if any(v.get("values") or v.get("missing") or v.get("missing_range") for m in metas for v in m["variables"]):
+        coded = [(v["name"].casefold(), json.dumps([v.get(k) for k in ("values", "missing", "missing_range")], sort_keys=True)) for m in metas for v in m["variables"]]
+        if len(set(coded)) > len({name for name, _ in coded}):
             return None
         names = sheets.told_apart([m["name"] for m in metas])
         if len(set(names)) < len(names) or len(sheets.alike(list(zip(names, ([v["name"] for v in m["variables"]] for m in metas))), files=True)) < len(metas):
@@ -2149,7 +2150,7 @@ class Files:
             for v in metas[i]["variables"]:
                 if len(kinds[v["name"].casefold()]) > 1:                # numbers here and words there: words, for the data check to speak of
                     df[v["name"]] = as_written(df[v["name"]])
-            parts.append((names[i], df, {v["name"]: {k: v[k] for k in ("label", "either_way") if v.get(k)} for v in metas[i]["variables"]}, []))
+            parts.append((names[i], df, {v["name"]: {k: v[k] for k in ("label", "either_way", "values", "missing", "missing_range") if v.get(k)} for v in metas[i]["variables"]}, []))
         df, known, notes = sheets.together(parts, [], "File")
         same = os.path.commonprefix([m["name"].casefold() for m in metas]).rstrip(" _-.(")
         title = clean_name(metas[0]["name"][:len(same)]) if len(same) >= 3 else f"{len(metas):,} files together"

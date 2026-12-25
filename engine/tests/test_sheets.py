@@ -1,9 +1,13 @@
 """A workbook with a sheet for each month, opened as one file."""
+import zipfile
+
 import numpy as np
 import pandas as pd
 import pytest
+from fastapi.testclient import TestClient
 
-from tally_engine import sheets
+from tally_engine import later, sheets, transforms
+from tally_engine.app import create_app
 from tally_engine.datasets import Files, Problem, read_upload
 from tally_engine.storage import LocalStore
 
@@ -97,8 +101,16 @@ def test_files_that_differ_or_have_labels_stay_apart(files):
     assert files.together([ids[0], coded["id"]]) is None, "Add cases lines labelled answers up"
 
 
+def test_files_with_the_same_labels_keep_them(files):
+    labelled = {"Shop": {"values": {"1": "Leeds", "2": "York"}, "missing": [9.0]}}
+    ids = [files.adopt(n, month(5, i).assign(Shop=[1.0, 2.0, 1.0, 9.0, 2.0]), labelled, {"kind": "upload"})["id"] for i, n in enumerate(("jan", "feb"))]
+    shop = next(v for v in files.together(ids)["variables"] if v["name"] == "Shop")
+    assert shop["values"] == {"1": "Leeds", "2": "York"} and shop["missing"] == [9.0]
+
+
 @pytest.mark.parametrize("names,short", [
     (["sales-jan", "sales-feb"], ["jan", "feb"]), (["2025-01", "2025-02"], ["2025-01", "2025-02"]), (["Leeds survey", "York survey"], ["Leeds", "York"]),
+    (["sales-2025-01", "sales-2025-02"], ["2025-01", "2025-02"]), (["till week 9 (1)", "till week 10 (1)"], ["week 9", "week 10"]),
     (["survey", "survey (2)"], ["survey", "survey (2)"]), (["export 2023 final", "export 2024 final"], ["2023", "2024"]), (["a", "b"], ["a", "b"]),
 ])
 def test_what_tells_files_apart(names, short):
@@ -108,3 +120,60 @@ def test_what_tells_files_apart(names, short):
 def test_months_and_weeks_go_in_turn():
     assert sorted(["Mar 24", "Jan 25", "Dec 24"], key=sheets.in_turn) == ["Mar 24", "Dec 24", "Jan 25"]
     assert sorted(["Week 10", "Week 9"], key=sheets.in_turn) == ["Week 9", "Week 10"]
+    assert sorted(["Q1 2025", "Q4 2024"], key=sheets.in_turn) == ["Q4 2024", "Q1 2025"]
+
+
+@pytest.mark.parametrize("names,kind", [
+    (["2023-01", "2024-12"], "Month"), (["2023-24", "2024-25"], "Year"), (["2011-12", "2012-13"], "Year"), (["2025-01-06", "2025-01-13"], "Date"), (["Q1 2025", "Q2 2025"], "Quarter"),
+])
+def test_a_year_and_a_month_in_figures(names, kind):
+    assert sheets.called(names, []) == kind
+
+
+@pytest.fixture()
+def client(tmp_path):
+    return TestClient(create_app(LocalStore(str(tmp_path / "kept"))))
+
+
+@pytest.fixture()
+def packed(tmp_path):
+    def made(parts: dict[str, pd.DataFrame]) -> str:
+        path = tmp_path / "Shop 2025.zip"
+        with zipfile.ZipFile(path, "w") as z:
+            for name, df in parts.items():
+                if name.endswith("xlsx"):
+                    df.to_excel(tmp_path / "one.xlsx", index=False)
+                    z.write(tmp_path / "one.xlsx", name)
+                else:
+                    z.writestr(name, df.to_csv(index=False))
+        return str(path)
+    return made
+
+
+def test_a_zip_with_an_export_for_each_month_opens_as_one_file(client, packed):
+    feb = month(5, 2).assign(Sales=["n/k", "1", "2.5", "3", "4"])
+    path = packed({"sales-feb.csv": feb, "sales-jan.csv": month(8, 1), "sales-mar.xlsx": month(4, 3), "staff.csv": pd.DataFrame({"Name": ["Sam", "Ali"], "Role": ["Till", "Stock"]})})
+    asked = client.post("/files/open", json={"path": path})
+    offered = asked.json()["choose_table"]["tables"]
+    assert asked.status_code == 409 and [t["name"] for t in offered] == ["*", "sales-feb.csv", "sales-jan.csv", "sales-mar.xlsx", "staff.csv"] and offered[0]["label"] == "3 files together"
+    got = client.post("/files/open", json={"path": path, "table": "*"}).json()["file"]
+    got = client.get(f"/files/{got['id']}").json()["file"]
+    assert got["name"] == "Shop 2025" and got["rows"] == 17 and [v["name"] for v in got["variables"]] == ["Month", "Day", "Shop", "Sales"]
+    assert got["variables"][1]["type"] == "date" and "Not among them: “staff.csv”." in got["source"]["notes"][0]
+    assert client.post("/files/open", json={"path": path, "table": "*"}).json()["already_open"]
+
+
+def test_a_zip_of_files_that_differ_offers_each(client, packed):
+    path = packed({"people.csv": month(4, 1), "visits.csv": pd.DataFrame({"Name": ["x", "y"], "Age": [1, 2]}), "total.csv": month(4, 1)})
+    assert [t["name"] for t in client.post("/files/open", json={"path": path}).json()["choose_table"]["tables"]] == ["people.csv", "visits.csv", "total.csv"], "a total of the others would count twice"
+    assert client.post("/files/open", json={"path": path, "table": "*"}).status_code == 409
+
+
+def test_the_workbook_with_one_month_more_brings_in_that_month(book, files):
+    def taken(parts):
+        df, known, details = read_upload(book(parts), "shop.xlsx", table="*")
+        return files.adopt("shop", df, known, {"kind": "upload", **details}, dates=True)
+    first = {"Jan": month(8, 1), "Feb": month(5, 2)}
+    old = taken(first)
+    transforms.apply(files, old["id"], "compute", {"target": "Pence", "expr": "Sales * 100"})
+    assert later.of(files, taken({**first, "Mar": month(7, 3)})) == {"id": old["id"], "name": "shop", "here": 13, "new": 7}

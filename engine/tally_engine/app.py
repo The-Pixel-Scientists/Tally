@@ -84,7 +84,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
+from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves, zipped
 from .datasets import (FILE_TYPES, KEPT_DAYS, OPENS, UNDO_LEVELS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
                        read_in_pieces, read_sent, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -466,7 +466,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         table = data.get("table")
         return (table if isinstance(table, str) and table else None), data.get("history") is True
 
-    def take_out(files: Files, path: str, data: dict) -> dict:
+    def take_out(files: Files, path: str, zip_name: str, data: dict) -> dict:
         """The data file in a .zip read into a new file. Of several the
         person chooses, and then of the sheets in the one they chose: that
         choice is "survey.xlsx/Sheet 2"."""
@@ -475,8 +475,14 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             pick, _ = table_asked(data)
             name = next(iter(held)) if len(held) == 1 else next((n for n in held if pick and (pick == n or pick.startswith(f"{n}/"))), None)
             if name is None:
+                same = zipped.alike(path, held)
+                if same and pick == TOGETHER:                                  # every month's export, one under another
+                    df, known, details = zipped.together(path, held, same)
+                    return files.adopt(clean_name(data.get("name") or re.sub(r"\.zip$", "", zip_name, flags=re.I)) or "Untitled", df, known,
+                                       {"kind": "upload", "file_name": zip_name, **details}, dates=True)
                 raise Problem("Choose what to open: that file holds more than one.", 409, choose_table={"kind": "file", "tables": [
-                    {"name": n, "group": "", "label": n, "about": FILE_TYPES[n.rpartition(".")[2].lower()], "rows": None, "current": None, "history": False} for n in held]})
+                    *([zipped.offered(same, len(same) == len(held))] if same else []), *(
+                    {"name": n, "group": "", "label": n, "about": FILE_TYPES[n.rpartition(".")[2].lower()], "rows": None, "current": None, "history": False} for n in held)]})
             inside = f"{name}/" if len(held) > 1 else ""
             name_in, size = check_upload({"fileName": name, "size": held[name].file_size})
             warn_if_too_big(name_in, size, data)
@@ -502,7 +508,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         title = clean_name(data.get("name") or re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
         if ext == "zip":
-            return take_out(files, path, data)
+            return take_out(files, path, name, data)
         # A file whose reading would take more than half the memory free is
         # read a batch of columns at a time (a pass over the file for each),
         # with the same result; any other is read whole, which is quicker.
