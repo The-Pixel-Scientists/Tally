@@ -44,13 +44,13 @@ GOALS = [
     {"id": "describe", "label": "Describe my data", "about": "Counts, averages, spread and charts.",
      "roles": [role("vars", "Variables to describe"), role("by", "Separately for each group of", 0, 1)]},
     {"id": "groups", "label": "Compare groups", "about": "Do men and women, or regions, differ on something?",
-     "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "Measures to hold steady, such as age")]},
+     "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "What to hold steady, such as age or region")]},
     {"id": "repeated", "label": "Compare the same people at different times", "about": "Before and after, or several occasions or conditions.",
      "roles": [role("measures", "Each time or condition, in order", 2, None, "A column for each. If the file has a row for each time, choose what was measured and the column that says when"), role("groups", "Groups of people to compare", 0, 1)]},
     {"id": "value", "label": "Compare with a known value", "about": "Is the average, or a share, different from a figure you name?",
      "roles": [role("vars", "The variable", 1, 1)]},
     {"id": "relate", "label": "See whether things go together", "about": "Do two or more things rise and fall together, or occur together?",
-     "roles": [role("vars", "The things", 2), role("allow", "Allowing for", 0, None)]},
+     "roles": [role("vars", "The things", 2), role("allow", "Allowing for", 0, None, "What to hold steady, such as age or region")]},
     {"id": "predict", "label": "Predict an outcome", "about": "Which things predict an outcome, and by how much?",
      "roles": [role("outcome", "The outcome", 1, 1), role("predictors", "What might predict it"), role("cluster", "Cases come in clusters of", 0, 1, "Such as school, country or person")]},
     {"id": "scale", "label": "Check a set of questions", "about": "Do survey items hang together as one scale?",
@@ -645,7 +645,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("key_drivers", "Which of them go furthest to explain it? This shares out what they explain together, which coefficients cannot do when the predictors overlap.", {"dependent": [y], **base})
             st = variables[y].get("stats") or {}
             st = st.get("said") or st           # -9 for no answer does not make a count of visits negative
-            if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0:
+            if (variables[y].get("decimals") or 0) == 0 and isinstance(st.get("min"), (int, float)) and st["min"] >= 0 and not (amounts.FOR_MONEY.search(said := f"{y} {label(y)}".replace("_", " ")) or re.search(r"[£$€%]", said)):
                 add("glm", "If the outcome is a count (0, 1, 2 ...), a Poisson or negative binomial model fits it better.", {"dependent": [y], **base, "exposure": []}, {"family": "poisson"})
             if len(covs) == 2 and not facs:
                 add("moderation", f"Does the effect of {label(covs[0])} depend on {label(covs[1])}?", {"x": covs[:1], "w": covs[1:2], "y": [y], "covariates": []})

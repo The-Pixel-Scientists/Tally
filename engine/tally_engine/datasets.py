@@ -838,6 +838,9 @@ def _cells(book, **how) -> pd.DataFrame:
     whole = [i for i in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and not pd.api.types.is_bool_dtype(df.dtypes.iloc[i]) and df.iloc[:, i].min() >= 0]
     if whole:                                                                   # the top of the sheet says which of them are typed as text
         top = pd.read_excel(book, **how, usecols=whole, dtype=object, nrows=textfiles.TITLE_ROWS)
+        for j, i in enumerate(whole):                    # tick boxes with a gap among them, which pandas makes 1, 0 and nothing
+            if any(isinstance(v, bool) for v in top.iloc[:, j]) and df.iloc[:, i].dropna().isin([0, 1]).all():
+                df.isetitem(i, df.iloc[:, i].astype("boolean"))
         whole = [i for j, i in enumerate(whole) if any(isinstance(v, str) and v.strip().isdigit() for v in top.iloc[:, j])]
     if whole:
         typed = pd.read_excel(book, **how, usecols=whole, dtype=object)

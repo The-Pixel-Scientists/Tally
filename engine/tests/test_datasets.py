@@ -53,3 +53,7 @@ def test_a_tick_box_is_read_in_the_words_it_was_typed_in(files, tmp_path):
         df, known, details = datasets.read_upload(str(tmp_path / "t.csv"), "t.csv")
         v = files.adopt("t", df, known, {"kind": "upload", **details})["variables"][0]
         assert v["type"] == "number" and v["values"] == {"1": "True", "0": "False"} and v["measure"] == "nominal"
+    pd.DataFrame({"done": [True, False, None] * 3, "n": range(9), "both": [1, 0, None] * 3}).to_excel(tmp_path / "t.xlsx", index=False)
+    df, known, details = datasets.read_upload(str(tmp_path / "t.xlsx"), "t.xlsx")
+    v, _, both = files.adopt("t", df, known, {"kind": "upload", **details})["variables"]
+    assert v["values"] == {"1": "True", "0": "False"} and v["stats"]["valid"] == 6 and not both["values"]

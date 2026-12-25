@@ -320,8 +320,9 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     else:
         step, more = (1.0, "") if group else a_step(taken(d, name))
         b = r["b"] * step
-        said = (f"{outcome} was {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
-                else f"{more} of {it} goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
+        size = fmt_effect(abs(b), 2 if abs(b) < 1000 else 0)
+        said = (f"{outcome} was {size} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
+                else f"{more} of {it} goes with {outcome} {size} {'higher' if b > 0 else 'lower'}")
     if alone:
         return f"{said if group else said[0].upper() + said[1:]}."
     return f"The clearest link is with {name}: {said}, other things held steady." + may_be_chance(whole)
@@ -1490,7 +1491,7 @@ def ratio_words(rows: list[dict], ratio_name: str, what: str, n: int) -> dict:
     elif found:
         up = [r["term"] for r in found if r["exp"] > 1]
         down = [r["term"] for r in found if r["exp"] < 1]
-        both = lambda xs: xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+        both = lambda xs: xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1] if len(xs) < 5 else f"{', '.join(xs[:3])} and {len(xs) - 3} more"
         out["headline"] = "; ".join(x for x in (f"{both(up)} raised {what}" if up else "", f"{both(down)} lowered {what}" if down else "") if x)
     else:
         out["headline"] = f"No term clearly changed {what}"

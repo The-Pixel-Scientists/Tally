@@ -593,3 +593,10 @@ def test_what_is_allowed_for_is_held_steady_whatever_kind_it_is(files, study):
     best, out = first("relate", vars=["dose", "fell"], allow=["block"])
     assert best["slots"]["layer"] == ["block"] and "Where block = A, there was no" in str(out)
     assert first("relate", vars=["dose", "yield_"], allow=["block"])[0]["procedure"] == "anova_factorial"
+
+
+def test_a_price_is_no_count(files, study):
+    rng = np.random.default_rng(5)
+    s = study(pd.DataFrame({"visits": rng.poisson(3, 80).astype(float), "price": rng.integers(1000, 9000, 80).astype(float), "x": rng.normal(size=80)}))
+    asked = lambda y: [r["procedure"] for r in chooser.suggest(s.meta, "predict", {"outcome": [y], "predictors": ["x"]})]
+    assert "glm" in asked("visits") and "glm" not in asked("price")
