@@ -517,3 +517,16 @@ def test_a_code_that_begins_with_figures_is_no_number_and_what_reads_as_one_stil
         assert quality._as_number(text) is None, text
     for text, value in (("1e5", 1e5), ("-3", -3), ("(12)", -12), ("£1,250", 1250), ("12,5", 12.5), (" 35 %", 35), ("- 4", -4), ("1 250", 1250)):
         assert quality._as_number(text) == value, text
+
+
+def test_names_of_people_and_places_are_not_answers_in_their_own_words():
+    def written(answers, about=""):
+        return quality.own_words(answers, [1] * len(answers), about)
+
+    schools = [f"{a} {b} Elementary School" for a in ("Somis", "Plumas", "Upper Lake") for b in ("Union", "Valley", "Hill")]
+    assert not written(schools) and not written([f"{x} of the Republic" for x in schools])
+    assert not written([f"{x} and others et al." for x in ("Kraus", "Mold", "Levy", "Wagner", "Baker", "Hill", "Stone", "Webb")], "authors")
+    said = [f"The {x} was never on time" for x in ("bus", "train", "tram", "nurse", "doctor", "post", "meal", "bill")]
+    assert written(said) and written(said, "What would you change") and written([x.upper() for x in said]) and not written(said, "Title")
+    assert written([f"Leiter der {x} im Werk" for x in "ABCDEFGH"], "Job title"), "people word their own"
+    assert written([f"我 想 {x} 更多" for x in "一二三四五六七八"]), "a script with no capitals"

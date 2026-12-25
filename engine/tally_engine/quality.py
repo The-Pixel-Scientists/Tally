@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 14
+RULES = 15
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -242,15 +242,34 @@ def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] |
     return out
 
 
-def own_words(answers: list[str], cases: list[int]) -> bool:
+# What a thing or a person is called. "Job title" is not here: people word their own, and sorting them is worth doing.
+_CALLED = re.compile(r"(?<!job )(?<!role )(?<!post )title\b|(name|author|publisher|address|street|venue|countr(y|ie)|track|journal)s?\b", re.I)
+
+
+def _in_a_sentence(answer: str) -> bool:
+    """Whether an answer reads as writing and not as a name: Somis Union
+    Elementary and Yemen, Republic of have hardly a word in small letters.
+    Capitals throughout, or a script that has none, say nothing."""
+    words = [w for w in answer.replace("et al", "").split()[1:] if w[:1].isalpha()]
+    small = sum(not w[0].isupper() for w in words)
+    return answer.isupper() or small > len(words) / 3
+
+
+def own_words(answers: list[str], cases: list[int], about: str = "") -> bool:
     """Whether a question was answered in writing: sentences more often than
     single words, and most of them given by one person alone. Addresses,
-    references and the like are mostly figures and are not."""
+    references and the like are mostly figures and are not, and nor are the
+    names of people, places and things. about: the heading."""
+    if len(about.split()) <= 4 and _CALLED.search(about) and "?" not in about:
+        return False
     alone = [a for a, n in zip(answers, cases) if n == 1]
     if len(alone) < 8 or len(alone) < len(answers) / 2:
         return False
     length = sorted(len(a.split()) for a in alone)
-    return length[len(length) // 2] >= 3 and sum(any(c.isdigit() for c in a) for a in alone) < len(alone) / 2
+    if length[len(length) // 2] < 3 or sum(any(c.isdigit() for c in a) for a in alone) >= len(alone) / 2:
+        return False
+    longer = [a for a in alone if len(a.split()) >= 3]
+    return sum(map(_in_a_sentence, longer)) >= len(longer) / 2
 
 
 def _is_id(var: dict) -> bool:
@@ -653,7 +672,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 as_text.append({"name": name, "note": ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
             else:
-                if own_words([spell[i] for i in real_at], [cases[i] for i in real_at]) and not _is_id(v) and not made_from(meta, name):
+                if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
                 if blank:
                     hit = sum(cases[i] for i in blank_at)
