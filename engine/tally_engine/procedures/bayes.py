@@ -18,7 +18,7 @@ from scipy import stats
 from .. import bayes
 from ..datasets import Problem
 from ..models import made_of_the_rest, the_repeat
-from ..results import Result, bar_chart, col, dot_chart, fmt_n, fmt_num, line_chart, told
+from ..results import Result, bar_chart, col, dot_chart, fmt_n, fmt_num, in_step, line_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import without_ones
 from .describe import small_base_notice
@@ -221,14 +221,15 @@ def bayes_ttest_one(ctx, slots, o):
             res.notice(f"{ctx.short(name)} needs at least two cases that differ.", "warn")
             continue
         s, label = spread(x), ctx.short(name)
+        fig = in_step([s["sd"]], [s["mean"]])
         res.table(ctx.label(name), [col("variable", "", "text")] + GROUP_COLS, [{"variable": label, **s}])
         one_difference(res, o, lambda w: bayes.one_mean(x, mu, w), {
             "title": label, "none": f"a true average of exactly {mu:g}", "if_none": f"it is {mu:g}", "mean": "Average", "gap": f"Difference from {mu:g}", "n": len(x),
             "either": {"row": f"The average is not {mu:g}", "claim": f"that the average of {label} differs from {mu:g}", "against": f"that the average of {label} is {mu:g}", "if": f"it is not {mu:g}", "short": "a difference"},
             "higher": {"row": f"The average is above {mu:g}", "claim": f"that the average of {label} is above {mu:g}", "against": f"against the average of {label} being above {mu:g}", "if": f"it is above {mu:g}", "short": "an average above it"},
             "lower": {"row": f"The average is below {mu:g}", "claim": f"that the average of {label} is below {mu:g}", "against": f"against the average of {label} being below {mu:g}", "if": f"it is below {mu:g}", "short": "an average below it"},
-            "plain": f"On average, {label} was {fmt_num(s['mean'])} across the {fmt_n(len(x))} cases, against the {mu:g} you named.",
-            "found": f"The average here is {fmt_num(s['mean'])}" + (f", {way(s['mean'] - mu)} than {mu:g}." if s["mean"] != mu else "."),
+            "plain": f"On average, {label} was {fig(s['mean'])} across the {fmt_n(len(x))} cases, against the {mu:g} you named.",
+            "found": f"The average here is {fig(s['mean'])}" + (f", {way(s['mean'] - mu)} than {mu:g}." if s["mean"] != mu else "."),
             "headline": headline(f"Evidence that the average of {label} is not {mu:g}", f"Evidence that the average of {label} is {mu:g}", f"Too little evidence to say whether the average of {label} is {mu:g}"),
         }, plus=mu)
     n0 = slots["vars"][0]
@@ -270,6 +271,7 @@ def bayes_ttest_independent(ctx, slots, o):
             res.notice(f"{label}: each group needs at least two cases, and some that differ.", "warn")
             continue
         s1, s2 = spread(x1), spread(x2)
+        fig = in_step([s1["sd"], s2["sd"]], [s1["mean"], s2["mean"]])
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text")] + GROUP_COLS, [{"group": la, **s1}, {"group": lb, **s2}])
         gap = s1["mean"] - s2["mean"]
         one_difference(res, o, lambda w: bayes.two_means(x1, x2, w), {
@@ -277,8 +279,8 @@ def bayes_ttest_independent(ctx, slots, o):
             "either": {"row": "The two groups differ", "claim": f"that {label} differs between “{la}” and “{lb}”", "against": f"that {label} does not differ between “{la}” and “{lb}”", "if": "the groups differ", "short": "a difference"},
             "higher": {"row": f"“{la}” is higher", "claim": f"that {label} is higher for “{la}” than for “{lb}”", "against": f"against {label} being higher for “{la}” than for “{lb}”", "if": f"“{la}” is higher", "short": f"“{la}” higher"},
             "lower": {"row": f"“{la}” is lower", "claim": f"that {label} is lower for “{la}” than for “{lb}”", "against": f"against {label} being lower for “{la}” than for “{lb}”", "if": f"“{la}” is lower", "short": f"“{la}” lower"},
-            "plain": f"On average, {label} was {fmt_num(s1['mean'])} for “{la}” and {fmt_num(s2['mean'])} for “{lb}”.",
-            "found": f"The average is {fmt_num(s1['mean'])} for “{la}” and {fmt_num(s2['mean'])} for “{lb}”" + (f", so “{la}” is {way(gap)}." if gap else "."),
+            "plain": f"On average, {label} was {fig(s1['mean'])} for “{la}” and {fig(s2['mean'])} for “{lb}”.",
+            "found": f"The average is {fig(s1['mean'])} for “{la}” and {fig(s2['mean'])} for “{lb}”" + (f", so “{la}” is {way(gap)}." if gap else "."),
             "headline": headline(f"Evidence that {label} differs between “{la}” and “{lb}”", f"Evidence that {label} does not differ between “{la}” and “{lb}”", f"Too little evidence to say whether {label} differs between “{la}” and “{lb}”"),
         })
         big, small = max(s1["sd"], s2["sd"]), min(s1["sd"], s2["sd"])
@@ -310,6 +312,7 @@ def bayes_ttest_paired(ctx, slots, o):
         raise Problem("This needs at least two cases whose two values differ by different amounts.")
     la, lb = ctx.short(a), ctx.short(b)
     s1, s2, sd = spread(x), spread(y), spread(diff)
+    fig = in_step([s1["sd"], s2["sd"]], [s1["mean"], s2["mean"]])
     res.table("Paired statistics", [col("variable", "", "text")] + GROUP_COLS, [{"variable": la, **s1}, {"variable": lb, **s2}, {"variable": "Difference", **sd}])
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
     one_difference(res, o, lambda w: bayes.one_mean(diff, 0.0, w), {
@@ -317,9 +320,9 @@ def bayes_ttest_paired(ctx, slots, o):
         "either": {"row": "The two measures differ", "claim": f"that {la} and {lb} differ", "against": f"that {la} and {lb} do not differ", "if": "they differ", "short": "a difference"},
         "higher": {"row": f"{la} is higher", "claim": f"that {la} is higher than {lb}", "against": f"against {la} being higher than {lb}", "if": f"{la} is higher", "short": "the first higher"},
         "lower": {"row": f"{la} is lower", "claim": f"that {la} is lower than {lb}", "against": f"against {la} being lower than {lb}", "if": f"{la} is lower", "short": "the first lower"},
-        "plain": (f"For the same {fmt_n(len(diff))} cases, the average went from {fmt_num(s1['mean'])} ({la}) to {fmt_num(s2['mean'])} ({lb}): "
+        "plain": (f"For the same {fmt_n(len(diff))} cases, the average went from {fig(s1['mean'])} ({la}) to {fig(s2['mean'])} ({lb}): "
                   f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same."),
-        "found": f"For the same {fmt_n(len(diff))} cases the average is {fmt_num(s1['mean'])} for {la} and {fmt_num(s2['mean'])} for {lb}" + (f", so {la} is {way(sd['mean'])}." if sd["mean"] else "."),
+        "found": f"For the same {fmt_n(len(diff))} cases the average is {fig(s1['mean'])} for {la} and {fig(s2['mean'])} for {lb}" + (f", so {la} is {way(sd['mean'])}." if sd["mean"] else "."),
         "headline": headline(f"Evidence that {la} and {lb} differ", f"Evidence that {la} and {lb} do not differ", f"Too little evidence to say whether {la} and {lb} differ"),
     })
     either_way(res, o)
@@ -367,10 +370,11 @@ def bayes_anova(ctx, slots, o):
         small_base_notice(res, ctx, by, labels, [r["n"] for r in rows])
         res.table(f"{label}: evidence", HYPOTHESES, [hypothesis("The groups differ", m.log_bf)], ["Set against no true difference between any of the groups. " + SCALE_NOTE])
         top, low = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
+        fig = in_step([r["sd"] for r in rows], [top["mean"], low["mean"]])
         claims = f"that {label} differs between the {k} groups of {ctx.short(by)}", f"that {label} does not differ between the {k} groups of {ctx.short(by)}"
-        res.plain(f"On average, {label} was highest for “{top['group']}” ({fmt_num(top['mean'])}) and lowest for “{low['group']}” ({fmt_num(low['mean'])}). {weighed(m.log_bf, *claims)}")
+        res.plain(f"On average, {label} was highest for “{top['group']}” ({fig(top['mean'])}) and lowest for “{low['group']}” ({fig(low['mean'])}). {weighed(m.log_bf, *claims)}")
         said = verdict(m.log_bf, *claims, "the groups differ", "they do not")
-        said += f" The averages run from {fmt_num(low['mean'])} for “{low['group']}” to {fmt_num(top['mean'])} for “{top['group']}”."
+        said += f" The averages run from {fig(low['mean'])} for “{low['group']}” to {fig(top['mean'])} for “{top['group']}”."
         if o["posthoc"] and 3 <= k <= 12:
             pairs, n_pairs = [], k * (k - 1) // 2
             same = 0.5 ** (2 / k)                       # so that all the groups being alike keeps an even chance (Westfall and others 1997)

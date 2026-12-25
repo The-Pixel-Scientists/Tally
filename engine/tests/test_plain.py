@@ -385,3 +385,44 @@ def test_the_clearest_link_is_never_a_handful_of_cases(study):
     assert "The clearest link is with Age: at the last birthday: each one more of it goes with score" in out.plain()[0]
     out = s.run("regression_linear", dependent=["score"], factors=["team"])
     assert "are with groups of very few cases, too few to rely on" in out.plain()[0]
+
+
+def test_figures_are_written_to_the_places_that_tell_them_apart(study):
+    """A mean of 0.0012 is not 0.00, and sales of 35 million have no pence."""
+    rng = np.random.default_rng(3)
+    df = pd.DataFrame({"team": np.repeat(["North", "South", "West"], 40), "share": np.repeat([0.0012, 0.0024, 0.0031], 40) + rng.normal(0, 0.0004, 120)})
+    df["sales"] = (df["share"] * 1e10 + rng.normal(0, 1e5, 120)).round(2)
+    d = study(df)
+    for proc, slots, options in (("descriptives", {"vars": ["share"]}, {}), ("means", {"vars": ["share"], "by": ["team"]}, {}), ("anova_oneway", {"vars": ["share"], "by": ["team"]}, {}),
+                                 ("kruskal_wallis", {"vars": ["share"], "by": ["team"]}, {}), ("bayes_anova", {"vars": ["share"], "by": ["team"]}, {})):
+        said = d.run(proc, options, **slots).plain()[0]
+        assert "0.00)" not in said and "0.00," not in said and "0.00 " not in said and re.search(r"0\.00[1-4]\d", said), (proc, said)
+        said = d.run(proc, options, **{**slots, "vars": ["sales"]}).plain()[0]
+        assert re.search(r"\d\d,\d{3},\d{3}(?!\.)", said), (proc, said)
+
+
+def test_groups_with_the_same_average_are_not_called_highest_and_lowest(study):
+    d = study(pd.DataFrame({"team": np.repeat(["North", "South"], 20), "score": np.tile([4, 5, 6, 5], 10)}))
+    said = d.run("means", vars=["score"], by=["team"]).plain()[0]
+    assert "5.00 in every group" in said and "highest" not in said
+
+
+def test_groups_of_one_case_are_not_averaged_in_words(study):
+    said = study(pd.DataFrame({"shop": list("ABCD"), "sales": [5, 9, 2, 7]})).run("means", vars=["sales"], by=["shop"]).plain()[0]
+    assert said == "Each group is a single case, so there is nothing to average or test. sales runs from 2.00 for “C” to 9.00 for “B”."
+
+
+@pytest.mark.parametrize("unit, more", [(1, "each one more of it goes with"), (10_000, "each 100,000 more of it goes with"), (0.001, "each 0.01 more of it goes with")])
+def test_a_link_is_told_for_a_step_that_makes_sense(study, unit, more):
+    """A pound more of income changes nothing anyone could read: 1.4e-08."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(40, 12, 300)
+    df = pd.DataFrame({"x": x * unit, "y": 0.2 * x + rng.normal(0, 1, 300)})
+    df["yes"] = np.where(0.2 * x - 8 + rng.logistic(size=300) > 0, "Yes", "No")
+    d = study(df)
+    said = d.run("regression_linear", dependent=["y"], covariates=["x"]).plain()[0]
+    assert more in said, said
+    much = float(re.search(r"goes with y ([\d.]+) higher", said)[1])
+    step = {1: 1, 10_000: 10, 0.001: 10}[unit]
+    assert much == pytest.approx(0.2 * step, rel=0.06)
+    assert more in d.run("regression_logistic", dependent=["yes"], covariates=["x"]).plain()[0]

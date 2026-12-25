@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, in_step, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -413,7 +413,8 @@ def kruskal_wallis(ctx, slots, o):
             res.table("Pairwise comparisons: Dunn's test", [col("a", "Group", "text", merge=True), col("b", "compared with", "text"), col("diff", "Difference in mean rank", "num1"), col("z", "z"), col("p_raw", "p", "p"), col("p", "Adjusted p", "p")],
                       [{"a": labels[x["i"]], "b": labels[x["j"]], **{k_: x[k_] for k_ in ("diff", "z", "p_raw", "p")}} for x in pairs], ["Adjusted by Bonferroni's method for the number of comparisons."])
         top, bottom = max(group_rows, key=lambda r: r["mean_rank"]), min(group_rows, key=lambda r: r["mean_rank"])
-        medians = f" (medians {fmt_num(top['median'])} and {fmt_num(bottom['median'])})" if fmt_num(top["median"]) != fmt_num(bottom["median"]) else ""
+        fig = in_step([r["q3"] - r["q1"] for r in group_rows], [r["median"] for r in group_rows])
+        medians = f" (medians {fig(top['median'])} and {fig(bottom['median'])})" if fig(top["median"]) != fig(bottom["median"]) else ""
         res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {ctx.short(name)} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
         if significant(p):
             sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]

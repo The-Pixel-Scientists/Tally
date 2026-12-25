@@ -262,6 +262,23 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
     return "Significant predictors: " + "; ".join(said[:limit]) + (f"; and {more} more" if more > 0 else "") + "."
 
 
+def a_step(d, name: str) -> tuple[float, str]:
+    """How much more of a predictor to speak of, and in words. One more, as
+    a year of age, unless one is nothing beside how far the cases differ, as
+    a pound of income (each 10,000 more), or more than all of it, as a share
+    from 0 to 0.2 (each 0.01 more)."""
+    names = list(getattr(d, "names", None) or [])
+    if name not in names:
+        return 1.0, "each one more"
+    x = np.asarray(d.X)[:, names.index(name)]
+    sd = float(x.std())
+    if not np.isfinite(sd) or sd <= 0 or 0.1 <= sd < 100:
+        return 1.0, "each one more"
+    size = math.floor(math.log10(sd))
+    step = 10.0 ** size
+    return step, f"each {fmt_num(step, max(0, -size))} more"
+
+
 def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bool = False, leans: tuple[str, str] | None = None) -> str:
     """Basic's words for a model's clearest single link (#275): the
     predictor with the largest test statistic among those clearer than
@@ -290,17 +307,20 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     if leans:
         said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on it {leans[int(r['b'] < 0)]}"
     elif times:
-        change = changed(r["exp"])
-        said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"each one more of it goes with {outcome} {change}"
+        step, more = (1.0, "") if group else a_step(d, name)
+        change = changed(r["exp"] if step == 1 else math.exp(min(700.0, math.log(r["exp"]) * step)))
+        said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"{more} of it goes with {outcome} {change}"
     elif odds_of is not None:
-        ratio = r["exp"]
+        step, more = (1.0, "") if group else a_step(d, name)
+        ratio = r["exp"] if step == 1 else math.exp(min(700.0, math.log(r["exp"]) * step))
         change = changed(ratio)
         said = (f"the odds of “{odds_of}” were {change} for “{group}” {'as' if ratio >= 10 else 'than'} for {against}" if group
-                else f"each one more of it goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
+                else f"{more} of it goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
     else:
-        b = r["b"]
+        step, more = (1.0, "") if group else a_step(d, name)
+        b = r["b"] * step
         said = (f"{outcome} was {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
-                else f"each one more of it goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
+                else f"{more} of it goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
     return f"The clearest link is with {name}: {said}, other things held steady."
 
 
@@ -411,10 +431,10 @@ def regression_linear(ctx, slots, o):
     res.table("Coefficients", ccols, rows, [reference_note(d), "B is the change in the outcome for one more unit of the predictor, the others held steady." + (" Beta is the same in standard deviations, so predictors can be compared." if std is not None else ""),
                                             fixed_note(ctx, df, fixed), se_note, "A VIF above about 5 means a predictor overlaps heavily with the others." if vifs is not None else ""])
     if fixed:
-        res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors explained {within * 100:.1f}% of the variation in {ctx.short(y_name)} within groups{'' if significant(pF) else ', no more than could be expected by chance'} "
+        res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors explained {fmt_num(within * 100, 1)}% of the variation in {ctx.short(y_name)} within groups{'' if significant(pF) else ', no more than could be expected by chance'} "
                      f"(within R² = {fmt_num(within, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}). " + effects_sentence(d, rows))
     else:
-        res.sentence(f"The model explained {f.r2 * 100:.1f}% of the variation in {ctx.short(y_name)}{'' if significant(pF) else ', no more than could be expected by chance'} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)})"
+        res.sentence(f"The model explained {fmt_num(f.r2 * 100, 1)}% of the variation in {ctx.short(y_name)}{'' if significant(pF) else ', no more than could be expected by chance'} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)})"
                      + (f", a {size_word(f.r2, R2_CUTS)} effect. " if significant(pF) else ". ") + effects_sentence(d, rows))
         res.plain(f"Together, these account for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d))
     if o["coefficients"]:

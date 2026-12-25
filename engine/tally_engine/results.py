@@ -67,6 +67,21 @@ def fmt_num(v, d: int = 2) -> str:
     return "0" + out[2:] if out.startswith("-0") and float(out) == 0 else out
 
 
+def in_step(spreads, values=()):
+    """How a mean and its standard deviation are written in a sentence, by
+    how much the measure varies: two places, more where two would leave
+    nothing (0.0012, SD = 0.0021), and none for thousands, where pence
+    say nothing (35,018,491). spreads: the standard deviations. values: the
+    figures themselves, which are gone by where there is no spread.
+
+    Returns what writes them, so that figures side by side are alike."""
+    def most(given):
+        return max((abs(x) for x in given if x is not None and math.isfinite(x)), default=0.0)
+    size = most(spreads) or most(values)
+    places = 2 if size == 0 or 0.1 <= size < 1000 else 0 if size >= 1000 else min(12, 1 - math.floor(math.log10(size)))
+    return lambda v: fmt_num(v, places)
+
+
 def fmt_effect(v, d: int = 2, about: float = 0.0, small: float | None = None) -> str:
     """An effect in a sentence, with d decimal places, or enough to tell it
     from none: a slope of -0.0034 a year is "-0.0034", not "0.00", and a
