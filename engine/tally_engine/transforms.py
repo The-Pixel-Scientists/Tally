@@ -444,7 +444,7 @@ def autorecode(meta, df, o):
             labels[code_key(mapping[v])] = (var.get("values") or {}).get(code_key(v), code_key(v))
             gone.append(mapping[v])
         out[into[n]] = df[n].map(mapping).astype("float64")
-        fresh = {"values": labels, "measure": "ordinal" if t else "nominal", "missing": gone[:MOST_MISSING]}
+        fresh = {"values": labels, "numbered": dict(labels), "measure": "ordinal" if t else "nominal", "missing": gone[:MOST_MISSING]}
         if replace:
             known[n] = {**{k: v for k, v in var.items() if k not in ("missing_range", "decimals")}, "type": "number", **fresh}
         else:
@@ -526,7 +526,7 @@ def bins(meta, df, o):
         labels[str(i + 1)] = f"{f(hi)} or less" if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
     out = df.copy()
     out[name] = codes
-    return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal"}}, "cuts": [float(c) for c in edges[1:-1]], "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
+    return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal", "cuts": [float(c) for c in edges[1:-1]]}}, "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
 
 
 def _decimals(cuts: list[float], x: pd.Series, least: int) -> int:

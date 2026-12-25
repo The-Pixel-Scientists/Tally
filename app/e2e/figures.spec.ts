@@ -47,7 +47,10 @@ test('saving a project writes its figures, and running again changes them in pla
   await expect(page.getByRole('article', { name: 'Frequencies' }).getByRole('cell', { name: '600' }).first()).toBeVisible();
 
   const save = async (kept: string) => {
+    // The message of the save before may still be up, so it is this one's own answer that says it is done.
+    const saved = page.waitForResponse((r) => r.url().endsWith('/save') && r.request().method() === 'POST');
     await page.keyboard.press('Control+s');
+    expect((await saved).ok()).toBe(true);
     await expect(page.getByText('Saved figures.tally.').last()).toBeVisible();
     // For trying them in Quoin.
     if (process.env['TALLY_SHOTS']) copyFileSync(path, resolve(process.env['TALLY_SHOTS'], kept));

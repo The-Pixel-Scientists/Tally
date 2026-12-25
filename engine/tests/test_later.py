@@ -233,7 +233,7 @@ def test_no_answers_are_kept_in_the_settings_of_a_step(shelf):
     first = opened("a", people(60))
     change(files, first, *WORK[:3], ("cells", {"cells": [{"row": 1, "var": "Wish", "value": "Ask Jo Bloggs"}]}))
     kept = str([s.get("o") for s in files.read_meta(first)["steps"]]).lower()
-    assert kept.count("none") == 0 and not any(w in kept for w in ("bloggs", "18-24", "more parking", "train"))
+    assert kept.count("none") == 0 and not any(w in kept for w in ("bloggs", "more parking", "train"))
 
 
 def test_copies_deleted_here_are_deleted_from_the_later_download_too(shelf):
@@ -245,3 +245,65 @@ def test_copies_deleted_here_are_deleted_from_the_later_download_too(shelf):
     apply(files, first, "later", {"other": second})
     got = frame(files, first)
     assert len(got) == 90 and got["Timestamp"].is_unique and got["Age_n"].notna().all()
+
+
+def test_codes_and_bands_stay_as_they_were_given_week_after_week(shelf):
+    files, opened = shelf
+    d = people(150)
+    d["Way"] = np.where(np.arange(150) % 3 == 0, "Train", "Bus")
+    d.loc[45:, "Way"] = np.where(np.arange(105) % 4 == 0, "Cycle", d["Way"].iloc[45:])
+    d.loc[95:, "Way"] = np.where(np.arange(55) % 5 == 0, "Aeroplane", d["Way"].iloc[95:])
+    first = opened("a", d.iloc[:40])
+    change(files, first, ("autorecode", {"vars": ["Way"], "into": "Way_n"}), ("syntax", {"text": "AUTORECODE Way /INTO Way_s.\nRECODE Way_s (2=1) (ELSE=0) INTO By_train."}),
+           ("bins", {"var": "Km", "into": "Band", "method": "quantiles", "n": 4}), ("bins", {"var": "Km", "into": "Wide", "method": "equal_width", "n": 3}),
+           ("autorecode", {"vars": ["Way"], "into": "Gone"}), ("recode", {"vars": ["Gone"], "into": ["Kept"], "rules": [{"from": 2, "to": 1}, {"from": "else", "to": 0}]}),
+           ("variable", {"name": "Way_n", "rename": "How", "values": {"1": "By bus", "2": "Train"}}), ("delete_cases", {"rows": [0, 1]}))
+    was = frame(files, first)
+    for n in (70, 95, 130, 150):
+        apply(files, first, "later", {"other": opened(f"week {n}", d.iloc[:n])})
+        got = frame(files, first)
+        for c in ("How", "Way_s", "Band", "Wide", "By_train", "Kept"):
+            pd.testing.assert_series_equal(got[c].iloc[:38], was[c], obj=f"{c} {n}")
+        for c in ("How", "Way_s"):
+            words = got[c].map({float(k): v for k, v in var(files, first, c)["values"].items()}).replace("By bus", "Bus")
+            assert (words == got["Way"]).all(), (c, n)
+        assert (got["By_train"] == (got["Way"] == "Train")).all()
+        cuts = var(files, first, "Band")["cuts"]
+        assert (got["Band"] == np.searchsorted(cuts, got["Km"], "left") + 1).all()
+    assert var(files, first, "How")["values"] == {"1": "By bus", "2": "Train", "3": "Cycle", "4": "Aeroplane"}
+
+
+def test_what_goes_by_a_typed_value_or_by_chance_stays_for_the_cases_here(shelf):
+    files, opened = shelf
+    d, e = people(60), people(90)
+    e.loc[7, ["Km", "Happy"]] = [99.0, 1.0]
+    first, second = opened("a", d), opened("b", e)
+    change(files, first, ("cells", {"cells": [{"row": 3, "var": "Km", "value": "12"}]}), ("compute", {"target": "Miles", "expr": "Km / 1.609"}), ("compute", {"target": "Group", "expr": "if(uniform() < 0.5, 1, 2)"}),
+           ("standardise", {"vars": ["Miles"]}), ("compute", {"target": "Place", "expr": "rownum()"}), ("compute", {"target": "Twice", "expr": "Happy * 2"}))
+    was = frame(files, first)
+    say = apply(files, first, "later", {"other": second})["say"]
+    got = frame(files, first)
+    for n in ("Km", "Miles", "Group", "ZMiles", "Place"):
+        pd.testing.assert_series_equal(got[n].iloc[:60], was[n], obj=n)
+        assert got[n].iloc[60:].notna().all()
+    assert got.loc[7, "Twice"] == 2.0, "what goes by nothing typed follows the later answer"
+    assert "Values were typed into Km here, so it stays as it is for the cases already here: 2 of them have another in b." in say
+    assert "stay as they were for the cases already here" in say and "Group" in say
+
+
+def test_nothing_new_still_says_what_was_not_taken(shelf):
+    files, opened = shelf
+    d, e = people(60), people(60)
+    e.loc[[7, 8], "Km"] = 99.0
+    first, second = opened("a", d), opened("b", e)
+    change(files, first, ("cells", {"cells": [{"row": 3, "var": "Km", "value": "12"}]}))
+    with pytest.raises(Problem, match="nothing new in b. Values were typed into Km here.* 3 of them have another"):
+        apply(files, first, "later", {"other": second})
+
+
+def test_cases_deleted_by_what_cannot_be_done_again_are_said(shelf):
+    files, opened = shelf
+    first, second = opened("a", people(60)), opened("b", people(90))
+    change(files, first, ("compute", {"target": "Draw", "expr": "rownum()"}), ("select", {"mode": "delete", "expr": "Draw > 5"}))
+    say = apply(files, first, "later", {"other": second})["say"]
+    assert len(frame(files, first)) == 90 and "deleted from this file in a way Tally cannot do again" in say

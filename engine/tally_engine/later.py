@@ -18,13 +18,15 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 
 from . import opentext
-from .datasets import Problem, build_variables, code_key, tidy_frame, var_type
+from .datasets import Problem, build_variables, code_key, numbers_for, tidy_frame, var_type
 from .expressions import FormulaError
 
 KEPT = 64_000               # characters of a step's settings that are kept with it
@@ -45,14 +47,14 @@ def told(op: str, o: dict, df: pd.DataFrame | None, res: dict) -> dict | None:
     if op in SET_ASIDE:
         return None
     o = {k: v for k, v in o.items() if k != "op"}
-    if op == "cells":
+    if op == "cells":                   # the variables typed into, and in how many cases
         out = res.get("df")
         if df is None or out is None:
             return None
         before, after = list(df.columns), list(out.columns)
         renamed = {a: b for a, b in zip(before, after) if a != b and b not in before} if len(before) == len(after) else {}
-        same = [c for c in before if c in out.columns and (len(out) < len(df) or not out[c].iloc[:len(df)].reset_index(drop=True).equals(df[c].reset_index(drop=True)))]
-        return {"vars": same, "renamed": renamed}
+        typed = {c: len(df) if len(out) < len(df) else int((~_alike(out[c].iloc[:len(df)], df[c])).sum()) for c in before if c in out.columns}
+        return {"vars": {c: n for c, n in typed.items() if n}, "renamed": renamed}
     if op == "sort_answers":
         return {"var": o.get("var"), "into": o.get("into")}
     try:
@@ -67,51 +69,82 @@ class Again:
     df: pd.DataFrame
     meta: dict
     raw: set = field(default_factory=set)           # its variables that are as they were downloaded
-    whole: set = field(default_factory=set)
-    by_hand: set = field(default_factory=set)       # variables with values typed over here
+    typed: dict = field(default_factory=dict)       # those with values typed over here, and in how many cases at most
+    own: set = field(default_factory=set)           # those the cases here keep: typed into, drawn at random, counted in the order of the cases, or made from one that was
     sure: bool = True                               # every change here that touched the data was made again
-    deleted: bool = False
+    deleted: bool = False                           # cases were deleted here in a way that is not done again
+    unsaid: bool = False                            # something was numbered or cut into bands, and nothing here says how
     rows: np.ndarray | None = None                  # each case's place in the download
 
     def rename(self, names: dict[str, str]) -> None:
-        for held in (self.raw, self.whole, self.by_hand):
-            for a, b in names.items():
+        for a, b in names.items():
+            for held in (self.raw, self.own):
                 if a in held:
                     held.discard(a)
                     held.add(b)
+            if a in self.typed:
+                self.typed[b] = self.typed.pop(a)
 
 
-def _as_first(op: str, work: dict, df: pd.DataFrame, o: dict, old: set) -> dict:
+def _as_first(op: str, work: dict, df: pd.DataFrame, o: dict, first: Callable, old: set | None) -> tuple[dict, bool]:
     """autorecode and bins, which go by all the answers there are, made as
-    they were when the file held only its first cases: the same numbers for
-    the same words, and the same bands. A word not seen before takes the
-    next number."""
+    they were the first time: the same numbers for the same words, and the
+    same bands. A word not seen then takes the next number. The variable
+    says what they were (first); where it has been deleted since, they are
+    worked out from the cases that were here already (old). With the
+    change, whether the variable did say."""
     from .transforms import OPS
 
-    first = OPS[op](copy.deepcopy(work), df[df[ROW].isin(old)].reset_index(drop=True), o)
+    said: dict = {}
     if op == "bins":
-        return OPS[op](work, df, {"var": o.get("var"), "into": o.get("into"), "method": "cutpoints", "cuts": first["cuts"]})
+        cuts = said_cuts = first(str(o.get("into") or ""), "cuts")
+        if not cuts and old is not None:
+            cuts = OPS[op](copy.deepcopy(work), df[df[ROW].isin(old)].reset_index(drop=True), o)["known"][o["into"]]["cuts"]
+        return OPS[op](work, df, {"var": o.get("var"), "into": o.get("into"), "method": "cutpoints", "cuts": cuts} if cuts else o), bool(said_cuts)
     res = OPS[op](work, df, o)
-    _same_codes(res["df"], res["known"], {n: k.get("values") or {} for n, k in first["known"].items()})
-    return res
+    codes = {n: first(n, "numbered") for n in res["known"]}
+    if old is not None and not all(codes.values()):
+        said = OPS[op](copy.deepcopy(work), df[df[ROW].isin(old)].reset_index(drop=True), o)["known"]
+    _same_codes(res["df"], res["known"], {n: c or (said.get(n) or {}).get("numbered") or {} for n, c in codes.items()})
+    return res, all(codes.values())
 
 
 def _same_codes(df: pd.DataFrame, known: dict, codes: dict) -> None:
+    """Numbered words given the numbers they were given first (codes: for each variable, a number and its word)."""
     for name, was in codes.items():
         now = (known.get(name) or {}).get("values")
         if not now or name not in df.columns:
             continue
-        number = {str(label): float(code) for code, label in was.items()}
-        free = max(number.values(), default=0.0)
-        change = {}
-        for code, label in sorted(now.items(), key=lambda x: float(x[0])):
-            if label not in number:
-                free += 1
-                number[label] = free
-            change[float(code)] = number[label]
+        change = numbers_for(now, was)
         df[name] = df[name].map(change)
         missing = [int(change.get(float(m), m)) for m in known[name].get("missing") or [] if isinstance(m, (int, float))]
-        known[name] = {**known[name], "values": {code_key(change[float(c)]): label for c, label in now.items()}, "missing": missing}
+        values = {code_key(change[float(c)]): label for c, label in now.items()}
+        known[name] = {**known[name], "values": values, "missing": missing, "numbered": {**was, **values}}
+
+
+CHANCE = re.compile(r"(?<![\w.])(uniform|normal|random|rownum|lag|rv\.\w+)\s*\(|\$casenum", re.I)      # what a case gets from chance, or from its place in the file
+
+
+def _said(o) -> list[str]:
+    """Every word and formula in the settings of a change."""
+    if isinstance(o, str):
+        return [o]
+    return [s for x in ([*o, *o.values()] if isinstance(o, dict) else o if isinstance(o, (list, tuple)) else []) for s in _said(x)]
+
+
+def _mentions(said: list[str], name: str) -> bool:
+    return any(s == name or name.lower() in s.lower() and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", s, re.I) for s in said)
+
+
+def _name_now(steps: list[dict], name: str) -> str:
+    """What a variable is called after these changes."""
+    for s in steps:
+        o = s.get("o") or {}
+        if s.get("op") == "variable" and o.get("name") == name and o.get("rename"):
+            name = str(o["rename"])
+        elif s.get("op") == "cells":
+            name = (o.get("renamed") or {}).get(name, name)
+    return name
 
 
 def _sorting(files, meta: dict, o: dict) -> dict | None:
@@ -132,8 +165,10 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
     work = copy.deepcopy(other)
     df = files.read_frame(other).reset_index(drop=True)
     out = Again(df.assign(**{ROW: np.arange(len(df), dtype="float64")}), work, raw={v["name"] for v in other["variables"]})
+    here = {v["name"]: v for v in meta["variables"]}
+    steps = [*(meta.get("earlier") or []), *(meta.get("steps") or [])]
     in_use = True                   # the filter and the weight are as they were here, for changes that go by them
-    for step in [*(meta.get("earlier") or []), *(meta.get("steps") or [])]:
+    for at, step in enumerate(steps):
         op, o = step.get("op"), step.get("o")
         out.deleted = out.deleted or op == "delete_cases"
         if op in SET_ASIDE:
@@ -146,15 +181,26 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
             out.df = out.df.rename(columns=names)
             work["variables"] = [{**v, "name": names.get(v["name"], v["name"])} for v in work["variables"]]
             out.rename(names)
-            out.by_hand |= {names.get(n, n) for n in o.get("vars") or []}
+            for n, cases in (o.get("vars") or {}).items():
+                out.typed[names.get(n, n)] = out.typed.get(names.get(n, n), 0) + cases
+                out.own.add(names.get(n, n))
             continue
+        after = steps[at + 1:]
+        first = lambda name, what: (here.get(_name_now(after, name)) or {}).get(what)  # noqa: B023 (used in this turn only)
+        said = _said(o)
+        by_own = any(CHANCE.search(s) for s in said) or any(_mentions(said, n) for n in out.own) or op in WHOLE and any(_mentions([str(work.get("weight")), (work.get("filter") or {}).get("expr") or ""], n) for n in out.own)
+        deletes = op == "select" and o.get("mode") == "delete"
         if op in WHOLE and op != "split_answers" and not in_use:
             continue
-        if look and (op == "clean_cases" or op == "select" and o.get("mode") == "delete"):
+        if deletes and by_own:          # the same cases would not go again
+            out.deleted = True
+            continue
+        if look and (op == "clean_cases" or deletes):
             continue
         if op == "select" and o.get("mode") == "sample":        # a sample drawn once is not drawn again
             in_use = False
             continue
+        said_how = True
         try:
             if op == "sort_answers" and (o := _sorting(files, meta, o)) is None:
                 continue
@@ -163,13 +209,25 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
                 if "df" in res:
                     kept, was = _pair(pd.Series(_marks(res["df"].reset_index(drop=True), list(plain))), pd.Series(_marks(plain, list(plain))))
                     res["df"] = res["df"].reset_index(drop=True).assign(**{ROW: pd.Series(out.df[ROW].to_numpy()[was], index=kept)})
-            elif old is not None and op in ("autorecode", "bins"):
-                res = _as_first(op, work, out.df, o, old)
+            elif op in ("autorecode", "bins"):
+                res, said_how = _as_first(op, work, out.df, o, first, old)
             else:
-                res = OPS[op](work, out.df, o)
+                asked: list = []                    # what AUTORECODE in syntax wants to know, and nothing here says
+                guess = OPS[op](copy.deepcopy(work), out.df[out.df[ROW].isin(old)].reset_index(drop=True), o)["known"] if op == "syntax" and old is not None else {}
+                work["as_first"] = lambda name: first(name, "numbered") or asked.append(name) or (guess.get(name) or {}).get("numbered")  # noqa: B023
+                try:
+                    res = OPS[op](work, out.df, o)
+                finally:
+                    work.pop("as_first", None)
+                said_how = not asked
+            if not said_how:
+                out.unsaid = True
+                if any(s.get("op") == "later" for s in after):      # nor do the cases here say, having come at different times
+                    out.sure = False
         except (Problem, FormulaError, KeyError, ValueError, TypeError):
             if op in ("weight", "select"):
                 in_use = False
+                out.deleted = out.deleted or deletes
             elif op not in MAY_FAIL:
                 out.sure = False
             continue
@@ -183,8 +241,13 @@ def again(files, meta: dict, other: dict, old: set | None = None, look: bool = F
         if op == "variable" and o.get("rename"):
             out.rename({o.get("name"): o["rename"]})
         fresh = set(df.columns) - set(out.df.columns)
-        out.whole |= fresh if op in WHOLE else set()
-        work["variables"] = build_variables(df, {**{v["name"]: v for v in work["variables"]}, **known})
+        if by_own:
+            out.own |= fresh | {n for n in df.columns if n in out.df.columns and (n in known or _mentions(said, n)) and (len(df) != len(out.df) or not _alike(df[n], out.df[n]).all())}
+        # Most columns are as they were, and need no counting again.
+        had = {v["name"]: v for v in work["variables"]}
+        same = {n for n in df.columns if n in had and n not in known and len(df) == len(out.df) and df[n].equals(out.df[n])}
+        made = {v["name"]: v for v in build_variables(df[[n for n in df.columns if n not in same]], {**had, **known})}
+        work["variables"] = [made.get(n) or had[n] for n in df.columns]
         out.df = df
     out.raw &= set(out.df.columns)
     out.rows = out.df.pop(ROW).to_numpy(dtype="int64")
@@ -272,7 +335,7 @@ def _as_here(s: pd.Series, kind: str) -> pd.Series:
 
 def _found(meta: dict, mine: pd.DataFrame, now: Again) -> tuple[np.ndarray, np.ndarray] | None:
     kinds, there = ({v["name"]: v["type"] for v in m["variables"]} for m in (meta, now.meta))
-    names = [n for n in mine.columns if n in now.raw and n not in now.by_hand and kinds[n] == there.get(n)]
+    names = [n for n in mine.columns if n in now.raw and n not in now.own and kinds[n] == there.get(n)]
     return pairs(mine, now.df, names) if len(names) >= len(kinds.keys() & now.raw) / 2 else None
 
 
@@ -281,9 +344,9 @@ def plan(files, meta: dict, other: dict) -> Later | None:
     if other["id"] == meta["id"] or other.get("steps") or other.get("earlier") or not {v["name"] for v in other["variables"]}:
         return None
     mine = files.read_frame(meta).reset_index(drop=True)
-    steps = [*(meta.get("earlier") or []), *(meta.get("steps") or [])]
-    by_all = any(s.get("op") in ("autorecode", "bins") for s in steps)
-    if by_all:                      # the cases here already have to be found before they can be gone by
+    now = again(files, meta, other)
+    if now.unsaid:                  # the cases here already have to be found, to go by them
+        steps = [*(meta.get("earlier") or []), *(meta.get("steps") or [])]
         found = _found(meta, mine, now := again(files, meta, other, look=True))
         if found is None:
             return None
@@ -291,8 +354,6 @@ def plan(files, meta: dict, other: dict) -> Later | None:
         if any(s.get("op") in ("clean_cases", "delete_cases", "select") for s in steps):     # with those deleted since from among them
             old = np.arange(old.min(), old.max() + 1)
         now = again(files, meta, other, old=set(old.tolist()))
-    else:
-        now = again(files, meta, other)
     theirs = now.df
     kinds = {v["name"]: v["type"] for v in meta["variables"]}
     there = {v["name"]: v for v in now.meta["variables"]}
@@ -301,7 +362,13 @@ def plan(files, meta: dict, other: dict) -> Later | None:
         return None
     at, src = found
     fresh = np.setdiff1d(np.arange(len(theirs)), src)
-    columns, known, notes, lost = {}, {}, [], []
+    columns, known, notes, lost, typed, own = {}, {}, [], [], [], []
+    for n in mine.columns:          # words whose numbers could not be found again: the words themselves say which is which
+        v, w = next(v for v in meta["variables"] if v["name"] == n), there.get(n)
+        if w and w.get("numbered") and any(v["values"].get(c, label) != label for c, label in w["values"].items()):
+            again_as = {n: dict(w)}
+            _same_codes(theirs, again_as, {n: v["values"]})
+            there[n], now.sure = {**w, **again_as[n]}, False
     other_answer = np.zeros(len(mine), dtype=bool)
     for n in mine.columns:
         v = next(v for v in meta["variables"] if v["name"] == n)
@@ -312,9 +379,12 @@ def plan(files, meta: dict, other: dict) -> Later | None:
         t = _as_here(theirs[n], kinds[n])
         if (gone := int((theirs[n].iloc[fresh].notna() & t.iloc[fresh].isna()).sum())):
             lost.append((n, gone))
-        if now.sure and n not in now.by_hand and kinds[n] == there[n]["type"]:
+        if now.sure and kinds[n] == there[n]["type"]:
             differs = ~_alike(s.iloc[at], t.iloc[src])
-            if differs.any():
+            if n in now.own:
+                if (k := int(differs.sum())) > now.typed.get(n, 0):
+                    typed.append((n, k)) if n in now.typed and n in now.raw else own.append(n)
+            elif differs.any():
                 if n in now.raw:
                     other_answer[at[differs]] = True
                 s = s.astype(object)
@@ -322,8 +392,11 @@ def plan(files, meta: dict, other: dict) -> Later | None:
                 s = s.astype(mine[n].dtype, errors="ignore")
         columns[n] = pd.concat([s, t.iloc[fresh]], ignore_index=True)
         more = {c: label for c, label in there[n].get("values", {}).items() if c not in v["values"]} if n not in now.raw or kinds[n] == "number" else {}
+        if n not in now.raw and there[n].get("numbered") and v.get("numbered"):
+            known[n] = {**v, "numbered": {**there[n]["numbered"], **v["numbered"]}}
+            more |= {c: word for c, word in there[n]["numbered"].items() if c not in v["numbered"] and c not in v["values"] and c not in more}      # its labels were typed over here
         if more:
-            known[n] = {**v, "values": {**v["values"], **more}, "missing": [*v["missing"], *(m for m in there[n]["missing"] if code_key(m) in more and m not in v["missing"])]}
+            known[n] = {**known.get(n, v), "values": {**v["values"], **more}, "missing": [*v["missing"], *(m for m in there[n]["missing"] if code_key(m) in more and m not in v["missing"])]}
     order = list(mine.columns)
     if now.sure:                    # a question put in since, or an answer nobody had given before
         for i, n in enumerate(theirs.columns):
@@ -350,12 +423,16 @@ def plan(files, meta: dict, other: dict) -> Later | None:
     if other_answer.any():
         k = int(other_answer.sum())
         notes.append(f"{k:,} case{' that was here already has' if k == 1 else 's that were here already have'} another answer in {other['name']}, and take{'s' if k == 1 else ''} the later one.")
+    for n, k in typed:
+        notes.append(f"Values were typed into {n} here, so it stays as it is for the cases already here: {k:,} of them have another in {other['name']}.")
+    if own:
+        notes.append(f"{_names(own)} {'stays as it was' if len(own) == 1 else 'stay as they were'} for the cases already here, because {'it goes' if len(own) == 1 else 'they go'} by typed values, by chance or by the order of the cases.")
     if here < len(mine):
         k = len(mine) - here
         notes.append(f"{k:,} case{' here is' if k == 1 else 's here are'} not in {other['name']}, and stay{'s' if k == 1 else ''} as {'it is' if k == 1 else 'they are'}.")
     if len(fresh):
         if now.deleted:
-            notes.append("Cases were deleted from this file by hand. If the later download still has them, they are among the new ones.")
+            notes.append("Cases were deleted from this file in a way Tally cannot do again. If the later download still has them, they are among the new ones.")
         blank = [n for n in mine.columns if n not in theirs.columns and mine[n].notna().any()]
         if blank:
             notes.append(f"{_names(blank)} {'has' if len(blank) == 1 else 'have'} nothing for the new cases: {'it was' if len(blank) == 1 else 'they were'} not made by a change Tally can make again.")
@@ -384,7 +461,7 @@ def bring(files, meta: dict, other: dict) -> dict:
     if found is None:
         raise Problem(f"{other['name']} does not look like a later download of this file: too few of the cases here are in it. To add other people's answers, choose “Its cases, below these”.")
     if not found.new and not found.changed:
-        raise Problem(f"There is nothing new in {other['name']}.")
+        raise Problem(" ".join([f"There is nothing new in {other['name']}.", *found.notes]))
     meta["sets"] = found.sets
     say = f"{found.new:,} new case{'' if found.new == 1 else 's'} brought in from {other['name']}; the file now has {len(found.df):,}." if found.new else f"No new cases in {other['name']}."
     return {"df": found.df, "known": found.known, "say": " ".join([say, *found.notes])}

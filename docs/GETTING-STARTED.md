@@ -220,8 +220,10 @@ in what is new**, look over what will happen, then choose **Add**.
 - Only the new cases are added, below the ones you have. What you did to the
   file is done to them too: ticks made, codes marked, answers sorted, scales and
   bands worked out. Codes and bands stay as they were.
-- If someone has gone back and changed an answer, the later one is used. Values
-  you typed over yourself stay.
+- If someone has gone back and changed an answer, the later one is used. A
+  variable you typed values into stays as it is for the people already here, and
+  so does anything made from it, or drawn at random. Tally says when that leaves
+  a later answer out.
 - Nothing is taken away. A case or a variable the new download does not have
   stays as it is.
 - Tally says what it could not do for the new cases, such as a weight, which has

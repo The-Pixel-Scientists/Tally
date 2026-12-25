@@ -367,6 +367,11 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
         made = clean_sorted(k.get("sorted_from")) if kind == "number" else None
         if made:
             v["sorted_from"] = made
+        if kind == "number":            # what autorecode and bins went by when they made it, to go by again on a later download (later.py)
+            if numbered := clean_numbered(k.get("numbered")):
+                v["numbered"] = numbered
+            if isinstance(k.get("cuts"), list) and 0 < len(k["cuts"]) < 100 and all(isinstance(c, (int, float)) and np.isfinite(c) for c in k["cuts"]):
+                v["cuts"] = [float(c) for c in k["cuts"]]
         out.append(v)
     return out
 
@@ -387,6 +392,31 @@ def clean_sorted(raw) -> dict | None:
             return None
         out["code"] = raw["code"]
     return out
+
+
+def clean_numbered(raw) -> dict | None:
+    """The words a variable's codes were first given for, by code."""
+    if not isinstance(raw, dict) or not raw:
+        return None
+    try:
+        return {code_key(float(c)): clean_name(str(w), 200) for c, w in raw.items()}
+    except (TypeError, ValueError):
+        return None
+
+
+def numbers_for(now: dict, was: dict) -> dict[float, float]:
+    """The number each of these codes had where its words were numbered
+    first (both by code, was: as they were then); words not seen then take
+    the next."""
+    number = {clean_name(str(label), 200): float(code) for code, label in was.items()}
+    free, change = max(number.values(), default=0.0), {}
+    for code, label in sorted(now.items(), key=lambda x: float(x[0])):
+        word = clean_name(str(label), 200)
+        if word not in number:
+            free += 1
+            number[word] = free
+        change[float(code)] = number[word]
+    return change
 
 
 def clean_matched(raw) -> dict | None:
