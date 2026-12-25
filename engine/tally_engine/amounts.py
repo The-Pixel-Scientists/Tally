@@ -268,6 +268,17 @@ def _out_of(answers: list[str]):
     return {a: n for a, (n, _) in found.items()}, f"out of {of:g}"
 
 
+_DONE = re.compile(r"(?<![a-z])(scores?|marks?|attend(?:ed|ance)|present|correct|right|completed?|done|passed|answered|hits?|made|achieved|taken|used)(?![a-z])", re.I)
+
+
+def _share_of(answers: list[str]):
+    """5/7 and 9/12 under Attended: out of different numbers, so as a share."""
+    found = {a: (_number(m[1]), _number(m[2])) for a in answers if (m := _OUT_OF.match(a))}
+    if len({of for _, of in found.values()}) < 2 or any(n > of or not of for n, of in found.values()):
+        return None
+    return {a: round(100 * n / of, 2) for a, (n, of) in found.items()}, "%"
+
+
 _STARS = re.compile(r"^([★⭐🌟]{1,10})(☆{0,9})$")
 
 
@@ -473,6 +484,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_kilometres, *(w for w in ways if w is not _money))
     if any("£" in a for a in plain) or FOR_MONEY.search(label) or re.search(r"\b(charges?|tariffs?|bills?)\b", label, re.I):         # 120p may be a book's pages
         ways = (_pence, *ways)
+    if _DONE.search(label):
+        ways = (*ways, _share_of)
     if _SCHOOL_AGE.search(label):
         ways = (_years_months, *(w for w in ways if w is not _clock))
     if _PACED.search(label) or any(re.search(r":\d\d\s*(min\w*)?\s*(/|per)", a) for a in plain[:20]):

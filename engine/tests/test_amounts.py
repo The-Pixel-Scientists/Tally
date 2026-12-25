@@ -377,3 +377,9 @@ def test_a_score_beside_home_and_away_is_theirs(study):
 def test_a_half_typed_as_one_character_is_a_number():
     assert [quality._as_number(a) for a in ("1½", "½", "£2¼", "½ price")] == [1.5, 0.5, 2.25, None]
     assert amounts.read(["1½ hours", "2 hours", "¾ hour"], "Time") == ({"1½ hours": 1.5, "2 hours": 2, "¾ hour": 0.75}, "hours")
+
+
+def test_a_part_of_different_numbers_is_a_share():
+    assert amounts.read(["5/7", "9/12", "3/4", "0/6"], "Attended") == ({"5/7": 71.43, "9/12": 75, "3/4": 75, "0/6": 0}, "%")
+    assert amounts.read(["5/10", "9/10", "3/10"], "Score")[1] == "out of 10"
+    assert amounts.read(["5/7", "9/12", "3/4"], "When") is None is amounts.read(["12/5", "9/12", "3/4"], "Attended")          # dates, or two numbers
