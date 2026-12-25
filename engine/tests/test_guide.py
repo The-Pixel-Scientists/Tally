@@ -626,3 +626,11 @@ def test_columns_that_add_up_to_a_total_are_told_as_totals_and_shares(study):
     assert with_it["slots"]["vars"] == ["Red", "Blue", "Green"], "the total is what they are shares of"
     for names in (["Red", "Blue"], ["Red", "Seats"]):
         assert "parts" not in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": names})[0]["options"], names
+
+
+def test_ref_among_parties_is_a_party_and_no_reference(files):
+    rng = np.random.default_rng(5)
+    votes = lambda: rng.choice(np.arange(500, 20000), 60, replace=False)
+    s = Study(files, pd.DataFrame({"Con": votes(), "Lab": votes(), "Ref": votes()}))
+    assert "case_number" not in kinds(s, "describe", {"vars": ["Con", "Lab", "Ref"]})
+    assert "case_number" in kinds(s, "describe", {"vars": ["Ref"]})

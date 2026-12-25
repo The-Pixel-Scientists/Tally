@@ -204,11 +204,11 @@ With a weight on, it gives weighted figures, with standard errors that follow th
 
 *How did people answer a set of questions that share the same answers?*
 
-One table with a line for each question and a column for each answer, the high and low answers added up, and one chart centred on the middle answer. With groups, a second table sets them side by side for every question.
+One table with a line for each question and a column for each answer, the high and low answers added up, and one chart centred on the middle answer. With groups, a second table sets them side by side for every question. Answers with no order, such as shops or kinds of shift, have the table and a chart of their shares.
 
 What goes in its boxes:
 
-- **Questions with the same answers** (one to 60): any measure, numbers only. Such as statements rated from “Strongly disagree” to “Strongly agree”.
+- **Questions with the same answers** (one to 60): any measure, numbers or text. Such as statements rated from “Strongly disagree” to “Strongly agree”.
 - **Compare groups** (optional): nominal or ordinal measures, numbers or text.
 
 Its options:

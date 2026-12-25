@@ -240,6 +240,7 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             in_seasons(found, files, meta, slots)
         if goal == "describe":
             parts_of_a_whole(found, files, meta, slots)
+            same_choices(found, files, meta, slots)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
@@ -770,7 +771,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             if n not in variables or n in names:
                 continue
             names.append(n)
-            said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal)
+            said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
             grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12          # 0, 100 and 200 kg to the hectare are the groups that were wanted
             words = said_in_words(files, meta, variables[n]) if goal not in ("population", "missing") and not grouped else None
             if words:
@@ -1080,6 +1081,29 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
             s["slots"] = {**s["slots"], "rows": pair[1:], "cols": pair[:1]}
 
 
+def same_choices(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """Questions answered from one list of choices, such as the shift worked
+    on each day: one table holds them all, before a table and a chart each."""
+    from .procedures.grid import MOST_CHOICES
+
+    names = list(dict.fromkeys(as_list(slots.get("vars"))))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    if len(names) < 3 or as_list(slots.get("by")) or not found or found[0]["procedure"] != "frequencies" or any(s["procedure"] == "question_grid" for s in found):
+        return
+    if any(n not in variables or variables[n]["type"] != "text" or not 3 <= (variables[n].get("stats") or {}).get("distinct", 0) <= MOST_CHOICES for n in names):
+        return
+    try:
+        df = files.read_frame(meta, names)
+    except Exception:       # noqa: BLE001 — a table each says the same
+        return
+    given = [set(df[n].dropna().unique()) for n in names]
+    every = set().union(*given)
+    if len(every) > MOST_CHOICES or any(len(g) < 0.6 * len(every) for g in given):
+        return
+    proc = load_all()["question_grid"]
+    found.insert(0, {**found[0], "procedure": proc.id, "title": proc.title, "why": "These questions share the same answers, so one table and one chart can hold them all.", "slots": {"vars": names, "by": []}, "options": {}})
+
+
 MOST_TOTALS = 60            # other numbers looked at for a total
 _NO_PARTS = re.compile(r"%|\b(scores?|marks?|points?|grades?|ratings?|averages?|means?|percent\w*|rates?|index|min(imum)?|max(imum)?)\b", re.I)
 
@@ -1284,9 +1308,17 @@ MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says
 _KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
 
 
-def case_number(v: dict, role_id: str, goal: str = "") -> str:
+def _as_large(v: dict, high: float) -> bool:
+    """Whether a number runs to about as much as another that runs to high."""
+    top = (v.get("stats") or {}).get("max")
+    return v["type"] == "number" and isinstance(top, (int, float)) and 0.5 <= top / high <= 2
+
+
+def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) -> str:
     """What to say of a variable that numbers or names the cases instead of
-    saying something about them, chosen by a slip; empty for any other."""
+    saying something about them, chosen by a slip; empty for any other.
+    beside: what was chosen with it. Ref among Con, Lab and Green, all of
+    them thousands, is a party and no reference."""
     stats, name = v.get("stats") or {}, v.get("label") or v["name"]
     stats = stats.get("said") or stats
     valid, distinct = stats.get("valid", 0), stats.get("distinct", 0)
@@ -1306,7 +1338,7 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
             "Cut it into bands first (Data, Change, Cut into bands), or choose the variable that says which group each case is in." if v["type"] == "number" else "Choose the variable that says which group each case is in.")
     if whole and distinct == valid and low in (0, 1) and high - low + 1 == distinct:
         return f"{name} counts up from {low:g} to {high:,.0f} with {every}, so it looks like a case number, not something you measured."
-    if whole and distinct == valid and low >= 100 and _KNOWN_BY.search(name.replace("_", " ").rstrip("?:. ")):
+    if whole and distinct == valid and low >= 100 and _KNOWN_BY.search(name.replace("_", " ").rstrip("?:. ")) and sum(_as_large(x, high) for x in beside) < 2:
         return f"{name} has {every}, and its name says that it is what each one is known by. An average of it, or a link with it, would mean nothing."
     return ""
 
