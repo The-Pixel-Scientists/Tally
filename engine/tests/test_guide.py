@@ -690,3 +690,19 @@ def test_time_spent_on_projects_is_added_up_and_other_durations_are_not(files):
     first = chooser.suggest_tried(files, s.meta, "describe", {"vars": ["Duration_minutes"], "by": ["Project"]})[0]
     assert first["procedure"] == "means" and first["options"]["total"] is True
     assert not any(x["options"].get("total") for x in chooser.suggest_tried(files, s.meta, "describe", {"vars": ["Duration_minutes"], "by": ["Ward"]}))
+
+
+def test_an_id_that_repeats_is_no_measure(files):
+    s = Study(files, pd.DataFrame({"HospitalID": np.repeat(np.arange(101.0, 141), 5), "Site ID": np.tile([1.0, 2, 3, 4], 50), "wait": np.random.default_rng(1).normal(30, 8, 200)}))
+    (said,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["HospitalID", "wait"]})
+    assert said["kind"] == "case_number" and "its numbers are only names" in said["text"]
+    assert "case_number" not in kinds(s, "groups", {"outcome": ["wait"], "groups": ["HospitalID"]}) and "case_number" not in kinds(s, "relate", {"vars": ["Site_ID", "wait"]})
+
+
+def test_two_unlike_things_are_not_one_thing_measured_twice(files):
+    rng = np.random.default_rng(2)
+    s = Study(files, pd.DataFrame({"age": rng.integers(18, 80, 90) + 0.5, "income": rng.normal(30000, 4000, 90).round(1), "weight_1": rng.normal(80, 3, 90).round(1), "weight_2": rng.normal(60, 2, 90).round(1),
+                                   "before": rng.normal(80, 3, 90).round(1), "after": rng.normal(60, 2, 90).round(1)}))
+    (said,) = chooser.cautions(s.files, s.meta, "repeated", {"measures": ["age", "income"]})
+    assert said["kind"] == "unlike" and "far higher on income than on age" in said["text"] and said["goal"] == "relate" and said["fills"] == {"vars": ["age", "income"]}
+    assert kinds(s, "repeated", {"measures": ["weight_1", "weight_2"]}) == [] == kinds(s, "repeated", {"measures": ["before", "after"]})

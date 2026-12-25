@@ -213,17 +213,18 @@ resting: ContextVar[dict | None] = ContextVar("resting", default=None)
 ENOUGH = 30             # an effective sample smaller than this carries no claim about chance, whatever p is
 
 
-def chance(p, what: str = "difference") -> str:
+def chance(p, what: str = "difference", slight: bool = False) -> str:
     """Whether a finding is likely to be chance, in everyday words, for
     Basic's first sentence (#275). It says nothing about size, which p does
     not measure: a large gap between few cases can easily be chance, and a
-    tiny one between very many is not."""
+    tiny one between very many is not. slight: whether this one is tiny
+    (size_word calls it negligible), which is then said too."""
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return ""
     worth = (resting.get() or {}).get("worth")
     if worth is not None and worth < ENOUGH:
         return f"So few cases carry the weight that nobody can say whether this {what} is chance."
-    return f"This {what} is unlikely to be chance alone." if significant(p) else f"This {what} could easily be chance."
+    return f"This {what} is unlikely to be chance alone{', but it is very small beside how far apart single cases are' if slight else ''}." if significant(p) else f"This {what} could easily be chance."
 
 
 def in_a_line(words, most: int = 4) -> str:
@@ -248,7 +249,7 @@ ONE = re.compile(r"(?<!, )(?<![\d,.\u2013-])\b1 (case|period)s\b")
 def just_one(text: str) -> str:
     """"1 cases" and "0 went up" as anyone would say them. A list of counts ("60, 1, 1 cases") stands as it is."""
     text = re.sub(r"(?<!\.)\.\.(?!\.)", ".", text)                       # a name that ends in a full stop, at the end of a sentence
-    return re.sub(r"(?<![\d,.])0 (went|stayed)\b", r"none \1", ONE.sub(r"1 \1", text))
+    return re.sub(r"(?<![\d,.])0 ((?:of the [\d,]+ cases )?(?:went|stayed))\b", r"none \1", ONE.sub(r"1 \1", text))
 
 
 class Result:
