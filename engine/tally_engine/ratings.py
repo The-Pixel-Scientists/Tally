@@ -53,7 +53,7 @@ DEGREES = (
 BARE = 3.0
 # Words for the two ends of one thing. Any other word is its own upper end: Very proud, Not very proud.
 PAIRS = {low: (high, -1) for low, high in (
-    ("disagree", "agree"), ("dissatisfied", "satisfied"), ("unsatisfied", "satisfied"), ("unlikely", "likely"), ("improbable", "probable"), ("unimportant", "important"), ("unhappy", "happy"), ("unsafe", "safe"),
+    ("disagree", "agree"), ("dissatisfied", "satisfied"), ("unsatisfied", "satisfied"), ("unlikely", "likely"), ("improbable", "probable"), ("unimportant", "important"), ("unhappy", "happy"), ("sad", "happy"), ("unsafe", "safe"),
     ("difficult", "easy"), ("hard", "easy"), ("uninterested", "interested"), ("unhelpful", "helpful"), ("uncomfortable", "comfortable"), ("unclear", "clear"), ("unfamiliar", "familiar"), ("unwilling", "willing"),
     ("ineffective", "effective"), ("irrelevant", "relevant"), ("unfavourable", "favourable"), ("unfavorable", "favorable"), ("negative", "positive"), ("oppose", "support"), ("dislike", "like"),
     ("unacceptable", "acceptable"), ("inappropriate", "appropriate"), ("unfair", "fair"), ("unconcerned", "concerned"), ("worse", "better"), ("less", "more"), ("fewer", "more"), ("lower", "higher"), ("low", "high"),
@@ -74,7 +74,9 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "not at all|none|nothing|none at all;hardly any|very little|hardly at all;a little|slightly|a small amount|a little bit|not very much|not much|to a small extent;some|somewhat|to some extent;a moderate amount|moderately|to a moderate extent;a fair amount|quite a bit|quite a lot;"
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",
     "definitely not|no way|definitely no|definitely would not|definitely will not|definitely won't;probably not|probably no|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps;probably|probably yes|probably would|probably will;definitely|definitely yes|definitely would|definitely will",
-    "no;partly|to some extent|somewhat|sometimes|maybe|in part;yes",
+    "no|no not at all|no not really|no never;partly|to some extent|somewhat|sometimes|maybe|in part|yes to some extent|yes somewhat|yes partly|yes sometimes|yes a little|yes a bit|yes in part|yes to a limited extent;"
+    "yes|yes definitely|yes completely|yes always|yes fully|yes very much|yes a lot|yes very much so|yes to a great extent",
+    "no|not at all|no not at all;not really|no not really;a little|a bit|somewhat|sort of|kind of|partly|to some extent|yes a little|yes somewhat;mostly|yes mostly;yes|very much so|very much|absolutely|definitely|completely|yes definitely|yes very much",
     "none|none of them|none of it;hardly any|very few|almost none;a few|few|a little|a minority;some|some of them|some of it;half|about half|around half;most|most of them|most of it|a majority;nearly all|almost all;all|all of them|all of it|everyone",
     "none|nil|no|no risk;very low;low;medium|med|moderate|average|middle|mid;high;very high;extreme|critical",
     "low|lower;lower middle|lower-middle;middle;upper middle|upper-middle;upper|high|higher",
@@ -90,7 +92,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "novice;advanced beginner;competent;proficient;expert",
     "not met;partly met|partially met|nearly met;met|fully met;exceeded",
     "none;partial|partly|in part;full|fully|complete",
-    "complete beginner;beginner|novice;elementary;pre-intermediate|pre intermediate|lower intermediate;intermediate;upper intermediate|upper-intermediate;advanced;expert|fluent|native|proficient|proficiency",
+    "complete beginner;beginner|novice;improver;elementary;pre-intermediate|pre intermediate|lower intermediate;intermediate;upper intermediate|upper-intermediate;advanced;expert|fluent|native|proficient|proficiency",
     "pre-key stage|well below;below|working below;towards|working towards|working towards expected|wts;at|working at|expected|exs;greater depth|working above|exceeding|gds",
     "beginning|beginner|entering;emerging;developing;secure|expected;exceeding|mastery|mastered|advanced",
     "not important|not at all important|unimportant;slightly important|a little important;quite important|fairly important|somewhat important|moderately important;important;very important;extremely important;essential|critical|vital",
@@ -173,8 +175,19 @@ class Order:
     ranked: bool = False
 
 
+# Words cut short in front of others, as people type them: "v good", "Str. agree", "Dissat".
+_CUT_SHORT = tuple((re.compile(short), whole) for short, whole in (
+    (r"\b(?:v|vry)\s+(?=[^\W\d]{3})", "very "), (r"\b(?:s|st|str|strng|strgly)\s+(?=(?:dis)?agree)", "strongly "), (r"\bext(?=\s+[^\W\d]{3})", "extremely"), (r"\bmod(?=\s+(?:dis)?(?:agree|sat))", "moderately"),
+    (r"\bsl(?=\s+(?:dis)?(?:agree|sat))", "slightly"), (r"\bdis\s?sat\b", "dissatisfied"), (r"\bunsat\b", "unsatisfied"), (r"(?:(?<=very )|(?<=fairly )|(?<=quite )|^)sat$", "satisfied"),
+    (r"^yes (?!to |very )\w+ (?=an? (?:lot|little|bit)$)", "yes "), (r"^no not \w+(?: at all)?$", "no"),              # Yes, limited a lot; Yes, limited a little; No, not limited at all
+))
+
+
 def _plain(word: str) -> str:
-    return re.sub(r"[.,;:!\"“”()\[\]_/]+", " ", text_key(word).replace("’", "'")).strip()
+    said = " ".join(re.sub(r"[.,;:!\"“”()\[\]_/]+", " ", text_key(word).replace("’", "'")).split())
+    for short, whole in _CUT_SHORT:
+        said = short.sub(whole, said)
+    return said
 
 
 _TIMES = {"year": 365.25, "yr": 365.25, "month": 365.25 / 12, "week": 7.0, "day": 1.0, "hour": 1 / 24, "min": 1 / 1440}       # in days

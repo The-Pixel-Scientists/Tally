@@ -220,6 +220,14 @@ def maybe_nought_to_ten(v: dict) -> bool:
     return few[0] >= 0 and 9 <= few[-1] <= 10 and all(float(x).is_integer() for x in few) and not labels & {"1", f"{few[0]:g}"}
 
 
+_WOULD_RECOMMEND = re.compile(r"\b[ec]?nps\b|\bpromoter\b|\blikel\w* .*\brecommend|\brecommend .*\b(friend|colleague|famil)", re.I)
+
+
+def would_recommend(v: dict) -> bool:
+    """eNPS, or How likely are you to recommend us: a question made to be told as a Net Promoter Score."""
+    return bool(_WOULD_RECOMMEND.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))) and (from_nought_to_ten(v) or maybe_nought_to_ten(v))
+
+
 def groups_in(v: dict) -> int:
     """How many different answers a variable has, at the least: the file's
     count takes in codes that are marked as missing."""
@@ -553,6 +561,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         likely = [n for n in vs if from_nought_to_ten(variables[n])]
         if likely and len(likely) == len(vs):
             add("net_score", "Answers from 0 to 10 are often told as one number: the percentage who said 9 or 10 less the percentage who said 6 or below, as in the Net Promoter Score" + (f", here for each group of {label(by[0])}." if by else "."), {"vars": likely, "by": by})
+            if all(would_recommend(variables[n]) for n in vs):
+                out.insert(0, out.pop())
         maybe = [n for n in vs if from_nought_to_ten(variables[n]) or maybe_nought_to_ten(variables[n])]
         if len(rated) >= 6 and not by:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
@@ -629,10 +639,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                     add("ttest_independent", "If the answers in order have five or more points and you are content to treat them as numbers, the t-test compares their means.", {"vars": ordi, "by": [g]})
             else:
                 if num:
-                    add("anova_oneway", f"Compares the average across the {k or 'several'} groups of {label(g)}, checks whether they differ by more than chance would give, then shows which groups differ.", {"vars": num, "by": [g]})
+                    add("anova_oneway", f"Compares the average across the {k if (k or 0) > 1 else 'several'} groups of {label(g)}, checks whether they differ by more than chance would give, then shows which groups differ.", {"vars": num, "by": [g]})
                     add("kruskal_wallis", "The same comparison on ranks. Use it if the numbers bunch at one end, a few are far from the rest, or the groups are small.", {"vars": num, "by": [g]})
                 if ordi:
-                    add("kruskal_wallis", f"Checks whether some of the {k or 'several'} groups of {label(g)} tend to give higher answers than others, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
+                    add("kruskal_wallis", f"Checks whether some of the {k if (k or 0) > 1 else 'several'} groups of {label(g)} tend to give higher answers than others, from the order of the answers rather than an average.", {"vars": ordi, "by": [g]})
                     add("anova_oneway", "If you are content to treat the answers in order as numbers, one-way ANOVA compares their means.", {"vars": ordi, "by": [g]})
             add("means", f"Each {label(g)} is one case, so this sets them side by side." if k == int(meta.get("rows") or 0) > 2 else "Just the table of means by group, with no test.", {"vars": measures, "by": [g]})
             if num and k == 2:
@@ -647,6 +657,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("bayes_crosstab", f"{BAYES} no difference.", {"rows": cat, "cols": [g]})
         if len(gs) == 1 and not allow and waves(variables[g]):
             add("wave_change", f"{label(g)} looks like the waves of a survey. This has a line for each question, with the change since the wave before and whether it is more than chance would easily give.", {"vars": ys, "by": [g]})
+        if len(gs) == 1 and not allow and all(from_nought_to_ten(variables[n]) or would_recommend(variables[n]) for n in ys):
+            add("net_score", f"The Net Promoter Score in each group of {label(g)}: the percentage who said 9 or 10 less the percentage who said 6 or below.", {"vars": ys, "by": [g]}, {"count": "promoters"})
+            if all(would_recommend(variables[n]) for n in ys):
+                out.insert(0, out.pop())
         if len(measures) >= 2:
             add("manova", "Several numbers taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": [*gs, *steady_groups], "covariates": steady})
     elif goal == "repeated":
@@ -994,17 +1008,18 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             mix = None
         return dates + bands + numbered + [c for c in together if c["kind"] != "few_cases"] + ([mix] if mix else [])
     out = dates + bands + numbered + out_of + together
+    empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))]
     if any(c["kind"] != "few_cases" for c in out):
-        return out                      # what is wrong has been said, and in plainer words than a refusal
+        return out + empty              # what is wrong has been said, and in plainer words than a refusal
     first = next(iter(fitting(meta, goal, slots)), None)
     if first and first["procedure"] == "chart":         # nothing is tested by a line
-        return []
+        return empty
     tried = suggest_tried(files, meta, goal, slots)
     refused = next((s["refused"] for s in tried if first and s["procedure"] == first["procedure"] and "refused" in s), "")
     each_one = goal == "groups" and len(by := as_list(slots.get("groups"))) == 1 and by[0] in variables and (variables[by[0]].get("stats") or {}).get("distinct") == int(meta.get("rows") or 0)
     if refused and not ((goal == "describe" or each_one) and any("refused" not in s for s in tried)):          # another way to describe them loses nothing, and a row for each has nothing to test
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
-    return out
+    return out + empty
 
 
 _PERIOD = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\b|\bq[1-4]\b|\b(week|wk|month|day|year|quarter|period)\s*\d+\b|\b(19|20)\d\d\b", re.I)
@@ -1373,6 +1388,18 @@ def gaps_or_none(v: dict, rows: int, answers) -> dict | None:
     return {"kind": "gaps_or_none", "variable": v["name"],
             "text": f"{label} is “{word}” for {have:,} cases and empty for the other {rows - have:,}, so there is nothing to compare “{word}” with. If empty means {none.lower()}, count the gaps as a group. If it means that nobody knows, leave them.",
             "fix": {"op": "recode", "vars": [v["name"]], "rules": [{"from": "missing", "to": none}, {"from": "else", "to": "copy"}]}, "fix_label": f"Count the gaps as “{none}”"}
+
+
+def gaps_beside(v: dict, rows: int) -> dict | None:
+    """A few answers, and nothing at all for more than a third of the
+    cases, such as K and E for special needs: the gaps may be a group."""
+    stats, label = v.get("stats") or {}, v.get("label") or v["name"]
+    empty = rows - stats.get("valid", rows)
+    if v["type"] != "text" or v.get("missing") or not 2 <= stats.get("distinct", 0) <= 6 or not max(3, rows * 0.35) <= empty:
+        return None
+    return {"kind": "gaps_beside", "variable": v["name"],
+            "text": f"{label} is empty for {empty:,} of the {rows:,} cases, and they are left out here. If empty means none, count the gaps as a group. If it means that nobody knows, leave them.",
+            "fix": {"op": "recode", "vars": [v["name"]], "rules": [{"from": "missing", "to": "None"}, {"from": "else", "to": "copy"}]}, "fix_label": "Count the gaps as “None”"}
 
 
 def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | None:

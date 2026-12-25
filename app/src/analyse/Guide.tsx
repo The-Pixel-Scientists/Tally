@@ -457,6 +457,7 @@ const CAUTION_TITLES: Record<string, string> = {
   numbers_as_text: msg('Numbers stored as text'),
   dates_as_text: msg('Dates stored as text'),
   gaps_or_none: msg('One answer, and gaps'),
+  gaps_beside: msg('Many cases have nothing here'),
   ratings_as_words: msg('Ratings held as words'),
   order_unused: msg('Answers that have an order'),
   studies: msg('Studies that can be put together'),

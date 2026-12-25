@@ -657,6 +657,25 @@ def test_a_rating_is_averaged_by_period_first_and_sales_added_up(files):
     assert first["Rating"]["or"]["fix_label"].startswith("Add up") and first["Rating"]["fills"]["series"] == "Rating_mean"
 
 
+def test_a_few_answers_beside_many_gaps_leave_people_out(study):
+    df = pd.DataFrame({"SEN": ["K", "E", None, None] * 20, "House": ["Red", "Blue", "Red", None] * 20, "Total": np.random.default_rng(2).normal(40, 9, 80).round(2)})
+    s = study(df)
+    (one,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Total"], "groups": ["SEN"]})
+    assert one["kind"] == "gaps_beside" and "empty for 40 of the 80 cases" in one["text"]
+    transforms.apply(s.files, s.meta["id"], "recode", one["fix"])
+    assert set(s.files.read_frame(s.files.read_meta(s.meta["id"]))["SEN"]) == {"K", "E", "None"}
+    assert not chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Total"], "groups": ["House"]})
+
+
+def test_enps_is_told_as_a_net_promoter_score_first(study):
+    rng = np.random.default_rng(4)
+    s = study(pd.DataFrame({"eNPS": rng.integers(0, 11, 90), "Pain": rng.integers(0, 11, 90), "Team": ["A", "B", "C"] * 30}))
+    ids = lambda goal, slots: [x["procedure"] for x in chooser.suggest(s.meta, goal, slots)]
+    assert ids("groups", {"outcome": ["eNPS"], "groups": ["Team"]})[0] == ids("describe", {"vars": ["eNPS"]})[0] == "net_score"
+    pain = ids("groups", {"outcome": ["Pain"], "groups": ["Team"]})
+    assert pain[0] != "net_score" and "net_score" in pain
+
+
 def test_one_word_and_gaps_can_be_two_groups(study):
     df = pd.DataFrame({"Code": (["SAVE10"] + [None] * 3) * 20, "Total": np.random.default_rng(2).normal(40, 9, 80).round(2)})
     s = study(df)
