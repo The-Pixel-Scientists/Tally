@@ -86,6 +86,21 @@ ESR < 20;ESR > 20
 Q1 (lowest);Q2;Q3;Q4 (highest)
 Low (0-3);Medium (4-6);High (7-10)
 -5 to 0;0 to 5;5 to 10
+Working below;Working towards;Working at;Greater depth
+Emerging;Developing;Secure;Mastery
+Routine;Soon;Urgent;Emergency
+Lower class;Working class;Middle class;Upper class
+R;O;F;A;D
+Rare;Occasional;Frequent;Abundant;Dominant
+Won't have;Could have;Should have;Must have
+Trivial;Minor;Major;Critical;Blocker
+Beginner;Elementary;Pre-intermediate;Intermediate;Upper-intermediate;Advanced
+Junior;Mid-level;Senior;Lead;Principal
+Getting worse;Staying the same;Getting better
+Lowest quintile;Second quintile;Middle quintile;Fourth quintile;Highest quintile
+Most deprived;2;3;4;Least deprived
+Lost;Drew;Won
+L;D;W
 """.strip().splitlines()])
 def test_the_words_say_their_order(scale):
     words = scale.split(";")

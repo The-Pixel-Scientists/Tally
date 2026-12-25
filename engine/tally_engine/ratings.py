@@ -79,7 +79,13 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "novice;advanced beginner;competent;proficient;expert",
     "not met;partly met|partially met|nearly met;met|fully met;exceeded",
     "none;partial|partly|in part;full|fully|complete",
-    "complete beginner;beginner|novice;elementary;intermediate;upper intermediate;advanced;expert|fluent|native",
+    "complete beginner;beginner|novice;elementary;pre-intermediate|pre intermediate|lower intermediate;intermediate;upper intermediate|upper-intermediate;advanced;expert|fluent|native|proficient|proficiency",
+    "pre-key stage|well below;below|working below;towards|working towards|working towards expected|wts;at|working at|expected|exs;greater depth|working above|exceeding|gds",
+    "beginning|beginner|entering;emerging;developing;secure|expected;exceeding|mastery|mastered|advanced",
+    "not important|not at all important|unimportant;slightly important|a little important;quite important|fairly important|somewhat important|moderately important;important;very important;extremely important;essential|critical|vital",
+    "unsatisfactory;satisfactory;good;very good;excellent|outstanding",
+    "getting worse|got worse|worsening|declining;staying the same|stayed the same|stable|no change|unchanged|the same|same;getting better|got better|improving|improved",
+    "critical;serious;fair|stable;good",
 )]
 
 # What runs in an order that says nothing of when, and that nobody would average.
@@ -90,6 +96,18 @@ RANKS = [[[text_key(w) for w in step.split("|")] for step in rank.split(";")] fo
     "free;basic|starter;standard|plus;premium|pro|professional;enterprise",
     "freshman;sophomore;junior;senior",
     "trainee|apprentice|intern;junior|entry level|entry-level;mid|mid-level|mid level|middle|intermediate;senior;lead|principal;manager;director",
+    "junior;mid|mid-level|mid level;senior;lead|team lead;principal|staff;head;director",
+    "assistant;officer|associate;senior officer;manager|team manager;senior manager;head|head of department|head of service;director;chief executive",
+    "routine|non-urgent|non urgent|not urgent;soon;urgent;emergency|immediate",
+    "lower class;working class;lower middle class;middle class;upper middle class;upper class",
+    "micro;small;medium|medium-sized|mid-sized;large;enterprise|very large",
+    "very rare;rare|scarce|uncommon;occasional;frequent;common;abundant;dominant|very common|superabundant",
+    "won't have|won't|would|would have;could have|could;should have|should;must have|must",
+    "trivial|cosmetic;low;minor;normal|medium;major;high;critical;blocker",
+    "entry level|entry;level 1;level 2;level 3;level 4;level 5;level 6;level 7;level 8",
+    "down|fell|falling;same|the same|no change|level|flat|unchanged|stable;up|rose|rising", "lost|loss|lose|defeat|l;drawn|draw|drew|tie|tied|d;won|win|victory|w",
+    "under target|below target;on target|at target;over target|above target", "late;on time|on-time;early", "detractor|detractors;passive|passives;promoter|promoters",
+    "lowest|poorest|bottom;second;middle|third;fourth;highest|richest|top", "poorest;poorer;middle;richer;richest",
     "first|1st|first class|1st class|first class honours;2:1|2.1|2i|upper second|upper second class;2:2|2.2|2ii|lower second|lower second class;third|3rd|third class|3rd class;pass|ordinary;fail|failed",
     "none|no education|no formal education|no schooling|no qualifications|no qualification|no formal qualifications;some primary;primary|primary school|primary education|elementary|elementary school|elementary education;"
     "less than high school|did not finish high school|some high school|some secondary|lower secondary|middle school|incomplete secondary;"
@@ -273,6 +291,21 @@ def _on_a_list(plain: dict[str, str], lists) -> dict[str, float] | None:
                     return found
                 same = same or found
     return same
+
+
+def _between_ends(said: dict[str, str]) -> dict[str, float] | None:
+    """Most deprived, 2, 3, 4 and Least deprived, where 1 is the most."""
+    ends = {w: m for w, p in said.items() if (m := re.fullmatch(r"(most|least) (\w+)", p))}
+    if len(ends) != 2 or len({m[1] for m in ends.values()}) < 2 or len({m[2] for m in ends.values()}) > 1 or len(said) < 4 or not all(p.isdigit() for w, p in said.items() if w not in ends):
+        return None
+    return {w: (0.0 if ends[w][1] == "most" else float("inf")) if w in ends else float(p) for w, p in said.items()}
+
+
+def _dafor(said: dict[str, str]) -> dict[str, float] | None:
+    """How much of a plant there is, as ecologists write it: Rare, Occasional,
+    Frequent, Common, Abundant, Dominant or Superabundant. O is no grade."""
+    letters = set(said.values())
+    return {w: float("rofcads".index(p)) for w, p in said.items()} if len(letters) > 2 and {"o", "f"} <= letters <= set("rofcads") else None
 
 
 def _marks(said: dict[str, str]) -> dict[str, float] | None:
@@ -495,7 +528,7 @@ def _order(words: tuple[str, ...]) -> Order | None:
     if at is None:
         plain = {w: text_key(w) for w in steps}
         turn = _in_turn(steps)
-        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _marks(plain) or _romans(plain)
+        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _dafor(plain) or _between_ends(plain) or _marks(plain) or _romans(plain)
         turn = turn or rank
         return Order(tuple(sorted(steps, key=turn.get)), beside, False, all(_LED.match(text_key(w)) for w in steps), bool(rank)) if turn and len(set(turn.values())) == len(steps) else None
     if len(set(at.values())) < len(steps) or steps_say_little(steps, bands):
