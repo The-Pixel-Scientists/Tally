@@ -38,7 +38,8 @@ Several files can be opened at once, by choosing them all or dropping them on th
 window. Where they have the same headings, such as an export for each month,
 Tally offers to **put them together** as one new file, with a variable that says
 which file each case is from. Files with labelled answers, such as two waves of a
-survey, are better added with **Add cases**, which lines their answers up.
+survey, are better joined with **Add cases or variables from another file**, which lines
+their answers up.
 
 An R file (.rds, or .RData with several data frames to choose from) brings its
 data frames. A factor's answers keep their order, and labels and missing codes
