@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amounts, layout, memory, parted, published, readers, sheets, textfiles
+from . import amounts, layout, legend, memory, parted, published, readers, sheets, textfiles
 from .storage import Busy, now
 
 UPLOAD_LIMIT = memory.upload_limit()     # set from this computer's memory (memory.py)
@@ -1183,6 +1183,9 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem(f"That file has {df.shape[1]:,} columns; Tally takes up to {MAX_VARIABLES:,}.")
     if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known, sep)):
         details["notes"] = [*(details.get("notes") or []), *figures]
+    df, legends = legend.read(df, known)
+    if legends:
+        details["notes"] = [*(details.get("notes") or []), *legends]
     if known and (twice := textfiles.again_note(df, known)):
         details["notes"] = [*(details.get("notes") or []), *twice]
     return df, known, details

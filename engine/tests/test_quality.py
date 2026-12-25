@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from conftest import Study
+
 from tally_engine import quality, transforms
 from tally_engine.datasets import build_variables, tidy_frame
 from test_engine import ME, client, upload  # noqa: F401  (client is a fixture)
@@ -279,7 +281,7 @@ def test_one_word_among_many_numbers_however_often():
                        "code": some(["x"], 2)[:40]})
     df["code"] = ["x" if i % 2 else str(i % 3) for i in range(40)]
     got = run(df)["numbers_as_text"]
-    assert names(got) == ["maths", "boat"] and got["vars"][0]["note"] == "every value but “abs”"
+    assert names(got) == ["maths", "boat"] and got["vars"][0]["note"] == "every value but “abs” (20 cases)"
 
 
 def test_each_remedy_puts_its_finding_right_and_can_be_undone(client):
@@ -521,7 +523,7 @@ def test_none_is_the_lowest_step_of_a_scale(study):
     found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
     assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"]
     assert [v["name"] for v in found["ratings_as_words"]["vars"]] == ["reaction"]
-    assert [(v["name"], v["note"]) for v in found["numbers_as_text"]["vars"]] == [("Days_lost", "every value but “TBC”")]
+    assert [(v["name"], v["note"]) for v in found["numbers_as_text"]["vars"]] == [("Days_lost", "every value but “TBC” (6 cases)")]
 
 
 def test_a_code_that_begins_with_figures_is_no_number_and_what_reads_as_one_still_does():
@@ -586,3 +588,11 @@ def test_the_low_end_of_a_scale_is_not_marked_as_no_answer():
     worse = said(-1, 0, 1)
     assert "one end of a scale" in worse["vars"][0]["note"] and not worse.get("fix"), "said, and not done for them in one press"
     assert run(pd.DataFrame({"q": np.array([0, 1] * 60 + [-1], float)}))["no_answer_codes"]["fix"]
+
+
+def test_heights_in_metres_and_centimetres(files):
+    s = Study(files, pd.DataFrame({"Height": [172.0, 1.68, 181, 165, 1.9, 177] * 5, "Length": [172.0, 1.68, 181, 165, 1.9, 177] * 5}))
+    (said,) = [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "two_units"]
+    assert said["fix"]["label"] == "Put them all in centimetres" and [v["name"] for v in said["vars"]] == ["Height"]
+    meta = transforms.apply(files, s.meta["id"], said["fix"]["op"], said["fix"]["args"])["meta"]
+    assert files.read_frame(meta)["Height"].tolist()[:5] == [172, 168, 181, 165, 190]

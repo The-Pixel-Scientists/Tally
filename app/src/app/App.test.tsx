@@ -666,6 +666,25 @@ describe('Tally', () => {
     expect(await screen.findByRole('region', { name: /t-test/i })).toBeTruthy();
   });
 
+  it('counts the cases a filter leaves when it looks at the variables', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const held = structuredClone(recording) as unknown as Recording;
+    held.file.filter = { expr: 'gender = 1' };
+    const engine = recordedEngine(held);
+    vi.spyOn(engine, 'inUse').mockImplementation(async (_id, vars) => ({ rows: 37, variables: Object.fromEntries(vars.map((n) => [n, { valid: 35, distinct: 21 }])) }));
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Describe my data/ }));
+    await user.click(screen.getByRole('button', { name: /^Add a variable to Variables/ }));
+    await user.keyboard('score{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    expect(await screen.findByText(/of the 37 cases it leaves/)).toBeTruthy();
+    expect(screen.getByText('Answers').nextElementSibling?.textContent).toBe('35');
+    expect(screen.getByText('Missing').nextElementSibling?.textContent).toBe('2');
+  });
+
   it('goes on with another question when that is the one the variables fit', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');

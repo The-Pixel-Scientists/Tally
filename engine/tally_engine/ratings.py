@@ -26,6 +26,13 @@ MOST_IN_TURN = 1200     # and as many months as anyone has
 # Answers that stand beside a scale and not on it.
 NO_ANSWER = re.compile(r"^(i )?(do not|don'?t|dont|didn'?t|did not) (know|remember|recall)|\bdk\b|\brefuse|^(not applicable|not relevant|does not apply|doesn'?t apply|n[/ ]?a|n\.a\.)\b|no answer|no response|no opinion|prefer not|rather not|^missing|not stated|not asked|^(unknown|unspecified|undisclosed|not (known|recorded|given|provided|specified|disclosed|reported|available))$|"
                        r"^(i'?m |i am )?(not sure|unsure)|^(can'?t|cannot|could not|couldn'?t) (say|choose|decide|remember)|^(-+|\.+|\?+|null|nan|nil)$")
+
+
+def no_answer(word) -> bool:
+    """Whether a label says that there was no answer: Don't know, Refused."""
+    return bool(NO_ANSWER.search(text_key(word)))
+
+
 NEUTRAL = re.compile(r"^(neither|neutral|undecided|mixed|in between|unchanged|(about |much |roughly )?(the )?same|(about |stayed )?(the )?same|no (change|difference)|medium|moderate|average|middling)\b")
 
 # "My child has not been bullied", beside Strongly agree and the rest: no answer to how much, though a question of its own might be asked of it.
@@ -60,10 +67,12 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "less than once a week|less than weekly;weekly|once a week|every week;two or three times a week|2-3 times a week|a few times a week|several times a week;most days|almost every day|nearly every day;daily|once a day|every day;several times a day|more than once a day|many times a day",
     "not at all;several days;more than half the days;nearly every day",
     "😡|😠|🤬;🙁|☹|☹️|😞|😟|😢|😕;😐|😑;🙂|😊|☺|☺️;😀|😃|😄|😁|😍",
-    "terrible|awful|dreadful;extremely poor|extremely bad;very poor|very bad;poor|bad;below average;fair|average|ok|okay|acceptable|adequate|satisfactory|so-so|neither good nor bad|neither good nor poor|neutral;above average;good;very good;excellent|outstanding|extremely good|exceptional",
+    "worst;terrible|awful|dreadful|horrible;extremely poor|extremely bad;very poor|very bad;poor|bad;below average;fair|average|ok|okay|acceptable|adequate|satisfactory|so-so|neither good nor bad|neither good nor poor|neutral;above average;good;very good|great|really good;excellent|outstanding|extremely good|exceptional|brilliant|amazing|fantastic;best",
+    "hated it|hate it|hated|hate;didn't like it|did not like it|disliked it|dislike it|disliked;it was ok|it was okay|ok|okay|it was alright|neutral|indifferent;liked it|like it|liked;really liked it;loved it|love it|loved|love",
+    "no pain|no pain at all|none;mild|mild pain;moderate|moderate pain;severe|severe pain;very severe|very severe pain;worst pain|worst|worst pain imaginable|worst possible pain|worst imaginable|worst possible|worst imaginable pain|extreme pain",
     "not at all|none|nothing|none at all;hardly any|very little|hardly at all;a little|slightly|a small amount|a little bit|not very much|not much|to a small extent;some|somewhat|to some extent;a moderate amount|moderately|to a moderate extent;a fair amount|quite a bit|quite a lot;"
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",
-    "definitely not|definitely no|definitely would not|definitely will not|definitely won't;probably not|probably no|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps;probably|probably yes|probably would|probably will;definitely|definitely yes|definitely would|definitely will",
+    "definitely not|no way|definitely no|definitely would not|definitely will not|definitely won't;probably not|probably no|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps;probably|probably yes|probably would|probably will;definitely|definitely yes|definitely would|definitely will",
     "no;partly|to some extent|somewhat|sometimes|maybe|in part;yes",
     "none|none of them|none of it;hardly any|very few|almost none;a few|few|a little|a minority;some|some of them|some of it;half|about half|around half;most|most of them|most of it|a majority;nearly all|almost all;all|all of them|all of it|everyone",
     "none|nil|no|no risk;very low;low;medium|med|moderate|average|middle|mid;high;very high;extreme|critical",

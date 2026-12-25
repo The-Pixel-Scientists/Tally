@@ -1760,6 +1760,7 @@ def as_numbers(meta, df, o):
     if not names and not (asked and all(_vars(meta)[n]["type"] == "number" for n in asked)):          # numbers already, as the file opens now, are left so
         raise Problem("Choose the text variables to read as numbers.")
     out, known, lost, past, abroad, by_hand = df.copy(), {}, 0, collections.Counter(), "", collections.Counter()
+    empty: list[str] = []
     about = {n: f"{_vars(meta)[n].get('label') or ''} {n}" for n in names}
     plain = {n: to_numbers(df[n]) for n in names}
     amount = {n: got for n in names if plain[n].notna().sum() < df[n].notna().sum() and (got := as_amounts(df[n], about[n])) is not None and got[0].notna().sum() > plain[n].notna().sum()}
@@ -1799,13 +1800,19 @@ def as_numbers(meta, df, o):
         read = lambda t: codes.get(t, _value(t))
         marked = [v for v in (read(t) for t in missing_codes_of(var)) if isinstance(v, float)]
         labels = {code_key(v): label for v, label in ((read(k), label) for k, label in (var.get("values") or {}).items()) if isinstance(v, float)}
+        if nums.isna().all() and (df[n].notna() & ~missing_mask(df[n], _vars(meta)[n])).any():
+            empty.append(var.get("label") or n)             # words, every one: a column of gaps would be all that is left of it
+            continue
         lost += int((nums.isna() & df[n].notna()).sum())
         out[n] = nums
         var.update({"type": "number", "missing": list(dict.fromkeys(marked)), "values": labels})
         var.pop("measure", None)
         var.pop("decimals", None)
         known[n] = var
-    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" {sum(by_hand.values()):,} answer{'s' if sum(by_hand.values()) != 1 else ''} typed as people say them, such as “{by_hand.most_common(1)[0][0]}”, {'are' if sum(by_hand.values()) != 1 else 'is'} read as near as can be." if by_hand else "") + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
+    if empty and len(empty) == len(names):
+        raise Problem(f"None of the answers to {empty[0]} is a number, so it is left as it is." if len(empty) == 1 else "None of the answers to these is a number, so they are left as they are.")
+    now = len(names) - len(empty)
+    return {"df": out, "known": known, "say": f"{now:,} variable{'s' if now != 1 else ''} now read as numbers.{abroad}" + (f" {' and '.join(empty[:3])}{f' and {len(empty) - 3} more' if len(empty) > 3 else ''} {'has' if len(empty) == 1 else 'have'} no numbers in {'it' if len(empty) == 1 else 'them'}, and {'is' if len(empty) == 1 else 'are'} left as {'it was' if len(empty) == 1 else 'they were'}." if empty else "") + (f" {sum(by_hand.values()):,} answer{'s' if sum(by_hand.values()) != 1 else ''} typed as people say them, such as “{by_hand.most_common(1)[0][0]}”, {'are' if sum(by_hand.values()) != 1 else 'is'} read as near as can be." if by_hand else "") + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
 
 
 def as_dates(meta, df, o):
@@ -1854,9 +1861,9 @@ def split_pair(meta, df, o):
         dated = textfiles.two_dates(typed)
         halves = dated or amounts.two_readings(typed, f"{label} {n}")
         if halves is None:
-            raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, such as 120/80 or 2-1.")
+            raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, or the second in brackets, such as 120/80, 2-1 or 4.5 (120).")
         taken = {c.lower() for c in out.columns}
-        for i, what in enumerate(("from", "to") if dated else amounts.two_names(f"{label} {n}", info)):
+        for i, what in enumerate(("from", "to") if dated else amounts.two_names(f"{label} {n}", info, typed)):
             stem = f"{n[:50]}_{what.split()[0]}"
             new = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
             out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("datetime64[ns]" if dated else "float64"))
@@ -1940,8 +1947,22 @@ def date_groups(meta, df, o):
     """The year, month, week and so on that each date falls in, as groups in
     their order. The codes say the period themselves (202503, 20250303), so
     they mean the same in every file, and a later download's too."""
+    if several := o.get("vars"):                    # each of them the same way, as the data check asks
+        made = []
+        for n in several:
+            step = date_groups({**meta, "variables": [*meta["variables"], *({"name": x, "type": "number"} for m in made for x in m["known"])]}, df, {"var": n, "by": o.get("by")})
+            df = step["df"]
+            made.append(step)
+        return {"df": df, "known": {k: v for m in made for k, v in m["known"].items()}, "say": " ".join(m["say"] for m in made)}
     n, by = _one(meta, o.get("var")), str(o.get("by") or "month")
     var = _vars(meta)[n]
+    if var["type"] == "text" and by == "year" and (years := textfiles.years_typed(df[n].dropna().unique())):
+        name = free_name(f"{n[:50]}_year", list(df.columns))
+        out = df.copy()
+        out.insert(list(df.columns).index(n) + 1, name, df[n].map(years).astype("float64"))
+        none = int(df[n].notna().sum() - out[name].notna().sum())
+        return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (year)", "measure": "scale"}},
+                "say": f"{name} made: the year in each answer of {var.get('label') or n}, from {out[name].min():.0f} to {out[name].max():.0f}." + (f" {_plural(none, 'answer')} with no year in {'it is' if none == 1 else 'them are'} missing there." if none else "")}
     if var["type"] != "date":
         raise Problem("Choose a date, such as the day someone answered.")
     if by not in DATE_GROUPS:

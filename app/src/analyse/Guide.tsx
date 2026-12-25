@@ -19,7 +19,7 @@ import { useStore } from '../app/store.tsx';
 import type { Guide as GuideState } from '../app/store.tsx';
 import { ChangeDialog } from '../data/ChangeDialog.tsx';
 import { CHANGES } from '../data/changes.ts';
-import type { Caution, Check, Finding, Goal, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
+import type { Caution, Check, Finding, Goal, InUse, Measure, OptionValue, Slot, Suggestion, Variable } from '../engine/types.ts';
 import { Icon, MeasureIcon, useMeasureWords, modKey } from '../ui/icons.tsx';
 import { WorkspaceHeader } from '../ui/WorkspaceHeader.tsx';
 import { useRemedy } from '../data/CheckView.tsx';
@@ -210,6 +210,7 @@ function Look({ goal }: { goal: Goal }) {
   const remedy = useRemedy();
   const [check, setCheck] = useState<Check | null>(null);
   const warned = useCautions(goal);
+  const inUse = useInUse(goal);
   const dated = warned.some((c) => c.kind === 'time_order' || c.kind === 'date_in_parts');
   // The guide's own warning goes on with the new variables, so the data check does not say it again.
   const saidAbove = warned.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []);
@@ -246,6 +247,7 @@ function Look({ goal }: { goal: Goal }) {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <p className="text-muted">{t('The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.')}</p>
+      {inUse && <p className="text-muted">{t('A filter is on, so what is said here is of the {some} cases it leaves, out of {all}.', { some: inUse.rows.toLocaleString(locale()), all: file.rows.toLocaleString(locale()) })}</p>}
       {/* What has to be mended comes first, because it is often why the usual test is said not to run. */}
       {together((f) => f.level === 'fix')}
       <Cautions goal={goal} saidBelow={['numbers_as_text', 'ratings_as_words']} />
@@ -259,9 +261,10 @@ function Look({ goal }: { goal: Goal }) {
       <ul className="flex flex-col gap-3">
         {variables.map((v) => {
           const findings = found.filter((f) => !shared.includes(f) && f.vars.some((x) => x.name === v.name));
-          const said = v.stats && counted(v);
-          const valid = said?.valid ?? file.rows;
-          const gone = file.rows - valid;
+          const said = inUse?.variables[v.name] ?? (v.stats && counted(v));
+          const rows = inUse?.rows ?? file.rows;
+          const valid = said?.valid ?? rows;
+          const gone = rows - valid;
           const labels = Object.keys(v.values ?? {}).length;
           const into = file.variables.findLast((x) => x.sorted_from?.var === v.name)?.sorted_from?.into;
           const sorted = into === undefined ? [] : file.variables.filter((x) => x.sorted_from?.var === v.name && x.sorted_from.into === into).map((x) => x.name);
@@ -375,6 +378,28 @@ function useSuggestions(goal: Goal): { found: Suggestion[] | null; wrong: string
   return { found, wrong, again: () => setTries((n) => n + 1) };
 }
 
+/** With a filter on, the counts of the cases it leaves: the tests are of those, and not of the whole file. */
+function useInUse(goal: Goal): InUse | null {
+  const { engine, file, guide } = useStore();
+  const [found, setFound] = useState<InUse | null>(null);
+  const names = chosenNames(goal, guide.slots);
+  const key = JSON.stringify([names, file?.id, fileVersion(file)]);
+  useEffect(() => {
+    if (!engine || !file?.filter?.expr || !names.length) return setFound(null);
+    let live = true;
+    engine.inUse(file.id, names).then(
+      (c) => live && setFound(c),
+      () => live && setFound(null),
+    );
+    return () => {
+      live = false;
+    };
+    // The key holds everything the answer depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return found;
+}
+
 /** Warnings about the chosen variables taken together, read again whenever the variables or the file change. */
 function useCautions(goal: Goal): Caution[] {
   const { engine, file, guide } = useStore();
@@ -397,7 +422,7 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', for_everybody: 'for_everybody', period_dates: 'period_dates' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -414,6 +439,7 @@ const CAUTION_TITLES: Record<string, string> = {
   date_of_birth: msg('A date of birth, not an age'),
   dates_apart: msg('A date, day by day'),
   dates_to_time: msg('A date where a length of time is needed'),
+  no_answer_codes: msg('A code for no answer, counted as a number'),
   numbers_as_text: msg('Numbers stored as text'),
   dates_as_text: msg('Dates stored as text'),
   gaps_or_none: msg('One answer, and gaps'),
@@ -421,6 +447,7 @@ const CAUTION_TITLES: Record<string, string> = {
   two_readings: msg('Two numbers in one answer'),
   clock_hours: msg('A time of day'),
   period_dates: msg('Two dates in one answer'),
+  years_typed: msg('Dates typed in different ways'),
   several_in_a_cell: msg('Several answers in one cell'),
   counted_in_words: msg('How many of each, in one cell'),
   several_a_period: msg('More than one row for a period'),

@@ -30,10 +30,10 @@ from collections import OrderedDict
 
 from . import amounts, counted
 from .textfiles import a_count, amounts_to_add
-from .textfiles import two_dates as periods_from_to
+from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
-from .ratings import ends_in_words
+from .ratings import ends_in_words, in_order
 from .results import in_a_line
 
 
@@ -223,7 +223,8 @@ def cases_worked_on(files, meta: dict) -> float:
 def as_in_use(files, meta: dict, slots: dict) -> dict:
     """The file's description, with what is said of the chosen variables
     counted on the cases in use. Once the rows for Persons are set aside, Sex
-    has two groups and not three, and a different test fits."""
+    has two groups and not three, and a different test fits. What is said of
+    the others is still of the whole file, so rows_in_file goes with it."""""
     if not ((meta or {}).get("filter") or {}).get("expr"):
         return meta
     from . import repeats
@@ -244,7 +245,17 @@ def as_in_use(files, meta: dict, slots: dict) -> dict:
             count_answers(v)
             says(v, frame[v["name"]])
         out.append(v)
-    return {**meta, "variables": out}
+    return {**meta, "variables": out, "rows": len(frame), "rows_in_file": meta.get("rows")}
+
+
+def counts_in_use(files, meta: dict, names: list[str]) -> dict | None:
+    """What the guide's look at the variables shows with a filter on: the
+    cases left, and each variable's answers among them. None with no filter."""
+    now = as_in_use(files, meta, {"vars": names})
+    if now is meta:
+        return None
+    said = {v["name"]: v["stats"].get("said") or v["stats"] for v in now["variables"] if v["name"] in names}
+    return {"rows": now["rows"], "variables": {n: {"valid": s["valid"], "distinct": s["distinct"]} for n, s in said.items()}}
 
 
 def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
@@ -833,7 +844,7 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             if n not in variables or n in names:
                 continue
             names.append(n)
-            said = "" if r["id"] == "time" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
+            said = "" if r["id"] == "time" and goal != "survival" or goal in ("population", "missing") or to_be_cut(variables[n], r["id"], goal) else case_number(variables[n], r["id"], goal, [variables[x] for x in given if x != n and x in variables])
             grouped = r["id"] in (*GROUP_ROLES, "allow") and (variables[n].get("stats") or {}).get("distinct", 0) <= 12          # 0, 100 and 200 kg to the hectare are the groups that were wanted
             words = said_in_words(files, meta, variables[n], r["id"] not in (*GROUP_ROLES, "time")) if goal not in ("population", "missing") and not grouped else None
             if words:
@@ -880,6 +891,10 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal == "survival" and (one := two_dates(files, meta, variables, slots)) or goal in ("groups", "predict") and (one := how_long(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
+    if goal not in ("population", "plan") and (one := codes_for_none(files, meta, [variables[n] for r in roles if r["id"] not in (*GROUP_ROLES, "event") for n in dict.fromkeys(as_list(slots.get(r["id"]))) if n in variables and (goal != "describe" or variables[n].get("measure") == "scale")])):
+        numbered.insert(0, one)
+    if goal == "predict" and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+        numbered.append(one)
     out = dates + bands + numbered + out_of + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
@@ -926,7 +941,7 @@ def time_order(files, meta: dict, slots: dict) -> dict | None:
         return None
     from .ratings import MOST_IN_TURN, in_order
 
-    rows, found = int(meta.get("rows") or 0), []
+    rows, found = int(meta.get("rows_in_file") or meta.get("rows") or 0), []
     for v in meta["variables"]:
         held = v.get("stats") or {}
         if v["name"] in as_list(slots["series"]) or (held.get("valid") or 0) < rows or (held.get("distinct") or 0) < FEW_PERIODS:
@@ -1201,12 +1216,17 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
                 "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",
                 "fix": {"op": "clock_hours", "vars": [v["name"]]}, "fix_label": f"Make {label} a number of hours"}
     if pairs:
-        first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]])
+        first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]], list(pairs))
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
-                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second} is beside it in the file.",
+                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second if second != 'bracketed' else 'one in brackets'} is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
+    if not found and (years := years_typed(answers.dropna().unique())) and in_order(tuple(answers.dropna().unique())) is None:
+        into = free_name(f"{v['name'][:50]}_year", [x["name"] for x in meta["variables"]])
+        return {"kind": "years_typed", "variable": v["name"], "becomes": into,
+                "text": f"{label} says when something was in different ways, such as {' and '.join(f'“{a}”' for a in list(years)[:2])}, so as words it is in no order. The year is what all of them say. {into} is used here, and the answers as typed are kept.",
+                "fix": {"op": "date_groups", "vars": [v["name"]], "by": "year"}, "fix_label": f"Use the year in {label}"}
     if not found and (dated := quality.beside_words(v["name"], answers)):
         return {"kind": "dates_as_text", "variable": v["name"],
                 "text": f"{label} holds dates, with {' or '.join(f'“{w}”' for w in dated[2][:3])} where some would be, so it is stored as text and each date is a group of its own. Read as dates, they can be grouped by month or counted between.",
@@ -1680,6 +1700,28 @@ def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[
     return [] if one is None else [{"kind": "ratings_as_words", "text": one["detail"], "fix": {"op": one["fix"]["op"], **one["fix"]["args"]}, "fix_label": one["fix"]["label"]}]
 
 
+def codes_for_none(files, meta: dict, these: list[dict]) -> dict | None:
+    """99 for refused, or -9 for not applicable, among numbers that are to be
+    averaged. The data check says so of the whole file; whoever went by it
+    had an average pain, out of ten, of 30."""
+    from . import quality
+
+    these = [v for v in these if v["type"] == "number" and v.get("measure") != "nominal"]
+    try:
+        found = quality._variables(quality.Columns.of(files.read_frame(meta, [v["name"] for v in these])), meta, these) if these else []
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    one = next((f for f in found if f["id"] == "no_answer_codes" and f.get("fix")), None)
+    if one is None:
+        return None
+    held, items = {v["name"]: v for v in these}, one["fix"]["args"]["items"]
+    first, codes = held[items[0]["name"]], items[0]["codes"]
+    said = [f"{c:g} (“{word}”)" if (word := (first.get("values") or {}).get(f"{c:g}")) else f"{c:g}" for c in codes[:3]]
+    more = f", and so {'does' if len(items) == 2 else 'do'} {' and '.join(held[i['name']].get('label') or i['name'] for i in items[1:3])}{f' and {len(items) - 3} more' if len(items) > 3 else ''}" if len(items) > 1 else ""
+    return {"kind": "no_answer_codes", "variable": first["name"], "text": f"{first.get('label') or first['name']} has {' and '.join(said)} where there was no answer{more}. As it is, that counts as an amount like any other, and pulls the average and every test with it.",
+            "fix": {"op": "missing_codes", "items": items}, "fix_label": "Mark it as missing" if len(items) == 1 and len(codes) == 1 else "Mark them as missing"}
+
+
 GROUP_ROLES = ("groups", "by", "cluster")
 MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says little
 
@@ -1688,6 +1730,8 @@ _KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barc
 
 
 _AN_ID = re.compile(r"(^|[^a-zA-Z])([Ii][Dd]|uuid|guid|UUID|GUID)$|[a-z]ID$")              # PatientID, and not Covid
+# The number of a thing there are many cases of, which nobody has more or less of: School no, Store number, Ward code
+_NUMBER_OF_ONE = re.compile(r"(^|[^a-z])(school|store|shop|branch|site|ward|team|staff|employee|customer|client|account|patient|subject|participant|pupil|student|member|household|family|region|area|district|product|item|project|course|teacher|class|room|route|dept|department|cost cent(re|er)|supplier|practice|hospital|station) ?(no|nr|num|number|code|ref)$", re.I)
 MOST_IDS = 12           # up to so many, an ID in numbers may be groups
 
 
@@ -1705,8 +1749,10 @@ def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) 
     stats, name = v.get("stats") or {}, v.get("label") or v["name"]
     stats = stats.get("said") or stats
     valid, distinct = stats.get("valid", 0), stats.get("distinct", 0)
-    if v["type"] == "number" and _AN_ID.search(name.replace("_", " ").rstrip("?:. ")) and not v.get("decimals") and role_id not in (*GROUP_ROLES, "allow") and distinct > MOST_IDS:
-        return f"{name} says which one each case is of, and its numbers are only names. An average of it, or a link with it, would mean nothing."
+    known_by = next((x for x in (name, v["name"]) if _AN_ID.search(x.replace("_", " ").rstrip("?:. ")) or distinct < 0.9 * valid and _NUMBER_OF_ONE.search(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", x.replace("_", " ").rstrip("?:. ")))), None)
+    if v["type"] == "number" and known_by and not v.get("decimals") and role_id not in (*GROUP_ROLES, "allow") and distinct > MOST_IDS:
+        return f"{name} says which one each case is of, and its numbers are only names. An average of it, or a link with it, would mean nothing." + (
+            " To allow for which one each case is of, choose it under “Cases come in clusters of” instead." if role_id == "predictors" and distinct < 0.5 * valid else "")
     if valid < MOST_LIKE_NUMBERS or distinct < 0.9 * valid:
         return ""
     every = f"a different value for {'' if distinct == valid else 'nearly '}every case"

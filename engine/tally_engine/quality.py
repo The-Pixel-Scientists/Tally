@@ -35,12 +35,12 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
-from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates
+from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, days_of_no_year, span_of, two_dates, years_typed
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_many, split_cells
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 25
+RULES = 26
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -104,7 +104,7 @@ _EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}
 
 
 # Most words are told from a number by their first letter, and most codes by what follows their first figures: 7382-38, 12A, 3/4.
-_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d½¼¾⅓⅔⅛⅜⅝⅞]")
+_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d½¼¾⅓⅔⅛⅜⅝⅞]|(?:GBP|EUR|USD|US\$)\s*\d")
 
 
 _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks write it, and (£5.00) as accountants do
@@ -113,7 +113,7 @@ _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks writ
 def _bare(text) -> str:
     """A number as typed, less its currency sign, percent sign and spaces,
     with brackets or a typeset minus made an ordinary minus."""
-    text = amounts.parts_as_decimals(str(text))
+    text = amounts.with_signs(amounts.parts_as_decimals(str(text)))
     parts = text.split()
     if len(parts) > 1 and all(p.isdigit() for p in parts) and (len(parts[0]) > 3 or parts[0][0] == "0" or any(len(p) != 3 for p in parts[1:])):          # 943 476 5919 is a number to be known by, and 07700 900123 one to ring
         return str(text)
@@ -171,7 +171,8 @@ def as_amounts(series: pd.Series, label: str = "") -> tuple[pd.Series, str] | No
     cases = cases[~cases.map(text_key).isin(NO_ANSWER_TEXT)]
     counts = cases.value_counts()
     found = amounts.read(counts.index, label) if len(cases) else None
-    if found is None or counts[counts.index.isin(found[0])].sum() < AMOUNTS * (len(cases) - counts[counts.index.isin(amounts.without_a_time(counts.index, found[1]))].sum()):
+    apart = found and amounts.without_a_time(counts.index, found[1]) | _said_instead(list(counts.index), counts.tolist(), range(len(counts)), found[0], counts[counts.index.isin(found[0])].sum() / len(cases))
+    if found is None or counts[counts.index.isin(found[0])].sum() < AMOUNTS * (len(cases) - counts[counts.index.isin(apart)].sum()):
         return None
     return pd.Series([found[0].get(str(v), np.nan) if v is not None and v == v else np.nan for v in series], index=series.index, dtype="float64"), found[1]
 
@@ -219,7 +220,7 @@ def nil_is_nought(answers) -> bool:
     return read is not None and len(read[0]) >= 0.9 * len(others)
 
 
-_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing"}
+_FREE = {"free", "no charge", "free of charge", "foc", "gratis", "complimentary", "nothing", "waived", "no fee", "no fine"}
 
 
 def words_for_nought(answers) -> set[str]:
@@ -632,6 +633,25 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     return sorted(found)
 
 
+_HEIGHT = re.compile(r"(?<![a-z])(heights?|how tall|stature)(?![a-z])", re.I)
+
+
+def in_two_units(said: str, s: pd.Series) -> pd.Series | None:
+    """Which heights are in metres, where people gave 1.72 and 172 to the
+    same question. None for any other column."""
+    if not _HEIGHT.search(said.replace("_", " ")) or not len(s):
+        return None
+    metres, centimetres = s.between(1.1, 2.3), s.between(110, 230)
+    return metres if metres.sum() >= 2 and centimetres.sum() >= 2 and (metres | centimetres).all() else None
+
+
+def _said_instead(spell: list[str], cases: list[int], real_at: list[int], read: dict, share: float) -> set[str]:
+    """“died” for a few of the plants where the rest have 10.2cm: a word or
+    two that come up again and again, and are no amount."""
+    left = [i for i in real_at if spell[i] not in read]
+    return {spell[i] for i in left} if share >= 0.6 and len(left) <= 2 and all(cases[i] > 2 and not any(c.isdigit() for c in spell[i]) for i in left) else set()
+
+
 def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
     """Whether a variable held as text is a number to a person ("£1,250"), by
     the rule the check goes by: its finding, with the fix, or None."""
@@ -652,6 +672,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank, so_many_of = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     no_year: list[dict] = []
+    any_way: list[dict] = []
+    tall: list[dict] = []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -709,8 +731,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 elif not bare and v.get("measure") == "scale" and 2 <= distinct <= FEW_ANSWERS:
                     measured.append({"name": name, "note": ", ".join(str(labels[k]) for k in sorted((code_key(x) for x in seen if code_key(x) in labels), key=float)[:3]) + (" and so on" if distinct > 3 else ""),
                                      "_measure": "nominal" if distinct <= 2 else "ordinal"})
+            in_metres = in_two_units(f"{v.get('label') or ''} {name}", s)
+            if in_metres is not None:
+                tall.append({"name": name, "note": f"{_n(int(in_metres.sum()), 'case')} such as {_show(float(s[in_metres].iloc[0]))}, beside {_n(int((~in_metres).sum()), 'case')} such as {_show(float(s[~in_metres].iloc[0]))}", "_metres": 2 * int(in_metres.sum()) > len(s)})
             # a survey weight is meant to be uneven, and has its own check (_weight)
-            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v, s):
+            elif v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v, s):
                 x = s[~_among(s, found)].to_numpy(dtype="float64") if found else s.to_numpy(dtype="float64")
                 above, below = standing_apart(x), -standing_apart(-x)
                 if len(above) + len(below):
@@ -755,6 +780,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 part_dates.append({"name": name, "note": f"{_list([_show(x) for x in part[2][:3]])}{' and more' if len(part[2]) > 3 else ''} beside {_n(int(part[0].notna().sum()), 'date')}"})
             elif not ok and real >= 3 and (found := days_of_no_year(s)):
                 no_year.append({"name": name, "note": f"such as {_show(spell[real_at[0]])}, read as {span_of(found[0])}", "_year": found[1]})
+            elif len(real_at) > 2 and not any(n.startswith(f"{name[:50]}_year") for n in by_name) and in_order(tuple(spell[i] for i in real_at)) is None and (years := years_typed([spell[i] for i in real_at])):
+                left = [spell[i] for i in real_at if spell[i] not in years]
+                any_way.append({"name": name, "note": f"such as {_list([_show(x) for x in list(years)[:3]])}, from {min(years.values()):.0f} to {max(years.values()):.0f}" + (f", with {_list([_show(x) for x in left[:3]])} missing" if left else "")})
             elif len(real_at) > 2 and (many := so_many([spell[i] for i in real_at])):
                 if not any(n.startswith(f"{name[:32]}_") and n.endswith("_in_all") for n in by_name):
                     like = max(many[0], key=lambda a: (len(many[0][a]) in (2, 3), cases[spell.index(a)]))
@@ -767,9 +795,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and not ok and f"{name[:50]}_from" not in by_name and (ends := two_dates([spell[i] for i in real_at])):
                 like = next(iter(ends))
                 spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
-            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
+            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name, [spell[i] for i in real_at])[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
-                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about, by_name)))}"})
+                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else f' {what}') for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
             elif real and not coded and AMOUNTS * real / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
@@ -777,18 +805,19 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
-            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] == "nil")) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1])))) and covered > ok:
+            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0] or keys[i] == "nil")) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1]) | _said_instead(spell, cases, real_at, read[0], covered / real)))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not amounts.a_guess(a), not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
                 measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
                                     "note": (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")
-                                    + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")})
+                                    + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")
+                                    + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") or amounts.in_units_of_time(about) else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 zero = f"with {', '.join(_show(x) for x in sorted(free))} read as 0" if free else ""
                 money = sorted(set(amounts.currencies(spell).values()))
-                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}{', ' + zero if zero else ''}"})
+                as_text.append({"name": name, "note": f"in {' and '.join(money)}, so a second variable will say which" if money else zero or ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''} ({_n(sum(cases[i] for i in range(len(spell)) if spell[i] in odd), 'case')}){', ' + zero if zero else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
@@ -942,6 +971,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "labelled_measures", "look", "Answers with labels, marked as numbers",
             f"Every value of {_n(len(measured), 'variable')} has a label, so {'it looks' if one else 'they look'} like {'a question' if one else 'questions'} with a few answers. {'It is' if one else 'They are'} marked as {'a number' if one else 'numbers'}, which can be averaged but cannot make the groups of a table or a comparison.",
             measured, fix={"label": f"Make {'it' if one else 'them'} groups of answers", "op": "measures", "args": {"measures": {i["name"]: i["_measure"] for i in measured}}}))
+    for i in tall:                          # one at a time, as each is worked out from itself
+        name, metres = i["name"], i.pop("_metres")
+        out.append(_finding(
+            "two_units", "fix", "Heights in metres and in centimetres",
+            f"{name} has some heights in metres and some in centimetres, and nothing says which is which but their size. An average of the two is the height of nobody.",
+            [i], fix={"label": f"Put them all in {'metres' if metres else 'centimetres'}", "op": "compute",
+                      "args": {"target": name, "expr": f"{name} / 100" if metres else f"{name} * 100", "if": f"{name} > 100" if metres else f"{name} < 3"}}))
     if far:
         far.sort(key=lambda i: -i["_cases"])
         out.append(_finding(
@@ -954,6 +990,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "dates_no_year", "fix", "Dates with no year",
             f"{_n(len(no_year), 'variable')} {'holds' if one else 'hold'} the day and the month and says no year, as Excel shows a date typed without one. As text they are in no order. Tally takes them as the latest that are not still to come. If they are of an earlier year, put the year in the file first.",
             no_year, fix={"label": "Read them as dates", "op": "as_dates", "args": {"vars": [i["name"] for i in no_year], "year": year}}))
+    if any_way:
+        one = len(any_way) == 1
+        out.append(_finding(
+            "years_typed", "fix", "Dates typed in different ways",
+            f"{_n(len(any_way), 'variable')} {'says' if one else 'say'} when something was in whatever way came to mind, some with a day or a month and some with only the year. As text they are in no order. The year is what all of them say. The answers as typed are kept.",
+            any_way, fix={"label": "Make a variable of the year in each", "op": "date_groups", "args": {"vars": [i["name"] for i in any_way], "by": "year"}}))
     if part_dates:
         out.append(_finding(
             "dates_as_text", "fix", "Dates stored as text",

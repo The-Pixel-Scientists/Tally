@@ -49,7 +49,7 @@ import pandas as pd
 from .. import survey
 from ..datasets import Problem, apply_missing, base_of_file, code_key, json_value, missing_mask
 from ..expressions import FormulaError, mask as formula_mask, names_used
-from ..ratings import sort_words
+from ..ratings import in_order, no_answer, sort_words
 from ..results import ENOUGH, Result, resting, stamp_charts, years
 
 FAMILIES = [
@@ -1023,6 +1023,32 @@ def of_years(meta: dict, names: list[str]) -> tuple[float, float] | None:
     return (min(low for low, _ in ends), max(high for _, high in ends)) if ends else None
 
 
+_HOW_FAR = re.compile(r"\b(high(er|est)?|low(er|est)?|averages?|mean|medians?|middle|rises?|falls?|goes up|more|less)\b", re.I)
+
+
+def back_to_front(ctx: Ctx, res: Result, names: list[str]) -> None:
+    """Where 1 is Strongly agree and 5 Strongly disagree, the group with the
+    highest average agrees the least. Said once, under the plain answer."""
+    plain = [b["text"] for b in res.blocks if b.get("plain")]
+    if not any(_HOW_FAR.search(t) for t in plain):
+        return
+    found: dict[tuple, list[str]] = {}
+    for n in dict.fromkeys(names):
+        v = ctx.vars.get(n) or {}
+        if v.get("type") != "number" or v.get("measure") == "nominal" or not v.get("values") or not any(ctx.short(n) in t for t in plain):
+            continue
+        gone = {code_key(c) for c in v.get("missing") or []}
+        named = sorted((float(c), str(w)) for c, w in v["values"].items() if c not in gone and re.fullmatch(r"-?\d+(\.\d+)?", c) and not no_answer(w))
+        turn = in_order(tuple(w for _, w in named)) if len(named) > 1 else None
+        if turn is not None and not turn.beside and turn.steps == tuple(w for _, w in reversed(named)):
+            found.setdefault((named[0], named[-1]), []).append(n)
+    if not found:
+        return
+    ((low, best), (high, worst)), those = max(found.items(), key=lambda x: len(x[1]))
+    these = f"On {ctx.short(those[0])}," if len(those) == 1 else "On these questions," if len(those) > 2 else f"On {ctx.short(those[0])} and {ctx.short(those[1])},"
+    res.plain(f"{these} {high:g} is “{worst}” and {low:g} is “{best}”, so a higher figure is nearer “{worst}”.")
+
+
 def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bool = False, offers: list | None = None) -> dict:
     """Run one analysis and return its result as JSON-ready data. With a
     split on the file, it runs once per group and the results follow one
@@ -1063,6 +1089,8 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
                 if rsketch.strict:
                     raise
                 logging.getLogger(__name__).exception("the R for %s could not be written", proc.id)
+            if c is not None:
+                back_to_front(c, r, shared["beside"])
             if c is not None:                       # first, before any figure they bear on
                 r.blocks[:0] = [{"type": "notice", "level": "warn", "text": t} for t in warned]
             return r
