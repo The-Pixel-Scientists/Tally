@@ -370,6 +370,7 @@ _CODED = re.compile(r"(^|[^a-z])(ids?|codes?|no|nr|num|number|ref|year|yr|date|c
 
 
 _OUT_OF = re.compile(r"(?:(?<!\d)/|\bout of )\s*(?:[2-9]\d|\d{3})\s*[)\]]?\s*$", re.I)         # a mark: Pre-test /20, Score (out of 100)
+_ADDED = re.compile(r"\b(grand |sub ?)?totals?\b|\b(sum|score)\b", re.I)
 _HOW_MANY_LIVE = re.compile(r"\bpopulation\b|\b(?:person|patient|bed)[- _]*(?:years?|days?)\b", re.I)          # however few places there are, and however round the figures
 
 
@@ -400,6 +401,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
     in_a_row = whole and valid.max() - valid.min() + 1 <= distinct * (1.5 if valid.min() in (0, 1) else 1) or whole and valid.min() >= 1900 and valid.max() <= 2100
     if whole and valid.max() > 10 and distinct >= 0.7 * len(valid) and not in_a_row and not _CODED.search(said.replace("_", " ")):
         return "scale"                  # what ten things cost, or how many live in five towns: hardly two the same, and no codes
+    if whole and valid.max() > 20 and distinct >= 5 and not in_a_row and _ADDED.search(said.replace("_", " ")):
+        return "scale"                  # the totals of fourteen teams in a quiz
     if whole and distinct <= 10 and not textfiles.a_count(said) and (valid.max() <= 10 or not re.search("[£$€%]", said) and not textfiles.amounts_to_add(said)):
         return "ordinal"
     return "scale"

@@ -186,8 +186,17 @@ def _likely(way: re.Pattern, answers) -> bool:
     return len(some) < 300 or 2 * sum(bool(way.match(a)) for a in some) >= len(some)
 
 
-def _beside_brackets(answers) -> tuple[dict[str, tuple[float, float]], str] | None:
-    """4.5 (120 reviews), 12 (40%) and 5.3 (1.2): both numbers, and what is in the brackets."""
+_WITH_A_UNIT = re.compile(rf"^({_N})\s?([a-zµμ]{{1,5}})(\s*\(\s*{_N}\s?%\s*\))$", re.I)
+
+
+def _beside_brackets(answers) -> tuple[dict[str, tuple[float, float]], str, str] | None:
+    """4.5 (120 reviews), 12 (40%) and 5.3 (1.2): both numbers, and what is
+    in the brackets. Last, what the first is in where it says so, as in 77g (20%)."""
+    if answers and _WITH_A_UNIT.match(str(next(iter(answers))).strip()) and _likely(_WITH_A_UNIT, answers):
+        bare = {a: m for a in answers if (m := _WITH_A_UNIT.match(str(a).strip()))}
+        if len(units := {m[2] for m in bare.values()}) == 1 and a_unit(next(iter(units))) and len(bare) >= 0.9 * len(answers) and (found := _beside_brackets([f"{m[1]}{m[3]}" for m in bare.values()])):
+            return {a: found[0][said] for a, m in bare.items() if (said := f"{m[1]}{m[3]}") in found[0]}, found[1], next(iter(units))
+        return None
     if not _likely(_IN_BRACKETS, answers):
         return None
     found = {a: m for a in answers if (m := _IN_BRACKETS.match(str(a).strip())) and re.fullmatch(_N, m[1].lstrip("-"))}
@@ -198,7 +207,7 @@ def _beside_brackets(answers) -> tuple[dict[str, tuple[float, float]], str] | No
         return None
     word = max((m[4] or "" for m in found.values()), key=len).lower()
     number = lambda x: (-1 if x.startswith("-") else 1) * _number(x.lstrip("-"))
-    return {a: (number(m[1]), number(m[2])) for a, m in found.items()}, "percent" if word == "%" else word or "bracketed"
+    return {a: (number(m[1]), number(m[2])) for a, m in found.items()}, "percent" if word == "%" else word or "bracketed", ""
 
 
 _WITH_ENDS = re.compile(rf"^(-?{_N})\s?%?\s?[*†‡]{{0,3}}\s*[;,]?\s*[(\[{{]\s*(?:(?:\d\d(?:\.\d+)?\s?%\s?)?(?:ci|cri|iqr|range)?[:,;=]?\s*)(-?{_N})\s?%?\s*(?:to|,|;|–|—|-|\.\.+)\s*(-?{_N})\s?%?\s*[)\]}}]\s?[*†‡]{{0,3}}$", re.I)
@@ -318,7 +327,7 @@ def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
     if times := multiplied(answers, label):
         return times[1]
     if beside := _beside_brackets(answers):
-        return "number" if beside[1] == "percent" else "figure", beside[1]
+        return beside[2] or ("number" if beside[1] == "percent" else "figure"), beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
         said = lambda w: w if w.isupper() else w.lower()
         return (said(both[1]), said(both[2])) if both[1] else (_SIDES[both[3].lower()], _SIDES[both[4].lower()])
@@ -950,6 +959,20 @@ def _on_earth(answers: list[str]):
     return (out, "degrees") if out and (ways <= {"N", "S"} or ways <= {"E", "W"}) else None
 
 
+_LATE = re.compile(r"\b(delays?|late|lateness|punctual\w*|minutes? late|mins? late|behind|variance|on ?time)\b", re.I)
+_SO_LATE = re.compile(r"^([+-]?)\s?(\d{1,3}(?:\.\d+)?)\s?(?:m|mins?|minutes?)?\s?(late|early|behind|ahead|delay(?:ed)?)?$", re.I)
+_ON_TIME = re.compile(r"(right |bang )?on ?time|no delay|rt|punctual", re.I)
+
+
+def _so_late(answers: list[str]):
+    """On time, 12 late, +5 and 3 early, of a train: minutes, below 0 for early."""
+    found = {a: (-1 if m[1] == "-" or (m[3] or "").lower() in ("early", "ahead") else 1) * float(m[2]) for a in answers if (m := _SO_LATE.match(a))}
+    at_nought = [a for a in answers if _ON_TIME.fullmatch(a)]
+    if len(found) < FEWEST or not (at_nought or any(a[-1] in "yYeEdD" for a in found)):
+        return None
+    return found | dict.fromkeys(at_nought, 0.0), "minutes"
+
+
 _A_SHARE = re.compile(r"^(\d[\d,]*)\s*(?:/|of|out of)\s*(\d[\d,]*)\s*(?:\(|=|:|-)?\s*(\d+(?:\.\d+)?)\s?%\)?$", re.I)
 
 
@@ -994,6 +1017,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_pence, *ways)
     if any(_BARE.match(a) for a in plain):
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
+    if _LATE.search(label):
+        ways = (_so_late, *ways)
     if _MILEAGE.search(label):
         ways = (lambda some: (far := _mileage(some)) and (far[0], "km") if re.search(r"\b(km|kms|kilomet\w+)\b", label, re.I) else _mileage(some), *ways)
     if _IN_MILLIONS.search(label):
