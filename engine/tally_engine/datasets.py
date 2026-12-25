@@ -704,9 +704,11 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     (layout.py). above: the rows of the sheet left out so far, from 0."""
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
         return _settled(df), []
-    if book.engine == "calamine":
+    if hasattr(book, "merged"):             # an OpenDocument sheet
+        merged, unanswered = book.merged.get(how["sheet_name"], []), []
+    elif book.engine == "calamine":
         merged = [(top + 1, bottom + 1, left + 1, right + 1) for (top, left), (bottom, right) in book.book.get_sheet_by_name(how["sheet_name"]).merged_cell_ranges or [] if bottom > top]
-        unanswered: list[int] = []
+        unanswered = []
     else:
         with book.book[how["sheet_name"]]._get_source() as f:
             merged, unanswered = layout.looks_in_sheet(f)
@@ -833,22 +835,21 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             df, known, details["notes"] = read.read(), read.known, read.notes
             if named in readers.BOOKS:
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
-        elif ext in ("xlsx", "xlsm", "xls", "xlsb"):
-            details["format"] = "Excel"
+        elif ext in readers.BOOKS:
+            details["format"] = FILE_TYPES[ext]
+            merged = readers.ods_merged(readers.ods_tables(path)) if ext == "ods" else None         # first, as it refuses what is not safe to read
             with pd.ExcelFile(path, engine="openpyxl" if ext in ("xlsx", "xlsm") else "calamine") as book:          # held open, it could not be moved or deleted on Windows
+                if merged is not None:
+                    book.merged = merged
                 details["sheets"] = list(book.sheet_names)
                 use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
                 use = use if use in book.sheet_names else book.sheet_names[0]
                 details.update({"sheet": use, **({"table": use} if asked else {})})
                 df, known, details["notes"] = _read_sheet(book, use)
+            if merged is not None:
+                df = _open_times(df)
         elif ext == "parquet":
             df = pd.read_parquet(path)
-        elif ext == "ods":
-            tables = readers.ods_tables(path)
-            use, asked = _which(table, _sheets([(name, True, rows) for name, rows in readers.ods_tops(tables)]), "sheet") if table or not sheet else (sheet, False)
-            df, more = readers.read_ods(tables, use)
-            df = _settled(df)
-            details.update({**more, **({"table": use} if asked else {})})
         elif ext in ("rds", "rdata", "rda"):
             from . import rfiles                    # as the snapshot's reader, below: not carried into a downloaded script
 
@@ -899,7 +900,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
     except Exception as e:  # a damaged or mislabelled file
         raise Problem(f"That file could not be read as {FILE_TYPES[named]}: {str(e)[:200]}")
     if df.shape[1] == 0:
-        raise Problem("That file has no columns.")
+        raise Problem("That file is empty: there are no columns in it.")
     if df.shape[1] > MAX_VARIABLES:
         raise Problem(f"That file has {df.shape[1]:,} columns; Tally takes up to {MAX_VARIABLES:,}.")
     return df, known, details
@@ -921,6 +922,29 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
         if told is not None and (way or lost):
             told[col] = {"way": way, "lost": lost, "swap": way == "either" and textfiles.could_be_swapped(parsed)}
     return out
+
+
+LENGTH = re.compile(r"PT(\d+)H(\d+)M(\d+(?:[.,]\d+)?)S")           # how an OpenDocument sheet writes a time
+
+
+def _open_times(df: pd.DataFrame) -> pd.DataFrame:
+    """The times of an OpenDocument sheet. Its reader gives those under a day
+    as times of day and the rest as they are written, PT26H07M00S, so a
+    column with any of the second is one of lengths of time."""
+    for i in range(df.shape[1]):
+        s = df.iloc[:, i]
+        if pd.api.types.is_numeric_dtype(s) or not (there := s.dropna()).map(lambda v: isinstance(v, str) and LENGTH.fullmatch(v) is not None).any():
+            continue
+
+        def long(v):
+            if isinstance(v, dt.time):
+                return dt.timedelta(hours=v.hour, minutes=v.minute, seconds=v.second, microseconds=v.microsecond)
+            found = LENGTH.fullmatch(v) if isinstance(v, str) else None
+            return dt.timedelta(hours=int(found[1]), minutes=int(found[2]), seconds=float(found[3].replace(",", "."))) if found else v
+
+        if there.map(lambda v: isinstance(v := long(v), dt.timedelta)).all():
+            df.isetitem(i, pd.to_timedelta(s.map(long, na_action="ignore")))
+    return df
 
 
 def measured(s: pd.Series, name: str, info: dict) -> pd.Series:

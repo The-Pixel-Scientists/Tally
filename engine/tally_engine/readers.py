@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import csv
 import io
-import itertools
 import json
 import math
 import re
@@ -25,16 +24,13 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 
-from . import layout, memory, textfiles
+from . import memory, textfiles
 
 MOST_XML = 512 * 1024 * 1024      # content.xml unpacked; the data file's own limit is checked before
 MOST_CELLS = 50_000_000            # cells in one sheet, empties included
 MOST_MISSING = 1000                # codes a variable can have for "missing", past which their values are made blank instead
-TRAILING = 10_000                  # repeated empty rows or columns stood for, at most, before content resumes
 
 T = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
-O = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
-X = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
 
 
 ReadError = textfiles.ReadError         # a file that cannot be read as what it says it is, in words for the person
@@ -155,41 +151,6 @@ def web_tables(path: str) -> dict[str, str]:
 
 # ---------------------------------------------------------------- OpenDocument spreadsheets
 
-def _cell_value(cell: ET.Element):
-    kind = cell.get(f"{{{O}}}value-type")
-    if kind in ("float", "percentage", "currency"):
-        try:
-            return float(cell.get(f"{{{O}}}value"))
-        except (TypeError, ValueError):
-            return None
-    if kind == "boolean":
-        return cell.get(f"{{{O}}}boolean-value") == "true"
-    if kind == "date":
-        return pd.Timestamp(cell.get(f"{{{O}}}date-value"))
-    if kind == "time":
-        return cell.get(f"{{{O}}}time-value")
-    text = "\n".join("".join(p.itertext()) for p in cell.iter(f"{{{X}}}p"))
-    return text if text != "" else None
-
-
-def _rows(table: ET.Element):
-    """Each row of a sheet as a list of values, repeats written out, with the
-    trailing empty cells a sheet pads every row with left off."""
-    for row in table.iter(f"{{{T}}}table-row"):
-        values: list = []
-        for cell in row:
-            if cell.tag not in (f"{{{T}}}table-cell", f"{{{T}}}covered-table-cell"):
-                continue
-            repeat = int(cell.get(f"{{{T}}}number-columns-repeated") or 1)
-            value = _cell_value(cell)
-            if value is None and repeat > TRAILING:
-                repeat = TRAILING          # padding to the sheet's edge; trimmed below if nothing follows
-            values.extend([value] * repeat)
-        while values and values[-1] is None:
-            values.pop()
-        yield values, int(row.get(f"{{{T}}}number-rows-repeated") or 1)
-
-
 def ods_tables(path: str) -> list[ET.Element]:
     """The sheets of an OpenDocument spreadsheet, as they stand in it."""
     try:
@@ -221,53 +182,27 @@ def _ods_name(table: ET.Element, i: int) -> str:
     return table.get(f"{{{T}}}name") or f"Sheet{i + 1}"
 
 
-def ods_tops(tables: list[ET.Element]) -> list[tuple[str, list[list]]]:
-    """Each sheet with something in it, by name, and its first rows."""
-    out = []
+def ods_merged(tables: list[ET.Element]) -> dict[str, list[tuple[int, int, int, int]]]:
+    """The cells merged over more than one row in each sheet, as
+    layout.looks_in_sheet gives an Excel sheet's. A sheet of more cells than
+    Tally can hold, which a few words can ask for by saying to repeat one,
+    is refused here, before it is written out."""
+    out: dict[str, list[tuple[int, int, int, int]]] = {}
     for i, table in enumerate(tables):
-        rows = [values for values, _ in itertools.islice(_rows(table), 60) if values][:50]
-        if rows:
-            out.append((_ods_name(table, i), rows))
-    return out
-
-
-def read_ods(tables: list[ET.Element], sheet: str | None) -> tuple[pd.DataFrame, dict]:
-    names = [_ods_name(t, i) for i, t in enumerate(tables)]
-    use = sheet if sheet in names else names[0]
-    table = tables[names.index(use)]
-    rows: list[list] = []
-    pending_empty = 0
-    cells = 0
-    for values, repeat in _rows(table):
-        if not values:
-            pending_empty += repeat
-            continue
-        if rows:
-            rows.extend([[]] * min(pending_empty, TRAILING))
-        pending_empty = 0
-        for _ in range(min(repeat, TRAILING)):
-            rows.append(values)
-            cells += len(values)
-        if cells > MOST_CELLS:
+        held, at, widest, last = out.setdefault(_ods_name(table, i), []), 1, 0, 0
+        for row in table.iter(f"{{{T}}}table-row"):
+            left, again = 1, int(row.get(f"{{{T}}}number-rows-repeated") or 1)
+            for cell in row:
+                down, across = (int(cell.get(f"{{{T}}}number-{way}-spanned") or 1) for way in ("rows", "columns"))
+                if down > 1:
+                    held.append((at, at + down - 1, left, left + across - 1))
+                left += int(cell.get(f"{{{T}}}number-columns-repeated") or 1)
+                if len(cell):                           # a cell with something in it
+                    widest, last = max(widest, left - 1), at + again - 1
+            at += again
+        if widest * last > MOST_CELLS:
             raise ReadError("That sheet is larger than Tally can open.")
-    if not rows:
-        raise ReadError("That sheet is empty.")
-    above = textfiles.headings_at(rows)
-    rows = rows[above:]
-    width = max(len(r) for r in rows)
-    header = [("" if v is None else str(v)) for v in rows[0]] + [""] * (width - len(rows[0]))
-    header = [h if h.strip() else f"V{i + 1}" for i, h in enumerate(header)]
-    body = [r + [None] * (width - len(r)) for r in rows[1:]]
-    totals, under, said = layout.not_cases(body)
-    notes = ([textfiles.title_note(above)] if above else []) + layout.said_of(totals, said, above + 2)
-    body = [r for i, r in enumerate(body) if i not in {*totals, *under}]
-    df = pd.DataFrame(body, columns=header)
-    df = df.dropna(how="all").reset_index(drop=True)
-    for col in df.columns:            # a column of numbers arrives as numbers, not objects
-        s = df[col]
-        if s.map(lambda v: v is None or isinstance(v, (int, float)) and not isinstance(v, bool)).all():
-            df[col] = pd.to_numeric(s)
-    return df, {"sheets": names, "sheet": use, **({"notes": notes} if notes else {})}
+    return out
 
 
 # ---------------------------------------------------------------- jamovi files

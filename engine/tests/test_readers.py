@@ -48,6 +48,7 @@ def ods(path, sheets: dict, mimetype=b"application/vnd.oasis.opendocument.spread
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("mimetype", mimetype)
         z.writestr("content.xml", content)
+        z.writestr("META-INF/manifest.xml", '<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>')
     return str(path)
 
 
@@ -227,7 +228,7 @@ def test_repeated_rows_and_an_empty_row_inside_the_table_are_kept(tmp_path):
     path = ods(tmp_path / "r.ods", {"S": [row(cell("x"), cell("y")), row(cell(1, "float"), cell("a"), repeat=3), row(cell(None, repeat=2)),
                                          row(cell(2, "float"), cell("b")), EDGE]})
     df, _, _ = read_upload(path, "r.ods", None)
-    assert df["x"].tolist() == [1, 1, 1, 2] and df["y"].tolist() == ["a", "a", "a", "b"], "the empty row inside goes, as an empty case would"
+    assert df["x"].fillna(0).tolist() == [1, 1, 1, 0, 2] and df["y"].fillna("").tolist() == ["a", "a", "a", "", "b"], "the empty row inside stays, as it does from Excel, for the data check to speak of"
 
 
 @pytest.mark.parametrize("make, says", [
@@ -533,3 +534,39 @@ def test_json_that_is_no_table_says_so(tmp_path):
         (tmp_path / "a.json").write_text(json.dumps(held), encoding="utf-8")
         with pytest.raises(Problem, match="JSON"):
             read_upload(str(tmp_path / "a.json"), "a.json")
+
+
+def spanned(value, down):
+    return cell(value).replace("<table:table-cell ", f'<table:table-cell table:number-rows-spanned="{down}" table:number-columns-spanned="1" ', 1)
+
+
+def timed(length):
+    return f'<table:table-cell office:value-type="time" office:time-value="{length}"><text:p>shown</text:p></table:table-cell>'
+
+
+def wrong(shown):
+    """A formula that came to an error, as LibreOffice saves one."""
+    return f'<table:table-cell table:formula="of:=1/0" office:value-type="string" office:string-value="" xmlns:calcext="urn:org:documentfoundation:names:experimental:calc:xmlns:calcext:1.0" calcext:value-type="error"><text:p>{shown}</text:p></table:table-cell>'
+
+
+def test_an_ods_sheet_gets_what_an_excel_one_does(tmp_path):
+    covered = "<table:covered-table-cell/>"
+    path = ods(tmp_path / "m.ods", {"S": [
+        row(cell("Team"), cell("Score"), cell("Began"), cell("Ran for")),
+        row(spanned("North", 3), cell(4, "float"), timed("PT08H30M00S"), timed("PT01H30M00S")),
+        row(covered, wrong("#DIV/0!"), timed("PT09H00M00S"), timed("PT26H00M00S")),
+        row(covered, cell(6, "float"), timed("PT17H45M30S"), timed("PT00H00M30S")),
+        row(spanned("South", 2), cell(7, "float"), timed("PT07H15M00S"), timed("PT02H00M00S")),
+        row(covered, cell(9, "float"), timed("PT08H00M00S"), cell(None)), EDGE]})
+    df, known, details = read_upload(path, "m.ods")
+    assert df["Team"].tolist() == ["North"] * 3 + ["South"] * 2, "merged cells are filled down"
+    assert df["Score"].fillna(-1).tolist() == [4, -1, 6, 7, 9], "an error is a gap, and the rest are numbers"
+    assert df["Began"].astype(str).tolist() == ["08:30:00", "09:00:00", "17:45:30", "07:15:00", "08:00:00"]
+    assert (df["Ran for"].dropna() / pd.Timedelta(minutes=1)).tolist() == [90, 1560, 0.5, 120], "one of them is over a day, so all are lengths of time"
+    assert any("merged" in n.lower() for n in details["notes"])
+
+
+def test_an_ods_sheet_that_repeats_its_way_past_the_limit_is_refused(tmp_path):
+    path = ods(tmp_path / "wide.ods", {"S": [row(cell("x", repeat=16000), repeat=1000000)]})
+    with pytest.raises(Problem, match="larger than Tally can open"):
+        read_upload(path, "wide.ods")
