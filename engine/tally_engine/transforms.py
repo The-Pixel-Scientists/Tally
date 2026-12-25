@@ -2277,14 +2277,19 @@ def _between_times(meta, df, o, start: str, end: str):
         if read[n].notna().sum() < 0.8 * df[n].notna().sum() or not read[n].notna().any():
             other = next((a for a, at in hours.items() if at is None), "")
             raise Problem(f"Choose two dates, or two times of day such as 09:05 and 5:30 pm. {n} holds answers such as “{str(other)[:40]}”.")
-    pairs = [(a, b) if isinstance(a, str) and isinstance(b, str) else None for a, b in zip(df[start], df[end])]
-    long_ = amounts.hours_between({p for p in pairs if p})
-    spent = pd.Series([long_[p][0] if p in long_ else np.nan for p in pairs], index=df.index, dtype="float64")
+    # Each different pair is worked out once, however many cases have it.
+    (at_a, firsts), (at_b, seconds) = (pd.factorize(df[n]) for n in (start, end))
+    both = np.where((at_a >= 0) & (at_b >= 0), at_a.astype("int64") * max(1, len(seconds)) + at_b, -1)
+    each, which = np.unique(both, return_inverse=True)
+    firsts, seconds = list(firsts), list(seconds)
+    pairs = [(firsts[c // len(seconds)], seconds[c % len(seconds)]) if c >= 0 else None for c in each.tolist()]
+    long_ = amounts.hours_between([p for p in pairs if p])
+    spent = pd.Series(np.array([long_[p][0] if p in long_ else np.nan for p in pairs], dtype="float64")[which], index=df.index)
     if not spent.notna().any():
         raise Problem(f"No case has both {start} and {end}.")
-    turned = [long_[p][1] for p in pairs if p in long_]
+    turned = np.array([long_[p][1] if p in long_ else "" for p in pairs], dtype=object)[which]
     early = 0
-    night = pd.Series([p in long_ and long_[p][1] == "night" for p in pairs], index=df.index)
+    night = pd.Series(turned == "night", index=df.index)
     if (usual := spent.where(~night, np.minimum(spent, 24 - spent)).median()) < SHORT:
         soon = night & (24 - spent <= SHORT)
         spent, early = spent.where(~soon, spent - 24), int(soon.sum())
@@ -2299,11 +2304,11 @@ def _between_times(meta, df, o, start: str, end: str):
     out[long] = spent
     label = lambda n: info[n].get("label") or n
     say = [f"{long} made: the {unit} from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
-    if halves := turned.count("half"):
+    if halves := int((turned == "half").sum()):
         say.append(f"{_cases(halves)} {'has' if halves == 1 else 'have'} no am or pm and {'ends' if halves == 1 else 'end'} earlier on the clock than {'it starts' if halves == 1 else 'they start'}, as 9:00 to 5:30 does, so the shorter time between the two was taken.")
     if early:
         say.append(f"{_cases(early)} {'has' if early == 1 else 'have'} {label(end)} a little before {label(start)}, so {'that is' if early == 1 else 'those are'} below 0.")
-    if nights := turned.count("night") - early:
+    if nights := int(night.sum()) - early:
         say.append(f"{_cases(nights)} {'ends' if nights == 1 else 'end'} earlier on the clock than {'it starts' if nights == 1 else 'they start'}, so {'it is' if nights == 1 else 'they are'} taken to end the next day.")
     if lost := sum(int((read[n].isna() & df[n].notna()).sum()) for n in (start, end)):
         say.append(f"{_plural(lost, 'answer')} could not be read as a time of day.")

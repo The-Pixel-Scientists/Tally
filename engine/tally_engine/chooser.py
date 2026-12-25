@@ -1487,6 +1487,9 @@ def gaps_beside(v: dict, rows: int) -> dict | None:
             "fix": {"op": "recode", "vars": [v["name"]], "rules": [{"from": "missing", "to": "None"}, {"from": "else", "to": "copy"}]}, "fix_label": "Count the gaps as “None”"}
 
 
+A_FEW_OF_THEM = 3000
+
+
 def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | None:
     """What to say of a number held as text, such as “£1,250”, picked as it
     is: read as words it is no measure, and no groups either. measured:
@@ -1500,6 +1503,12 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
     label = v.get("label") or v["name"]
     try:
         answers = files.read_frame(meta, [v["name"]])[v["name"]]
+        if distinct > 5 * A_FEW_OF_THEM:                    # names and references, by the hundred thousand, are known by a few of them
+            some = answers.drop_duplicates().dropna()
+            some = some.iloc[:: max(1, len(some) // A_FEW_OF_THEM)]
+            said = some.tolist()
+            if not (quality.numbers_as_text(meta, v, some) or periods_from_to(said) or amounts.hours_on(said) or amounts.two_readings(said, f"{label} {v['name']}") or years_typed(said) or quality.beside_words(v["name"], some)):
+                return None
         found = quality.numbers_as_text(meta, v, answers)
         spans = None if found else periods_from_to(answers.dropna().unique().tolist())
         clock = {} if found or spans or not measured else amounts.hours_on(answers.dropna().unique().tolist())

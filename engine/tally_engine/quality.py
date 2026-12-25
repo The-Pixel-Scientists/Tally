@@ -130,11 +130,13 @@ def comma_is_decimal(answers) -> bool:
     """Whether a column writes 3,5 for three and a half, as most of Europe
     does, judged on all of its answers: "2,125" beside "3,5" is just over
     two, and beside "12,500" it is two thousand."""
-    seen = [_bare(a) for a in map(str, answers) if "," in a or "." in a]
-    sure = sum(1 for s in seen if _ONLY_COMMA.match(s))
-    if any(_ONLY_POINT.match(s) for s in seen):
-        return False
-    return sure > 0 and sure >= sum(1 for s in seen if _EITHER.match(s)) or any(_EURO_THOUSANDS.match(a) for a in map(str, answers))
+    sure = either = 0
+    for a in map(str, answers):
+        if ("," in a or "." in a) and _MAY_BE.match(a):
+            if _ONLY_POINT.match(s := _bare(a)):
+                return False
+            sure, either = sure + bool(_ONLY_COMMA.match(s)), either + bool(_EITHER.match(s))
+    return sure > 0 and sure >= either or any(_EURO_THOUSANDS.match(a) for a in map(str, answers))
 
 
 def _as_number(text, decimal_comma: bool = False):
