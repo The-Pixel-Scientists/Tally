@@ -997,6 +997,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal in ("relate", "predict") and not numbered and (one := goes_up_in_multiples(files, meta, variables, slots)):
         numbered.append(one)
+    if goal == "relate" and not numbered and (one := both_climb(files, meta, variables, slots)):
+        numbered.append(one)
     if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
         out_of = [one]
     else:
@@ -1101,6 +1103,38 @@ _A_METER = re.compile(r"(?<![a-z])(readings?|meter|odometer|mileage|mileometer|c
 
 
 _AN_AMOUNT_GIVEN = re.compile(r"\b(dose|dosage|conc|concentration|dilution|titre|titer|[mnuµμ]?[mg]/(kg|m?l|l)|[nuµμm]m|mg|ug|µg|ng|moi|cfu|ppm|ppb|strength)\b", re.I)
+
+
+def both_climb(files, meta: dict, variables: dict, slots: dict) -> dict | None:
+    """Two things that each rise or fall over the years go together whatever
+    they are, as the sales of margarine and the number of divorces do. With
+    the year held steady, what is left is whether they go together beyond
+    that."""
+    from .transforms import free_name
+
+    pair, rows = list(dict.fromkeys(as_list(slots.get("vars")))), int(meta.get("rows") or 0)
+    if len(pair) != 2 or as_list(slots.get("allow")) or not 8 <= rows <= 5000 or meta.get("filter") or any(variables.get(n, {}).get("type") != "number" or variables[n].get("measure") == "nominal" for n in pair):
+        return None
+    when = [v for v in variables.values() if v["name"] not in pair and (v.get("stats") or {}).get("distinct") == rows and (v["type"] == "date" or v["type"] == "number" and v["stats"].get("min", 0) >= 1000 and v["stats"].get("max", 0) < 2200 and A_YEAR.fullmatch(f"{v.get('label') or v['name']}".strip()))]
+    if len(when) != 1:
+        return None
+    t, frame = when[0], files.read_frame(meta, [when[0]["name"], *pair]).dropna()
+    if len(frame) < 8:
+        return None
+    ranks = frame.rank()
+    a, b = (float(ranks[t["name"]].corr(ranks[n])) for n in pair)
+    if not (min(abs(a), abs(b)) >= 0.7 and abs(float(ranks[pair[0]].corr(ranks[pair[1]]))) >= 0.5):
+        return None
+    label, over = (lambda n: variables[n].get("label") or n), t.get("label") or t["name"]
+    said = f"{label(pair[0])} and {label(pair[1])} both {'rise' if a > 0 else 'fall'}" if (a > 0) == (b > 0) else f"{label(pair[0])} {'rises' if a > 0 else 'falls'} and {label(pair[1])} {'rises' if b > 0 else 'falls'}"
+    out = {"kind": "both_climb", "variable": t["name"], "text": f"{said} over {over}. Two things that each change steadily over time go together even where neither has anything to do with the other. Hold {over} steady, and what is left is whether they go together beyond that."}
+    if t["type"] == "number":
+        return {**out, "fills": {"vars": pair, "allow": [t["name"]]}, "fix_label": f"Hold {over} steady"}
+    into, last = free_name(f"Days_since_{t['name'][:45]}", list(variables)), (t.get("stats") or {}).get("max", "")[:10]
+    return {**out, "fills": {"vars": pair, "allow": [into]}, "fix": {"op": "time_between", "start": t["name"], "unit": "days", "until": last, "into": into}, "fix_label": f"Hold {over} steady"}
+
+
+A_YEAR = re.compile(r"(calendar |financial |school )?(year|yr)s?( no| number)?", re.I)
 
 
 def goes_up_in_multiples(files, meta: dict, variables: dict, slots: dict) -> dict | None:

@@ -1116,3 +1116,21 @@ def test_doses_that_go_up_in_multiples_are_put_on_a_log_scale(files):
     made = transforms.OPS["compute"](s.meta, s.files.read_frame(s.meta), one["fix"])["df"][one["becomes"]]
     assert made.min() == pytest.approx(-1) and made.max() == pytest.approx(2)
     assert not chooser.cautions(s.files, s.meta, "relate", {"vars": [level, alive]})
+
+
+@pytest.mark.parametrize("when", ["year", "date"])
+def test_two_things_that_both_rise_over_the_years(files, when):
+    rng = np.random.default_rng(6)
+    t = np.arange(30)
+    df = pd.DataFrame({"Year": 1990 + t if when == "year" else pd.date_range("2020-01-01", periods=30, freq="MS"), "Cheese": 10 + t + rng.normal(0, 1.5, 30), "Doctorates": 500 + 9 * t + rng.normal(0, 15, 30), "Rain": rng.normal(80, 9, 30)})
+    s = Study(files, df)
+    (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["Cheese", "Doctorates"]})
+    assert one["kind"] == "both_climb" and "both rise over Year" in one["text"]
+    meta = transforms.apply(s.files, s.meta["id"], "time_between", {k: v for k, v in one["fix"].items() if k != "op"})["meta"] if "fix" in one else s.meta
+    slots = one["fills"]
+    assert not chooser.cautions(s.files, meta, "relate", slots)
+    first = chooser.suggest_tried(s.files, meta, "relate", slots)[0]
+    s.meta = meta
+    said = s.run(first["procedure"], first["options"], **first["slots"]).plain()
+    assert "could easily be chance" in " ".join(said), said
+    assert not chooser.cautions(s.files, meta, "relate", {"vars": ["Cheese", "Rain"]})
