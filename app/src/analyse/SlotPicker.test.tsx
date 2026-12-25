@@ -155,3 +155,39 @@ it('leads with the question in Basic, and with the short name in Expert', () => 
   expect(shown('basic')).toBe(true);
   expect(shown('expert')).toBe(false);
 });
+
+it('adds all that a search finds at once, and never by Enter alone', async () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  const user = userEvent.setup();
+  const marks = ['reading_autumn', 'maths_autumn', 'reading_spring', 'maths_spring', 'reading_summer'].map(variable);
+  function Marks({ id, max }: { id: string; max: number | null }) {
+    const [chosen, setChosen] = useState<string[]>([]);
+    return (
+      <>
+        <SlotPicker slot={{ ...slot(max), id }} variables={marks} chosen={chosen} onChange={setChosen} />
+        <output>{chosen.join(' ')}</output>
+      </>
+    );
+  }
+  const first = render(<Marks id="measures" max={null} />);
+  await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
+  expect(screen.queryByText(/^Add all/)).toBeNull();
+  await user.keyboard('reading');
+  expect(screen.getAllByRole('option')[0]!.textContent).toBe('All with “reading” Add all 3');
+  expect(screen.getByRole('option', { selected: true }).textContent).toContain('reading_autumn');
+  await user.keyboard('{ArrowUp}{Enter}');
+  expect(screen.getByRole('status').textContent).toBe('reading_autumn reading_spring reading_summer');
+  first.unmount();
+  // No more than there is room for.
+  const second = render(<Marks id="measures" max={2} />);
+  await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
+  await user.keyboard('reading');
+  expect(screen.queryByText(/^Add all/)).toBeNull();
+  second.unmount();
+  // Where any variable will do, all of them are one press away.
+  render(<Marks id="vars" max={null} />);
+  await user.click(screen.getByRole('button', { name: 'Add a variable to Measures' }));
+  await user.click(screen.getByRole('option', { name: 'Every variable here Add all 5' }));
+  expect(screen.getByRole('status').textContent!.split(' ')).toHaveLength(5);
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+});
