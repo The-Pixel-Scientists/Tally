@@ -229,8 +229,9 @@ def tidy_frame(df: pd.DataFrame) -> pd.DataFrame:
             # Kept as pandas' own text type, as the stored file reads back,
             # not as one Python object a value: a column of a million
             # answers takes tens of megabytes rather than hundreds.
-            blank = s.isna().to_numpy() | s.str.strip().eq("").fillna(False).to_numpy(dtype=bool)
-            s = s.astype("str").where(~blank)
+            s = s.astype("str")
+            if any(isinstance(v, str) and not v.strip() for v in s.unique()):
+                s = s.where(~s.str.strip().eq("").fillna(False).to_numpy(dtype=bool))
         else:
             if kinds == "boolean" and s.notna().any():          # yes and no with a gap, as one without a gap is read above
                 s = s.astype("float64")
@@ -318,12 +319,13 @@ def says(var: dict, series: pd.Series) -> None:
 
 def column_stats(series: pd.Series, kind: str) -> dict:
     valid = series.dropna()
-    out = {"valid": int(len(valid)), "distinct": int(valid.nunique())}
+    different = valid.unique()
+    out = {"valid": int(len(valid)), "distinct": len(different)}
     if kind == "number" and len(valid):
-        out["min"] = json_value(valid.min())
-        out["max"] = json_value(valid.max())
+        out["min"] = json_value(different.min())
+        out["max"] = json_value(different.max())
         if out["distinct"] <= FEW:
-            out["few"] = [json_value(x) for x in sorted(valid.unique())]
+            out["few"] = [json_value(x) for x in sorted(different)]
     elif kind == "date" and len(valid):
         out["min"] = json_value(valid.min())
         out["max"] = json_value(valid.max())
@@ -1499,9 +1501,8 @@ class Files:
             frame = tidy_frame(got.reset_index(drop=True))
             del got
             variables += build_variables(frame, info)
-            for n in frame.columns:
-                arrays.append(pa.Table.from_pandas(frame[[n]], preserve_index=False).column(0))
-                empties[n] = frame[n].iloc[:0]
+            arrays += pa.Table.from_pandas(frame, preserve_index=False, nthreads=None if len(frame) > 100_000 else 1).columns
+            empties |= dict(frame.iloc[:0].items())
             del frame
         table = pa.Table.from_arrays(arrays, names=list(columns))
         table = table.replace_schema_metadata(pa.Table.from_pandas(pd.DataFrame(empties), preserve_index=False).schema.metadata)
@@ -1628,18 +1629,17 @@ class Files:
                 info[n] = dict(known.get(col) or {})
                 if not info[n].get("label") and label:
                     info[n]["label"] = label
-            part = {}
+            part, each = {}, dict(got.items())                  # by name, as a column taken out of a frame rebuilds it
+            del got
             for col, n in zip(original[i:i + batch], names[i:i + batch]):
-                s = got.pop(col)
+                s = each.pop(col)
                 s.index = index
                 part[n] = measured(s, n, info[n])
-            del got
             frame = tidy_frame(pd.DataFrame(part, index=index))
             del part
             variables += build_variables(frame, info)
-            for n in frame.columns:
-                arrays.append(pa.Table.from_pandas(frame[[n]], preserve_index=False).column(0))
-                empties[n] = frame[n].iloc[:0]
+            arrays += pa.Table.from_pandas(frame, preserve_index=False, nthreads=None if len(frame) > 100_000 else 1).columns
+            empties |= dict(frame.iloc[:0].items())
             del frame
         # Dates that could be read either way go by the file's others, when those are all American.
         unsure = [c for c in told if told[c]["swap"]]
