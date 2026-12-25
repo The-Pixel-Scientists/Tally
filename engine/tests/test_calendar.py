@@ -60,7 +60,7 @@ def test_a_list_that_is_only_numbered_makes_groups_and_not_a_scale():
 @pytest.fixture
 def monthly(study):
     when = pd.date_range("2019-07-01", periods=48, freq="MS")
-    sales = 200 + 3 * np.arange(48) + 40 * np.sin(np.arange(48) * np.pi / 6)
+    sales = 200 + 3 * np.arange(48) + 40 * np.sin(np.arange(48) * np.pi / 6 + 0.4) + np.random.default_rng(3).normal(size=48)       # with nothing in it exactly nought, which is all rounding
     return lambda said: (study(pd.DataFrame({"Month": when if said is None else when.strftime(said), "Sales": sales}).sample(frac=1, random_state=3)), sales)
 
 
