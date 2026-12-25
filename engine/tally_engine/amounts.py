@@ -283,7 +283,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     if 2 * sum(1 for a in answers[:LOOK] if _PAIR.match(str(a).strip())) < len(answers[:LOOK]):
         return None
     found = {a: (float(m[1]), float(m[2])) for a in answers if (m := _PAIR.match(str(a).strip()))}
-    if len(found) < FEWEST or len(found) < 0.9 * len(answers) or not all(high > low for high, low in found.values()):
+    if len(found) < FEWEST or len(found) < 0.9 * len(answers) or sum(high > low for high, low in found.values()) < (0.95 if _PRESSURE.search(label.replace("_", " ")) else 1) * len(found):
         return None
     if not _PRESSURE.search(label.replace("_", " ")) and not all(high >= 60 and low >= 30 for high, low in found.values()):
         return None
@@ -490,6 +490,41 @@ def _money(answers: list[str]):
     if not any(m[2] for m in found.values()) and (ends & {"m", "b"} or every and max(_number(m[3]) for m in found.values()) < 1000):          # 3 a week is how often
         return None
     return {a: (-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, every.pop() if every else ""
+
+
+# What is told in thousands and millions, and never in metres
+_IN_MILLIONS = re.compile(r"\b(views?|likes|followers|following|subscribers|subs|plays|streams|downloads|installs|shares|impressions|reach|clicks|users|members|listeners|viewers|audience|population|inhabitants|people|copies|visits|visitors|hits|retweets|votes)\b", re.I)
+_AS_MILLIONS = re.compile(rf"^({_N})\s?([kmb]|mn|bn|thousand|million|billion)?$", re.I)
+
+
+def _millions(answers: list[str]):
+    """3.3K and 1.2M beside 163, of the views a post had."""
+    found = {a: _number(m[1]) * _TIMES[(m[3] or "").lower()] if m[3] else _number(m[1]) for a in answers if (m := _AS_MILLIONS.match(a))}
+    return (found, "") if any(not a[-1].isdigit() for a in found) else None
+
+
+_TEN_TO = re.compile(rf"^({_N})\s*[x×*.]?\s*10\s?(?:\^|\*\*?|e)?\s?(1?\d|[¹]?[²³⁶⁹])\s*/\s*(l|litre|u?l|[µμ]l|ml|mm\^?[3³])$", re.I)
+_RAISED = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def _ten_to(answers: list[str]):
+    """14.5 x10^9/L, as a blood count is printed."""
+    found = {a: m for a in answers if (m := _TEN_TO.match(a))}
+    said = {(m[3].translate(_RAISED), m[4].lower().replace("μ", "µ").replace("litre", "l")) for m in found.values()}
+    if len(said) != 1:
+        return None
+    (power, of), = said
+    return {a: _number(m[1]) for a, m in found.items()}, f"×10{power}/{of[:-1]}L" if of.endswith("l") else f"×10{power}/{of}"
+
+
+_THE_SAME_END = re.compile(rf"^({_N})\s?%\s+([a-z][a-z ]{{1,24}})$", re.I)
+
+
+def _same_ending(answers: list[str]):
+    """99% RA, a patient's oxygen on room air, where every one of them is."""
+    found = {a: m for a in answers if (m := _THE_SAME_END.match(a))}
+    ends = {m[3].lower(): m[3] for m in found.values()}
+    return ({a: _number(m[1]) for a, m in found.items()}, f"% {next(iter(ends.values()))}") if len(ends) == 1 else None
 
 
 _FAR = re.compile(r"\b(distance|dist|how far|race|run|ran|walked|cycled|ride|swum)\b", re.I)
@@ -791,10 +826,12 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     the variable's name and label, which may say what a bare number is in."""
     label = label.replace("_", " ")
     held = {a: parts_as_decimals(" ".join(times_as_figures(_iso_time(with_signs(str(a)))).replace("\u2212", "-").split())) for a in answers}
+    if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
+        held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, lambda some: _degrees(some, label))
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, lambda some: _degrees(some, label))
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))
@@ -802,6 +839,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (_pence, *ways)
     if any(_BARE.match(a) for a in plain):
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
+    if _IN_MILLIONS.search(label):
+        ways = (_millions, *(w for w in ways if w is not _money))
     if _DONE.search(label):
         ways = (*ways, _share_of)
     if _SCHOOL_AGE.search(label):

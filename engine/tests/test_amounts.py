@@ -510,6 +510,26 @@ def test_what_a_computer_writes_and_two_scales_of_heat():
     assert amounts.read(["18C", "21C", "65F", "19C"], "Seat") is None
 
 
+@pytest.mark.parametrize("label, said, found, unit", [
+    ("Views", ["3.3K", "163", "1.2M"], [3300, 163, 1.2e6], ""),
+    ("Population (2021)", ["1.2M", "60M", "4.5 million"], [1.2e6, 60e6, 4.5e6], ""),
+    ("Jump", ["1.2m", "4m", "6m"], [1.2, 4, 6], "m"),
+    ("WBC", ["14.5 x10^9/L", "4.1 x10⁹/L", "9 ×10*9/L"], [14.5, 4.1, 9], "×10⁹/L"),
+    ("RBC", ["4.5 10^12/L", "5.1 10^12/L", "4.9 10^12/L"], [4.5, 5.1, 4.9], "×10¹²/L"),
+    ("O2 sats", ["99% RA", "97% RA", "90% RA"], [99, 97, 90], "% RA"),
+])
+def test_views_in_thousands_and_blood_counts(label, said, found, unit):
+    table, now = amounts.read(said, label)
+    assert [table[a] for a in said] == pytest.approx(found) and now == unit
+
+
+def test_a_match_report_a_pressure_typed_backwards_and_out_of_stock():
+    assert amounts.read(["1,522'", "900'", "88'"], "Mins")[0] == {"1,522'": 1522, "900'": 900, "88'": 88}
+    typed = [f"{120 + i}/{70 + i % 9}" for i in range(30)]
+    assert amounts.two_readings([*typed, "80/120"], "BP")["80/120"] == (80, 120) and amounts.two_readings([*typed, "80/120"], "Ref") is None
+    assert quality.words_for_nought(["12", "4", "OOS", "9"], "Qty") == {"OOS"} and not quality.words_for_nought(["12", "4", "OOS", "9"], "Shelf")
+
+
 def test_results_that_a_laboratory_marked():
     said = ["4.1", "4.4", "5.0", "4.8", "5.2 H", "5.9 (H)", "3.1 L"]
     assert amounts.read(said, "Potassium") == ({"4.1": 4.1, "4.4": 4.4, "5.0": 5, "4.8": 4.8, "5.2 H": 5.2, "5.9 (H)": 5.9, "3.1 L": 3.1}, "")
