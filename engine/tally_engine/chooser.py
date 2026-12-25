@@ -1081,7 +1081,7 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
 
 
 MOST_TOTALS = 60            # other numbers looked at for a total
-_NO_PARTS = re.compile(r"%|\b(scores?|marks?|points?|grades?|ratings?|averages?|means?|percent\w*|rates?|index)\b", re.I)
+_NO_PARTS = re.compile(r"%|\b(scores?|marks?|points?|grades?|ratings?|averages?|means?|percent\w*|rates?|index|min(imum)?|max(imum)?)\b", re.I)
 
 
 def parts_of_a_whole(found: list[dict], files, meta: dict, slots: dict) -> None:
@@ -1109,10 +1109,11 @@ def parts_of_a_whole(found: list[dict], files, meta: dict, slots: dict) -> None:
 
     def makes(parts: list[str], whole: str) -> bool:
         rows = df[[*parts, whole]].dropna(subset=[whole])
-        if len(rows) < 3 or rows[whole].nunique() < 2 or (rows[parts].fillna(0).max() >= rows[whole].max()).any():
+        rows = rows[rows[whole] != 0]                                   # nought is the sum of any columns left empty
+        if rows[whole].nunique() < 3 or (rows[parts].fillna(0) != 0).sum(axis=1).ge(2).sum() < 3 or not (rows[parts].fillna(0) != 0).any().all():
             return False
-        gap = (rows[parts].sum(axis=1) - rows[whole]).abs()
-        return bool((gap <= 0.02 * len(parts) + 1e-9 * rows[whole].abs()).mean() >= 0.95)
+        gap = (rows[parts].sum(axis=1) - rows[whole]).abs()             # each may be rounded, though never by much of the whole
+        return bool((gap <= (0.005 * rows[whole].abs()).clip(upper=0.02 * len(parts))).mean() >= 0.95)
     whole = next((n for n in others if makes(names, n)), None)
     if whole is None and len(names) > 2:
         whole = next((n for n in names if makes([p for p in names if p != n], n)), None)
