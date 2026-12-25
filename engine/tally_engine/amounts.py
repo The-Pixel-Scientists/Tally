@@ -1046,6 +1046,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         held = {a: f"{int(m[1] or 0)}:{int(m[2]):02}:{m[3]}" if (m := _AFTER_THE_FIRST.match(t)) else t for a, t in held.items()}
     if re.search(r"\bmin(ute)?s?\b", label, re.I):                    # 88' under Mins, as a match report has it
         held = {a: re.sub(r"(?<=\d)['’′]$", " min", t) for a, t in held.items()}
+    inches = [t for t in held.values() if t[-1:] in ('"', "\u201d", "\u2033")]
+    if len(inches) > len(held) / 2 and not any("'" in t or "\u2019" in t or "\u2032" in t for t in held.values()):               # a 34" waist
+        held = {a: re.sub(r"(?<=\d)\s?[\"\u201d\u2033]$", " inches", t) for a, t in held.items()}
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None

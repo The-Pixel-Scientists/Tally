@@ -636,3 +636,8 @@ def test_when_a_lease_ends_may_be_years_ahead():
     day = lambda y: pd.Timestamp(y, 3, 1)
     df = pd.DataFrame({"Lease_end": [day(2031), day(2140), day(2026), day(2024)], "Visited": [day(2131), day(2025), day(2026), day(2024)]})
     assert [(i["name"], i["note"]) for i in run(df)["odd_dates"]["vars"]] == [("Visited", "1 date more than a year ahead")]
+
+
+def test_a_hygiene_rating_with_some_not_rated_yet():
+    df = pd.DataFrame({"Rating": ["5", "5", "4", "3", "1", "Exempt", "AwaitingInspection", "5"] * 6})
+    assert run(df)["numbers_as_text"]["vars"][0]["name"] == "Rating"

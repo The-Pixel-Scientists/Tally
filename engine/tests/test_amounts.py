@@ -711,3 +711,8 @@ def test_full_time_among_the_parts_of_one_and_time_added_on():
 def test_how_long_ago_as_a_web_page_tells_it():
     said, unit = amounts.read(["Yesterday", "3 days ago", "2 weeks ago", "Today", "a week ago", "12 hours ago"], "Last visit")
     assert unit == "days ago" and said == {"Yesterday": 1.0, "3 days ago": 3.0, "2 weeks ago": 14.0, "Today": 0.0, "a week ago": 7.0, "12 hours ago": 0.5}
+
+
+def test_a_waist_in_inches_with_the_mark_alone():
+    assert amounts.read(['34"', "36\u201d", '40"'], "Waist") == ({'34"': 34.0, "36\u201d": 36.0, '40"': 40.0}, "inches")
+    assert amounts.read(["5'11\"", "6'0\"", "5'4\""], "Height")[0]["6'0\""] == 72.0

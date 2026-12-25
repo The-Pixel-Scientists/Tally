@@ -375,7 +375,7 @@ _HOW_MANY_LIVE = re.compile(r"\bpopulation\b|\b(?:person|patient|bed)[- _]*(?:ye
 
 
 # What a number under it can only be the name of, once the same one comes back
-_WHICH_ONE = re.compile(r"(?:the )?(?:hospital|clinic|cent(?:re|er)|site|region|county|country|district|province|village|teacher|doctor|surgeon|interviewer|rater|judge|operator|machine|litter|store|shop|branch|cluster|psu|strat(?:um|a)|cohort|team|lab|laboratory|study|trial)(?: ?(?:code|id|no|number))?", re.I)
+_WHICH_ONE = re.compile(r"(?:the )?(?:hospital|clinic|cent(?:re|er)|site|region|county|country|district|province|village|teacher|doctor|surgeon|interviewer|rater|judge|operator|machine|litter|store|shop|branch|cluster|psu|strat(?:um|a)|cohort|team|lab|laboratory|study|trial|(?:polling )?station|ward|constituency)(?: ?(?:code|id|no|number))?", re.I)
 _OR_HOW_MANY = re.compile(r"(?:the )?(?:school|family)(?: ?(?:code|id|no|number))?", re.I)              # 12 years at school, and a family of five
 
 
