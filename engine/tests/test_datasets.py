@@ -20,3 +20,17 @@ from tally_engine import datasets
 ])
 def test_numbers_are_shown_with_the_places_they_were_written_with(values, places):
     assert datasets.guess_decimals(pd.Series(values).astype("float64")) == places
+
+
+@pytest.mark.parametrize("first, label", [
+    ([1, 2, 3, 4], "Row number"), ([0, 1, 2, 3], "Row number"), ([1, 2, 4, 5], "Column 1 (no heading)"),
+    (["Mazda RX4", "Datsun 710", "Fiat 128", "Volvo 142E"], "Row name"), (["North", "South", "North", "South"], "Column 1 (no heading)"),
+])
+def test_a_first_column_that_counts_or_names_the_rows_says_so(files, tmp_path, first, label):
+    """As R's write.csv and pandas' to_csv leave it, with no heading."""
+    path = tmp_path / "from_r.csv"
+    pd.DataFrame({"mpg": [21.0, 22.8, 32.4, 21.4]}, index=first).to_csv(path)
+    df, known, _ = datasets.read_upload(str(path), path.name)
+    by_name, variables = datasets.adopt_frame(df.copy(), known)
+    assert (variables[0]["name"], variables[0]["label"]) == ("column_1", label)
+    assert files.adopt("from_r", df, known, {"kind": "upload"})["variables"][0]["label"] == label
