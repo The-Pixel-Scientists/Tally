@@ -31,5 +31,5 @@ test('a table that is already counted up is laid out and tested', async ({ page 
   await page.getByRole('button', { name: 'Look at these variables' }).click();
   await page.getByRole('button', { name: 'Find the right test' }).click();
   await page.getByRole('button', { name: 'Run Crosstabs' }).click();
-  await expect(page.getByRole('article', { name: 'Crosstabs' }).getByText('For Buyers, the share answering “Yes” differs most: 16% among “B” against 12% among “A”. This difference is unlikely to be chance alone.')).toBeVisible();
+  await expect(page.getByRole('article', { name: 'Crosstabs' }).getByText('For Buyers, the share answering “Yes” differs: 16% among “B” against 12% among “A”. This difference is unlikely to be chance alone.')).toBeVisible();
 });

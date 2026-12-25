@@ -11,6 +11,7 @@ from conftest import run_shown
 
 from tally_engine import transforms
 from tally_engine.datasets import build_variables
+from tally_engine.procedures import series
 from tally_engine.procedures.series import future_labels
 from tally_engine.ratings import in_order
 
@@ -96,3 +97,62 @@ def test_a_day_as_excel_writes_it_is_a_date():
     assert [str(d) for d in made.dropna()] == ["2020-01-03 00:00:00", "2020-02-14 00:00:00", "1999-12-01 00:00:00", "2029-07-09 14:30:00"]
     assert not way and not lost
     assert dates(pd.Series(["Jan-20", "Feb-20"]))[0] is None and dates(pd.Series(["3 Jan", "14 Feb"]))[0] is None
+
+
+def _days(*a, said="%Y-%m-%d", **k):
+    return [d.strftime(said) for d in pd.date_range(*a, **k)]
+
+
+@pytest.mark.parametrize("labels, after", [
+    (_days("2023-01-01", periods=30, freq="MS", said="%b %Y"), ["Jul 2025", "Aug 2025"]),
+    (_days("2023-01-31", periods=30, freq="ME"), ["2025-07-31", "2025-08-31"]),
+    (_days("2025-01-06", periods=60, freq="D"), ["2025-03-07", "2025-03-08"]),
+    (_days("2025-01-06", periods=60, freq="B"), ["2025-03-31", "2025-04-01"]),
+    (_days("2025-01-06", periods=30, freq="W"), ["2025-08-10", "2025-08-17"]),
+    (_days("2025-01-06 00:00", periods=60, freq="h", said="%Y-%m-%d %H:%M"), ["2025-01-08 12:00", "2025-01-08 13:00"]),
+])
+def test_a_row_left_out_does_not_hide_what_comes_next(labels, after):
+    assert future_labels(labels, 2) == after == future_labels(labels[:12] + labels[13:], 2)
+
+
+def test_dates_with_no_even_step_are_counted_on_in_words():
+    labels = ["2020-01-02", "2020-01-09", "2020-01-20", "2020-02-01", "2020-02-03", "2020-02-20", "2020-03-01", "2020-03-04"]
+    ahead = future_labels(labels, 3)
+    assert ahead == ["+1", "+2", "+3"]
+    assert series.when(None, {}, ahead[0]) == "the next period" and series.when(None, {}, ahead[2]) == "3 periods on"
+
+
+def test_readings_every_hour_have_a_day_for_a_season():
+    hours = pd.Series(pd.date_range("2025-03-01", periods=24 * 10, freq="h"))
+    assert series.spacing(hours) == ("hour", 0) and series.season("hour", hours) == 24
+    assert series.spacing(hours.drop([50, 51])) == ("hour", 2)
+    assert series.spacing(pd.Series(pd.date_range("2025-03-01", periods=200, freq="30min")))[0] == "half hour"
+    office = hours[(hours.dt.hour >= 9) & (hours.dt.hour < 17)]
+    assert series.spacing(office) is None       # eight a day, so no season of 24
+
+
+def test_a_percentage_error_is_left_out_where_figures_come_near_nought():
+    assert series.accuracy(np.array([10.0, 11, 12, 11, 10]), np.array([10.5, 11, 11.5, 11, 10]))["mape"] > 0
+    assert "mape" not in series.accuracy(np.array([10.0, 11, 0.1, 11, 10]), np.array([10.5, 11, 11.5, 11, 10]))
+
+
+def test_a_gap_early_on_leaves_the_hour_its_name():
+    hours = _days("2025-03-01 00:00", periods=24 * 20, freq="h", said="%Y-%m-%d %H:%M")
+    assert series.in_season(hours, 10, 24) == "at 10:00"
+    assert series.in_season(hours[:50] + hours[52:], 10, 24) == "at 12:00"
+    assert series.in_season(hours[:240] + hours[245:], 10, 24) == "at the 11th of every 24 periods"
+
+
+def test_office_hours_have_a_season_of_the_working_day():
+    hours = pd.Series(pd.date_range("2025-03-03", periods=24 * 28, freq="h"))
+    office = hours[(hours.dt.hour >= 9) & (hours.dt.hour < 17) & (hours.dt.weekday < 5)]
+    assert series.a_day(office) == 8 == series.season("reading", office)
+    assert series.a_day(pd.Series(pd.date_range("2025-03-03", periods=60))) == 0        # one a day
+    assert series.a_day(pd.Series(np.random.default_rng(1).choice(hours, 90, replace=False))) == 0
+    labels = [d.strftime("%Y-%m-%d %H:%M") for d in office]
+    assert labels[-1] == "2025-03-28 16:00" and future_labels(labels, 9)[::8] == ["2025-03-31 09:00", "2025-04-01 09:00"]
+    assert series.in_season(labels, 4, 8) == "at 13:00"
+
+
+def test_years_and_numbers_go_on_by_the_same_step():
+    assert future_labels(["2018", "2019", "2020"], 2) == ["2021", "2022"] and future_labels(["1", "3", "5"], 2) == ["7", "9"]

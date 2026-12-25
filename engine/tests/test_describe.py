@@ -211,3 +211,11 @@ def test_a_question_in_a_sentence_goes_in_quotation_marks(files):
     assert not any("“" in b["title"] for b in out["blocks"] if b["type"] == "table"), "a title is no sentence"
     with pytest.raises(Problem, match=f"^“{re.escape(age)}” has 3 groups"):
         s.run("mann_whitney", vars=["h"], by=["a"])
+
+
+def test_groups_a_point_apart_are_not_said_to_differ_most(study):
+    d = pd.DataFrame({"met": ["Yes"] * 78 + ["No"] * 22 + ["Yes"] * 79 + ["No"] * 21 + ["Yes"] * 3, "team": ["A"] * 100 + ["B"] * 100 + ["C"] * 3})
+    (said,) = study(d).run("crosstabs", rows=["met"], cols=["team"]).plain()
+    assert said.startswith("For Met, every answer's share is about the same in each group of 30 cases or more: “Yes” was given by 78% to 79%.") or said.startswith("For met, every"), said
+    (said,) = study(d.iloc[50:200]).run("crosstabs", rows=["met"], cols=["team"]).plain()
+    assert "the share answering “Yes” differs: 79% among “B” against 56% among “A”" in said

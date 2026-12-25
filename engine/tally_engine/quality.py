@@ -36,11 +36,11 @@ from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
 from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes
-from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_in
+from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, split_cells
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 16
+RULES = 17
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -633,7 +633,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and not v.get("values")):
             ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
         elif distinct == 1 and n > 1:
-            constant.append({"name": name, "note": f"always {_show(json_value(s.iloc[0]))}"})
+            always = json_value(s.iloc[0])          # a code, such as an account number, has no commas
+            constant.append({"name": name, "note": f"always {int(always) if v['measure'] == 'nominal' and isinstance(always, float) and always.is_integer() else _show(always)}"})
         if n and have / n < 1 - MOSTLY_MISSING and not (ticked_or_blank and ticked_or_blank[-1]["name"] == name):
             mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
 
@@ -699,7 +700,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             between = separator_in([spell[i] for i in real_at], [cases[i] for i in real_at]) if len(real_at) > 2 else None
             if between:
                 if clean_name(v.get("label") or name, 200) not in ticked:
-                    most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
+                    apart = dict(zip(spell, split_cells(spell, between)))
+                    most = max(spell, key=lambda x: (len(apart[x]) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
             elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
@@ -798,7 +800,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         one = len(paired) == 1
         out.append(_finding(
             "two_readings", "fix", "Two readings in one answer",
-            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} two numbers in each answer, one each side of a stroke. Neither can be averaged until each has a variable of its own. The answers as typed are kept too.",
+            f"{_n(len(paired), 'variable')} {'holds' if one else 'hold'} two numbers in each answer. Neither can be averaged until each has a variable of its own. The answers as typed are kept too.",
             paired, fix={"label": "Give each reading its own variable", "op": "split_pair", "args": {"vars": [i["name"] for i in paired]}}))
     if limited:
         one = len(limited) == 1

@@ -993,8 +993,12 @@ def _one_crosstab(ctx, res, df, rname, cname, o, layer_note):
         if example:
             i = answer_told(gaps, al)
             hi, lo = int(np.nanargmax(seen[i])), int(np.nanargmin(seen[i]))
-            res.plain(f"For {ctx.short(what)}{f' ({layer_note})' if layer_note else ''}, every answer has the same share in each group." if np.nanmax(gaps) < 1e-9 and ok[groups > 0].all() else
-                      f"For {ctx.short(what)}{f' ({layer_note})' if layer_note else ''}, the share answering “{al[i]}” differs most: {fmt_num(100 * share[i, hi], 0)}% among “{gl[hi]}” against {fmt_num(100 * share[i, lo], 0)}% among “{gl[lo]}”. {chance(p_main)}")
+            about = f"For {ctx.short(what)}{f' ({layer_note})' if layer_note else ''}"
+            most, least = (fmt_num(100 * share[i, at], 0) for at in (hi, lo))
+            res.plain(f"{about}, every answer has the same share in each group." if np.nanmax(gaps) < 1e-9 and ok[groups > 0].all() else
+                      # a point apart, and there is nothing to point at
+                      f"{about}, every answer's share is about the same in each group{'' if ok[groups > 0].all() else f' of {SMALL_BASE} cases or more'}: “{al[i]}” was given by {least if least == most else f'{least}% to {most}'}%. {chance(p_main)}" if np.nanmax(gaps) < 0.015 else
+                      f"{about}, the share answering “{al[i]}” {'differs most' if len(al) > 2 else 'goes furthest apart' if ok.sum() > 2 else 'differs'}: {most}% among “{gl[hi]}” against {least}% among “{gl[lo]}”. {chance(p_main)}")
         told_p = "p < .05" if quiet else f"{stat_text}, {fmt_p(p_main)}, Cramér's V = {fmt_num(v)} (a {strength} association)"
         if significant(p_main) and example:
             res.sentence(f"{ctx.short(what)} differed by {ctx.short(by_)}, {told_p}. "

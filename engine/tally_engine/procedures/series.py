@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 import re
 import warnings
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -31,7 +32,7 @@ from . import Opt, Slot, procedure
 SERIES = Slot("series", "The series (one value for each period)", measures=("scale", "ordinal"))
 TIME = Slot("time", "Time order (a date or a period number)", measures=("scale", "ordinal", "nominal"), types=("number", "date", "text"), min=0, hint="Left empty, the file's current order is used")
 LONGEST_SEASONS = 350         # periods a seasonal ARIMA may look back over. Every state of the model is one of them, and the time goes up with their cube
-PERIOD = Opt("period", "Periods in a season (12 for months, 4 for quarters, 7 for days; 0 or 1 for none)", "number", 12, min=0, max=366)
+PERIOD = Opt("period", "Periods in a season (12 for months, 4 for quarters, 7 for days, 24 for hours; 0 or 1 for none)", "number", 12, min=0, max=366)
 
 
 def ordered(ctx, slots, extra=()):
@@ -45,7 +46,8 @@ def ordered(ctx, slots, extra=()):
         df = df.sort_values(tname, kind="stable", key=turn and (lambda t: t.map(turn)))
         tv = df[tname]
         months = turn is None and hasattr(tv.dtype, "kind") and tv.dtype.kind == "M" and bool((tv.dt.is_month_start & (tv == tv.dt.normalize())).all())
-        labels = [t.strftime("%b %Y" if months else "%Y-%m-%d") if hasattr(t, "strftime") else ctx.vlabel(tname, t) for t in tv]
+        timed = turn is None and hasattr(tv.dtype, "kind") and tv.dtype.kind == "M" and bool((tv != tv.dt.normalize()).any())
+        labels = [t.strftime("%b %Y" if months else "%Y-%m-%d %H:%M" if timed else "%Y-%m-%d") if hasattr(t, "strftime") else ctx.vlabel(tname, t) for t in tv]
         if tv.duplicated().any():
             raise Problem(f"{ctx.short(tname)} has the same value for more than one case; a series needs one case for each period. Aggregate the file first, under Data.")
     else:
@@ -84,18 +86,55 @@ def by_the_file(res, ctx, slots) -> None:
 
 # How far apart the periods of a dated series are, in days, and how many make a season.
 SPACING = {"day": (1, 1, 7, "D"), "week": (7, 7, 52, "W"), "month": (28, 31, 12, "M"), "quarter": (89, 92, 4, "Q"), "year": (365, 366, 0, "Y")}
+# The same for readings taken through the day: how long apart in seconds, and how many make a day.
+THROUGH_THE_DAY = {"hour": (3600, 24), "half hour": (1800, 48), "quarter of an hour": (900, 96), "ten minutes": (600, 144), "five minutes": (300, 288)}
+
+
+def a_day(when: pd.Series) -> int:
+    """How many readings a day has, where nearly every day has as many: nine
+    for an office read on the hour. Nought where a day has one, or they differ."""
+    many = pd.to_datetime(when).dt.normalize().value_counts()
+    usual = many.mode()
+    return int(usual.iloc[0]) if len(many) >= 5 and usual.iloc[0] > 2 and (many == usual.iloc[0]).mean() >= 0.8 else 0
 
 
 def season(unit: str, when: pd.Series) -> int:
     """How many periods make a season. A week of days is five of them where
     no date is a Saturday or a Sunday."""
+    if unit in THROUGH_THE_DAY:
+        return THROUGH_THE_DAY[unit][1]
+    if unit == "reading":
+        return a_day(when)
     return 5 if unit == "day" and bool((pd.to_datetime(when).dt.weekday < 5).all()) else SPACING[unit][2]
 
 
 def spacing(when: pd.Series) -> tuple[str, int] | None:
     """What the periods of these dates are, by the commonest gap from one to
     the next, and how many of them have no row between the first and the last."""
-    days = pd.Series(pd.to_datetime(when).dt.normalize().dropna().unique()).sort_values()
+    found = absent(when)
+    return found and (found[0], len(found[1]))
+
+
+def left_out(when: pd.Series) -> tuple[str, list[pd.Timestamp]] | None:
+    """As absent, of dates or of months and quarters in words (March 2024, 2024 Q1)."""
+    if not pd.api.types.is_datetime64_any_dtype(when):
+        if pd.api.types.is_numeric_dtype(when) or not (read := written(when.dropna())):
+            return None
+        when = read[0]
+    return absent(when)
+
+
+def absent(when: pd.Series) -> tuple[str, list[pd.Timestamp]] | None:
+    """What the periods of these dates are (a day, a week, an hour), and the
+    ones between the first and the last that no date falls in, written as
+    the others are: by the 1st, or the month's last day, or on the hour."""
+    times = pd.Series(pd.to_datetime(when).dropna().unique()).sort_values(ignore_index=True)
+    if len(times) >= 8 and (apart := times.diff().median().total_seconds()) < 86400:
+        unit = next((u for u, (seconds, _) in THROUGH_THE_DAY.items() if abs(apart - seconds) < 0.02 * seconds), None)
+        if unit is None or not ((times.dt.hour < 6) | (times.dt.hour > 20)).any():      # by day alone: the nights are no gaps, and a day is as many as it has
+            return None
+        return unit, _between(times, pd.Timedelta(seconds=THROUGH_THE_DAY[unit][0]))
+    days = pd.Series(times.dt.normalize().unique())
     if len(days) < 8:
         return None
     gap = days.diff().dt.days.dropna()
@@ -103,45 +142,106 @@ def spacing(when: pd.Series) -> tuple[str, int] | None:
     if unit is None:
         return None
     if unit == "week":              # one date a week, whichever day it falls on
-        return unit, max(0, round((days.iloc[-1] - days.iloc[0]).days / 7) + 1 - len(days))
-    periods = days.dt.to_period(SPACING[unit][3])
-    whole = pd.period_range(periods.iloc[0], periods.iloc[-1], freq=SPACING[unit][3])
+        return unit, _between(days, pd.Timedelta(days=7))
+    have = days.dt.to_period(SPACING[unit][3])
+    whole = pd.period_range(have.iloc[0], have.iloc[-1], freq=SPACING[unit][3])
     if unit == "day" and (days.dt.weekday < 5).all():           # a working week leaves out its weekends
         whole = whole[whole.weekday < 5]
-    return unit, max(0, len(whole) - periods.nunique())
+    ends = days.dt.is_month_end.all()
+    into = days - have.dt.start_time                             # how far into its period a date falls: nothing for the 1st
+    usual = into.mode().iloc[0]
+    return unit, [p.end_time.normalize() if ends else min(p.start_time + usual, p.end_time.normalize()) for p in whole.difference(pd.PeriodIndex(have))]
+
+
+def _between(times: pd.Series, step: pd.Timedelta) -> list[pd.Timestamp]:
+    """The times a step apart that fall in the gaps between these."""
+    return [a + step * k for a, b in zip(times, times[1:]) for k in range(1, round((b - a) / step))]
 
 
 def gaps_in_time(res, ctx, slots) -> None:
     """Say so when periods are left out: the ones either side are read as
     next to one another, and every season after them slips."""
     for name in slots["time"]:
-        if ctx.var(name)["type"] != "date":
-            continue
-        found = spacing(ctx.frame([name, slots["series"][0]])[name])
+        found = left_out(ctx.frame([name, slots["series"][0]])[name])
         if found and found[1]:
-            unit, n = found
+            unit, n = found[0], len(found[1])
+            if unit in THROUGH_THE_DAY:
+                res.notice(f"{n:,} reading{'s' if n != 1 else ''} between the first and the last {'are' if n != 1 else 'is'} missing: there is one for each {unit} otherwise. Those either side of a gap are taken as next to one another, so a season may slip. Fill in the periods a series leaves out, under Data, makes a copy without gaps.", "warn")
+                continue
             res.notice(f"{n:,} {unit}{'s' if n != 1 else ''} between the first and the last {'have' if n != 1 else 'has'} no row in the file. The {unit}s either side of a gap are taken as next to one another, so a season may slip. "
-                       f"If nothing happened in {'them' if n != 1 else 'it'}, add {'rows' if n != 1 else 'a row'} of 0.", "warn")
+                       "Fill in the periods a series leaves out, under Data, makes a copy without gaps.", "warn")
 
 
-PERIODS = ("%Y-%m-%d", "%b %Y", "%b-%y", "%b-%Y", "%b %y", "%B %Y", "%Y-%m", "%m/%Y", "%d/%m/%Y")
+PERIODS = ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%b %Y", "%b-%y", "%b-%Y", "%b %y", "%B %Y", "%Y-%m", "%m/%Y", "%d/%m/%Y")
 QUARTER = re.compile(r"^(?:(?P<y>\d{4})(?P<a>\D*q)(?P<q>[1-4])|(?P<b>q)(?P<r>[1-4])(?P<c>\D+)(?P<z>\d{4}))$", re.I)
+
+
+def usual_step(dates: pd.Series):
+    """How far apart most of these dates are: months by the calendar, working
+    days over the weekend, or a stretch of time. None where they keep no step."""
+    def most(steps):
+        usual = steps.mode()
+        return usual.iloc[0] if len(usual) and (steps == usual.iloc[0]).mean() >= 0.8 else None
+
+    months = most((dates.dt.year * 12 + dates.dt.month).diff().dropna())
+    if months and dates.dt.is_month_end.all():
+        return pd.offsets.MonthEnd(int(months))
+    if months and dates.dt.day.nunique() == 1:
+        return pd.DateOffset(months=int(months))
+    apart = dates.diff().dropna()
+    if (dates.dt.weekday < 5).all() and (apart == pd.Timedelta(days=1)).mean() > 0.6:
+        return pd.offsets.BusinessDay()
+    return most(apart)
+
+
+def written(labels) -> tuple[pd.Series, Callable[[pd.Timestamp], str]] | None:
+    """The dates that labels such as 2024-03-01, Mar 2024 and 2024 Q1 stand
+    for, and how to write another the same way. None where they are not dates."""
+    labels = pd.Series(labels).reset_index(drop=True)
+    for said in PERIODS:
+        try:
+            return pd.to_datetime(labels, format=said), lambda d, said=said: d.strftime(said)
+        except (ValueError, TypeError):
+            continue
+    found = [QUARTER.match(str(x)) for x in labels]
+    if not found or not all(found):
+        return None
+    dates = pd.Series([pd.Timestamp(int(q["y"] or q["z"]), 3 * int(q["q"] or q["r"]) - 2, 1) for q in found])
+    q = found[-1]
+    return dates, lambda d: f"{d.year}{q['a']}{d.quarter}" if q["y"] else f"{q['b']}{d.quarter}{q['c']}{d.year}"
+
+
+def next_readings(dates: pd.Series, h: int) -> list[pd.Timestamp] | None:
+    """The next h readings where a day has the same few each time: after the
+    last of a day comes the first of the next, and a closed day is skipped."""
+    many = a_day(dates)
+    if not many or many >= 24 and (dates.diff().dropna().mode().iloc[0] * many) >= pd.Timedelta(days=1):
+        return None                     # round the clock: a plain step says it
+    at = sorted((dates - dates.dt.normalize()).value_counts().index[:many])
+    open_on = set(dates.dt.weekday) if dates.dt.normalize().nunique() >= 14 else set(range(7))
+    out, day = [], dates.iloc[-1].normalize()
+    while len(out) < h:
+        out += [day + x for x in at if day + x > dates.iloc[-1] and day.weekday() in open_on]
+        day += pd.Timedelta(days=1)
+    return out[:h]
 
 
 def future_labels(labels: list[str], h: int) -> list[str]:
     """What the periods after these are called, written as these are."""
-    for said in PERIODS:
+    if read := written(labels):
+        dates, write = read
         try:
-            dates = pd.to_datetime(pd.Series(labels), format=said)
             freq = pd.infer_freq(dates)
         except (ValueError, TypeError):
-            continue
+            freq = None
         if freq:
-            return [d.strftime(said) for d in pd.date_range(dates.iloc[-1], periods=h + 1, freq=freq)[1:]]
-    if (last := QUARTER.match(labels[-1])) and QUARTER.match(labels[-2]):
-        at = int(last["y"] or last["z"]) * 4 + int(last["q"] or last["r"]) - 1
-        ahead = [divmod(at + i + 1, 4) for i in range(h)]
-        return [f"{y}{last['a']}{q + 1}" if last["y"] else f"{last['b']}{q + 1}{last['c']}{y}" for y, q in ahead]
+            return [write(d) for d in pd.date_range(dates.iloc[-1], periods=h + 1, freq=freq)[1:]]
+        if ahead := next_readings(dates, h):
+            return [write(d) for d in ahead]
+        # A few periods with no row do not hide what the rest are apart.
+        if step := usual_step(dates):
+            return [write(dates.iloc[-1] + step * (i + 1)) for i in range(h)]
+        return [f"+{i + 1}" for i in range(h)]
     try:
         last = float(labels[-1])
         step = last - float(labels[-2])
@@ -152,15 +252,13 @@ def future_labels(labels: list[str], h: int) -> list[str]:
 
 def in_season(labels: list[str], at: int, period: int) -> str:
     """When in a season a position comes: in March, or at the 3rd of every 12 periods."""
-    word = {12: "%B", 7: "%A"}.get(period)
-    for said in PERIODS if word else ():
-        try:
-            dates = pd.to_datetime(pd.Series(labels), format=said)
-        except (ValueError, TypeError):
-            continue
-        same = {d.strftime(word) for d in dates[at::period]}
-        if len(same) == 1 and len({d.strftime(word) for d in dates[:period]}) == period:         # not where every one is a January
-            return f"{'on a' if period == 7 else 'in'} {same.pop()}"
+    read = written(labels)
+    dates = read[0] if read else None
+    word = {12: "%B", 7: "%A"}.get(period) or ("%H:%M" if read and period in (24, a_day(dates)) else None)
+    if read and word:
+        same = dates[at::period].dt.strftime(word).value_counts(normalize=True)      # a gap or two moves some of them on
+        if same.iloc[0] >= 0.8 and dates[:period].dt.strftime(word).nunique() == period:         # not where every one is a January
+            return f"{ {'%A': 'on a', '%H:%M': 'at'}.get(word, 'in')} {same.index[0]}"
     quarters = [QUARTER.match(x) for x in labels[:4]] if period == 4 else []
     if quarters and all(quarters) and len({q["q"] or q["r"] for q in quarters}) == 4:
         q = quarters[at]
@@ -176,6 +274,8 @@ def ahead_in_step(mean, lo):
 
 def when(ctx, slots, label: str) -> str:
     """A period in a sentence: "period 61", and "2027" as it is where the time is a year."""
+    if label[:1] == "+":            # dates with no even step between them, so none can be named
+        return "the next period" if label == "+1" else f"{label[1:]} periods on"
     if not label.isdigit() or slots["time"] and len(label) > 3:
         return label
     return f"{ctx.short(slots['time'][0], 30) if slots['time'] else 'period'} {label}"
@@ -186,14 +286,14 @@ def next_plain(ctx, slots, labels, mean, lo, hi) -> str:
     what, labels = ctx.short(slots["series"][0], 40), [when(ctx, slots, x) for x in labels]
     fig = ahead_in_step(mean, lo)
     say = lambda i: f"{fig(float(mean[i]))} for {labels[i]}, and most likely between {fig(float(lo[i]))} and {fig(float(hi[i]))}"
-    return (f"If things go on as they have, {what} comes to about {say(0)}." + (f" By {labels[-1]} it comes to about {fig(float(mean[-1]))}, between {fig(float(lo[-1]))} and {fig(float(hi[-1]))}." if len(mean) > 1 else ""))
+    return (f"If things go on as they have, {what} comes to about {say(0)}." + (f" {labels[-1] if labels[-1].endswith('periods on') else f'By {labels[-1]}'} it comes to about {fig(float(mean[-1]))}, between {fig(float(lo[-1]))} and {fig(float(hi[-1]))}." if len(mean) > 1 else ""))
 
 
 def accuracy(y: np.ndarray, fitted: np.ndarray) -> dict:
     ok = ~np.isnan(fitted)
     e = y[ok] - fitted[ok]
     out = {"rmse": float(np.sqrt(np.mean(e ** 2))), "mae": float(np.mean(np.abs(e)))}
-    if np.all(y[ok] != 0):
+    if np.min(np.abs(y[ok])) > 0.05 * np.median(np.abs(y[ok])):         # 0.1 of a degree in a week of tens makes a typical error of 400%
         out["mape"] = float(np.mean(np.abs(e / y[ok])) * 100)
     return out
 

@@ -238,6 +238,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
         if goal == "series":
             in_seasons(found, files, meta, slots)
+        if goal == "relate":
+            share_of_yes(found, files, meta, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
             return ranked(found)
         enough = threading.Event()
@@ -709,7 +711,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         # Never dropped without a word: a test takes numbers, or groups, and the person picked both.
         unused = [n for n in chosen if not any(n in names for names in s["slots"].values())]
         if unused:
-            s["why"] += f" It does not use {in_a_line([label(n) for n in unused])}."
+            s["why"] += f" It does not use {in_a_line([label(n) for n in unused]).rstrip('.')}."
     return out
 
 
@@ -756,6 +758,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append({"kind": "case_number", "variable": n, "text": said})
     if names and goal not in ("missing", "population", "plan") and (one := counted_up(files, meta)):
         return [one]                    # what is said of a handful of rows would be wrong of the many they stand for
+    if goal not in ("missing", "population", "series", "survival") and (one := several_in_a_cell(files, meta, roles, variables, slots)):
+        return [one]                    # as it is, every mix of answers is an answer of its own
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
@@ -771,9 +775,13 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
+    if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
+        out_of = [one]
+    else:
+        out_of = []
     if goal == "survival" and (one := two_dates(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
-    out = dates + bands + numbered + about_together(files, meta, names)
+    out = dates + bands + numbered + out_of + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
     first = next(iter(fitting(meta, goal, slots)), None)
@@ -984,6 +992,34 @@ def number_as_groups(variables: dict[str, dict], name: str, goal: str, slots: di
     return out
 
 
+def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """Of two things that go together, the one answered yes or no is told for
+    each group of the other: 72% of High priority met the target, and not
+    21% of those that met it were High. Whichever was picked first."""
+    from .ticks import YES_NO
+
+    pair = list(dict.fromkeys(as_list(slots.get("vars"))))
+    if len(pair) != 2 or not found:
+        return
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+
+    def yes_or_no(n: str) -> bool:
+        v = variables.get(n) or {}
+        if (v.get("stats") or {}).get("distinct") != 2:
+            return False
+        said = v.get("values") or {}
+        words = said.values() if said else files.read_frame(meta, [n])[n].dropna().unique() if v["type"] == "text" else ()
+        return {str(w).strip().casefold() for w in words} in [{y, no} for y, no in YES_NO.items() if len(y) > 1]
+    try:
+        if not yes_or_no(pair[1]) or yes_or_no(pair[0]):
+            return
+    except Exception:       # noqa: BLE001 — the other way round is as true
+        return
+    for s in found:
+        if s["procedure"] in ("crosstabs", "bayes_crosstab") and s["slots"].get("rows") == pair[:1] and s["slots"].get("cols") == pair[1:]:
+            s["slots"] = {**s["slots"], "rows": pair[1:], "cols": pair[:1]}
+
+
 def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
     """A season is 12 periods until someone says otherwise, which is right for
     months and wrong for days: the dates say what the periods are. And a short
@@ -1005,12 +1041,14 @@ def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
         return
     try:
         col = files.read_frame(meta, [time])[time].dropna()
-        unit = (series.spacing(col) or ("",))[0] if var["type"] == "date" else "quarter" if var["type"] == "text" and col.map(lambda x: bool(series.QUARTER.match(str(x).strip()))).mean() > 0.9 else ""
+        unit = (series.spacing(col) or ("",))[0] or ("reading" if series.a_day(col) else "") if var["type"] == "date" else "quarter" if var["type"] == "text" and col.map(lambda x: bool(series.QUARTER.match(str(x).strip()))).mean() > 0.9 else ""
     except Exception:       # noqa: BLE001 — a season not worked out is one the person can set
         return
     for s in found:
         if unit and any(o.id == "period" for o in procs[s["procedure"]].options):
-            s["options"]["period"] = series.season(unit, col)
+            s["options"]["period"] = season = series.season(unit, col)
+            if unit in (*series.THROUGH_THE_DAY, "reading") and 12 < season <= 60 and periods >= 3 * season and any(o.id == "horizon" for o in procs[s["procedure"]].options):
+                s["options"]["horizon"] = season            # tomorrow, and not only its morning
 
 
 def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
@@ -1047,7 +1085,71 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
             **one("sum"), "fix_label": f"Add up {what}{of}", "or": {**one("mean"), "fix_label": f"Average {what}{of}"}}
 
 
+def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """A series that skips days, months or hours: a season slips at every
+    gap, so one press fills them in, in a copy."""
+    from . import repeats
+    from .procedures.series import left_out, written
+
+    name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
+    if name not in variables or time not in variables or variables[time]["type"] == "number" or variables[name]["type"] != "number":
+        return None
+    try:
+        d = repeats.in_use(files, meta, [name, time]).dropna(subset=[name, time])
+        found = left_out(d[time])
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if not found or not found[1] or len(found[1]) > len(d) / 4:             # past that, too much of the series would be made up
+        return None
+    unit, n = found[0], len(found[1])
+    what, it, last = variables[name].get("label") or name, "it" if n == 1 else "them", found[1][-1]
+    said = written(d[time])[1](last) if variables[time]["type"] == "text" else f"{last.day} {last:%B %Y}" + ("" if last == last.normalize() else f"{last:, %H:%M}")
+    one = lambda how: {"fix": {"op": "fill_periods", "time": time, "vars": [name], "how": how}, "fills": {"series": name, "time": time}}
+    return {"kind": "periods_left_out", "variable": time,
+            "text": f"There is a figure for every {unit} but {'one' if n == 1 else f'{n:,}'}, {'' if n == 1 else 'the last of them '}{said}, and each gap moves the season along a place. "
+                    f"Fill {it} in from the figures either side where there was something to measure, such as a price or a temperature, or use 0 where nothing happened, such as no sales. "
+                    "Either makes a copy that says which were filled in.",
+            **one("between"), "fix_label": "Fill in from either side", "or": {**one("nought"), "fix_label": "Use 0"}}
+
+
 FEW_PERIODS = 4                 # fewer, and there is no series to speak of
+
+
+def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str, dict], slots: dict) -> dict | None:
+    """A question where people could tick several, kept as "R, SPSS" in one
+    cell as a form's download has it: one press gives each answer a variable
+    of its own, and the guide goes on with those."""
+    import copy
+
+    from . import ticks
+
+    for r in roles:
+        given = list(dict.fromkeys(as_list(slots.get(r["id"]))))
+        for n in given:
+            v = variables.get(n)
+            if not v or v["type"] != "text" or (v.get("stats") or {}).get("distinct", 0) < 4:
+                continue
+            try:
+                frame = files.read_frame(meta, [n])
+                cells = frame[n].dropna().astype(str).str.strip().value_counts()
+                cells = cells[cells.index != ""]
+                between = ticks.separator_in(list(cells.index), [int(x) for x in cells])
+                if between is None:
+                    continue
+                made = ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})
+                each = list(made["known"])
+                shown = next(c for c, apart in zip(cells.index, ticks.split_cells(list(cells.index), between)) if len(apart) > 1)
+            except Exception:       # noqa: BLE001 — a caution must never stop the guide
+                continue
+            many = r.get("max") is None and r["id"] not in GROUP_ROLES
+            often = max(each, key=lambda x: made["df"][x].sum())
+            return {"kind": "several_in_a_cell", "variable": n,
+                    "text": f"{v.get('label') or n} is a question where people gave several answers, and each cell holds all of one person's, such as “{shown}”. As it is, every mix counts as an answer of its own. "
+                            + ("With a variable for each answer, Tally counts how many gave each." if many else
+                               f"With a variable for each answer you can go by one of them. Tally starts with the commonest, “{made['known'][often]['label']}”, and the others are under Variables."),
+                    "fix": {"op": "split_answers", "vars": [n]}, "fix_label": "Give each answer its own variable",
+                    "fills": {r["id"]: [x for g in given for x in (each if g == n else [g])] if many else [often if g == n else g for g in given]}}
+    return None
 
 
 def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[dict]:

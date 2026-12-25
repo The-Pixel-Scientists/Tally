@@ -526,3 +526,33 @@ def test_a_staff_number_is_nothing_to_average_and_a_date_is_told_once(files):
     assert said["kind"] == "case_number" and "known by" in said["text"]
     assert "case_number" not in kinds(s, "describe", {"vars": ["Number_sold"]})
     assert kinds(s, "describe", {"vars": ["pay"], "by": ["started"]}) == ["dates_apart"]
+
+
+def test_several_answers_in_one_cell_are_given_a_variable_each(files):
+    rng = np.random.default_rng(6)
+    tools = ["Excel", "SPSS", "R", "Tableau, Power BI or similar"]
+    df = pd.DataFrame({"Tools you use": [", ".join(t for t in tools if rng.random() < (0.7 if t == "SPSS" else 0.4)) or "None of these" for _ in range(120)],
+                       "often": rng.choice(["Weekly", "Monthly", "Never"], 120), "score": rng.integers(0, 50, 120)})
+    s = Study(files, df)
+    name = s.meta["variables"][0]["name"]
+    (c,) = chooser.cautions(files, s.meta, "describe", {"vars": [name, "often"]})
+    assert c["kind"] == "several_in_a_cell" and len(c["fills"]["vars"]) == 6 and c["fills"]["vars"][-1] == "often" and "every mix counts" in c["text"]
+    made = after(files, s.meta, c)
+    assert {n for n in c["fills"]["vars"]} <= {v["name"] for v in made["variables"]}
+    best = chooser.suggest_tried(files, made, "describe", {"vars": c["fills"]["vars"][:-1]})[0]
+    assert best["procedure"] == "multiple_response" and chooser.cautions(files, made, "describe", c["fills"]) == []
+    # As the groups, one of them at a time.
+    (c,) = chooser.cautions(files, s.meta, "groups", {"outcome": ["score"], "groups": [name]})
+    assert "commonest, “SPSS”" in c["text"] and c["fills"] == {"groups": [next(v["name"] for v in made["variables"] if v["label"] == "SPSS")]}
+    assert "refused" not in chooser.suggest_tried(files, after(files, s.meta, c), "groups", {"outcome": ["score"], **c["fills"]})[0]
+    towns = Study(files, pd.DataFrame({"town": ["Leeds, UK", "York, UK", "Hull, UK", "Lyon, France", "Paris, France"] * 6}))
+    assert "several_in_a_cell" not in kinds(towns, "describe", {"vars": ["town"]})
+
+
+def test_a_yes_or_no_is_told_for_each_group_whichever_was_picked_first(files):
+    rng = np.random.default_rng(7)
+    s = Study(files, pd.DataFrame({"priority": rng.choice(["P1 - Critical", "P2 - High", "P3 - Low"], 200), "met": rng.choice(["Yes", "No"], 200), "seen": rng.choice([0, 1], 200)}),
+              known={"seen": {"measure": "nominal", "values": {"0": "No", "1": "Yes"}}})
+    for vs, rows in ((["priority", "met"], "met"), (["met", "priority"], "met"), (["priority", "seen"], "seen"), (["seen", "met"], "seen")):
+        best = chooser.suggest_tried(files, s.meta, "relate", {"vars": vs})[0]
+        assert best["procedure"] == "crosstabs" and best["slots"]["rows"] == [rows], vs

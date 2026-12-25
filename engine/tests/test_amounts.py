@@ -288,3 +288,10 @@ def test_what_a_run_cost_or_raised_is_money_and_no_distance():
         assert got["25k"] == 25_000 and unit != "km", heading
     got, _ = amounts.read(["£900", "£1.2k", "£750"], "Charity run")
     assert got["£1.2k"] == 1200
+
+
+def test_a_score_is_two_numbers_where_the_heading_says_it_is_one():
+    scores = ["2-1", "0-0", "3 - 2", "1\u20134"]
+    assert amounts.two_readings(scores, "Full time")["1\u20134"] == (1.0, 4.0) and amounts.two_names("HT") == ("first", "second")
+    assert amounts.two_readings(scores, "Age group") is None and amounts.two_readings(["12:30", "15:00", "17:45"], "Result at") is None
+    assert amounts.two_names("Blood pressure result") == ("systolic", "diastolic") and amounts.two_readings(["120/80", "135/85", "118/76"], "Blood pressure result")["120/80"] == (120.0, 80.0)

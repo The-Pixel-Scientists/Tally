@@ -48,6 +48,7 @@ NEVER = ["", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN", "-nan", "
 # "None" is an answer: none of these.
 BLANKS = ["NA", "N/A", "n/a"]
 NONE = ["None"]
+DASHES = ["-", "--", "\u2013", "\u2014", ".", ".."]          # typed in a gap; an answer only beside other signs, such as +
 TICKS = {"TRUE": 1.0, "True": 1.0, "true": 1.0, "FALSE": 0.0, "False": 0.0, "false": 0.0}
 _TWO = re.compile(r"^[A-Z]{2}$")
 _COUNTRY = re.compile(r"country|nation|\biso|iso2|(^|[^a-z])cc($|[^a-z])", re.I)
@@ -138,12 +139,13 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     text = pd.api.types.infer_dtype(have, skipna=True) == "string"
     if not text and have.map(lambda v: isinstance(v, (bool, np.bool_))).all():
         return s.astype("float64")
-    if text and not (have.isin([*BLANKS, *NONE]).any() or have.str.strip().eq("").any()):
+    if text and not (have.isin([*BLANKS, *NONE, *DASHES]).any() or have.str.strip().eq("").any()):
         return s
     words = have if text else have[have.map(lambda v: isinstance(v, str))]
     empty = words.str.strip().eq("").to_numpy(dtype=bool)
     blank, none = words.isin(BLANKS).to_numpy(dtype=bool), words.isin(NONE).to_numpy(dtype=bool)
-    apart = empty | blank | none
+    dash = words.isin(DASHES).to_numpy(dtype=bool)
+    apart = empty | blank | none | dash
     rest = have.drop(words.index[apart])
     if len(rest) and pd.to_numeric(rest.iloc[:20], errors="coerce").notna().all():           # words are known by a few of them
         numbers = pd.to_numeric(rest, errors="coerce")
@@ -162,16 +164,17 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     if not short_codes(name, different if text else [v for v in different if isinstance(v, str)]):
         gone = gone | blank
     if len(different) and all(DATE.match(str(v)) for v in different[:LOOK]):
-        gone = gone | none
+        gone = gone | none | dash
     return s.mask(s.index.isin(words.index[gone]))
 
 
 # ---------------------------------------------------------------- figures typed with a sign
 
 _WHOLE = r"(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)"
-_MONEY = re.compile(rf"(?P<out>\()?\s*(?P<less>[-\u2212])?\s*(?P<sign>[£$€])\s*(?P<also>[-\u2212])?\s*(?P<n>{_WHOLE}(?:\.\d+)?)\s*(?(out)\))")
-_SHARE = re.compile(r"(?P<less>[-\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)")
-_THOUSANDS = re.compile(rf"(?P<less>[-\u2212])?(?P<n>{_WHOLE}(?:\.\d+)?)")
+_MONEY = re.compile(rf"(?P<out>\()?\s*(?P<less>[-+\u2212])?\s*(?P<sign>[£$€])\s*(?P<also>[-+\u2212])?\s*(?P<n>{_WHOLE}(?:\.\d+)?)\s*(?(out)\))")
+_NOUGHT = re.compile(r"([£$€])\s*[-\u2013]")                  # how Excel's accounting format shows 0
+_SHARE = re.compile(r"(?P<less>[-+\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)")
+_THOUSANDS = re.compile(rf"(?P<out>\()?(?P<less>[-+\u2212])?(?P<n>{_WHOLE}(?:\.\d+)?)(?(out)\))")
 # A comma that can only stand between thousands: two of them, or one beside a decimal point.
 _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")
 _POINT = re.compile(r"[1-9]\d{0,2}\.\d{3}(?!\d)")
@@ -195,8 +198,8 @@ def _all_alike(s: pd.Series, first: str) -> tuple[pd.Series, str] | None:
 
 
 def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
-    """A column of words that are all figures typed one way (£1,341.03, 24%
-    or 12,500), as numbers, with the sign they had. None for any other, and
+    """A column of words that are all figures typed one way (£1,341.03, +24%
+    or 12,500, and (300) for 300 below nought), as numbers, with the sign they had. None for any other, and
     where a comma could be a decimal one, which the data check asks about.
     In a file whose own columns are parted by commas (commas_part), eight
     figures that all have three after the comma will do: decimals would have
@@ -204,20 +207,27 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     have = s.dropna()
     if len(have) < 3 or not isinstance(have.iloc[0], str):
         return None
-    way = next((w for w in (_MONEY, _SHARE, _THOUSANDS) if w.fullmatch(have.iloc[0].strip())), None)          # most columns, told by one answer
+    first = have.iloc[0].strip()
+    if _NOUGHT.fullmatch(first):
+        first = next((a.strip() for a in have.unique() if isinstance(a, str) and not _NOUGHT.fullmatch(a.strip())), first)
+    way = next((w for w in (_MONEY, _SHARE, _THOUSANDS) if w.fullmatch(first)), None)          # most columns, told by one answer
     if way is None:
         return None
-    if len(have) > 5_000 and (quick := _all_alike(s, have.iloc[0].strip())) is not None:
+    if len(have) > 5_000 and (quick := _all_alike(s, first)) is not None:
         return quick
     read, signs, sure = {}, set(), way is not _THOUSANDS
     for a in have.unique():
+        if way is _MONEY and isinstance(a, str) and (m := _NOUGHT.fullmatch(a.strip())):
+            signs.add(m[1])
+            read[a] = 0.0
+            continue
         m = way.fullmatch(a.strip()) if isinstance(a, str) else None
         if m is None:
             return None
         got = m.groupdict()
         signs.add(got.get("sign") or "")
         sure = sure or bool(_SURE.search(a))
-        read[a] = float(got["n"].replace(",", "")) * (-1 if got["less"] or got.get("also") or got.get("out") else 1)
+        read[a] = float(got["n"].replace(",", "")) * (-1 if got.get("out") or (got["less"] or got.get("also") or "+") != "+" else 1)
     sure = sure or sum("," in a for a in read) >= 8 and commas_part
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
@@ -230,14 +240,28 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     return s.map(read).astype("float64"), signs.pop()
 
 
+def _unmarked(s: pd.Series) -> pd.Series | None:
+    """A column of '30-12-45, as banks write a sort code, without the mark."""
+    said = s.dropna()
+    if not len(said) or not isinstance(first := said.iloc[0], str) or first[:1] != "'":
+        return None
+    kinds = said.unique()
+    if not all(isinstance(a, str) and len(a) > 1 and a[0] == "'" and a[1].isdigit() and "'" not in a[1:] for a in kinds):          # the '90s, and 'quoted', are words
+        return None
+    return s.map({a: a[1:] for a in kinds}).astype(s.dtype)
+
+
 def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = False) -> list[str]:
     """Every such column of a file made numbers, its sign kept in its label.
     What to tell the person."""
     told: dict[str, list[str]] = {}
-    guessed = []
+    guessed, marked = [], []
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
+        if (bare := _unmarked(df.iloc[:, i])) is not None:
+            df.isetitem(i, bare)
+            marked.append(f"“{name}”")
         found = _figures(df.iloc[:, i], commas_part)
         if found is None:
             continue
@@ -252,6 +276,8 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
             told.setdefault(sign, []).append(f"“{name}”")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    if marked:
+        out.append(f"The apostrophe in front of every value of {some(marked)}, which Excel uses to say that a cell holds text, was taken off.")
     if guessed:
         such = guessed[0][1]
         out.append(f"The commas in {some([f'“{n}”' for n, _ in guessed])} were taken to stand between thousands, so {such} is {float(such.replace(',', '')):.0f}. Where they stand before decimals, divide by 1,000 with Compute.")

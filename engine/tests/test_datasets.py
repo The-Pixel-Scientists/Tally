@@ -34,3 +34,13 @@ def test_a_first_column_that_counts_or_names_the_rows_says_so(files, tmp_path, f
     by_name, variables = datasets.adopt_frame(df.copy(), known)
     assert (variables[0]["name"], variables[0]["label"]) == ("column_1", label)
     assert files.adopt("from_r", df, known, {"kind": "upload"})["variables"][0]["label"] == label
+
+
+def test_a_sort_code_is_no_date_and_loses_the_mark_excel_puts_before_it(tmp_path):
+    p = tmp_path / "bank.csv"
+    p.write_text("Date,Sort Code,Said\n01/02/2025,'30-12-45,'tis\n13/02/2025,'20-11-10,'twas\n")
+    df, known, details = datasets.read_upload(str(p), "bank.csv")
+    assert df["Sort Code"].tolist() == ["30-12-45", "20-11-10"] and df["Said"].tolist() == ["'tis", "'twas"]
+    assert details["notes"] == ["The apostrophe in front of every value of “Sort Code”, which Excel uses to say that a cell holds text, was taken off."]
+    out = datasets.maybe_dates(df)
+    assert out["Sort Code"].tolist() == ["30-12-45", "20-11-10"] and str(out["Date"].dtype).startswith("datetime")

@@ -445,6 +445,28 @@ export const CHANGES: Change[] = [
     verb: msg('Make the file'),
   },
   {
+    op: 'fill_periods',
+    title: msg('Fill in the periods a series leaves out'),
+    group: 'Combine and reshape files',
+    about: msg('Makes a copy of the file with a row for each day, week, month or hour that has none, so that a season does not slip at every gap. A new variable says which figures were filled in.'),
+    start: { how: 'between' },
+    fields: [
+      { kind: 'vars', id: 'time', label: msg('The date'), min: 1, max: 1, types: ['date', 'text'] },
+      { kind: 'vars', id: 'vars', label: msg('The figures to fill in'), min: 1, max: null, types: ['number'] },
+      {
+        kind: 'choice',
+        id: 'how',
+        label: msg('Fill them in'),
+        options: [
+          { value: 'between', label: msg('From the figures either side'), hint: msg('For what went on but was not written down, such as a price or a temperature.') },
+          { value: 'nought', label: msg('With 0'), hint: msg('For days when nothing happened, such as no sales.') },
+        ],
+      },
+    ],
+    body: (v) => ({ time: one(v, 'time'), vars: many(v, 'vars'), how: one(v, 'how') }),
+    verb: msg('Make the file'),
+  },
+  {
     op: 'restructure',
     title: msg('Restructure into a new file'),
     group: 'Combine and reshape files',
@@ -620,7 +642,7 @@ export const CHANGES: Change[] = [
     op: 'split_pair',
     title: msg('Two readings in one answer'),
     group: 'Values',
-    about: msg('Gives each number a variable of its own, where an answer holds two with a stroke between them, such as a blood pressure of 120/80.'),
+    about: msg('Gives each number a variable of its own, where an answer holds two, such as a blood pressure of 120/80 or a score of 2-1.'),
     fields: [{ kind: 'vars', id: 'vars', label: msg('Text variables'), min: 1, max: null, types: ['text'] }],
     body: (v) => ({ vars: many(v, 'vars') }),
     verb: msg('Split'),
