@@ -769,7 +769,7 @@ def _type3_between(means: np.ndarray, ns: np.ndarray) -> float:
 
 
 @procedure(
-    "anova_repeated", "compare", "Repeated-measures ANOVA", "Did the same people's scores change across three or more occasions or conditions?",
+    "anova_repeated", "compare", "Repeated-measures ANOVA", "Did the same people's scores change across several occasions or conditions, or more in some groups than others?",
     slots=[Slot("measures", "The repeated measures, in order", measures=MEASURE, min=2, max=None, hint="One variable for each occasion"),
            Slot("between", "Groups of people to compare", measures=CAT, types=("number", "text"), min=0)],
     options=[Opt("factor", "What the occasions are called", "text", "Time"), Opt("posthoc", "Compare each pair of occasions (Bonferroni)", "check", True), Opt("chart", "Chart of means", "check", True)],

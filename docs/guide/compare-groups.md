@@ -131,7 +131,7 @@ With a weight on, it gives weighted figures, with standard errors that follow th
 
 ### Repeated-measures ANOVA
 
-*Did the same people's scores change across three or more occasions or conditions?*
+*Did the same people's scores change across several occasions or conditions, or more in some groups than others?*
 
 Within-subjects ANOVA with Mauchly's test of sphericity and the Greenhouse-Geisser and Huynh-Feldt corrections; with a grouping factor it is a mixed design.
 
