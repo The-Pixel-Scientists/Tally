@@ -18,7 +18,7 @@ from scipy import stats
 from .. import bayes
 from ..datasets import Problem
 from ..models import made_of_the_rest, the_repeat
-from ..results import Result, a_step, bar_chart, col, dot_chart, fmt_effect, fmt_n, fmt_num, in_step, line_chart, told
+from ..results import Result, a_step, bar_chart, col, dot_chart, fmt_effect, fmt_n, fmt_num, format_value, in_step, line_chart, rare_chart, rare_gap, rare_in_words, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import without_ones
 from .describe import small_base_notice
@@ -545,13 +545,17 @@ def bayes_crosstab(ctx, slots, o):
         i = int(np.flatnonzero(gaps >= gaps.max() - 1e-9)[-1])          # of two answers with the same gap (no and yes), the last
         big, small = int(np.argmax(pct[i])), int(np.argmin(pct[i]))
         claims = f"that {lr} differs between the groups of {lc}", f"that {lr} does not differ between the groups of {lc}"
+        rare = rare_gap(pct / 100, ra) if gaps.max() < 3 and v > math.log(3) else None          # half a point apart, and twenty times over
+        if rare:
+            i, big, small = rare
         res.plain(f"For {ctx.short(r)}, every answer has the same share in each group. {weighed(v, *claims)}" if gaps.max() < 1e-9 else
+                  f"For {ctx.short(r)}, {rare_in_words(ra[i], pct[i, big] / 100, pct[i, small] / 100, ca[big], ca[small])} {weighed(v, *claims)}" if rare else
                   # a point apart, and there is nothing to point at
                   f"For {ctx.short(r)}, every answer's share is about the same in each group: “{ra[i]}” was given by {fmt_num(pct[i, small], 0)}% to {fmt_num(pct[i, big], 0)}%. {weighed(v, *claims)}" if gaps.max() < 1.5 else
                   f"For {ctx.short(r)}, the share answering “{ra[i]}” differs most: {fmt_num(pct[i, big], 0)}% among “{ca[big]}” against {fmt_num(pct[i, small], 0)}% among “{ca[small]}”. {weighed(v, *claims)}")
         said = verdict(v, *claims, "the groups differ", "they do not")
         gapped = gaps.max() >= 1e-9
-        widest = f" The largest gap is in “{ra[i]}”: {pct[i, big]:.1f}% of “{ca[big]}” and {pct[i, small]:.1f}% of “{ca[small]}”." if gapped else " Every answer has the same share in each group."
+        widest = f" The largest gap is in “{ra[i]}”: {format_value(pct[i, big], 'pct')} of “{ca[big]}” and {format_value(pct[i, small], 'pct')} of “{ca[small]}”." if gapped else " Every answer has the same share in each group."
         said += widest
         if len(cl) == 2:
             two = []
@@ -568,10 +572,11 @@ def bayes_crosstab(ctx, slots, o):
             res.table("Does the prior matter?", [col("prior", "Cases in each cell beforehand", "text"), col("bf10", "Bayes factor for a link (BF10)", "bf"), col("reading", "Evidence", "text")],
                       [{"prior": f"{k:g}" + (" (used here)" if k == a else ""), "bf10": factor(b), "reading": reading(b)} for k, b in values.items()], [agree(list(values.values()))])
         if o["chart"] and len(rl) <= 8 and len(cl) <= 12:
-            res.chart(told(bar_chart(f"{lr} by {lc}", ca, [{"name": ra[q], "values": list(pct[q])} for q in range(len(rl))], x_label=lc, y_label="% of group", suffix="%", errors=[[[lo[q, j], hi[q, j]] for j in range(len(cl))] for q in range(len(rl))]) | {"credible": True},
+            chart = told(bar_chart(f"{lr} by {lc}", ca, [{"name": ra[q], "values": list(pct[q])} for q in range(len(rl))], x_label=lc, y_label="% of group", suffix="%", errors=[[[lo[q, j], hi[q, j]] for j in range(len(cl))] for q in range(len(rl))]) | {"credible": True},
                            headline=headline(f"Evidence that {lr} differs between the groups of {lc}", f"Evidence that {lr} does not differ between the groups of {lc}", f"Too little evidence to say whether {lr} differs between the groups of {lc}")(v),
                            description=f"Bars for the percentage of each group of {lc} giving each answer to {lr}, with 95% credible intervals.{widest}",
-                           n=int(n.sum())))
+                         n=int(n.sum()))
+            res.chart(rare_chart(chart, ra[rare[0]], ca, [float(x) for x in pct[rare[0]]], [[lo[rare[0], j], hi[rare[0], j]] for j in range(len(cl))]) if rare and len(rl) == 2 else chart)
     r0 = slots["rows"][0]
     sample = {"total": 'sampleType = "jointMulti"', "cols": 'sampleType = "indepMulti", fixedMargin = "cols"', "rows": 'sampleType = "indepMulti", fixedMargin = "rows"'}[o["fixed"]]
     res.code = ctx.code_intro([r0, c]) + f"# The same Bayes factor in R:\n#   library(BayesFactor)\n#   contingencyTableBF(table(df${r0}, df${c}), {sample}, priorConcentration = {a:g})\nprint(pd.crosstab(df[{r0!r}], df[{c!r}], normalize='columns'))\n"

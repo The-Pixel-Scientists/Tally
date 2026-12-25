@@ -16,7 +16,7 @@ from .. import survey
 from ..datasets import Problem
 from ..happened import control_of, told_of
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
-from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, few_pct, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
@@ -328,7 +328,7 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
         said = (f"{outcome} was {size} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
                 else f"{more} of {it} goes with {outcome} {size} {'higher' if b > 0 else 'lower'}")
     if alone:
-        return f"{said if group else said[0].upper() + said[1:]}."
+        return f"{said if group and odds_of is None else said[0].upper() + said[1:]}."          # a sentence that starts with a variable's name keeps the name as it is
     return f"The clearest link is with {name}: {said}, other things held steady." + may_be_chance(whole)
 
 
@@ -660,7 +660,9 @@ def regression_logistic(ctx, slots, o):
         {"obs": "Overall", "right": 100 * (tp + tn) / ww.sum(), "_total": True}], [f"Area under the ROC curve = {area:.3f} (0.5 is chance, 1 is perfect)."])
     alone, right = only_one(rows, d) if not fixed else "", 100 * (tp + tn) / ww.sum()
     usual, most = (yes, 100 * (tp + fn_) / ww.sum()) if tp + fn_ >= tn + fp else (no, 100 * (tn + fp) / ww.sum())
-    res.plain(f"{f'On its own, {alone} puts' if alone else 'Together, these put'} {right:.0f}% of cases on the right side of “{yes}” or not, {'against' if right > most + 0.5 else 'no better than the'} {most:.0f}% {'by' if right > most + 0.5 else 'that come of'} always guessing “{usual}”. " + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d, held=bool(fixed), whole=whole))
+    rare = right <= most + 0.5 and most >= 95          # nearly every case is alike: how many are put right says nothing
+    res.plain((f"“{no if usual == yes else yes}” was rare, given by {few_pct(1 - most / 100)} of cases. " if rare else
+               f"{f'On its own, {alone} puts' if alone else 'Together, these put'} {right:.0f}% of cases on the right side of “{yes}” or not, {'against' if right > most + 0.5 else 'no better than the'} {most:.0f}% {'by' if right > most + 0.5 else 'that come of'} always guessing “{usual}”. ") + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d, held=bool(fixed), whole=whole))
     res.sentence(fit_text + f", and it classified {100 * (tp + tn) / ww.sum():.1f}% of cases correctly (AUC = {fmt_num(area, 3)}). " + effects_sentence(d, rows, exp=True).replace("Significant predictors:", f"Significant predictors of “{yes}” (change in the odds):"))
     if o["chart"]:
         res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio (log scale)", ref=1.0, log=True),

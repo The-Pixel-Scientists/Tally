@@ -17,7 +17,7 @@ import re
 
 from .datasets import Problem, formulas_as_text
 from .notes import figure_place, note_docx, note_html, plain_lines
-from .results import COUNT_WHOLE_FROM, context_words, format_value, places_of_small
+from .results import COUNT_WHOLE_FROM, context_words, format_value, places_of_pct, places_of_small
 from .theme import LOGO_H, apply_docx, apply_pptx, css_variables, logo_html, logo_pptx, table_pptx
 
 TITLE = "Tally output"
@@ -1333,7 +1333,7 @@ def to_xlsx(items, meta, charts=None, figure=None) -> bytes:
                             # a count is shown whole when it is, or when it is large and weighted, as on the page; the cell still holds the full figure
                             whole = fmt == "n" and (float(v).is_integer() or abs(v) >= COUNT_WHOLE_FROM)
                             small = places_of_small(v) if fmt == "num" else 2 if fmt == "year" and not float(v).is_integer() else 0
-                            cell.number_format = "#,##0" if whole else "0." + "0" * small if small else EXCEL_FORMATS[fmt]
+                            cell.number_format = "#,##0" if whole else "0." + "0" * small if small else "0." + "0" * places_of_pct(v) + '"%"' if fmt == "pct" else EXCEL_FORMATS[fmt]
                         if row.get("_total") or row.get("_section"):
                             cell.font = Font(bold=True)
                         cell.alignment = Alignment(horizontal="left" if at_start(cols, j - 1) else "right")

@@ -102,3 +102,14 @@ def test_a_two_by_two_table_and_a_table_of_frequencies_are_counted_up():
     assert told(ages)["fix"]["args"] == {"var": "Frequency", "kind": "frequency"}
     assert told({"Name": ["Ann", "Bob"], "Ran": [3, 4], "Swam": [5, 6]}) is None
     assert told({"Town": ["Hull", "York", "Leeds"], "Count": [45, 80, 70], "Percent unemployed": [5, 7, 4]}) is None
+
+
+def test_a_rare_answer_many_times_as_common_is_said_so(study):
+    """8 of 21,720 against 162 of 21,728: seven tenths of a point apart, and twenty times over."""
+    s = study(pd.DataFrame({"Arm": ["Vaccine", "Placebo"], "Infected": [8, 162], "Not_infected": [21712, 21566]}))
+    s.meta = s.files.read_meta(transforms.apply(s.files, s.meta["id"], "count_table", {"counts": ["Infected", "Not_infected"], "what": "Ill"})["new_file"]["id"])
+    out = s.run("crosstabs", rows=["Ill"], cols=["Arm"])
+    assert any("“Infected” was rare, but about 20 times as common among “Placebo” (0.75%) as among “Vaccine” (0.037%)." in t for t in out.plain())
+    chart = next(b["chart"] for b in out.result["blocks"] if b["type"] == "chart")
+    assert chart["series"][0]["name"] == "Infected" and len(chart["series"]) == 1 and chart["categories"] == ["Placebo", "Vaccine"] and chart["decimals"] == 2
+    assert s.run("regression_logistic", dependent=["Ill"], factors=["Arm"]).plain()[0].startswith("“Infected” was rare, given by 0.39% of cases. The odds of “Infected” were 95% lower for “Vaccine”")
