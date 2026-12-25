@@ -44,3 +44,8 @@ def test_a_mark_that_was_never_given_is_a_gap():
     df = pd.DataFrame({"Mark": ["12", "15", "late", "9", "EX", "18", "7", "absent", "14", "11", "16", "10"] * 3})
     meta = {"variables": [{"name": "Mark", "type": "text", "measure": "nominal", "label": "", "values": {}, "missing": []}]}
     assert any("numbers" in f["title"].lower() for f in quality.check(meta, df)["findings"])
+
+
+def test_plant_cover_runs_from_a_trace_up():
+    assert in_order(("25", "+", "5", "<1", "10")).steps == ("+", "<1", "5", "10", "25")
+    assert in_order(("3", "r", "+", "1", "2")).steps == ("r", "+", "1", "2", "3") and in_order(("+", "x", "1")) is None

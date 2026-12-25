@@ -323,6 +323,18 @@ def _on_a_list(plain: dict[str, str], lists) -> dict[str, float] | None:
     return same
 
 
+_COVER = re.compile(r"r|\+|<\s?1\s?%?|(\d{1,3}(?:\.\d+)?)\s?%?(?:\s?[-–]\s?\d{1,3}\s?%?)?")
+
+
+def _cover(said: dict[str, str]) -> dict[str, float] | None:
+    """How much of a plot a plant covers: r for one or two of it, + for a
+    little, then the steps from 1 to 5, or percentages."""
+    found = {w: _COVER.fullmatch(p) for w, p in said.items()}
+    if "+" not in said.values() or not all(found.values()) or sum(m[1] is not None for m in found.values()) < 2:
+        return None
+    return {w: float(m[1]) if m[1] else {"r": -3.0, "+": -2.0}.get(m[0], -1.0) for w, m in found.items()}
+
+
 def _between_ends(said: dict[str, str]) -> dict[str, float] | None:
     """Most deprived, 2, 3, 4 and Least deprived, where 1 is the most."""
     ends = {w: m for w, p in said.items() if (m := re.fullmatch(r"(most|least) (\w+)", p))}
@@ -564,7 +576,7 @@ def _order(words: tuple[str, ...]) -> Order | None:
     if at is None:
         plain = {w: text_key(w) for w in steps}
         turn = _in_turn(steps)
-        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _dafor(plain) or _between_ends(plain) or _marks(plain) or _romans(plain)
+        rank = None if turn or len(steps) > MOST else (len(steps) > 2 or max(map(len, plain.values())) > 1) and _on_a_list(plain, RANKS) or _dafor(plain) or _cover(plain) or _between_ends(plain) or _marks(plain) or _romans(plain)
         turn = turn or rank
         return Order(tuple(sorted(steps, key=turn.get)), beside, False, all(_LED.match(text_key(w)) for w in steps), bool(rank)) if turn and len(set(turn.values())) == len(steps) else None
     if len(set(at.values())) < len(steps) or steps_say_little(steps, bands):

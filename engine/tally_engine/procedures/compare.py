@@ -108,17 +108,22 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
     if len(units) > 1:                  # kilograms beside centimetres
         return False
     unit = units.pop()
+    if o["total"] and (whole or unit == "%"):          # percentages add up to nothing
+        return False
     series = [re.sub(r"\s*(?:\([^()]*\)|%)\s*$", "", s) or s for s in short] if unit else short
     order = in_order(series) if whole else None
     rated = bool(order and order.rating and not order.beside and len(order.steps) == len(series) > 2)
     if rated:
         steps, k = [names[series.index(s)] for s in order.steps], len(series)
         upper = slice(k // 2 + k % 2, k)
-    if o["order"] == "mean":            # by the first of them, or by all the answers above the middle
+    if o["order"] in ("mean", "total"):            # by the first of them, or by all the answers above the middle
         df = df.loc[(df[steps[upper]].sum(axis=1) if rated else df[names[0]]).sort_values(ascending=False, kind="stable", na_position="last").index]
     else:
         df = df.set_index(by).loc[_as_filed(ctx, by, df[by])].reset_index()
     rows = [{"g0": ctx.vlabel(by, r[by]), **{f"v{i}": None if pd.isna(r[n]) else float(r[n]) for i, n in enumerate(names)}} for r in df.to_dict("records")]
+    if o["total"]:
+        _added_up(ctx, res, rows, names, by, short, series, unit, o)
+        return True
     res.table(f"{in_a_line(series) if len(series) < 4 else f'{len(series)} figures'} by {ctx.short(by)}", [col("g0", ctx.short(by), "text")] + [col(f"v{i}", s, "auto") for i, s in enumerate(short)], rows, [])
     gaps = [float(df[n].max() - df[n].min()) for n in names]
     at = int(np.argmax(gaps))
@@ -147,6 +152,42 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
     return True
 
 
+def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, short: list[str], series: list[str], unit: str, o: dict) -> None:
+    """Budget beside actual, or this year beside last, for each thing: what
+    each comes to, and of two, how far the second is from the first."""
+    keys, labels = [f"v{i}" for i in range(len(names))], [r["g0"] for r in rows]
+    sums = [math.fsum(r[k] for r in rows if r[k] is not None) for k in keys]
+    places = 0 if all(float(r[k]).is_integer() for r in rows for k in keys if r[k] is not None) else 2
+    total = {"g0": "Total", **dict(zip(keys, sums)), "_total": True}
+    cols = [col("g0", ctx.short(by), "text")] + [col(k, s, "auto") for k, s in zip(keys, short)]
+    pair = len(names) == 2
+    both = [r for r in rows if pair and r["v0"] is not None and r["v1"] is not None]
+    if pair:
+        of = all(r["v0"] >= 0 for r in both) and sums[0] > 0
+        for r in (*both, total):
+            r["gap"] = r["v1"] - r["v0"]
+            r["of"] = 100 * r["v1"] / r["v0"] if of and r["v0"] > 0 else None
+        cols += [col("gap", "Difference", "auto")] + ([col("of", f"{series[1]} as a share of {series[0]}", "pct")] if of else [])
+    say = lambda x: fmt_num(x, places)
+    res.table(f"{in_a_line(series) if len(series) < 4 else f'{len(series)} figures'} by {ctx.short(by)}", cols, [*rows, total], [])
+    if not pair:
+        res.plain(f"Added together, {in_a_line([f'{s} comes to {say(x)}' for s, x in zip(short, sums)])}.")
+        headline = f"{series[int(np.argmax(sums))]} adds up to the most, {say(max(sums))}" if max(sums) > min(sums) else f"Each adds up to {say(sums[0])}"
+    else:
+        gap = total["gap"]
+        share = f" ({fmt_num(abs(100 * gap / sums[0]), 1 if abs(gap) < 0.1 * sums[0] else 0)}%)" if sums[0] > 0 else ""
+        apart = f"{say(abs(gap))}{share} {'more' if gap > 0 else 'less'}" if gap else "the same"
+        most = max(both, key=lambda r: abs(r["gap"]), default=None)
+        up, down = sum(r["gap"] > 0 for r in both), sum(r["gap"] < 0 for r in both)
+        res.plain(f"Added together, {short[0]} comes to {say(sums[0])} and {short[1]} to {say(sums[1])}, which is {apart}."
+                  + (f" {series[1]} is higher than {series[0]} for {up or 'none'} of the {len(both)} and lower for {down or 'none'}. The widest gap is at “{most['g0']}”: {say(most['v0'])} and {say(most['v1'])}." if most and most["gap"] else ""))
+        headline = f"{series[1]} comes to {apart if gap else 'the same'} {'than' if gap else 'as'} {series[0]}"
+    if o["chart"]:
+        res.chart(told(bar_chart(f"{in_a_line(series) if len(series) < 4 else 'Figures'} for each {ctx.short(by)}", labels, [{"name": s, "values": [r[k] for r in rows]} for s, k in zip(series, keys)],
+                                 y_label=unit, horizontal=max(map(len, labels)) > 18 or len(labels) > 8, decimals=places),
+                       headline=headline, description=f"Bars side by side for {in_a_line(series)}, over the {len(rows)} cases of {ctx.short(by)}.", n=len(rows)))
+
+
 @procedure(
     "means", "compare", "Means", "What is the average of a measure in each group?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups", measures=CAT, types=("number", "text"), max=2, hint="A second one nests inside the first")],
@@ -158,7 +199,7 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
 def means(ctx, slots, o):
     res = Result("Totals and means" if o["total"] else "Means")
     by = slots["by"]
-    if len(by) == 1 and not o["total"] and not o["anova"] and _side_by_side(ctx, res, slots["vars"], by[0], o):
+    if len(by) == 1 and not o["anova"] and _side_by_side(ctx, res, slots["vars"], by[0], o):
         res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.set_index({by[0]!r})[{slots['vars']!r}])\n"
         return res
     for name in res.each(slots["vars"], ctx.short):

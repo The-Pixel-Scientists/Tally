@@ -636,6 +636,49 @@ def test_ref_among_parties_is_a_party_and_no_reference(files):
     assert "case_number" in kinds(s, "describe", {"vars": ["Ref"]})
 
 
+def test_budget_and_actual_are_added_up_side_by_side(files):
+    s = Study(files, pd.DataFrame({"Category": ["Staff", "Travel", "IT", "Rent", "Training"], "Budget (£)": [120000.0, 8000, 15000, 36000, 5000], "Actual (£)": [118400.0, 9650, 14100, 36000, 1200], "Used (%)": [99.0, 121, 94, 100, 24]}))
+    budget, actual, used = (v["name"] for v in s.meta["variables"][1:])
+    first = chooser.suggest_tried(s.files, s.meta, "repeated", {"measures": [budget, actual]})[0]
+    assert first["procedure"] == "means" and first["slots"]["by"] == ["Category"]
+    assert not chooser.cautions(s.files, s.meta, "repeated", {"measures": [budget, actual]})
+    out = s.run("means", first["options"], **first["slots"])
+    (table,) = out.tables()
+    foot = table["rows"][-1]
+    assert (foot["v0"], foot["v1"], foot["gap"]) == (184000, 179350, -4650) and round(foot["of"], 2) == 97.47
+    said = str(out.result["blocks"])
+    assert "which is 4,650 (2.5%) less" in said and "higher than Budget for 1 of the 5 and lower for 3" in said and "“Training”: 5,000 and 1,200" in said
+    assert len(out.charts()) == 1
+    shares = s.run("means", {"total": True}, vars=[budget, used], by=["Category"])          # money beside percentages has no one total
+    assert len(shares.charts()) == 2
+
+
+def test_pupils_marks_twice_over_are_still_tested(files):
+    s = Study(files, pd.DataFrame({"Pupil": list("ABCDEFGH"), "Before": [4.0, 6, 5, 7, 3, 5, 6, 4], "After": [6.0, 7, 7, 8, 5, 5, 8, 6]}))
+    assert chooser.suggest_tried(s.files, s.meta, "repeated", {"measures": ["Before", "After"]})[0]["procedure"] != "means"
+
+
+@pytest.mark.parametrize("left", [False, True])
+def test_a_start_date_gives_a_length_of_service(files, left):
+    start = pd.date_range("2008-02-01", periods=60, freq="110D")
+    df = pd.DataFrame({"Start date": start, "Sick days": np.arange(60) % 9 * 1.0})
+    if left:
+        df["Leaving date"] = [d + pd.Timedelta(days=60) if i % 6 == 0 else pd.NaT for i, d in enumerate(start)]
+    df = df[df["Start date"] < "2025-12-01"]
+    s = Study(files, df)
+    (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["Start_date", "Sick_days"]})
+    assert one["kind"] == "long_since" and one["fix"]["unit"] == "years" and one["or"]["fix"]["by"] == "year"
+    assert ("to Leaving date where there is one" in one["text"]) is left
+    got = transforms.OPS["time_between"](s.meta, s.files.read_frame(s.meta), {**one["fix"], "until": "2026-02-01"})
+    made = got["df"][one["becomes"]]
+    assert made[0] == pytest.approx(0.16 if left else 18.0, abs=0.01) and made.notna().all() and made[1] > 17
+
+
+def test_a_start_date_this_year_is_no_length_of_service(files):
+    s = Study(files, pd.DataFrame({"Start date": pd.date_range("2025-01-01", periods=60, freq="D"), "Cost": np.arange(60) % 7 * 1.5}))
+    assert [c["kind"] for c in chooser.cautions(s.files, s.meta, "relate", {"vars": ["Start_date", "Cost"]})] == ["dates_apart"]
+
+
 def test_a_list_with_a_row_for_each_thing_is_set_side_by_side(files):
     """A box plot of one case, and a histogram of it, for every line of a budget."""
     s = Study(files, pd.DataFrame({"Item": ["Rent", "Food", "Travel", "Phone"], "Level": [6937.5, 6195, 7278, 634]}))

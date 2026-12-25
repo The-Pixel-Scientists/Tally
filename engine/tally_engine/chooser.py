@@ -338,6 +338,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             one_row_each(found, files, meta, slots)
         if goal in ("describe", "repeated"):
             put_in_order(found, files, meta, slots, "vars" if goal == "describe" else "measures")
+        if goal == "repeated":
+            each_added_up(found, meta, slots)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if goal in ("relate", "groups", "describe"):
@@ -1011,6 +1013,11 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     empty = [c for n in (as_list(slots.get("groups")) if goal == "groups" else ()) if n in variables and (c := gaps_beside(variables[n], int(meta.get("rows") or 0)))]
     if any(c["kind"] != "few_cases" for c in out):
         return out + empty              # what is wrong has been said, and in plainer words than a refusal
+    told: list[dict] = []
+    if goal == "repeated":                  # a budget with a line for each thing, however few, has no test to be uncertain
+        each_added_up(told, meta, slots)
+    if told:
+        return [c for c in out if c["kind"] != "few_cases"]
     first = next(iter(fitting(meta, goal, slots)), None)
     if first and first["procedure"] == "chart":         # nothing is tested by a line
         return empty
@@ -1340,11 +1347,42 @@ def ungrouped(variables: dict[str, dict], name: str, few: bool = False) -> dict 
     if ages := born(variables, v):
         return ages
     taken = {n.lower() for n in variables}
+    if ago := long_since(variables, v):
+        return ago
     into = next(x for x in (f"{name[:50]}_{by}", *(f"{name[:50]}_{by}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
     label, distinct = v.get("label") or name, stats.get("distinct", 0)
     return {"kind": "dates_apart", "variable": name, "becomes": into,
             "text": f"{label} is a date, with {distinct:,} different {'day' if distinct == 1 else 'days'} in it. Group them first, and each group can be counted and compared.",
             "fix": {"op": "date_groups", "var": name, "into": into, "by": by}, "fix_label": f"Group {label} by {word}"}
+
+
+_STARTED = re.compile(r"\b(start(ed)?|joined|joining|join|hired?|appointed|appointment|employed|commenced|commencement|enrol(l)?ed|(member|customer|client|with us) since)\b(?! time)", re.I)
+_LEFT = re.compile(r"\b(left|leaving|leaver|leave|end(ed)?|finish(ed)?|terminat\w+|exit(ed)?|resigned|departed|departure)\b", re.I)
+
+
+def long_since(variables: dict[str, dict], v: dict) -> dict | None:
+    """The day each person started, over some years: how long they have been
+    there is what gets compared, up to the day they left where that is known."""
+    said = lambda x: re.sub(r"(?<=[a-z])(?=[A-Z])", " ", f"{x['name']} {x.get('label') or ''}").replace("_", " ").replace(".", " ")
+    try:
+        first, last = (dt.date.fromisoformat(v["stats"][k][:10]) for k in ("min", "max"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    today = dt.date.today()
+    if not _STARTED.search(said(v)) or last > today or (last - first).days < 3 * 366 or v["stats"].get("distinct", 0) < 8:
+        return None
+    left = [x for x in variables.values() if x["type"] == "date" and x["name"] != v["name"] and _LEFT.search(said(x))]
+    if len(left) > 1:
+        return None
+    label, held = v.get("label") or v["name"], {n.lower() for n in variables}
+    into = next(x for x in (f"Years_since_{v['name']}"[:60], *(f"Years_since_{v['name']}"[:55] + str(i) for i in range(2, 10_000))) if x.lower() not in held)
+    by_year = next(x for x in (f"{v['name'][:50]}_year", *(f"{v['name'][:50]}_year{i}" for i in range(2, 10_000))) if x.lower() not in held)
+    end = {"end": left[0]["name"], "open": "so_far"} if left else {}
+    return {"kind": "long_since", "variable": v["name"], "becomes": into,
+            "text": f"{label} is a date, with {v['stats']['distinct']:,} different days in it. How many years ago each was, such as a length of service, can be averaged and compared"
+                    + (f". It is counted to {left[0].get('label') or left[0]['name']} where there is one, and to today for the rest." if left else ", or the dates can be grouped by year."),
+            "fix": {"op": "time_between", "start": v["name"], **end, "unit": "years", "until": today.isoformat(), "into": into}, "fix_label": f"Work out the years since {label}",
+            "or": {"fix": {"op": "date_groups", "var": v["name"], "into": by_year, "by": "year"}, "fix_label": f"Group {label} by year", "becomes": by_year}}
 
 
 _BORN = re.compile(r"\b(d ?o ?b|birth ?(date|day)s?|dates? of birth|born)\b", re.IGNORECASE)
@@ -1887,6 +1925,27 @@ def one_row_each(found: list[dict], files, meta: dict, slots: dict) -> None:
     said = variables[called].get("label") or called
     found.insert(0, {"procedure": "means", "title": load_all()["means"].title, "why": f"These share out each {said} between them, so this sets one {said} beside the next.", "best": False,
                      "slots": {"vars": names, "by": [called]}, "options": {"order": "coded" if in_order(tuple(str(x) for x in files.read_frame(meta, [called])[called])) else "mean"}})
+
+
+def each_added_up(found: list[dict], meta: dict, slots: dict) -> None:
+    """Budget and actual for each heading of an account: what they come to
+    and where they part is the question, and not whether the headings differ
+    on average by more than chance."""
+    from .repeats import WHO
+
+    variables, rows = {v["name"]: v for v in meta.get("variables", [])}, int(meta.get("rows") or 0)
+    names = [n for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables]
+    called = [v for v in variables.values() if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == rows]
+    if as_list(slots.get("groups")) or not 2 <= len(names) <= 8 or not 2 <= rows <= 40 or design_of_file(meta)["weight"] or len(called) != 1 or any(p.search(f"{called[0]['name']} {called[0].get('label') or ''}".replace("_", " ")) for p in (_SOMEBODY, WHO)):
+        return
+    if not all(adds_up(variables[n]) or _PLANNED.search(n.replace("_", " ")) and variables[n]["type"] == "number" for n in names):
+        return
+    said = called[0].get("label") or called[0]["name"]
+    found.insert(0, {"procedure": "means", "title": load_all()["means"].title, "why": f"There is a row for each {said}, so this sets the figures side by side, with what each adds up to and the gap between them.", "best": False,
+                     "slots": {"vars": names, "by": [called[0]["name"]]}, "options": {"total": True}})
+
+
+_PLANNED = re.compile(r"\b(budget(ed)?|actuals?|forecast|planned|target|spen[dt]|outturn|committed)\b", re.I)
 
 
 def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
