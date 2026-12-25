@@ -16,6 +16,7 @@ import { DownloadMenu } from './DownloadMenu.tsx';
 import { DataGrid } from './DataGrid.tsx';
 import { LaterNote } from './LaterNote.tsx';
 import { SortAnswers } from './SortAnswers.tsx';
+import { Working } from '../shell/EngineWait.tsx';
 import { useUnsavedSortings } from './sortDrafts.ts';
 import { StepsView } from './StepsView.tsx';
 import { VariablesView } from './VariablesView.tsx';
@@ -193,6 +194,15 @@ function FileState({ icon, label, value, onClear, clear }: { icon: IconName; lab
 
 function EmptyData({ onOpenFile }: { onOpenFile: () => void }) {
   const { openSample, startEmpty, opening } = useStore();
+  if (opening !== null)
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-10 text-center">
+        <h1 className="max-w-sm text-xl font-semibold wrap-anywhere">{t('Opening {name}…', { name: opening })}</h1>
+        <div className="w-48" aria-hidden="true">
+          <Working label={t('Opening {name}', { name: opening })} />
+        </div>
+      </div>
+    );
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
       <Icon name="open" className="size-8 text-muted" />
