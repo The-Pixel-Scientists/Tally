@@ -36,7 +36,7 @@ from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
 from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes
-from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_in
+from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, split_cells
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
@@ -700,7 +700,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             between = separator_in([spell[i] for i in real_at], [cases[i] for i in real_at]) if len(real_at) > 2 else None
             if between:
                 if clean_name(v.get("label") or name, 200) not in ticked:
-                    most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
+                    apart = dict(zip(spell, split_cells(spell, between)))
+                    most = max(spell, key=lambda x: (len(apart[x]) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
             elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))

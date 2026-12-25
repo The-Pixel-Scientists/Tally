@@ -209,7 +209,10 @@ function Look({ goal }: { goal: Goal }) {
   const { engine, file, guide, setGuide, transform } = useStore();
   const remedy = useRemedy();
   const [check, setCheck] = useState<Check | null>(null);
-  const dated = useCautions(goal).some((c) => c.kind === 'time_order');
+  const warned = useCautions(goal);
+  const dated = warned.some((c) => c.kind === 'time_order');
+  // The guide's own warning goes on with the new variables, so the data check does not say it again.
+  const parted = warned.some((c) => c.kind === 'several_in_a_cell');
   const names = chosenNames(goal, guide.slots);
 
   useEffect(() => {
@@ -227,7 +230,8 @@ function Look({ goal }: { goal: Goal }) {
   if (!file) return null;
   const variables = names.map((n) => file.variables.find((v) => v.name === n)).filter((v): v is Variable => Boolean(v));
   // What is true of several of them is said once, above them: its button mends them all.
-  const shared = (check?.findings ?? []).filter((f) => f.id !== 'own_words' && f.vars.filter((x) => names.includes(x.name)).length > 1);
+  const found = (check?.findings ?? []).filter((f) => !(parted && f.id === 'several_answers'));
+  const shared = found.filter((f) => f.id !== 'own_words' && f.vars.filter((x) => names.includes(x.name)).length > 1);
   const together = (which: (f: Finding) => boolean) =>
     shared.filter(which).map((f) => (
       <Notice
@@ -254,7 +258,7 @@ function Look({ goal }: { goal: Goal }) {
       {together((f) => f.level !== 'fix')}
       <ul className="flex flex-col gap-3">
         {variables.map((v) => {
-          const findings = (check?.findings ?? []).filter((f) => !shared.includes(f) && f.vars.some((x) => x.name === v.name));
+          const findings = found.filter((f) => !shared.includes(f) && f.vars.some((x) => x.name === v.name));
           const said = v.stats && counted(v);
           const valid = said?.valid ?? file.rows;
           const gone = file.rows - valid;

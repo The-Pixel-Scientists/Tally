@@ -1138,7 +1138,7 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
                     continue
                 made = ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})
                 each = list(made["known"])
-                shown = next(c for c in cells.index if len(ticks.parts_of(c, between)) == 2)
+                shown = next(c for c, apart in zip(cells.index, ticks.split_cells(list(cells.index), between)) if len(apart) > 1)
             except Exception:       # noqa: BLE001 — a caution must never stop the guide
                 continue
             many = r.get("max") is None and r["id"] not in GROUP_ROLES
