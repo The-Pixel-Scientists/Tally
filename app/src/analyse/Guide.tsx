@@ -223,6 +223,8 @@ function Look({ goal }: { goal: Goal }) {
 
   if (!file) return null;
   const variables = names.map((n) => file.variables.find((v) => v.name === n)).filter((v): v is Variable => Boolean(v));
+  // What is true of several of them is said once, above them: its button mends them all.
+  const shared = (check?.findings ?? []).filter((f) => f.id !== 'own_words' && f.vars.filter((x) => names.includes(x.name)).length > 1);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <p className="text-muted">{t('The right test depends on how each variable is measured. If one is wrong here, change it, and the recommendation follows.')}</p>
@@ -233,9 +235,19 @@ function Look({ goal }: { goal: Goal }) {
           {t('No variable gives the time order, so the cases are read as periods in the order they are in the file. If your file is not already in time order, go back to Variables and add the one that gives it.')}
         </Notice>
       )}
+      {shared.map((f) => (
+        <Notice
+          key={f.id}
+          tone={f.level === 'fix' ? 'danger' : f.level === 'look' ? 'warning' : 'info'}
+          title={f.title}
+          action={f.fix && <Button onClick={() => remedy(f.fix!)}><span lang={ENGINE_LANGUAGE}>{f.fix.label}</span></Button>}
+        >
+          <span lang={ENGINE_LANGUAGE}>{f.detail}</span>
+        </Notice>
+      ))}
       <ul className="flex flex-col gap-3">
         {variables.map((v) => {
-          const findings = (check?.findings ?? []).filter((f) => f.vars.some((x) => x.name === v.name));
+          const findings = (check?.findings ?? []).filter((f) => !shared.includes(f) && f.vars.some((x) => x.name === v.name));
           const said = v.stats && counted(v);
           const valid = said?.valid ?? file.rows;
           const gone = file.rows - valid;
@@ -305,7 +317,7 @@ function Look({ goal }: { goal: Goal }) {
               )}
               {findings.map((f) => (
                 <Notice key={f.id} tone={f.level === 'fix' ? 'danger' : f.level === 'look' ? 'warning' : 'info'} title={f.title}>
-                  <p lang={ENGINE_LANGUAGE}>{(f.id !== 'own_words' && f.vars.find((x) => x.name === v.name)?.note) || f.detail}</p>
+                  <p lang={ENGINE_LANGUAGE}>{(!['own_words', 'ratings_as_words'].includes(f.id) && f.vars.find((x) => x.name === v.name)?.note) || f.detail}</p>
                   {f.fix && (
                     <Button className="mt-2" onClick={() => remedy(f.fix!, v.name)}>
                       <span lang={ENGINE_LANGUAGE}>{f.fix.label}</span>

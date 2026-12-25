@@ -414,11 +414,18 @@ def tree(ctx, slots, o):
         res.table("Accuracy", [col("what", "", "text"), col("value", "% correct", "pct")], [{"what": "On the cases the tree was built from", "value": acc}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": acc_cv}, {"what": "Always guessing the commonest category", "value": base}])
         if o["confusion"]:
             res.chart(confusion_chart(y, pred_cv, [str(l) for l in ylab], what="held-back cases"))
+        if t.n_leaves > 1:
+            common, first = ylab[int(np.argmax(np.bincount(y)))], ctx.short(kinds[t.feature[0]][1], 40)
+            res.plain(f"From these, {acc_cv:.0f}% of cases can be put in the right group of {ctx.short(y_name, 40)}, against {base:.0f}% by always guessing “{common}”. {first} tells them apart first." if acc_cv >= base + 1 else
+                      f"These do not help to say who is in which group of {ctx.short(y_name, 40)}: {acc_cv:.0f}% of cases are put in the right one, and always guessing “{common}” would be right for {base:.0f}%.")
         res.sentence(f"The tree found no split worth making: nothing here helps to predict {ctx.short(y_name, 40)}." if t.n_leaves == 1 else f"A tree with {int(t.n_leaves)} end groups predicted {ctx.short(y_name, 40)} correctly for {acc_cv:.1f}% of held-back cases (against {base:.1f}% by guessing the commonest category). The first split was on {names[t.feature[0]] if t.feature[0] >= 0 else 'nothing'}.")
     else:
         sst = float(((y - y.mean()) ** 2).sum())
         r2, r2_cv = 1 - float(((y - pred) ** 2).sum()) / sst, 1 - float(((y - pred_cv) ** 2).sum()) / sst
         res.table("Accuracy", [col("what", "", "text"), col("value", "R squared", "num3")], [{"what": "On the cases the tree was built from", "value": r2}, {"what": f"On cases held back ({folds}-fold cross-validation)", "value": r2_cv}])
+        if t.n_leaves > 1:
+            res.plain(f"These account for about {100 * r2_cv:.0f}% of the differences in {ctx.short(y_name, 40)} from case to case. {ctx.short(kinds[t.feature[0]][1], 40)} tells them apart first." if r2_cv >= 0.01 else
+                      f"These say next to nothing about {ctx.short(y_name, 40)}: a tree grown on some of the cases does no better on the rest than giving everyone the average.")
         res.sentence(f"The tree found no split worth making: nothing here helps to predict {ctx.short(y_name, 40)}." if t.n_leaves == 1 else f"A tree with {int(t.n_leaves)} end groups explained {100 * max(r2_cv, 0):.1f}% of the variation in {ctx.short(y_name, 40)} among held-back cases. The first split was on {names[t.feature[0]] if t.feature[0] >= 0 else 'nothing'}.")
     if o["diagram"] and 2 <= t.n_leaves <= 32:
         first = names[t.feature[0]]

@@ -237,17 +237,23 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     group, which is what its term ("Region: South") means. times: the model
     multiplies the outcome, as with counts. leans: what is said of the cases
     where the predictor raises the outcome and where it lowers it, for a
-    model whose figure is no amount of anything."""
+    model whose figure is no amount of anything. A group of very few cases
+    is never the clearest: the result says beside it that such a group is too
+    uncertain to rely on."""
     sig = [r for r in rows if r["term"] != "(Intercept)" and significant(r["p"]) and np.isfinite(r.get("stat", np.nan))]
     if not sig:
         return "No single thing in the model has a link clearer than chance would give."
-    r = max(sig, key=lambda r: abs(r["stat"]))
-    group = r["term"].split(": ", 1)[1] if ": " in r["term"] else None
-    name = r["term"].split(": ", 1)[0]
-    against = "the comparison group"
-    for f in getattr(d, "factors", []) or []:
-        if d.short[f] == name:
-            against = f"“{d.labels[f][d.reference[f]]}”"
+    factors = getattr(d, "factors", None) or {}
+    group_of = {f"{d.short[f]}: {d.labels[f][l]}": (f, l) for f, levels in factors.items() for l in levels}       # a variable's own label may have a colon in it
+    thin = lambda f, l: bool({l, d.reference[f]} & getattr(d, "thin", {}).get(f, set()))
+    firm = [r for r in sig if r["term"] not in group_of or not thin(*group_of[r["term"]])]
+    if not firm:
+        return "The only links clearer than chance would give are with groups of very few cases, too few to rely on."
+    r = max(firm, key=lambda r: abs(r["stat"]))
+    name, group, against = r["term"], None, "the comparison group"
+    if r["term"] in group_of:
+        f, l = group_of[r["term"]]
+        name, group, against = d.short[f], d.labels[f][l], f"“{d.labels[f][d.reference[f]]}”"
     if leans:
         said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on it {leans[int(r['b'] < 0)]}"
     elif times:
