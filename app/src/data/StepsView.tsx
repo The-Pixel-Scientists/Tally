@@ -23,16 +23,18 @@ export function StepsView({ file }: { file: DataFile }) {
   const { steps, undoChange, redoChange } = useStore();
   // The button pressed goes with its change, so the keyboard's place moves to the one that now does the same, or the other.
   const box = useRef<HTMLDivElement>(null);
-  const pressed = useRef<'undo' | 'redo' | null>(null);
+  const pressed = useRef<{ does: 'undo' | 'redo'; button: HTMLElement } | null>(null);
   useEffect(() => {
-    const was = pressed.current;
+    // The file may be read again before the change is done: the button is still there then, and the place not lost yet.
+    if (!pressed.current || pressed.current.button.isConnected) return;
+    const was = pressed.current.does;
     pressed.current = null;
-    if (!was || !box.current || document.activeElement !== document.body) return;
+    if (!box.current || document.activeElement !== document.body) return;
     const button = (which: string) => box.current?.querySelector<HTMLElement>(`[data-does="${which}"]`);
     (button(was) ?? button(was === 'undo' ? 'redo' : 'undo'))?.focus();
   }, [steps, file.redo]);
-  const undo = (to?: string) => {
-    pressed.current = 'undo';
+  const undo = (button: HTMLElement, to?: string) => {
+    pressed.current = { does: 'undo', button };
     void undoChange(to);
   };
 
@@ -46,8 +48,8 @@ export function StepsView({ file }: { file: DataFile }) {
       <span className="min-w-0 flex-1 text-left text-sm text-muted">{t('Undone: {change}', { change: file.redo })}</span>
       <Button
         data-does="redo"
-        onClick={() => {
-          pressed.current = 'redo';
+        onClick={(e) => {
+          pressed.current = { does: 'redo', button: e.currentTarget };
           void redoChange();
         }}
       >
@@ -83,12 +85,12 @@ export function StepsView({ file }: { file: DataFile }) {
                 </span>
               </span>
               {i < 0 ? null : newest ? (
-                <Button data-does="undo" onClick={() => undo()}>
+                <Button data-does="undo" onClick={(e) => undo(e.currentTarget)}>
                   {t('Undo')}
                 </Button>
               ) : (
                 anyStep && (
-                  <Button variant="quiet" onClick={() => undo(st.id)}>
+                  <Button variant="quiet" onClick={(e) => undo(e.currentTarget, st.id)}>
                     {t('Go back to before this')}
                     <span className="sr-only">, {plural(steps.length - i, 'undoing {n} change', 'undoing {n} changes')}</span>
                   </Button>
