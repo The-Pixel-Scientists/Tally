@@ -411,6 +411,7 @@ const CAUTION_TITLES: Record<string, string> = {
   dates_to_time: msg('A date where a length of time is needed'),
   numbers_as_text: msg('Numbers stored as text'),
   dates_as_text: msg('Dates stored as text'),
+  gaps_or_none: msg('One answer, and gaps'),
   ratings_as_words: msg('Ratings held as words'),
   two_readings: msg('Two numbers in one answer'),
   several_in_a_cell: msg('Several answers in one cell'),

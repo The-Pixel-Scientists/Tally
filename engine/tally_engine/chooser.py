@@ -984,6 +984,21 @@ def born(variables: dict[str, dict], v: dict) -> dict | None:
             "fix": {"op": "age", "start": v["name"], "into": into, **({"end": other["name"]} if other else {"on": today.isoformat()})}, "fix_label": f"Work out ages {on}"}
 
 
+def gaps_or_none(v: dict, rows: int, answers) -> dict | None:
+    """One word and gaps, such as SAVE10 for an order with a discount code
+    and nothing for the rest: the gaps may be the other group."""
+    from .quality import TICKS, text_key
+
+    stats = v.get("stats") or {}
+    if v["type"] != "text" or stats.get("distinct") != 1 or not 3 <= (have := stats.get("valid", 0)) <= rows - 3:
+        return None
+    word, label = " ".join(str(answers.dropna().iloc[0]).split()), v.get("label") or v["name"]
+    none = "No" if text_key(word) in TICKS else "None"
+    return {"kind": "gaps_or_none", "variable": v["name"],
+            "text": f"{label} is “{word}” for {have:,} cases and empty for the other {rows - have:,}, so there is nothing to compare “{word}” with. If empty means {none.lower()}, count the gaps as a group. If it means that nobody knows, leave them.",
+            "fix": {"op": "recode", "vars": [v["name"]], "rules": [{"from": "missing", "to": none}, {"from": "else", "to": "copy"}]}, "fix_label": f"Count the gaps as “{none}”"}
+
+
 def said_in_words(files, meta: dict, v: dict) -> dict | None:
     """What to say of a number held as text, such as “£1,250”, picked as it
     is: read as words it is no measure, and no groups either."""
@@ -1466,6 +1481,9 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
         if together == 0:
             found["no_overlap"].append({"kind": "no_overlap", "text": f"No case has an answer for all of {', '.join(label(n) for n in these)}, so no test can use them together. "
                                                                      "Each may be asked of different people: check who answers each one on the Data page."})
+            continue
+        if one := next((c for n in these if (c := gaps_or_none(variables[n], rows, answers[n]))), None):
+            out.append(one)
             continue
         for n in these:
             values = df[n].unique()

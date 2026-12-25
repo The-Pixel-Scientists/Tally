@@ -655,3 +655,14 @@ def test_a_rating_is_averaged_by_period_first_and_sales_added_up(files):
     first = {n: next(c for c in chooser.cautions(s.files, s.meta, "series", {"series": [n], "time": ["When"]}) if c["kind"] == "several_a_period") for n in ("Rating", "Room_temp", "Sales", "Visits")}
     assert {n: c["fix_label"].split()[0] for n, c in first.items()} == {"Rating": "Average", "Room_temp": "Average", "Sales": "Add", "Visits": "Add"}
     assert first["Rating"]["or"]["fix_label"].startswith("Add up") and first["Rating"]["fills"]["series"] == "Rating_mean"
+
+
+def test_one_word_and_gaps_can_be_two_groups(study):
+    df = pd.DataFrame({"Code": (["SAVE10"] + [None] * 3) * 20, "Total": np.random.default_rng(2).normal(40, 9, 80).round(2)})
+    s = study(df)
+    (one,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Total"], "groups": ["Code"]})
+    assert one["kind"] == "gaps_or_none" and "20 cases and empty for the other 60" in one["text"]
+    transforms.apply(s.files, s.meta["id"], "recode", one["fix"])
+    meta = s.files.read_meta(s.meta["id"])
+    assert s.files.read_frame(meta)["Code"].value_counts().to_dict() == {"None": 60, "SAVE10": 20}
+    assert chooser.suggest_tried(s.files, meta, "groups", {"outcome": ["Total"], "groups": ["Code"]})[0]["procedure"] == "ttest_independent"
