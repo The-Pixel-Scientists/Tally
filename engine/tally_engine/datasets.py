@@ -718,7 +718,7 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
 
             def take(names):
                 got = table.read(names)
-                notes.extend(n for n in textfiles.read_figures(got, known, table.sep == ",") if n not in notes)
+                notes.extend(n for n in textfiles.read_figures(got, known, table.sep) if n not in notes)
                 return got
             if named in readers.BOOKS:
                 notes.insert(0, readers.AS_EXCEL.format(kind="text"))
@@ -1006,7 +1006,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem(OPENS)
     known: dict[str, dict] = {}
     details: dict = {"format": FILE_TYPES[ext]}
-    commas_part = False                      # whether it is commas that part its columns
+    sep = ""                                 # what parts its columns, in a text file
     if ext == "zip":                    # app.take_in takes the data file out of one; a script is given that file itself
         raise Problem("Take the data file out of the .zip file, and use that.")
     named = ext
@@ -1033,7 +1033,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
                 read.notes.append(parted.note(use, held))
             else:
                 read = textfiles.look_at_file(path, ext)
-            df, known, details["notes"], commas_part = read.read(), read.known, read.notes, read.sep == ","
+            df, known, details["notes"], sep = read.read(), read.known, read.notes, read.sep
             if named in readers.BOOKS:
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
         elif ext in readers.BOOKS:
@@ -1102,7 +1102,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem("That file is empty: there are no columns in it.")
     if df.shape[1] > MAX_VARIABLES:
         raise Problem(f"That file has {df.shape[1]:,} columns; Tally takes up to {MAX_VARIABLES:,}.")
-    if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known, commas_part)):
+    if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known, sep)):
         details["notes"] = [*(details.get("notes") or []), *figures]
     return df, known, details
 

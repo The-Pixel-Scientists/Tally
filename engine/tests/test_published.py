@@ -191,3 +191,44 @@ def test_years_across_two_are_labelled_and_run_in_order(opened):
 def test_a_year_and_month_in_six_figures(heading, held, read):
     made = textfiles.numbered_dates(heading, pd.Series([*held * 2, None]))
     assert (made is not None) == read and (not read or made.iloc[0] == pd.Timestamp(held[0] // 100, held[0] % 100, 1) and made.isna().sum() == 1)
+
+
+def laid_out(files, meta):
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["title"].startswith("A column for each"))
+    made = files.read_meta(transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])["new_file"]["id"])
+    return found, made, files.read_frame(made)
+
+
+def test_a_rota_has_a_row_for_each_day(opened):
+    files, meta, _ = opened("Name,Role,Mon 6 Jan,Tue 7 Jan,Wed 8 Jan,Thu 9 Jan\n" + "".join(f"N{i},{'Nurse' if i % 2 else 'HCA'},{','.join('ELNA'[(i + d) % 4] for d in range(4))}\n" for i in range(8)), "rota.csv")
+    found, made, long = laid_out(files, meta)
+    assert found["title"] == "A column for each day" and [(v["name"], v["type"]) for v in made["variables"]] == [("Name", "text"), ("Role", "text"), ("Date", "date"), ("Value", "text")]
+    assert len(long) == 32 and [f"{d:%a %d %b}" for d in long["Date"][:4]] == ["Mon 06 Jan", "Tue 07 Jan", "Wed 08 Jan", "Thu 09 Jan"]
+
+
+def test_a_register_of_ones_and_noughts(opened):
+    files, meta, _ = opened("Pupil,06/01/2025,13/01/2025,20/01/2025\n" + "".join(f"P{i},{i % 2},1,{(i + 1) % 2}\n" for i in range(10)), "register.csv")
+    _, made, long = laid_out(files, meta)
+    assert long["Date"].iloc[:3].tolist() == [pd.Timestamp("2025-01-06"), pd.Timestamp("2025-01-13"), pd.Timestamp("2025-01-20")] and made["variables"][-1]["type"] == "number"
+
+
+def test_a_smart_meters_half_hours(opened):
+    heads = [f"{h:02d}:{m:02d}" for h in range(24) for m in (0, 30)]
+    files, meta, _ = opened("Date," + ",".join(heads) + "\n" + "".join(f"{d:02d}/01/2025," + ",".join(f"{0.1 + 0.01 * ((d + i) % 30):.2f}" for i in range(48)) + "\n" for d in range(1, 21)), "meter.csv")
+    found, made, long = laid_out(files, meta)
+    assert found["title"] == "A column for each time of day" and [v["name"] for v in made["variables"]] == ["Date", "Time", "When", "Value"]
+    assert len(long) == 960 and long["When"].iloc[1] == pd.Timestamp("2025-01-01 00:30") and long["When"].is_unique and made["variables"][1]["values"]["48"] == "23:30"
+
+
+@pytest.mark.parametrize("text", [
+    "Name,Q1 5,Q2 6,Q3 7\nA,1,2,3\nB,2,3,4\n", "Name,Start 09:00,End 10:00\nA,1,2\nB,2,3\n", "Name,1:1,2:1,3:2\nA,1,2,3\nB,2,3,4\n",
+])
+def test_headings_that_are_no_days(opened, text):
+    _, meta, _ = opened(text, "t.csv")
+    assert published.periods(meta["variables"]) is None
+
+
+@pytest.mark.parametrize("corner", ["", "<>"])
+def test_a_plate_with_figures_for_headings(opened, corner):
+    _, meta, df = opened(f"Plate 1\n{corner}," + ",".join(map(str, range(1, 13))) + "\n" + "".join(f"{r}," + ",".join(f"{0.1 * i + 0.05:.3f}" for i in range(12)) + "\n" for r in "ABCDEFGH"), "plate.csv")
+    assert df.shape == (8, 13) and [v["label"] for v in meta["variables"]][1:] == [str(i) for i in range(1, 13)] and "looks like a title" in notes(meta)

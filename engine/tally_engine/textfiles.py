@@ -240,6 +240,16 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     return s.map(read).astype("float64"), signs.pop()
 
 
+def _unwrapped(s: pd.Series) -> pd.Series | None:
+    """A column of ="0123", as many programs write what Excel is to leave as
+    it is, or of '0' in quotation marks, without them. Numbers, if that is all they are."""
+    kinds = s.dropna().unique()
+    if not len(kinds) or not isinstance(kinds[0], str) or kinds[0][:1] not in ("=", "'"):
+        return None
+    out = {a: m[1] if m[1] is not None else m[2] for a in kinds if isinstance(a, str) and (m := re.fullmatch(r"""="([^"]*)"|'(-?\d+(?:\.\d+)?)'""", a.strip()))}
+    return s.map(out).astype(s.dtype) if len(out) == len(kinds) else None
+
+
 def _unmarked(s: pd.Series) -> pd.Series | None:
     """A column of '30-12-45, as banks write a sort code, without the mark."""
     said = s.dropna()
@@ -251,22 +261,47 @@ def _unmarked(s: pd.Series) -> pd.Series | None:
     return s.map({a: a[1:] for a in kinds}).astype(s.dtype)
 
 
-def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = False) -> list[str]:
+_CONTINENTAL = re.compile(r"(?P<less>[-+\u2212])?\s*(?P<a>[€%])?\s?(?P<n>(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?)\s*(?P<b>[€%])?")
+
+
+def _with_decimal_commas(s: pd.Series) -> tuple[pd.Series, str] | None:
+    """61,4 and 1.234,56 € in a file whose columns are parted by semicolons,
+    as Excel writes one where the comma is the decimal point. None where
+    every comma has three figures after it, as those may be thousands."""
+    kinds = s.dropna().unique()
+    if len(kinds) < 2 or not isinstance(kinds[0], str) or not _CONTINENTAL.fullmatch(kinds[0].strip()):
+        return None
+    read, signs, sure = {}, set(), False
+    for a in kinds:
+        if not isinstance(a, str) or (m := _CONTINENTAL.fullmatch(a.strip())) is None or m["a"] and m["b"]:
+            return None
+        signs.add(m["a"] or m["b"] or "")
+        sure = sure or bool(re.search(r",(\d\d?|\d{4,})$", m["n"])) or "." in m["n"] and "," in m["n"]
+        read[a] = float(m["n"].replace(".", "").replace(",", ".")) * (-1 if m["less"] not in (None, "+") else 1)
+    return (s.map(read).astype("float64"), signs.pop()) if sure and len(signs) == 1 else None
+
+
+def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> list[str]:
     """Every such column of a file made numbers, its sign kept in its label.
-    What to tell the person."""
+    sep: what parts the columns of a text file. What to tell the person."""
     told: dict[str, list[str]] = {}
-    guessed, marked = [], []
-    noted, gaps, beside = [], collections.Counter(), []
+    guessed, marked, wrapped = [], [], False
+    noted, gaps, beside, continental = [], collections.Counter(), [], []
     from . import published
 
     years = published.school_years(df, known)
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
-        if (bare := _unmarked(df.iloc[:, i])) is not None:
+        if (bare := _unwrapped(df.iloc[:, i])) is not None:
+            wrapped = True
+        if bare is not None or (bare := _unmarked(df.iloc[:, i])) is not None:
             df.isetitem(i, bare)
             marked.append(f"“{name}”")
-        found = _figures(df.iloc[:, i], commas_part)
+        if found := _with_decimal_commas(df.iloc[:, i]) if sep == ";" else None:
+            continental.append((f"“{name}”", next(a.strip() for a in df.iloc[:, i].dropna() if "," in a), next(x for a, x in zip(df.iloc[:, i].dropna(), found[0].dropna()) if "," in a)))
+        else:
+            found = _figures(df.iloc[:, i], sep == ",")
         if found is None:
             if (read := published.marked(df.iloc[:, i], str((known.get(name) or {}).get("label") or name))) is not None:
                 df.isetitem(i, read[0])
@@ -275,7 +310,7 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
                 beside += read[2]
             continue
         numbers, sign = found
-        if not sign and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
+        if not sign and not (continental and continental[-1][0] == f"“{name}”") and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
             guessed.append((name, next(a.strip() for a in df.iloc[:, i].dropna() if "," in a)))
         df.isetitem(i, numbers)
         if sign:
@@ -287,8 +322,11 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
     if noted:
         out.append(published.marks_note(noted, gaps, beside))
+    if continental:
+        names, such, is_ = [c[0] for c in continental], *continental[0][1:]
+        out.append(f"The comma in {some(names)} was read as the decimal point, so {such} is {is_:,.10g}. Files parted by semicolons are written that way.")
     if marked:
-        out.append(f"The apostrophe in front of every value of {some(marked)}, which Excel uses to say that a cell holds text, was taken off.")
+        out.append(f"The marks in front of the values of {some(marked)}, which Excel uses to say that a cell holds text, were taken off." if wrapped else f"The apostrophe in front of every value of {some(marked)}, which Excel uses to say that a cell holds text, was taken off.")
     if guessed:
         such = guessed[0][1]
         out.append(f"The commas in {some([f'“{n}”' for n, _ in guessed])} were taken to stand between thousands, so {such} is {float(such.replace(',', '')):.0f}. Where they stand before decimals, divide by 1,000 with Compute.")
@@ -349,7 +387,11 @@ def _as_heading(cell) -> str:
 
 
 def _years_running(row: list) -> list:
-    """The headings that are years one after another, in a row with a word or more too."""
+    """The headings that are years one after another, in a row with a word or
+    more too, or that count up from 1 as those of a plate or a grid do."""
+    count = [c for c in row if re.fullmatch(r"\d{1,3}", _as_heading(c))]
+    if len(count) >= 3 and len(row) - 2 <= len(count) < len(row) and [int(_as_heading(c)) for c in count] == list(range(1, len(count) + 1)):
+        return count
     said = [c for c in row if not isinstance(c, bool) and published.A_YEAR.fullmatch(_as_heading(c))]
     first = [int(_as_heading(c)[:4]) for c in said]
     return said if len(said) > 1 and any(_is_word(c) for c in row) and len({b - a for a, b in zip(first, first[1:])}) == 1 and first[0] != first[1] else []
@@ -365,7 +407,9 @@ def headings_at(rows: list[list]) -> int:
     full = [sum(not (c is None or c != c or str(c).strip() == "") for c in r) for r in rows]
     for i, r in enumerate(rows[:TITLE_ROWS + 1]):
         below = sorted(n for n in full[i + 1:] if n)
-        width = full[i]
+        if i and len(r) > 3 and not _said(r[0]) and full[i] == len(r) - 1 and _years_running(r):          # nothing over the names of the rows
+            r = ["Row", *r[1:]]
+        width = len(r) if r is not rows[i] else full[i]
         # as wide as most of what is under it: a row or two may have a value too many, which is for reading the file to refuse
         if width >= 2 and below and width >= below[len(below) // 2]:
             if full[0] > width / 2:

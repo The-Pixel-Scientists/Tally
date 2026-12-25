@@ -128,7 +128,7 @@ _PAIR = re.compile(r"^(\d{2,3}(?:\.\d)?)\s*/\s*(\d{2,3}(?:\.\d)?)(?:\s*mm\s?hg)?
 _PRESSURE = re.compile(r"(?<![a-z])(bp|blood pressures?)(?![a-z])", re.I)
 
 _SCORE = re.compile(r"^(\d{1,3})\s*[-\u2013:]\s*(\d{1,3})$")
-_SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?time|goals|sets)(?![a-z])", re.I)
+_SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?time|goals|sets|gf\W*ga|for\W*against)(?![a-z])", re.I)
 
 
 def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | None:
@@ -138,7 +138,7 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     (45/60, where the second is the same or no less every time)."""
     if _SCORED.search(label.replace("_", " ")) and (scored := {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip()))}):
         # 2-1: one side's and the other's. A score sheet of times would run past 59 on neither side, and 7:30 is a time.
-        clock = all(":" in a and len(_SCORE.match(str(a).strip())[2]) == 2 for a in scored)
+        clock = all(":" in a and len(_SCORE.match(str(a).strip())[2]) == 2 for a in scored) and max(low for _, low in scored.values()) < 60
         return scored if len(scored) >= FEWEST and len(scored) >= 0.9 * len(answers) and not clock else None
     if 2 * sum(1 for a in answers[:LOOK] if _PAIR.match(str(a).strip())) < len(answers[:LOOK]):
         return None

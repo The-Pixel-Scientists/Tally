@@ -1612,13 +1612,20 @@ def restructure(meta, df, o):
         if years:                                   # a year still to come has a column and no figures
             long = long[~long["__which"].isin([n for n in names if long.loc[long["__which"] == n, value_name].isna().all()])]
         long[index_name] = long["__which"].map({n: float(years[n]) if in_years else float(i + 1) for i, n in enumerate(names)})
-        long = long[ids + [index_name, value_name]]
+        whens = {}
+        if years and (at := published.days([info[n] for n in names])).keys() == set(names):
+            long[index_name], whens = long["__which"].map(at), {index_name: index_name}
+        elif years and (at := published.clocks([info[n] for n in names])).keys() == set(names) and len(by := [n for n in ids if info[n]["type"] == "date"]) == 1:
+            when = free_name("When", [*ids, index_name, value_name])          # the day and the time together, for a series
+            long[when], whens = pd.to_datetime(long[by[0]]).dt.normalize() + pd.to_timedelta(long["__which"].map(at), unit="min"), {when: "When"}
+        long = long[ids + [index_name, *(n for n in whens if n != index_name), value_name]]
         if ids:
             long = long.sort_values(ids + [index_name], kind="mergesort").reset_index(drop=True)
         known = {i: info[i] for i in ids}
         known[index_name] = {"label": "Which measurement", "values": {str(i + 1): (info[n].get("label") or n) for i, n in enumerate(names)}, "measure": "nominal"}
         if years:
             known[index_name] = {"label": index_name, "measure": "scale"} if in_years else {**known[index_name], "label": index_name, "measure": "ordinal"}
+        known |= {n: {"label": label, "measure": "scale"} for n, label in whens.items()}
         known[value_name] = {"label": clean_name(o.get("value_label") or "Value", 200), "measure": info[names[0]]["measure"], "values": labels, **(marks or {})}
         if o.get("measures_in"):
             long, known = _a_column_each(long, known, ids, _one(meta, o["measures_in"]), list(df[o["measures_in"]].dropna().unique()), index_name, value_name)

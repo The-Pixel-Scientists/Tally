@@ -85,8 +85,11 @@ settles that from the whole file and tells you when there is something to know:
   Office. A mark beside a figure (9.9 e,
   110.3*) is left out, and one in place of a figure ([c], :) counts as missing.
   Tally says so. Columns lined up with spaces are read too.
-- **A column for each year**, quarter or month is right for comparing two of them.
-  For a chart over time, the Data check makes a row for each in one press.
+- **A column for each year**, quarter, month, day or time of day is right for
+  comparing two of them. For a chart over time, the Data check makes a row for each
+  in one press. Rotas, registers and smart meter readings come this way.
+- **A comma for the decimal point** (61,4) is read as one where semicolons part the
+  columns, as Excel writes files in much of Europe.
 - **A date in parts**, with the year in one column and the month (and perhaps the
   day) in others, is pointed out by the data check, and by the guide when you ask
   for a series over time. One press makes one date of them. **Change**, **Date

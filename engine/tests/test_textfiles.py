@@ -704,3 +704,18 @@ def test_a_booking_list_with_no_year_opens_as_dates_and_says_so(tmp_path):
     told = {}
     assert datasets.maybe_dates(df, told)["When"].dt.month.tolist() == [9, 9, 9]
     assert "have no year" in textfiles.date_notes(told)[0]
+
+
+def test_decimal_commas_in_a_file_parted_by_semicolons(tmp_path):
+    path = tmp_path / "poids.csv"
+    path.write_text("ID;Poids;Prix;Code;Milliers\n" + "".join(f"{i};{50 + i},{i};1.23{i},50 €;ok, {i};1,23{i}\n" for i in range(6)), encoding="utf-8")
+    df, known, details = datasets.read_upload(str(path), "poids.csv")
+    assert df["Poids"].tolist() == [50.0, 51.1, 52.2, 53.3, 54.4, 55.5] and df["Prix"].iloc[1] == 1231.5 and known["Prix"]["label"] == "Prix (€)"
+    assert any("“Poids”" in n and "50,0 is 50" in n for n in details["notes"]) and not pd.api.types.is_numeric_dtype(df["Milliers"]), "1,234 may be a thousand"
+
+
+def test_what_a_program_wrapped_for_excel(tmp_path):
+    path = tmp_path / "orders.csv"
+    path.write_text("Order,Post,Said\n" + "".join(f'"=""0{i}5-17""",\'{i}\',\'so be it\'\n' for i in range(5)))
+    df, _, details = datasets.read_upload(str(path), "orders.csv")
+    assert df["Order"].iloc[2] == "025-17" and df["Post"].astype(str).tolist() == list("01234") and df["Said"].iloc[0] == "'so be it'" and any("Excel" in n for n in details["notes"])
