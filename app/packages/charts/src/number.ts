@@ -30,5 +30,17 @@ export function commas(text: string): string {
   return (negative ? '-' : '') + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (dot < 0 ? '' : s.slice(dot));
 }
 
+const FIGURE = /(^|[^\d,.])(\d,\d{3}(?:\.\d+)?)(?![\d,]| (?:cases|people)\b)/g;
+
+/** Words of a chart that is of years, in which 1,983.62 is 1983.62. ends: the first and the last year; an axis runs a little past them. */
+export function withYears(text: string, ends: [number, number] | undefined): string {
+  if (!ends) return text;
+  const room = Math.max(10, ends[1] - ends[0]);
+  return text.replace(FIGURE, (all, before: string, said: string) => {
+    const bare = said.replace(',', '');
+    return Number(bare) >= ends[0] - room && Number(bare) <= ends[1] + room ? before + bare : all;
+  });
+}
+
 /** A figure as it is shown on a chart, the same as in the table beside it. */
 export const figure = (v: number, d: number): string => commas(fixed(v, d));

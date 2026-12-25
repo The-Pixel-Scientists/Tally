@@ -400,6 +400,8 @@ export interface ChartWords {
   footer?: { source: string; n?: number; n_label?: string };
   /** The text description, written by the engine from templates. */
   description?: string;
+  /** The first and the last year of a chart whose figures are years, which have no comma. */
+  years?: [number, number];
 }
 
 export type Chart = (BarChart | BoxChart | HistChart | HeatChart | LineChart | ScatterChart | SegmentsChart | ForestChart | DivergingChart | MosaicChart | DotChart | RainChart | EstimationChart | SlopeChart | ResidualsChart | PathsChart | SplomChart | TreeChart | SurvivalChart | PanelsChart | MissingnessChart | FactorsChart | FlowChart) & ChartWords;

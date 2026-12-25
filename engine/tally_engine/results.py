@@ -325,7 +325,7 @@ class Result:
         return self
 
     def chart(self, chart: dict) -> Result:
-        return self._add({"type": "chart", "chart": clean(drawn_in_step(chart))})
+        return self._add({"type": "chart", "chart": clean(of_years(drawn_in_step(chart)))})
 
     def extend(self, other: Result) -> Result:
         self.blocks.extend(other.blocks)
@@ -449,6 +449,21 @@ def drawn_in_step(chart: dict) -> dict:
     if biggest >= 10_000 and max(shown) - min(shown) >= 100:
         return chart | {"decimals": 0}
     return chart
+
+
+def of_years(chart: dict) -> dict:
+    """A chart of years says them without a comma, and a mean of them is a
+    dot: bars from nought to 1965 and to 1984 look the same."""
+    if years.get() is None:
+        return chart
+    if chart.get("kind") == "bar" and len(chart["series"]) == 1 and not chart.get("suffix") and all(v is None or like_a_year(v) for v in chart["series"][0]["values"]):
+        ends = (chart.get("errors") or [[]])[0]
+        rows = [{"label": c, "est": v, "lo": lo, "hi": hi} for c, v, (lo, hi) in zip(chart["categories"], chart["series"][0]["values"], ends or [(None, None)] * len(chart["categories"])) if v is not None]
+        words = {k: chart[k] for k in ("headline", "footer", "credible") if k in chart}
+        if chart.get("description"):
+            words["description"] = re.sub(r"^A bar chart", "A chart of dots", chart["description"])
+        chart = dot_chart(chart["title"], [{**r, "lo": r["est"] if r["lo"] is None else r["lo"], "hi": r["est"] if r["hi"] is None else r["hi"]} for r in rows], x_label=chart["y_label"], decimals=chart["decimals"]) | words
+    return chart | {"years": list(years.get())}
 
 
 def bar_chart(title, categories, series, *, x_label="", y_label="", stacked=False, horizontal=False, suffix="", decimals=1, errors=None, studio=True, percent_stack=False):

@@ -9,7 +9,7 @@
 import * as Plot from '@observablehq/plot';
 
 import { describeChart } from './describe.ts';
-import { figure } from './number.ts';
+import { figure, withYears } from './number.ts';
 import type { ChartTheme } from './theme.ts';
 import { clearSpot, flowLayout, throughPoints } from './flow.ts';
 import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, FlowChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart, Words } from './types.ts';
@@ -1652,6 +1652,7 @@ export function drawChart(chart: Chart, { theme, width, document }: DrawOptions)
     const built = build(chart, theme, width);
     if (built.plot) {
       built.plot.setAttribute('role', 'img');
+      if (chart.years) for (const word of built.plot.querySelectorAll('text, tspan')) if (!word.childElementCount && word.textContent) word.textContent = withYears(word.textContent, chart.years);
       // Plot labels its mark groups for its own use; on a plain group the label is not allowed, and the picture is named as a whole.
       for (const g of built.plot.querySelectorAll('g[aria-label]')) if (!g.hasAttribute('role')) g.removeAttribute('aria-label');
       built.plot.setAttribute('aria-label', `${chart.title}. ${describeChart(chart)}`);

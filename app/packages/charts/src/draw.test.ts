@@ -539,3 +539,13 @@ describe('Table figures', () => {
     expect(drawn.textContent).toContain('950.50');
   });
 });
+
+it('writes years with no comma, and the count of cases with its own', () => {
+  const chart = { kind: 'dots', title: 'Mean year opened', x_label: 'Mean of Year opened', decimals: 2, years: [1950, 2019], rows: [{ label: 'East', est: 1965.17, lo: 1960.2, hi: 1970.1 }, { label: 'North', est: 1984.56, lo: 1979.6, hi: 1989.5 }], description: 'Means of 1,965.17 and 1,984.56 over 1,960 cases, from 1,950 to 2,019.' } as unknown as Chart;
+  const { svg } = drawChart(chart, { theme: palette, width: 640, document });
+  const words = [...svg!.querySelectorAll('text')].map((e) => e.textContent!);
+  expect(words).toContain('1980');
+  expect(words.join(' ')).not.toMatch(/\d,\d/);
+  expect(describeChart(chart)).toBe('Means of 1965.17 and 1984.56 over 1,960 cases, from 1950 to 2019.');
+  expect(chartTable(chart)!.rows[0]).toContain('1965.17');
+});

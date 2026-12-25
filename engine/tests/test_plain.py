@@ -619,3 +619,12 @@ def test_an_average_year_has_no_comma_and_a_count_keeps_its_own(files):
     assert re.search(r"\d\d,\d\d\d", said), said
     book = load_workbook(io.BytesIO(export.to_xlsx([out.result], {"name": "x"})))
     assert [(c.value, c.number_format) for ws in book for row in ws.iter_rows() for c in row if isinstance(c.value, float) and 1950 < c.value < 2020] == [(pytest.approx(table["rows"][0]["mean"]), "0.00")]
+
+
+def test_a_mean_year_is_drawn_as_a_dot_and_not_as_a_bar_from_nought(files):
+    rng = np.random.default_rng(2)
+    s = Study(files, pd.DataFrame({"opened": rng.integers(1950, 2020, 90), "visits": rng.integers(0, 90, 90), "region": rng.choice(["North", "South", "East"], 90)}))
+    (chart,) = s.run("anova_oneway", vars=["opened"], by=["region"]).charts()
+    assert chart["kind"] == "dots" and 1950 <= chart["years"][0] < chart["years"][1] <= 2019 and chart["description"].startswith("A chart of dots of") and [r["label"] for r in chart["rows"]] == ["East", "North", "South"]
+    (chart,) = s.run("anova_oneway", vars=["visits"], by=["region"]).charts()
+    assert chart["kind"] == "bar" and "years" not in chart

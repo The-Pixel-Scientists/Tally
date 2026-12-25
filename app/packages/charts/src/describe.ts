@@ -7,7 +7,7 @@
 // statistic. Where the engine sends its own description (chart description
 // version 2), that is used instead.
 
-import { figure } from './number.ts';
+import { figure, withYears } from './number.ts';
 import type { Chart, SurvivalChart, TreeNode } from './types.ts';
 
 export interface ChartTable {
@@ -51,6 +51,11 @@ function cap(rows: string[][], what: string): { rows: string[][]; note?: string 
 
 /** The chart's figures as a table. */
 export function chartTable(chart: Chart): ChartTable | null {
+  const table = tableOf(chart);
+  return table && chart.years ? { ...table, rows: table.rows.map((r) => r.map((cell) => withYears(cell, chart.years))) } : table;
+}
+
+function tableOf(chart: Chart): ChartTable | null {
   switch (chart.kind) {
     case 'bar': {
       const v = (x: number | null | undefined) => (x === undefined || x === null ? '' : `${figure(x, chart.decimals)}${chart.suffix}`);
@@ -254,6 +259,10 @@ export function chartTable(chart: Chart): ChartTable | null {
 
 /** What the chart shows, in a sentence or two. */
 export function describeChart(chart: Chart): string {
+  return withYears(sayChart(chart), chart.years);
+}
+
+function sayChart(chart: Chart): string {
   const own = chart.description;
   if (typeof own === 'string' && own.trim()) return own;
   switch (chart.kind) {
