@@ -162,7 +162,7 @@ _SCORE = re.compile(r"^(\d{1,3})\s*[-\u2013:]\s*(\d{1,3})$")
 _SCORED = re.compile(r"(?<![a-z])(scores?|results?|ft|ht|full[ -]?time|half[ -]?time|goals|sets|gf\W*ga|for\W*against)(?![a-z])", re.I)
 
 
-_BOTH = re.compile(r"(?<![a-z])([a-z]{2,})\s?/\s?([a-z]{2,})(?![a-z])|(?<![a-z])([lwhd])\s?[x×*]\s?([lwhd])(?![a-z])", re.I)          # Temp max/min, Size (L x W)
+_BOTH = re.compile(r"(?<![a-z])([a-z]{2,})(?:\s?/\s?|\s[x×*]\s)([a-z]{2,})(?![a-z])|(?<![a-z])([lwhd])\s?[x×*]\s?([lwhd])(?![a-z])", re.I)          # Temp max/min, Size (L x W)
 _ON_TWO_SIDES = re.compile(r"(?<![a-z:])([a-z]+):([a-z]+)(?![a-z:])", re.I)            # GF:GA
 _OF_A_CLOCK = re.compile(r"(hh?|ss?|mm?|mins?|minutes?|secs?|seconds?|hours?|hrs?)$", re.I)
 _IN_A_DATE = re.compile(r"(days?|months?|years?|dates?|dd|mm|yy(yy)?|and|or|yes|no)$", re.I)
@@ -737,8 +737,10 @@ def roughly(answers, label: str) -> dict[str, float]:
     if re.search(r"\b(issues?|volumes?|vol|pages?|chapters?)$|^(weeks?|room|route|bus)( no| number)?$", label):          # issue 3-4 of a journal is one issue
         return {}
     plain, out, ranges, over = set(), {}, set(), {}
+    signs = {m[1] for a in answers if (m := _SIGN.match(str(a)))}
+    signed = signs.pop() if len(signs) == 1 and all(_SIGN.match(str(a)) for a in answers if any(c.isdigit() for c in str(a))) else ""          # £25-30 beside £12
     for a in answers:
-        said = parts_as_decimals(" ".join(str(a).lower().replace("\u2212", "-").split())).rstrip(".!")
+        said = parts_as_decimals(" ".join((str(a).replace(signed, "") if signed else str(a)).lower().replace("\u2212", "-").split())).rstrip(".!")
         if _BARE.match(said):
             plain.add(_number(said))
             continue
@@ -760,7 +762,7 @@ def roughly(answers, label: str) -> dict[str, float]:
                 ranges.add(said)
         elif (m := _DECADE.match(said)) and re.search(r"\b(age[ds]?|old)\b", label):
             out[a] = float(m[2]) + {"early": 2, "late": 8}.get(m[1], 5)
-    enough = 3 if re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) else 5
+    enough = 3 if signed or re.search(r"\bhow (many|much|long|often|far|old)\b|\bnumber of\b", label) else 5
     return out | over if out and len(plain) >= enough and len(ranges) <= len(plain) / 2 else {}
 
 

@@ -54,7 +54,7 @@ NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\b
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing", "#div/0!", "#value!", "#ref!", "#name?", "#num!", "#null!"}
 # Beside numbers, what says why there is none. As answers to a question they are answers, so they count for nothing elsewhere.
 _WHY_NO_FIGURE = re.compile(r"undetermined|indeterminate|errors?|err|invalid|void|insufficient( sample)?|qns|h[ae]+molysed|failed|lost|broken|spoil(t|ed)|not (done|tested|recorded|measured|taken|available|known|reported|collected|weighed|stated)|"
-                            r"unknown|unk|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|no (reading|sample|result|data|record)", re.I)
+                            r"unknown|unk|absent|refused|declined|dna|did not attend|pending|awaiting( result)?|to follow|tb[acd]|n/?[kr]|sample (lost|missing|broken|spilt)|nv|mc|wd|w/d|dq|dsq|dn[sfpc]|cut|ret(ired)?|withdr(ew|awn)|no (reading|sample|result|data|record)", re.I)
 # Nobody left these out: they have no allergies, or need no help.
 NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requirements?|(access|support|special|additional|other) needs|needs|adjustments?|conditions?|disabilit(y|ies)|impairments?|medications?|medicines?|illness(es)?|symptoms?|side effects?|restrictions?|injur(y|ies)|complaints?|qualifications?|religion|faith|pets?|benefits?)($|[^a-z])", re.I)
 # What everybody has one of, so that None there is a gap: a town, a gender. Under any other question with a few answers
@@ -187,6 +187,11 @@ _TOO_MANY = re.compile(r"tntc|too numerous( to count)?|too many( to count)?|conf
 OF_AGE = re.compile(r"(^|[^a-z])(age[ds]?|old)($|[^a-z])", re.I)
 
 
+def _with_unit(x: float, unit: str) -> str:
+    """7.33 hours, and 1 day."""
+    return f"{_show(x)}{f' {unit[:-1] if x == 1 and unit in amounts._LONG else unit}' if unit else ''}"
+
+
 def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tuple[float, bool]]:
     """Readings given only as past what could be measured, "<0.5" and
     ">200", as {answer: (the number it is read as, whether it is a low one)}:
@@ -202,7 +207,7 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     figures = {x for a in answers if (x := _as_number(a, comma)) is not None}
-    if len(figures) < MANY:
+    if len(figures) < (3 if not out and any(x != int(x) for x in figures) else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
         return {}
     for words, low in ((_TOO_LITTLE, True), (_TOO_MANY, False)):            # a laboratory's own words for past the limit
         if said := [a for a in answers if a not in out and (words.fullmatch(str(a).strip()) and (len(str(a).strip()) > 2 or out) or low and text_key(a) == "tr" and _RAIN.search(label))]:
@@ -913,7 +918,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS or i["note"].startswith("with ") for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:
         units = amounts.in_one_unit({i["name"]: i["_unit"] for i in measured_in}, {i["name"]: i["_about"] for i in measured_in})
-        measured_in = [{"name": i["name"], "note": f"such as {_show(i['_like'])}, read as {_show(round(i['_read'] * units[i['name']][1], 2))}{' ' + units[i['name']][0] if units[i['name']][0] else ''}{i['note']}"} for i in measured_in]
+        measured_in = [{"name": i["name"], "note": f"such as {_show(i['_like'])}, read as {_with_unit(round(i['_read'] * units[i['name']][1], 2), units[i['name']][0])}{i['note']}"} for i in measured_in]
         one = len(measured_in) == 1
         out.append(_finding(
             "amounts_as_text", "fix", "Amounts typed with their units",

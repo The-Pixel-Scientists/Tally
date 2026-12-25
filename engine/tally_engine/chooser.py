@@ -489,7 +489,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         vs, by = got["vars"], got["by"]
         cat = [n for n in vs if kind(n) != "scale"]
         num = [n for n in vs if kind(n) == "scale" and variables[n]["type"] == "number"]
-        if by and not num and vs and 3 <= levels(by[0]) == int((meta or {}).get("rows") or 0) <= 60 and all(variables[n]["type"] == "number" and kind(n) == "ordinal" and not variables[n].get("values") for n in vs):
+        if by and cat and 3 <= levels(by[0]) == int((meta or {}).get("rows") or 0) <= 60 and all(variables[n]["type"] == "number" and kind(n) in ("ordinal", "scale") and not variables[n].get("values") for n in vs):
             num, cat = vs, []               # a score for each round of a quiz, with a row for each: figures, and nothing to count
         # The answers to one question, where people could choose several, are counted together first of all.
         one = one_question(vs)
@@ -781,10 +781,16 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("cox", "With several predictors, or a number, Cox regression gives each one's hazard ratio.", {"time": t, "event": e, "covariates": covs, "factors": [n for n in by if n not in covs]})
     elif goal == "series":
         base = {"series": got["series"], "time": got["time"]}
+        short = 0 < min((((variables[n].get("stats") or {}).get("valid") or 0) for n in got["series"]), default=0) < 8
+        line = got["series"] and got["time"] and {"show": got["series"][:1], "along": got["time"][:1], "colour": []}
+        if line and short:
+            add("chart", "A line shows how it went. There are too few periods here to work out a trend or a forecast from.", line, {"kind": "line"})
         add("smoothing", "A forecast from the level, trend and season of the series, with little to decide.", base)
         add("decomposition", "Splits the series into trend, season and what is left over.", base)
         add("autocorrelation", "Shows whether each value depends on the ones before, which guides an ARIMA model.", base)
         add("arima", "An ARIMA model, when you know the terms you want.", base)
+        if line and not short:
+            add("chart", "Only the line itself, with no model behind it.", line, {"kind": "line"})
     elif goal == "missing":
         vs = got["vars"]
         add("missing_analysis", "Counts what is missing, shows the patterns and tests whether the gaps are at random.", {"vars": vs})
@@ -910,6 +916,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
     first = next(iter(fitting(meta, goal, slots)), None)
+    if first and first["procedure"] == "chart":         # nothing is tested by a line
+        return []
     tried = suggest_tried(files, meta, goal, slots)
     refused = next((s["refused"] for s in tried if first and s["procedure"] == first["procedure"] and "refused" in s), "")
     if refused and not (goal == "describe" and any("refused" not in s for s in tried)):          # another way to describe them loses nothing
@@ -1672,7 +1680,7 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
     rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
     of = f" for each {every}" if every else ""
     ways = [{**one("sum"), "fix_label": f"Add up {what}{of}"}, {**one("mean"), "fix_label": f"Average {what}{of}"}]
-    each = None if every else next((v for v in variables.values() if v["type"] == "text" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= len(d) / FEW_PERIODS and _one_each(files, meta, v["name"], name, time)), None)
+    each = None if every else next((v for v in variables.values() if v["type"] == "text" and 2 <= (v.get("stats") or {}).get("distinct", 0) <= len(d) / FEW_PERIODS and (v.get("stats") or {}).get("valid", 0) >= 0.9 * len(d) and _one_each(files, meta, v["name"], name, time)), None)
     if to_average(variables[name]) or each and not adds_up(variables[name]):
         ways.reverse()
     return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "

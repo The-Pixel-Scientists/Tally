@@ -841,3 +841,13 @@ def test_describing_a_few_cases_needs_no_warning_of_a_test(files):
     s = Study(files, pd.DataFrame({"Thing": list("abcdefgh"), "Cost": [2218, 885, 1099, 2735, 6937, 410, 5300, 990], "Weight": [21.5, 8.1, 10.2, 27.3, 69.0, 4.4, 53.1, 9.7]}))
     kinds = lambda goal, **slots: [c["kind"] for c in chooser.cautions(files, s.meta, goal, slots)]
     assert kinds("describe", vars=["Cost", "Weight"]) == [] and kinds("relate", vars=["Cost", "Weight"]) == ["few_cases"]
+
+
+def test_a_few_periods_are_drawn_where_nothing_can_be_worked_out_from_them(files):
+    s = Study(files, pd.DataFrame({"Day": pd.date_range("2025-12-01", periods=6), "Max": [8.2, 9.0, 6.1, 4.9, 7.7, 10.3]}))
+    given = {"series": ["Max"], "time": ["Day"]}
+    first = chooser.suggest_tried(s.files, s.meta, "series", given)[0]
+    assert (first["procedure"], first["options"], chooser.cautions(s.files, s.meta, "series", given)) == ("chart", {"kind": "line"}, [])
+    assert s.run("chart", first["options"], show=["Max"], along=["Day"]).plain()[0].startswith("Max rose from 8.20")
+    longer = Study(files, pd.DataFrame({"Day": pd.date_range("2025-12-01", periods=30), "Max": np.random.default_rng(1).normal(8, 2, 30)}))
+    assert chooser.suggest_tried(longer.files, longer.meta, "series", given)[0]["procedure"] == "smoothing"

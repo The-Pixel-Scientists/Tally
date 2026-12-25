@@ -387,6 +387,15 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
             about = known.setdefault(name, {})
             about["label"] = _with_sign(str(about.get("label") or name), sign)
             told.setdefault(sign, []).append(f"“{name}”")
+    for i, name in enumerate(df.columns):               # £17.88 and £28.60, and nothing in the other rows
+        if len(df) > 2 and (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
+            have = df.iloc[:, i].dropna()
+            if 0 < len(have) < 3 and all(isinstance(a, str) and re.fullmatch(r"([£$])\s?\d{1,3}(,?\d{3})*(\.\d\d)?", a.strip()) for a in have) and len(sign := {a.strip()[0] for a in have}) == 1:
+                df.isetitem(i, df.iloc[:, i].map(lambda a: float(re.sub(r"[£$,\s]", "", a)) if isinstance(a, str) else np.nan).astype("float64"))
+                about = known.setdefault(name, {})
+                about["label"] = _with_sign(str(about.get("label") or name), next(iter(sign)))
+                about.setdefault("measure", "scale")
+                told.setdefault(next(iter(sign)), []).append(f"“{name}”")
     for i, name in enumerate(df.columns):               # 41% and 44%, too few to be told by themselves, in a table of percentages
         if "%" in told and (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             have = df.iloc[:, i].dropna()

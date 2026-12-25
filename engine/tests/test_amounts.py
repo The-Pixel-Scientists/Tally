@@ -313,6 +313,7 @@ def test_a_laboratorys_words_for_past_the_limit():
     assert past_limits([*figures, "Not detected"], "Lead") == {"Not detected": (1.5, True)}, "half the lowest reading, where no limit is given"
     assert past_limits([*figures, "ND"], "Lead") == {}, "it may be short for no data"
     assert past_limits(["1", "2", "3", "trace"], "Protein") == {}
+    assert past_limits(["0.4", "0", "12.6", "tr"], "Rain mm") == {"tr": (0.2, True)}
 
 
 def test_numbers_typed_as_people_say_them():
@@ -521,6 +522,11 @@ def test_blood_pressures_are_known_by_their_size():
 
     assert two_names("Before", (), ["140/90", "150/95", "128/76"]) == ("systolic", "diastolic")
     assert two_names("Pair", (), ["14/9", "15/20", "12/7"]) == ("first number", "second number")
+
+
+def test_prices_typed_with_their_sign_and_a_range():
+    assert amounts.roughly(["£25-30", "£12", "£80+", "£18", "£40", "£15"], "Price") == {"£25-30": 27.5, "£80+": 80}
+    assert amounts.roughly(["£0-10", "£11-20", "£21-30", "£31+"], "Price") == {}
 
 
 def test_the_two_halves_of_n_and_percent_are_named_by_their_heading():
