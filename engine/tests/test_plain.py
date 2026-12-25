@@ -564,3 +564,14 @@ def test_filling_gaps_is_not_offered_where_there_are_none(study):
     offered = lambda d: [x["procedure"] for x in chooser.fitting(study(d).meta, "missing", {"vars": ["a", "b"]})]
     assert offered(df) == ["missing_analysis"]
     assert offered(df.assign(b=df["b"].where(df["a"] != 3))) == ["missing_analysis", "multiple_imputation"]
+
+
+def test_answers_that_come_up_alike_have_no_most_and_least(study):
+    s = study(pd.DataFrame({"arm": list("ABC") * 20}))
+    assert s.run("chisquare_gof", vars=["arm"]).plain()[0] == "For arm, each of the 3 answers came up equally often, 20 times."
+
+
+def test_a_series_with_no_dates_counts_its_periods(study):
+    """The 2,001st of 2,000 values was forecast "for 2001", as if that were a year."""
+    out = study(pd.DataFrame({"y": np.random.default_rng(2).normal(50, 4, 1200)})).run("smoothing", series=["y"])
+    assert " for period 1201, " in out.plain()[0] and "The forecast for period 1212 is " in out.sentences()[0]

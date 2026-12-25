@@ -101,7 +101,7 @@ def in_time(ctx, name: str):
     """How a length of time is said: "43 days" and "After 43 days" where the
     variable's name says what it counts, and by its name where it does not."""
     unit = re.search(r"\b(hour|day|week|month|year)s?\b", f"{ctx.label(name)} {name}".replace("_", " "), re.IGNORECASE)
-    figure = lambda x: f"{x:,.0f}" if float(x).is_integer() else fmt_num(x)
+    figure = lambda x: f"{x:,.0f}" if float(x).is_integer() or x >= 1000 else fmt_num(x)
     if unit is None:
         return (lambda x: f"until {figure(x)}"), (lambda x: f"By {figure(x)} on {ctx.short(name, 40)}")
     long = lambda x: f"{figure(x)} {unit[1].lower()}{'' if x == 1 else 's'}"
