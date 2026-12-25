@@ -141,7 +141,7 @@ def _one_unit(answers: list[str]):
 def _asked_in(label: str) -> str | None:
     """The unit of time a heading asks for: Years at this address, Hours
     worked each week, Age. None where it names none, or two."""
-    label = _EACH.sub(" ", label)
+    label = re.sub(r"\bsecond\b", " ", _EACH.sub(" ", label), flags=re.I)            # the second child
     named = [u for u in _LONG if _SAID[u].search(label)]
     if len(named) == 2 and "years" in named and not re.search(r"(?<![a-z])(?:years?|yrs?)(?![a-z])", label, re.I):          # Age in months
         named.remove("years")
@@ -152,9 +152,13 @@ def _agrees(unit: str, label: str, with_it: int, without: int) -> bool:
     """Whether numbers with no unit may be taken to be in the one others are
     typed with. A heading that names units settles it: "6 months" beside 1, 2
     and 5 under Years at this address makes no month of those. Under one that
-    names none, most answers have to be typed with it."""
+    names none, or this one among other lengths of time, most answers have to
+    be typed with it."""
     named = {u for u, said in _SAID.items() if said.search(label)}
-    return any(_SAID[u].fullmatch(unit) for u in named) if len(named) == 1 else with_it >= max(3, without)
+    ours = {u for u in named if _SAID[u].fullmatch(unit)}
+    if ours and ours <= _LONG.keys():
+        named &= _LONG.keys()
+    return with_it >= max(3, without) if not named or ours and len(named) > 1 and ours <= _LONG.keys() else bool(ours)
 
 
 def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str) -> tuple[dict[str, float], str]:

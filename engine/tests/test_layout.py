@@ -195,6 +195,36 @@ def test_rows_a_filter_hides_are_said_to_be_here(tmp_path):
     assert len(df) == 30 and any(n.startswith("20 rows are hidden in the workbook") for n in details["notes"])
 
 
+@pytest.mark.parametrize("name", ["f.xlsx", "f.ods"])
+def test_hidden_rows_are_said_in_a_long_sheet_too(tmp_path, monkeypatch, name):
+    if name == "f.ods":
+        from test_readers import cell, ods, row
+        rows = [row(cell("Region"), cell("Score")), *(row(cell("North"), cell(i, "float")) for i in range(10)), row(cell("South"), cell(1, "float"), repeat=20).replace("<table:table-row", '<table:table-row table:visibility="filter"')]
+        ods(tmp_path / name, {"S": rows})
+    else:
+        book = openpyxl.Workbook()
+        for r in [["Region", "Score"], *([["North", "South", "East"][i % 3], i] for i in range(30))]:
+            book.active.append(r)
+        for i in range(30):
+            book.active.row_dimensions[i + 2].hidden = i % 3 > 0
+        book.save(tmp_path / name)
+    monkeypatch.setattr(layout, "MOST", 20)
+    monkeypatch.setattr("tally_engine.datasets.LONG_BOOK", 1)
+    df, _, details = read_upload(str(tmp_path / name), name)
+    assert len(df) == 30 and any(n.startswith("20 rows are hidden in the workbook") for n in details["notes"])
+
+
+def test_hidden_rows_that_say_to_be_repeated_are_not_written_out():
+    import xml.etree.ElementTree as ET
+
+    from tally_engine import readers
+    table = ET.Element(f"{{{readers.T}}}table")
+    for _ in range(10_000):
+        ET.SubElement(table, f"{{{readers.T}}}table-row", {f"{{{readers.T}}}visibility": "filter", f"{{{readers.T}}}number-rows-repeated": "99999"})
+    (_, hidden), = readers.ods_looks([table]).values()
+    assert len(hidden) == 10_000
+
+
 @pytest.mark.parametrize("part, was, now", [
     ("docProps/core.xml", rb"(<dcterms:created[^>]*>)[^<]*", rb"\1yesterday"),
     ("xl/styles.xml", rb"<fill>.*?</fill>", rb"<fill></fill>"),

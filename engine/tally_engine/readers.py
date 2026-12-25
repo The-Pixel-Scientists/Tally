@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import pandas as pd
 
-from . import memory, textfiles
+from . import layout, memory, textfiles
 
 MOST_XML = 512 * 1024 * 1024      # content.xml unpacked; the data file's own limit is checked before
 MOST_CELLS = 50_000_000            # cells in one sheet, empties included
@@ -183,12 +183,29 @@ def _ods_name(table: ET.Element, i: int) -> str:
     return table.get(f"{{{T}}}name") or f"Sheet{i + 1}"
 
 
-def ods_looks(tables: list[ET.Element]) -> dict[str, tuple[list[tuple[int, int, int, int]], list[int]]]:
+def xlsx_hidden(path: str, sheet: str) -> list[tuple[int, int]]:
+    """The hidden rows of a sheet of an Excel workbook, as (first, last),
+    from the file itself: no reader but openpyxl says. [] where they cannot
+    be found, as the sheet has been read and this only adds a note."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            book, links = z.read("xl/workbook.xml"), z.read("xl/_rels/workbook.xml.rels")
+            if b"<!DOCTYPE" in book + links:
+                return []
+            key = next(v for s in ET.fromstring(book).iter() if s.tag.endswith("}sheet") and s.get("name") == sheet for k, v in s.items() if k.endswith("}id"))
+            part = next(r.get("Target") for r in ET.fromstring(links) if r.get("Id") == key)
+            with z.open(part.lstrip("/") if part.startswith("/") else f"xl/{part}") as f:
+                return layout.hidden_rows(f)
+    except (*UNREADABLE, ET.ParseError, StopIteration, KeyError, AttributeError):
+        return []
+
+
+def ods_looks(tables: list[ET.Element]) -> dict[str, tuple[list[tuple[int, int, int, int]], list[tuple[int, int]]]]:
     """The cells merged over more than one row in each sheet, and its hidden
-    rows, as layout.looks_in_sheet gives an Excel sheet's. A sheet of more cells than
-    Tally can hold, which a few words can ask for by saying to repeat one,
-    is refused here, before it is written out."""
-    out: dict[str, tuple[list[tuple[int, int, int, int]], list[int]]] = {}
+    rows, as layout.looks_in_sheet gives an Excel sheet's. A sheet of more
+    cells than Tally can hold, which a few words can ask for by saying to
+    repeat one, is refused here, before it is written out."""
+    out: dict[str, tuple[list[tuple[int, int, int, int]], list[tuple[int, int]]]] = {}
     for i, table in enumerate(tables):
         (held, hidden), at, widest, last = out.setdefault(_ods_name(table, i), ([], [])), 1, 0, 0
         for row in table.iter(f"{{{T}}}table-row"):
@@ -200,8 +217,8 @@ def ods_looks(tables: list[ET.Element]) -> dict[str, tuple[list[tuple[int, int, 
                 left += int(cell.get(f"{{{T}}}number-columns-repeated") or 1)
                 if len(cell) or cell.get(f"{{{O}}}value-type"):         # a cell with something in it, which may be only in its attributes
                     widest, last = max(widest, left - 1), at + again - 1
-            if row.get(f"{{{T}}}visibility") in ("collapse", "filter") and again < 100_000:              # more is the empty end of the sheet
-                hidden += range(at, at + again)
+            if row.get(f"{{{T}}}visibility") in ("collapse", "filter"):
+                hidden.append((at, at + again - 1))
             at += again
         if widest * last > MOST_CELLS:
             raise ReadError("That sheet is larger than Tally can open.")

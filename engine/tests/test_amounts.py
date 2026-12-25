@@ -63,6 +63,8 @@ def test_what_is_no_amount_is_left_alone(typed):
     ("How long have you worked here? (years)", ["2", "7", "12", "3 yrs"], "years"),
     ("Weight in kilograms", ["61", "74", "82 kg"], "kg"),
     ("How long is your visit?", ["2 days", "3 days", "5 days", "4", "7"], "days"),
+    ("Water drunk each day (litres)", ["1", "1.5", "2", "3", "2 litres"], "litres"),
+    ("Weight in kg at 6 weeks", ["9 lb", "10 lb", "11 lb", "5", "6"], None),
     ("How many days or weeks were you away?", ["1", "2", "3", "5", "2 weeks"], None),
     ("How long have you lived here?", ["1", "2", "3", "5", "10", "6 months"], None),
     ("How long have you lived here?", ["2", "3", "5", "10", "4 months", "6 months"], None),
@@ -174,6 +176,7 @@ def test_readings_past_a_limit_are_numbers_and_not_left_out(files):
     ("Hours worked each week", ["16", "20", "37.5", "30 mins"], [16, 20, 37.5, 0.5], "hours"),
     ("In a typical week, how many hours do you care for someone?", ["10", "35", "90 minutes"], [10, 35, 1.5], "hours"),
     ("Age", ["4", "7", "9", "11", "9 months"], [4, 7, 9, 11, 0.75], "years"),
+    ("Age of second child", ["4", "7", "9", "9 months"], [4, 7, 9, 0.75], "years"),
     ("Age in months", ["14", "9", "20", "2 years"], [14, 9, 20, 24], "months"),
     ("Time taken (minutes)", ["40", "25", "1h 20m", "1 hour"], [40, 25, 80, 60], "minutes"),
 ])

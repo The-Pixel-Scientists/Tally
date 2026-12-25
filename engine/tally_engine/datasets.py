@@ -704,22 +704,38 @@ def _settled(df: pd.DataFrame, notes: list[str] | None = None) -> pd.DataFrame:
     return df
 
 
+def _hidden_rows(book, sheet: str) -> list[tuple[int, int]]:
+    """The hidden rows of a sheet, where the workbook is one of Excel's new kind."""
+    return readers.xlsx_hidden(book.path, sheet) if getattr(book, "path", None) else []
+
+
+def _said_hidden(hidden: list[tuple[int, int]], first: int, rows: int, leave: set[int]) -> list[str]:
+    """That some cases are rows the workbook hides. first: the row above the
+    first case; rows: how many there are, with those left out (leave)."""
+    spans = [(max(a, first + 1), min(b, first + rows)) for a, b in hidden]
+    n = sum(b - a + 1 for a, b in spans if a <= b) - sum(any(a <= first + 1 + i <= b for a, b in spans) for i in leave)
+    if not n:
+        return []
+    return [f"{n:,} row{' is' if n == 1 else 's are'} hidden in the workbook, as a filter leaves {'it' if n == 1 else 'them'}, and {'is a case' if n == 1 else 'are cases'} here like the rest. For only the rows that show, copy them to a new sheet and open that."]
+
+
 def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     """A sheet as read, without what was put in it for people to read
     (layout.py). above: the rows of the sheet left out so far, from 0."""
+    first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
+    while first in above:
+        first += 1
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
-        return _settled(df, notes := []), notes
+        hidden = book.merged.get(how["sheet_name"], ([], []))[1] if hasattr(book, "merged") else _hidden_rows(book, how["sheet_name"])
+        return _settled(df, notes := _said_hidden(hidden, first, len(df), set())), notes
     if hasattr(book, "merged"):             # an OpenDocument sheet
         (merged, hidden), unanswered = book.merged.get(how["sheet_name"], ([], [])), []
     elif book.engine == "calamine":
         merged = [(top + 1, bottom + 1, left + 1, right + 1) for (top, left), (bottom, right) in book.book.get_sheet_by_name(how["sheet_name"]).merged_cell_ranges or [] if bottom > top]
-        unanswered = hidden = []
+        unanswered, hidden = [], _hidden_rows(book, how["sheet_name"])
     else:
         with book.book[how["sheet_name"]]._get_source() as f:
             merged, unanswered, hidden = layout.looks_in_sheet(f)
-    first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
-    while first in above:
-        first += 1
     rows = df.astype(object).where(df.notna(), None).to_numpy(dtype=object).tolist()
     filled = layout.fill_merged(rows, merged, first + 1)
     totals, under, said = layout.not_cases(rows)
@@ -737,9 +753,7 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     unanswered = sum(row > first and row - first - 1 not in leave for row in unanswered)
     if unanswered:
         notes.append(f"{unanswered:,} formula{' has' if unanswered == 1 else 's have'} no answer saved in the file, so {'its cell is' if unanswered == 1 else 'their cells are'} empty here. Open it in the program it was made in, save it, and open it here again.")
-    hidden = sum(first < row <= first + len(rows) + len(leave) and row - first - 1 not in leave for row in hidden)
-    if hidden:
-        notes.append(f"{hidden:,} row{' is' if hidden == 1 else 's are'} hidden in the workbook, as a filter leaves {'it' if hidden == 1 else 'them'}, and {'is a case' if hidden == 1 else 'are cases'} here like the rest. For only the rows that show, copy them to a new sheet and open that.")
+    notes += _said_hidden(hidden, first, len(rows) + len(leave), leave)
     held = [j for j, c in enumerate(names) if not NO_HEADING.match(str(c)) or df.iloc[:, j].notna().any()]          # a gap between columns is not a variable
     return _settled(df.iloc[:, held] if held else df, notes), notes
 
@@ -784,6 +798,7 @@ def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | Non
         with pd.ExcelFile(path, engine=engine) as book:             # held open, it could not be moved or deleted on Windows
             if merged is not None:
                 book.merged = merged
+            book.path = path if new else None
             use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
             use = use if use in book.sheet_names else book.sheet_names[0]
             more = {"sheets": list(book.sheet_names), "sheet": use, **({"table": use} if asked else {})}
