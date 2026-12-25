@@ -252,7 +252,7 @@ def test_a_long_sheet_is_the_same_by_the_quick_reader(tmp_path, monkeypatch):
     slow = read_upload(str(tmp_path / "long.xlsx"), "long.xlsx")
     monkeypatch.setattr(datasets, "LONG_BOOK", 10)
     monkeypatch.setattr(layout, "MOST", 20)
-    monkeypatch.setattr(datasets, "_laid_out", lambda book, how, above, df: (datasets._settled(df), [book.engine]))
+    monkeypatch.setattr(datasets, "_laid_out", lambda book, how, above, df, known: (datasets._settled(df), [book.engine]))
     quick = read_upload(str(tmp_path / "long.xlsx"), "long.xlsx")
     assert quick[2]["notes"] == ["calamine"]
     pd.testing.assert_frame_equal(quick[0], slow[0])

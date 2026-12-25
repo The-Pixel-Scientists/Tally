@@ -12,6 +12,7 @@ up. What is above the headings is textfiles.headings_at's.
 
 from __future__ import annotations
 
+import itertools
 import re
 import statistics
 
@@ -142,6 +143,81 @@ def not_cases(rows: list[list]) -> tuple[list[int], list[int], list[str]]:
 def _listed(numbers: list[int]) -> str:
     some = [f"{n:,}" for n in numbers[:5]]
     return ", ".join(some) + f" and {len(numbers) - 5:,} more" if len(numbers) > 5 else " and ".join([", ".join(some[:-1]), some[-1]]) if len(some) > 1 else some[0]
+
+
+def left_out(heads: list, rows: list[list], first: int) -> tuple[set[int], list[str], dict[int, str]]:
+    """Everything in a table that is no case: the rows of these, what to say
+    of them, and the unit of each column where a row under the headings gives
+    them. first: the row of the sheet the first case is in."""
+    if not 3 <= len(rows) <= MOST or max(map(len, [heads, *rows])) * len(rows) > CELLS:
+        return set(), [], {}
+    gone, notes, units = _other_headings(heads, rows, first)
+    kept = [i for i in range(len(rows)) if i not in gone]
+    totals, under, said = not_cases([rows[i] for i in kept])
+    return gone | {kept[i] for i in (*totals, *under)}, notes + said_of([kept[i] for i in totals], said, first), units
+
+
+def _word(c) -> bool:
+    return isinstance(c, str) and not blank(c) and number(c) is None
+
+
+def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int], list[str], dict[int, str]]:
+    """Headings that are not at the top: the units under them, the same ones
+    again on each printed page, and those of a second table lower down. That
+    table is left out, as its columns are other ones, and the person is told
+    where it starts."""
+    width, notes, units = max(map(len, [heads, *rows])), [], {}
+    heads, rows = [*heads, *[None] * (width - len(heads))], [[*r, *[None] * (width - len(r))] for r in rows]
+    gone: set[int] = set()
+
+    # (kg) and (cm), under Weight and Length and over nothing but numbers
+    given = {j: rows[0][j].strip() for j in range(1, width) if _word(rows[0][j])}
+    if given and not blank(rows[1][0]) and (blank(rows[0][0]) or str(rows[0][0]).strip().casefold() in ("unit", "units")) and sum(not blank(c) for c in rows[0][1:]) == len(given):
+        under = {j: [r[j] for r in rows[1:200] if not blank(r[j])] for j in given}
+        if all(len(u) <= 16 and len(under[j]) >= 2 and not blank(heads[j]) and all(number(c) is not None for c in under[j]) for j, u in given.items()):
+            gone.add(0)
+            units = {j: u.strip("()[] ") for j, u in given.items()}
+            notes.append(f"Row {first:,} gives the units, so it is not counted as a case. They are in the labels.")
+
+    names = [None if blank(h) else str(h).strip() for h in heads]
+    if sum(n is not None for n in names) >= 2:
+        again = [i for i, r in enumerate(rows) if r[0] is not None and [None if blank(c) else str(c).strip() for c in r] == names]
+        if again:
+            for i in again:                                     # and the gap between the pages
+                gone.add(i)
+                while i and all(blank(c) for c in rows[i - 1]):
+                    gone.add(i := i - 1)
+            notes.append(f"Row {first + again[0]:,} says the headings again, so it is not counted as a case." if len(again) == 1 else f"Rows {_listed([first + i for i in again])} say the headings again, so they are not counted as cases.")
+
+    tried = 0
+    for i in range(3, len(rows) - 2):
+        if not all(blank(c) for c in rows[i - 1]) or i in gone or all(blank(c) for c in rows[i]):
+            continue
+        top = i
+        if sum(not blank(c) for c in rows[i]) == 1:             # its own title
+            i += 1
+        filled = [j for j, c in enumerate(rows[i]) if not blank(c)]
+        if len(filled) < 2 or not all(_word(rows[i][j]) for j in filled) or len({rows[i][j].strip().casefold() for j in filled}) < len(filled):
+            continue
+        tried += 1
+        if tried > 50:                                          # gaps among answers in words, and no tables
+            break
+        above = [r for k, r in enumerate(rows[:top - 1]) if k not in gone]
+        below = list(itertools.takewhile(lambda r: not all(blank(c) for c in r), rows[i + 1:]))
+        figures = lambda part: {j for j in range(width) if (have := [r[j] for r in part if not blank(r[j])]) and len(have) >= 2 and all(number(c) is not None for c in have)}
+        if not (figures(above) & set(filled)) or not (figures(below) & set(filled)):
+            continue
+        gone |= set(range(top - 1, len(rows)))
+        while top > 1 and all(blank(c) for c in rows[top - 2]):
+            gone.add(top := top - 1)
+        notes.append(f"A second table starts in row {first + i:,}, under the headings {', '.join(rows[i][j].strip()[:40] for j in filled[:3])}{' and more' if len(filled) > 3 else ''}. "
+                     "Only the first was opened. To work on the other, put it on a sheet or in a file of its own.")
+        break
+    return gone, notes, units
+
+
+def with_unit(label: str, unit: str) -> str:
+    return label if unit.casefold() in label.casefold().split() or f"({unit.casefold()})" in label.casefold() else f"{label} ({unit})"
 
 
 def said_of(totals: list[int], notes: list[str], first: int) -> list[str]:

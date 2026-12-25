@@ -8,7 +8,7 @@ import openpyxl
 import pandas as pd
 import pytest
 
-from tally_engine import datasets, quality, readers, textfiles, transforms
+from tally_engine import datasets, layout, quality, readers, textfiles, transforms
 from tally_engine.datasets import Problem
 
 
@@ -584,3 +584,41 @@ def test_a_count_is_told_from_a_statement(opened, heading, is_count):
 def test_a_total_adds_up_only_when_it_is_money():
     assert textfiles.amounts_to_add("total Total (£)") and textfiles.amounts_to_add("Total cost") and textfiles.amounts_to_add("total_raised")
     assert not textfiles.amounts_to_add("Total cholesterol") and not textfiles.amounts_to_add("total_bilirubin")
+
+
+# ---------------------------------------------------------------- headings that are not at the top
+
+TOWNS = ["Hull", "Leeds", "York", "Goole", "Selby"]
+
+
+def test_units_under_the_headings_go_into_the_labels(tmp_path):
+    rows = [["Site", "Weight", "Length (cm)", "Town"], [None, "(kg)", "cm"], *[[f"S{i}", 60.5 + i, 100 + i, t] for i, t in enumerate(TOWNS)]]
+    for above in ([], [["Table 1: Sizes"], []]):
+        for df, known, details in _both_kinds(tmp_path, [*above, *rows]):
+            assert len(df) == 5 and df["Weight"].tolist() == [60.5, 61.5, 62.5, 63.5, 64.5]
+            assert known["Weight"]["label"] == "Weight (kg)" and known["Length (cm)"]["label"] == "Length (cm)" and "Town" not in known
+            assert details["notes"][-1] == f"Row {len(above) + 2} gives the units, so it is not counted as a case. They are in the labels."
+
+
+def test_headings_on_every_page_are_no_cases(tmp_path):
+    page = [["Name", "Score"], *[[t, i] for i, t in enumerate(TOWNS)]]
+    for df, _, details in _both_kinds(tmp_path, [*page, [], *page, *page]):
+        assert df["Score"].tolist() == [0, 1, 2, 3, 4] * 3
+        assert details["notes"] == ["Rows 8 and 14 say the headings again, so they are not counted as cases."]
+
+
+@pytest.mark.parametrize("title", [[], [["Who worked there"]]])
+def test_a_second_table_lower_down_is_left_out_and_named(tmp_path, title):
+    rows = [["Site", "Visits"], *[[t, 10 + i] for i, t in enumerate(TOWNS)], ["Total", 60], [], *title, ["Staff", "Hours", "Role"], ["Ann", 30, "Nurse"], ["Bob", 20, "Clerk"], ["Cat", 25, "Nurse"]]
+    for df, _, details in _both_kinds(tmp_path, rows):
+        assert df.iloc[:, 0].tolist() == TOWNS and df["Visits"].tolist() == [10, 11, 12, 13, 14]
+        assert any(n.startswith(f"A second table starts in row {9 + len(title)}, under the headings Staff, Hours, Role. Only the first was opened.") for n in details["notes"])
+
+
+@pytest.mark.parametrize("rows", [
+    [["Name", "Score", "Town"], ["Ann", "absent", "Hull"], ["Bob", "3", "York"], ["Cat", "4", "Hull"], ["Dan", "5", "Hull"]],                                   # a first case with a word
+    [["Name", "Score", "Town"], ["", "absent", "Hull"], ["Bob", "3", "York"], ["Cat", "4", "Hull"], ["Dan", "5", "Hull"]],
+    [["Name", "Town"], ["Ann", "Hull"], ["Bob", "York"], ["Cat", "Hull"], ["", ""], ["Dan", "Hull"], ["Eve", "York"], ["Flo", "York"], ["Guy", "Hull"]],
+])
+def test_cases_are_not_taken_for_headings_lower_down(rows):
+    assert layout.left_out(rows[0], rows[1:], 2) == (set(), [], {})
