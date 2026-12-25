@@ -125,8 +125,10 @@ def comma_is_decimal(answers) -> bool:
 def _as_number(text, decimal_comma: bool = False):
     """One cell of text as a number, or None: "1,250", "12,5", "£40" and
     "35%" read as numbers, as a person would read them."""
-    if text is None or text != text or not _MAY_BE.match(str(text)):
+    if text is None or text != text:
         return None
+    if not _MAY_BE.match(str(text)):
+        return 0.0 if len(str(text)) < 6 and text_key(text) == "nil" else None
     s = _bare(text)
     if not s:
         return None
@@ -563,7 +565,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
-        if distinct == 1 and n > 1 and 3 <= have < n and (kind == "text" and text_key(s.iloc[0]) in TICKS or kind == "number" and s.iloc[0] == 1 and not v.get("values")):
+        if distinct == 1 and n > 1 and 3 <= have < n and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and not v.get("values")):
             ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
         elif distinct == 1 and n > 1:
             constant.append({"name": name, "note": f"always {_show(json_value(s.iloc[0]))}"})
@@ -611,6 +613,8 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             about = f"{v.get('label') or ''} {name}".replace("_", " ")
             if any(keys[i] == "none" for i in blank_at) and none_is_nought(spell, about):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
+            if any(keys[i] == "nil" for i in blank_at) and sum(1 for i, x in enumerate(spell) if i not in blank_at and _as_number(x) is not None) >= max(2, 0.9 * (len(spell) - len(blank_at))):
+                blank_at = [i for i in blank_at if keys[i] != "nil"]                # nil beside 1, 2 and 5 is nought
             if NONE_IS_AN_ANSWER.search(about):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
             real_at = [i for i in range(len(keys)) if i not in set(blank_at)]

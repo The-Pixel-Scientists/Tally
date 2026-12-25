@@ -444,7 +444,25 @@ def test_reading_as_numbers_what_already_opened_so_changes_nothing(study):
 
 
 def test_a_date_with_its_day_of_the_week_is_a_date():
-    for typed in (["Sun 05 Jul 2026", "Monday 6 July 2026", "Tues, 7 Jul 2026"], ["Sun 05/07/2026", "Mon 13/07/2026", "Tue 14/07/2026"], ["Friday, July 3, 2026", "Sat. July 4, 2026", "Sun July 5, 2026 09:30"]):
+    for typed in (["Sun 05 Jul 2026", "Monday 6 July 2026", "Tues, 7 Jul 2026"], ["Sun 05/07/2026", "Mon 13/07/2026", "Tue 14/07/2026"], ["Friday, July 3, 2026", "Sat. July 4, 2026", "Sun July 5, 2026 09:30"], ["9 July 2026 at 10:05", "10 July 2026 at 4:30 pm", "11 July 2026, 16:30"]):
         made, _, lost = textfiles.dates(pd.Series(typed))
         assert made is not None and not lost and made.dt.month.eq(7).all() and made.dt.year.eq(2026).all(), typed
     assert textfiles.dates(pd.Series(["Sunny 5 Jul 2026", "Monday", "Friday"] * 3))[0] is None
+
+
+def test_seconds_since_1970_are_dates_where_the_heading_says_when():
+    at = 1767225600
+    for name, unit in (("timestamp", 1), ("created_at", 1000), ("Time", 1_000_000)):
+        made = textfiles.numbered_dates(name, pd.Series([at * unit, (at + 600) * unit, None, (at + 86400) * unit]))
+        assert made.tolist()[:2] == [pd.Timestamp("2026-01-01 00:00"), pd.Timestamp("2026-01-01 00:10")] and pd.isna(made[2]) and made[3] == pd.Timestamp("2026-01-02"), name
+    assert textfiles.numbered_dates("account", pd.Series([at, at + 600, at + 900.0])) is None and textfiles.numbered_dates("time", pd.Series([at, 5e12, 1e10])) is None
+
+
+def test_a_comma_in_a_file_parted_by_commas_is_between_thousands(tmp_path):
+    sent = [f"{x:,}" for x in range(1234, 60000, 5011)]
+    path = tmp_path / "a.csv"
+    pd.DataFrame({"sent": sent, "few": ["1,234", "2,345", "3,456"] * 4}).to_csv(path, index=False)
+    df, _, _ = datasets.read_upload(str(path), "a.csv")
+    assert df["sent"].tolist() == list(range(1234, 60000, 5011)) and isinstance(df["few"].iloc[0], str)
+    path.write_text("sent;n\n" + "\n".join(f"{x};1" for x in sent))
+    assert isinstance(datasets.read_upload(str(path), "a.csv")[0]["sent"].iloc[0], str)

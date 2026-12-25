@@ -474,3 +474,11 @@ def test_none_is_an_answer_where_people_say_what_they_need(study):
     s = study(pd.DataFrame({"Dietary requirements": ["None", "Vegan", "None", "Halal"] * 6, "town": ["None", "Hull", "York", "Leeds"] * 6}))
     found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
     assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"]
+
+
+def test_nil_beside_numbers_is_nought(study):
+    s = study(pd.DataFrame({"sick_days": ["nil", "1", "2", "5", "10", "nil"] * 4, "town": ["nil", "Hull", "York"] * 8}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"] and [v["note"] for v in found["numbers_as_text"]["vars"]] == ["every value is a number"]
+    meta = transforms.apply(s.files, s.meta["id"], "as_numbers", {"vars": ["sick_days"]})["meta"]
+    assert s.files.read_frame(meta)["sick_days"].tolist()[:6] == [0, 1, 2, 5, 10, 0]

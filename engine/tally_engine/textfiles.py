@@ -96,7 +96,7 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 _ADDS_UP = re.compile(r"\b(amounts?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|total)\b", re.I)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
-_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity)\b(?! (id|no|number|type|group|band|rating|score))", re.I)
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity)\b(?! (id|no|number|type|group|band|rating|score))", re.I)
 
 
 def a_count(said: str) -> bool:
@@ -175,10 +175,13 @@ _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")
 _POINT = re.compile(r"[1-9]\d{0,2}\.\d{3}(?!\d)")
 
 
-def _figures(s: pd.Series) -> tuple[pd.Series, str] | None:
+def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
     """A column of words that are all figures typed one way (£1,341.03, 24%
     or 12,500), as numbers, with the sign they had. None for any other, and
-    where a comma could be a decimal one, which the data check asks about."""
+    where a comma could be a decimal one, which the data check asks about.
+    A column of many figures that all have three after the comma has none that
+    end in a nought left off, so the comma is between thousands; fewer will do
+    in a file whose own columns are parted by commas (commas_part)."""
     have = s.dropna()
     if len(have) < 3 or not isinstance(have.iloc[0], str):
         return None
@@ -194,6 +197,7 @@ def _figures(s: pd.Series) -> tuple[pd.Series, str] | None:
         signs.add(got.get("sign") or "")
         sure = sure or bool(_SURE.search(a))
         read[a] = float(got["n"].replace(",", "")) * (-1 if got["less"] or got.get("also") or got.get("out") else 1)
+    sure = sure or sum("," in a for a in read) >= (8 if commas_part else 40)
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
     if "," not in "".join(read) and way is _THOUSANDS:
@@ -205,14 +209,14 @@ def _figures(s: pd.Series) -> tuple[pd.Series, str] | None:
     return s.map(read).astype("float64"), signs.pop()
 
 
-def read_figures(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
+def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = False) -> list[str]:
     """Every such column of a file made numbers, its sign kept in its label.
     What to tell the person."""
     told: dict[str, list[str]] = {}
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
-        found = _figures(df.iloc[:, i])
+        found = _figures(df.iloc[:, i], commas_part)
         if found is None:
             continue
         numbers, sign = found
@@ -632,7 +636,7 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 
 # ---------------------------------------------------------------- dates
 
-_TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
+_TIME = r"(?:(?:,?\s+(?:at\s+)?|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
 # Sun 05 Jul 2026: the day of the week in front adds nothing
 _WEEKDAY = r"^\s*(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
 _YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
@@ -740,6 +744,7 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
 
 
 FIRST_DAY = pd.Timestamp(1899, 12, 30)      # what Excel counts its days from
+_A_MOMENT = re.compile(r"(^|[^a-z])(time ?stamps?|date ?time|dates?|time|epoch|unix|created|updated|modified|submitted|started|ended|recorded|ts)($|[^a-z])", re.I)
 _A_DATE = re.compile(r"(^|[^a-z])(dates?|dob)($|[^a-z])", re.I)
 
 
@@ -840,6 +845,9 @@ def numbered_dates(name, s: pd.Series) -> pd.Series | None:
     """Dates held as numbers: 20260513, and Excel's own 46155 where the
     heading says that it is a date."""
     have = s.dropna()
+    if len(have) and have.iloc[0] >= 9.4e8 and _A_MOMENT.search(str(name).replace("_", " ")) and (have % 1 == 0).all():          # what a sensor or a website counts: seconds since 1970, or thousandths of one
+        parts = next((n for n in (1, 1_000, 1_000_000) if 9.4e8 * n <= have.min() and have.max() <= 2.3e9 * n), None)          # 1999 to 2042
+        return pd.to_datetime((have // parts).astype("int64"), unit="s").astype("datetime64[ns]").reindex(s.index) if parts and have.nunique() >= 3 else None
     if not len(have) or have.iloc[0] < 7_306 or not (have % 1 == 0).all():           # most columns, told by one answer
         return None
     low, high = have.min(), have.max()

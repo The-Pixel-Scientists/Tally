@@ -33,6 +33,7 @@ _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
 _UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|[a-z]{{1,4}}[²³])$", re.I)
 _NO_UNIT = re.compile(r"^(st|nd|rd|th|am|pm|a|b|c|d|e|x|or|to|and|plus|up|less|more|under|over|below|above|upwards|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b", re.I)
+_STREET = re.compile(r"\s(st|street|rd|road|ave|avenue|lane|ln|close|drive|dr|way|court|ct|place|terrace|gardens|crescent|square|row|hill|park|grove|mews)\.?$", re.I)          # 12 High Street is where, and no amount
 _TIMES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9}
 _SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86_400, "week": 604_800}
 _LONG = {**{f"{unit}s": n for unit, n in _SECONDS.items()}, "months": 86_400 * 365.25 / 12, "years": 86_400 * 365.25}
@@ -241,7 +242,7 @@ def _one_unit(answers: list[str]):
     said: dict[str, str] = {}
     for a in answers:
         m = _UNIT.match(a)
-        if not m or _NO_UNIT.match(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
+        if not m or _NO_UNIT.match(m[3]) or _STREET.search(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
             continue
         unit = " ".join(m[3].split()).rstrip(".")
         key = re.sub(r"(?<=[a-z]{2})s$", "", unit.lower())
