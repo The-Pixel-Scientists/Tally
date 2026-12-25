@@ -746,6 +746,9 @@ def _some_names(names: list[str]) -> str:
     return ", ".join(names[:3]) + f" and {len(names) - 3} more" if len(names) > 4 else " and ".join([", ".join(names[:-1]), names[-1]]) if len(names) > 1 else names[0]
 
 
+LONG_BOOK = 1_000_000            # bytes past which a workbook may hold a long sheet, which calamine reads three times as fast
+
+
 def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[str]]:
     how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
     first = pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist()
@@ -767,6 +770,46 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
             return df, {name: {"label": label} for name, label in both if label != name}, [textfiles.TWO_ROWS, *notes]
     df, notes = _laid_out(book, how, [], df)
     return df, {}, notes
+
+
+def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | None) -> tuple[pd.DataFrame, dict[str, dict], dict]:
+    """A sheet of a workbook, and what is said of the file. calamine reads
+    every kind and is three times as fast on a long sheet. openpyxl says more
+    of a new one (new: .xlsx), such as which formulas have no answer, so a
+    sheet somebody may have laid out by hand is read by that. Each opens a
+    few files the other will not."""
+    def by(engine: str):
+        with pd.ExcelFile(path, engine=engine) as book:             # held open, it could not be moved or deleted on Windows
+            if merged is not None:
+                book.merged = merged
+            use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
+            use = use if use in book.sheet_names else book.sheet_names[0]
+            more = {"sheets": list(book.sheet_names), "sheet": use, **({"table": use} if asked else {})}
+            df, known, more["notes"] = _read_sheet(book, use)
+        return df, known, more
+
+    if not new:
+        return by("calamine")
+    if os.path.getsize(path) > LONG_BOOK:
+        try:
+            got = by("calamine")
+        except Problem:
+            raise
+        except Exception:       # noqa: BLE001 — the other may read it
+            got = None
+        if got and (len(got[0]) > layout.MOST or got[0].size > layout.CELLS):
+            return got
+    try:
+        return by("openpyxl")
+    except Problem:
+        raise
+    except Exception as e:      # noqa: BLE001 — a style no program should write is enough for openpyxl to refuse a whole file
+        try:
+            return by("calamine")
+        except Problem:
+            raise
+        except Exception:       # noqa: BLE001
+            raise e
 
 
 def _offered(name: str, headings: list, rows: int | None = None, about: str = "") -> dict:
@@ -844,14 +887,8 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         elif ext in readers.BOOKS:
             details["format"] = FILE_TYPES[ext]
             merged = readers.ods_looks(readers.ods_tables(path)) if ext == "ods" else None         # first, as it refuses what is not safe to read
-            with pd.ExcelFile(path, engine="openpyxl" if ext in ("xlsx", "xlsm") else "calamine") as book:          # held open, it could not be moved or deleted on Windows
-                if merged is not None:
-                    book.merged = merged
-                details["sheets"] = list(book.sheet_names)
-                use, asked = _which(table or sheet, _sheets(_tops(book)), "sheet") if table or not sheet else (sheet, False)
-                use = use if use in book.sheet_names else book.sheet_names[0]
-                details.update({"sheet": use, **({"table": use} if asked else {})})
-                df, known, details["notes"] = _read_sheet(book, use)
+            df, known, more = _read_book(path, ext in ("xlsx", "xlsm"), merged, table, sheet)
+            details.update(more)
             if merged is not None:
                 df = _open_times(df)
         elif ext == "parquet":
