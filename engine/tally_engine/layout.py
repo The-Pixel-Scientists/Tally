@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 import statistics
 
+import numpy as np
+
 MOST, CELLS = 20_000, 1_000_000                         # rows and cells past which a file was not laid out by hand
 TOTAL = re.compile(r"((grand|overall)\s|sub-?\s?)?totals?:?|.{1,60}\s(sub-?\s?)?totals?:?|(grand\s|sub-?\s?)?totals?\s(?P<of>.{1,60})", re.I)
 MIDDLE = re.compile(r"((overall|column|class|group)\s)?(averages?|mean|median)(\s(scores?|marks?))?:?|overall", re.I)       # and only at the foot: "Average" is also an answer
@@ -199,3 +201,35 @@ def fill_merged(rows: list[list], merged: list[tuple[int, int, int, int]], first
                 rows[k][j] = rows[i][j]
                 done.add(j)
     return sorted(done)
+
+
+# ------------------------------------------------ a group's name on its first row only
+
+FIRSTS = 0.8            # of the names, how many have a blank under them
+UNEVEN = 0.7            # the spread of the blocks' lengths over their average: gaps left at random spread about as much as they last
+
+
+def written_once(read, names: list[str], rows: int) -> list[str]:
+    """The variables that name a group on its first row and leave the rest of
+    it blank, as a pivot table and a person both write one: North, blank,
+    blank, South. They come first in the table, and everything that is not
+    blank there starts a new group. read(name) gives a column with its missing
+    answers set aside.
+
+    An answer few people gave looks a little like this, so it has to be the
+    first columns, filled on the first row, never the same twice running, and
+    in blocks of about a length."""
+    found = []
+    for n in names[:-1] if rows >= 4 else []:
+        col = read(n)
+        at = np.flatnonzero(col.notna().to_numpy())
+        if len(at) < 2 or at[0] != 0 or len(at) > rows * 0.6:
+            break
+        said = col.iloc[at].astype(str).to_numpy()
+        if any(re.fullmatch(r"\s*-?\d+\.\d*[1-9]0*\s*", s) for s in said):         # 268208.71 is a measurement, and names nothing
+            break
+        blocks = np.diff([*at, rows])
+        if (said[1:] == said[:-1]).any() and not found or (blocks > 1).mean() < FIRSTS or len(at) > 4 and blocks.std() > UNEVEN * blocks.mean():
+            break
+        found.append(n)
+    return found

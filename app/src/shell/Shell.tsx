@@ -167,7 +167,7 @@ export function Shell({ children, onPalette, onOpenFile, onRemoved, onShortcuts,
       <input
         ref={picker}
         type="file"
-        accept=".csv,.tsv,.txt,.xlsx,.xlsm,.ods,.sav,.zsav,.por,.omv,.dta,.sas7bdat,.xpt,.rds,.rdata,.rda,.parquet,.json,.jsonl,.ndjson,.sqlite,.sqlite3,.db,.db3,.sql,.tallyplugin"
+        accept=".csv,.tsv,.txt,.xlsx,.xlsm,.xls,.xlsb,.ods,.sav,.zsav,.por,.omv,.dta,.sas7bdat,.xpt,.rds,.rdata,.rda,.parquet,.json,.jsonl,.ndjson,.sqlite,.sqlite3,.db,.db3,.sql,.zip,.tallyplugin"
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"

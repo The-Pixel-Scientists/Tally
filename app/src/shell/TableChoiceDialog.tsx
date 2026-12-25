@@ -29,9 +29,15 @@ const WORDS = {
   },
   table: {
     title: msg('Choose a table to open'),
-    about: msg('{name} is a database. Each of its tables opens as a file of its own. Open it again for another.'),
+    about: msg('{name} holds more than one table. Each opens as a file of its own. Open it again for another.'),
     all: msg('Tables'),
     open: msg('Open table'),
+  },
+  file: {
+    title: msg('Choose a file to open'),
+    about: msg('{name} holds more than one data file. Each opens as a file of its own. Open it again for another.'),
+    all: msg('Data files'),
+    open: msg('Open file'),
   },
 };
 

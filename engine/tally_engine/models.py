@@ -54,6 +54,7 @@ class Design:
     reference: dict = field(default_factory=dict)     # name -> reference level
     labels: dict = field(default_factory=dict)        # name -> {level: label}
     short: dict = field(default_factory=dict)         # name -> short label
+    thin: dict = field(default_factory=dict)          # factor -> its levels of fewer than FEW cases
     _blocks: dict = field(default_factory=dict)
 
     @property
@@ -120,7 +121,9 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
         codes = df[f].map({l: i for i, l in enumerate(levels)}).to_numpy()
         k = len(levels)
         if f not in many:
-            _few(ctx, f, levels, np.bincount(codes, minlength=k))
+            cases = np.bincount(codes, minlength=k)
+            _few(ctx, f, levels, cases)
+            d.thin[f] = {l for l, held in zip(levels, cases) if held < FEW}
         if coding == "sum":
             block = np.zeros((n, k - 1))
             for j in range(k - 1):

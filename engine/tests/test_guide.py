@@ -12,7 +12,7 @@ import pytest
 from conftest import Study, data
 from test_compare import KNOWN
 
-from tally_engine import chooser
+from tally_engine import chooser, transforms
 from tally_engine.datasets import Problem
 from tally_engine.procedures import cut_apart, load_all, run
 from tally_engine.results import format_value
@@ -291,3 +291,144 @@ def test_a_model_that_explains_nothing_says_so_plainly(files):
 
 def test_shares_and_effect_sizes_keep_three_places():
     assert [format_value(v, "num3") for v in (-7.54e-4, 0.0034, -7.54e-5, 1.0, None)] == ["-0.001", "0.003", "0.000", "1.000", ""]
+
+
+def test_a_test_against_a_figure_asks_for_the_figure(files):
+    """It ran against nought, and then said "against the 0 you named" to a person who had named nothing."""
+    rng = np.random.default_rng(11)
+    df = pd.DataFrame({"score": rng.normal(6, 1, 60).round(2), "came": rng.choice(["Yes", "No"], 60), "ticked": rng.integers(0, 2, 60).astype(float), "side": rng.choice(["Left", "Right"], 60)})
+    s = Study(files, df, known={"ticked": {"measure": "nominal"}})
+
+    def asked(name):
+        return {x["procedure"]: x for x in chooser.suggest_tried(s.files, s.meta, "value", {"vars": [name]})}
+
+    score = asked("score")
+    for p in ("ttest_one", "bayes_ttest_one"):
+        assert score[p]["ask"]["option"] == "value" and "target" in score[p]["ask"]["text"] and "start" not in score[p]["ask"], "no figure is right by default"
+        assert score[p]["ask"]["needs"].startswith("Give the figure")
+    assert "ask" not in score["normality"]
+    # A share is of one answer, so the words say which, and it is the yes of a yes and no.
+    for p in ("binomial_test", "bayes_proportion"):
+        for name, answer in (("came", "Yes"), ("ticked", "1"), ("side", "Left")):
+            s_ = asked(name)[p]
+            assert f"who answered “{answer}”" in s_["ask"]["text"] and s_["ask"]["start"] == 0.5, (p, name)
+            said = next(b["text"] for b in run(p, {"slots": s_["slots"], "options": {**s_["options"], "proportion": 0.4}}, s.files, s.meta)["blocks"] if b.get("plain"))
+            assert f"“{answer}”" in said and "the 40% you named" in said
+
+
+def test_what_a_test_leaves_out_is_said(files):
+    """Two things chosen of three, and the third dropped without a word."""
+    rng = np.random.default_rng(12)
+    n = 120
+    df = pd.DataFrame({"plan": rng.choice(["Basic", "Plus"], n), "left": rng.choice(["Yes", "No"], n), "heard": rng.choice(["Friend", "Advert", "Search"], n), "age": rng.integers(18, 80, n).astype(float), "calls": rng.poisson(3, n).astype(float)})
+    s = Study(files, df, known={"calls": {"measure": "scale"}})
+    mixed = chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["left", "age", "calls"], "groups": ["plan"]})
+    assert mixed[0]["procedure"] == "summary_table" and mixed[0]["best"] and mixed[0]["slots"] == {"vars": ["left", "age", "calls"], "by": ["plan"]} and "does not use" not in mixed[0]["why"]
+    why = {x["procedure"]: x["why"] for x in mixed}
+    assert why["crosstabs"].endswith("It does not use age and calls.") and why["ttest_independent"].endswith("It does not use left.")
+    assert chooser.suggest(s.meta, "groups", {"outcome": ["age", "calls"], "groups": ["plan"]})[0]["procedure"] == "ttest_independent", "one kind of measure has a test for all of it"
+    # Clusters on the one number would be its low and high ends.
+    themes = chooser.suggest(s.meta, "structure", {"vars": ["left", "heard", "age"]})
+    assert [x["procedure"] for x in themes][:2] == ["crosstabs", "kmeans"] and themes[1]["why"].endswith("It does not use left and heard.")
+    assert chooser.suggest(s.meta, "structure", {"vars": ["left", "age", "calls"]})[0]["procedure"] == "kmeans"
+    some = chooser.suggest(s.meta, "relate", {"vars": ["left", "heard", "age", "calls"]})
+    assert some[0]["procedure"] == "summary_table" and {x["procedure"]: x["slots"] for x in some}["crosstabs"] == {"rows": ["left"], "cols": ["heard"]}, "both kinds have a test, and neither of them leaves out its own"
+
+
+def after(files, meta, c, second=False):
+    """What the guide goes on with once the button is pressed: the file, and what is in each place."""
+    c = {**c, **c["or"]} if second else c
+    done = transforms.apply(files, meta["id"], c["fix"]["op"], c["fix"])
+    return files.read_meta(done["new_file"]["id"]) if done.get("new_file") else done["meta"]
+
+
+def test_a_set_of_questions_in_words_is_not_a_dead_end(files):
+    """The guide said that no test fits, with the button that would mend it left on the page before."""
+    rng = np.random.default_rng(13)
+    words = ["Strongly disagree", "Disagree", "Neither", "Agree", "Strongly agree"]
+    s = Study(files, pd.DataFrame({**{f"q{i}": rng.choice(words, 80) for i in range(3)}, **{f"r{i}": rng.choice(["Right", "Wrong"], 80) for i in range(3)}, **{f"b{i}": rng.choice(["Shell", "BP", "Esso"], 80) for i in range(2)}}))
+    for goal, slots, best in (("scale", {"items": ["q0", "q1", "q2"]}, "reliability"), ("scale", {"items": ["r0", "r1", "r2"]}, "reliability"), ("repeated", {"measures": ["q0", "q1"]}, "wilcoxon")):
+        s = Study(files, files.read_frame(s.meta))
+        (c,) = chooser.cautions(files, s.meta, goal, slots)
+        assert c["kind"] == "ratings_as_words" and "umber" in c["fix_label"]
+        assert chooser.suggest(after(files, s.meta, c), goal, slots)[0]["procedure"] == best
+    # Two answers to choose from need no numbers to be compared, and brands have none to give.
+    s = Study(files, files.read_frame(s.meta))
+    assert kinds(s, "repeated", {"measures": ["r0", "r1"]}) == [] and chooser.suggest(s.meta, "repeated", {"measures": ["r0", "r1"]})[0]["procedure"] == "mcnemar"
+    assert kinds(s, "repeated", {"measures": ["b0", "b1"]}) == [] and chooser.suggest(s.meta, "repeated", {"measures": ["b0", "b1"]})[0]["procedure"] == "crosstabs"
+    assert kinds(s, "scale", {"items": ["b0", "b1"]}) == []
+
+
+def test_a_series_with_several_rows_a_month_is_added_up_or_averaged(files):
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    df = pd.DataFrame([(m, shop, 100.0 * (i + 1) + 10 * j) for i, m in enumerate(months) for j, shop in enumerate(("Hull", "Leeds"))], columns=["Month", "Shop", "Sales"])
+    s = Study(files, df)
+    (c,) = chooser.cautions(files, s.meta, "series", {"series": ["Sales"], "time": ["Month"]})
+    assert c["kind"] == "several_a_period" and "24 rows for 12 different values of Month" in c["text"]
+    for second, january in ((False, 210), (True, 105)):
+        made = after(files, s.meta, c, second)
+        slots = {**c, **(c["or"] if second else {})}["fills"]
+        got = files.read_frame(made)
+        assert len(got) == 12 and got.set_index("Month")[slots["series"]]["Jan"] == january
+        best = chooser.suggest_tried(files, made, "series", {k: [v] for k, v in slots.items()})[0]
+        assert best["best"] and "refused" not in best and "several_a_period" not in kinds(Study(files, got), "series", {k: [v] for k, v in slots.items()})
+    one = Study(files, df[df.Shop == "Hull"].reset_index(drop=True))
+    assert "several_a_period" not in kinds(one, "series", {"series": ["Sales"], "time": ["Month"]})
+
+
+def test_a_number_to_weight_by_opens_its_bands(files):
+    s = Study(files, pd.DataFrame({"Age": np.arange(18.0, 78), "Spent": np.arange(60) * 7.5, "Age_band": ["x", "y"] * 30}))
+    age, spent = chooser.cautions(files, s.meta, "population", {"vars": ["Age", "Spent"]})
+    assert age["change"] == "bins" and age["values"] == {"var": ["Age"], "into": "Age_band2", "method": "cutpoints", "cuts": "24, 34, 44, 54, 64"} and age["fix_label"] == "Cut Age into bands"
+    assert "cuts" not in spent["values"], "only the person knows where a census cuts an amount"
+
+
+@pytest.mark.parametrize("freq", ["7D", "MS", "QS", "YS"])
+def test_dates_already_a_week_or_more_apart_are_the_periods(files, freq):
+    """Three shops' figures for each month were added up by week, with a nought for each week between."""
+    when = pd.date_range("2015-01-01", periods=36, freq=freq)
+    df = pd.DataFrame([(w, shop, 100.0 + i) for i, w in enumerate(when) for shop in "abc"], columns=["When", "Shop", "Sales"])
+    for rows in (df, df[:3 * 9]):
+        s = Study(files, rows.reset_index(drop=True))
+        (c,) = chooser.cautions(files, s.meta, "series", {"series": ["Sales"], "time": ["When"]})
+        assert "every" not in c["fix"]
+        got = files.read_frame(after(files, s.meta, c))
+        assert len(got) == len(rows) / 3 and (got["Sales_sum"] >= 300).all()
+
+
+def test_a_date_for_each_visit_is_added_up_by_month_with_none_skipped(files):
+    """Gifts come on any day, so a figure a day goes up and down by who came: a month's worth is what can be followed."""
+    rng = np.random.default_rng(15)
+    days = pd.Timestamp("2023-01-05") + pd.to_timedelta(np.sort(rng.integers(0, 700, 300)), unit="D")
+    df = pd.DataFrame({"Seen": days, "Given": rng.gamma(2, 20, 300).round(2)})
+    df = df[~df.Seen.between("2023-08-01", "2023-08-31")].reset_index(drop=True)            # shut in August
+    s = Study(files, df)
+    (c,) = chooser.cautions(files, s.meta, "series", {"series": ["Given"], "time": ["Seen"]})
+    assert c["fix"]["every"] == "month" and c["fix_label"] == "Add up Given for each month" and "different days" in c["text"]
+    got = files.read_frame(after(files, s.meta, c)).set_index("Seen")
+    assert len(got) == 24 and got.loc["2023-08-01", "Given_sum"] == 0 and got.loc["2023-08-01", "N_cases"] == 0, "a month with nobody in it is nought, and not left out"
+    assert got["Given_sum"].sum() == pytest.approx(df.Given.sum()) and got.loc["2023-02-01", "Given_sum"] == pytest.approx(df[df.Seen.dt.strftime("%Y-%m") == "2023-02"].Given.sum())
+    average = files.read_frame(after(files, s.meta, c, second=True)).set_index("Seen")
+    assert np.isnan(average.loc["2023-08-01", "Given_mean"]), "there is no average of nobody"
+    weeks = df[df.Seen < "2023-05-01"].reset_index(drop=True)
+    w = Study(files, weeks)
+    (c,) = chooser.cautions(files, w.meta, "series", {"series": ["Given"], "time": ["Seen"]})
+    assert c["fix"]["every"] == "week" and set(files.read_frame(after(files, w.meta, c))["Seen"].dt.weekday) == {0}
+
+
+def test_the_season_comes_from_the_dates(files):
+    """Twelve is right for months. A figure a day was fitted a season of 12 days."""
+    n = 60
+    y = np.arange(n) + 10 * np.sin(np.arange(n)) + np.random.default_rng(16).normal(0, 1, n)
+    for freq, season in (("D", 7), ("B", 5), ("W", 52), ("MS", 12), ("QS", 4), ("YS", 0)):
+        s = Study(files, pd.DataFrame({"when": pd.date_range("1960-01-01", periods=n, freq=freq), "y": y}))
+        found = {x["procedure"]: x for x in chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})}
+        assert found["smoothing"]["options"]["period"] == season and "refused" not in found["smoothing"], freq
+        assert not [b for b in s.run("smoothing", {"period": season}, series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")], freq
+    s = Study(files, pd.DataFrame({"when": [f"{2010 + i // 4} Q{i % 4 + 1}" for i in range(n)], "y": y}))
+    assert chooser.suggest_tried(files, s.meta, "series", {"series": ["y"], "time": ["when"]})[0]["options"]["period"] == 4
+    short = Study(files, pd.DataFrame({"when": pd.date_range("2024-01-01", periods=11, freq="MS"), "y": y[:11]}))
+    assert chooser.suggest_tried(files, short.meta, "series", {"series": ["y"], "time": ["when"]})[0]["options"]["horizon"] == 3, "eleven months say little of the next twelve"
+    left = pd.DataFrame({"when": pd.date_range("2020-01-01", periods=n, freq="MS"), "y": y}).drop([7, 8]).reset_index(drop=True)
+    said = [b["text"] for b in Study(files, left).run("smoothing", series=["y"], time=["when"]).result["blocks"] if "no row in the file" in b.get("text", "")]
+    assert len(said) == 1 and said[0].startswith("2 months between the first and the last have no row")

@@ -12,6 +12,7 @@ import { cx } from '../fairfold/cx.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { useStay } from '../app/stay.ts';
 import { useStore } from '../app/store.tsx';
+import type { Guide } from '../app/store.tsx';
 import type { DataFile, Slot, Variable } from '../engine/types.ts';
 import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import { Icon } from '../ui/icons.tsx';
@@ -31,7 +32,8 @@ const slotOf = (f: Extract<Field, { kind: 'vars' }>): Slot => ({
   types: f.types ?? ['number', 'text', 'date'],
 });
 
-export function ChangeDialog({ change, file, onClose }: { change: Change; file: DataFile; onClose: () => void }) {
+/** goOn: what the guide goes on with once the change is made, when it was the guide that asked for it. */
+export function ChangeDialog({ change, file, onClose, goOn }: { change: Change; file: DataFile; onClose: () => void; goOn?: (body: Record<string, unknown>) => (now: Guide) => Guide }) {
   const { transform } = useStore();
   useStay(onClose);
   const id = useId();
@@ -47,7 +49,8 @@ export function ChangeDialog({ change, file, onClose }: { change: Change; file: 
     setTried(true);
     if (missing.length || saving) return;
     setSaving(true);
-    const ok = await transform({ op: change.op, ...change.body(values) });
+    const body = change.body(values);
+    const ok = await transform({ op: change.op, ...body }, { guide: goOn?.(body) });
     setSaving(false);
     if (ok) onClose();
   }

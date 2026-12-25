@@ -510,7 +510,7 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 
 _TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
 _YEAR_FIRST = rf"^\s*(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
-_YEAR_LAST = rf"^\s*(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}),?{_TIME}\s*$"
+_YEAR_LAST = rf"^\s*(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 _IN_WORDS = rf"^\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}[-, ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
@@ -531,6 +531,22 @@ def _made(y, m, d, clock: pd.DataFrame) -> pd.Series:
     hour = hour.where(half.isna(), hour % 12) + 12 * half.eq("pm").fillna(False).astype("float64")
     real = (hour < 24) & (minute < 60) & (second < 60)
     return (day + pd.to_timedelta(hour * 3600 + minute * 60 + second, unit="s")).where(real)
+
+
+def _years_last(got: pd.DataFrame, way: str) -> bool:
+    """Whether 13/03/24 and the like are dates with the year at the end. They
+    may have it first (24/03/13), and then it is the last figures that go
+    through the days of the month; and 1.2.10 is a heading's number as soon
+    as a date, unless one of the others has a day past the 12th."""
+    first, last = pd.to_numeric(got[0]), pd.to_numeric(got[3])
+    if last.max() <= 31:
+        few, many = first.nunique(), last.nunique()
+        if few < many or few == many and got[1].eq("-").all():
+            return False
+        # A figure for each month or quarter is on the same day of every one: 23-01-01, 23-02-01.
+        if many == 1 and len(got) >= 3 * few and (last.iloc[0] == 1 or got[1].eq("-").all()):
+            return False
+    return way != "either" or bool(got[1].eq("/").all())
 
 
 def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
@@ -574,8 +590,10 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
         if by_day and by_month:
             return None, "both", []
         way = "month" if by_month else "day" if by_day else "either"
+        if (short := got[got[3].str.len() == 2]).shape[0] and not _years_last(short, way):
+            return None, "", []
         day, month = (got[2], got[0]) if by_month else (got[0], got[2])
-        out[got.index] = _made(got[3], month, day, clock(got, 4))
+        out[got.index] = _made(got[3].map(lambda y: str(whole_year(y))), month, day, clock(got, 4))
     if left.any() and (got := parts(_IN_WORDS)) is not None:
         month = got[1].str.lower().map({m: str(i + 1) for i, m in enumerate(MONTHS)})
         # Excel writes 3-Jan-20, and reads it back as 2020 (and 3-Jan-30 as 1930).

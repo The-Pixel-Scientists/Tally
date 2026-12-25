@@ -34,7 +34,7 @@ LOOKED = 400_000            # cases past which a file is not looked at for this 
 # Changes that are not made again: they say nothing of what a case holds, or belong to cases the download does not have.
 SET_ASIDE = {"sort", "sets", "base", "split", "add_case", "delete_cases", "merge", "later", "save_from_analysis", "aggregate", "restructure", "count_table"}
 WHOLE = {"standardise", "rank", "split_answers"}        # what these make for one case depends on all the others
-MAY_FAIL = {"tidy_text", "missing_codes", "clean_cases"}   # refused when there is nothing left to put right, which is no loss
+MAY_FAIL = {"tidy_text", "fill_down", "missing_codes", "clean_cases"}   # refused when there is nothing left to put right, which is no loss
 ROW = "row__in__the__download"
 ENOUGH = 0.8                # of the cases here that a later download holds too
 

@@ -67,6 +67,13 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     if (!response.ok && response.status !== 308) throw new EngineError(data.error ?? t('The engine answered {status}.', { status: String(response.status) }), response.status, data);
     return data as T;
   }
+
+  /** A question that changes nothing, so when the engine stopped before it could answer it is asked once more. */
+  const ask = <T,>(path: string, body: unknown): Promise<T> =>
+    call<T>('POST', path, body).catch((error: unknown) => {
+      if (error instanceof EngineError && error.status === 0) return call<T>('POST', path, body);
+      throw error;
+    });
   const f = (id: string) => `/files/${encodeURIComponent(id)}`;
 
   /** A route that answers with a file rather than JSON. */
@@ -165,8 +172,8 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
       const { procedure, slots, options, keep } = request;
       return call<{ result: Result; file?: DataFile }>('POST', `${f(id)}/run`, { procedure, spec: { slots, options }, keep: keep ?? true });
     },
-    suggest: async (id, goal, slots) => (await call<{ suggestions: Suggestion[] }>('POST', `${f(id)}/suggest`, { goal, slots })).suggestions,
-    cautions: async (id, goal, slots) => (await call<{ cautions: Caution[] }>('POST', `${f(id)}/cautions`, { goal, slots })).cautions,
+    suggest: async (id, goal, slots) => (await ask<{ suggestions: Suggestion[] }>(`${f(id)}/suggest`, { goal, slots })).suggestions,
+    cautions: async (id, goal, slots) => (await ask<{ cautions: Caution[] }>(`${f(id)}/cautions`, { goal, slots })).cautions,
     // The engine's warnings are about its own analyses; what a plugin needs, only its author knows.
     checkSpec: async (id, procedure, slots) => isPlugin(procedure) ? [] : (await call<{ warnings: SpecWarning[] }>('POST', `${f(id)}/check-spec`, { procedure, slots })).warnings,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,

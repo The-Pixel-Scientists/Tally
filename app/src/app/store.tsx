@@ -66,7 +66,7 @@ export interface TooBig {
 export interface TableChoice {
   name: string;
   /** What its tables are; left out for a Fairfold snapshot. */
-  kind?: 'sheet' | 'frame' | 'table';
+  kind?: 'sheet' | 'frame' | 'table' | 'file';
   /** When Fairfold made the snapshot. */
   created?: string;
   tables: SnapshotTable[];

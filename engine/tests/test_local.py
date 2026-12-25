@@ -418,6 +418,7 @@ CHANGES = [("compute", o) for o in COMPUTES] + [
     ("scale", {"vars": ["q1", "q2"], "into": "from_nought", "score": "percent"}),
     ("dummies", {"var": "gender"}),
     ("tidy_text", {"vars": ["transport"]}),
+    ("fill_down", {"vars": ["income"]}),
     ("as_numbers", {"vars": ["word"]}),
     ("recode", {"vars": ["q3"], "into": ["age"], "rules": [{"from": "else", "to": "copy"}]}),     # a name already taken: refused alike
 ]

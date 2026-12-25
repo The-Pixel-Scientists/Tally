@@ -32,6 +32,7 @@ from . import counted
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
 from .ratings import ends_in_words
+from .results import in_a_line
 
 
 def role(id, label, min=1, max=None, hint=""):
@@ -234,6 +235,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         trial = _trials.get(key)
     if trial is None:
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
+        if goal == "series":
+            in_seasons(found, files, meta, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
             return ranked(found)
         enough = threading.Event()
@@ -259,8 +262,10 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
             if enough.is_set():
                 break
             try:
-                if "ask" in s:
+                if s.get("ask", {}).get("option") == "margin":
                     s["ask"].update(starting_margin(run(p.id, {"slots": s["slots"], "options": {**s["options"], "margin": 0.5, "units": "sd"}}, files, meta), s))
+                elif s.get("ask", {}).get("option") == "proportion":
+                    counted_as_yes(s, lambda category: run(p.id, {"slots": s["slots"], "options": {**s["options"], "category": category}}, files, meta))
                 else:
                     run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
             except Problem as e:
@@ -287,6 +292,32 @@ def starting_margin(result: dict, s: dict) -> dict:
     return {"start": start, "text": f"{MARGIN_ASKED} As a guide, {start:g} would be half the usual spread of {'the changes' if 'first' in s['slots'] else 'the answers'} (half a standard deviation), where people often start when they know nothing better."}
 
 
+def counted_as_yes(s: dict, tried) -> None:
+    """For a test of a share, which of the two answers is counted: the yes of
+    a yes and no, or the 1 of a 0 and 1, and the first otherwise. The words
+    that ask for the share have to say which it is, or the person cannot know
+    whose share to give. tried: runs the test counting an answer."""
+    for category in ("yes", "true", "1", ""):
+        try:
+            result = tried(category)
+        except Problem:
+            if not category:
+                raise
+            continue
+        said = re.search(r"“(.+?)”", next((b["text"] for b in result["blocks"] if b.get("plain")), ""))
+        if category:
+            s["options"]["category"] = category
+        s["ask"]["text"] = share_asked(said.group(1) if said else "")
+        return
+
+
+def share_asked(answer: str) -> str:
+    return f"The share {f'who answered “{answer}”' if answer else 'who gave the first of the two answers'} to compare yours with, from 0 to 1: 0.5 is half of them. It might be a target, last year's share or a published one."
+
+
+VALUE_ASKED = "The figure to compare your average with. It might be a target, last year's average or a published one."
+NO_VALUE = "Give the figure to compare the average with. It can be nought."
+NO_SHARE = "Give the share to compare with, as a number above 0 and below 1."
 MARGIN_ASKED = "A gap no bigger than this counts as the same. It decides the answer, so choose it from what would matter in practice, before you see the result."
 
 
@@ -343,6 +374,10 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         refused = refusal(proc, slots_, variables, count)
         if refused:
             out[-1]["refused"] = refused
+
+    def ask_for(option, text, needs, **more):
+        """The figure the last test added is against is the person's to name, so it is asked for before the test runs."""
+        out[-1]["ask"] = {"option": option, "text": text, "needs": needs, **more}
 
     def one_question(names):
         """The question that these are the answers to, where people could choose several and the file knows it."""
@@ -411,6 +446,8 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         k = levels(g)
         if len(gs) == 1 and not allow:
             by_group(ys, g)
+        if len(gs) == 1 and not allow and sum(map(bool, (cat, num, ordi))) > 1 and not one_question(ys):
+            add("summary_table", f"You picked measures of different kinds, so one table holds them all: percentages or averages for each group of {label(g)}, each with a test of whether the groups differ.", {"vars": [n for n in ys if n in cat + num + ordi], "by": [g]})
         if cat:
             add("crosstabs", "Shows the share giving each answer in each group, and checks whether the groups differ by more than chance would give.", {"rows": cat, "cols": [g], **({"layer": [gs[1]]} if len(gs) > 1 else {})})
         measures = num + ordi
@@ -477,19 +514,26 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 add("friedman", "The same comparison on ranks: the Friedman test. Use it for answers in order, or numbers that bunch at one end." if scale else "Checks whether the same people tend to give higher answers some times than others, from the order of their answers.", {"measures": ms})
                 if not scale:
                     add("anova_repeated", "If you are content to treat the answers in order as numbers, repeated-measures ANOVA compares the means.", {"measures": ms, "between": []})
+        elif len(ms) == 2 and not gs and all(kind(n) != "scale" for n in ms):
+            add("crosstabs", "The answers are groups, so this sets each answer the first time against each answer the second: who stayed, and where the others went.", {"rows": ms[:1], "cols": ms[1:2]})
     elif goal == "value":
         n = got["vars"][0]
         if variables[n]["type"] == "number" and kind(n) == "scale":
             add("ttest_one", "Compares the average with a figure you name, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
+            ask_for("value", VALUE_ASKED, NO_VALUE)
             add("normality", "Or check whether it is spread like a bell curve.", {"vars": [n]})
             add("bayes_ttest_one", f"{BAYES} no difference.", {"vars": [n]})
+            ask_for("value", VALUE_ASKED, NO_VALUE)
         elif levels(n) == 2:
             add("binomial_test", "Compares the share in one of the two answers with a share you name, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
+            ask_for("proportion", share_asked(""), NO_SHARE, start=0.5)
             add("bayes_proportion", f"{BAYES} no difference.", {"vars": [n]})
+            ask_for("proportion", share_asked(""), NO_SHARE, start=0.5)
         else:
             add("chisquare_gof", "Compares how many gave each answer with how many you expect, and checks whether the gap is bigger than chance would give.", {"vars": [n]})
             if variables[n]["type"] == "number":
                 add("ttest_one", "If you are content to treat it as a number, the one-sample t-test compares its mean with a figure.", {"vars": [n]})
+                ask_for("value", VALUE_ASKED, NO_VALUE)
     elif goal == "relate":
         vs, allow = got["vars"], got["allow"]
         kinds = [kind(n) for n in vs]
@@ -521,8 +565,15 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             cats = [n for n in vs if kind(n) == "nominal"]
             nums = [n for n in vs if kind(n) != "nominal" and variables[n]["type"] == "number"]
             if cats and nums:
-                add("means", f"One is groups and the other numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
-                add("crosstabs", "Or treat both as groups in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
+                if len(cats) > 1:              # the averages say nothing of how the groups go together
+                    add("summary_table", f"Some are groups and some numbers, so one table sets all of them against {label(cats[0])}, each with a test of whether they go together.", {"vars": [n for n in vs if n != cats[0]], "by": cats[:1]})
+                add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
+                if len(vs) == 2:
+                    add("crosstabs", "Or treat both as groups in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
+                if len(cats) > 1:
+                    add("crosstabs", "For the groups alone: how often each pair of answers occurs together, and whether that is more than chance would give.", {"rows": cats[:1], "cols": cats[1:]})
+                if len(nums) > 1:
+                    add("correlations", "For the numbers alone: how closely they rise and fall together, from -1 to 1.", {"vars": nums}, {"method": "spearman" if any(kind(n) == "ordinal" for n in nums) else "pearson"})
     elif goal == "predict":
         y, preds, cluster = got["outcome"][0], [n for n in got["predictors"] if n != got["outcome"][0]], got["cluster"]
         if not preds:
@@ -577,15 +628,25 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         cats = [n for n in vs if kind(n) == "nominal"]
         if len(nums) >= 3:
             add("factor", "To find themes among the variables: principal components or factor analysis.", {"vars": nums})
-        if nums:
-            add("kmeans", "To sort the cases into groups that are alike: k-means cluster analysis.", {"vars": nums})
-            if rows and rows <= 3000:
-                add("hierarchical", "A tree of how the cases join up, when you do not know how many groups to expect.", {"vars": nums, "label": []})
-        if len(cats) == 2:
-            add("correspondence", "A map of which groups of the two go together.", {"row": cats[:1], "column": cats[1:2]})
         answered = [n for n in vs if kind(n) in ("nominal", "ordinal") and variables[n]["type"] != "date"]
+
+        def by_numbers():
+            if nums:
+                add("kmeans", "To sort the cases into groups that are alike: k-means cluster analysis.", {"vars": nums})
+                if rows and rows <= 3000:
+                    add("hierarchical", "A tree of how the cases join up, when you do not know how many groups to expect.", {"vars": nums, "label": []})
+
+        # Clusters on one number are only its low and high ends, so what uses more of the choice comes first.
+        if len(nums) > 1 or not cats:
+            by_numbers()
+        if len(cats) == 2 and min(map(levels, cats)) < 3:
+            add("crosstabs", "With two answers to one of them a table says it all: how often each pair of answers occurs together, and whether that is more than chance would give.", {"rows": cats[:1], "cols": cats[1:2]})
+        elif len(cats) == 2:
+            add("correspondence", "A map of which groups of the two go together.", {"row": cats[:1], "column": cats[1:2]})
         if len(answered) >= 3:
             add("latent_class", "To find a few kinds of case from how they answered questions with a few answers each, such as yes or no: latent class analysis.", {"vars": answered})
+        if len(nums) == 1 and cats:
+            by_numbers()
     elif goal == "survival":
         t, e, by = got["time"], got["event"], got["by"]
         if not by:
@@ -620,8 +681,13 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     # With a survey weight on, what can use it comes before what cannot (each keeping its order).
     if any(not s["_unweighted"] for s in out):
         out.sort(key=lambda s: s["_unweighted"])
+    chosen = list(dict.fromkeys(n for names in got.values() for n in names))
     for s in out:
         del s["_unweighted"]
+        # Never dropped without a word: a test takes numbers, or groups, and the person picked both.
+        unused = [n for n in chosen if not any(n in names for names in s["slots"].values())]
+        if unused:
+            s["why"] += f" It does not use {in_a_line([label(n) for n in unused])}."
     return out
 
 
@@ -664,11 +730,15 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
         if v["type"] != "text" and v["type"] != "date" and v.get("measure") == "scale":
-            bands.append({"kind": "needs_bands", "variable": v["name"],
+            bands.append({"kind": "needs_bands", "variable": v["name"], **banded(v, variables),
                           "text": f"{v.get('label') or v['name']} is a number with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
-                                  "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. As it is, it will be left out."})
+                                  "Cut it into bands first, the same ones as in the figures you have, such as 18 to 34 and 35 to 54. As it is, it will be left out."})
     if goal in ("repeated", "groups") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
         return [*dates, one]
+    if goal in ("scale", "repeated"):
+        numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
+    if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
+        return [one]
     if goal == "survival" and (one := two_dates(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
     out = dates + bands + numbered + about_together(files, meta, names)
@@ -793,6 +863,105 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
     label = v.get("label") or v["name"]
     return {"kind": "numbers_as_text", "variable": v["name"], "text": f"{label} is stored as text, though its values are numbers. As it is, each different number is a group of its own, and there is no average.",
             "fix": {"op": "as_numbers", "vars": [v["name"]]}, "fix_label": f"Read {label} as numbers"}
+
+
+def banded(v: dict, variables: dict[str, dict]) -> dict:
+    """What opens Cut into bands with this number chosen. Bands that are to
+    meet a census are cut where the census cuts them, so the person has the
+    last word; an age starts from the usual ten years."""
+    st = v.get("stats") or {}
+    st = st.get("said") or st
+    low, high = (st.get(k) if isinstance(st.get(k), (int, float)) else None for k in ("min", "max"))
+    age = re.search(r"(^|[^a-z])age([^a-z]|$)", f"{v['name']} {v.get('label') or ''}", re.IGNORECASE) and low is not None and 0 <= low and high <= 120
+    cuts = [c for c in (24, 34, 44, 54, 64) if age and low <= c < high]
+    taken = {n.lower() for n in variables}
+    into = next(x for x in (f"{v['name'][:50]}_band", *(f"{v['name'][:50]}_band{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+    return {"change": "bins", "values": {"var": [v["name"]], "into": into, "method": "cutpoints", **({"cuts": ", ".join(map(str, cuts))} if cuts else {})}, "fix_label": f"Cut {v.get('label') or v['name']} into bands"}
+
+
+def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """A season is 12 periods until someone says otherwise, which is right for
+    months and wrong for days: the dates say what the periods are. And a short
+    series is not carried on for as long again as it has lasted: a forecast
+    goes a third as far as the file looks back, up to the usual 12."""
+    from .procedures import series
+
+    procs = load_all()
+    name = next(iter(as_list(slots.get("series"))), None)
+    known = next((v for v in (meta or {}).get("variables", []) if v["name"] == name), None)
+    periods = ((known or {}).get("stats") or {}).get("valid") or 0
+    for s in found:
+        if 8 <= periods < 36 and any(o.id == "horizon" for o in procs[s["procedure"]].options):
+            s["options"]["horizon"] = periods // 3
+
+    time = next(iter(as_list(slots.get("time"))), None)
+    var = next((v for v in (meta or {}).get("variables", []) if v["name"] == time), None)
+    if var is None or not found:
+        return
+    try:
+        col = files.read_frame(meta, [time])[time].dropna()
+        unit = (series.spacing(col) or ("",))[0] if var["type"] == "date" else "quarter" if var["type"] == "text" and col.map(lambda x: bool(series.QUARTER.match(str(x).strip()))).mean() > 0.9 else ""
+    except Exception:       # noqa: BLE001 — a season not worked out is one the person can set
+        return
+    for s in found:
+        if unit and any(o.id == "period" for o in procs[s["procedure"]].options):
+            s["options"]["period"] = series.season(unit, col)
+
+
+def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """A series with more than one row for a period, such as a line for each
+    branch each month: one press adds them up, or averages them."""
+    import pandas as pd
+
+    from . import repeats
+
+    name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
+    if name not in variables or time not in variables or name == time or variables[name]["type"] != "number":
+        return None
+    try:
+        d = repeats.in_use(files, meta, [name, time]).dropna(subset=[name, time])
+        periods = int(d[time].nunique())
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if periods == len(d) or periods < FEW_PERIODS:
+        return None
+    what, when = (variables[n].get("label") or n for n in (name, time))
+    every = ""
+    if variables[time]["type"] == "date":           # visits and sales come on any day, so what goes up and down is a week or a month of them
+        days = pd.Series(pd.to_datetime(d[time]).dt.normalize().unique()).sort_values()
+        span, apart = (days.max() - days.min()).days, days.diff().dt.days.dropna()
+        every = "month" if span >= 8 * 30 else "week" if span >= 8 * 7 else ""
+        if every and (apart.median() >= (28 if every == "month" else 7) or (apart == 7).mean() > 0.8):
+            every = ""                              # one date a week, a month or a quarter already: those are the periods, and any between would be made up
+    one = lambda fn: {"fix": {"op": "aggregate", "by": [time], "measures": [{"var": name, "fn": fn}], **({"every": every} if every else {})}, "fills": {"series": f"{name}_{fn}", "time": time}}
+    rows = f"There are {len(d):,} rows on {periods:,} different days, and a series has one figure for each {every}" if every else f"There are {len(d):,} rows for {periods:,} different values of {when}, and a series has one figure for each"
+    of = f" for each {every}" if every else ""
+    return {"kind": "several_a_period", "variable": time, "text": f"{rows}. Add them up where they are parts of a whole, such as sales in each shop. "
+                                                                  "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
+                                                                  + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
+            **one("sum"), "fix_label": f"Add up {what}{of}", "or": {**one("mean"), "fix_label": f"Average {what}{of}"}}
+
+
+FEW_PERIODS = 4                 # fewer, and there is no series to speak of
+
+
+def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[dict]:
+    """Ratings typed as words, such as “Agree”, where every test takes numbers:
+    without this the guide came to a stop at "No test fits these variables"
+    with the one step that would mend it left on the page before."""
+    from . import quality
+
+    these = [v for v in these if v["type"] == "text"]
+    try:
+        found = quality._variables(quality.Columns.of(files.read_frame(meta, [v["name"] for v in these])), meta, these) if these else []
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return []
+    one = next((f for f in found if f["id"] == "ratings_as_words"), None)
+    pairs = [v["name"] for v in these if (v.get("stats") or {}).get("distinct") == 2]
+    if one is None and len(pairs) == len(these) > 1:            # yes and no, right and wrong: a quiz makes a scale too
+        return [{"kind": "ratings_as_words", "text": "These hold words, and a scale adds up numbers. Numbering the two answers keeps the words as their labels.",
+                 "fix": {"op": "autorecode", "vars": pairs, "replace": True}, "fix_label": "Number their answers"}] if scale else []
+    return [] if one is None else [{"kind": "ratings_as_words", "text": one["detail"], "fix": {"op": one["fix"]["op"], **one["fix"]["args"]}, "fix_label": one["fix"]["label"]}]
 
 
 GROUP_ROLES = ("groups", "by", "cluster")

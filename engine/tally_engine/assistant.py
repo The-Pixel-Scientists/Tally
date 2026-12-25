@@ -91,6 +91,7 @@ CHANGES = {
     "split_answers": ("Several answers in one cell, such as Email;Phone, to a 0 or 1 variable for each answer and a set of them for multiple_response; sep, one of ; , |, is worked out when left out", {"vars": ["contact"]}),
     "as_numbers": ("Text that holds numbers, read as numbers", {"vars": ["word"]}),
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
+    "fill_down": ("Blanks take the last value above them, where a group is named on its first row only", {"vars": ["region"]}),
     "swap_dates": ("Swap day and month in dates read the wrong way round", {"vars": ["seen"]}),
     "variable": ("A variable's label, measure (nominal, ordinal, scale), value labels or missing codes", {"name": "age", "label": "Age in years", "measure": "scale", "missing": [99]}),
     "variables": ("The same measure, value labels, missing codes or folder for several variables, or with like the value labels and missing codes of another", {"vars": ["q2", "q3"], "like": "q1"}),

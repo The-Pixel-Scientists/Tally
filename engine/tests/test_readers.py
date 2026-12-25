@@ -1,14 +1,19 @@
 """More ways in (readers.py): OpenDocument spreadsheets, jamovi files, JSON
 and JSON Lines, and a table pasted from the clipboard."""
 
+import csv
+import gc
+import io
 import json
+import os
+import shutil
 import zipfile
 
 import openpyxl
 import pandas as pd
 import pytest
 
-from conftest import data
+from conftest import DATA, data
 from tally_engine import readers
 from tally_engine.datasets import Problem, export_frame, read_upload
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
@@ -325,3 +330,186 @@ def test_headings_with_accents_or_none_become_plain_names(client, tmp_path):
     assert got == [("Region", "Région"), ("Ore", "Øre"), ("column_3", "Column 3 (no heading)"), ("Strasse", "Straße"), ("naive_cafe", "naïve café")]
     pasted = client.post("/files/paste", json={"text": "Ålesund\t\n1\t2\n3\t4"}).json()["file"]
     assert [v["name"] for v in client.get(f"/files/{pasted['id']}").json()["file"]["variables"]] == ["Alesund", "column_2"]
+
+
+def test_every_statistics_file_opens(tmp_path):
+    """No SAS file opened at all: its readers do not take the choice about
+    value labels that the others do."""
+    import inspect
+
+    import pyreadstat
+
+    from tally_engine.datasets import STATS_READERS, _stats_reader, adopt_frame, read_in_pieces
+
+    for ext in STATS_READERS:
+        reader, kwargs = _stats_reader(ext)
+        inspect.signature(reader).bind("a." + ext, usecols=["A"], disable_datetime_conversion=True, metadataonly=True, **kwargs)
+    df = pd.DataFrame({"AGE": [31.0, 45.0, None], "REGION": ["North", "South", "East"]})
+    for ext, write in (("sav", pyreadstat.write_sav), ("por", pyreadstat.write_por), ("dta", pyreadstat.write_dta), ("xpt", pyreadstat.write_xport)):
+        path = str(tmp_path / f"a.{ext}")
+        write(df, path, column_labels={"AGE": "Age in years", "REGION": "Region"})
+        got, known, _ = read_upload(path, f"a.{ext}")
+        pieces = read_in_pieces(path, f"a.{ext}")
+        for data in (adopt_frame(got, known)[0], adopt_frame(pieces.take(["AGE", "REGION"]), pieces.known)[0]):
+            assert data["AGE"].tolist()[:2] == [31, 45] and data["AGE"].isna().tolist() == [False, False, True] and data["REGION"].tolist() == ["North", "South", "East"], ext
+        assert known["AGE"]["label"] == "Age in years", ext
+
+
+def test_a_time_longer_than_a_day_is_a_length_of_time(tmp_path):
+    """SPSS holds a time as seconds, and 30:01:01 was read as 06:01:01."""
+    import pyreadstat
+
+    from tally_engine.datasets import adopt_frame, read_in_pieces
+
+    df = pd.DataFrame({"away": [30 * 3600 + 61.0, 5000, None], "began": [9 * 3600.0, 10 * 3600, 7], "wait": [60.0, 2 * 86400 + 30, 120]})
+    path = str(tmp_path / "t.sav")
+    pyreadstat.write_sav(df, path, variable_format={"away": "TIME8", "began": "TIME8", "wait": "DTIME12"})
+    got, known, _ = read_upload(path, "t.sav")
+    pieces = read_in_pieces(path, "t.sav")
+    for data, variables in (adopt_frame(got, known), adopt_frame(pieces.take(pieces.columns), pieces.known)):
+        assert data["away"].tolist()[:2] == pytest.approx([1801 + 1 / 60, 83 + 1 / 3], abs=1e-5) and data["wait"].tolist() == [1, 2880.5, 2]
+        assert data["began"].tolist() == ["09:00:00", "10:00:00", "00:00:07"]
+        assert [v["label"] for v in variables] == ["away (minutes)", "", "wait (minutes)"]
+
+
+@pytest.fixture
+def stata(tmp_path):
+    """A Stata file as a survey has it: whole numbers with gaps, .a and .b, a
+    top code and yes and no with words."""
+    import pyreadstat
+
+    df = pd.DataFrame({"kids": [1, 2, None, 3] * 5, "q1": [1, 2, "a", "b"] * 5, "pay": ["a", *range(1_000, 20_000, 1_000)], "when": [pd.Timestamp("2024-01-05"), None] * 10, "region": ["North", "South"] * 10})
+    path = str(tmp_path / "s.dta")
+    pyreadstat.write_dta(df.assign(kids=df["kids"].astype("Int64")), path, variable_value_labels={"q1": {1: "Yes", 2: "No", "a": "Refused"}, "pay": {19_000: "19,000 or more", "a": "Refused"}}, missing_user_values={"q1": ["a", "b"], "pay": ["a"]})
+    return path
+
+
+def test_a_stata_file_with_gaps_keeps_its_numbers_and_its_reasons(files, stata):
+    """A whole number with a gap in it came in as text and lost its labels,
+    and so did any with .a to .z."""
+    from tally_engine.datasets import apply_missing, read_in_pieces
+
+    df, known, details = read_upload(stata, "s.dta")
+    for meta in (files.adopt("s", df, known, details), files.adopt("s", pieces := read_in_pieces(stata, "s.dta"), pieces.known, pieces.details)):
+        v, data = {x["name"]: x for x in meta["variables"]}, files.read_frame(meta)
+        assert {n: x["type"] for n, x in v.items()} == {"kids": "number", "q1": "number", "pay": "number", "when": "date", "region": "text"}
+        assert v["q1"]["values"] == {"1": "Yes", "2": "No", "-1": "Refused", "-2": "No answer (.b)"} and v["q1"]["missing"] == [-1, -2]
+        assert v["pay"]["measure"] == "scale", "one word for the top does not make an income a list of categories"
+        left = apply_missing(data, meta)
+        assert left["q1"].value_counts().to_dict() == {1: 5, 2: 5} and left["pay"].min() == 1_000 and data["kids"].isna().sum() == 5
+        assert sum(n.startswith("Stata's own codes") for n in meta["source"]["notes"]) == 1
+
+
+def test_a_transport_file_with_several_data_sets_offers_them(tmp_path):
+    """The reader took the second data set for more cases of the first."""
+    import pyreadstat
+
+    for name, df in (("PEOPLE", pd.DataFrame({"AGE": [31.0, 45.0]})), ("VISITS", pd.DataFrame({"WHERE": ["Leeds", "Hull", "York"], "LONG": [90_000.0, 60.0, 120.0]}))):
+        pyreadstat.write_xport(df, str(tmp_path / name), table_name=name, file_format_version=5, variable_format={"LONG": "TIME8."} if "LONG" in df else None)
+    people, visits = (tmp_path / "PEOPLE").read_bytes(), (tmp_path / "VISITS").read_bytes()
+    path = tmp_path / "both.xpt"
+    path.write_bytes(people + visits[240:])
+    with pytest.raises(Problem) as asked:
+        read_upload(str(path), "both.xpt")
+    assert [(t["name"], t["about"]) for t in asked.value.extra["choose_table"]["tables"]] == [("PEOPLE", "AGE"), ("VISITS", "WHERE, LONG")]
+    got, _, details = read_upload(str(path), "both.xpt", table="VISITS")
+    assert got["WHERE"].tolist() == ["Leeds", "Hull", "York"] and got["LONG"].tolist() == [pd.Timedelta(hours=25), pd.Timedelta(minutes=1), pd.Timedelta(minutes=2)] and details["table"] == "VISITS"
+    assert read_upload(str(path), "both.xpt", table="PEOPLE")[0]["AGE"].tolist() == [31, 45]
+
+
+WEB_PAGE = """<html><head><meta charset="utf-8"></head><body><table><tr><td><table><tr><th>Name</th><th colspan="2">Score</th></tr>
+<tr><td rowspan="2">Zoë</td><td>12</td><td>13/04/2024</td></tr><tr><td>6</td><td>14/04/2024</td></tr></table></td></tr></table></body></html>"""
+
+
+def test_a_file_is_read_as_what_it_is_and_not_what_it_is_called(tmp_path):
+    """Websites' downloads named .xls are often a web page or text."""
+    from openpyxl import Workbook
+
+    def said(name, content):
+        (tmp_path / name).write_bytes(content)
+        df, _, details = read_upload(str(tmp_path / name), name)
+        return df, " ".join(details["notes"])
+
+    rows = "Club,Score\nHarriers,12\nStriders,9\n"
+    for name, content, kind in (("a.xls", rows.encode(), "text"), ("b.xlsx", rows.replace(",", "\t").encode("utf-16"), "text"), ("c.xls", WEB_PAGE.encode(), "web page")):
+        df, notes = said(name, content)
+        assert f"It was read as the {kind} it is." in notes and df.iloc[:, 1].tolist() == ([12, 6] if kind == "web page" else [12, 9])
+    assert df["Name"].tolist() == ["Zoë", "Zoë"]
+    book = Workbook()
+    for row in csv.reader(io.StringIO(rows)):
+        book.active.append(row)
+    book.save(tmp_path / "d.xlsx")
+    assert said("d.csv", (tmp_path / "d.xlsx").read_bytes())[0]["Club"].tolist() == ["Harriers", "Striders"]
+    for content, words in ((b"<html><body>Log in</body></html>", "no table in it"), (b'<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"/>', "old form"),
+                           (bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 600 + "EncryptedPackage".encode("utf-16-le"), "has a password"), (b"\0\1\2\3" * 200, "could not be read as Excel")):
+        with pytest.raises(Problem, match=words):
+            said("e.xls", content)
+
+
+@pytest.fixture
+def old_workbook():
+    return str(DATA / "old.xls")
+
+
+def test_an_old_workbook_opens(old_workbook):
+    with pytest.raises(Problem) as asked:
+        read_upload(old_workbook, "old.xls")
+    assert [t["name"] for t in asked.value.extra["choose_table"]["tables"]] == ["Sales", "Staff"]
+    df, _, details = read_upload(old_workbook, "old.xls", table="Sales")
+    assert details["format"] == "Excel" and df["Region"].tolist() == ["North", "North", "South", "South"], "a cell merged over two rows is given in both"
+    assert df["Sold"].tolist() == [10, 20, 30, 40] and df["On"].iloc[0] == pd.Timestamp("2024-01-31") and "only sums up the rows above it" in " ".join(details["notes"])
+
+
+def test_the_data_file_in_a_zip_opens(tmp_path, old_workbook):
+    from fastapi.testclient import TestClient
+
+    from tally_engine.app import create_app
+    from tally_engine.storage import LocalStore
+
+    client = TestClient(create_app(LocalStore(tmp_path / "store")))
+
+    def opened(files, **more):
+        with zipfile.ZipFile(tmp_path / "Survey_export.zip", "w") as z:
+            for name, content in files.items():
+                z.writestr(name, content)
+        return client.post("/files/open", json={"path": str(tmp_path / "Survey_export.zip"), **more})
+
+    clutter = {"__MACOSX/._Answers.csv": "x", "Read me.pdf": "x", "CSV/.hidden.csv": "a,b\n1,2\n"}
+    one = opened({**clutter, "CSV/Answers.csv": "Age,Region\n31,North\n45,South\n"}).json()["file"]
+    assert one["name"] == "Answers" and one["rows"] == 2 and one["source"]["file_name"] == "Answers.csv"
+    several = {"Answers.csv": "Age\n31\n45\n", "old.xls": open(old_workbook, "rb").read()}
+    asked = opened(several)
+    assert asked.status_code == 409 and [(t["name"], t["about"]) for t in asked.json()["choose_table"]["tables"]] == [("Answers.csv", "CSV"), ("old.xls", "Excel")]
+    assert opened(several, table="Answers.csv").json()["file"]["name"] == "Answers"
+    assert client.post("/files/open", json={"path": str(tmp_path / "Survey_export.zip"), "table": "Answers.csv"}).json()["already_open"] is True
+    sheets = opened(several, table="old.xls").json()["choose_table"]["tables"]
+    assert [t["name"] for t in sheets] == ["old.xls/Sales", "old.xls/Staff"]
+    assert opened(several, table="old.xls/Staff").json()["file"]["name"] == "old (Staff)"
+    assert "no data file" in opened({"Read me.pdf": "x"}).json()["error"]
+    (tmp_path / "Survey_export.zip").write_bytes(b"PK\3\4 cut short")
+    assert "damaged" in client.post("/files/open", json={"path": str(tmp_path / "Survey_export.zip")}).json()["error"]
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="only Linux says which files are open")
+@pytest.mark.parametrize("name", ["old.xls", "two.xlsx", "one.xlsx", "book.csv", "study50.ods", "answers.rds", "workspace.RData", "clinic.db", "study.csv"])
+def test_no_file_is_held_open_once_it_is_read(tmp_path, name, old_workbook):
+    """On Windows a file still open cannot be moved, deleted or saved over."""
+    path = tmp_path / name
+    if name in ("two.xlsx", "one.xlsx", "book.csv"):
+        book = openpyxl.Workbook()
+        for sheet in [book.active, *([book.create_sheet("More")] if name == "two.xlsx" else [])]:
+            for row_of in (["Age", "Town"], [31, "Hull"], [45, "Leeds"]):
+                sheet.append(row_of)
+        book.save(tmp_path / "made.xlsx")
+        (tmp_path / "made.xlsx").rename(path)
+    else:
+        shutil.copy(DATA / name, path)
+    gc.disable()                # which would close them sooner or later
+    try:
+        said = read_upload(str(path), name)
+    except Problem as e:
+        said = e
+    finally:
+        still = [f for f in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{f}") and os.readlink(f"/proc/self/fd/{f}") == str(path)]
+        gc.enable()
+    assert not still and said is not None

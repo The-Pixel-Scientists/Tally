@@ -360,3 +360,28 @@ def test_gaps_that_are_not_there_and_gaps_that_look_like_chance(study, survey):
     assert s.run("missing_analysis", vars=["y", "age"]).plain() == ["Nothing is missing: all 400 cases have an answer to both of these."]
     said = s.run("missing_analysis", vars=["y", "gaps", "area"]).plain()[0]
     assert "tilt" not in said and "Among the 2 that are numbers, nothing shows that the cases with gaps differ from the rest." in said
+
+
+def test_a_tree_says_whether_it_beats_a_guess(study):
+    d = data("study")
+    r = np.random.default_rng(2)
+    d["bought"] = np.where(r.random(len(d)) < np.where(d["age"] > 50, 0.85, 0.2), "Yes", "No")
+    d["spent"] = np.where(d["age"] > 50, 80, 20) + r.normal(0, 8, len(d))
+    d["noise"], d["coin"] = r.normal(size=len(d)), r.choice(["Heads", "Tails"], len(d))
+    s = study(d)
+    say = lambda y, x: s.run("tree", dependent=[y], covariates=[x]).plain()[0]
+    assert re.fullmatch(r"From these, \d\d% of cases can be put in the right group of bought, against \d\d% by always guessing “(Yes|No)”\. age tells them apart first\.", say("bought", "age"))
+    assert re.fullmatch(r"These do not help to say who is in which group of coin: \d\d% of cases are put in the right one, and always guessing “(Heads|Tails)” would be right for \d\d%\.", say("coin", "noise"))
+    assert re.fullmatch(r"These account for about 9\d% of the differences in spent from case to case\. age tells them apart first\.", say("spent", "age"))
+    assert say("noise", "age").startswith("These say next to nothing about noise")
+
+
+def test_the_clearest_link_is_never_a_handful_of_cases(study):
+    d, r = data("study"), np.random.default_rng(5)
+    d["team"] = np.where(d.index < 6, "Tiny", np.where(r.random(len(d)) < 0.5, "Blue", "Red"))
+    d["score"] = 50 + 2 * d["age"].fillna(40) + np.where(d["team"] == "Tiny", 200, 0) + r.normal(0, 5, len(d))
+    s = study(d, known={"age": {"label": "Age: at the last birthday"}})
+    out = s.run("regression_linear", dependent=["score"], covariates=["age"], factors=["team"])
+    assert "The clearest link is with Age: at the last birthday: each one more of it goes with score" in out.plain()[0]
+    out = s.run("regression_linear", dependent=["score"], factors=["team"])
+    assert "are with groups of very few cases, too few to rely on" in out.plain()[0]

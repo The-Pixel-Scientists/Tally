@@ -11,6 +11,8 @@ person, survey or grant is in any of these files.
   `../reference/make_clustered_reference.R`.
 - `answers.rds` and `workspace.RData`: a data frame with every kind of column, and several objects saved
   together, written by `../reference/make_r_files.R`.
+- `old.xls`: a workbook of two made-up sheets, one with merged cells and a total, saved by LibreOffice Calc as
+  Excel 97 to 2003 does.
 - `clinic.db`: an SQLite database of two made-up tables and a saved query.
 - `study50.ods`: the first 50 cases of `study.csv`, saved by LibreOffice Calc, so the OpenDocument
   reader is tested on the layout a real spreadsheet program writes.

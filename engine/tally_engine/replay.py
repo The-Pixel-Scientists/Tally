@@ -323,7 +323,7 @@ def script(results: list[dict], file_name: str | None, bundled: bool = False) ->
 
 # What a script needs of the engine: the analyses and what they share. The service's own parts (the web
 # service, the exports, the data check) stay behind.
-BUNDLED = ("__init__.py", "bayes.py", "classes.py", "datasets.py", "expressions.py", "factors.py", "gaps.py", "layout.py", "memory.py", "models.py", "ordered.py", "pathways.py", "ratings.py", "readers.py", "replay.py", "results.py", "storage.py", "survey.py", "textfiles.py")
+BUNDLED = ("__init__.py", "amounts.py", "bayes.py", "classes.py", "datasets.py", "expressions.py", "factors.py", "gaps.py", "layout.py", "memory.py", "models.py", "ordered.py", "pathways.py", "ratings.py", "readers.py", "replay.py", "results.py", "storage.py", "survey.py", "textfiles.py")
 NEEDS = ("pandas", "numpy", "scipy", "statsmodels", "scikit-learn", "pyarrow", "pyreadstat", "openpyxl")
 
 

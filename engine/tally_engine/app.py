@@ -465,11 +465,43 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         table = data.get("table")
         return (table if isinstance(table, str) and table else None), data.get("history") is True
 
+    def take_out(files: Files, path: str, data: dict) -> dict:
+        """The data file in a .zip read into a new file. Of several the
+        person chooses, and then of the sheets in the one they chose: that
+        choice is "survey.xlsx/Sheet 2"."""
+        try:
+            held = readers.packed(path, FILE_TYPES.keys() - {"zip"})
+            pick, _ = table_asked(data)
+            name = next(iter(held)) if len(held) == 1 else next((n for n in held if pick and (pick == n or pick.startswith(f"{n}/"))), None)
+            if name is None:
+                raise Problem("Choose what to open: that file holds more than one.", 409, choose_table={"kind": "file", "tables": [
+                    {"name": n, "group": "", "label": n, "about": FILE_TYPES[n.rpartition(".")[2].lower()], "rows": None, "current": None, "history": False} for n in held]})
+            inside = f"{name}/" if len(held) > 1 else ""
+            name_in, size = check_upload({"fileName": name, "size": held[name].file_size})
+            warn_if_too_big(name_in, size, data)
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
+                to = os.path.join(place, "file." + name.rpartition(".")[2].lower())
+                readers.unpack(path, held[name], to)
+                try:
+                    meta = take_in(files, to, name_in, {**data, "table": (pick or "")[len(inside):] or None})
+                except Problem as e:
+                    if inside and (choice := e.extra.get("choose_table")):
+                        choice["tables"] = [{**t, "name": inside + t["name"]} for t in choice["tables"]]
+                    raise
+        except readers.ReadError as e:
+            raise Problem(str(e))
+        if inside:
+            meta["source"]["table"] = inside + (meta["source"].get("table") or "") if meta["source"].get("table") else name
+            files.write_meta(meta)
+        return meta
+
     def take_in(files: Files, path: str, name: str, data: dict) -> dict:
         """A data file read into a new file of Tally's: from an upload, or
         straight from the person's disk."""
         title = clean_name(data.get("name") or re.sub(r"\.[A-Za-z0-9]+$", "", name)) or "Untitled"
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if ext == "zip":
+            return take_out(files, path, data)
         # A file whose reading would take more than half the memory free is
         # read a batch of columns at a time (a pass over the file for each),
         # with the same result; any other is read whole, which is quicker.

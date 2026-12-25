@@ -60,7 +60,7 @@ export interface TablePick {
 /** The engine's question about a file that holds several tables: a workbook's sheets, the data frames R saved together, or a Fairfold snapshot. */
 export interface TableOffer {
   /** Left out for a Fairfold snapshot, which says when it was made. */
-  kind?: 'sheet' | 'frame' | 'table';
+  kind?: 'sheet' | 'frame' | 'table' | 'file';
   created?: string;
   tables: SnapshotTable[];
 }
