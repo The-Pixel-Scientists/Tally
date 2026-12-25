@@ -50,9 +50,30 @@ def test_two_tables_to_choose_from(opened):
     "Name,Score\nAnn,5\nBo,6\n\n\nCy,4\n", "Q1,Q2,Q3\nYes,No,Yes\nNo,No,Yes\n\nYes,Yes,No\nNo,Yes,No\n",
     "Month,Sales,Orders\nJan,5,3\nFeb,6,2\n\nMonth,Sales,Orders\nJan,7,1\nFeb,8,2\n",                             # the same headings again, which is one table
     "Name,Score,Town\nAnn,5,Leeds\n\nNotes: Ann was late\n",
+    "Name,Score\nAnn,5\nBo,6\n\nDan,Absent\nEve,7\nFay,3\n", "Name,Score,Town\nAnn,5,Leeds\nBo,6,York\n\nCy,4,\nDi,3,\n",
 ])
 def test_what_is_one_table(text):
     assert parted.tables([line.split(",") if line else [] for line in text.split("\n")]) == []
+
+
+MANY = "Name,Score,City\n" + "".join(f"P{i},{i},Leeds\n" for i in range(12))
+
+
+@pytest.mark.parametrize(("text", "sizes"), [
+    (MANY + "\nSite,Count\nLeeds,4\nYork,5\nHull,7\n", [12, 3]),                         # two columns under three, with nothing over them
+    ("Site,Count\nLeeds,4\nYork,5\n\n" + MANY, [2, 12]),
+    ("Report,\n\nName,Score\nAnn,5\nBo,6\n\nSite,Count\nLeeds,4\nYork,5\n", [2, 2]),
+])
+def test_small_tables_of_two_columns(opened, text, sizes):
+    with pytest.raises(Problem) as asked:
+        opened(text, "report.csv")
+    assert [t["rows"] for t in asked.value.extra["choose_table"]["tables"]] == sizes
+
+
+def test_a_list_over_the_table_or_totals_under_it(opened):
+    files, meta = opened("Course,Algebra\nTutor,Ann\nRoom,14\n\n" + MANY + "\nMean,5.5\nTotal,66\nMaximum,11\n", "marks.csv")
+    assert meta["rows"] == 12 and files.read_frame(meta)["Score"].sum() == 66
+    assert "Course, Tutor, Room" in notes(meta) and "Mean, Total, Maximum" in notes(meta)
 
 
 def test_a_profit_and_loss_account(opened):
