@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from conftest import Study
+
 from tally_engine import quality, transforms
 from tally_engine.datasets import build_variables, tidy_frame
 from test_engine import ME, client, upload  # noqa: F401  (client is a fixture)
@@ -586,3 +588,11 @@ def test_the_low_end_of_a_scale_is_not_marked_as_no_answer():
     worse = said(-1, 0, 1)
     assert "one end of a scale" in worse["vars"][0]["note"] and not worse.get("fix"), "said, and not done for them in one press"
     assert run(pd.DataFrame({"q": np.array([0, 1] * 60 + [-1], float)}))["no_answer_codes"]["fix"]
+
+
+def test_heights_in_metres_and_centimetres(files):
+    s = Study(files, pd.DataFrame({"Height": [172.0, 1.68, 181, 165, 1.9, 177] * 5, "Length": [172.0, 1.68, 181, 165, 1.9, 177] * 5}))
+    (said,) = [f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "two_units"]
+    assert said["fix"]["label"] == "Put them all in centimetres" and [v["name"] for v in said["vars"]] == ["Height"]
+    meta = transforms.apply(files, s.meta["id"], said["fix"]["op"], said["fix"]["args"])["meta"]
+    assert files.read_frame(meta)["Height"].tolist()[:5] == [172, 168, 181, 165, 190]

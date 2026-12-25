@@ -465,3 +465,19 @@ def test_results_that_a_laboratory_marked():
 ])
 def test_a_heading_with_a_colon(label, said, found, names):
     assert amounts.two_readings(said, label) == found and (names is None or amounts.two_names(label) == names)
+
+
+@pytest.mark.parametrize("said, found, names", [
+    (["4.04 (399 ratings)", "4.41 (298 ratings)", "4.1 (1 rating)"], [(4.04, 399), (4.41, 298), (4.1, 1)], ("figure", "ratings")),
+    (["1,204 (3.1%)", "888 (1.1%)", "12 (2%)"], [(1204, 3.1), (888, 1.1), (12, 2)], ("number", "percent")),
+    (["5.3 (1.2)", "4.4 (0.9)", "-0.3 (1.1)"], [(5.3, 1.2), (4.4, 0.9), (-0.3, 1.1)], ("figure", "bracketed")),
+    (["0207 (946)", "0121 (344)", "033 (22)"], None, None),                    # to ring, and not to add up
+    (["12 (3 months)", "14 (2 months)", "15 (4 months)"], None, None),
+])
+def test_a_number_and_another_in_brackets(said, found, names):
+    assert amounts.two_readings(said, "x") == (found and dict(zip(said, found)))
+    assert names is None or amounts.two_names("x", (), said) == names
+
+
+def test_stones_with_nothing_after_the_pounds():
+    assert amounts.read(["11st 4", "9st 0", "10st 13"], "Weight") == ({"11st 4": 158, "9st 0": 126, "10st 13": 153}, "pounds")

@@ -170,6 +170,22 @@ _ANY_TWO = re.compile(r"^(?!0x)(-?\d+(?:\.\d+)?)\s?([/|x×*]|by)\s?(-?\d+(?:\.\d
 _SIDES = {"l": "length", "w": "width", "h": "height", "d": "depth"}
 
 
+_IN_BRACKETS = re.compile(rf"^(-?(?:0(?=\D)|[1-9]|\.)[\d,.]*)\s?%?\s*\((-?{_N})\s?(%|[a-z]{{2,}}(?: [a-z]+)?)?\)$", re.I)
+
+
+def _beside_brackets(answers) -> tuple[dict[str, tuple[float, float]], str] | None:
+    """4.5 (120 reviews), 12 (40%) and 5.3 (1.2): both numbers, and what is in the brackets."""
+    found = {a: m for a in answers if (m := _IN_BRACKETS.match(str(a).strip())) and re.fullmatch(_N, m[1].lstrip("-"))}
+    if len(found) < FEWEST or len(found) < 0.9 * len(answers):
+        return None
+    words = {re.sub(r"s$", "", (m[4] or "").lower()): m[4] for m in found.values()}
+    if len(words) > 1 or any(a_unit(w) for w in words.values() if w and w != "%"):
+        return None
+    word = max((m[4] or "" for m in found.values()), key=len).lower()
+    number = lambda x: (-1 if x.startswith("-") else 1) * _number(x.lstrip("-"))
+    return {a: (number(m[1]), number(m[2])) for a, m in found.items()}, "percent" if word == "%" else word or "bracketed"
+
+
 def _headed(label: str) -> re.Match | None:
     """Where a heading names two things with a stroke between them."""
     label = label.replace("_", " ")
@@ -187,6 +203,8 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     two = {a: (float(m[1]), float(m[3])) for a in answers if (m := _ANY_TWO.match(str(a).strip()))} if not _PRESSURE.search(label.replace("_", " ")) else {}
     if (both := _headed(label)) and ":" in both[0]:                  # 24:13 under GF:GA, and 12:3 under Win:Loss
         two = {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip())) and ":" in str(a)}
+    if not two and (beside := _beside_brackets(answers)):
+        return beside[0]
     if len(two) >= FEWEST and len(two) >= 0.9 * len(answers) and (_headed(label) or not any("/" in str(a) or "|" in str(a) for a in two)):
         return two                          # 30 x 40, or 12/3 under Max/min
     if _SCORED.search(label.replace("_", " ")) and (scored := {a: (float(m[1]), float(m[2])) for a in answers if (m := _SCORE.match(str(a).strip()))}):
@@ -203,9 +221,12 @@ def two_readings(answers, label: str = "") -> dict[str, tuple[float, float]] | N
     return found if len({low for _, low in found.values()}) > 1 else None
 
 
-def two_names(label: str, others=()) -> tuple[str, str]:
+def two_names(label: str, others=(), answers=()) -> tuple[str, str]:
     """What the two halves are. others: the names of the file's variables,
-    as a score beside Home and Away is theirs, in that order."""
+    as a score beside Home and Away is theirs, in that order. answers: as
+    they were typed, for what is said of the second."""
+    if beside := _beside_brackets(answers):
+        return "number" if beside[1] == "percent" else "figure", beside[1]
     if (both := _headed(label)) and not _PRESSURE.search(label.replace("_", " ")):
         said = lambda w: w if w.isupper() else w.lower()
         return (said(both[1]), said(both[2])) if both[1] else (_SIDES[both[3].lower()], _SIDES[both[4].lower()])
@@ -413,7 +434,7 @@ def _two_units(answers: list[str]):
     """5'11" in inches and 11 st 4 lb in pounds."""
     for form, size, unit, sure in ((_FEET, 12, "inches", re.compile(r"\"|”|″|''|ft|feet|in", re.I)), (_STONES, 14, "pounds", re.compile(r"stone|lb|pound", re.I))):
         found = {a: int(m[1]) * size + float(m[2] or 0) for a in answers if (m := form.match(a))}
-        if found and any(sure.search(a) for a in found):
+        if found and (any(sure.search(a) for a in found) or form is _STONES and len(found) > 2 and all(m[2] and float(m[2]) < 14 for a in found if (m := form.match(a)))):          # 11st 4, and no 11 st
             return found, unit
     return None
 

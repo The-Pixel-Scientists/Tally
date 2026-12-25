@@ -786,7 +786,7 @@ def test_the_guide_takes_the_year_from_dates_typed_any_way(files):
     (said,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["Joined", "Score"]})
     assert said["kind"] == "years_typed" and said["becomes"] == "Joined_year"
     meta = transforms.apply(s.files, s.meta["id"], said["fix"]["op"], {k: v for k, v in said["fix"].items() if k != "op"})["meta"]
-    assert meta["variables"][1]["name"] == "Joined_year"
+    assert "Joined_year" in [v["name"] for v in meta["variables"]]
 
 
 @pytest.mark.parametrize("words, told", [

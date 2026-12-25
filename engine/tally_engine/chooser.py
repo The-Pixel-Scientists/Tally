@@ -1203,11 +1203,11 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
                 "text": f"{label} is a time of day, held as words, so there is no average or trend of it. As hours after midnight it is a number: {like} is {f'{clock[like]:.2f}'.rstrip('0').rstrip('.')}.",
                 "fix": {"op": "clock_hours", "vars": [v["name"]]}, "fix_label": f"Make {label} a number of hours"}
     if pairs:
-        first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]])
+        first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]], list(pairs))
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
-                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second} is beside it in the file.",
+                "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second if second != 'bracketed' else 'one in brackets'} is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
     if not found and (years := years_typed(answers.dropna().unique())) and in_order(tuple(answers.dropna().unique())) is None:
         into = free_name(f"{v['name'][:50]}_year", [x["name"] for x in meta["variables"]])

@@ -1854,9 +1854,9 @@ def split_pair(meta, df, o):
         dated = textfiles.two_dates(typed)
         halves = dated or amounts.two_readings(typed, f"{label} {n}")
         if halves is None:
-            raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, such as 120/80 or 2-1.")
+            raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, or the second in brackets, such as 120/80, 2-1 or 4.5 (120).")
         taken = {c.lower() for c in out.columns}
-        for i, what in enumerate(("from", "to") if dated else amounts.two_names(f"{label} {n}", info)):
+        for i, what in enumerate(("from", "to") if dated else amounts.two_names(f"{label} {n}", info, typed)):
             stem = f"{n[:50]}_{what.split()[0]}"
             new = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
             out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("datetime64[ns]" if dated else "float64"))

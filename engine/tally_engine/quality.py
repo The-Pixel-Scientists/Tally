@@ -632,6 +632,18 @@ def _codes_among_many(var: dict, s: pd.Series, distinct: int) -> list:
     return sorted(found)
 
 
+_HEIGHT = re.compile(r"(?<![a-z])(heights?|how tall|stature)(?![a-z])", re.I)
+
+
+def in_two_units(said: str, s: pd.Series) -> pd.Series | None:
+    """Which heights are in metres, where people gave 1.72 and 172 to the
+    same question. None for any other column."""
+    if not _HEIGHT.search(said.replace("_", " ")) or not len(s):
+        return None
+    metres, centimetres = s.between(1.1, 2.3), s.between(110, 230)
+    return metres if metres.sum() >= 2 and centimetres.sum() >= 2 and (metres | centimetres).all() else None
+
+
 def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
     """Whether a variable held as text is a number to a person ("£1,250"), by
     the rule the check goes by: its finding, with the fix, or None."""
@@ -653,6 +665,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
     part_dates: list[dict] = []
     no_year: list[dict] = []
     any_way: list[dict] = []
+    tall: list[dict] = []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -710,8 +723,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 elif not bare and v.get("measure") == "scale" and 2 <= distinct <= FEW_ANSWERS:
                     measured.append({"name": name, "note": ", ".join(str(labels[k]) for k in sorted((code_key(x) for x in seen if code_key(x) in labels), key=float)[:3]) + (" and so on" if distinct > 3 else ""),
                                      "_measure": "nominal" if distinct <= 2 else "ordinal"})
+            in_metres = in_two_units(f"{v.get('label') or ''} {name}", s)
+            if in_metres is not None:
+                tall.append({"name": name, "note": f"{_n(int(in_metres.sum()), 'case')} such as {_show(float(s[in_metres].iloc[0]))}, beside {_n(int((~in_metres).sum()), 'case')} such as {_show(float(s[~in_metres].iloc[0]))}", "_metres": 2 * int(in_metres.sum()) > len(s)})
             # a survey weight is meant to be uneven, and has its own check (_weight)
-            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v, s):
+            elif v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v, s):
                 x = s[~_among(s, found)].to_numpy(dtype="float64") if found else s.to_numpy(dtype="float64")
                 above, below = standing_apart(x), -standing_apart(-x)
                 if len(above) + len(below):
@@ -771,9 +787,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and not ok and f"{name[:50]}_from" not in by_name and (ends := two_dates([spell[i] for i in real_at])):
                 like = next(iter(ends))
                 spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
-            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
+            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name, [spell[i] for i in real_at])[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
-                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about, by_name)))}"})
+                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g}' + ('' if what in ('figure', 'number', 'bracketed') else f' {what}') for x, what in zip(halves[like], amounts.two_names(about, by_name, list(halves))))}"})
             elif real and not coded and AMOUNTS * real / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
                 left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
@@ -946,6 +962,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "labelled_measures", "look", "Answers with labels, marked as numbers",
             f"Every value of {_n(len(measured), 'variable')} has a label, so {'it looks' if one else 'they look'} like {'a question' if one else 'questions'} with a few answers. {'It is' if one else 'They are'} marked as {'a number' if one else 'numbers'}, which can be averaged but cannot make the groups of a table or a comparison.",
             measured, fix={"label": f"Make {'it' if one else 'them'} groups of answers", "op": "measures", "args": {"measures": {i["name"]: i["_measure"] for i in measured}}}))
+    for i in tall:                          # one at a time, as each is worked out from itself
+        name, metres = i["name"], i.pop("_metres")
+        out.append(_finding(
+            "two_units", "fix", "Heights in metres and in centimetres",
+            f"{name} has some heights in metres and some in centimetres, and nothing says which is which but their size. An average of the two is the height of nobody.",
+            [i], fix={"label": f"Put them all in {'metres' if metres else 'centimetres'}", "op": "compute",
+                      "args": {"target": name, "expr": f"{name} / 100" if metres else f"{name} * 100", "if": f"{name} > 100" if metres else f"{name} < 3"}}))
     if far:
         far.sort(key=lambda i: -i["_cases"])
         out.append(_finding(
