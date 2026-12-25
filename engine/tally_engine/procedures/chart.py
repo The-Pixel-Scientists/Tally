@@ -13,6 +13,7 @@ import pandas as pd
 
 from .. import survey
 from ..datasets import Problem
+from ..published import across_two
 from ..results import Result, bar_chart, box_chart, col, fmt_n, histogram, in_step, line_chart, listed, rain_chart, scatter_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, of_years, procedure
 from .describe import CAT, describe_numbers, logit_ci, proportion_ci, small_base_notice, weights_note
@@ -267,7 +268,7 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
 def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bool) -> None:
     """How far each line went, in words, where what is along the bottom runs in time."""
     dated = ctx.var(along)["type"] == "date"
-    if not dated and not of_years(ctx.meta, [along]):
+    if not dated and not of_years(ctx.meta, [along]) and not across_two(ctx.var(along)):
         return
     at_ = "on" if dated and len(str(places[0][0])) > 7 else "in"
     ends = []

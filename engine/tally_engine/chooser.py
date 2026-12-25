@@ -1086,9 +1086,11 @@ def banded(v: dict, variables: dict[str, dict]) -> dict:
 
 
 def years_of(variables: list[dict]) -> bool:
+    from . import published
     from .procedures import of_years
 
-    return bool(of_years({"variables": variables}, [v["name"] for v in variables]))
+    return bool(of_years({"variables": variables}, [v["name"] for v in variables])) or any(published.across_two(v) for v in variables)
+
 
 
 def to_be_cut(v: dict, role_id: str, goal: str) -> bool:

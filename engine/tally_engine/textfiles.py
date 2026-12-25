@@ -257,6 +257,9 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
     told: dict[str, list[str]] = {}
     guessed, marked = [], []
     noted, gaps, beside = [], collections.Counter(), []
+    from . import published
+
+    years = published.school_years(df, known)
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
@@ -289,7 +292,7 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = F
     if guessed:
         such = guessed[0][1]
         out.append(f"The commas in {some([f'“{n}”' for n, _ in guessed])} were taken to stand between thousands, so {such} is {float(such.replace(',', '')):.0f}. Where they stand before decimals, divide by 1,000 with Compute.")
-    return out
+    return out + years
 
 
 # ---------------------------------------------------------------- the shape of a text file
@@ -1016,6 +1019,7 @@ def _by_the_clock(when: pd.Series, n: int) -> str:
 
 FIRST_DAY = pd.Timestamp(1899, 12, 30)      # what Excel counts its days from
 _A_MOMENT = re.compile(r"(^|[^a-z])(time ?stamps?|date ?time|dates?|time|epoch|unix|created|updated|modified|submitted|started|ended|recorded|ts)($|[^a-z])", re.I)
+_A_MONTH = re.compile(r"(^|[^a-z])(months?|yyyy ?mm|yr ?mo|year ?month|periods?|time ?period|dates?)($|[^a-z])", re.I)
 _A_DATE = re.compile(r"(^|[^a-z])(dates?|dob)($|[^a-z])", re.I)
 
 
@@ -1125,6 +1129,11 @@ def numbered_dates(name, s: pd.Series) -> pd.Series | None:
     if not len(have) or have.iloc[0] < 7_306 or not (have % 1 == 0).all():           # most columns, told by one answer
         return None
     low, high = have.min(), have.max()
+    if 1900_01 <= low and high <= 2099_12 and _A_MONTH.search(str(name).replace("_", " ")):          # 202203
+        year, month = have // 100, have % 100
+        if not month.between(1, 12).all() or have.nunique() < 3 or (month == (year + 1) % 100).all():          # 201011 and 201112 may be years, 2010/11 and 2011/12
+            return None
+        return pd.to_datetime(pd.DataFrame({"year": year, "month": month, "day": 1})).reindex(s.index)
     said = bool(_A_DATE.search(str(name).replace("_", " "))) and "to date" not in str(name).replace("_", " ").lower()
     if low >= 1900_01_01 and high <= 2099_12_31 and (said or have.nunique() >= 10):
         got = pd.to_datetime(have.astype("int64").astype("str"), format="%Y%m%d", errors="coerce")

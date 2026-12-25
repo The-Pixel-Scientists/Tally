@@ -210,7 +210,7 @@ function Look({ goal }: { goal: Goal }) {
   const remedy = useRemedy();
   const [check, setCheck] = useState<Check | null>(null);
   const warned = useCautions(goal);
-  const dated = warned.some((c) => c.kind === 'time_order');
+  const dated = warned.some((c) => c.kind === 'time_order' || c.kind === 'date_in_parts');
   // The guide's own warning goes on with the new variables, so the data check does not say it again.
   const saidAbove = warned.flatMap((c) => SAID_BY_CHECK[c.kind] ?? []);
   const names = chosenNames(goal, guide.slots);

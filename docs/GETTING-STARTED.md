@@ -82,6 +82,12 @@ settles that from the whole file and tells you when there is something to know:
   Tally says so. Columns lined up with spaces are read too.
 - **A column for each year**, quarter or month is right for comparing two of them.
   For a chart over time, the Data check makes a row for each in one press.
+- **A date in parts**, with the year in one column and the month (and perhaps the
+  day) in others, is pointed out by the data check, and by the guide when you ask
+  for a series over time. One press makes one date of them. **Change**, **Date
+  from its parts** does the same for columns you choose.
+- **Years that run across two**, written 202122, are labelled 2021/22 and kept in
+  order. A column headed Month or Period that holds 202203 is read as March 2022.
 
 To try Tally before using your own data, choose **Try the sample survey**. It is
 600 made-up respondents to a clinic survey, with labels on every question.

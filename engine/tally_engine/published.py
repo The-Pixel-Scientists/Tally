@@ -242,6 +242,35 @@ def said(v: dict) -> str:
     return re.sub(r"\s*\[YR\d{4}\]$", "", " ".join(str(v.get("label") or v["name"]).split()))
 
 
+_OF_YEARS = re.compile(r"(^|[^a-z])(years?|periods?|seasons?|sessions?|ay|fy|cohorts?)($|[^a-z])", re.I)
+
+
+def school_years(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
+    """Years that run across two, written 202122 as the Department for
+    Education and the Treasury write them, are labelled 2021/22 and are in
+    order. Otherwise they are numbers 101 apart. What to tell the person."""
+    found = []
+    for i, name in enumerate(df.columns):
+        s = df.iloc[:, i]
+        if not pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s) or not _OF_YEARS.search(str(name).replace("_", " ")) or known.get(name, {}).get("values"):
+            continue
+        have = s.dropna()
+        if len(have) and 1900_01 <= have.iloc[0] <= 2099_99 and (have % 1 == 0).all() and have.nunique() >= 2 and have.between(1900_01, 2099_99).all() and (have % 100 == (have // 100 + 1) % 100).all():
+            each = sorted(int(x) for x in have.unique())
+            known[name] = {**known.get(name, {}), "values": {str(x): f"{x // 100}/{x % 100:02d}" for x in each}, "measure": "ordinal"}
+            found.append(str(name))
+    if not found:
+        return []
+    names = ", ".join(f"“{n}”" for n in found[:4]) + (f" and {len(found) - 4} more" if len(found) > 4 else "")
+    return [f"{names} {'holds' if len(found) == 1 else 'hold'} years that run across two, such as 202122, so they are labelled 2021/22 and kept in order."]
+
+
+def across_two(v: dict) -> bool:
+    """Whether a variable holds years labelled 2021/22."""
+    said = list((v.get("values") or {}).values())
+    return v["type"] == "number" and len(said) > 1 and all(re.fullmatch(r"(19|20)\d\d/\d\d", str(x)) for x in said)
+
+
 def periods(variables: list[dict]) -> tuple[str, list[str]] | None:
     """Columns that hold one measure at different times, headed 2019, 2020 and
     so on, or by months or quarters: (what each is, their names in turn)."""

@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import chooser, published, quality, transforms
+from tally_engine import chooser, published, quality, textfiles, transforms
 from tally_engine.datasets import Files, Problem, read_upload
 from tally_engine.procedures import run
 from tally_engine.storage import LocalStore
@@ -173,3 +173,21 @@ def test_a_series_from_the_ons_has_years_quarters_and_months(tmp_path):
     c = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
     assert len(c["x"]) == 72 and c["x_label"] == "Month"
     assert read_upload(str(path), path.name, table="Years")[0]["Year"].tolist() == [2019, 2020, 2021, 2022, 2023, 2024]
+
+
+def test_years_across_two_are_labelled_and_run_in_order(opened):
+    files, meta, _ = opened("time_period,place,rate\n" + "".join(f"{y}{(y + 1) % 100:02d},{p},{b + (y - 2015) * step:.1f}\n" for y in range(2015, 2024) for p, b, step in (("Leeds", 5, 0.4), ("York", 4, 0.1))), "s.csv")
+    assert list(meta["variables"][0]["values"].items())[0] == ("201516", "2015/16") and "run across two" in notes(meta)
+    first = chooser.suggest_tried(files, meta, "describe", {"vars": ["rate"], "by": ["time_period"]})[0]
+    assert (first["procedure"], first["options"]) == ("chart", {"kind": "line"})
+    out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, meta)
+    assert "“Leeds”, which rose from 5.00 in 2015/16 to 8.20 in 2023/24" in " ".join(b["text"] for b in out["blocks"] if b.get("plain"))
+
+
+@pytest.mark.parametrize("heading, held, read", [
+    ("Month", [202111, 202112, 202201], True), ("yyyymm", [202001, 202002, 202103], True), ("Month", [202011, 202112, 201910], True),
+    ("period", [201011, 201112, 201213], False), ("Month", [202213, 202112, 201910], False), ("Order", [202111, 202112, 202201], False),
+])
+def test_a_year_and_month_in_six_figures(heading, held, read):
+    made = textfiles.numbered_dates(heading, pd.Series([*held * 2, None]))
+    assert (made is not None) == read and (not read or made.iloc[0] == pd.Timestamp(held[0] // 100, held[0] % 100, 1) and made.isna().sum() == 1)
