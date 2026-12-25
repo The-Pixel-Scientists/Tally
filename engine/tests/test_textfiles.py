@@ -350,3 +350,20 @@ def test_dates_excel_took_the_wrong_way_round_are_turned_back(tmp_path):
 def test_dates_held_as_numbers(heading, values, first):
     got = textfiles.numbered_dates(heading, pd.Series(values))
     assert (got is None) if first is None else got.iloc[0] == pd.Timestamp(first)
+
+
+def test_bands_excel_took_for_dates_are_put_back(tmp_path):
+    bands = ["1-5", "6-10", "11-20", "21+"]
+    british = {"1-5": dt.datetime(2025, 5, 1), "6-10": dt.datetime(2025, 10, 6)}
+    american = {"1-5": dt.datetime(2025, 1, 5), "6-10": dt.datetime(2025, 6, 10), "11-20": dt.datetime(2025, 11, 20)}
+    for took in (british, american):
+        got, (note,) = sheet(tmp_path, [took.get(b, b) for b in bands * 6], "Staff")
+        assert got.tolist() == bands * 6 and "“1-5”, “6-10”" in note and "put back" in note
+    saved = pd.DataFrame({"Staff": ["01-May", "Oct-06", "11-20", "21+"] * 3, "Born": ["01-May", "06-Oct", "3-Jun", "unknown"] * 3})
+    got = datasets.maybe_dates(saved)
+    assert got["Staff"].tolist() == bands * 3 and got["Born"].tolist() == saved["Born"].tolist(), "birthdays are days"
+
+
+def test_a_date_kept_as_text_is_given_no_time(tmp_path):
+    got, _ = sheet(tmp_path, [dt.datetime(2025, 3, 4), "Hull", dt.datetime(2025, 3, 4, 9, 30), "Leeds"] * 5)
+    assert got.astype(str).tolist()[:4] == ["2025-03-04", "Hull", "2025-03-04 09:30:00", "Leeds"]

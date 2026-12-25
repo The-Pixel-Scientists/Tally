@@ -650,6 +650,30 @@ def sheet_dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str], bool]:
     return out, way, list(dict.fromkeys(str(v) for v in have[out[have.index].isna()])), turned
 
 
+_BAND = re.compile(r"^\s*(\d+\s*(-|–|to)\s*\d+|\d+\s*\+|(under|over|less than|more than|up to|<|>|≤|≥)\s*\d+|\d+ (or|and) (more|over|under|less|above|below))\s*$", re.I)
+_DAY_MONTH = re.compile(rf"^\s*(?:(\d{{1,2}})[- ]{_MONTH}|{_MONTH}[- ](\d{{1,2}}))\s*$", re.I)
+
+
+def bands_back(s: pd.Series) -> tuple[pd.Series, list[str]] | None:
+    """Bands that Excel took for dates, as they were: 6-10 beside 11-20 and
+    21+ comes as 6 October of this year, or as 06-Oct in a file it saved. A
+    band goes up, so its lower end is the smaller of the two whichever way
+    round Excel read them. Only where all of the rest are bands."""
+    out = {}
+    others = []
+    for v in s.dropna().unique():
+        if isinstance(v, dt.datetime) and v.time() == dt.time() or type(v) is dt.date:
+            out[v] = (v.day, v.month)
+        elif isinstance(v, str) and (m := _DAY_MONTH.match(v)):
+            out[v] = (int(m[1] or m[4]), MONTHS.index((m[2] or m[3]).lower()) + 1)
+        else:
+            others.append(v)
+    if not out or not others or len(out) > 12 or not all(isinstance(v, str) and _BAND.match(v) for v in others):
+        return None
+    back = {v: f"{min(pair)}-{max(pair)}" for v, pair in out.items()}
+    return s.map(lambda v: back.get(v, v), na_action="ignore"), list(dict.fromkeys(back.values()))
+
+
 def numbered_dates(name, s: pd.Series) -> pd.Series | None:
     """Dates held as numbers: 20260513, and Excel's own 46155 where the
     heading says that it is a date."""
@@ -706,6 +730,9 @@ def date_notes(told: dict[str, dict]) -> list[str]:
     if some := [f"“{n}”" for n, d in told.items() if d.get("numbered")]:
         out.append(f"{names(some)} held {'its' if len(some) == 1 else 'their'} dates as numbers, such as {next(d['numbered'] for d in told.values() if d.get('numbered'))}, and {'was' if len(some) == 1 else 'were'} read as dates.")
     for n, d in told.items():
+        if d.get("bands"):
+            one = len(d["bands"]) == 1
+            out.append(f"{_some(d['bands'])} in “{n}” had become {'a date' if one else 'dates'}, as Excel makes of a band such as 6-10. {'It was' if one else 'They were'} put back.")
         if d["lost"]:
             one = len(d["lost"]) == 1
             out.append(f"{_some(d['lost'])} in “{n}” {'is not a date' if one else 'are not dates'}, so {'it counts' if one else 'they count'} as missing.")

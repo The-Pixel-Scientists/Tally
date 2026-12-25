@@ -923,16 +923,30 @@ def maybe_dates(df: pd.DataFrame, told: dict[str, dict] | None = None) -> pd.Dat
                 if told is not None:
                     told[col] = {"way": "", "lost": [], "swap": False, "numbered": f"{s.dropna().iloc[0]:.0f}"}
             continue
-        if s.dtype == object and pd.api.types.infer_dtype(s, skipna=True) != "string":           # cells of more than one kind
+        inside = pd.api.types.infer_dtype(s, skipna=True) if s.dtype == object else "string"
+        if inside in ("datetime", "date", "datetime64"):
+            continue
+        if inside != "string":              # cells of more than one kind
             parsed, way, lost, turned = textfiles.sheet_dates(s)
             if parsed is not None:
                 out[col] = parsed
+            elif (bands := textfiles.bands_back(s)) is not None:
+                out[col] = bands[0]
+                if told is not None:
+                    told[col] = {"way": "", "lost": [], "swap": False, "bands": bands[1]}
+                continue
+            else:                           # kept as text, and a date with no time to it is not given one
+                out[col] = s.map(lambda v: v.date().isoformat() if isinstance(v, dt.datetime) and v.time() == dt.time() else v, na_action="ignore")
             if told is not None and (way or lost or turned):
                 told[col] = {"way": way, "lost": lost, "swap": False, "excel": turned}
             continue
         parsed, way, lost = textfiles.dates(s)
         if parsed is not None:
             out[col] = parsed
+        elif not way and (bands := textfiles.bands_back(s)) is not None:
+            out[col] = bands[0]
+            if told is not None:
+                told[col] = {"way": "", "lost": [], "swap": False, "bands": bands[1]}
         if told is not None and (way or lost):
             told[col] = {"way": way, "lost": lost, "swap": way == "either" and textfiles.could_be_swapped(parsed)}
     return out
