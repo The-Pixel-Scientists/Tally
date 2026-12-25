@@ -637,8 +637,8 @@ def test_ref_among_parties_is_a_party_and_no_reference(files):
 
 
 def test_budget_and_actual_are_added_up_side_by_side(files):
-    s = Study(files, pd.DataFrame({"Category": ["Staff", "Travel", "IT", "Rent", "Training"], "Budget (£)": [120000.0, 8000, 15000, 36000, 5000], "Actual (£)": [118400.0, 9650, 14100, 36000, 1200], "Used (%)": [99.0, 121, 94, 100, 24]}))
-    budget, actual, used = (v["name"] for v in s.meta["variables"][1:])
+    s = Study(files, pd.DataFrame({"Category": ["Staff", "Travel", "IT", "Rent", "Training"], "Budget (£)": [120000.0, 8000, 15000, 36000, 5000], "Actual (£)": [118400.0, 9650, 14100, 36000, 1200], "Used (%)": [99.0, 121, 94, 100, 24], "Variance": ["1,600", "(1,650)", "900", "0", "3,800"]}))
+    budget, actual, used = (v["name"] for v in s.meta["variables"][1:4])
     first = chooser.suggest_tried(s.files, s.meta, "repeated", {"measures": [budget, actual]})[0]
     assert first["procedure"] == "means" and first["slots"]["by"] == ["Category"]
     assert not chooser.cautions(s.files, s.meta, "repeated", {"measures": [budget, actual]})

@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from tally_engine import quality
-from tally_engine.datasets import best_spelling
+from tally_engine.datasets import best_spelling, read_upload
 from tally_engine.ratings import in_order
 
 
@@ -49,3 +49,10 @@ def test_a_mark_that_was_never_given_is_a_gap():
 def test_plant_cover_runs_from_a_trace_up():
     assert in_order(("25", "+", "5", "<1", "10")).steps == ("+", "<1", "5", "10", "25")
     assert in_order(("3", "r", "+", "1", "2")).steps == ("r", "+", "1", "2", "3") and in_order(("+", "x", "1")) is None
+
+
+def test_money_out_in_brackets_opens_as_a_number(tmp_path):
+    path = tmp_path / "budget.csv"
+    path.write_text('Line,Left\nStaff,"1,600"\nTravel,"(1,650)"\nIT,900\nRent,0\n', encoding="utf-8")
+    df = read_upload(str(path), "budget.csv")[0]
+    assert df["Left"].tolist() == [1600.0, -1650.0, 900.0, 0.0]

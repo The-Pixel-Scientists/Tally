@@ -269,8 +269,8 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
         sure = sure or bool(_SURE.search(a))
         read[a] = float(got["n"].replace(",", "")) * (-1 if got.get("out") or (got["less"] or got.get("also") or "+") != "+" else 1)
     parted = [a for a in read if "," in a]
-    # 12,400 beside 3,100 and 868 in a short table; 1,234 may be one and a bit, which the data check asks about where there are three or more
-    sure = sure or commas_part and (len(parted) >= 8 or len(parted) >= 2 and len(have) <= A_SHORT_TABLE and (len(have) == 2 or any(re.search(r"\d\d,", a) for a in parted)))
+    # 12,400 or (1,650) beside 3,100 and 868 in a short table; 1,234 may be one and a bit, which the data check asks about where there are three or more
+    sure = sure or commas_part and (len(parted) >= 8 or len(parted) >= 2 and len(have) <= A_SHORT_TABLE and (len(have) == 2 or any(re.search(r"\d\d,|\(", a) for a in parted)))
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
     if "," not in "".join(read) and way is _THOUSANDS:

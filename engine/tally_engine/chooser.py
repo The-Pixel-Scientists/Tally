@@ -1936,6 +1936,8 @@ def each_added_up(found: list[dict], meta: dict, slots: dict) -> None:
     variables, rows = {v["name"]: v for v in meta.get("variables", [])}, int(meta.get("rows") or 0)
     names = [n for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables]
     called = [v for v in variables.values() if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == rows]
+    if len(called) > 1 and called[0] is next(iter(variables.values())):          # the headings come first, and a column of notes or of (1,650) after them
+        called = called[:1]
     if as_list(slots.get("groups")) or not 2 <= len(names) <= 8 or not 2 <= rows <= 40 or design_of_file(meta)["weight"] or len(called) != 1 or any(p.search(f"{called[0]['name']} {called[0].get('label') or ''}".replace("_", " ")) for p in (_SOMEBODY, WHO)):
         return
     if not all(adds_up(variables[n]) or _PLANNED.search(n.replace("_", " ")) and variables[n]["type"] == "number" for n in names):
