@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from functools import lru_cache
 
@@ -114,10 +114,11 @@ _STEPPED = re.compile(r"^(\d{1,2})([-=+])?$")
 _ROMAN = re.compile(r"^(?:([a-z]+) )?(x|ix|iv|v?i{0,3})([a-d])?$")
 
 _NUMBERED = re.compile(r"^(\d+)(?:\s*[-–—.:)=(\[]\s*|\s+)(?=[^\W\d])(.+?)[)\]]?$")
-_AMOUNT = r"[£$€]?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m|%)?"
-_UNIT = r"(?:\s*(?:years?|yrs?|months?|weeks?|days?|hours?|minutes?|mins?|people|employees|staff|times?|miles?|km|old|of age|a (?:year|month|week|day)|per (?:year|month|week|day)))*"
-_UNDER = re.compile(rf"^(?:under|less than|fewer than|below|up to|younger than)\s*{_AMOUNT}{_UNIT}$|^{_AMOUNT}{_UNIT}\s*(?:or|and) (?:under|less|fewer|below|younger){_UNIT}$")
-_OVER = re.compile(rf"^(?:over|more than|above|older than|at least)\s*{_AMOUNT}{_UNIT}$|^{_AMOUNT}{_UNIT}\s*(?:\+|plus|(?:or|and) (?:over|more|older|above|up)){_UNIT}$")
+_AMOUNT = r"[£$€]?\s*(-?\d[\d,]*(?:\.\d+)?)\s*(k|m|%)?"
+_MEASURED = r"kg|mg|g|lbs?|oz|tonnes?|ml|cl|l|litres?|cm|mm|metres?|acres?|hectares?|ha|mph"
+_UNIT = r"(?:\s*(?:" + _MEASURED + r"|years?|yrs?|months?|weeks?|days?|hours?|minutes?|mins?|people|employees|staff|times?|miles?|km|points?|items?|units?|drinks?|portions?|cigarettes?|child|children|rooms?|beds?|visits?|old|of age|a (?:year|month|week|day)|per (?:year|month|week|day)))*"
+_UNDER = re.compile(rf"^(?:<\s?=?|=<|≤|under|less than|fewer than|below|up to|younger than)\s*{_AMOUNT}{_UNIT}$|^{_AMOUNT}{_UNIT}\s*(?:or|and|&) (?:under|less|fewer|below|younger){_UNIT}$")
+_OVER = re.compile(rf"^(?:>\s?=?|=>|≥|over|more than|above|older than|at least)\s*{_AMOUNT}{_UNIT}$|^{_AMOUNT}{_UNIT}\s*(?:\+|plus|(?:or|and|&) (?:over|more|older|above|up)){_UNIT}$")
 _BAND = re.compile(rf"^{_AMOUNT}{_UNIT}\s*(?:-|–|—|to)\s*{_AMOUNT}{_UNIT}$")
 _POINT = re.compile(rf"^{_AMOUNT}{_UNIT}$")
 _NOUGHT = ("none", "never", "nothing")
@@ -144,7 +145,7 @@ def _plain(word: str) -> str:
 _TIMES = {"year": 365.25, "yr": 365.25, "month": 365.25 / 12, "week": 7.0, "day": 1.0, "hour": 1 / 24, "min": 1 / 1440}       # in days
 _RATE = re.compile(r"\b(?:a|per) (year|month|week|day)\b")
 _TIME = re.compile(r"\b(year|yr|month|week|day|hour|min)(?:ute)?s?\b(?! old)")
-_KIND = re.compile(r"[£$€]|\bmiles?\b|\bkm\b")
+_KIND = re.compile(rf"[£$€]|\bmiles?\b|\bkm\b|(?<![a-z])(?:{_MEASURED})\b")
 
 
 _FIGURES = {**{w: i for i, w in enumerate(("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"))}, "once": 1, "twice": 2}
@@ -182,14 +183,36 @@ def _in_units(words: list[str]) -> dict[str, float] | None:
     return {w: _TIMES.get(u, 1.0) for w, u in first.items()}
 
 
+_FIRST = {"under", "less", "fewer", "below", "up", "younger", "over", "more", "above", "older", "at", "about"}
+_LAST = {"under", "less", "fewer", "below", "younger", "over", "more", "older", "above", "up", "plus"}
+_CUT = re.compile(r"[\[(]\s*(-?inf|-?\d[\d.]*(?:e[-+]?\d+)?)\s*,\s*(\+?inf|-?\d[\d.]*(?:e[-+]?\d+)?)\s*[\])]", re.I)
+
+
+def _cut(words: list[str]) -> dict[str, float] | None:
+    """(0,10] and (10,20], as R and pandas name the bands they cut."""
+    found = {w: _CUT.fullmatch(w.strip()) for w in words}
+    try:
+        return {w: float(m[1]) for w, m in found.items()} if all(found.values()) and len({float(m[1]) for m in found.values()}) == len(words) else None
+    except ValueError:
+        return None
+
+
 def _bands(words: list[str]) -> dict[str, float] | None:
     """Bands of a number by where they begin: "Under 18" before "18 to 24"."""
     by = _in_units(words)
     if by is None:
         return None
     out, ranges, back, kinds = {}, False, False, {}
+    said = {w: _said(w) for w in words}
+    led = {re.split(r"[\s:]+", s, maxsplit=1)[0] for s in said.values()}           # ESR < 20 and ESR > 20
+    if len(led) == 1 and (first := next(iter(led))).isalpha() and first not in _FIRST:
+        said = {w: s[len(first):].lstrip(" :") for w, s in said.items()}
+    last = {s.rsplit(" ", 1)[-1] for s in said.values()}                            # 1 to 4 GCSEs and 5 or more GCSEs
+    fits = lambda s: s in _NOUGHT or any(p.match(s) for p in (_UNDER, _OVER, _BAND, _POINT))
+    if len(words) > 1 and len(last) == 1 and not all(map(fits, said.values())) and (one := next(iter(last))).isalpha() and one not in _LAST and all(" " in s for s in said.values()):
+        said = {w: s.rsplit(" ", 1)[0].rstrip() for w, s in said.items()}
     for w in words:
-        s = _said(w)
+        s = said[w]
         if m := _UNDER.match(s):
             out[w] = _size(m, 1 if m.group(1) else 3) * by[w] - 0.5 * min(by[w], 1)
             kinds[w] = "under"
@@ -211,7 +234,7 @@ def _bands(words: list[str]) -> dict[str, float] | None:
             return None
     # "Under" begins below every band and "over" above them. Where a k left out says otherwise, the words do not say their order.
     at = lambda kind: [out[w] for w, k in kinds.items() if k == kind]
-    if at("band") and (max(at("under"), default=-1.0) > min(at("band")) or min(at("over"), default=float("inf")) < max(at("band"))):
+    if at("band") and (max(at("under"), default=float("-inf")) > min(at("band")) or min(at("over"), default=float("inf")) < max(at("band"))):
         return None
     if back and len(set(out.values())) < len(out):          # 2023-01 and 2023-02 are months; 1960-64 and 1965-69 are bands
         return None
@@ -465,7 +488,7 @@ def _order(words: tuple[str, ...]) -> Order | None:
         aside = [w for w in steps if HAS_NOT.search(_plain(w))]
         if len(aside) == 1 and len(steps) > 3 and _named(steps) is None and _named(rest := [w for w in steps if w not in aside]):
             beside, steps = tuple(sorted((*beside, *aside))), rest
-        bands = _bands(steps)
+        bands = _bands(steps) or _cut(steps)
         at = bands or _numbered(steps) or _named(steps) or how_often(steps)
         if at is None:
             at = bands = how_long_ago(steps)
@@ -495,7 +518,12 @@ def in_order(words) -> Order | None:
     for w in sorted(words):
         if w.strip():
             groups.setdefault(text_key(w), []).append(w)
-    found = _order(tuple(sorted(g[0] for g in groups.values())))
+    firsts = tuple(sorted(g[0] for g in groups.values()))
+    found = _order(firsts)
+    if found is None and any(w.rstrip().endswith(")") for w in firsts):             # Low (0-3) and High (7-10): by what stands before the brackets
+        bare = {re.sub(r"\s*\([^()]*\)\s*$", "", w).strip(): w for w in firsts}
+        if len(bare) == len(firsts) and "" not in bare and (found := _order(tuple(sorted(bare)))):
+            found = replace(found, steps=tuple(bare[w] for w in found.steps), beside=tuple(bare[w] for w in found.beside))
     if found is None:
         return None
     spread = lambda some: tuple(w for s in some for w in groups[text_key(s)])
