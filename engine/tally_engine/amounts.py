@@ -227,6 +227,27 @@ def _money(answers: list[str]):
     return {a: (-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, ""
 
 
+_FAR = re.compile(r"\b(distance|dist|how far|race|run|ran|walked|cycled|ride|swum)\b", re.I)
+_KILOMETRES = re.compile(r"^(\d+(?:\.\d+)?)\s?k$", re.I)
+_PACE = re.compile(r"^(\d{1,2}):([0-5]\d)\s*(?:(?:min(?:ute)?s?)?\s*(?:/|per|a)\s*(km|k|kilometre|mi|mile|100 ?m|500 ?m))?$", re.I)
+_PACED = re.compile(r"\b(pace|splits?|laps?)\b", re.I)
+_EACH_OF = {"km": "km", "k": "km", "kilometre": "km", "mi": "mile", "mile": "mile"}
+
+
+def _kilometres(answers: list[str]):
+    """10k is ten kilometres under Distance, and not ten thousand."""
+    return {a: float(m[1]) for a in answers if (m := _KILOMETRES.match(a))}, "km"
+
+
+def _pace(answers: list[str]):
+    """5:36/km in minutes, and 5:36 by itself under Pace, which is no time of day."""
+    found = {a: m for a in answers if (m := _PACE.match(a))}
+    each = {_EACH_OF.get(m[3].lower(), m[3].replace(" ", "")) for m in found.values() if m[3]}
+    if len(each) > 1:                        # some to the mile and some to the kilometre
+        return None
+    return {a: int(m[1]) + int(m[2]) / 60 for a, m in found.items()}, f"minutes per {each.pop()}" if each else "minutes"
+
+
 def _two_units(answers: list[str]):
     """5'11" in inches and 11 st 4 lb in pounds."""
     for form, size, unit, sure in ((_FEET, 12, "inches", re.compile(r"\"|”|″|''|ft|feet|in", re.I)), (_STONES, 14, "pounds", re.compile(r"stone|lb|pound", re.I))):
@@ -312,6 +333,10 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if not any(c.isdigit() or c in "★⭐🌟" for a in plain[:50] for c in a):
         return None
     ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit)
+    if _FAR.search(label):
+        ways = (_kilometres, *(w for w in ways if w is not _money))
+    if _PACED.search(label) or any(re.search(r":\d\d\s*(min\w*)?\s*(/|per)", a) for a in plain[:20]):
+        ways = (_pace, *(w for w in ways if w is not _clock))
     if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
         some = plain[:: len(plain) // LOOK]
         if (first := _read_by(ways, some, label)) is None or len(first[1]) < len(some) / 2:
