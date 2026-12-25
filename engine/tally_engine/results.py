@@ -146,6 +146,11 @@ def fmt_effect(v, d: int = 2, about: float = 0.0, small: float | None = None) ->
 COUNT_WHOLE_FROM = 100      # a weighted count this large is written whole: a tenth of a person in 2,311,442,019.7 says nothing
 
 
+def of_which(figure: str, label: str) -> str:
+    """3.20 (Before), and 0.67 for VA before (logMAR), whose label has brackets of its own."""
+    return f"{figure} for {label}" if "(" in label else f"{figure} ({label})"
+
+
 def fmt_n(v) -> str:
     """A count in a sentence. A weighted count is rarely whole: under
     COUNT_WHOLE_FROM it keeps one decimal place (a weighted 12.4 cases is

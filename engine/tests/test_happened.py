@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from tally_engine import chooser
+from tally_engine.datasets import Problem
 from tally_engine.happened import answered_of, control_of, happened_of, told_of, treated_of, yes_of
 
 
@@ -87,3 +88,13 @@ def test_what_became_of_them_is_told_for_each_group(study):
     assert first("Department", left) == first(left, "Department") == {"rows": [left], "cols": ["Department"]}
     assert first("Fixed", "Home") == {"rows": ["Home"], "cols": ["Fixed"]}
     assert first("Department", "Fixed") == {"rows": ["Department"], "cols": ["Fixed"]}, "in the order they were picked"
+
+
+def test_a_time_below_zero_says_how_many_and_why(study):
+    r = np.random.default_rng(4)
+    time = r.integers(1, 60, 60).astype(float)
+    time[[3, 9]] = [-4, -12]
+    s = study(pd.DataFrame({"Months": time, "Outcome": r.choice(["Died", "Survived"], 60), "Age": r.integers(30, 80, 60).astype(float)}))
+    for run in (lambda: s.run("kaplan_meier", time=["Months"], event=["Outcome"]), lambda: s.run("cox", time=["Months"], event=["Outcome"], covariates=["Age"])):
+        with pytest.raises(Problem, match="below zero for 2 cases, down to -12.*before the start.*leave them out"):
+            run()

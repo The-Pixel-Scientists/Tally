@@ -165,6 +165,16 @@ as what to compare by, and Tally offers its beginning: the postcode area (or the
 district, where nearly all are in one area), the email provider, or the letters HR.
 **Change**, **Variables**, **Groups from how a code begins** does the same.
 
+Some amounts are written in codes of their own, and the data check offers to read them:
+
+| Typed | Read as |
+| --- | --- |
+| £95 pn, £20 pp, £550 pcm | the amount, with "a night" or whatever it is in the label |
+| 1155kJ / 276kcal, 5 miles (8 km) | one of the two, as both say the same amount |
+| 6/12, 20/40 or CF, for how well an eye sees | logMAR, which can be averaged: 0 is 6/6, and more is worse |
+| 9 to 1 and U at GCSE | the grade, with U as 0. X, for somebody who was not there, is missing |
+| 7-6 in combined science | 6.5, halfway between the two grades |
+
 ### Before and after, with a row for each time
 
 To compare the same people at two times, a test wants one row for each person,

@@ -11,6 +11,7 @@ column is written the same way.
 from __future__ import annotations
 
 import itertools
+import math
 import re
 import statistics
 
@@ -33,7 +34,10 @@ _CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
 _MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
 _SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
 _OUT_OF = re.compile(rf"^{_N}\s*(?:/|(?:out )?of)\s*{_N}$", re.I)
-_EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|/) ?(?:year|yr)|annually", "a month": r"pcm|(?:per|a|/) ?(?:calendar )?month", "a week": r"pw|(?:per|a|/) ?(?:week|wk)", "an hour": r"p/?h|(?:per|an|/) ?(?:hour|hr)"}
+# "a month" is "1 month" by the time it gets here (times_as_figures)
+_EVERY = {"a year": r"p\.?a\.?|per annum|(?:per|a|1|/) ?(?:year|yr)|annually", "a month": r"pcm|p/m|(?:per|a|1|/) ?(?:calendar )?(?:month|mth|mo)", "a week": r"pw|(?:per|a|1|/) ?(?:week|wk)", "an hour": r"p/?h|(?:per|an|1|/) ?(?:hour|hr)",
+          "a day": r"p/?d|(?:per|a|1|/) ?day", "a night": r"p/?n|(?:per|a|1|/) ?night", "a person": r"p/?p|(?:per|a|1|/) ?(?:person|head)", "a person a night": r"pppn", "each": r"each|ea\.?"}
+_WITH_A_SIGN = {"a day", "a night", "a person", "a person a night", "each"}          # 1,200 pp is a book's pages, and 5 a day is how often
 _MONEY = re.compile(rf"^(-?)([£$€]?)\s*{_N}\s*(k|m|mn|b|bn|thousand|million|billion)?(?:\s*({'|'.join(_EVERY.values())}))?$", re.I)
 _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)\s*(?:\"|”|″|''|’’|ins?\.?|inch(?:es)?)?)?$", re.I)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
@@ -510,6 +514,8 @@ def _money(answers: list[str]):
     every = {next(each for each, said in _EVERY.items() if re.fullmatch(said, m[5], re.I)) for m in found.values() if m[5]}
     if len(every) > 1 or not ends and not every:
         return None
+    if every & _WITH_A_SIGN and not all(m[2] for m in found.values() if m[5]):
+        return None
     if not any(m[2] for m in found.values()) and (ends & {"m", "b"} or every and max(_number(m[3]) for m in found.values()) < 1000):          # 3 a week is how often
         return None
     return {a: (-1 if m[1] else 1) * _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, every.pop() if every else ""
@@ -558,6 +564,65 @@ def _same_ending(answers: list[str]):
     found = {a: m for a in answers if (m := _THE_SAME_END.match(a))}
     ends = {m[3].lower(): m[3] for m in found.values()}
     return ({a: _number(m[1]) for a, m in found.items()}, f"% {next(iter(ends.values()))}") if len(ends) == 1 else None
+
+
+_BOTH_WAYS = re.compile(rf"^(-?){_N}\s?([a-z°][a-z° ]{{0,14}}?)\s*[/|(,;=]\s*(-?){_N}\s?([a-z°][a-z° ]{{0,14}}?)\s*\)?$", re.I)
+_RATHER = ("kcal", "kg", "km", "cm", "°c", "ml", "l", "g", "m", "c")
+
+
+def _both_ways(answers: list[str]):
+    """1046kJ / 250kcal and 5 miles (8 km): one amount said in two units, as
+    the second goes up in step with the first. In the metric one, or kcal."""
+    found = {a: m for a in answers if (m := _BOTH_WAYS.match(a))}
+    units = {(m[3].lower().strip(), m[6].lower().strip()) for m in found.values()}
+    if len(found) < FEWEST or len(units) != 1 or len({*next(iter(units))}) < 2:
+        return None
+    first, second = ({a: (-1 if m[at] else 1) * _number(m[at + 1]) for a, m in found.items()} for at in (1, 4))
+    one, two = next(iter(units))
+    if {one[-1:], two[-1:]} == {"f", "c"}:
+        hot, cold = (first, second) if one[-1] == "f" else (second, first)
+        in_step = [abs((hot[a] - 32) / 1.8 - cold[a]) <= 0.8 for a in found]
+    else:
+        times = sorted(second[a] / first[a] for a in found if first[a])
+        if not times or 0.99 < times[len(times) // 2] < 1.01:
+            return None
+        middle = times[len(times) // 2]
+        in_step = [abs(second[a] - middle * first[a]) <= max(0.06 * abs(second[a]), 1 if second[a] == int(second[a]) else 0.1) for a in found]
+    if sum(in_step) < 0.9 * len(found) or len(set(first.values())) < FEWEST:
+        return None
+    rather = lambda unit: _RATHER.index(unit) if unit in _RATHER else len(_RATHER)
+    a_way, at = (first, 3) if rather(one) < rather(two) else (second, 6)
+    said = next(iter(found.values()))[at].strip()
+    return a_way, "°C" if said.lower() in ("c", "°c") else said
+
+
+# How well an eye sees: 6/12 reads at 6 metres what others read at 12, and 20/40 is the same in feet.
+_ACUITY = re.compile(r"^(6|20)/(\d{1,3}(?:\.\d)?)\s?(?:([-+])\s?([1-5])?)?$")
+_LINES = {6: {3, 4, 4.8, 5, 6, 7.5, 7.6, 9, 9.5, 12, 15, 18, 19, 24, 30, 36, 38, 48, 60, 75, 95, 120}, 20: {10, 12, 12.5, 15, 16, 20, 25, 30, 32, 40, 50, 60, 63, 70, 80, 100, 125, 150, 160, 200, 250, 300, 320, 400}}
+_SEEN_NEAR = {"cf": 1.9, "counting fingers": 1.9, "count fingers": 1.9, "hm": 2.3, "hand movements": 2.3, "hand movement": 2.3, "hand motion": 2.3}
+_OF_AN_EYE = re.compile(r"\b(va|bcva|ucva|visual acuity|acuity|snellen|vision)\b", re.I)
+
+
+def _acuity(answers: list[str], label: str):
+    """6/6, 6/12 and CF as logMAR, which can be averaged: 0 is 6/6, and more
+    is worse. A letter more or fewer (6/9+2) is 0.02."""
+    found = {a: m for a in answers if (m := _ACUITY.match(a)) and float(m[2]) in _LINES[int(m[1])]}
+    if len({m[1] for m in found.values()}) != 1 or len({m[2] for m in found.values()}) < (2 if _OF_AN_EYE.search(label) else 4) or len(found) < 0.6 * len(answers):
+        return None
+    letters = lambda m: 0.02 * int(m[4] or 1) * (1 if m[3] == "-" else -1) if m[3] else 0.0
+    out = {a: round(math.log10(float(m[2]) / int(m[1])) + letters(m), 2) + 0.0 for a, m in found.items()}
+    return out | {a: _SEEN_NEAR[a.lower().rstrip(".")] for a in answers if a.lower().rstrip(".") in _SEEN_NEAR}, "logMAR"
+
+
+_TWO_GRADES = re.compile(r"^([1-9])\s?-\s?([1-9])$")
+
+
+def _two_grades(answers: list[str]):
+    """7-6 and 5-5, the two grades a GCSE in combined science is given: halfway between them."""
+    found = {a: (int(m[1]), int(m[2])) for a in answers if (m := _TWO_GRADES.match(a))}
+    if len(found) < 5 or not all(0 <= a - b <= 1 for a, b in found.values()) or not any(a == b for a, b in found.values()):
+        return None
+    return {a: (x + y) / 2 for a, (x, y) in found.items()} | {a: 0.0 for a in answers if a.upper() in ("U", "U-U", "UU")}, ""
 
 
 _FAR = re.compile(r"\b(distance|dist|how far|race|run|ran|walked|cycled|ride|swum)\b", re.I)
@@ -808,6 +873,8 @@ def _with_bare(table: dict[str, float], unit: str, plain: list[str], label: str)
 
 def a_guess(said: str) -> bool:
     """Whether what near made of it is as near as can be: 10-15 units, 20+ hours, about 6 miles. Not 9:00-17:30."""
+    if (m := _TWO_GRADES.match(said)) and m[1] >= m[2]:                     # 7-6, two grades
+        return False
     return bool(re.search(r"\d\s?(?:[-\u2013\u2014]|to|or|and)\s?\d|\d\s?\+|\d.* (?:or|and) (?:more|over)$|^\W*(?:about|abt|approx|around|roughly|over|more than|at least|nearly|almost)\b", said, re.I)) and not re.search(r":\d|\d\s?[ap]\.?m", said, re.I)
 
 
@@ -870,7 +937,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, lambda some: _degrees(some, label))
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _on_earth, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit, _unlike, _ten_to, _same_ending, _both_ways, _two_grades, lambda some: _degrees(some, label), lambda some: _acuity(some, label))
     # What it cost to run a thing, and what a run raised, are in money: 10k is ten thousand there.
     if _FAR.search(label) and not FOR_MONEY.search(label) and not any(c in a for a in plain for c in "£$€"):
         ways = (_kilometres, *(w for w in ways if w is not _money))

@@ -232,15 +232,18 @@ def _in_codes(have: pd.Series) -> dict | None:
     return {a: float(n.replace(",", "")) for a, (_, n) in read.items()} | {"": signs.pop()}
 
 
+A_SHORT_TABLE = 12          # rows: the visitors and sales of two versions of a page
+
+
 def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
     """A column of words that are all figures typed one way (£1,341.03, +24%
     or 12,500, and (300) for 300 below nought), as numbers, with the sign they had. None for any other, and
     where a comma could be a decimal one, which the data check asks about.
     In a file whose own columns are parted by commas (commas_part), eight
-    figures that all have three after the comma will do: decimals would have
-    some with fewer. That is a guess, and read_figures says so."""
+    figures that all have three after the comma will do, or two in a short
+    table: decimals would have some with fewer. That is a guess, and read_figures says so."""
     have = s.dropna()
-    if len(have) < 3 or not isinstance(have.iloc[0], str):
+    if len(have) < 2 or not isinstance(have.iloc[0], str):
         return None
     first = have.iloc[0].strip()
     if _NOUGHT.fullmatch(first):
@@ -265,7 +268,9 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
         signs.add(got.get("sign") or "")
         sure = sure or bool(_SURE.search(a))
         read[a] = float(got["n"].replace(",", "")) * (-1 if got.get("out") or (got["less"] or got.get("also") or "+") != "+" else 1)
-    sure = sure or sum("," in a for a in read) >= 8 and commas_part
+    parted = [a for a in read if "," in a]
+    # 10,234 and 10,198 in a short table; 1,234 may be one and a bit, which the data check asks about where there are three or more
+    sure = sure or commas_part and (len(parted) >= 8 or len(parted) >= 2 and len(have) <= A_SHORT_TABLE and (len(have) == 2 or all(re.search(r"\d\d,", a) for a in parted)))
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
     if "," not in "".join(read) and way is _THOUSANDS:

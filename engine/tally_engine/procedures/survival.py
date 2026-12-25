@@ -115,6 +115,12 @@ def in_time(ctx, name: str):
     return long, lambda x: f"After {long(x)}"
 
 
+def none_below_zero(ctx, name: str, time) -> None:
+    if n := int((time < 0).sum()):
+        raise Problem(f"{ctx.short(name)} is below zero for {n:,} {'case' if n == 1 else 'cases'}, down to {np.min(time):,g}. A time is counted from the start, so check {'its' if n == 1 else 'their'} dates: "
+                      f"the end may be before the start, or the two the wrong way round. Or leave {"it" if n == 1 else "them"} out with a filter.")
+
+
 @procedure(
     "kaplan_meier", "survival", "Kaplan-Meier survival", "How long until an event happens, and does that differ between groups?",
     slots=[TIME, EVENT, Slot("by", "Groups to compare", **CAT, min=0, most=12)],
@@ -128,8 +134,7 @@ def kaplan_meier_proc(ctx, slots, o):
     res = Result("Kaplan-Meier survival")
     df = ctx.frame([t_name, e_name] + ([by] if by else []), numeric=[t_name])
     time = df[t_name].to_numpy(dtype="float64")
-    if np.any(time < 0):
-        raise Problem(f"{ctx.short(t_name)} has times below zero.")
+    none_below_zero(ctx, t_name, time)
     event, happened = event_flags(ctx, df, e_name, o["happened"])
     if event.sum() == 0:
         raise Problem("The event never happens among the cases used, so there is nothing to estimate.")
@@ -224,8 +229,7 @@ def cox(ctx, slots, o):
     res = Result("Cox regression")
     df = ctx.frame([t_name, e_name] + covs + factors, numeric=[t_name] + covs)
     time = df[t_name].to_numpy(dtype="float64")
-    if np.any(time < 0):
-        raise Problem(f"{ctx.short(t_name)} has times below zero.")
+    none_below_zero(ctx, t_name, time)
     event, happened = event_flags(ctx, df, e_name, o["happened"])
     n, ev = len(df), int(event.sum())
     d = build_design(ctx, df, factors=factors, covariates=covs)

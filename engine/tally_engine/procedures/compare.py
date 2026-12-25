@@ -14,7 +14,7 @@ from .. import survey
 from ..datasets import Problem
 from ..ratings import calendar, in_order
 from ..models import build_design, emm, fit_ols, made_of_the_rest, must_leave_some, must_vary, pairwise
-from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, col, diverging_chart, dot_chart, estimation_chart, group_letters, fmt_n, fmt_num, fmt_p, in_a_line, in_step, line_chart, listed, of_which, significant, size_word, slope_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure, studentized
 from .describe import describe_numbers, scale_words, small_base_notice, weights_note
 
@@ -433,7 +433,7 @@ def ttest_paired(ctx, slots, o):
     up, down = int((diff < 0).sum()), int((diff > 0).sum())
     first, second = ctx.short_pair(a, b)
     fig = in_step([da["sd"], db["sd"]], [da["mean"], db["mean"]])
-    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {fig(da['mean'])} ({first}) to {fig(db['mean'])} ({second}): "
+    res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {of_which(fig(da['mean']), first)} to {of_which(fig(db['mean']), second)}: "
               f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fig(da['mean'])}, SD = {fig(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fig(db['mean'])}, SD = {fig(db['sd'])}), "
@@ -939,7 +939,7 @@ def anova_repeated(ctx, slots, o):
     fig = in_step(Y.std(axis=0, ddof=1), means)
     low, high = int(means.argmin()), int(means.argmax())
     steady = {low, high} == {0, k - 1} or low == high       # otherwise it rose and fell, and the two ends say nothing of that
-    plain = (f"For the same {fmt_n(n)} cases, the average went from {fig(means[0])} ({labels[0]}) to {fig(means[-1])} ({labels[-1]})" + (f" across {k} occasions" if k > 2 else "") if steady else
+    plain = (f"For the same {fmt_n(n)} cases, the average went from {of_which(fig(means[0]), labels[0])} to {of_which(fig(means[-1]), labels[-1])}" + (f" across {k} occasions" if k > 2 else "") if steady else
              f"For the same {fmt_n(n)} cases over {k} occasions, the average was lowest at {fig(means[low])} ({labels[low]}) and highest at {fig(means[high])} ({labels[high]})")
     plain += f". {chance(p_time, 'change' if steady else 'difference')}"
     if bname:

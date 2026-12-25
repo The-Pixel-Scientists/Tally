@@ -83,7 +83,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "none|nil|no harm;negligible|insignificant|trivial;minor|slight;moderate|medium|significant;major|serious;severe|critical;catastrophic|extreme|fatal",
     "rare|remote|very unlikely|highly unlikely;unlikely;possible|occasional;likely|probable;almost certain|very likely|highly likely|certain|frequent",
     "fail|failed|ungraded|unclassified|refer;pass|passed;merit|credit;distinction;distinction*|starred distinction|high distinction",
-    "inadequate|special measures;requires improvement|satisfactory;good;outstanding",
+    "inadequate|special measures;requires improvement|satisfactory|ri;good;outstanding",
     "well below|well below expected|pre-key stage;below|below expected|working below|working towards|working towards expected|towards|emerging|developing;expected|at expected|as expected|at|met|meeting|secure|working at;"
     "above|above expected|working above|exceeding|exceeded|greater depth|mastered;well above|well above expected",
     "unskilled;semi-skilled|semi skilled|partly skilled;skilled;highly skilled",

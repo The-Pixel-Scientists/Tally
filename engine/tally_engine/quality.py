@@ -238,7 +238,7 @@ _BEDROOMS = re.compile(r"(?<![a-z])(bed(room)?s?|br|bdrms?)(?![a-z])", re.I)
 
 def words_for_nought(answers, about: str = "") -> set[str]:
     """Free among £2.50 and £3.00, E or Even among -4 and +3 to par, and a
-    Studio among flats with 1 and 2 bedrooms: answers that are nought."""
+    Studio among flats with 1 and 2 bedrooms, U among grades from 9 to 1: answers that are nought."""
     said = list(map(str, answers))
     figures = [a for a in said if _as_number(a) is not None]
     if len(figures) < 2:
@@ -250,6 +250,10 @@ def words_for_nought(answers, about: str = "") -> set[str]:
         out |= {a for a in said if text_key(a) in ("oos", "out of stock", "sold out")}
     if _BEDROOMS.search(about):
         out |= {a for a in said if text_key(a) in ("studio", "bedsit", "studio flat", "studio apartment")}
+    if any(a.strip().upper() == "U" for a in said):                         # ungraded, beside a GCSE's 9 to 1
+        grades = {_as_number(a) for a in figures}
+        if len(grades) >= 5 and max(grades) >= 7 and grades <= set(range(1, 10)):
+            out |= {a for a in said if a.strip().upper() == "U"}
     return out
 
 
@@ -850,7 +854,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                                     "note": (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")
                                     + (f", and the {_n(sum(n for x, n in zip(spell, cases) if x in some), 'case')} like {_show(some[0])} as near as can be" if (some := [x for x in as_read if amounts.a_guess(x)]) else "")
                                     + (f", and {_show(bare[0])} with no unit as {_show(round(read[0][bare[0]], 2))}" if (bare := [spell[i] for i in real_at if nums[i] and spell[i] in read[0] and abs(read[0][spell[i]] - nums[i]) > 1e-9]) else "")})
-            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if how_many or amounts.in_units_of_time(about) else 10)
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if how_many or amounts.in_units_of_time(about) or "U" in free else 10)
                                                 or ok / real >= 0.5 and all(i in no_figure for i in real_at if nums[i] is None)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))

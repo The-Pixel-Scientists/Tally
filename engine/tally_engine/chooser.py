@@ -2008,12 +2008,15 @@ def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str,
                 if held := ticks.so_many(list(cells.index)):
                     if r["id"] in GROUP_ROLES:
                         continue                        # 2 adults, 1 child is a kind of household to go by
-                    each = list(ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})["known"])
-                    many = r.get("max") is None
+                    made = ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})["known"]
+                    each, many = list(made), r.get("max") is None
+                    have = {x.get("label"): x["name"] for x in variables.values() if x["type"] == "number"}
+                    if there := all(k["label"] in have for k in made.values()):                 # made already, by the data check
+                        each = [have[k["label"]] for k in made.values()]
                     return {"kind": "counted_in_words", "variable": n,
                             "text": f"{v.get('label') or n} says how many there are of several things in one cell, such as “{next(c for c, h in held[0].items() if len(h) > 1)}”, so it cannot be averaged. "
-                                    + ("With a number for each, and one for all of them together, it can." if many else "With a number for each, it can. Tally starts with how many there are in all, and the others are under Variables."),
-                            "fix": {"op": "split_answers", "vars": [n]}, "fix_label": "Make a number for each",
+                                    + ("The numbers made from it can." if there else "With a number for each, and one for all of them together, it can." if many else "With a number for each, it can. Tally starts with how many there are in all, and the others are under Variables."),
+                            **({} if there else {"fix": {"op": "split_answers", "vars": [n]}}), "fix_label": "Use the numbers made from it" if there else "Make a number for each",
                             "fills": {r["id"]: [x for g in given for x in (each if g == n else [g])] if many else [each[-1] if g == n else g for g in given]}}
                 between = ticks.separator_in(list(cells.index), [int(x) for x in cells])
                 if between is None:

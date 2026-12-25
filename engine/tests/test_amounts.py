@@ -631,3 +631,30 @@ def test_the_two_halves_of_n_and_percent_are_named_by_their_heading():
     assert [one_of_the_two("Drug n (%)", w) for w in ("number", "percent")] == ["Drug n", "Drug (%)"]
     assert [one_of_the_two("Age mean (SD)", w) for w in ("figure", "bracketed")] == ["Age mean", "Age SD"]
     assert one_of_the_two("Rating", "reviews") == "Rating (reviews)"
+
+
+@pytest.mark.parametrize("label,said,want,unit", [
+    ("Rate", ["£95 pn", "£110/night", "£140 per night"], [95, 110, 140], "a night"),
+    ("Cost", ["£20 pp", "£25 pp", "£30 per person"], [20, 25, 30], "a person"),
+    ("Rent", ["£1,550 a month", "£610/mo", "£700 pcm"], [1550, 610, 700], "a month"),
+    ("Energy", ["1155kJ / 276kcal", "653kJ / 156kcal", "1540kJ / 368kcal"], [276, 156, 368], "kcal"),
+    ("Route", ["5 miles (8 km)", "10 miles (16.1 km)", "3 miles (4.8 km)"], [8, 16.1, 4.8], "km"),
+    ("Temp", ["98.6F / 37C", "100.4F / 38C", "102.2F / 39C"], [37, 38, 39], "°C"),
+    ("VA before", ["6/6", "6/12", "6/9+2", "6/60", "CF"], [0, 0.3, 0.14, 1, 1.9], "logMAR"),
+    ("Vision", ["20/20", "20/40", "20/200"], [0, 0.3, 1], "logMAR"),
+    ("Science", ["7-6", "5-5", "4-4", "6-5", "9-8", "U"], [6.5, 5, 4, 5.5, 8.5, 0], ""),
+])
+def test_said_in_two_units_or_for_each(label, said, want, unit):
+    table, found = amounts.read(said, label)
+    assert [table[a] for a in said] == want and found == unit
+
+
+@pytest.mark.parametrize("label,said", [("Dose", ["5g / 100ml", "7g / 100ml", "9g / 100ml", "5g / 50ml"]), ("Score", ["2-1", "1-1", "1-0", "3-2", "2-2", "3-1"]), ("Seen", ["6/6", "7/9", "8/12", "9/6"]), ("Length", ["6/6", "6/9"])])
+def test_what_is_not_one_amount(label, said):
+    assert amounts.read(said, label) is None
+
+
+def test_a_gcse_with_a_u_is_nought(files):
+    s = Study(files, pd.DataFrame({"Maths": ["9", "8", "7", "5", "4", "3", "U", "X"] * 5, "Rating": ["1", "2", "3", "4", "5", "4", "3", "U"] * 5}))
+    found = {v["name"]: v["note"] for f in quality.check(s.meta, files.read_frame(s.meta))["findings"] if f["id"] == "numbers_as_text" for v in f["vars"]}
+    assert "“U” read as 0" in found["Maths"] and "read as 0" not in found.get("Rating", "")

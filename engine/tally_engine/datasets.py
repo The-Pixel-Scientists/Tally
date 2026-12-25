@@ -374,7 +374,8 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
     if distinct > 2 and not labelled and (_OUT_OF.search(said) and valid.max() > 5 or _HOW_MANY_LIVE.search(said) and valid.max() > 100):
         return "scale"
     whole = bool(len(valid)) and bool(np.all(np.mod(valid.to_numpy(dtype="float64"), 1) == 0))
-    if distinct <= 2:
+    apart = distinct == len(valid) == 2 and not labelled and (valid.abs().max() > 10 or not whole) and not (whole and valid.max() - valid.min() == 1) and not (whole and valid.min() >= 1900 and valid.max() <= 2100)
+    if distinct <= 2 and not (apart and not _CODED.search(said.replace("_", " "))):               # the visitors of version A and of version B are numbers
         return "nominal"
     if labelled and distinct <= 12:
         return "ordinal"

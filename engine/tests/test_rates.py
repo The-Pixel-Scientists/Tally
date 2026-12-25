@@ -6,7 +6,7 @@ import pytest
 
 from conftest import data
 from test_compare import KNOWN
-from tally_engine import chooser
+from tally_engine import chooser, datasets
 from tally_engine.datasets import Problem
 from tally_engine.procedures.rate import counts_of, out_of
 
@@ -119,3 +119,13 @@ def test_the_guide_says_that_the_ages_differ(study):
 def test_a_town_with_nobody_of_an_age_cannot_be_put_on_the_mix(study):
     with pytest.raises(Problem, match="Newtown has no Population where Age band is “65\\+”"):
         study(TOWNS.drop(index=5)).run("rates", events=["Deaths"], base=["Population"], by=["Town"], within=["Age_band"])
+
+
+def test_two_versions_of_a_page_as_they_are_exported(files, tmp_path):
+    path = tmp_path / "ab.csv"
+    path.write_text('variant,visitors,conversions,revenue\nA,"10,234",512,"£12,890"\nB,"10,198",587,"£14,020"\n', encoding="utf-8")
+    df, known, _ = datasets.read_upload(str(path), "ab.csv")
+    meta = files.create("ab.csv", df, known)
+    assert [(v["type"], v["measure"]) for v in meta["variables"]] == [("text", "nominal")] + [("number", "scale")] * 3
+    top = chooser.suggest_tried(files, meta, "groups", {"outcome": ["conversions"], "groups": ["variant"]})[0]
+    assert top["procedure"] == "rates" and top["slots"]["base"] == ["visitors"]

@@ -340,7 +340,7 @@ def _count_each(name: str, v: dict, text: pd.Series, found, taken: set[str], out
     out[new] = text.map({c: float(sum(h.values())) for c, h in held.items()}).astype("float64").where(given)
     known[new] = {"label": clean_name(f"{asked}: in all", 400), "measure": "scale"}
     blank = int((~given).sum())
-    return (f"“{clean_name(asked, 80)}” now has a number for each of {len(most):,}, {', '.join(called[k] for k in most[:6])}{' and more' if len(most) > 6 else ''}, and one for all of them together."
+    return (f"“{clean_name(asked, 80)}” now has {len(most):,} numbers, for {' and '.join([', '.join(called[k] for k in most[:-1]), called[most[-1]]]) if len(most) <= 6 else ', '.join(called[k] for k in most[:6]) + ' and more'}, and one for all of them together."
             + (f" {blank:,} {'case' if blank == 1 else 'cases'} with no answer {'is' if blank == 1 else 'are'} missing in all of them." if blank else ""))
 
 
