@@ -434,7 +434,7 @@ def test_a_date_for_each_visit_is_added_up_by_month_with_none_skipped(files):
     weeks = df[df.Seen < "2023-05-01"].reset_index(drop=True)
     w = Study(files, weeks)
     (c,) = chooser.cautions(files, w.meta, "series", {"series": ["Given"], "time": ["Seen"]})
-    assert c["fix"]["every"] == "week" and set(files.read_frame(after(files, w.meta, c))["Seen"].dt.weekday) == {0}
+    assert c["fix"]["every"] == "week" and set(files.read_frame(after(files, w.meta, c))["Seen"].dt.day_of_week) == {0}
 
 
 def test_the_season_comes_from_the_dates(files):
@@ -706,3 +706,32 @@ def test_two_unlike_things_are_not_one_thing_measured_twice(files):
     (said,) = chooser.cautions(s.files, s.meta, "repeated", {"measures": ["age", "income"]})
     assert said["kind"] == "unlike" and "far higher on income than on age" in said["text"] and said["goal"] == "relate" and said["fills"] == {"vars": ["age", "income"]}
     assert kinds(s, "repeated", {"measures": ["weight_1", "weight_2"]}) == [] == kinds(s, "repeated", {"measures": ["before", "after"]})
+
+
+def test_who_somebody_is_did_not_happen_to_them(files):
+    s = Study(files, pd.DataFrame({"months": range(1, 41), "sex": ["Men", "Women"] * 20, "status": ["Alive", "Died", "Died", "Alive"] * 10}))
+    (said,) = chooser.cautions(s.files, s.meta, "survival", {"time": ["months"], "event": ["sex"]})
+    assert said["kind"] == "no_event" and said["fills"] == {"time": ["months"], "event": ["status"], "by": ["sex"]}
+    assert "no_event" not in kinds(s, "survival", {"time": ["months"], "event": ["status"], "by": ["sex"]})
+    alone = Study(files, pd.DataFrame({"months": range(1, 41), "Treatment": ["A", "B"] * 20}))
+    (said,) = chooser.cautions(alone.files, alone.meta, "survival", {"time": ["months"], "event": ["Treatment"]})
+    assert "fills" not in said and "such as died, left or relapsed" in said["text"]
+
+
+def test_groups_nobody_is_in_at_once_are_tested_each_on_its_own(files):
+    rng = np.random.default_rng(4)
+    size, shape = np.repeat(["Small", "Large", "Large"], 30), np.repeat(["Round", "Round", "Square"], 30)
+    s = Study(files, pd.DataFrame({"price": rng.normal(20, 3, 90).round(2), "size": size, "shape": shape}))
+    first = chooser.suggest_tried(s.files, s.meta, "groups", {"outcome": ["price"], "groups": ["size", "shape"]})[0]
+    assert first["options"] == {"interactions": False} and "refused" not in first and first["why"].startswith("No case is both “Small” on size and “Square” on shape, so this tests each on its own")
+    with pytest.raises(Problem, match="Untick “Interactions between factors”"):
+        s.run("anova_factorial", dependent=["price"], factors=["size", "shape"])
+
+
+def test_how_long_it_took_starts_from_when_it_was_opened(files):
+    opened = pd.Series(pd.date_range("2026-01-05", periods=40, freq="D"))
+    s = Study(files, pd.DataFrame({"Created": opened, "Due": opened + pd.Timedelta(days=7), "Closed": opened + pd.to_timedelta(np.arange(40) % 9 + 3, unit="D"), "Priority": ["High", "Low"] * 20}))
+    (said,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Closed"], "groups": ["Priority"]})
+    assert (said["fix"]["start"], said["fix"]["end"]) == ("Created", "Closed")
+    (said,) = chooser.cautions(s.files, s.meta, "survival", {"time": ["Created"]})
+    assert (said["fix"]["start"], said["fix"]["end"]) == ("Created", "Closed")

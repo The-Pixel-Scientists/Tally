@@ -35,12 +35,12 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
-from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes
+from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes, two_dates
 from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, split_cells
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 23
+RULES = 24
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -104,7 +104,7 @@ _EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}
 
 
 # Most words are told from a number by their first letter, and most codes by what follows their first figures: 7382-38, 12A, 3/4.
-_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d]")
+_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d½¼¾⅓⅔⅛⅜⅝⅞]")
 
 
 _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks write it, and (£5.00) as accountants do
@@ -113,7 +113,8 @@ _SIGNED = re.compile(r"^([-+(]?)[£$€]")               # -£5.00 as banks writ
 def _bare(text) -> str:
     """A number as typed, less its currency sign, percent sign and spaces,
     with brackets or a typeset minus made an ordinary minus."""
-    parts = str(text).split()
+    text = amounts.parts_as_decimals(str(text))
+    parts = text.split()
     if len(parts) > 1 and all(p.isdigit() for p in parts) and (len(parts[0]) > 3 or parts[0][0] == "0" or any(len(p) != 3 for p in parts[1:])):          # 943 476 5919 is a number to be known by, and 07700 900123 one to ring
         return str(text)
     s = _SIGNED.sub(r"\1", "".join(parts).replace("\u2212", "-")).rstrip("%")
@@ -219,6 +220,8 @@ def none_is_nought(answers, label: str) -> bool:
     3 or more, or under How many children?, where nobody has 0."""
     plain = {text_key(a) for a in answers} - NO_ANSWER_TEXT
     numbers = [_as_number(a) for a in plain]
+    if HOW_MANY.search(label) and amounts.roughly(answers, label):
+        return True                         # typed by hand, beside "about 6" and maybe 0
     if "0" in plain or not (whole := [x for x in numbers if x is not None]) or min(whole) < 0 or any(x % 1 for x in whole):
         return False
     rest = [a for a, x in zip(plain, numbers) if x is None]
@@ -624,7 +627,7 @@ def beside_words(name: str, s: pd.Series):
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks, ticked_or_blank = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, by_hand, spans, paired, clocks, ticked_or_blank = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     part_dates: list[dict] = []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
@@ -731,17 +734,25 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     apart = dict(zip(spell, split_cells(spell, between)))
                     most = max(spell, key=lambda x: (len(apart[x]) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
-            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
+            elif real >= 3 and not ok and f"{name[:50]}_from" not in by_name and (ends := two_dates([spell[i] for i in real_at])):
+                like = next(iter(ends))
+                spans.append({"name": name, "note": f"such as {_show(like)}, from {_day(ends[like][0])} to {_day(ends[like][1])}"})
+            elif real >= 3 and ok < real and f"{name[:50]}_{amounts.two_names(about, by_name)[0].split()[0]}" not in by_name and (halves := amounts.two_readings([spell[i] for i in real_at], about)):
                 like = next(iter(halves))
-                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about)))}"})
+                paired.append({"name": name, "note": f"such as {_show(like)}, {' and '.join(f'{x:g} {what}' for x, what in zip(halves[like], amounts.two_names(about, by_name)))}"})
+            elif real and not coded and AMOUNTS * real / 2 <= ok < real and (near := amounts.roughly([spell[i] for i in real_at], about)) and ok + (guessed := sum(cases[i] for i in real_at if nums[i] is None and spell[i] in near)) >= AMOUNTS * real:
+                most = sorted((i for i in real_at if nums[i] is None and spell[i] in near), key=lambda i: -cases[i])
+                left = [spell[i] for i in real_at if nums[i] is None and spell[i] not in near]
+                by_hand.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(near[spell[i]])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(guessed, 'case')}, {100 * guessed / real:.0f}%)" + (f", with {_list([_show(x) for x in left[:4]])} missing" if left else "")})
             elif real and not coded and real / 4 <= ok < real and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * (real - sum(cases[i] for i in real_at if spell[i] in (no_time := amounts.without_a_time(spell, read[1])))) and covered > ok:
                 as_read = [spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None]
                 like = max(as_read, key=lambda a: (not a.lstrip("£$€-").startswith(f"{read[0][a]:g}"), read[0][a] != 0))             # the first that tells most: 90 mins, read as 1.5 hours
-                measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}" + (f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else "")})
-            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") else 10)):
+                measured_in.append({"name": name, "_like": like, "_read": read[0][like], "_unit": (read[1], float(np.median(list(read[0].values())))), "_about": about,
+                                    "note": f", with {_list([_show(x) for x in sorted(no_time)[:4]])} missing" if no_time else ""})
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") or amounts.in_units_of_time(about) else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 money = sorted(set(amounts.currencies(spell).values()))
@@ -821,11 +832,19 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             f"{_n(len(as_text), 'variable')} {'is' if len(as_text) == 1 else 'are'} stored as text though {'its' if len(as_text) == 1 else 'their'} values are numbers, usually because a few cells hold a word or a stray character. Text cannot be averaged or used as a measure.",
             as_text, fix={"label": "Read them as numbers" + ("" if all(i["note"] == ALL_NUMBERS for i in as_text) else " (anything that is not a number becomes missing)"), "op": "as_numbers", "args": {"vars": [i["name"] for i in as_text]}}))
     if measured_in:
+        units = amounts.in_one_unit({i["name"]: i["_unit"] for i in measured_in}, {i["name"]: i["_about"] for i in measured_in})
+        measured_in = [{"name": i["name"], "note": f"such as {_show(i['_like'])}, read as {_show(round(i['_read'] * units[i['name']][1], 2))}{' ' + units[i['name']][0] if units[i['name']][0] else ''}{i['note']}"} for i in measured_in]
         one = len(measured_in) == 1
         out.append(_finding(
             "amounts_as_text", "fix", "Amounts typed with their units",
             f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, such as 1h 20m, 5 kg or £1.2k, and not as plain numbers. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
             measured_in, fix={"label": "Read them as numbers, all in one unit", "op": "as_numbers", "args": {"vars": [i["name"] for i in measured_in]}}))
+    if spans:
+        one = len(spans) == 1
+        out.append(_finding(
+            "period_dates", "fix", "Periods from one date to another",
+            f"{_n(len(spans), 'variable')} {'holds' if one else 'hold'} the first and last date of a period in one answer. As text the periods are in the order of the alphabet, and cannot be a series over time. The answers as typed are kept too.",
+            spans, fix={"label": "Make each a date of its own", "op": "split_pair", "args": {"vars": [i["name"] for i in spans]}}))
     if paired:
         one = len(paired) == 1
         out.append(_finding(
@@ -839,6 +858,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             f"{_n(len(limited), 'variable')} {'holds' if one else 'hold'} numbers beside answers such as “<0.5” or “>200”, which say only that the true value is lower or higher. Text cannot be averaged or used as a measure, and leaving those answers out would lose the lowest or the highest cases. "
             "Read as numbers, one below a limit is half of it, as laboratories do, and one above a limit is the limit. The median and tests by rank hold up well to that. An average is a little off, and more so the more of them there are.",
             limited, fix={"label": "Read them as numbers, limits too", "op": "as_numbers", "args": {"vars": [i["name"] for i in limited]}}))
+    if by_hand:
+        one = len(by_hand) == 1
+        out.append(_finding(
+            "typed_by_hand", "fix", "Numbers typed the way people say them",
+            f"{_n(len(by_hand), 'variable')} {'holds' if one else 'hold'} numbers beside answers such as “about 6”, “10-15” or “mid 30s”. Text cannot be averaged or used as a measure. "
+            "Read as numbers, “about 6” is 6, a range is its middle, and “20+” is 20.",
+            by_hand, fix={"label": "Read them all as numbers", "op": "as_numbers", "args": {"vars": [i["name"] for i in by_hand]}}))
     if untidy:
         out.append(_finding(
             "untidy_text", "fix", "The same answer spelt more than one way",

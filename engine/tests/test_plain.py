@@ -658,3 +658,14 @@ def test_a_chart_of_mean_years_claims_no_interval_nobody_worked_out(files):
     assert {r["label"]: r["lo"] is None for r in held["rows"]} == {"Alone": True, "North": False, "South": False, "East": False}
     (anova,) = s.run("anova_oneway", vars=["opened"], by=["region"]).charts()
     assert {r["label"]: r.get("letters") for r in anova["rows"] if r["label"] != "Alone"} == {"North": "a", "South": "b", "East": "b"} and "share a letter" in anova["letters_note"]
+
+
+def test_averages_all_but_alike_are_told_as_alike(study):
+    said = study(pd.DataFrame({"score": [1, 2, 3, 4, 5, 6] * 20 + [1, 2, 3, 4, 5, 7] * 20, "who": ["Men"] * 120 + ["Women"] * 120})).run("explore", vars=["score"], by=["who"])
+    assert said.plain()[0].startswith("On average, score was much the same in every group, from 3.50 (“Men”) to 3.67 (“Women”)")
+
+
+def test_the_same_shares_have_no_largest_gap(study):
+    made = study(pd.DataFrame({"stage": ["early", "late"] * 20, "xray": ["yes", "yes", "no", "no"] * 10})).run("bayes_crosstab", rows=["xray"], cols=["stage"])
+    text = " ".join(b["text"] for b in made.result["blocks"] if b["type"] == "sentence")
+    assert "Every answer has the same share in each group" in text and "largest gap" not in text

@@ -152,7 +152,7 @@ def means(ctx, slots, o):
         if len(shown) > 1 and not (o["total"] and all(r["n"] == 1 for r in shown)):            # the average of one is itself
             res.plain(f"Each group is a single case, so there is nothing to average or test. {ctx.short(name)} runs from {fig(low['mean'])} for {whose(low)} to {fig(top['mean'])} for {whose(top)}." if all(r["n"] == 1 for r in shown) else
                       f"On average, {ctx.short(name)} was {fig(top['mean'])} in every group." if fig(top["mean"]) == fig(low["mean"]) else
-                      f"On average, {ctx.short(name)} was highest for {whose(top)} ({fig(top['mean'])}) and lowest for {whose(low)} ({fig(low['mean'])}).{(' ' + chance(p)).rstrip() if len(by) == 1 else ''}")
+                      f"On average, {ctx.short(name)} was highest for {whose(top)} ({fig(top['mean'])}) and lowest for {whose(low)} ({fig(low['mean'])}).{(' ' + chance(p, slight=bool(varies and a['eta2'] < ETA_CUTS[0]))).rstrip() if len(by) == 1 else ''}")
         if o["chart"] and o["total"] and len(by) == 1 and len(rows) <= 61 and shown:
             res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together", [r["g0"] for r in rows[:-1]], [{"name": "Adds up to", "values": [r["sum"] for r in rows[:-1]]}],
                                      y_label=ctx.short(name, 40), decimals=places),
@@ -587,7 +587,7 @@ def anova_oneway(ctx, slots, o):
         if pd.notna(p):
             res.plain((f"On average, {ctx.short(name)} was {fig(hi['mean'])} in every group, " if fig(hi["mean"]) == fig(lo["mean"]) else
                        f"On average, {ctx.short(name)} was highest for “{hi['group']}” ({fig(hi['mean'])}) and lowest for “{lo['group']}” ({fig(lo['mean'])}), ")
-                      + f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p, slight=eta < ETA_CUTS[0])}")
+                      + f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p, slight=eta < ETA_CUTS[0]) if hi['mean'] > lo['mean'] else 'There is no difference to test.'}")
         if significant(p):
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, {stat}, {fmt_p(p)}, {'R²' if ctx.weighted else 'η²'} = {fmt_num(eta)} (a {size_word(eta, ETA_CUTS)} effect). "
                          f"It was highest for “{hi['group']}” (M = {fig(hi['mean'])}) and lowest for “{lo['group']}” (M = {fig(lo['mean'])}). " + (differing_pairs(labels, pairs) if pairs else ""))

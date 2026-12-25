@@ -62,11 +62,15 @@ def short_codes(name: str, answers) -> bool:
     return bool(answers) and fit >= 0.9 * len(answers) and (len(answers) >= 5 or bool(_COUNTRY.search(str(name))))
 
 
-def padded(answers: pd.Series) -> bool:
+_A_CODE = re.compile(r"(^|[^a-z])(codes?|fips|zip|postcodes?|ident(ifier)?)($|[^a-z])", re.I)
+
+
+def padded(answers: pd.Series, heading="") -> bool:
     """Codes written to one length with noughts in front, such as the student
     number 001234 or the American postcode 02139: read as numbers they would
-    lose the noughts. Not for one to three figures, where 07 is as likely an age."""
-    if len(answers) < 2 or not re.fullmatch(r"[0-9]{4,}", str(answers.iloc[0]).strip()):         # most columns, told by one answer
+    lose the noughts. Not for one to three figures, where 07 is as likely an
+    age, unless the heading says that it is a code: 01, 02 and 10 under Site code."""
+    if len(answers) < 2 or not re.fullmatch(r"[0-9]{2,}" if _A_CODE.search(str(heading)) else r"[0-9]{4,}", str(answers.iloc[0]).strip()):         # most columns, told by one answer
         return False
     said = answers.astype(str).str.strip()
     return bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
@@ -173,7 +177,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
 _WHOLE = r"(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)"
 _MONEY = re.compile(rf"(?P<out>\()?\s*(?P<less>[-+\u2212])?\s*(?P<sign>[£$€])\s*(?P<also>[-+\u2212])?\s*(?P<n>{_WHOLE}(?:\.\d+)?)\s*(?(out)\))")
 _NOUGHT = re.compile(r"([£$€])\s*[-\u2013]")                  # how Excel's accounting format shows 0
-_SHARE = re.compile(r"(?P<less>[-+\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)")
+_SHARE = re.compile(r"(?P<out>\()?(?P<less>[-+\u2212])?(?P<n>(?:0|[1-9]\d*)(?:\.\d+)?)\s*(?P<sign>%)(?(out)\))")
 _THOUSANDS = re.compile(rf"(?P<out>\()?(?P<less>[-+\u2212])?(?P<n>{_WHOLE}(?:\.\d+)?)(?(out)\))")
 # A comma that can only stand between thousands: two of them, or one beside a decimal point.
 _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")
@@ -282,12 +286,40 @@ def _with_decimal_commas(s: pd.Series) -> tuple[pd.Series, str] | None:
     return (s.map(read).astype("float64"), signs.pop()) if sure and len(signs) == 1 else None
 
 
+def _with_sign(label: str, sign: str) -> str:
+    label = " ".join(label.replace("_", " ").split())
+    return label if sign in label else f"{label} ({sign})"
+
+
+_SIGN_AFTER = re.compile(rf"(?P<sign>[£$€])?\s?(?P<n>{_WHOLE}(?:\.\d+)?)\s?(?P<end>[-\u2212]|cr\.?|dr\.?)?", re.I)
+
+
+def _sign_after(s: pd.Series) -> tuple[pd.Series, str, str] | None:
+    """13.00- as accounts packages write what is below nought, and 1,054.00 CR
+    beside 45.20 DR as banks do: as numbers, with the currency sign and what
+    to say. What is owed is below nought: DR, or where nothing is marked DR
+    and some have no mark, as on a credit card, what is CR."""
+    said = s.dropna()
+    if len(said) < 3 or not isinstance(first := said.iloc[0], str) or not _SIGN_AFTER.fullmatch(first.strip()) or len(kinds := said.unique()) < 3:
+        return None
+    found = {a: m for a in kinds if isinstance(a, str) and (m := _SIGN_AFTER.fullmatch(a.strip()))}
+    ends = {(m["end"] or "").lower().rstrip(".").replace("\u2212", "-") for m in found.values()}
+    signs = {m["sign"] for m in found.values() if m["sign"]}
+    if len(found) < len(kinds) or not ends - {""} or "-" in ends and len(ends - {""}) > 1 or len(signs) > 1:
+        return None
+    below = "-" if "-" in ends else "dr" if "dr" in ends else "cr" if "" in ends else ""
+    whose = lambda m: (m["end"] or "").lower().rstrip(".").replace("\u2212", "-") == below and below
+    read = {a: float(m["n"].replace(",", "")) * (-1 if whose(m) else 1) for a, m in found.items()}
+    such = next((a for a, m in found.items() if whose(m) and read[a]), None)
+    return s.map(read).astype("float64"), signs.pop() if signs else "", f"so {such.strip()} is {read[such]:,.10g}" if such else "with the CR left off"
+
+
 def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> list[str]:
     """Every such column of a file made numbers, its sign kept in its label.
     sep: what parts the columns of a text file. What to tell the person."""
     told: dict[str, list[str]] = {}
     guessed, marked, wrapped = [], [], False
-    noted, gaps, beside, continental = [], collections.Counter(), [], []
+    noted, gaps, beside, continental, after = [], collections.Counter(), [], [], []
     from . import published
 
     years = published.school_years(df, known)
@@ -303,6 +335,13 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
             continental.append((f"“{name}”", next(a.strip() for a in df.iloc[:, i].dropna() if "," in a), next(x for a, x in zip(df.iloc[:, i].dropna(), found[0].dropna()) if "," in a)))
         else:
             found = _figures(df.iloc[:, i], sep == ",")
+        if found is None and (signed := _sign_after(df.iloc[:, i])) is not None:
+            after.append((f"“{name}”", signed[2]))
+            df.isetitem(i, signed[0])
+            if signed[1]:
+                about = known.setdefault(name, {})
+                about["label"] = _with_sign(str(about.get("label") or name), signed[1])
+            continue
         if found is None:
             if (read := published.marked(df.iloc[:, i], str((known.get(name) or {}).get("label") or name))) is not None:
                 df.isetitem(i, read[0])
@@ -316,11 +355,12 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict], sep: str = "") -> lis
         df.isetitem(i, numbers)
         if sign:
             about = known.setdefault(name, {})
-            label = " ".join(str(about.get("label") or name).replace("_", " ").split())
-            about["label"] = label if sign in label else f"{label} ({sign})"
+            about["label"] = _with_sign(str(about.get("label") or name), sign)
             told.setdefault(sign, []).append(f"“{name}”")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
     out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    if after:
+        out.append(f"The marks after the figures in {some([name for name, _ in after])} were read as what is owed or taken away, {after[0][1]}.")
     if noted:
         out.append(published.marks_note(noted, gaps, beside))
     if continental:
@@ -625,6 +665,7 @@ class Table:
     under: list[int] = field(default_factory=list)       # rows under the headings that hold no case
     known: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    mended: bool = False
 
     def _pass(self, names: list[str] | None, **more) -> pd.DataFrame:
         with self.open_() as f:
@@ -634,23 +675,75 @@ class Table:
                 return pd.read_csv(f, sep=self.sep, engine="c", names=self.header, header=0 if self.headed else None, skiprows=self.under or None,
                                    usecols=names, keep_default_na=False, na_values=NEVER, **more)
             except pd.errors.ParserError as e:
-                raise ReadError(_uneven(str(e), self.skip)) from None
+                said = _uneven(str(e), self.skip)
+        if self.mended or (made := self._mend()) is None:
+            raise ReadError(said)
+        self.mended, self.open_ = True, lambda: io.StringIO(made)
+        return self._pass(names, **more)
+
+    def _mend(self) -> str | None:
+        """The file with each row that has a value too many put right, where
+        a comma in an answer without quotation marks is all it can be: only
+        one way of joining the values leaves a number under every number, a
+        date under every date and one of the few answers under the rest.
+        None where one row or more could be read two ways."""
+        with self.open_() as f:
+            above = [f.readline() for _ in range(self.skip)]
+            rows = list(csv.reader(f, delimiter=self.sep))
+        want, first = len(self.header), int(self.headed) + len(self.under)
+        long = [i for i in range(first, len(rows)) if len(rows[i]) > want]
+        good = [r for r in rows[first:] if len(r) == want]
+        if not long or len(long) > len(good):
+            return None
+        kinds = [_what_fits([r[j].strip() for r in good[:2000]]) for j in range(want)]
+        a_word = [fits is None or isinstance(fits, _Few) for fits in kinds]
+        rest_fits = lambda row: all(fits is None or not c.strip() or fits(c.strip()) for fits, c in zip(kinds, row))
+        joined: dict[int, list[str]] = {}
+        for i in long:
+            row, more = rows[i], len(rows[i]) - want
+            whole = lambda j: self.sep.join(row[j:j + more + 1])
+            thousands = lambda j: self.sep == "," and bool(_WITH_COMMAS.fullmatch(whole(j).strip()))
+            ways = [j for j in range(want) if all(c.strip() for c in row[j:j + more + 1]) and (thousands(j) or a_word[j] and all(c[:1] == " " or _number(c) is None for c in row[j + 1:j + more + 1])) and rest_fits([*row[:j], "", *row[j + more + 1:]])]
+            ways = [j for j in ways if not isinstance(kinds[j], _Few)] or ways          # a sentence, and not Yes or No
+            if len(ways) > 1:                   # Smith, John or 1,200: a comma in a sentence has a space after it, and one between values has none
+                spaced = not any(c[:1] == " " for r in good[:200] for c in r[1:])
+                ways = [j for j in ways if thousands(j) or spaced and all(c[:1] == " " for c in row[j + 1:j + more + 1])]
+            sure = len(ways) == 1 and all(c[:1] == " " for c in row[ways[0] + 1:ways[0] + more + 1])
+            if not sure and not any(c.strip() for c in row[want:]):          # commas at the end, and nothing after them
+                rows[i] = row[:want]
+                continue
+            if len(ways) != 1:
+                return None
+            j = ways[0]
+            one = whole(j).replace(",", "") if not a_word[j] and whole(j).strip()[0].isdigit() else whole(j)
+            rows[i] = [*row[:j], one, *row[j + more + 1:]]
+            joined.setdefault(j, []).append(whole(j).strip())
+        if joined:
+            j = max(joined, key=lambda j: len(joined[j]))
+            many = sum(map(len, joined.values()))
+            self.notes.append(f"{many:,} row{'s' if many != 1 else ''} had a comma in an answer with no quotation marks round it. Everything else in {'those rows' if many != 1 else 'that row'} fits only if it was one answer, "
+                              f"so it was put back together, such as “{_start(joined[j][0], 60)}” in “{self.header[j]}”.")
+        out = io.StringIO()
+        out.writelines(above)
+        csv.writer(out, delimiter=self.sep, lineterminator="\n").writerows(rows)
+        return out.getvalue()
 
     def _padded(self, read: pd.DataFrame) -> list[str]:
         """Those of these columns of numbers that may be codes with noughts
         in front. The first rows give the length they are all written to, and
         a number too small for it, on any row, has a nought in front."""
-        whole = [c for c in read if read[c].notna().any() and read[c].min() >= 0 and read[c].max() >= 10]
+        whole = [c for c in read if read[c].notna().any() and read[c].min() >= 0 and (read[c].max() >= 10 or _A_CODE.search(str(c)))]
         if not whole:
             return []
         first, out = self._pass(whole, dtype=str, nrows=PEEK), []
         for c in whole:
             one = next((v for v in first[c].dropna() if v.strip() and v not in BLANKS + NONE), "0000")
-            if len(one.strip()) < 4:
+            least = 2 if _A_CODE.search(str(c)) else 4
+            if len(one.strip()) < least:
                 continue
             said = first[c][~first[c].isin(BLANKS + NONE)].dropna().str.strip()
             long = said[said.ne("")].str.len().unique()
-            if len(long) == 0 or len(long) == 1 and long[0] >= 4 and read[c].max() < 10.0 ** long[0] and read[c].min() < 10.0 ** (long[0] - 1):
+            if len(long) == 0 or len(long) == 1 and long[0] >= least and read[c].max() < 10.0 ** long[0] and read[c].min() < 10.0 ** (long[0] - 1):
                 out.append(c)
         return out
 
@@ -679,7 +772,7 @@ class Table:
             elif pd.api.types.is_numeric_dtype(s.dtype) and not pd.api.types.is_bool_dtype(s.dtype) and len(s) and s.abs().max() >= WHOLE:
                 long.append(col)
             else:
-                if s is not df[col] and not pd.api.types.is_numeric_dtype(s.dtype) and padded(s.dropna()):
+                if s is not df[col] and not pd.api.types.is_numeric_dtype(s.dtype) and padded(s.dropna(), col):
                     noughts.append(col)
                     s = s.str.strip()
                 df[col] = s
@@ -688,7 +781,7 @@ class Table:
             text = self._pass(again + long + coded, dtype=str)
             for col in coded:
                 said = text[col].mask(text[col].isin(BLANKS + NONE) | text[col].str.strip().eq(""))
-                if padded(said.dropna()):
+                if padded(said.dropna(), col):
                     df[col] = said.str.strip()
                     noughts.append(col)
             for col in again:
@@ -753,6 +846,28 @@ def again_note(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
     if not out:
         return []
     return [f"Some headings are there more than once, and the later ones have a number after them. {'. '.join(out[:4])}{f', and {len(out) - 4:,} more' if len(out) > 4 else ''}."]
+
+
+class _Few(frozenset):
+    """The few answers of a column, called to ask whether another is one of them."""
+    __call__ = frozenset.__contains__
+
+
+_A_FIGURE = re.compile(r"[-+(]?[£$€]?\s?-?(?:\d[\d,]*)?\.?\d+(?:e[-+]?\d+)?\s?%?\)?", re.I)
+_WITH_COMMAS = re.compile(r"-?[£$€]?\d{1,3}(?:,\d{3})+(?:\.\d+)?")
+
+
+def _what_fits(cells: list[str]) -> Callable | None:
+    """What a column's answers are like, as a test of another: numbers,
+    dates, or one of a few. None where they are words that could be anything."""
+    said = [c for c in cells if c and c not in BLANKS + NONE]
+    if not said:
+        return None
+    for test in (lambda c: bool(_A_FIGURE.fullmatch(c)) or c in BLANKS + NONE, lambda c: bool(DATE.match(c)) or c in BLANKS + NONE):
+        if sum(map(test, said)) >= 0.95 * len(said):
+            return test
+    few = set(said)
+    return _Few(few) if 2 <= len(few) <= 12 and len(said) >= 5 * len(few) else None
 
 
 def _uneven(said: str, above: int) -> str:
@@ -889,6 +1004,8 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         if over == 1 and header[0] != "Unnamed: 0" and all(len(r) == len(header) + 1 and r[-1].strip() for r in body) and len({r[0] for r in body}) == len(body):
             table.header = ["Unnamed: 0", *header]
             table.columns = list(table.header)
+        elif (made := table._mend()) is not None:
+            table.mended, table.open_ = True, lambda: io.StringIO(made)
         else:
             extra = [f"Unnamed: {len(header) + i}" for i in range(over)]
             table.header = header + extra
@@ -1108,6 +1225,51 @@ FIRST_DAY = pd.Timestamp(1899, 12, 30)      # what Excel counts its days from
 _A_MOMENT = re.compile(r"(^|[^a-z])(time ?stamps?|date ?time|dates?|time|epoch|unix|created|updated|modified|submitted|started|ended|recorded|ts)($|[^a-z])", re.I)
 _A_MONTH = re.compile(r"(^|[^a-z])(months?|yyyy ?mm|yr ?mo|year ?month|periods?|time ?period|dates?)($|[^a-z])", re.I)
 _A_DATE = re.compile(r"(^|[^a-z])(dates?|dob)($|[^a-z])", re.I)
+
+
+_FROM_ONE_TO = re.compile(r"^(\S.*?)(?:\s+(?:-|\u2013|\u2014|to|until|till)\s+|(?<=\d)\s?[\u2013-]\s?(?=\d{1,2}\s?(?:st|nd|rd|th)?\s[A-Za-z]|\d{1,2}/\d{1,2}/))(\S.*)$", re.I)
+_MONTH_AND_YEAR = re.compile(r"^([A-Za-z]{3,9})\.?[\s'\u2019-]+(\d{4}|\d{2})$")
+_DAY_AND_REST = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([A-Za-z]{3,9})\.?,?\s+(\d{4}|\d{2})$")
+
+
+def two_dates(answers) -> dict[str, tuple[pd.Timestamp, pd.Timestamp]] | None:
+    """Jan 22 - Feb 22, 01/03/2024 to 31/03/2024 and 3-9 March 2025: when each
+    period began and ended. What the first leaves out is as in the second.
+    None unless all are written so, and none ends before it begins."""
+    answers = [a for a in answers if isinstance(a, str) and a.strip()]
+    if len(answers) < 3 or not _FROM_ONE_TO.match(answers[0].strip()):
+        return None
+    parts = [_FROM_ONE_TO.match(a.strip()) for a in answers]
+    if not all(parts):
+        return None
+
+    def whole(said: str) -> str:
+        m = _MONTH_AND_YEAR.match(said)
+        return f"1 {m[1]} {whole_year(m[2])}" if m else said
+    ends = [whole(m[2]) for m in parts]
+    starts, borrowed = [], []
+    for m, end in zip(parts, ends):
+        start, after = m[1].strip(), _DAY_AND_REST.match(end)
+        lent = bool(after) and not re.search(r"\d{4}|[a-z]\W+\d+$", start, re.I)
+        if lent and (day := re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", start, re.I)):
+            start = f"{day[1]} {after[2]} {after[3]}"
+        elif lent and re.fullmatch(r"[A-Za-z]{3,9}\.?", start):
+            start = f"1 {start.rstrip('.')} {after[3]}"
+        elif lent:
+            start = f"{start} {after[3]}"
+        starts.append(whole(start))
+        borrowed.append(lent)
+    read, _, _ = dates(pd.Series([*starts, *ends]))
+    if read is None or read.isna().any():
+        return None
+    out = {}
+    for a, start, end, lent in zip(answers, read.iloc[:len(answers)], read.iloc[len(answers):], borrowed):
+        if start > end and lent:                # 29 Dec - 4 Jan 2026
+            start -= pd.DateOffset(years=1)
+        if start > end:
+            return None
+        out[a] = (start, end)
+    return out
 
 
 def sheet_dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str], bool]:

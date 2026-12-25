@@ -494,6 +494,7 @@ def descriptives(ctx, slots, o):
 
 # ---------------------------------------------------------------- explore
 
+ALIKE = 0.2             # of a standard deviation, under which averages are told as much the same
 WIDER = 1.2             # times the smallest standard deviation, before one group is said to be the most spread out
 
 
@@ -507,6 +508,8 @@ def spread_plain(name: str, rows: list[dict]) -> str:
         fig = in_step([r["sd"] for r in rows], [top["mean"], low["mean"]])
         if fig(top["mean"]) == fig(low["mean"]):
             return f"On average, {name} was {fig(top['mean'])} in every group." + spread
+        if len(several) == len(rows) and top["mean"] - low["mean"] < ALIKE * least["sd"]:             # nothing to point at beside how far apart single cases are
+            return f"On average, {name} was much the same in every group, from {fig(low['mean'])} (“{low['group']}”) to {fig(top['mean'])} (“{top['group']}”).{spread}"
         return f"On average, {name} was highest for “{top['group']}” ({fig(top['mean'])}) and lowest for “{low['group']}” ({fig(low['mean'])}).{spread}"
     r = rows[0] if rows else {"mean": float("nan"), "median": float("nan"), "skew": float("nan")}
     lean = r.get("skew")

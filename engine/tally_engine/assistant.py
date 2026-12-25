@@ -96,7 +96,7 @@ CHANGES = {
     "fill_down": ("Blanks take the last value above them, where a group is named on its first row only", {"vars": ["region"]}),
     "mark_answers": ("Marks a quiz whose right answers are a row of the file (KEY): 1 or 0 for each question, and the number right", {}),
     "section_names": ("Rows that only name the part of the table under them (Staff, then its items), taken out of the cases and made a variable, Section", {"var": "item"}),
-    "split_pair": ("Two numbers in one answer (blood pressure as 120/80), each in a variable of its own", {"vars": ["pressure"]}),
+    "split_pair": ("Two numbers or two dates in one answer (blood pressure as 120/80, or Jan 24 - Feb 24), each in a variable of its own", {"vars": ["pressure"]}),
     "one_date": ("A date from the year in one variable, the month in another and, if there is one, the day in a third; or a date and the time of day beside it, as {date, time}", {"year": "year", "month": "month"}),
     "swap_dates": ("Swap day and month in dates read the wrong way round", {"vars": ["seen"]}),
     "variable": ("A variable's label, measure (nominal, ordinal, scale), value labels or missing codes", {"name": "age", "label": "Age in years", "measure": "scale", "missing": [99]}),

@@ -106,7 +106,7 @@ def season(unit: str, when: pd.Series) -> int:
         return THROUGH_THE_DAY[unit][1]
     if unit == "reading":
         return a_day(when)
-    return 5 if unit == "day" and bool((pd.to_datetime(when).dt.weekday < 5).all()) else SPACING[unit][2]
+    return 5 if unit == "day" and bool((pd.to_datetime(when).dt.day_of_week < 5).all()) else SPACING[unit][2]
 
 
 def spacing(when: pd.Series) -> tuple[str, int] | None:
@@ -146,7 +146,7 @@ def absent(when: pd.Series) -> tuple[str, list[pd.Timestamp]] | None:
         return unit, _between(days, pd.Timedelta(days=7))
     have = days.dt.to_period(SPACING[unit][3])
     whole = pd.period_range(have.iloc[0], have.iloc[-1], freq=SPACING[unit][3])
-    if unit == "day" and (days.dt.weekday < 5).all():           # a working week leaves out its weekends
+    if unit == "day" and (days.dt.day_of_week < 5).all():           # a working week leaves out its weekends
         whole = whole[whole.weekday < 5]
     ends = days.dt.is_month_end.all()
     into = days - have.dt.start_time                             # how far into its period a date falls: nothing for the 1st
@@ -190,7 +190,7 @@ def usual_step(dates: pd.Series):
     if months and dates.dt.day.nunique() == 1:
         return pd.DateOffset(months=int(months))
     apart = dates.diff().dropna()
-    if (dates.dt.weekday < 5).all() and (apart == pd.Timedelta(days=1)).mean() > 0.6:
+    if (dates.dt.day_of_week < 5).all() and (apart == pd.Timedelta(days=1)).mean() > 0.6:
         return pd.offsets.BusinessDay()
     return most(apart)
 
@@ -219,7 +219,7 @@ def next_readings(dates: pd.Series, h: int) -> list[pd.Timestamp] | None:
     if not many or many >= 24 and (dates.diff().dropna().mode().iloc[0] * many) >= pd.Timedelta(days=1):
         return None                     # round the clock: a plain step says it
     at = sorted((dates - dates.dt.normalize()).value_counts().index[:many])
-    open_on = set(dates.dt.weekday) if dates.dt.normalize().nunique() >= 14 else set(range(7))
+    open_on = set(dates.dt.day_of_week) if dates.dt.normalize().nunique() >= 14 else set(range(7))
     out, day = [], dates.iloc[-1].normalize()
     while len(out) < h:
         out += [day + x for x in at if day + x > dates.iloc[-1] and day.weekday() in open_on]
@@ -282,10 +282,11 @@ def when(ctx, slots, label: str) -> str:
     return f"{ctx.short(slots['time'][0], 30) if slots['time'] else 'period'} {label}"
 
 
-def next_plain(ctx, slots, labels, mean, lo, hi) -> str:
-    """A forecast in everyday words (#275): the next period, the last one, and what it rests on."""
+def next_plain(ctx, slots, labels, mean, lo, hi, y) -> str:
+    """A forecast in everyday words (#275): the next period, the last one, and
+    what it rests on. Visitors are whole, and nobody expects 155.72 of them."""
     what, labels = ctx.short(slots["series"][0], 40), [when(ctx, slots, x) for x in labels]
-    fig = ahead_in_step(mean, lo)
+    fig = (lambda v: fmt_num(v, 0)) if np.all(y == np.round(y)) and mean[0] - lo[0] >= 5 else ahead_in_step(mean, lo)
     say = lambda i: f"{fig(float(mean[i]))} for {labels[i]}, and most likely between {fig(float(lo[i]))} and {fig(float(hi[i]))}"
     return (f"If things go on as they have, {what} comes to about {say(0)}." + (f" {labels[-1] if labels[-1].endswith('periods on') else f'By {labels[-1]}'} it comes to about {fig(float(mean[-1]))}, between {fig(float(lo[-1]))} and {fig(float(hi[-1]))}." if len(mean) > 1 else ""))
 
@@ -603,7 +604,7 @@ def smoothing(ctx, slots, o):
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)],
               ["The intervals allow for how the level, trend and season may move from here on, but take the weights above as if they were known. After a short series the truth can fall outside them more often than one time in 20."])
-    res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
+    res.plain(next_plain(ctx, slots, fl, mean, lo, hi, y))
     fig = ahead_in_step(mean, lo)
     res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {when(ctx, slots, fl[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40),
@@ -691,7 +692,7 @@ def arima(ctx, slots, o):
     lo, hi = mean - 1.959964 * off, mean + 1.959964 * off
     fl = future_labels(labels, h)
     res.table("Forecast", [col("period", "Period", "text"), col("mean", "Forecast"), col("lo", "95% interval from"), col("hi", "to")], [{"period": fl[i], "mean": float(mean[i]), "lo": float(lo[i]), "hi": float(hi[i])} for i in range(h)])
-    res.plain(next_plain(ctx, slots, fl, mean, lo, hi))
+    res.plain(next_plain(ctx, slots, fl, mean, lo, hi, y))
     fig = ahead_in_step(mean, lo)
     res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {when(ctx, slots, fl[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
     differences(res, ctx.short(name, 40), r, order, seas, y, pq < 0.05)

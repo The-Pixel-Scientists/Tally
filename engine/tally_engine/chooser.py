@@ -30,6 +30,7 @@ from collections import OrderedDict
 
 from . import amounts, counted
 from .textfiles import a_count, amounts_to_add
+from .textfiles import two_dates as periods_from_to
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
 from .ratings import ends_in_words
@@ -282,7 +283,11 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
                 else:
                     run(p.id, {"slots": s["slots"], "options": s["options"]}, files, meta)
             except Problem as e:
-                s["refused"] = str(e)
+                if e.extra.get("empty") and runs(p.id, {"slots": s["slots"], "options": s["options"] | {"interactions": False}}, files, meta):
+                    s["options"] = s["options"] | {"interactions": False}
+                    s["why"] = f"{str(e).split(', so how ')[0]}, so this tests each on its own, and not how they work together."
+                else:
+                    s["refused"] = str(e)
             except Exception:       # noqa: BLE001 — trying must never stop the guide; running it will say what went wrong
                 pass
     finally:
@@ -291,6 +296,14 @@ def _try_each(key: str, found: list[dict], files, meta: dict, enough: threading.
             _tried[key] = ranked(found)
             while len(_tried) > 20:
                 _tried.popitem(last=False)
+
+
+def runs(proc: str, spec: dict, files, meta: dict) -> bool:
+    try:
+        run(proc, spec, files, meta)
+    except Problem:
+        return False
+    return True
 
 
 def starting_margin(result: dict, s: dict) -> dict:
@@ -632,7 +645,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
                 if len(cats) > 1:              # the averages say nothing of how the groups go together
                     add("summary_table", f"Some are groups and some numbers, so one table sets all of them against {label(cats[0])}, each with a test of whether they go together.", {"vars": [n for n in vs if n != cats[0]], "by": cats[:1]})
                 add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})
-                if len(vs) == 2:
+                if len(vs) == 2 and all((variables[n].get("stats") or {}).get("distinct", 0) <= FEW_GROUPS for n in nums):
                     add("crosstabs", "Or treat both as groups in a crosstab.", {"rows": vs[:1], "cols": vs[1:2]})
                 if len(cats) > 1:
                     add("crosstabs", "For the groups alone: how often each pair of answers occurs together, and whether that is more than chance would give.", {"rows": cats[:1], "cols": cats[1:]})
@@ -830,6 +843,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         out_of = [one]
     else:
         out_of = []
+    if goal == "survival" and (one := no_event(variables, slots)):
+        return [one]
     if goal == "survival" and (one := two_dates(files, meta, variables, slots)) or goal in ("groups", "predict") and (one := how_long(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
     out = dates + bands + numbered + out_of + about_together(files, meta, names)
@@ -950,6 +965,11 @@ def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], 
         return None
 
 
+_BEGAN = re.compile(r"(^|[^a-z])(created?|open(ed)?|start(ed)?|beg[au]n|begins?|reported|received|raised|booked|ordered|admi(tted|ssion)|joined|hired|diagnos(ed|is)|submitted|logged|registered|sent|issued|referr(ed|al)|enrol(led|ment)?|entry|baseline|randomi[sz]ed|moved in|from)($|[^a-z])", re.I)
+_ENDED = re.compile(r"(^|[^a-z])(closed?|end(ed)?|finish(ed)?|completed?|left|leaving|died|death|returned|resolved|delivered|dispatched|discharged?|paid|answered|fixed|cancelled|moved out|to)($|[^a-z])", re.I)
+_PLANNED = re.compile(r"(^|[^a-z])(due|deadline|target|planned|expected|estimated|scheduled|updated|modified|birth|dob|born)($|[^a-z])", re.I)
+
+
 def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
     """A date given as a time, or as whether something happened, where what
     is needed is how long it took: with the change that works it out from the
@@ -967,7 +987,12 @@ def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> lis
     try:
         frame = files.read_frame(meta, given + others)
         near = lambda n: float(((frame[n] - frame[given[0]]).dt.total_seconds() / 86400).abs().median())
-        pair = given if len(given) == 2 else [given[0], min((n for n in others if frame[[given[0], n]].notna().all(axis=1).any()), key=near)]
+        begins = _BEGAN.search(said(given[0]).replace("_", " "))
+
+        def likely(n):                          # when it was opened before when it was due, and the nearest where the names do not say
+            name = said(n).replace("_", " ")
+            return bool(_PLANNED.search(name)), not (_ENDED if begins else _BEGAN).search(name), near(n)
+        pair = given if len(given) == 2 else [given[0], min((n for n in others if frame[[given[0], n]].notna().all(axis=1).any()), key=likely)]
         gap = (frame[pair[1]] - frame[pair[0]]).dropna()
         first, last = pair if (gap >= pd.Timedelta(0)).mean() >= 0.5 else pair[::-1]
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
@@ -1097,11 +1122,17 @@ def said_in_words(files, meta: dict, v: dict) -> dict | None:
     try:
         answers = files.read_frame(meta, [v["name"]])[v["name"]]
         found = quality.numbers_as_text(meta, v, answers)
-        pairs = None if found else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
+        spans = None if found else periods_from_to(answers.dropna().unique().tolist())
+        pairs = None if found or spans else amounts.two_readings(answers.dropna().unique().tolist(), f"{label} {v['name']}")
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
+    if spans:
+        into = next(x for x in (f"{v['name'][:50]}_from", *(f"{v['name'][:50]}_from{k}" for k in range(2, 10_000))) if x.lower() not in {x["name"].lower() for x in meta["variables"]})
+        return {"kind": "period_dates", "variable": v["name"], "becomes": into,
+                "text": f"{label} holds the first and last date of each period, such as {next(iter(spans))}, as words. Give each a variable of its own, and they are dates in their order. {into} is used here, and when each ended is beside it in the file.",
+                "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Make dates of {label}"}
     if pairs:
-        first, second = amounts.two_names(f"{label} {v['name']}")
+        first, second = amounts.two_names(f"{label} {v['name']}", [x["name"] for x in meta["variables"]])
         stem, taken = f"{v['name'][:50]}_{first.split()[0]}", {x["name"].lower() for x in meta["variables"]}
         into = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
@@ -1154,6 +1185,27 @@ def to_be_cut(v: dict, role_id: str, goal: str) -> bool:
 
     in_a_row = distinct == st.get("valid") and not v.get("decimals") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and high - low + 1 <= 1.5 * distinct
     return distinct > FEW_GROUPS and not in_a_row and not ID_NAME.search(v["name"])
+
+
+_WHO_THEY_ARE = re.compile(r"(^|[^a-z])(gender|sex|female|male|ethnicity|race|treatment|treat|trt|arm|group|grp|region|country|city|site|centre|center|school|hospital|cohort|smoker)$", re.I)
+_HAPPENED = re.compile(r"(^|[^a-z])(status|event|died|death|dead|deceased|cens|censor(ed|ing)?|relapsed?|recurrence|left|leaver|churn(ed)?|failed|failure|cancelled|returned|completed)($|[^a-z])", re.I)
+
+
+def no_event(variables: dict[str, dict], slots: dict) -> dict | None:
+    """Gender or treatment given as what happened: it says who the cases are,
+    and the share still without it means nothing. One press puts it among
+    what they are compared by, where the file has an event."""
+    given = next(iter(as_list(slots.get("event"))), None)
+    if given not in variables or not any(_WHO_THEY_ARE.search(str(s).replace("_", " ").strip()) for s in (given, variables[given].get("label") or "")):
+        return None
+    taken = {n for r in ("time", "event", "by") for n in as_list(slots.get(r))}
+    label = lambda n: variables[n].get("label") or n
+    event = next((n for n, v in variables.items() if n not in taken and any(_HAPPENED.search(str(s).replace("_", " ")) for s in (n, v.get("label") or "")) and 2 <= (v.get("stats") or {}).get("distinct", 0) <= 4), None)
+    out = {"kind": "no_event", "variable": given, "text": f"{label(given)} says who the cases are, or what they were given, and not something that happened to them, so “still without it” would mean nothing. "
+           + (f"{label(event)} looks like whether it happened, and {label(given)} can be what they are compared by." if event else f"Choose the variable that says whether it happened, such as died, left or relapsed, and put {label(given)} under what they are compared by.")}
+    if event:
+        out |= {"goal": "survival", "fills": {"time": as_list(slots.get("time")), "event": [event], "by": list(dict.fromkeys([*as_list(slots.get("by")), given]))}, "fix_label": f"Use {label(event)}, and compare by {label(given)}"}
+    return out
 
 
 def unlike(variables: list[dict]) -> list[dict]:

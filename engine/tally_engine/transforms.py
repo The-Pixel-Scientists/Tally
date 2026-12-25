@@ -1742,19 +1742,23 @@ def as_numbers(meta, df, o):
     names = [n for n in asked if _vars(meta)[n]["type"] == "text"]
     if not names and not (asked and all(_vars(meta)[n]["type"] == "number" for n in asked)):          # numbers already, as the file opens now, are left so
         raise Problem("Choose the text variables to read as numbers.")
-    out, known, lost, past, abroad = df.copy(), {}, 0, collections.Counter(), ""
+    out, known, lost, past, abroad, by_hand = df.copy(), {}, 0, collections.Counter(), "", collections.Counter()
+    about = {n: f"{_vars(meta)[n].get('label') or ''} {n}" for n in names}
+    plain = {n: to_numbers(df[n]) for n in names}
+    amount = {n: got for n in names if plain[n].notna().sum() < df[n].notna().sum() and (got := as_amounts(df[n], about[n])) is not None and got[0].notna().sum() > plain[n].notna().sum()}
+    alike = amounts.in_one_unit({n: (unit, float(got.drop_duplicates().median())) for n, (got, unit) in amount.items()}, about)
     for n in names:
-        nums = to_numbers(df[n])
+        nums = plain[n]
         var = dict(_vars(meta)[n])
         if signs := amounts.currencies(df[n].dropna().unique()):            # €20 and £20 would both be 20, so which is which is kept
             beside = free_name(f"{n[:55]}_currency", list(out.columns))
             out[beside] = df[n].map(signs).astype(object)
             known[beside] = {"label": clean_name(f"Currency of {var.get('label') or n}", 400), "measure": "nominal"}
             abroad += f" {var.get('label') or n} is in {' and '.join(sorted(set(signs.values())))}, and {beside} says which each one is. Nothing was exchanged, so add up or average one currency at a time."
-        units = as_amounts(df[n], f"{var.get('label') or ''} {n}") if nums.notna().sum() < df[n].notna().sum() else None
-        if units is not None and units[0].notna().sum() > nums.notna().sum():
-            nums = units[0]
-            var["label"] = amounts.named(var.get("label") or n, units[1])
+        if n in amount:
+            nums = (amount[n][0] * alike[n][1]).round(4) if alike[n][1] != 1 else amount[n][0]
+        if (label := amounts.named(var.get("label") or n, alike[n][0] if n in amount else "", df[n].dropna().unique())) != (var.get("label") or n):
+            var["label"] = label
         said = f"{var.get('label') or ''} {n}".replace("_", " ")
         answers = [a for a in df[n].dropna().unique() if isinstance(a, str)]
         if (limit := past_limits(answers, said)) and nums.isna().sum() > df[n].isna().sum():
@@ -1762,6 +1766,9 @@ def as_numbers(meta, df, o):
             for low, what in ((True, "below a limit now half of it" if not OF_AGE.search(said) else "below a limit now the limit"), (False, "above a limit now the limit")):
                 if count := int(df[n].isin([a for a, (_, below) in limit.items() if below is low]).sum()):
                     past[what] += count
+        if nums.isna().sum() > df[n].isna().sum() and (near := amounts.roughly(answers, said)):
+            by_hand.update(df[n][nums.isna() & df[n].isin(list(near))].tolist())
+            nums = nums.where(nums.notna(), df[n].map(near))
         if none_is_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
         marked = {text_key(str(m)) for m in missing_codes_of(var)}
@@ -1778,7 +1785,7 @@ def as_numbers(meta, df, o):
         var.pop("measure", None)
         var.pop("decimals", None)
         known[n] = var
-    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
+    return {"df": out, "known": known, "say": f"{len(names):,} variable{'s' if len(names) != 1 else ''} now read as numbers.{abroad}" + (f" {sum(by_hand.values()):,} answer{'s' if sum(by_hand.values()) != 1 else ''} typed as people say them, such as “{by_hand.most_common(1)[0][0]}”, {'are' if sum(by_hand.values()) != 1 else 'is'} read as near as can be." if by_hand else "") + (f" Of the readings past a limit, {' and '.join(f'{count:,} {what}' for what, count in past.items())}." if past else "") + (f" {lost:,} value{'s' if lost != 1 else ''} that {'was' if lost == 1 else 'were'} not a number {'is' if lost == 1 else 'are'} now missing." if lost else "")}
 
 
 def as_dates(meta, df, o):
@@ -1810,26 +1817,28 @@ _DATED = "Has a date"
 
 
 def split_pair(meta, df, o):
-    """120/80 as two numbers, each in a variable of its own beside the one
-    they came from."""
+    """120/80 as two numbers, and 1 Jan 2024 to 31 Jan 2024 as two dates, each
+    in a variable of its own beside the one they came from."""
     names, info = _need(meta, o.get("vars")), _vars(meta)
     if not names or any(info[n]["type"] != "text" for n in names):
-        raise Problem("Choose the text variables that hold two numbers in each answer, such as 120/80.")
+        raise Problem("Choose the text variables that hold two numbers or two dates in each answer, such as 120/80 or Jan 24 - Feb 24.")
     out, known, made = df.copy(), {}, []
     for n in names:
         label = info[n].get("label") or n
-        halves = amounts.two_readings(df[n].dropna().unique().tolist(), f"{label} {n}")
+        typed = df[n].dropna().unique().tolist()
+        dated = textfiles.two_dates(typed)
+        halves = dated or amounts.two_readings(typed, f"{label} {n}")
         if halves is None:
             raise Problem(f"The answers to {n} are not all two numbers with a stroke or a dash between them, such as 120/80 or 2-1.")
         taken = {c.lower() for c in out.columns}
-        for i, what in enumerate(amounts.two_names(f"{label} {n}")):
+        for i, what in enumerate(("from", "to") if dated else amounts.two_names(f"{label} {n}", info)):
             stem = f"{n[:50]}_{what.split()[0]}"
             new = next(x for x in (stem, *(f"{stem}{k}" for k in range(2, 10_000))) if x.lower() not in taken)
-            out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("float64"))
-            known[new] = {"label": clean_name(f"{label} ({what})", 400), "measure": "scale"}
+            out.insert(list(out.columns).index(n) + 1 + i, new, df[n].map({a: pair[i] for a, pair in halves.items()}).astype("datetime64[ns]" if dated else "float64"))
+            known[new] = {"label": clean_name(amounts.one_of_the_two(label, what), 400), "measure": "scale"}
             made.append(new)
     lost = sum(int((out[m].isna() & df[n].notna()).sum()) for m, n in zip(made[::2], names))
-    return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without two numbers {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
+    return {"df": out, "known": known, "say": f"{' and '.join(made[:2])}{f' and {len(made) - 2} more' if len(made) > 2 else ''} made." + (f" {_plural(lost, 'answer')} without both {'is' if lost == 1 else 'are'} missing in both." if lost else "")}
 
 
 def one_date(meta, df, o):
@@ -1924,13 +1933,13 @@ def date_groups(meta, df, o):
         codes = when.dt.year * 100 + when.dt.month
         labels = {p.year * 100 + p.month: f"{MONTHS[p.month - 1][:3]} {p.year}" for p in periods("M")}
     elif by == "week":
-        start = when.dt.normalize() - pd.to_timedelta(when.dt.weekday, unit="D")
+        start = when.dt.normalize() - pd.to_timedelta(when.dt.day_of_week, unit="D")
         codes = start.dt.year * 10_000 + start.dt.month * 100 + start.dt.day
         labels = {d.year * 10_000 + d.month * 100 + d.day: f"Week of {d.day} {MONTHS[d.month - 1][:3]} {d.year}" for d in (p.start_time for p in periods("W-SUN"))}
     elif by == "month_of_year":
         codes, labels = when.dt.month, dict(enumerate(MONTHS, 1))
     elif by == "weekday":
-        codes, labels = when.dt.weekday + 1, dict(enumerate(DAYS, 1))
+        codes, labels = when.dt.day_of_week + 1, dict(enumerate(DAYS, 1))
     else:
         codes, labels = when.dt.hour, {h: f"{h:02d}:00 to {h:02d}:59" for h in range(24)}
     out = df.copy()

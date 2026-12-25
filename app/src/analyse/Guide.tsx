@@ -397,7 +397,7 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', two_readings: 'two_readings' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', two_readings: 'two_readings', period_dates: 'period_dates' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -406,6 +406,7 @@ const CAUTION_TITLES: Record<string, string> = {
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
   unlike: msg('Two different things'),
+  no_event: msg('Not something that happened'),
   counted_up: msg('A table that is already counted up'),
   date_in_parts: msg('A date in parts'),
   over_time: msg('A column for each time'),
@@ -417,6 +418,7 @@ const CAUTION_TITLES: Record<string, string> = {
   gaps_or_none: msg('One answer, and gaps'),
   ratings_as_words: msg('Ratings held as words'),
   two_readings: msg('Two numbers in one answer'),
+  period_dates: msg('Two dates in one answer'),
   several_in_a_cell: msg('Several answers in one cell'),
   several_a_period: msg('More than one row for a period'),
   periods_left_out: msg('Some periods have no figure'),

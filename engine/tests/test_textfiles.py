@@ -9,8 +9,9 @@ import openpyxl
 import pandas as pd
 import pytest
 
-from tally_engine import datasets, layout, quality, readers, textfiles, transforms
+from tally_engine import chooser, datasets, layout, quality, readers, textfiles, transforms
 from tally_engine.datasets import Problem
+from tally_engine.ratings import in_order
 
 
 @pytest.fixture
@@ -149,8 +150,10 @@ def test_a_row_too_long_is_refused_with_its_line(tmp_path, title, line):
 
 
 def test_an_extra_value_in_the_first_row_is_kept_and_said(opened):
+    got, meta = opened("id,c,v\n1,Good,3,7\n2,Bad,4\n3,Fine,5\n")
+    assert got["id"] == [1, 2, 3] and got["column_4"] == [7, None, None] and "no heading" in notes(meta)
     got, meta = opened("id,c,v\n1,Good, thanks,3\n2,Bad,4\n3,Fine,5\n")
-    assert got["id"] == [1, 2, 3] and got["column_4"] == [3, None, None] and "no heading" in notes(meta)
+    assert got["c"] == ["Good, thanks", "Bad", "Fine"] and got["v"] == [3, 4, 5] and "put back together" in notes(meta)
 
 
 @pytest.mark.parametrize("text, expect", [
@@ -741,3 +744,79 @@ def test_a_heading_that_is_there_twice(tmp_path):
     pd.DataFrame([r.split(",") for r in text.splitlines()]).to_excel(tmp_path / "runs.xlsx", index=False, header=False)
     df, known, _ = datasets.read_upload(str(tmp_path / "runs.xlsx"), "runs.xlsx")
     assert known["Distance.1"]["label"] == "Distance (2)" and "Q1.1" not in known
+
+
+@pytest.mark.parametrize("typed, read, such", [
+    (["0.00", "3.25-", "6.50-", "9.75"], [0, -3.25, -6.5, 9.75], "so 3.25- is -3.25"),
+    (["1,054.00 CR", "45.20 DR", "£12.00 CR"], [1054, -45.2, 12], "so 45.20 DR is -45.2"),
+    (["£20.00", "£35.10 CR", "£7.00"], [20, -35.1, 7], "so £35.10 CR is -35.1"),                 # a credit card, where what is paid in is marked
+    (["10 CR", "12 CR", "9 CR"], [10, 12, 9], "with the CR left off")])
+def test_the_sign_after_a_figure(typed, read, such):
+    df, known = pd.DataFrame({"Balance": pd.Series(typed, dtype="str")}), {}
+    (said,) = textfiles.read_figures(df, known, ",")
+    assert df["Balance"].tolist() == read and said.endswith(f"{such}.")
+    assert (known.get("Balance") or {}).get("label", "Balance") == ("Balance (£)" if any("£" in a for a in typed) else "Balance")
+
+
+@pytest.mark.parametrize("typed", [["5-", "10-15", "20"], ["12", "13", "14"], ["1 cr", "2-", "3"], ["A-", "B", "C-"]])
+def test_what_has_no_sign_after_it(typed):
+    assert textfiles._sign_after(pd.Series(typed, dtype="str")) is None
+
+
+@pytest.mark.parametrize("typed, starts, ends", [
+    (["Jan 22 - Feb 22", "Feb 22 - Mar 22", "Dec 22 - Jan 23"], ["2022-01-01", "2022-02-01", "2022-12-01"], ["2022-02-01", "2022-03-01", "2023-01-01"]),
+    (["01/03/2024 to 31/03/2024", "01/04/2024 to 30/04/2024", "01/05/2024 to 31/05/2024"], ["2024-03-01", "2024-04-01", "2024-05-01"], ["2024-03-31", "2024-04-30", "2024-05-31"]),
+    (["3-9 March 2025", "31 Mar - 6 Apr 2025", "29 Dec - 4 Jan 2026"], ["2025-03-03", "2025-03-31", "2025-12-29"], ["2025-03-09", "2025-04-06", "2026-01-04"]),
+    (["Jan - Mar 2024", "Apr - Jun 2024", "Jul - Sep 2024"], ["2024-01-01", "2024-04-01", "2024-07-01"], ["2024-03-01", "2024-06-01", "2024-09-01"])])
+def test_periods_from_one_date_to_another(typed, starts, ends):
+    read = textfiles.two_dates(typed)
+    assert [f"{read[a][0]:%Y-%m-%d}" for a in typed] == starts and [f"{read[a][1]:%Y-%m-%d}" for a in typed] == ends
+    assert in_order(tuple(reversed(typed))).steps == tuple(typed)
+
+
+@pytest.mark.parametrize("typed", [["Leeds - York", "York - Hull", "Hull - Leeds"], ["9 - 5", "1 - 2", "3 - 4"], ["2024-01-02", "2024-02-03", "2024-03-04"], ["Mar 22 - Feb 22", "Feb 22 - Mar 22", "Apr 22 - May 22"]])
+def test_what_is_no_period_from_one_date_to_another(typed):
+    assert textfiles.two_dates(typed) is None
+
+
+def test_each_period_is_given_two_dates(study):
+    s = study(pd.DataFrame({"Period": [f"{a} 24 - {b} 24" for a, b in (("Jan", "Feb"), ("Feb", "Mar"), ("Mar", "Apr"), ("Apr", "May"))], "Total": [4.5, 6.25, 5.75, 9.5]}))
+    found = next(f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"] if f["id"] == "period_dates")
+    assert "from 1 January 2024 to 1 February 2024" in found["vars"][0]["note"]
+    (said,) = chooser.cautions(s.files, s.meta, "series", {"series": ["Total"], "time": ["Period"]})
+    assert said["kind"] == "period_dates" and said["becomes"] == "Period_from"
+    meta = transforms.apply(s.files, s.meta["id"], found["fix"]["op"], found["fix"]["args"])["meta"]
+    assert [(v["name"], v["type"]) for v in meta["variables"]][:3] == [("Period", "text"), ("Period_from", "date"), ("Period_to", "date")]
+
+
+MEMBERS = "".join(f"P{i},{20 + i},Leeds,{'Yes' if i % 2 else 'No'},fine\n" for i in range(20))
+
+
+@pytest.mark.parametrize("row, there", [
+    ("Smith, John,40,Hull,Yes,good", ("Name", "Smith, John")),
+    ("P21,40,Hull,Yes,good, but slow", ("Comment", "good, but slow")),
+    ("P21,40,Hull,Yes,good,but slow,and dear", ("Comment", "good,but slow,and dear")),
+    ("P21,40,Hull,Yes,,", ("City", "Hull"))])
+def test_a_comma_with_no_quotation_marks_round_the_answer(row, there):
+    """Everything else in the row fits only one way, wherever in the file it is."""
+    for text in (f"{row}\n{MEMBERS}", f"{MEMBERS}{row}\n"):
+        table = textfiles.look_at_text(f"Name,Age,City,Member,Comment\n{text}")
+        df = table.read()
+        assert len(df) == 21 and list(df.columns) == ["Name", "Age", "City", "Member", "Comment"] and there[1] in df[there[0]].tolist()
+        assert "," not in there[1] or any(f"“{there[1]}” in “{there[0]}”" in n for n in table.notes)
+
+
+def test_a_comma_among_the_thousands_with_no_quotation_marks():
+    table = textfiles.look_at_text("Name,Spent,Visits\n" + "".join(f"P{i},{200 + i},{i}\n" for i in range(12)) + "P13,1,200,4\n")
+    assert table.read()["Spent"].tolist()[-1] == 1200
+
+
+def test_a_row_that_could_be_read_two_ways_is_refused():
+    with pytest.raises(textfiles.ReadError, match="Line 14 of that file has 4 values where the others have 3"):
+        textfiles.look_at_text("Name,Town,Note\n" + "".join(f"P{i},Town{i},n{i}\n" for i in range(12)) + "P13,a,b,c\n").read()
+
+
+def test_short_codes_keep_their_noughts_where_the_heading_says_so():
+    table = textfiles.look_at_text("Site code,age,FIPS,code\n01,07,001,1\n02,08,013,2\n10,12,055,10\n")
+    df = table.read()
+    assert df["Site code"].tolist() == ["01", "02", "10"] and df["FIPS"].tolist() == ["001", "013", "055"] and df["age"].tolist() == [7, 8, 12] and df["code"].tolist() == [1, 2, 10]
