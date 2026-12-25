@@ -173,6 +173,7 @@ Its options:
 - **A column for everyone, beside the groups**: on to start with.
 - **Compare the groups**: “p, corrected for how many things are compared” (to start with), “p for each on its own” or “No test”.
 - **Say how many are missing**: on to start with.
+- **Chart of what differs most between the groups**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

@@ -87,6 +87,13 @@ def test_what_would_only_fill_the_table_is_left_out_and_said(study):
         study(d, known=KNOWN).run("summary_table", vars=["number"], by=[])
 
 
+def test_an_answer_with_hundreds_of_forms_is_not_tested(study):
+    d = data("study")
+    d["who"] = [f"Person {i % 300}" for i in range(len(d))]
+    out = study(d, known=KNOWN).run("summary_table", vars=["age", "who"], by=["gender"])
+    assert "p" not in lines(out, "who")[0] and any("who has too many different answers to test" in n for n in table(out)["footnotes"])
+
+
 def test_a_rating_is_shares_until_it_has_many_points(study):
     d = data("study")
     d["ten"] = np.arange(len(d)) % 10 + 1
@@ -106,6 +113,19 @@ def test_cases_with_no_group_are_said_and_one_group_is_refused(study):
     d["gender"] = 1
     with pytest.raises(Problem, match="only one group"):
         study(d, known=KNOWN).run("summary_table", vars=["age"], by=["gender"])
+
+
+def test_its_chart_is_of_what_differs_most(study):
+    d = data("study")
+    d["taller"] = d["score1"] + 30 * (d["gender"] == 1)
+    s = study(d, known=KNOWN)
+    chart = s.run("summary_table", vars=["age", "taller"], by=["gender"]).charts()[0]
+    assert chart["headline"] == "taller differs most between the groups of Gender" and chart["categories"] == ["Women", "Men"]
+    for value, g in zip(chart["series"][0]["values"], (1, 2)):
+        close(value, d.taller[d.gender == g].mean())
+    chart = s.run("summary_table", vars=["satisfied"], by=["gender"]).charts()[0]
+    assert [x["name"] for x in chart["series"]] == ["Women", "Men"] and all(sum(x["values"]) == pytest.approx(100) for x in chart["series"])
+    assert not s.run("summary_table", vars=["age", "taller"], by=[]).charts() and not s.run("summary_table", {"test": "none"}, vars=["age"], by=["gender"]).charts()
 
 
 def test_it_says_which_things_differ(study):

@@ -1452,6 +1452,31 @@ def aggregate(meta, df, o):
             "say": " ".join([made_with(len(out), left, by)] + said)}
 
 
+def times_in_order(values: pd.Series, var: dict) -> list:
+    """The measurements a variable tells apart, in the order they come: Before
+    and then After, and not the alphabet's."""
+    levels = sorted(pd.unique(values.dropna()), key=lambda v: (str(type(v)), v))
+    turn = in_order(levels) if var["type"] == "text" else None
+    if turn is None:
+        return levels
+    place = {w: i for i, w in enumerate([*turn.steps, *turn.beside])}
+    return sorted(levels, key=lambda v: place.get(v, len(place)))
+
+
+def spread_names(ids: list[str], names: list[str], levels: list) -> dict[tuple, str]:
+    """What each variable is called at each measurement, when rows become columns."""
+    taken, called = {i.lower() for i in ids}, {}
+    for n in names:
+        for lv in levels:
+            raw = re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(f"{n}_{code_key(lv)}")).strip("_")[:60]
+            name, k = raw, 2
+            while name.lower() in taken:
+                name, k = f"{raw}_{k}", k + 1
+            taken.add(name.lower())
+            called[n, lv] = name
+    return called
+
+
 def restructure(meta, df, o):
     """Wide to long (several columns become rows) or long to wide: a new file."""
     info = _vars(meta)
@@ -1486,19 +1511,15 @@ def restructure(meta, df, o):
     _apart(names, [index], "a value to spread out", "the variable that says which measurement a row is")
     if df.duplicated(ids + [index]).any():
         raise Problem("Some cases have more than one row for the same measurement, so they cannot be spread into columns.")
-    levels = sorted(pd.unique(df[index].dropna()), key=lambda v: (str(type(v)), v))
+    levels = times_in_order(df[index], info[index])
     if len(levels) > 200:
         raise Problem("That would make more than 200 columns per variable.")
     wide = df[ids].drop_duplicates().reset_index(drop=True)
     known = {i: info[i] for i in ids}
-    taken = set(ids)
+    called = spread_names(ids, names, levels)
     for n in names:
         for lv in levels:
-            raw = re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(f"{n}_{code_key(lv)}")).strip("_")[:60]
-            name, k = raw, 2
-            while name.lower() in {t.lower() for t in taken}:
-                name, k = f"{raw}_{k}", k + 1
-            taken.add(name)
+            name = called[n, lv]
             part = df.loc[df[index] == lv, ids + [n]].rename(columns={n: name})
             wide = wide.merge(part, on=ids, how="left")
             known[name] = {**info[n], "label": f"{info[n].get('label') or n}: {(info[index].get('values') or {}).get(code_key(lv), code_key(lv))}"}

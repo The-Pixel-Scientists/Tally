@@ -440,8 +440,10 @@ export interface Caution {
   fix_label?: string;
   /** The variable the fix makes, to take the place of the one it is about. */
   becomes?: string;
-  /** The variables the fix makes, by the place each goes into. */
-  fills?: Record<string, string>;
+  /** The variables that go into each place once it is mended: made by the fix, or there already. */
+  fills?: Record<string, string | string[]>;
+  /** The question of the guide to go on with instead, whose places `fills` names. */
+  goal?: string;
 }
 
 /** What Expert's dialog says before an analysis runs (engine check-spec): it warns and never blocks. */

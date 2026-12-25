@@ -220,6 +220,9 @@ _YEAR_NUMBER = re.compile(r"^(\d{4})(?:[/.-]| ?m)(0?[1-9]|1[0-2])$")
 _QUARTER_YEAR = re.compile(rf"^(?:q|h|quarter |half )([1-4]){_PART}{_YEAR}$")
 _YEAR_QUARTER = re.compile(rf"^(\d{{4}}){_PART}(?:q|h|quarter |half )([1-4])$")
 _DAY_MONTH = re.compile(rf"^(\d{{1,2}})(?:st|nd|rd|th)?[\s-]{_MONTH}$")
+_SEASON = r"(spring|summer|autumn|fall)"                  # a winter with one year may be its start or its end, so its place is not known
+_SEASON_YEAR = re.compile(rf"^{_SEASON}{_PART}{_YEAR}$")
+_YEAR_SEASON = re.compile(rf"^(\d{{4}}){_PART}{_SEASON}$")
 _COUNTED = re.compile(r"^(\D*)(\d+(?:\.\d+)?)(\D*)$")
 _LED = re.compile(r"^(\d+)\s*[-–—.:)]\s*[^\W\d]")
 # What comes first and what comes after, in words of their own. Words with | between them are the same step.
@@ -292,11 +295,38 @@ def calendar(words) -> dict[str, float] | None:
             or all_of(_DAY_MONTH, lambda m: month(m[2]) * 100 + int(m[1])))
 
 
+def _seasons(plain: dict[str, str]) -> dict[str, float] | None:
+    """Autumn 2024 before Spring 2025."""
+    place = lambda season: 2 if season == "fall" else ("spring", "summer", "autumn").index(season)
+    found = {w: (m[2], m[1]) if (m := _SEASON_YEAR.match(p)) else (m[1], m[2]) if (m := _YEAR_SEASON.match(p)) else None for w, p in plain.items()}
+    if not found or None in found.values():
+        return None
+    year = _years([y for y, _ in found.values()])
+    return {w: float(4 * year(y) + place(season)) for w, (y, season) in found.items()}
+
+
+def _bare(plain: dict[str, str]) -> dict[str, str]:
+    """The answers without the words they all begin or end with, so that
+    Before the course and After the course read as Before and After."""
+    said = {w: re.split(r"[\s-]+", p) for w, p in plain.items()}
+    most = min(map(len, said.values())) - 1
+    end = next((k for k in range(most, 0, -1) if len({tuple(s[-k:]) for s in said.values()}) == 1), 0)
+    start = next((k for k in range(most - end, 0, -1) if len({tuple(s[:k]) for s in said.values()}) == 1), 0)
+    return {w: " ".join(s[start:len(s) - end]) for w, s in said.items()} if start or end else {}
+
+
 def _in_turn(words: list[str]) -> dict[str, float] | None:
     """Wave 2 before Wave 10, and Before before After."""
     if found := calendar(words):
         return found
     plain = {w: text_key(w) for w in words}
+    if found := _seasons(plain):
+        return found
+    if bare := _bare(plain):
+        for turn in TURNS:
+            at = {step: i for i, steps in enumerate(turn) for step in steps}
+            if all(p in at and len(p) > 1 for p in bare.values()):
+                return {w: float(at[p]) for w, p in bare.items()}
     first = {step: i for i, step in enumerate(TURNS[1][0])}
     for turn in TURNS:
         at = {step: i for i, steps in enumerate(turn) for step in steps}

@@ -10,9 +10,9 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem
 from ..models import holm
-from ..results import Result, col, fmt_n, fmt_num, fmt_p, in_a_line, significant
+from ..results import Result, bar_chart, col, fmt_n, fmt_num, fmt_p, in_a_line, significant, told
 from . import WEIGHT_COL as W, Opt, Slot, procedure
-from .describe import CAT, chi_square_table, describe_numbers, small_base_notice, weights_note
+from .describe import CAT, chi_square_table, describe_numbers, small_base_notice, too_large, weights_note
 from .grid import mean_test
 
 MOST_GROUPS = 12
@@ -75,6 +75,18 @@ def number_words(d: dict, middle: bool, decimals: int) -> str:
     return f"{fmt_num(d['mean'], decimals)} ({fmt_num(d['sd'], decimals)})" if d["n"] > 1 else fmt_num(d["mean"], decimals)
 
 
+def most_apart(ctx, t: dict, by: str, heads: list[str], n: int) -> dict:
+    """The chart of the one thing that differs most between the groups."""
+    name, b, d = ctx.short(t["name"], 40), ctx.short(by, 30), t["drawn"]
+    sure = significant(t["p"])
+    if "answers" in d:
+        chart = bar_chart(f"{name}, by {b}", d["answers"], [{"name": h, "values": v} for h, v in zip(heads, d["values"])], x_label=name, y_label="% of each group", suffix="%", decimals=0, horizontal=len(d["answers"]) > 5)
+    else:
+        chart = bar_chart(f"{d['what']} {name}, by {b}", heads, [{"name": d["what"], "values": d["values"]}], x_label=b, y_label=f"{d['what']} {name}", decimals=d["decimals"], horizontal=len(heads) > 6)
+    return told(chart, headline=f"{name} differs most between the groups of {b}" if sure else f"Nothing here clearly differs between the groups of {b}",
+                description=(f"{name}, by {b}: of everything in the table, this differs most." if sure else f"{name}, by {b}: the nearest to a difference, and chance could give one as big."), n=n)
+
+
 @procedure(
     "summary_table", "describe", "Summary table", "Who or what is in the data, all in one table?",
     slots=[Slot("vars", "What to describe", types=("number", "text", "date"), max=100, hint="Groups and numbers together"),
@@ -85,6 +97,7 @@ def number_words(d: dict, middle: bool, decimals: int) -> str:
         Opt("everyone", "A column for everyone, beside the groups", "check", True),
         Opt("test", "Compare the groups", "select", "holm", (("holm", "p, corrected for how many things are compared"), ("raw", "p for each on its own"), ("none", "No test"))),
         Opt("missing", "Say how many are missing", "check", True),
+        Opt("chart", "Chart of what differs most between the groups", "check", True),
     ],
     about="One table with averages for numbers and percentages for groups, the way a report or a paper describes the people in it. With groups, each has a column of its own and a test of whether they differ.",
 )
@@ -116,7 +129,7 @@ def summary_table(ctx, slots, o):
     codes = ctx.frame([*names, *([by] if by else [])], drop=False, codes=counted) if counted else everyone
     codes = codes.dropna(subset=[by]) if by and counted else codes
 
-    rows, tested, used, averaged, shared, apart, untested = [], [], set(), [], [], [], False
+    rows, tested, used, averaged, shared, apart, crowded, untested = [], [], set(), [], [], [], [], False
     for name in names:
         var, label = ctx.var(name), ctx.label(name)
         number = as_number(var, everyone[name].nunique(), o["ratings"])
@@ -126,7 +139,7 @@ def summary_table(ctx, slots, o):
         if not have.any():
             res.notice(f"{ctx.short(name)} has no valid values, so it is not in the table.", "warn")
             continue
-        p, how = float("nan"), ""
+        p, how, drawn = float("nan"), "", None
         if var["type"] == "date":
             days = {k: frame[name][have & at] for k, at in parts}
             mine.append({"what": "First to last", **{k: f"{day(s.min())} to {day(s.max())}" if len(s) else "–" for k, s in days.items()}})
@@ -142,6 +155,7 @@ def summary_table(ctx, slots, o):
             mine.append({"what": "Median (middle half)" if middle else "Mean (SD)", **{k: number_words(d, middle, decimals) for k, d in each.items()}})
             averaged.append((name, whole["median" if middle else "mean"], middle, decimals))
             used.add("median" if middle else "mean")
+            drawn = {"what": "Median" if middle else "Mean", "values": [each[k]["median" if middle else "mean"] if each[k]["n"] else None for k, _ in parts if k != "all"], "decimals": decimals}
             if by and o["test"] != "none":
                 kept = frame[have]
                 if middle and ctx.weighted:
@@ -171,6 +185,7 @@ def summary_table(ctx, slots, o):
             def cell(at, which) -> str:
                 here = have & at & which
                 return f"{fmt_n(int(here.sum()))} ({fmt_num(100 * weight[here].sum() / weight[have & at].sum(), 1)}%)" if (have & at).any() else "–"
+            drawn = {"answers": [words[i] for i in order], "values": [[100 * weight[at & (code == i)].sum() / weight[have & at].sum() if (have & at).any() else None for i in order] for k, at in parts if k != "all"]}
             for i in order:
                 mine.append({"what": words[i], **{k: cell(at, code == i) for k, at in parts}})
             if len(order) < len(seen):
@@ -179,14 +194,16 @@ def summary_table(ctx, slots, o):
             share = np.bincount(code[have], weights=weight[have], minlength=len(seen)) / max(sum(weight[have]), 1e-300)
             shared.append((name, words[int(np.argmax(share))], 100 * float(share.max())))
             used.add("share")
-            if by and o["test"] != "none" and total:
+            if by and o["test"] != "none" and too_large(len(seen), G):
+                crowded.append(name)
+            elif by and o["test"] != "none" and total:
                 p, how = answers_test(ctx, code[have], group[have], G, ctx.w(frame[have]) if ctx.weighted else None)
         gone = {k: int((~have & at).sum()) for k, at in parts}
         if o["missing"] and any(gone.values()):
             mine.append({"what": "Missing", **{k: fmt_n(n) for k, n in gone.items()}})
         mine = [{"name": label, **r} for r in mine]
         if p == p:
-            tested.append({"name": name, "p": p, "row": mine[0]})
+            tested.append({"name": name, "p": p, "row": mine[0], "drawn": drawn})
             used.add(how)
         rows += mine
     if apart:
@@ -210,8 +227,11 @@ def summary_table(ctx, slots, o):
         weights_note(ctx, len(everyone), what="percentages, means and medians are weighted, and the numbers of cases are not"), ctx.base_note(names),
         ("Each p is from " + in_a_line([said for key, said in tests.items() if key in used]) + (f", corrected by Holm's method for the {len(tested)} things compared." if fixed else ".")) if tested else "",
         "The medians are not tested: the test for them takes no account of a weight." if untested else "",
+        f"{in_a_line([ctx.short(n) for n in crowded])} {'has' if len(crowded) == 1 else 'have'} too many different answers to test." if crowded else "",
         "Some answers are so rare that the chi-square test is a rough one: more than a fifth of the counts it expects are under 5." if "sparse" in used else "",
         f"{lost:,} case{'' if lost == 1 else 's'} with no {ctx.short(by)} {'is' if lost == 1 else 'are'} left out." if lost else ""], **({"spanner": ctx.short(by)} if by else {}))
+    if by and tested and o["chart"]:
+        res.chart(most_apart(ctx, min(tested, key=lambda t: t["p"]), by, heads, len(everyone)))
     if by:
         small_base_notice(res, ctx, by, heads, sizes)
 
@@ -234,9 +254,17 @@ def summary_table(ctx, slots, o):
     if others:
         lines += [f"for name in {others!r}:", f"    print(pd.crosstab(df[name], df[{by!r}], margins=True), pd.crosstab(df[name], df[{by!r}], normalize='columns').mul(100).round(1))" if by else
                   "    print(pd.DataFrame({'n': df[name].value_counts(), '%': df[name].value_counts(normalize=True).mul(100).round(1)}))"]
+    if tested:
+        means, medians = [n for n, _, middle, _ in averaged if not middle], [n for n, _, middle, _ in averaged if middle]
+        lines += ["from scipy import stats", "p = {}"]
+        for some, test in ((means, "f_oneway"), (medians if not ctx.weighted else [], "kruskal")):
+            if some:
+                lines += [f"for name in {some!r}:", f"    p[name] = stats.{test}(*[part.dropna() for _, part in df.groupby({by!r})[name]]).pvalue"]
+        if others:
+            lines += [f"for name in {others!r}:", f"    t = pd.crosstab(df[name], df[{by!r}])", "    chi = stats.chi2_contingency(t, correction=False)",
+                      "    p[name] = stats.fisher_exact(t).pvalue if t.shape == (2, 2) and (chi.expected_freq < 5).any() else chi.pvalue"]
+        lines += ["from statsmodels.stats.multitest import multipletests", "print(dict(zip(p, multipletests(list(p.values()), method='holm')[1])))"] if fixed else ["print(p)"]
     if ctx.weighted:
         res.unsaid.append("the weight")
-    if tested:
-        res.unsaid.append("the tests between the groups")
     res.code = ctx.code_intro([*names, *([by] if by else [])], counted) + "\n".join(lines) + "\n"
     return res

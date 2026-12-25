@@ -133,10 +133,14 @@ def test_what_is_not_a_wave_is_refused(study):
 
 def test_waves_in_words_are_never_put_in_the_order_of_the_alphabet(study):
     d = surveyed()
-    s = study(d.assign(wave=d.wave.map({1.0: "Spring 2025", 2.0: "Autumn 2025", 3.0: "Spring 2026"})), known={k: v for k, v in FOLLOWED.items() if k != "wave"})
+    known = {k: v for k, v in FOLLOWED.items() if k != "wave"}
+    for words in (["Spring 2025", "Autumn 2025", "Spring 2026"], ["Before the launch", "During the launch", "After the launch"], ["Jan-25", "Apr-25", "Dec-25"]):
+        out = study(d.assign(wave=d.wave.map(dict(zip((1.0, 2.0, 3.0), words)))), known=known).run("wave_change", {}, vars=["sat"], by=["wave"])
+        assert [c["label"] for c in out.table("Shares")["columns"][2:5]] == words
+    s = study(d.assign(wave=d.wave.map({1.0: "Launch", 2.0: "Autumn", 3.0: "Refresh"})), known=known)
     with pytest.raises(Problem, match="nothing in them says which wave came first"):
         s.run("wave_change", {}, vars=["sat"], by=["wave"])
-    s = study(d.assign(wave=d.wave.map({1.0: "Wave 2", 2.0: "Wave 9", 3.0: "Wave 10"})), known={k: v for k, v in FOLLOWED.items() if k != "wave"})
+    s = study(d.assign(wave=d.wave.map({1.0: "Wave 2", 2.0: "Wave 9", 3.0: "Wave 10"})), known=known)
     assert [c["label"] for c in s.run("wave_change", {}, vars=["sat"], by=["wave"]).table("Shares")["columns"][2:5]] == ["Wave 2", "Wave 9", "Wave 10"]
 
 

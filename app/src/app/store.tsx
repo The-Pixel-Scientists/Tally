@@ -163,7 +163,7 @@ interface Store {
   /** step: with that one of the steps offered under the one result taken. */
   runAgain: (ids: string[], step?: number) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
-  transform: (body: Record<string, unknown>, how?: { /** Says nothing when it works: a cell filled in shows it well enough. */ quiet?: boolean }) => Promise<boolean>;
+  transform: (body: Record<string, unknown>, how?: { /** Says nothing when it works: a cell filled in shows it well enough. */ quiet?: boolean; /** Where the guide goes on from once it is done, in the file the change made if it made one. */ guide?: (now: Guide) => Guide }) => Promise<boolean>;
   /** The changes made to the open file, oldest first. */
   steps: Step[];
   /** Goes back to just before a step of the open file: the newest by default. */
@@ -1221,15 +1221,18 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [say]);
 
   const transform = useCallback(
-    async (body: Record<string, unknown>, { quiet = false }: { quiet?: boolean } = {}) => {
+    async (body: Record<string, unknown>, { quiet = false, guide: goOn }: { quiet?: boolean; guide?: (now: Guide) => Guide } = {}) => {
       if (!engine || !file) return false;
       try {
         const { file: next, say: words, new_file: made, suggest } = await engine.transform(file.id, body);
         if (suggest === 'duckdb') offerDuckdb();
+        const from = file.id;
+        const carryOn = (of: string) => goOn && setGuided((at) => (at.of === from ? { ...goOn(at), of } : at));
         if (made) {
           // Aggregate and restructure leave this file as it was and make another; it opens.
           await showFiles(engine);
           await openFile(made.id);
+          carryOn(made.id);
           say(`${words} ${t('It is open as {name}.', { name: made.name })}`, 'success');
           return true;
         }
@@ -1237,6 +1240,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const id = file.id;
         setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: String(body['op'] ?? ''), say: words, at: new Date().toISOString() }] }));
         showChanged(next);
+        carryOn(id);
         // A message about the change before this one would offer to take back this one.
         if (quiet) setShown(shown.current.filter((toast) => toast.change !== id));
         else say(words, 'success', {

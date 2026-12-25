@@ -186,3 +186,15 @@ def test_the_python_beside_a_change_reads_one_spelling_before_the_order(files):
     out = run("wave_change", {"slots": {"vars": ["how"], "by": ["wave"]}, "options": {}}, files, meta)
     assert "One spelling" in out["code"] and "Categorical" in out["code"]
     assert pd.Series(written(d, out["code"])["how"]).str.lower().tolist() == d["how"].str.lower().tolist()
+
+
+@pytest.mark.parametrize("words", ["Before the campaign;After the campaign", "Pre-course score;Post-course score", "Autumn 2024;Spring 2025;Summer 2025", "2023 fall;2024 spring", "Small business;Medium business;Large business"])
+def test_words_around_the_ones_that_say_the_order(words):
+    words = words.split(";")
+    order = in_order(sorted(words))
+    assert order and list(order.steps) == words
+
+
+@pytest.mark.parametrize("words", ["Winter 2024;Spring 2025", "Our campaign;Their campaign", "Before;Something else"])
+def test_words_whose_order_is_not_sure_have_none(words):
+    assert in_order(words.split(";")) is None

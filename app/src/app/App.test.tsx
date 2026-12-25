@@ -646,6 +646,30 @@ describe('Tally', () => {
     expect(await screen.findByRole('region', { name: /t-test/i })).toBeTruthy();
   });
 
+  it('goes on with another question when that is the one the variables fit', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('tally.mode', 'basic');
+    const engine = recordedEngine(recording as unknown as Recording);
+    vi.spyOn(engine, 'cautions').mockImplementation(async (_file, goal) =>
+      goal === 'repeated' ? [{ kind: 'rows_for_times', variable: 'gender', goal: 'groups', fills: { outcome: ['score1'], groups: ['gender'] }, text: 'Compare them as groups.', fix_label: 'Compare the groups of Gender' }] : [],
+    );
+    const transform = vi.spyOn(engine, 'transform');
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: /^Analyse/ }));
+    await user.click(screen.getByRole('button', { name: /^Compare the same people/ }));
+    await user.click(screen.getByRole('button', { name: 'Add a variable to Each time or condition, in order' }));
+    await user.keyboard('score1{Enter}');
+    await user.keyboard('gender{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Look at these variables' }));
+    expect(await screen.findByText('A row for each time, not a column')).toBeTruthy();
+    expect(screen.queryByText(/You can still go on/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Compare the groups of Gender' }));
+    expect(transform).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Find the right test' }));
+    expect(await screen.findByRole('region', { name: /t-test/i })).toBeTruthy();
+  });
+
   it('never calls a test recommended when it will not run, and says why before it is pressed', async () => {
     const user = userEvent.setup();
     localStorage.setItem('tally.mode', 'basic');

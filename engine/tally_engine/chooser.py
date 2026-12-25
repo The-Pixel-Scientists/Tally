@@ -44,7 +44,7 @@ GOALS = [
     {"id": "groups", "label": "Compare groups", "about": "Do men and women, or regions, differ on something?",
      "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "Measures to hold steady, such as age")]},
     {"id": "repeated", "label": "Compare the same people at different times", "about": "Before and after, or several occasions or conditions.",
-     "roles": [role("measures", "Each time or condition, in order", 2), role("groups", "Groups of people to compare", 0, 1)]},
+     "roles": [role("measures", "Each time or condition, in order", 2, None, "A column for each. If the file has a row for each time, choose what was measured and the column that says when"), role("groups", "Groups of people to compare", 0, 1)]},
     {"id": "value", "label": "Compare with a known value", "about": "Is the average, or a share, different from a figure you name?",
      "roles": [role("vars", "The variable", 1, 1)]},
     {"id": "relate", "label": "See whether things go together", "about": "Do two or more things rise and fall together, or occur together?",
@@ -68,12 +68,15 @@ GOALS = [
 
 
 WAVES = re.compile(r"(^|[^a-z])(waves?|rounds?|years?|quarters?|sweeps?)([^a-z]|$)", re.IGNORECASE)
+WORDED_WAVES = re.compile(r"(^|[^a-z])(waves?|sweeps?|survey rounds?|time ?points?)([^a-z]|$)", re.IGNORECASE)
 
 
 def waves(var: dict) -> bool:
     """A variable that says which wave of a survey a case is from, by its
-    name or its label. Not a number of years, which has more values."""
-    return bool(WAVES.search(f"{var['name'].replace('_', ' ')} {var.get('label') or ''}")) and 2 <= groups_in(var) <= 12 and var["type"] == "number"
+    name or its label. Not a number of years, which has more values, nor
+    words about years, such as "1 to 3 years" in a job."""
+    named = WAVES if var["type"] == "number" else WORDED_WAVES
+    return bool(named.search(f"{var['name'].replace('_', ' ')} {var.get('label') or ''}")) and 2 <= groups_in(var) <= 12 and var["type"] != "date"
 
 
 BAYES = "The same question, answered by how strong the evidence is. Unlike the usual test, it can also find evidence of"
@@ -664,6 +667,8 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             bands.append({"kind": "needs_bands", "variable": v["name"],
                           "text": f"{v.get('label') or v['name']} is a number with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
                                   "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. As it is, it will be left out."})
+    if goal in ("repeated", "groups") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+        return [*dates, one]
     if goal == "survival" and (one := two_dates(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
     out = dates + bands + numbered + about_together(files, meta, names)
@@ -693,6 +698,16 @@ def counted_up(files, meta: dict) -> dict | None:
     if found["fix"]:
         out |= {"fix": {"op": found["fix"]["op"], **found["fix"]["args"]}, "fix_label": found["fix"]["label"]}
     return out
+
+
+def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """The same people in several rows, where the test wants them in one (repeats.py)."""
+    from . import repeats
+
+    try:
+        return repeats.caution(files, meta, goal, variables, {r: [n for n in as_list(given) if n in variables] for r, given in slots.items()})
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
 
 
 def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:

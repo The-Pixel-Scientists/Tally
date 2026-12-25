@@ -114,6 +114,17 @@ far as the last date in the file, and a second variable says that it is not over
 In Basic, choose the dates themselves under **Time until something happens**, and
 Tally offers to work it out.
 
+### Before and after, with a row for each time
+
+To compare the same people at two times, a test wants one row for each person,
+with a column for each time. Many files have a row for each person at each time
+instead, and a column that says which. Under **Compare the same people at
+different times**, choose what was measured and the column that says when. Tally
+finds the column that says who each row is about, offers to make a column for
+each time in a new file, and carries on there. When nothing in the file says who
+is who, it offers to compare the times as groups of different people. **Compare
+groups** warns when the same people are in more than one of the groups.
+
 ### A table that is already counted up
 
 Sometimes there are only totals: 1,000 visitors and 120 buyers for each version of
