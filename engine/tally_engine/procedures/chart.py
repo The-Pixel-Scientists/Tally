@@ -183,7 +183,7 @@ def _summary(ctx, res, kind, show, along, colour, measure, o) -> None:
         a_day = pd.to_datetime(df[along]).dt.normalize()
         firsts = bool((a_day.dt.day == 1).all())        # a figure for each month is written as the first of it
         gaps = a_day.drop_duplicates().sort_values().diff().dropna()
-        regular = len(gaps) > 0 and (firsts or (gaps == gaps.median()).mean() >= 0.8)          # a price each day or each week: every one of them is a point of the line
+        regular = len(gaps) > 0 and (firsts or gaps.median().days in (1, 7) and (gaps == gaps.median()).mean() >= 0.8)          # a price each day or each week: every one of them is a point of the line
         apart = regular and not df.assign(**{along: a_day}).duplicated([along, *([colour] if colour else [])]).any()
         df[along], period = _dated(df[along], MOST_ON_A_LINE if kind == "line" and apart else MOST_PLACES)
         if firsts and period == "day":
