@@ -145,6 +145,13 @@ it('runs an analysis again without the one variable that stopped it', async () =
   await act(async () => said.action!.run());
   expect(said.action!.label).toBe('Take it out and run again');
   expect(asked).toHaveBeenLastCalledWith(store.file!.id, { ...request, slots: { dependent: ['age'], covariates: ['q1'], factors: [] } });
+  // Gone to another file since: it is still the file it was asked of that is run again.
+  const of = store.file!.id;
+  const other = await engine.upload(new File(['age,q1\n1,2\n3,4\n'], 'other-wave.csv'));
+  await act(() => store.openFile(other.id));
+  await waitFor(() => expect(store.file!.id).toBe(other.id));
+  await act(async () => said.action!.run());
+  expect(asked).toHaveBeenLastCalledWith(of, { ...request, slots: { dependent: ['age'], covariates: ['q1'], factors: [] } });
   // With nothing left to run, and with nothing named, there is only the reason.
   await act(async () => void (await store.run({ ...request, slots: { dependent: ['age'], covariates: ['total'] } })));
   expect(store.toasts.at(-1)!.action).toBeUndefined();

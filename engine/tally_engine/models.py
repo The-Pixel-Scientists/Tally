@@ -277,6 +277,8 @@ def made_of_the_rest(X: np.ndarray) -> int | None:
     """The column that follows exactly from the others: the total of them,
     or their average, where one is. None where every column says something
     of its own."""
+    if X.shape[1] < 2:
+        return None
     D = X - X.mean(axis=0)
     D = D / np.maximum(np.abs(D).max(axis=0), 1e-300)
     if np.linalg.matrix_rank(D) == X.shape[1]:
@@ -611,7 +613,7 @@ def runs_off(y: np.ndarray, X: np.ndarray, counts: bool) -> bool:
     from scipy.optimize import linprog
     E = evened(X)[0]
     if counts:
-        free = null_space(E[y > 0], rcond=1e-9)
+        free = null_space(np.linalg.qr(E[y > 0], mode="r"), rcond=1e-9)          # the same as of E itself, whose own takes a square of all the cases
         S = -E[y == 0] @ free
     else:
         S = np.where(y > 0, 1.0, -1.0)[:, None] * E

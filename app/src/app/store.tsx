@@ -886,7 +886,6 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     };
   }, [engine, inTheRoom, fail]);
 
-  const latestRun = useRef<((request: RunRequest) => Promise<Result | null>) | null>(null);
   const run = useCallback(
     async (request: RunRequest): Promise<Result | null> => {
       if (!engine || !file) return null;
@@ -920,7 +919,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         else {
           // One of the variables chosen is why there is no answer: the same again without it is a press away.
           const spare = spareIn(error, request.slots);
-          if (spare) say((error as Error).message, 'danger', { action: { label: t('Take it out and run again'), run: () => void latestRun.current?.({ ...request, slots: spare }) } });
+          if (spare) say((error as Error).message, 'danger', { action: { label: t('Take it out and run again'), run: () => void run({ ...request, slots: spare }) } });
           else fail(error);
         }
         return null;
@@ -930,7 +929,6 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     },
     [engine, file, fail, say, showFiles, openFile, showChanged],
   );
-  latestRun.current = run;
 
   // What has been taken out of each Report, the newest last: Ctrl+Z puts it back there after its message has gone too.
   // So it does with results as they were before they were last run again, which the engine keeps too.

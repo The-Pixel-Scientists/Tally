@@ -769,7 +769,7 @@ def _cells(book, **how) -> pd.DataFrame:
     """A sheet as pandas reads it, which makes a number of a cell of text
     where it can. Columns of codes are put back as they were typed."""
     df = pd.read_excel(book, **how)
-    whole = [i for i in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and not pd.api.types.is_bool_dtype(df.dtypes.iloc[i]) and df.iloc[:, i].max() >= 100 and df.iloc[:, i].min() >= 0]
+    whole = [i for i in range(df.shape[1]) if pd.api.types.is_numeric_dtype(df.dtypes.iloc[i]) and not pd.api.types.is_bool_dtype(df.dtypes.iloc[i]) and df.iloc[:, i].min() >= 0]
     if whole:                                                                   # the top of the sheet says which of them are typed as text
         top = pd.read_excel(book, **how, usecols=whole, dtype=object, nrows=textfiles.TITLE_ROWS)
         whole = [i for j, i in enumerate(whole) if any(isinstance(v, str) and v.strip().isdigit() for v in top.iloc[:, j])]

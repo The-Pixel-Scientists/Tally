@@ -1,8 +1,12 @@
 """A total beside the answers it adds up, a copy beside the first, and the one group that stops a model."""
 
+import tracemalloc
+
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import run_shown
+from scipy import stats
 
 from tally_engine import models
 from tally_engine.datasets import Problem
@@ -105,3 +109,40 @@ def test_a_group_of_one_is_left_out_of_a_mixed_design(df, study):
     out, without = (study(d, known=known).run("anova_repeated", measures=Q[:3], between=["group"]) for d in (one, one.iloc[:199]))
     assert "“C” has only one case, too few to compare, and is left out" in str(out.result["blocks"])
     assert [b["rows"] for b in out.result["blocks"] if b["type"] == "table"] == [b["rows"] for b in without.result["blocks"] if b["type"] == "table"]
+
+
+@pytest.mark.parametrize("procedure", ["anova_oneway", "bayes_anova"])
+def test_the_code_shown_leaves_the_group_of_one_out_too(df, study, procedure):
+    one = df.assign(group=np.where(np.arange(200) < 100, "A", "B"))[["q1", "q2", "group"]]
+    one.loc[199, "group"] = "C"
+    out = study(one, known={"q1": {"measure": "scale"}}).run(procedure, {"posthoc": "tukey"} if procedure == "anova_oneway" else {}, vars=["q1"], by=["group"])
+    left = run_shown(out.result["code"], one)
+    if procedure == "anova_oneway":
+        assert [len(g) for g in left["groups"]] == [100, 99]
+        assert out.row("ANOVA")["F"] == pytest.approx(stats.f_oneway(*left["groups"]).statistic)
+    else:
+        assert set(left["df"]["group"]) == {"A", "B"}
+    assert "FUN = length) > 1, ]" in out.result["r"]
+    whole = study(one.iloc[:199], known={"q1": {"measure": "scale"}}).run(procedure, vars=["q1"], by=["group"]).result
+    assert "> 1" not in whole["code"] and "> 1" not in whole["r"]
+
+
+def test_one_measure_with_no_spread_within_its_groups_is_refused_in_words(df, study):
+    with pytest.raises(Problem, match="within the groups"):
+        study(df.assign(steady=df["wave"] * 3), known={"steady": {"measure": "scale"}}).run("discriminant", group=["wave"], vars=["steady"])
+
+
+def test_a_long_count_model_is_settled_without_a_square_of_its_cases():
+    """20,000 cases with a count above nought took a square of them all: 3 GB."""
+    rng = np.random.default_rng(1)
+    n = 20_000
+    group = np.arange(n) % 4 == 0
+    X = np.column_stack([np.ones(n), rng.normal(size=n), group])
+    y = np.where(group, 0, 1 + rng.poisson(2, n))
+    tracemalloc.start()
+    assert models.runs_off(y, X, True)
+    y[0] = 1
+    assert not models.runs_off(y, X, True)
+    most = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert most < 200_000_000

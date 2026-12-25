@@ -88,6 +88,18 @@ class Lines:
     def complete(self, *names: str) -> None:
         self.add(f"df <- df[complete.cases(df[{vector(names)}]), ]")
 
+    def without_ones(self, v: str, by: str) -> str:
+        """Where some group has one answer to v, which Tally leaves out as
+        it says nothing of the spread, a file without it: its name in R."""
+        n = self.ctx.frame([v, by], numeric=[v]).groupby(by).size()
+        if not (n == 1).any():
+            return "df"
+        if self.weighted:
+            self.unsaid.append("leaving out a group of one case")
+            return "df"
+        self.add(f"d <- na.omit(df[c({value(v)}, {value(by)})])", f"d <- droplevels(d[ave(d${name(v)}, d${name(by)}, FUN = length) > 1, ])  # a group of one says nothing of the spread")
+        return "d"
+
     def design(self) -> None:
         """The sample's design, once the groups are made."""
         self.use("survey")
@@ -396,19 +408,21 @@ def anova_oneway(c: Lines):
     if post == "auto":
         c.unsaid.append("the comparisons of pairs of groups")
     if c.weighted:
+        for v in c.slots["vars"]:
+            c.without_ones(v, by)
         c.design()
         c.add(*(f"model <- svyglm({name(v)} ~ {name(by)}, design); print(regTermTest(model, ~{name(by)})); print(summary(model))" for v in c.slots["vars"]))
         return
     for v in c.slots["vars"]:
-        f = f"{name(v)} ~ {name(by)}"
-        c.add(f"model <- aov({f}, df)", "print(summary(model))", f"print(oneway.test({f}, df))  # Welch's")
+        d, f = c.without_ones(v, by), f"{name(v)} ~ {name(by)}"
+        c.add(f"model <- aov({f}, {d})", "print(summary(model))", f"print(oneway.test({f}, {d}))  # Welch's")
         if post == "tukey":
             c.add("print(TukeyHSD(model))")
         elif post == "games_howell":
             c.use("rstatix")
-            c.add(f"print(as.data.frame(games_howell_test(df, {f})))")
+            c.add(f"print(as.data.frame(games_howell_test({d}, {f})))")
         elif post == "bonferroni":
-            c.add(f"print(pairwise.t.test(df${name(v)}, df${name(by)}, p.adjust.method = \"bonferroni\"))")
+            c.add(f"print(pairwise.t.test({d}${name(v)}, {d}${name(by)}, p.adjust.method = \"bonferroni\"))")
 
 
 @maker("anova_factorial")
@@ -955,7 +969,9 @@ def bayes_anova(c: Lines):
     c.use("BayesFactor")
     c.groups(by)
     for v in c.slots["vars"]:
-        c.add(f"d <- na.omit(df[c({value(v)}, {value(by)})])", f"print(anovaBF({name(v)} ~ {name(by)}, d, rscaleFixed = \"{c.o['prior']}\", progress = FALSE))")
+        if c.without_ones(v, by) == "df":
+            c.add(f"d <- na.omit(df[c({value(v)}, {value(by)})])")
+        c.add(f"print(anovaBF({name(v)} ~ {name(by)}, d, rscaleFixed = \"{c.o['prior']}\", progress = FALSE))")
         if c.o["posthoc"]:
             c.add(f"for (two in combn(levels(d${name(by)}), 2, simplify = FALSE)) {{ cat(two, \"\\n\"); print(ttestBF(d${name(v)}[d${name(by)} == two[1]], d${name(v)}[d${name(by)} == two[2]], rscale = \"{c.o['prior']}\")) }}")
     c.unsaid.append("the estimates and their intervals")

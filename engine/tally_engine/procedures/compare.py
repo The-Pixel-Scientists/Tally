@@ -485,6 +485,7 @@ def anova_oneway(ctx, slots, o):
     res = Result("One-way ANOVA")
     by = slots["by"][0]
     compared = ""              # the post hoc test the first measure had
+    left_ones = set()          # the measures that some group had one case of
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
@@ -494,6 +495,8 @@ def anova_oneway(ctx, slots, o):
             raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
         if len(levels) > 50:
             raise Problem(f"{ctx.short(by)} has {len(levels)} groups; a one-way ANOVA here takes up to 50.")
+        if any(len(g) < 2 for g in groups):
+            left_ones.add(name)
         df, levels, labels, groups = without_ones(ctx, res, df, by, levels, labels, groups)
         rows = group_table(ctx, df, name, by, ctx.weighted)
         res.table(f"{ctx.label(name)} by {ctx.short(by)}", [col("group", ctx.short(by), "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("ci_lo", "95% CI from"), col("ci_hi", "to")], rows, [weights_note(ctx, len(df))])
@@ -560,7 +563,8 @@ def anova_oneway(ctx, slots, o):
     n0 = slots["vars"][0]
     if compared == "bonferroni":
         res.unsaid.append("the Bonferroni comparisons")
-    res.code = ctx.code_intro(slots["vars"] + [by]) + (f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\nprint(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\n"
+    ones = "groups = [g for g in groups if len(g) > 1]  # one case says nothing of how far the answers in its group spread\n" if n0 in left_ones else ""
+    res.code = ctx.code_intro(slots["vars"] + [by]) + (f"from scipy import stats\ngroups = [g[{n0!r}].dropna() for _, g in df.groupby({by!r})]\n{ones}print(stats.levene(*groups, center='mean'))\nprint(stats.f_oneway(*groups))\n"
                                                        + {"tukey": "print(stats.tukey_hsd(*groups))\n", "games_howell": "print(stats.tukey_hsd(*groups, equal_var=False))  # Games-Howell\n"}.get(compared, ""))
     return res
 
