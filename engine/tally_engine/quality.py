@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 10
+RULES = 11
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -151,6 +151,39 @@ def as_amounts(series: pd.Series) -> tuple[pd.Series, str] | None:
     return pd.Series([found[0].get(str(v), np.nan) if v is not None and v == v else np.nan for v in series], index=series.index, dtype="float64"), found[1]
 
 
+_LIMIT = re.compile(r"^(<=?|>=?|≤|≥|less than|under|below|more than|over|above)\s*(\S.*)$|^(\S.*?)\s*(\+|(?:or|and) (?:more|over|above|older))$", re.I)
+OF_AGE = re.compile(r"(^|[^a-z])(age[ds]?|old)($|[^a-z])", re.I)
+_HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(^|[^a-z])(children|kids|dependants|dependents|pets)($|[^a-z])", re.I)
+
+
+def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tuple[float, bool]]:
+    """Readings given only as past what could be measured, "<0.5" and
+    ">200", as {answer: (the number it is read as, whether it is a low one)}:
+    half of a lower limit, as laboratories do, and an upper limit itself. An
+    age under 18 is 18, as nobody's guess is nine. {} unless there are many
+    different numbers beside them, as "1, 2, 3 or more" is a set of groups."""
+    comma = comma_is_decimal(answers) if comma is None else comma
+    out = {}
+    for a in answers:
+        if (m := _LIMIT.match(str(a).strip())) and (at := _as_number(m[2] or m[3], comma)) is not None:
+            low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
+            out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
+    return out if out and len({x for a in answers if (x := _as_number(a, comma)) is not None}) >= MANY else {}
+
+
+def none_is_nought(answers, label: str) -> bool:
+    """Whether "None" is how many, and not that nobody said: beside 1, 2 and
+    3 or more, or under How many children?, where nobody has 0."""
+    plain = {text_key(a) for a in answers} - NO_ANSWER_TEXT
+    numbers = [_as_number(a) for a in plain]
+    if "0" in plain or not (whole := [x for x in numbers if x is not None]) or min(whole) < 0 or any(x % 1 for x in whole):
+        return False
+    rest = [a for a, x in zip(plain, numbers) if x is None]
+    open_ended = [a for a in rest if (m := _LIMIT.match(a)) and m[3] and _as_number(m[3]) is not None]
+    return len(open_ended) == len(rest) and 1 in whole and bool(open_ended or _HOW_MANY.search(label))
+
+
+MANY = 10               # different numbers, from which a column is measured and not a few groups
 AMOUNTS = 0.9           # of the answers, how many have to be written the same way
 
 
@@ -482,12 +515,12 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
     """Whether a variable held as text is a number to a person ("£1,250"), by
     the rule the check goes by: its finding, with the fix, or None."""
     found = _variables(Columns([var["name"]], len(series), lambda _: series.to_frame(var["name"])), {**meta, "sets": [], "filter": None}, [var])
-    return next((f for f in found if f["id"] in ("numbers_as_text", "amounts_as_text")), None)
+    return next((f for f in found if f["id"] in ("numbers_as_text", "amounts_as_text", "past_limits")), None)
 
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -561,11 +594,14 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             short = sum(1 for x in spell if _SHORT_CODE.match(x.strip()))
             if blank_at and (len(spell) >= 10 and short / len(spell) >= 0.9 or short_codes(f"{name} {v.get('label') or ''}", [x for x in spell if x.strip() != "NA"])):
                 blank_at = [i for i in blank_at if not _SHORT_CODE.match(spell[i].strip())]
+            about = f"{v.get('label') or ''} {name}".replace("_", " ")
+            if any(keys[i] == "none" for i in blank_at) and none_is_nought(spell, about):
+                blank_at = [i for i in blank_at if keys[i] != "none"]
             real_at = [i for i in range(len(keys)) if i not in set(blank_at)]
             blank = sorted(spell[i] for i in blank_at)
             real = sum(cases[i] for i in real_at)
             comma = comma_is_decimal([spell[i] for i in real_at])
-            nums = {i: _as_number(spell[i], comma) for i in real_at}
+            nums = {i: 0.0 if keys[i] == "none" else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
@@ -574,6 +610,9 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 if clean_name(v.get("label") or name, 200) not in ticked:
                     most = max((x for x in spell), key=lambda x: (len(parts_of(x, between)) in (2, 3), counts[x]))
                     together.append({"name": name, "note": f"such as {_show(' '.join(most.split())[:80])}"})
+            elif real and not coded and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
+                most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
+                limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None})):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
@@ -660,6 +699,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "amounts_as_text", "fix", "Amounts typed with their units",
             f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, with the unit beside each. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
             measured_in, fix={"label": "Read them as numbers, all in one unit", "op": "as_numbers", "args": {"vars": [i["name"] for i in measured_in]}}))
+    if limited:
+        one = len(limited) == 1
+        out.append(_finding(
+            "past_limits", "fix", "Readings past what could be measured",
+            f"{_n(len(limited), 'variable')} {'holds' if one else 'hold'} numbers beside answers such as “<0.5” or “>200”, which say only that the true value is lower or higher. Text cannot be averaged or used as a measure, and leaving those answers out would lose the lowest or the highest cases. "
+            "Read as numbers, one below a limit is half of it, as laboratories do, and one above a limit is the limit. The median and tests by rank hold up well to that. An average is a little off, and more so the more of them there are.",
+            limited, fix={"label": "Read them as numbers, limits too", "op": "as_numbers", "args": {"vars": [i["name"] for i in limited]}}))
     if untidy:
         out.append(_finding(
             "untidy_text", "fix", "The same answer spelt more than one way",

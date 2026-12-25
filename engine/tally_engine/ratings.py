@@ -63,7 +63,7 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "very low;low;medium|moderate|average;high;very high",
 )]
 
-_NUMBERED = re.compile(r"^(\d+)(?:\s*[-–—.:)=]\s*|\s+)(?=[^\W\d])(.+)$")
+_NUMBERED = re.compile(r"^(\d+)(?:\s*[-–—.:)=(\[]\s*|\s+)(?=[^\W\d])(.+?)[)\]]?$")
 _AMOUNT = r"[£$€]?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|m|%)?"
 _UNIT = r"(?:\s*(?:years?|yrs?|months?|weeks?|days?|hours?|minutes?|mins?|people|employees|staff|times?|miles?|km|old|of age|a (?:year|month|week|day)|per (?:year|month|week|day)))*"
 _UNDER = re.compile(rf"^(?:under|less than|fewer than|below|up to|younger than)\s*{_AMOUNT}{_UNIT}$|^{_AMOUNT}{_UNIT}\s*(?:or|and) (?:under|less|fewer|below|younger){_UNIT}$")

@@ -129,3 +129,21 @@ def test_a_few_amounts_in_thousands_among_plain_ones_are_kept(files):
     s = Study(files, pd.DataFrame({"Paid": paid}))
     made = transforms.as_numbers(s.meta, files.read_frame(s.meta), {"vars": ["Paid"]})
     assert made["df"]["Paid"].notna().all() and made["df"]["Paid"].max() == 2000 and "missing" not in made["say"]
+
+
+def test_readings_past_a_limit_are_numbers_and_not_left_out(files):
+    """The lowest and the highest cases were the ones that became missing."""
+    df = pd.DataFrame({"Lead": ["<0.5"] * 9 + [f"{x / 10:.1f}" for x in range(5, 36)], "CRP": [">200"] * 2 + [str(n) for n in range(38)],
+                       "Age": ["<18", "Under 18", "90+", "90 or over"] + [str(n) for n in range(20, 56)], "Children": ["None", "1", "2", "3 or more"] * 10,
+                       "Rooms": ["1", "2", "3", ">3"] * 10, "How many cats?": ["None", "1", "2", "3"] * 10, "Marks": ["None", "1", "2", "3"] * 10})
+    s = Study(files, df)
+    found = {f["id"]: f for f in quality.check(s.meta, files.read_frame(s.meta))["findings"]}
+    notes = {v["name"]: v["note"] for v in found["past_limits"]["vars"]}
+    assert set(notes) == {"Lead", "CRP", "Age"} and notes["Lead"] == "“<0.5” read as 0.25 (9 cases, 22%)" and "“<18” read as 18" in notes["Age"]
+    assert [v["name"] for v in found["numbers_as_text"]["vars"]] == ["How_many_cats", "Marks"], "none of them is a number, and none of the marks is nobody's guess"
+    assert "no_answer_text" not in found
+    made = transforms.as_numbers(s.meta, files.read_frame(s.meta), {"vars": ["Lead", "CRP", "Age", "How_many_cats"]})
+    got = made["df"]
+    assert got["Lead"].iloc[0] == 0.25 and got["CRP"].iloc[0] == 200 and got["Age"].tolist()[:4] == [18, 18, 90, 90] and got["How_many_cats"].iloc[0] == 0
+    assert got[["Lead", "CRP", "Age", "How_many_cats"]].notna().all().all() and "9 below a limit now half of it" in made["say"] and "missing" not in made["say"]
+    assert transforms.as_numbers(s.meta, files.read_frame(s.meta), {"vars": ["Marks"]})["df"]["Marks"].isna().sum() == 10
