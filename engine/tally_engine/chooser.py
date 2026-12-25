@@ -29,6 +29,7 @@ import threading
 from collections import OrderedDict
 
 from . import counted
+from .textfiles import amounts_to_add
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
 from .ratings import ends_in_words
@@ -321,6 +322,14 @@ NO_SHARE = "Give the share to compare with, as a number above 0 and below 1."
 MARGIN_ASKED = "A gap no bigger than this counts as the same. It decides the answer, so choose it from what would matter in practice, before you see the result."
 
 
+_TURNS = re.compile(r"\b(months?|weeks?|days?|weekdays?|quarters?|years?|terms?|dates?|times?|waves?|bands?|ages?)\b", re.I)
+
+
+def adds_up(v: dict) -> bool:
+    """Whether the numbers of a variable are plainly amounts to add together."""
+    return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']} {v.get('label') or ''}")
+
+
 def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     """The decision table: the analyses that fit a goal and these variables,
     in the order a textbook gives them. count: see crowded."""
@@ -423,14 +432,22 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
+            sums = [] if weighted else [n for n in num if adds_up(variables[n])]
+            if sums:
+                when = _TURNS.search(f"{by[0]} {variables[by[0]].get('label') or ''}".replace("_", " ")) or variables[by[0]]["type"] != "text"
+                add("means", f"What {label(sums[0])} adds up to for each group of {label(by[0])}, with each group's share of the whole and its average.", {"vars": sums, "by": by}, {"total": True, "order": "coded" if when else "total"})
+                out[-1]["title"] = "Totals and means"
             if num:
                 add("explore", f"Averages, spread, box plots and histograms for each group of {label(by[0])}.", {"vars": num, "by": by})
-                add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
+                if not sums:
+                    add("means", "A compact table of means and standard deviations by group.", {"vars": num, "by": by})
         else:
             if cat:
                 add("frequencies", "These are groups, so counts and percentages describe them best.", {"vars": cat})
             if num:
-                add("descriptives", "These are numbers, so the mean, spread and range describe them best.", {"vars": num})
+                sums = [] if weighted else [n for n in num if adds_up(variables[n])]
+                add("descriptives", "These are numbers, so the mean, spread and range describe them best." + (f" {label(sums[0])} can be added up too, so its sum is there." if sums else ""), {"vars": num},
+                    {"stats": ["n", "sum", "mean", "sd", "min", "max"]} if sums else None)
                 add("explore", "A fuller look: medians, percentiles, box plots, histograms and a test of normality.", {"vars": num})
             if len(cat) >= 2 and not one:
                 add("multiple_response", "If these are the tick-boxes of one “tick all that apply” question, this counts them together.", {"vars": cat})
@@ -755,8 +772,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
     first = next(iter(fitting(meta, goal, slots)), None)
-    refused = next((s["refused"] for s in suggest_tried(files, meta, goal, slots) if first and s["procedure"] == first["procedure"] and "refused" in s), "")
-    if refused:
+    tried = suggest_tried(files, meta, goal, slots)
+    refused = next((s["refused"] for s in tried if first and s["procedure"] == first["procedure"] and "refused" in s), "")
+    if refused and not (goal == "describe" and any("refused" not in s for s in tried)):          # another way to describe them loses nothing
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
     return out
 
@@ -1050,6 +1068,9 @@ GROUP_ROLES = ("groups", "by", "cluster")
 MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says little
 
 
+_KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
+
+
 def case_number(v: dict, role_id: str, goal: str = "") -> str:
     """What to say of a variable that numbers or names the cases instead of
     saying something about them, chosen by a slip; empty for any other."""
@@ -1063,6 +1084,8 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
     whole = v["type"] == "number" and not v.get("decimals") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and float(low).is_integer()
     # Survival is "compared or predicted by": a number there is a predictor, which Cox regression takes as it is.
     groups = role_id in GROUP_ROLES and not (goal == "survival" and v["type"] == "number")
+    if groups and v["type"] == "date" and role_id in DATED:
+        return ""                       # that dates are put together by month first is said already, with a button
     if groups or v.get("measure") == "nominal":
         if v["type"] == "text" or whole and distinct == valid:
             return f"{name} has {every}, so it looks like {'a name or a case number' if v['type'] == 'text' else 'a case number'}, not groups. Choose the variable that says which group each case is in."
@@ -1070,6 +1093,8 @@ def case_number(v: dict, role_id: str, goal: str = "") -> str:
             "Cut it into bands first (Data, Change, Cut into bands), or choose the variable that says which group each case is in." if v["type"] == "number" else "Choose the variable that says which group each case is in.")
     if whole and distinct == valid and low in (0, 1) and high - low + 1 == distinct:
         return f"{name} counts up from {low:g} to {high:,.0f} with {every}, so it looks like a case number, not something you measured."
+    if whole and distinct == valid and low >= 100 and _KNOWN_BY.search(name.replace("_", " ").rstrip("?:. ")):
+        return f"{name} has {every}, and its name says that it is what each one is known by. An average of it, or a link with it, would mean nothing."
     return ""
 
 

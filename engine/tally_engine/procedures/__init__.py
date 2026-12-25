@@ -364,6 +364,17 @@ class Ctx:
         except TypeError:
             return sorted(vals, key=str)
 
+    def told_apart(self, name: str, levels: list, what: str = "value") -> None:
+        """Refuse a variable with no two different values among the cases used, and say what else left cases out. The group is
+        not named: a report made for each group says this once, of them all (bygroup.py)."""
+        if len(levels) > 1:
+            return
+        if not levels:
+            raise Problem(f"No case in use has a value for {self.short(name)}.")
+        why = [*(["the filter"] if self.filter else []), *([f"having no {self.short(self.weight)}, which is the weight,"] if self.weight else [])]
+        raise Problem(f"{self.short(name)} has only one {what} among the cases used{'' if what == 'group' else f', “{self.vlabel(name, levels[0])}”'}, so there is nothing to tell apart."
+                      + (f" Look at which cases are left out by {' or by '.join(why).rstrip(',')}." if why else ""))
+
     def parts(self, df: pd.DataFrame, by) -> list[tuple]:
         """The cases of each group, as df.groupby(by) gives them, with the
         groups in the order of levels()."""

@@ -346,10 +346,10 @@ def means(c: Lines):
     c.groups(*by)
     if c.weighted:
         c.design()
-        c.add(*(f"print(svyby(~{name(v)}, ~{' + '.join(name(b) for b in by)}, design, svymean, na.rm = TRUE), digits = 7)" for v in c.slots["vars"]))
+        c.add(*(f"print(svyby(~{name(v)}, ~{' + '.join(name(b) for b in by)}, design, {how}, na.rm = TRUE), digits = 7)" for v in c.slots["vars"] for how in ("svymean", *(["svytotal"] if c.o.get("total") else []))))
         return
     for v in c.slots["vars"]:
-        c.add(f"print(aggregate({name(v)} ~ {' + '.join(name(b) for b in by)}, df, function(x) c(n = length(x), mean = mean(x), sd = sd(x))), digits = 7)")
+        c.add(f"print(aggregate({name(v)} ~ {' + '.join(name(b) for b in by)}, df, function(x) c(n = length(x), {'total = sum(x), ' if c.o.get('total') else ''}mean = mean(x), sd = sd(x))), digits = 7)")
         if c.o.get("anova") and len(by) == 1:
             c.add(f"print(summary(aov({name(v)} ~ {name(by[0])}, df)))")
 

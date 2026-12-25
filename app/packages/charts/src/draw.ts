@@ -9,7 +9,7 @@
 import * as Plot from '@observablehq/plot';
 
 import { describeChart } from './describe.ts';
-import { fixed } from './number.ts';
+import { figure } from './number.ts';
 import type { ChartTheme } from './theme.ts';
 import { clearSpot, flowLayout, throughPoints } from './flow.ts';
 import type { BarChart, BoxChart, Chart, DivergingChart, DotChart, EstimationChart, FactorsChart, FlowChart, ForestChart, MosaicChart, RainChart, HeatChart, PathsChart, ResidualsChart, SplomChart, SurvivalChart, PanelsChart, MissingnessChart, TreeChart, TreeNode, HistChart, LineChart, ScatterChart, SegmentsChart, SlopeChart, Words } from './types.ts';
@@ -57,6 +57,8 @@ function axisLabel(text: string) {
 
 /** A field of the rows with what a tip calls it, where its axis has no name of its own: never the field's name in the code. */
 const called = (value: string, label: string) => ({ value, label });
+/** The same for a name the person gave. A box that names a point is cut off at a set width, and with a long name the figure was what went. */
+export const calledBy = (value: string, label: string) => called(value, middleOut(label, 28));
 
 /** About how wide a letter of an axis label is, in pixels: on the generous side, since the font is the page's. */
 const LETTER = 6.4;
@@ -248,15 +250,15 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   // Few bars stay slim rather than fill the width.
   const slim = c.categories.length * series.length <= 4;
   const colour = Object.fromEntries(series.map((s, i) => [s.name, many ? p.series[i]! : p.mark]));
-  const fmt = (v: number) => `${fixed(v, c.decimals)}${c.suffix}`;
+  const fmt = (v: number) => `${figure(v, c.decimals)}${c.suffix}`;
   const horizontal = c.horizontal;
   // A highlight keeps its categories in colour and mutes the rest, so the eye goes where the person wants it.
   const lit = (d: (typeof rows)[number]) => !c.highlight?.length || c.highlight.includes(d.category);
   const common = { fill: (d: (typeof rows)[number]) => (lit(d) ? colour[d.series] : p.grid), rx: 3, 
     channels: {
-      Category: called('category', c.x_label || 'Category'),
+      Category: calledBy('category', c.x_label || 'Category'),
       ...(many ? { Series: called('series', 'Series') } : {}),
-      Figure: called('value', c.y_label || 'Value'),
+      Figure: calledBy('value', c.y_label || 'Value'),
       ...(both.length ? { Interval: { value: (d: (typeof rows)[number]) => (typeof d.lo === 'number' && typeof d.hi === 'number' ? `${fmt(d.lo)} to ${fmt(d.hi)}` : null), label: c.credible ? 'Credible interval' : 'Confidence interval' } } : {}),
     },
     tip: { format: { fill: false, x: false, y: false, fx: false, fy: false, Figure: fmt } },
@@ -319,9 +321,9 @@ function bar(c: BarChart, p: ChartTheme, width: number): Built {
   const named = { tickFormat: below.tickFormat, tickRotate: below.tickRotate };
   const plot = render({
     width: wide,
-    height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300 + below.room,
+    height: horizontal ? Math.max(180, rows.length * 26 + 60) : 300 + (figures.length ? 14 : 0) + below.room,
     marginLeft: horizontal ? Math.max(120, left.margin) : 52,
-    marginTop: !horizontal && c.notes?.length ? (c.letters?.length ? 64 : 50) : !horizontal && !many && c.letters?.length ? 40 : undefined,
+    marginTop: !horizontal && c.notes?.length ? (c.letters?.length ? 64 : 50) : !horizontal && !many && c.letters?.length ? 40 : figures.length ? 34 : undefined, // the figure over the tallest bar ran into the name of the axis
     marginRight: horizontal && c.notes?.length ? 140 : undefined,
     marginBottom: horizontal ? 40 : (many ? 36 : 40) + below.room,
     style: { color: p.muted, background: 'transparent' },
@@ -357,7 +359,7 @@ function box(c: BoxChart, p: ChartTheme, width: number): Built {
     marks: [
       Plot.gridY({ stroke: p.grid, strokeOpacity: 1, ticks: axis.y.ticks }),
       Plot.ruleX(g, { x: 'name', y1: 'lo', y2: 'hi', stroke: p.ink, strokeWidth: 1.25 }),
-      Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { channels: { Group: called('name', c.x_label || 'Group'), Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: false } } }),
+      Plot.barY(g, { x: 'name', y1: 'q1', y2: 'q3', fill: p.surface, stroke: p.ink, strokeWidth: 1.5, rx: 3, tip: { channels: { Group: calledBy('name', c.x_label || 'Group'), Median: 'median', Mean: 'mean', N: 'n', Q1: 'q1', Q3: 'q3' }, format: { y1: false, y2: false, x: false } } }),
       Plot.tickY(g, { x: 'name', y: 'median', stroke: p.ink, strokeWidth: 2.5 }),
       Plot.dot(g, { x: 'name', y: 'mean', symbol: 'diamond2', r: 3.5, fill: p.ink }),
       Plot.dot(outliers, { x: called('name', 'Group'), y: called('v', 'Value'), r: 2.5, stroke: p.muted, fill: 'none', tip: true }),
@@ -401,8 +403,8 @@ function heatCircles(c: HeatChart, p: ChartTheme, width: number): Built {
     r: { type: 'sqrt', domain: [0, top], range: [0, size * 0.42] },
     marks: [
       Plot.cell(cells, { x: 'col', y: 'r', fill: p.grid, fillOpacity: 0.35, inset: 1, rx: 3 }),
-      Plot.dot(circles, { x: called('col', 'Column'), y: called('r', 'Row'), r: (d: { v: number }) => Math.abs(d.v), fill: 'v', stroke: p.ink, strokeOpacity: 0.25, channels: { Value: 'v' }, tip: { format: { r: false, fill: false, Value: (v: number) => fixed(v, c.decimals) } } }),
-      Plot.text(figures, { x: 'col', y: 'r', text: (d: { v: number }) => fixed(d.v, c.decimals), fill: p.ink, fontSize: 11 }),
+      Plot.dot(circles, { x: called('col', 'Column'), y: called('r', 'Row'), r: (d: { v: number }) => Math.abs(d.v), fill: 'v', stroke: p.ink, strokeOpacity: 0.25, channels: { Value: 'v' }, tip: { format: { r: false, fill: false, Value: (v: number) => figure(v, c.decimals) } } }),
+      Plot.text(figures, { x: 'col', y: 'r', text: (d: { v: number }) => figure(d.v, c.decimals), fill: p.ink, fontSize: 11 }),
     ],
   });
   return { plot, legend: [] };
@@ -438,9 +440,9 @@ function heat(c: HeatChart, p: ChartTheme, width: number): Built {
       ? { type: 'linear', domain: [c.min, c.max], range: [p.diverge[1], p.diverge[2]], interpolate: 'rgb' }
       : { type: 'diverging', domain: [c.min, c.max], range: [p.diverge[0], p.diverge[1], p.diverge[2]], interpolate: 'rgb' },
     marks: [
-      Plot.cell(cells, { x: called('col', 'Column'), y: called('r', 'Row'), fill: called('v', 'Value'), inset: 1, rx: 3, tip: { format: { fill: (v: number) => fixed(v, c.decimals) } } }),
+      Plot.cell(cells, { x: called('col', 'Column'), y: called('r', 'Row'), fill: called('v', 'Value'), inset: 1, rx: 3, tip: { format: { fill: (v: number) => figure(v, c.decimals) } } }),
       // A strongly coloured cell takes its figure in the surface colour, so it stays legible in either scheme.
-      Plot.text(cells, { x: 'col', y: 'r', text: (d: { v: number | null }) => (d.v === null ? '' : fixed(d.v, c.decimals)), fill: (d: { v: number | null }) => (strong(d.v) ? p.surface : p.ink), fontSize: 11 }),
+      Plot.text(cells, { x: 'col', y: 'r', text: (d: { v: number | null }) => (d.v === null ? '' : figure(d.v, c.decimals)), fill: (d: { v: number | null }) => (strong(d.v) ? p.surface : p.ink), fontSize: 11 }),
     ],
   });
   return { plot, legend: [] };
@@ -500,7 +502,7 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
-    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), channels: { Group: 'series' }, format: { y: (v: number) => `${fixed(v, Math.max(1, c.decimals))}${c.suffix}`, x: true } })),
+    Plot.tip(rows, Plot.pointer({ x: called('x', 'At'), y: called('y', 'Value'), channels: { Group: 'series' }, format: { y: (v: number) => `${figure(v, Math.max(1, c.decimals))}${c.suffix}`, x: true } })),
   );
   const plot = render({
     width,
@@ -524,7 +526,7 @@ function missingness(c: MissingnessChart, p: ChartTheme, width: number): Built {
   const rows = c.patterns.map((_, i) => `Pattern ${i + 1}`);
   const foot = '% missing';
   const cells = c.patterns.flatMap((pt, i) => c.variables.map((v, j) => ({ row: rows[i]!, v, gone: pt.missing[j] ?? false })));
-  const counts = c.patterns.map((pt, i) => ({ row: rows[i]!, text: `${pt.n.toLocaleString('en-GB')} (${fixed(pt.pct, 1)}%)` }));
+  const counts = c.patterns.map((pt, i) => ({ row: rows[i]!, text: `${pt.n.toLocaleString('en-GB')} (${figure(pt.pct, 1)}%)` }));
   const lean = c.variables.some((v) => v.length > 5);
   const plot = render({
     width: Math.min(width, 60 + size * c.variables.length + 130),
@@ -538,7 +540,7 @@ function missingness(c: MissingnessChart, p: ChartTheme, width: number): Built {
     marks: [
       Plot.cell(cells, { x: 'v', y: 'row', fill: (d: { gone: boolean }) => (d.gone ? p.ink : p.grid), fillOpacity: (d: { gone: boolean }) => (d.gone ? 0.85 : 0.45), inset: 1.5, rx: 2, title: (d: { v: string; gone: boolean }) => `${d.v}: ${d.gone ? 'missing' : 'present'}` }),
       Plot.text(counts, { y: 'row', text: 'text', frameAnchor: 'right', dx: 10, textAnchor: 'start', fill: p.ink, fontSize: 11 }),
-      Plot.text(c.variables.map((v, j) => ({ v, t: `${fixed(c.pct[j] ?? 0, 1)}%` })), { x: 'v', y: () => foot, text: 't', fill: p.muted, fontSize: 10.5 }),
+      Plot.text(c.variables.map((v, j) => ({ v, t: `${figure(c.pct[j] ?? 0, 1)}%` })), { x: 'v', y: () => foot, text: 't', fill: p.muted, fontSize: 10.5 }),
       Plot.text([foot], { y: () => foot, text: () => 'missing, of all cases', frameAnchor: 'right', dx: 10, textAnchor: 'start', fill: p.muted, fontSize: 10.5 }),
     ],
   });
@@ -618,7 +620,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
   const dense = pts.length > 400;
   const colour = (name: string) => (grouped ? (p.series[groups.indexOf(name)] ?? p.muted) : p.mark);
   const lines = (c.lines ?? []).flatMap((l) => l.points.map(([x, y]) => ({ x, y, name: l.name })));
-  const channels: Record<string, string> = {};
+  const channels: Record<string, string | { value: string; label: string }> = { Across: calledBy('x', c.x_label || 'Across'), Up: calledBy('y', c.y_label || 'Up') };
   if (grouped) channels.Group = 'group';
   if (c.labels) channels.Case = 'label';
   const plot = render({
@@ -640,7 +642,7 @@ function scatter(c: ScatterChart, p: ChartTheme, width: number): Built {
         stroke: dense ? 'none' : p.surface,
         strokeWidth: 1,
         channels,
-        tip: true,
+        tip: { format: { x: false, y: false, Across: true, Up: true } },
       }),
       // A confidence band sits over the cases, light enough to see them through it.
       ...(c.band ? [Plot.areaY(c.band.points, { x: '0', y1: '1', y2: '2', fill: p.series[0], fillOpacity: BAND_OPACITY })] : []),
@@ -721,7 +723,7 @@ function forest(c: ForestChart, p: ChartTheme, width: number): Built {
   const top = Math.max(...weights, 0);
   const plain = rows.filter((r) => !r.summary);
   const pooled = rows.filter((r) => r.summary);
-  const fmt = (v: number) => fixed(v, 2);
+  const fmt = (v: number) => figure(v, 2);
   const tipChannels = { Estimate: 'est', From: 'lo', To: 'hi' };
   const ticks = c.log ? logTicks(Math.min(c.ref, ...rows.map((r) => r.lo)), Math.max(c.ref, ...rows.map((r) => r.hi))) : undefined;
   const marks: Plot.Markish[] = [
@@ -743,7 +745,7 @@ function forest(c: ForestChart, p: ChartTheme, width: number): Built {
   const sum = weights.reduce((a, b) => a + b, 0);
   if (sum > 0) {
     marks.push(
-      Plot.text(plain, { y: 'key', text: (d: (typeof rows)[number]) => `${fixed((100 * (d.weight ?? 0)) / sum, 1)}%`, frameAnchor: 'right', dx: 52, textAnchor: 'end', fill: p.muted, fontSize: 10.5 }),
+      Plot.text(plain, { y: 'key', text: (d: (typeof rows)[number]) => `${figure((100 * (d.weight ?? 0)) / sum, 1)}%`, frameAnchor: 'right', dx: 52, textAnchor: 'end', fill: p.muted, fontSize: 10.5 }),
       Plot.text(['Weight'], { frameAnchor: 'top-right', dx: 52, dy: -14, textAnchor: 'end', fill: p.muted, fontSize: 10.5, fontWeight: 600 }),
     );
   }
@@ -786,7 +788,7 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
   // The outer answers are strong enough to need light writing on them.
   const strong = (i: number) => Math.abs(i - (k - 1) / 2) / ((k - 1) / 2 || 1) > 0.6;
   const reach = Math.max(10, ...segs.map((s) => Math.max(-s.x1, s.x2)));
-  const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
+  const fmt = (v: number) => `${figure(v, c.decimals)}%`;
   const left = beside(c.items.map((i) => i.name));
   const keys = c.items.map((_, i) => String(i));
   const names = new Map(c.items.map((item, i) => [String(i), item.name]));
@@ -812,12 +814,12 @@ function diverging(c: DivergingChart, p: ChartTheme, width: number): Built {
       }),
       Plot.text(
         rows.filter((r) => r.share >= 7 && r.index !== c.neutral),
-        { y: 'key', x: 'mid', text: (d: (typeof rows)[number]) => fixed(d.share, 0), fill: (d: (typeof rows)[number]) => (strong(d.index) ? p.surface : p.ink), fontSize: 11 },
+        { y: 'key', x: 'mid', text: (d: (typeof rows)[number]) => figure(d.share, 0), fill: (d: (typeof rows)[number]) => (strong(d.index) ? p.surface : p.ink), fontSize: 11 },
       ),
       // The middle answer's figure sits just right of the centre line, clear of it.
       Plot.text(
         rows.filter((r) => r.share >= 7 && r.index === c.neutral),
-        { y: 'key', x: 0, dx: 6, textAnchor: 'start', text: (d: (typeof rows)[number]) => fixed(d.share, 0), fill: p.ink, fontSize: 11 },
+        { y: 'key', x: 0, dx: 6, textAnchor: 'start', text: (d: (typeof rows)[number]) => figure(d.share, 0), fill: p.ink, fontSize: 11 },
       ),
       Plot.ruleX([0], { stroke: p.ink, strokeWidth: 1.5 }),
     ],
@@ -870,7 +872,7 @@ function dots(c: DotChart, p: ChartTheme, width: number): Built {
   const rows = c.rows.map((r, i) => ({ ...r, key: String(i) }));
   const names = new Map(rows.map((r) => [r.key, r.label]));
   const left = beside(rows.map((r) => r.label));
-  const fmt = (v: number) => fixed(v, c.decimals);
+  const fmt = (v: number) => figure(v, c.decimals);
   // A band with an open end runs to the edge of the chart, so the chart's own ends are settled first.
   const far = reachOf([...rows.map((r) => r.est), ...(c.ref ? [c.ref.value] : [])], rows.map((r) => [r.lo, r.hi] as const));
   const drawn = drawnTo(rows, far, fmt);
@@ -946,7 +948,7 @@ function estimation(c: EstimationChart, p: ChartTheme, width: number): Built {
   const L = estimationLayout(c);
   const groups = c.groups.slice(0, 2);
   const d = c.difference;
-  const fmt = (v: number) => fixed(v, c.decimals);
+  const fmt = (v: number) => figure(v, c.decimals);
   const stepDecimals = Math.max(0, -Math.floor(Math.log10(L.step) + 1e-9));
   const drops = groups.flatMap((g, i) => g.points.map((v, k) => ({ x: i - 0.12 + 0.24 * jitter(k + 1), v, name: g.name })));
   const means = groups.map((g, i) => ({ x: i + 0.3, mean: g.mean, lo: g.lo ?? g.mean, hi: g.hi ?? g.mean, name: g.name, n: g.n ?? undefined }));
@@ -992,7 +994,7 @@ function estimation(c: EstimationChart, p: ChartTheme, width: number): Built {
         tip: { format: { x: false, y: false, Estimate: fmt, From: fmt, To: fmt } },
       }),
       Plot.axisY({ anchor: 'left', label: axisLabel(c.y_label) }),
-      Plot.axisY(L.ticks.map((t) => L.base + t), { anchor: 'right', tickFormat: (v: number) => fixed(v - L.base, stepDecimals), label: 'Difference', labelAnchor: 'top' }),
+      Plot.axisY(L.ticks.map((t) => L.base + t), { anchor: 'right', tickFormat: (v: number) => figure(v - L.base, stepDecimals), label: 'Difference', labelAnchor: 'top' }),
     ],
   });
   return { plot, legend: [{ name: '95% confidence interval', colour: p.ink, line: 'solid' }] };
@@ -1025,7 +1027,7 @@ function slope(c: SlopeChart, p: ChartTheme, width: number): Built {
       { x: 1, v: pair[1], ...of },
     ];
   });
-  const fmt = (v: number) => fixed(v, c.decimals);
+  const fmt = (v: number) => figure(v, c.decimals);
   const centre = c.centre === 'median' ? 'Median' : 'Mean';
   const means = c.means.slice(0, 2).map((m, i) => ({ x: i === 0 ? -0.12 : 1.12, mean: m.mean, lo: m.lo ?? m.mean, hi: m.hi ?? m.mean, name: c.labels[i] }));
   const left = Math.max(56, axis.margin);
@@ -1099,8 +1101,8 @@ function paths(c: PathsChart, p: ChartTheme, width: number): Built {
   out.append(defs);
   const g = el('g', {});
   out.append(g);
-  const fmt = (v: number) => fixed(v, c.decimals);
-  const star = (pv: number) => (pv < 0.001 ? 'p < .001' : `p = ${fixed(pv, 3).replace(/^0/, '')}`);
+  const fmt = (v: number) => figure(v, c.decimals);
+  const star = (pv: number) => (pv < 0.001 ? 'p < .001' : `p = ${figure(pv, 3).replace(/^0/, '')}`);
   // Where a line from one box's centre towards another leaves the box's edge.
   const edge = (from: { cx: number; cy: number }, to: { cx: number; cy: number }) => {
     const dx = to.cx - from.cx;
@@ -1190,7 +1192,7 @@ function factors(c: FactorsChart, p: ChartTheme, width: number): Built {
     const x = a.cx - L.oval.w / 2;
     const bow = x - 30 * Math.abs(l.a - l.b) * (4 / 3);
     lines.append(el('path', { d: `M ${x} ${a.cy} C ${bow} ${a.cy} ${bow} ${b.cy} ${x} ${b.cy}`, 'stroke-width': 1 + 2.5 * Math.min(1, Math.abs(l.r)), 'stroke-dasharray': dash(l.r) }));
-    words.append(el('text', { x: x - 30 * Math.abs(l.a - l.b), y: (a.cy + b.cy) / 2 + 4 }, fixed(l.r, c.decimals)));
+    words.append(el('text', { x: x - 30 * Math.abs(l.a - l.b), y: (a.cy + b.cy) / 2 + 4 }, figure(l.r, c.decimals)));
   }
   c.factors.forEach((f, i) => {
     const from = L.factors[i]!;
@@ -1199,7 +1201,7 @@ function factors(c: FactorsChart, p: ChartTheme, width: number): Built {
       const x1 = from.cx + L.oval.w / 2;
       lines.append(el('line', { x1, y1: from.cy, x2: to.x, y2: to.y, 'stroke-width': 1 + 2.5 * Math.min(1, Math.abs(l.std)), 'stroke-dasharray': dash(l.std) }));
       // Nearer the item than the factor, where the lines have spread apart.
-      words.append(el('text', { x: x1 + (to.x - x1) * 0.68, y: from.cy + (to.y - from.cy) * 0.68 + 4 }, fixed(l.std, c.decimals)));
+      words.append(el('text', { x: x1 + (to.x - x1) * 0.68, y: from.cy + (to.y - from.cy) * 0.68 + 4 }, figure(l.std, c.decimals)));
     }
   });
   c.factors.forEach((f, i) => {
@@ -1244,14 +1246,14 @@ function flow(c: FlowChart, p: ChartTheme, width: number): Built {
     const l = c.links[curve.link]!;
     const bow = curve.x + curve.side * curve.out * (4 / 3);
     links.append(el('path', { d: `M ${curve.x} ${curve.from} C ${bow} ${curve.from} ${bow} ${curve.to} ${curve.x} ${curve.to}`, ...line(l.r, l.p) }));
-    words.append(el('text', { x: curve.x + curve.side * curve.out, y: (curve.from + curve.to) / 2 + 4, 'font-weight': 400, fill: p.muted }, fixed(l.r, c.decimals)));
+    words.append(el('text', { x: curve.x + curve.side * curve.out, y: (curve.from + curve.to) / 2 + 4, 'font-weight': 400, fill: p.muted }, figure(l.r, c.decimals)));
   }
   // The strongest get the middle of their arrows, and the rest what is left.
   const taken: { x: number; y: number }[] = [];
   for (const k of c.paths.map((_, i) => i).toSorted((a, b) => Math.abs(c.paths[b]!.std) - Math.abs(c.paths[a]!.std))) {
     const spot = clearSpot(L.lines[k]!, taken);
     taken.push(spot);
-    words.append(el('text', { x: spot.x, y: spot.y + 4 }, fixed(c.paths[k]!.std, c.decimals)));
+    words.append(el('text', { x: spot.x, y: spot.y + 4 }, figure(c.paths[k]!.std, c.decimals)));
   }
   c.paths.forEach((path, k) => lines.append(el('path', { d: throughPoints(L.lines[k]!), ...line(path.std, path.p), 'marker-end': `url(#${head})` })));
   c.things.forEach((x, i) => {
@@ -1264,7 +1266,7 @@ function flow(c: FlowChart, p: ChartTheme, width: number): Built {
     const said = twoLines(x.name, Math.max(3, Math.floor((L.box.w - (x.factor ? 26 : 14)) / 6.6)));
     const rows = said.length + (x.r2 === null ? 0 : 1);
     said.forEach((t, k) => shapes.append(el('text', { x: cx, y: cy + 4 + (k - (rows - 1) / 2) * 13, fill: p.ink, 'font-size': 12, 'font-weight': 600 }, t)));
-    if (x.r2 !== null) shapes.append(el('text', { x: cx, y: cy + 4 + ((rows - 1) / 2) * 13, fill: p.muted, 'font-size': 11 }, `R² ${fixed(x.r2, c.decimals)}`));
+    if (x.r2 !== null) shapes.append(el('text', { x: cx, y: cy + 4 + ((rows - 1) / 2) * 13, fill: p.muted, 'font-size': 11 }, `R² ${figure(x.r2, c.decimals)}`));
   });
   const drawn = [...c.paths, ...L.curves.map((x) => c.links[x.link]!)];
   return { plot: out, legend: drawn.some((x) => unclear(x.p)) ? [{ name: 'Clear of nought', colour: p.ink, line: 'solid' }, { name: 'Not clear of nought', colour: p.ink, line: 'dashed' }] : [] };
@@ -1278,7 +1280,7 @@ function survival(c: SurvivalChart, p: ChartTheme, width: number): Built {
   const end = Math.max(...c.times, ...c.groups.map((g) => g.steps[g.steps.length - 1]?.[0] ?? 0));
   const left = Math.min(130, 24 + Math.max(...c.groups.map((g) => g.name.length)) * 6.2, 130);
   const margins = { marginLeft: Math.max(52, left + 18), marginRight: 20 };
-  const x = { domain: [0, end], ticks: c.times, tickFormat: (v: number) => (Number.isInteger(v) ? String(v) : fixed(v, 2)) };
+  const x = { domain: [0, end], ticks: c.times, tickFormat: (v: number) => (Number.isInteger(v) ? String(v) : figure(v, 2)) };
   const tall = 300;
   const rows = c.groups.length;
   const riskHead = 26;
@@ -1400,7 +1402,7 @@ function tree(c: TreeChart, p: ChartTheme, width: number): Built {
     g.append(el('rect', { x: b.x - bw / 2, y: b.y, width: bw, height: bh, rx: 5, fill: p.surface, stroke: end ? p.ink : p.grid, 'stroke-width': end ? 1.5 : 1.25 }));
     const head = c.classify ? b.node.label : `Mean ${b.node.label}`;
     g.append(el('text', { x: b.x, y: b.y + 16, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 600, fill: p.ink }, fit(head, bw - 8)));
-    const sub = c.classify && b.node.share !== undefined ? `${fixed(b.node.share, 0)}% · n ${b.node.n.toLocaleString('en-GB')}` : `n ${b.node.n.toLocaleString('en-GB')} (${fixed(b.node.pct, 0)}%)`;
+    const sub = c.classify && b.node.share !== undefined ? `${figure(b.node.share, 0)}% · n ${b.node.n.toLocaleString('en-GB')}` : `n ${b.node.n.toLocaleString('en-GB')} (${figure(b.node.pct, 0)}%)`;
     g.append(el('text', { x: b.x, y: b.y + 31, 'text-anchor': 'middle', 'font-size': 10.5, fill: p.muted }, sub));
   }
   return { plot: out, legend: [] };
@@ -1440,7 +1442,7 @@ function splom(c: SplomChart, p: ChartTheme, width: number): Built {
         text(x0 + cell / 2, y0 + cell / 2 + 4, c.variables[i]!, { 'font-size': '12', 'font-weight': '600' });
       } else if (j > i) {
         const r = c.r[i]?.[j];
-        text(x0 + cell / 2, y0 + cell / 2 + 5, r === null || r === undefined ? '' : `${c.symbol} = ${fixed(r, 2)}`, { 'font-size': String(11 + Math.round(Math.abs(r ?? 0) * 6)), fill: p.ink });
+        text(x0 + cell / 2, y0 + cell / 2 + 5, r === null || r === undefined ? '' : `${c.symbol} = ${figure(r, 2)}`, { 'font-size': String(11 + Math.round(Math.abs(r ?? 0) * 6)), fill: p.ink });
       } else {
         const pts = c.rows.map((row) => ({ x: row[j]!, y: row[i]! }));
         const plot = render({
@@ -1502,7 +1504,7 @@ function residuals(c: ResidualsChart, p: ChartTheme, width: number): Built {
     if (i === 3)
       for (const k of c.contours)
         for (const sign of [1, -1]) marks.push(Plot.line(k.points.map(([h, r]) => [h, sign * r]), { x: '0', y: '1', stroke: p.series[1], strokeWidth: 1.25, strokeDasharray: k.cook < 1 ? '4,3' : undefined, clip: true }));
-    marks.push(Plot.dot(pn.pts, { x: pn.x, y: pn.y, r: dense ? 1.8 : 2.6, fill: p.mark, fillOpacity: dense ? 0.4 : 0.6, channels: { "Cook's distance": 'cook' }, tip: { format: { "Cook's distance": (v: number) => fixed(v, 3) } } }));
+    marks.push(Plot.dot(pn.pts, { x: pn.x, y: pn.y, r: dense ? 1.8 : 2.6, fill: p.mark, fillOpacity: dense ? 0.4 : 0.6, channels: { "Cook's distance": 'cook' }, tip: { format: { "Cook's distance": (v: number) => figure(v, 3) } } }));
     if (pn.line) marks.push(Plot.line(pn.line, { x: '0', y: '1', stroke: p.series[0], strokeWidth: 2, clip: true }));
     const xs = pn.pts.map((d) => d[pn.x]);
     const ys = pn.pts.map((d) => d[pn.y]);
@@ -1556,7 +1558,7 @@ function mosaic(c: MosaicChart, p: ChartTheme, width: number): Built {
     return t ? (t.x1 + t.x2) / 2 : NaN;
   });
   const names = new Map(centres.map((x, j) => [x, c.cols[j]!]));
-  const fmt = (v: number) => `${fixed(v, c.decimals)}%`;
+  const fmt = (v: number) => `${figure(v, c.decimals)}%`;
   const shown = centres.filter(Number.isFinite);
   const nearest = Math.min(end, ...shown.slice(1).map((x, i) => x - shown[i]!));
   const scale = (width - 72) / (end || 1);

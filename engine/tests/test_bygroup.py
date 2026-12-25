@@ -4,8 +4,14 @@ the cases of one group at a time, held for its download."""
 import io
 import zipfile
 
+import numpy as np
+import pandas as pd
+import pytest
+
 from conftest import data, same_figures
 from test_engine import client, upload  # noqa: F401  (client is a fixture)
+
+from tally_engine.datasets import Problem
 
 
 def report_on(client, *changes):
@@ -159,3 +165,15 @@ def test_results_with_nothing_to_compare_in_a_group_are_named_and_a_bare_name_is
     assert north["alike"] == [{"title": "Crosstabs", "var": "Region"}, {"title": "Crosstabs", "var": "In the North"}], "frequencies compare nothing"
     assert south["alike"] == [{"title": "Crosstabs", "var": "Region"}]
     assert client.post(f"{url}/output/group", json={"var": "satisfied", "at": "1"}).json()["title"].startswith("Clinic survey: ")
+
+
+def test_a_refusal_is_the_same_for_every_group_so_it_is_said_once(study):
+    s = study(pd.DataFrame({"g": ["a", "b"] * 20, "x": np.arange(40.0)}))
+    said = set()
+    for only in ("a", "b"):
+        s.meta["filter"] = {"expr": f'g == "{only}"'}
+        s.files.write_meta(s.meta)
+        with pytest.raises(Problem) as e:
+            s.run("anova_oneway", vars=["x"], by=["g"])
+        said.add(str(e.value))
+    assert len(said) == 1

@@ -52,6 +52,7 @@ def two_groups(ctx, df, by, g1, g2):
             raise Problem(f"Name both groups to compare, or neither: only “{ctx.vlabel(by, named)}” is named, and {ctx.short(by)} has {len(levels)} groups.")
         other = next(l for l in levels if l != named)       # there is only one it can be
         return (named, other) if str(g1).strip() else (other, named)
+    ctx.told_apart(by, levels, "group")
     if len(levels) != 2:
         raise Problem(f"{ctx.short(by)} has {len(levels)} groups, and this test compares two. Name the two to compare under Options, or use a one-way ANOVA to compare them all.")
     return levels[0], levels[1]
@@ -73,12 +74,13 @@ def direction(m1, m2):
 @procedure(
     "means", "compare", "Means", "What is the average of a measure in each group?",
     slots=[Slot("vars", "What you measured", measures=MEASURE, max=None), Slot("by", "Groups", measures=CAT, types=("number", "text"), max=2, hint="A second one nests inside the first")],
-    options=[Opt("order", "Order of the groups", "select", "coded", (("coded", "As they are coded"), ("mean", "By their mean, highest first"))),
+    options=[Opt("order", "Order of the groups", "select", "coded", (("coded", "As they are coded"), ("mean", "By their mean, highest first"), ("total", "By what they add up to, highest first"))),
+             Opt("total", "What each group adds up to, and its share of the whole", "check", False, hint="For what can be added together, such as money, hours or numbers of things. The chart then shows the totals"),
              Opt("anova", "ANOVA table and eta squared (first grouping variable)", "check", False), Opt("chart", "Bar chart of means", "check", True)],
     about="A table of means, counts and standard deviations by group.",
 )
 def means(ctx, slots, o):
-    res = Result("Means")
+    res = Result("Totals and means" if o["total"] else "Means")
     by = slots["by"]
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name] + by, numeric=[name])
@@ -87,13 +89,20 @@ def means(ctx, slots, o):
             key = key if isinstance(key, tuple) else (key,)
             d = describe_numbers(part[name].to_numpy(dtype="float64"), ctx.w(part) if ctx.weighted else None)
             rows.append({**{f"g{i}": ctx.vlabel(b, k) for i, (b, k) in enumerate(zip(by, key))}, **d})
-        if o.get("order") == "mean" and len(by) == 1:
-            rows.sort(key=lambda r: -r["mean"] if r.get("mean") == r.get("mean") and r.get("mean") is not None else math.inf)
-        small_base_notice(res, ctx, by[-1], [" / ".join(str(r[f"g{i}"]) for i in range(len(by))) for r in rows], [r["n"] for r in rows], [r["eff"] for r in rows] if ctx.weighted else None)
+        if o.get("order") in ("mean", "total") and len(by) == 1:
+            first = "mean" if o["order"] == "mean" else "sum"
+            rows.sort(key=lambda r: -r[first] if r.get(first) == r.get(first) and r.get(first) is not None else math.inf)
+        if not o["total"]:                      # a total is of the cases there are, and as good for three as for three hundred
+            small_base_notice(res, ctx, by[-1], [" / ".join(str(r[f"g{i}"]) for i in range(len(by))) for r in rows], [r["n"] for r in rows], [r["eff"] for r in rows] if ctx.weighted else None)
         tot = describe_numbers(df[name].to_numpy(dtype="float64"), ctx.w(df) if ctx.weighted else None)
+        whole = tot.get("sum") or 0.0
+        shares = o["total"] and whole > 0 and all((r.get("sum") or 0) >= 0 for r in rows)        # with money going both ways there is no whole to take a share of
+        if shares:
+            for r in (*rows, tot):
+                r["share"] = 100 * (r.get("sum") or 0) / whole
         rows.append({"g0": "Total", **tot, "_total": True})
         cols = ([col(f"g{i}", ctx.short(b), "text", merge=(i == 0 and len(by) > 1)) for i, b in enumerate(by)] + [col("n", "N", "int")] + ([col("eff", "Effective n", "int")] if ctx.weighted else [])
-                + [col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
+                + ([col("sum", "Adds up to", "auto")] if o["total"] else []) + ([col("share", "Share of the whole", "pct")] if shares else []) + [col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error"), col("median", "Median"), col("min", "Minimum", "auto"), col("max", "Maximum", "auto")])
         res.table(f"{ctx.label(name)} by {' and '.join(ctx.short(b) for b in by)}", cols, rows, [weights_note(ctx, len(df), ctx.w(df) if ctx.weighted else None)])
         # Whether the groups differ at all: for the table when it is asked for, and for what the chart may claim.
         levels = ctx.levels(by[0], df[by[0]])
@@ -121,11 +130,23 @@ def means(ctx, slots, o):
                 res.table(f"{ctx.short(name)}: ANOVA table", ANOVA_COLS, anova_rows(a), [f"Eta squared = {a['eta2']:.3f}"])
         shown = [r for r in rows[:-1] if r.get("mean") is not None and r["mean"] == r["mean"]]
         top, low = (max(shown, key=lambda r: r["mean"]), min(shown, key=lambda r: r["mean"])) if shown else (None, None)
-        if len(shown) > 1:
-            whose = lambda r: " and ".join(f"“{r[f'g{i}']}”" for i in range(len(by)))
+        whose = lambda r: " and ".join(f"“{r[f'g{i}']}”" for i in range(len(by)))
+        if o["total"] and shown:
+            most, least = max(shown, key=lambda r: r["sum"]), min(shown, key=lambda r: r["sum"])
+            places = 0 if all(float(r["sum"]).is_integer() for r in shown) else 2
+            of = lambda r: f"{fmt_num(r['sum'], places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
+            res.plain(f"Added together, {ctx.short(name)} comes to {fmt_num(whole, places)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
+        if len(shown) > 1 and not (o["total"] and all(r["n"] == 1 for r in shown)):            # the average of one is itself
             res.plain(f"On average, {ctx.short(name)} was {fmt_num(top['mean'])} in every group." if top["mean"] == low["mean"] else
                       f"On average, {ctx.short(name)} was highest for {whose(top)} ({fmt_num(top['mean'])}) and lowest for {whose(low)} ({fmt_num(low['mean'])}).{' ' + chance(p) if len(by) == 1 else ''}")
-        if o["chart"] and len(by) == 1 and len(rows) <= 31:
+        if o["chart"] and o["total"] and len(by) == 1 and len(rows) <= 61 and shown:
+            res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together", [r["g0"] for r in rows[:-1]], [{"name": "Adds up to", "values": [r["sum"] for r in rows[:-1]]}],
+                                     y_label=ctx.short(name, 40), decimals=places),
+                           headline=f"{ctx.short(name)} adds up to {fmt_num(whole, places)}" + (f", with “{most['g0']}” highest" if most["sum"] > least["sum"] else ""),
+                           description=f"A bar chart of what {ctx.short(name)} adds up to for each group of {ctx.short(by[0])}: "
+                                       + listed(sorted(((r["g0"], r["sum"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=places) + ".",
+                           n=sum(r.get("n") or 0 for r in rows[:-1])))
+        elif o["chart"] and not o["total"] and len(by) == 1 and len(rows) <= 31:
             res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],
                                      y_label=f"Mean of {ctx.short(name, 40)}", decimals=2, errors=[[[r.get("ci_lo"), r.get("ci_hi")] for r in rows[:-1]]]),
                            headline=(f"{ctx.short(name)} was highest on average for “{top['g0']}”" if len(shown) > 1 and significant(p)
@@ -137,7 +158,7 @@ def means(ctx, slots, o):
                            description=f"A bar chart of the mean of {ctx.short(name)} for each group of {ctx.short(by[0])}, with 95% confidence intervals: "
                                        + listed(sorted(((r["g0"], r["mean"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=2) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
-    res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', 'mean', 'std']))\n" + (
+    res.code = ctx.code_intro(slots["vars"] + by) + f"print(df.groupby({by!r})[{slots['vars']!r}].agg(['count', {"'sum', " if o['total'] else ''}'mean', 'std']))\n" + (
         f"from scipy import stats\nprint(stats.f_oneway(*[g[{slots['vars'][0]!r}].dropna() for _, g in df.groupby({by[0]!r})]))\n" if o["anova"] else "")
     return res
 
@@ -491,8 +512,7 @@ def anova_oneway(ctx, slots, o):
         levels = ctx.levels(by, df[by])
         labels = ctx.level_labels(by, levels)
         groups = [df.loc[df[by] == l, name].to_numpy(dtype="float64") for l in levels]
-        if len(levels) < 2:
-            raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
+        ctx.told_apart(by, levels, "group")
         if len(levels) > 50:
             raise Problem(f"{ctx.short(by)} has {len(levels)} groups; a one-way ANOVA here takes up to 50.")
         if any(len(g) < 2 for g in groups):

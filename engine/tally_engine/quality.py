@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 12
+RULES = 13
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -52,6 +52,8 @@ NO_ANSWER_LOW = (-1, -2, -3, -7, -8, -9, -77, -88, -97, -98, -99, -777, -888, -9
 NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\bn/?a\b|no answer|no response|prefer not|missing|not stated|not asked", re.I)
 # What a spreadsheet leaves in a cell that has no answer.
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing"}
+# Nobody left these out: they have no allergies, or need no help.
+NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requirements?|(access|support|special|additional|other) needs|needs|adjustments?|conditions?|disabilit(y|ies)|impairments?|medications?|medicines?|illness(es)?|symptoms?|side effects?|restrictions?|injur(y|ies)|complaints?|qualifications?|religion|faith|pets?|benefits?)($|[^a-z])", re.I)
 # A variable named like a survey weight, and not like a person's weight in kilograms.
 # Beside the plain names, those of large published surveys: WTMEC2YR (NHANES), WTSSPS (the General Social Survey),
 # pspwght and anweight (the European Social Survey), PERWT (IPUMS), _LLCPWT (BRFSS).
@@ -67,6 +69,7 @@ NOT_THE_SAMPLES = re.compile(r"k-means|hierarchical|cluster analysis|latent clas
 FEWEST_CLUSTERS = 5  # clusters beyond the first in each stratum: on fewer than this no margin of error could be worked out worth having
 ALL_NUMBERS = "every value is a number"
 RATED = 40           # different spellings of answers that may be a rating in words
+TICKS = {"y", "yes", "x", "✓", "✔", "✅", "☑", "√", "true", "tick", "ticked", "done", "paid", "attended", "present"}          # what is typed for yes where no is left blank
 FEW_ANSWERS = 12     # a variable with no more answers than this, each with a label, is a question and not a measurement
 # Short codes that are answers in their own right: Namibia's country code is NA.
 _SHORT_CODE = re.compile(r"^[A-Z]{2,3}$")
@@ -122,7 +125,9 @@ def comma_is_decimal(answers) -> bool:
 def _as_number(text, decimal_comma: bool = False):
     """One cell of text as a number, or None: "1,250", "12,5", "£40" and
     "35%" read as numbers, as a person would read them."""
-    if text is None or text != text or not _MAY_BE.match(str(text)):
+    if text is None or text != text:
+        return None
+    if not _MAY_BE.match(str(text)):
         return None
     s = _bare(text)
     if not s:
@@ -178,6 +183,12 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     return out if out and len({x for a in answers if (x := _as_number(a, comma)) is not None}) >= MANY else {}
+
+
+def nil_is_nought(answers) -> bool:
+    """Whether "nil" is nought, and not that nobody said: nearly all the other answers are numbers."""
+    others = [a for a in map(str, answers) if text_key(a) not in NO_ANSWER_TEXT]
+    return sum(_as_number(a) is not None for a in others) >= max(2, 0.9 * len(others))
 
 
 def none_is_nought(answers, label: str) -> bool:
@@ -529,7 +540,7 @@ def numbers_as_text(meta: dict, var: dict, series: pd.Series) -> dict | None:
 
 def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | None = None) -> list[dict]:
     n = len(df)
-    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
+    empty, constant, mostly, codes, blanks, as_text, untidy, unlabelled, far, dates, either, measured, rated, together, written, measured_in, limited, paired, clocks, ticked_or_blank = [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [], []
     only: dict[str, object] = {}                # the one value of each variable that has just one, None for a variable with none
     full: set[str] = set()                      # the variables every case has a value for
     held: dict[str, set[str]] = {}              # what is in each variable that holds one or two different things
@@ -560,9 +571,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             held[name] = {text_key(str(code_key(x) if kind == "number" else x)) for x in s.unique()}
         if distinct == 1:
             only[name] = json_value(s.iloc[0])
-        if distinct == 1 and n > 1:
+        if distinct == 1 and n > 1 and 3 <= have < n and not (v.get("missing") or v.get("missing_range")) and (kind == "text" and (text_key(s.iloc[0]) in TICKS or text_key(s.iloc[0]) in (text_key(name), text_key(v.get("label") or name))) or kind == "number" and s.iloc[0] == 1 and not v.get("values")):
+            ticked_or_blank.append({"name": name, "note": f"{_show(json_value(s.iloc[0]))} for {_n(have, 'case')} and nothing for {n - have:,}", "_text": kind == "text", "_as": sorted(map(str, s.unique()))})
+        elif distinct == 1 and n > 1:
             constant.append({"name": name, "note": f"always {_show(json_value(s.iloc[0]))}"})
-        if n and have / n < 1 - MOSTLY_MISSING:
+        if n and have / n < 1 - MOSTLY_MISSING and not (ticked_or_blank and ticked_or_blank[-1]["name"] == name):
             mostly.append({"name": name, "note": f"{100 * (1 - have / n):.0f}% missing", "_gap": 1 - have / n})
 
         if kind == "number":
@@ -606,13 +619,17 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             about = f"{v.get('label') or ''} {name}".replace("_", " ")
             if any(keys[i] == "none" for i in blank_at) and none_is_nought(spell, about):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
+            if any(keys[i] == "nil" for i in blank_at) and nil_is_nought(spell):
+                blank_at = [i for i in blank_at if keys[i] != "nil"]                # nil beside 1, 2 and 5 is nought
+            if NONE_IS_AN_ANSWER.search(about):
+                blank_at = [i for i in blank_at if keys[i] != "none"]
             real_at = [i for i in range(len(keys)) if i not in set(blank_at)]
             blank = sorted(spell[i] for i in blank_at)
             real = sum(cases[i] for i in real_at)
             comma = comma_is_decimal([spell[i] for i in real_at])
             if real >= 3 and all(amounts.time_of_day(spell[i]) is not None for i in real_at):
                 clocks.append(name)
-            nums = {i: 0.0 if keys[i] == "none" else _as_number(spell[i], comma) for i in real_at}
+            nums = {i: 0.0 if keys[i] in ("none", "nil") else _as_number(spell[i], comma) for i in real_at}
             ok = sum(cases[i] for i in real_at if nums[i] is not None)
             # "007" and "01234 567890" are codes that happen to be digits: read as numbers they would lose their zeros
             coded = _is_id(v) or any(_LEADING_ZERO.match(spell[i].strip()) for i in real_at)
@@ -712,7 +729,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         one = len(measured_in) == 1
         out.append(_finding(
             "amounts_as_text", "fix", "Amounts typed with their units",
-            f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, with the unit beside each. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
+            f"{_n(len(measured_in), 'variable')} {'holds amounts' if one else 'hold amounts'} written the way a person says them, such as 1h 20m, 5 kg or £1.2k, and not as plain numbers. Text cannot be averaged or used as a measure. Read as numbers, {'its' if one else 'their'} values are all in one unit, and the label says which.",
             measured_in, fix={"label": "Read them as numbers, all in one unit", "op": "as_numbers", "args": {"vars": [i["name"] for i in measured_in]}}))
     if paired:
         one = len(paired) == 1
@@ -785,6 +802,16 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             "own_words", "note", "Answers in people’s own words",
             f"{_n(len(written), 'variable')} {'holds' if one else 'hold'} what people wrote, and almost every answer is different, so counting {'it' if one else 'them'} says little. Sort the answers into categories, and the categories can be counted, charted and compared.",
             written, fix={"label": "Sort the answers", "op": "sort_answers", "args": {"var": written[0]["name"]}}))
+    alone = [i for i in ticked_or_blank if i["name"] not in {x for _, g in boxes for x in g}]
+    for words in (True, False):
+        these = [i for i in alone if i["_text"] is words]
+        if these:
+            one = len(these) == 1
+            rules = [{"from": x, "to": "Yes" if words else 1} for x in (sorted({x for i in these for x in i["_as"]}) if words else [1])] + [{"from": "missing", "to": "No" if words else 0}]
+            out.append(_finding(
+                "ticked_or_blank", "look", "Ticked, or left empty",
+                f"{_n(len(these), 'variable')} {'holds' if one else 'hold'} one answer and gaps. Where a gap means no, it has to say so before a share of all the cases can be worked out. Where it means that nobody knows, leave {'it' if one else 'them'}.",
+                these, fix={"label": "Count the gaps as no", "op": "recode", "args": {"vars": [i["name"] for i in these], "rules": rules, **({} if words else {"value_labels": {"1": "Yes", "0": "No"}})}}))
     if constant:
         out.append(_finding(
             "constant", "note", "Variables that never vary",
@@ -818,6 +845,20 @@ def _counted(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
     return [_finding("counted_up", "look", found["title"], found["detail"], [{"name": n, "note": found["note"]} for n in found["names"]], fix=found["fix"])]
 
 
+def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:
+    from . import sideways
+
+    found = sideways.finding(df, variables)
+    if not found:
+        return []
+    return [_finding(
+        "on_its_side", "fix", "This table lies on its side",
+        f"Its rows are {', '.join(found['such'])}{' and so on' if len(df) > 3 else ''}, and its columns are the cases, so each column holds numbers and words together. Tally needs a case in each row and a variable in each column. "
+        "Turn it round in a new file, and leave this one as it is.",
+        [{"name": n, "note": "a case, not a variable"} for n in found["names"]],
+        fix={"label": "Turn the table round", "op": "restructure", "args": {"to": "flip", "id": [found["of"]]}})]
+
+
 def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
     """Groups named on their first row only, and a button that fills the rest in."""
     from .layout import written_once
@@ -846,7 +887,7 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
     added = [] if waiting else _counted(df, meta, variables)
-    named = [] if waiting else _named_once(df, variables)
+    named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
     findings = [] if waiting else _opening(meta) + added + named + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))

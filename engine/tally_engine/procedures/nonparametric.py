@@ -111,8 +111,7 @@ def chisquare_gof(ctx, slots, o):
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name])
         levels = ctx.levels(name, df[name])
-        if len(levels) < 2:
-            raise Problem(f"{ctx.short(name)} has only one category among the cases used.")
+        ctx.told_apart(name, levels, "category")
         if len(levels) > 60:
             raise Problem(f"{ctx.short(name)} has {len(levels)} categories, which is too many for this test.")
         obs = np.array([(df[name] == l).sum() for l in levels], dtype="float64")
@@ -165,6 +164,7 @@ def binomial_test(ctx, slots, o):
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name])
         levels = ctx.levels(name, df[name])
+        ctx.told_apart(name, levels, "category")
         if len(levels) != 2:
             raise Problem(f"{ctx.short(name)} has {len(levels)} categories among the cases used, and this test needs exactly two.")
         target = levels[0]
@@ -387,8 +387,7 @@ def kruskal_wallis(ctx, slots, o):
     for name in res.each(slots["vars"], ctx.short):
         df = ctx.frame([name, by], numeric=[name])
         levels = ctx.levels(by, df[by])
-        if len(levels) < 2:
-            raise Problem(f"{ctx.short(by)} has only one group among the cases used.")
+        ctx.told_apart(by, levels, "group")
         if len(levels) > 50:
             raise Problem(f"{ctx.short(by)} has {len(levels)} groups; this test takes up to 50.")
         labels = ctx.level_labels(by, levels)

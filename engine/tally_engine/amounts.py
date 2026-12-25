@@ -33,6 +33,7 @@ _FEET = re.compile(r"^(\d+)\s*(?:'|’|′|ft\.?|feet|foot)\s*(?:(\d+(?:\.\d+)?)
 _STONES = re.compile(r"^(\d+)\s*(?:stones?|st\.?)\s*(?:(\d+(?:\.\d+)?)\s*(?:lbs?\.?|pounds?)?)?$", re.I)
 _UNIT = re.compile(rf"^(-?){_N}\s*([^\W\d_°µ][^\d,;:]{{0,28}}|[°µ][a-z]{{1,2}}|[a-z]{{1,4}}[²³])$", re.I)
 _NO_UNIT = re.compile(r"^(st|nd|rd|th|am|pm|a|b|c|d|e|x|or|to|and|plus|up|less|more|under|over|below|above|upwards|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b", re.I)
+_STREET = re.compile(r"\s(st|street|rd|road|ave|avenue|lane|ln|close|drive|dr|way|court|ct|place|terrace|gardens|crescent|square|row|hill|park|grove|mews)\.?$", re.I)          # 12 High Street is where, and no amount
 _TIMES = {"k": 1e3, "thousand": 1e3, "m": 1e6, "mn": 1e6, "million": 1e6, "bn": 1e9, "billion": 1e9}
 _SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86_400, "week": 604_800}
 _LONG = {**{f"{unit}s": n for unit, n in _SECONDS.items()}, "months": 86_400 * 365.25 / 12, "years": 86_400 * 365.25}
@@ -205,6 +206,18 @@ def _out_of(answers: list[str]):
     return {a: n for a, (n, _) in found.items()}, f"out of {of:g}"
 
 
+_STARS = re.compile(r"^([★⭐🌟]{1,10})(☆{0,9})$")
+
+
+def _stars(answers: list[str]):
+    """★★★★ and ★★★☆☆, by how many are filled in."""
+    found = {a: (len(m[1]), len(m[1] + m[2])) for a in answers if (m := _STARS.match(a.replace("\ufe0f", "").replace(" ", "")))}
+    if not found:
+        return None
+    whole = {of for (_, of), a in zip(found.values(), found) if "☆" in a}
+    return {a: float(n) for a, (n, _) in found.items()}, f"out of {whole.pop()}" if len(whole) == 1 else "stars"
+
+
 def _money(answers: list[str]):
     """£1.2k and £2.5m, beside £900. Without a currency sign, m is as likely metres."""
     found = {a: m for a in answers if (m := _MONEY.match(a))}
@@ -229,7 +242,7 @@ def _one_unit(answers: list[str]):
     said: dict[str, str] = {}
     for a in answers:
         m = _UNIT.match(a)
-        if not m or _NO_UNIT.match(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
+        if not m or _NO_UNIT.match(m[3]) or _STREET.search(m[3]) or len(m[3].strip()) == 1 and m[3].strip() not in "gml":
             continue
         unit = " ".join(m[3].split()).rstrip(".")
         key = re.sub(r"(?<=[a-z]{2})s$", "", unit.lower())
@@ -296,9 +309,9 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     label = label.replace("_", " ")
     held = {a: " ".join(str(a).replace("\u2212", "-").split()) for a in answers}
     plain = list(dict.fromkeys(held.values()))
-    if not any(c.isdigit() for a in plain[:50] for c in a):
+    if not any(c.isdigit() or c in "★⭐🌟" for a in plain[:50] for c in a):
         return None
-    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _money, _two_units, _one_unit)
+    ways = (_worked if _IN_HOURS.search(label) and not _A_MOMENT.search(label) else _clock, _from_to, _spans, _out_of, _stars, _money, _two_units, _one_unit)
     if len(plain) > 2 * LOOK:               # a long column is known by a few of its answers
         some = plain[:: len(plain) // LOOK]
         if (first := _read_by(ways, some, label)) is None or len(first[1]) < len(some) / 2:

@@ -82,6 +82,7 @@ describe('The changes', () => {
     const restructure = change('Restructure into a new file');
     expect(restructure.body({ to: 'long', id: ['id'], vars: ['score1', 'score2'], value_name: 'score' })).toEqual({ to: 'long', id: ['id'], vars: ['score1', 'score2'], value_name: 'score' });
     expect(restructure.body({ to: 'wide', id: ['id'], index: ['time'], vars: ['score'] })).toEqual({ to: 'wide', id: ['id'], index: 'time', vars: ['score'] });
+    expect(restructure.body({ to: 'flip', id: ['name'], name: 'Upright' })).toEqual({ to: 'flip', id: ['name'], name: 'Upright' });
     const shown = (to: string) => restructure.fields.filter((f) => !f.when || f.when({ to })).map((f) => f.label);
     expect(shown('wide')).toContain('Says which measurement a row is');
     expect(shown('long')).not.toContain('Says which measurement a row is');

@@ -309,11 +309,14 @@ def answers_named(var: dict) -> int:
     return len(without_codes(codes, var)) if len(codes) else 0
 
 
-def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None) -> str:
+def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | None = None, said: str = "") -> str:
     """labelled: how many answers have a label. An income with a word for its
     top code alone, or an age with "90 or over", is still a number.
     distinct: the series' number of different values, when already
-    counted (column_stats does), so a large file is not counted twice."""
+    counted (column_stats does), so a large file is not counted twice.
+    said: its name and label. £5, £10 and £20 are few, and money all the same;
+    1 to 6 under a heading that says money are the codes of its bands.
+    Nights and Number of children are counts, however few there are."""
     if kind == "text":
         return "nominal"
     if kind == "date":
@@ -327,7 +330,7 @@ def guess_measure(series: pd.Series, kind: str, labelled: int, distinct: int | N
         return "ordinal"
     if labelled >= distinct / 2:
         return "nominal"
-    if whole and distinct <= 10:
+    if whole and distinct <= 10 and not textfiles.a_count(said) and (valid.max() <= 10 or not re.search("[£$€]", said) and not textfiles.amounts_to_add(said)):
         return "ordinal"
     return "scale"
 
@@ -400,7 +403,7 @@ def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> l
             "name": col,
             "label": clean_name(k.get("label") or "", 400),
             "type": kind,
-            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, answers_named({**k, "values": values}) if kind == "number" else 0, None if coded else stats["distinct"]),
+            "measure": k.get("measure") if k.get("measure") in MEASURES and not (kind == "text" and k.get("measure") == "scale") else guess_measure(without_codes(s, k) if coded else s, kind, answers_named({**k, "values": values}) if kind == "number" else 0, None if coded else stats["distinct"], f"{col}\n{k.get('label') or ''}"),
             "values": values,
             "missing": list(k.get("missing") or []) if kind != "date" else [],
             "missing_range": k.get("missing_range") if kind == "number" else None,
@@ -699,7 +702,7 @@ def read_in_pieces(path: str, file_name: str) -> Pieces | None:
 
             def take(names):
                 got = table.read(names)
-                notes.extend(n for n in textfiles.read_figures(got, known) if n not in notes)
+                notes.extend(n for n in textfiles.read_figures(got, known, table.sep == ",") if n not in notes)
                 return got
             if named in readers.BOOKS:
                 notes.insert(0, readers.AS_EXCEL.format(kind="text"))
@@ -767,6 +770,8 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
     """A sheet as read, without what was put in it for people to read
     (layout.py). above: the rows of the sheet left out so far, from 0."""
     first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
+    if "header" in how:                    # a sheet with none
+        first = 0
     while first in above:
         first += 1
     if not 0 < len(df) <= layout.MOST or df.size > layout.CELLS:
@@ -831,9 +836,21 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
     how = {"sheet_name": sheet, "keep_default_na": False, "na_values": textfiles.NEVER}
     first = pd.read_excel(book, header=None, nrows=textfiles.TITLE_ROWS + 10, dtype=object, **how).to_numpy(dtype=object).tolist()
     above = 0 if textfiles.two_rows(first) else textfiles.headings_at(first)
+    if above > 1 and (both := textfiles.two_rows(first[above - 1:])):
+        df = _cells(book, skiprows=above, **how)
+        if len(both) == df.shape[1]:
+            df.columns = [name for name, _ in both]
+            df, notes = _laid_out(book, how, list(range(above)), df)
+            return df, {name: {"label": label} for name, label in both if label != name}, [textfiles.title_note(above - 1), textfiles.TWO_ROWS, *notes]
     if above:
         df, notes = _laid_out(book, how, list(range(above)), _cells(book, skiprows=above, **how))
         return df, {}, [textfiles.title_note(above), *notes]
+    if first and textfiles.no_headings([r for r in first if any(textfiles._said(c) for c in r)]):
+        how["header"] = None
+        df = _cells(book, **how)
+        df.columns = [f"Unnamed: {j}" for j in range(df.shape[1])]
+        df, notes = _laid_out(book, how, [], df)
+        return df, {}, [textfiles.NO_HEADINGS, *notes]
     df = _cells(book, **how)
     if len(df) > 1 and textfiles.is_qualtrics(df.iloc[1]):
         known = {c: {"label": " ".join(str(words).split())} for c, words in df.iloc[0].items() if words == words and str(words) != str(c)}
@@ -949,6 +966,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem(OPENS)
     known: dict[str, dict] = {}
     details: dict = {"format": FILE_TYPES[ext]}
+    commas_part = False                      # whether it is commas that part its columns
     if ext == "zip":                    # app.take_in takes the data file out of one; a script is given that file itself
         raise Problem("Take the data file out of the .zip file, and use that.")
     named = ext
@@ -963,7 +981,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
             df, known, details["notes"] = read.read(), read.known, [readers.AS_EXCEL.format(kind="web page"), *read.notes]
         elif ext in ("csv", "tsv", "txt"):
             read = textfiles.look_at_file(path, ext)
-            df, known, details["notes"] = read.read(), read.known, read.notes
+            df, known, details["notes"], commas_part = read.read(), read.known, read.notes, read.sep == ","
             if named in readers.BOOKS:
                 details["notes"] = [readers.AS_EXCEL.format(kind="text"), *read.notes]
         elif ext in readers.BOOKS:
@@ -1032,7 +1050,7 @@ def read_upload(path: str, file_name: str, sheet: str | None = None, table: str 
         raise Problem("That file is empty: there are no columns in it.")
     if df.shape[1] > MAX_VARIABLES:
         raise Problem(f"That file has {df.shape[1]:,} columns; Tally takes up to {MAX_VARIABLES:,}.")
-    if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known)):
+    if (ext in ("html", "csv", "tsv", "txt") or ext in readers.BOOKS) and (figures := textfiles.read_figures(df, known, commas_part)):
         details["notes"] = [*(details.get("notes") or []), *figures]
     return df, known, details
 

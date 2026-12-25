@@ -91,6 +91,28 @@ def codes_note(names: list[str], example: str) -> str:
 HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(^|[^a-z])(children|kids|dependants|dependents|pets)($|[^a-z])", re.I)
 
 
+# Things that are added up across the rows of a list: what a fund-raiser, a shop or a payroll keeps. A rate or a price is not, and
+# neither is a person's pay or age, which is a fact about each.
+_ADDS_UP = re.compile(r"\b(amounts?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours)\b|^\W*total\b.*[£$€]", re.I)
+_NOT_ADDED = re.compile(r"%|/|\b(rates?|price|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
+# Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|in total|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
+
+
+def a_count(said: str) -> bool:
+    """Whether a heading asks how many: a small count is a number, though
+    it has few different answers. said: the name and the label, a line each.
+    "People listen to me" is something to agree with, and no count."""
+    said = said.replace("_", " ")
+    return bool(_COUNTED.search(said)) and not re.search(r"\bbands?\b", said, re.I)
+
+
+def amounts_to_add(said: str) -> bool:
+    """Whether a heading plainly names amounts to add together: Donations, Hours worked, Cost."""
+    said = said.replace("_", " ")
+    return bool(_ADDS_UP.search(said)) and not _NOT_ADDED.search(said)
+
+
 def is_nobody(name, numbers: pd.Series) -> bool:
     """Whether None beside these numbers is 0: under How many children?, where there is a 1 and no 0."""
     return bool(HOW_MANY.search(str(name).replace("_", " ")) and numbers.min() > 0 and (numbers == 1).any() and (numbers % 1 == 0).all())
@@ -155,10 +177,13 @@ _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")
 _POINT = re.compile(r"[1-9]\d{0,2}\.\d{3}(?!\d)")
 
 
-def _figures(s: pd.Series) -> tuple[pd.Series, str] | None:
+def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
     """A column of words that are all figures typed one way (£1,341.03, 24%
     or 12,500), as numbers, with the sign they had. None for any other, and
-    where a comma could be a decimal one, which the data check asks about."""
+    where a comma could be a decimal one, which the data check asks about.
+    In a file whose own columns are parted by commas (commas_part), eight
+    figures that all have three after the comma will do: decimals would have
+    some with fewer. That is a guess, and read_figures says so."""
     have = s.dropna()
     if len(have) < 3 or not isinstance(have.iloc[0], str):
         return None
@@ -174,6 +199,7 @@ def _figures(s: pd.Series) -> tuple[pd.Series, str] | None:
         signs.add(got.get("sign") or "")
         sure = sure or bool(_SURE.search(a))
         read[a] = float(got["n"].replace(",", "")) * (-1 if got["less"] or got.get("also") or got.get("out") else 1)
+    sure = sure or sum("," in a for a in read) >= 8 and commas_part
     if len(signs) > 1 or way is _THOUSANDS and not sure and not any("," not in a and v >= 1000 for a, v in read.items()):
         return None
     if "," not in "".join(read) and way is _THOUSANDS:
@@ -185,17 +211,20 @@ def _figures(s: pd.Series) -> tuple[pd.Series, str] | None:
     return s.map(read).astype("float64"), signs.pop()
 
 
-def read_figures(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
+def read_figures(df: pd.DataFrame, known: dict[str, dict], commas_part: bool = False) -> list[str]:
     """Every such column of a file made numbers, its sign kept in its label.
     What to tell the person."""
     told: dict[str, list[str]] = {}
+    guessed = []
     for i, name in enumerate(df.columns):
         if not (pd.api.types.is_object_dtype(df.dtypes.iloc[i]) or pd.api.types.is_string_dtype(df.dtypes.iloc[i])):
             continue
-        found = _figures(df.iloc[:, i])
+        found = _figures(df.iloc[:, i], commas_part)
         if found is None:
             continue
         numbers, sign = found
+        if not sign and not any(_SURE.search(a) for a in df.iloc[:, i].dropna().unique()):
+            guessed.append((name, next(a.strip() for a in df.iloc[:, i].dropna() if "," in a)))
         df.isetitem(i, numbers)
         if sign:
             about = known.setdefault(name, {})
@@ -203,7 +232,11 @@ def read_figures(df: pd.DataFrame, known: dict[str, dict]) -> list[str]:
             about["label"] = label if sign in label else f"{label} ({sign})"
             told.setdefault(sign, []).append(f"“{name}”")
     some = lambda names: ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-    return [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    out = [f"{some(names)} {'was' if len(names) == 1 else 'were'} read as numbers, with the {sign} kept in the label." for sign, names in told.items()]
+    if guessed:
+        such = guessed[0][1]
+        out.append(f"The commas in {some([f'“{n}”' for n, _ in guessed])} were taken to stand between thousands, so {such} is {float(such.replace(',', '')):.0f}. Where they stand before decimals, divide by 1,000 with Compute.")
+    return out
 
 
 # ---------------------------------------------------------------- the shape of a text file
@@ -258,8 +291,8 @@ def headings_at(rows: list[list]) -> int:
     """Which row holds the headings: the first, unless it is a title. A
     table made to be read has its name, its source or a note above it, in a
     cell or two. The headings are then the first row with something in every
-    column that has answers: words, no two alike, above a column that holds
-    numbers or dates. Without such a column nothing tells headings from
+    column that has answers: words, no two alike unless a row of headings
+    over them tells them apart, above a column that holds numbers or dates. Without such a column nothing tells headings from
     answers, and the first row stands."""
     full = [sum(not (c is None or c != c or str(c).strip() == "") for c in r) for r in rows]
     for i, r in enumerate(rows[:TITLE_ROWS + 1]):
@@ -272,8 +305,73 @@ def headings_at(rows: list[list]) -> int:
             heads = [c for c in r if _is_word(c)]
             under = [[(row[j] if j < len(row) else None) for row in rows[i + 1:i + 4]] for j in range(len(r)) if _is_word(r[j])]
             apart = any(have and not any(_is_word(c) for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
-            return i if len(heads) == width and len({h.strip().casefold() for h in heads}) == width and apart else 0
+            alike = len({h.strip().casefold() for h in heads}) < width
+            return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else 0
     return 0
+
+
+def _said(cell) -> str:
+    return "" if cell is None or cell != cell else str(cell).strip()
+
+
+def _number(cell) -> float | None:
+    if isinstance(cell, bool) or not _said(cell):
+        return None
+    try:
+        return float(cell)
+    except (TypeError, ValueError):
+        return None
+
+
+def _a_date(cell) -> bool:
+    return hasattr(cell, "year") or isinstance(cell, str) and bool(DATE.match(cell))
+
+
+NO_HEADINGS = "This file has no headings: its first row holds answers, like the rows under it, and is counted as a case. Give each variable a name to tell them apart."
+
+
+def no_headings(rows: list[list]) -> bool:
+    """Whether the first row is a case like the others. It is when a date
+    stands over dates, or numbers over numbers of the same size. Numbers can
+    be headings too: years, or the weeks and questions 1, 2, 3, which run in
+    order. When in doubt the first row is the headings, as people expect."""
+    if len(rows) < 4 or not _said(rows[0][0]) or any(len(r) > len(rows[0]) for r in rows):
+        return False
+    over = []
+    for j, top in enumerate(rows[0]):
+        below = [r[j] for r in rows[1:] if j < len(r) and _said(r[j]) and _said(r[j]) not in (*BLANKS, *NONE)]
+        if len(below) < 3:
+            continue
+        if all(map(_a_date, below)):
+            if not _a_date(top):
+                return False
+            over.append(None)
+            continue
+        numbers = [_number(c) for c in below]
+        if None in numbers:
+            continue
+        if (n := _number(top)) is None:
+            if _said(top) and _said(top) not in BLANKS:
+                return False
+            continue
+        spread = max(numbers) - min(numbers)
+        near = min(numbers) - spread / 2 <= n <= max(numbers) + spread / 2 or len(numbers) < 10 and min(numbers) - spread <= n <= max(numbers) + spread
+        over.append((n, near, all(1900 <= x <= 2100 and x == int(x) for x in numbers)))
+    if None in over:
+        return True
+    heads = [n for n, _, _ in over]
+    if not over or sum(near for _, near, _ in over) < 0.75 * len(over):
+        return False
+    if any(1900 <= n <= 2100 and n == int(n) and not years for n, _, years in over):
+        return False
+    if any(n < 0 or n != round(n, 2) for n in heads):               # nobody calls a column -3 or 0.0154
+        return True
+    if len(heads) == 1:
+        return heads[0] > 10 or heads[0] != int(heads[0])
+    steps = [b - a for a, b in zip(heads, heads[1:])]
+    if len(heads) == 2:
+        return steps[0] <= 0 or heads[0] > 10
+    return not (all(s > 0 for s in steps) or all(s < 0 for s in steps))
 
 
 def title_note(rows: int) -> str:
@@ -335,7 +433,9 @@ def two_rows(rows: list[list]) -> list[tuple[str, str]] | None:
     what to call it and its label. None for any other file.
 
     A case is never taken for headings: the first column, which numbers the
-    people, has something in every row but the second."""
+    people, has something in every row but the second. A table made to be
+    read may have them the other way up: 2024 and 2025 over Men and Women,
+    and nothing over the first column (_grouped)."""
     def words(c) -> str:
         return "" if c is None or c != c else " ".join(str(c).split())
     if len(rows) < 3:
@@ -344,18 +444,43 @@ def two_rows(rows: list[list]) -> list[tuple[str, str]] | None:
     width = max(len(top), len(under))
     top += [""] * (width - len(top))
     under += [""] * (width - len(under))
+    if not top[0] and _grouped(top, under, rows[2:]):
+        return _joined(top, under)
     if not top[0] or under[0] or not any(under) or not all(r and words(r[0]) for r in rows[2:]):
         return None
     bare = [j for j in range(width) if not top[j]]
     told = any(c.casefold() in ONE_ANSWER for c in under)
     if not (told or bare) or any(not under[j] or not (top[j - 1] or not top[j - 1] and under[j - 1]) for j in bare) or any(top[j - 1] and not under[j - 1] for j in bare):
         return None
+    return _joined(top, under)
+
+
+def _grouped(top: list[str], under: list[str], rows: list[list]) -> bool:
+    """Whether the first row names groups of the columns named in the
+    second: two or more, one at least over several columns, each column with
+    numbers under it, and nothing over the columns in front, which name the
+    rows."""
+    at = [j for j, c in enumerate(top) if c]
+    if len(at) < 2 or not all(under) or at[-1] - at[0] + 1 == len(at) and at[-1] == len(top) - 1 or any(_number(c) is not None for c in under[:at[0]]):
+        return False
+    ends = [*at[1:], len(top)]
+    return (all(len({c.casefold() for c in under[a:b]}) == b - a for a, b in zip(at, ends))
+            and not any(_is_word(r[j]) and _said(r[j]) not in (*BLANKS, *NONE, "-") for r in rows for j in range(at[0], min(len(r), len(top))))
+            and (all(_number(c) is None for c in under[at[0]:]) or len({tuple(under[a:b]) for a, b in zip(at, ends)}) == 1))         # 1, 2 and 3 under each: a case would seldom say the same twice
+
+
+def _joined(top: list[str], under: list[str]) -> list[tuple[str, str]]:
+    """What to call each column under two rows of headings, and its label."""
     out, question, used = [], "", set()
-    for j in range(width):
+    for j in range(len(top)):
         question = top[j] or question
+        if not question:                    # a column in front of the groups
+            used.add(under[j])
+            out.append((under[j], under[j]))
+            continue
         one = not under[j] or under[j].casefold() in ONE_ANSWER
         label = question if one else f"{question.rstrip(' .:')}: {under[j]}"
-        name = question if one else f"{_start(question, 32)} {_start(under[j], 26)}"
+        name = question if one else f"{_start(under[j], 26)} {question}" if question.isdigit() else f"{_start(question, 32)} {_start(under[j], 26)}"
         k, free = 2, name
         while free in used:
             free, k = f"{name} {k}", k + 1
@@ -381,6 +506,7 @@ class Table:
     header: list[str]                   # as pandas names them: a repeated heading is Q1.1, an empty one Unnamed: 3
     columns: list[str]                  # those to offer, without any that only a comma at the end of each row made
     skip: int = 0
+    headed: bool = True                 # whether the first row is the headings, or a case
     under: list[int] = field(default_factory=list)       # rows under the headings that hold no case
     known: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
@@ -390,7 +516,7 @@ class Table:
             for _ in range(self.skip):
                 f.readline()
             try:
-                return pd.read_csv(f, sep=self.sep, engine="c", names=self.header, header=0, skiprows=self.under or None,
+                return pd.read_csv(f, sep=self.sep, engine="c", names=self.header, header=0 if self.headed else None, skiprows=self.under or None,
                                    usecols=names, keep_default_na=False, na_values=NEVER, **more)
             except pd.errors.ParserError as e:
                 raise ReadError(_uneven(str(e), self.skip)) from None
@@ -502,12 +628,12 @@ def _lines_before(open_: Callable, sep: str, skip: int, rows: int) -> int:
     return before
 
 
-def _laid_out(open_: Callable, sep: str, skip: int) -> tuple[Callable, list[str], set[int]] | None:
+def _laid_out(open_: Callable, sep: str, skip: int, names: list[str] | None = None) -> tuple[Callable, list[str], set[int]] | None:
     """The same table without what was put in it for people to read, as in a
     spreadsheet saved as CSV (layout.py): how to open it, what to say, and
     which columns have neither a heading nor anything in them. None when
     there is nothing of the kind, or it is too long to have been laid out
-    by hand."""
+    by hand. names: what to call the columns of a table with no headings."""
     try:
         with open_() as f:
             read = csv.reader(itertools.islice(f, skip, None), delimiter=sep)
@@ -518,6 +644,8 @@ def _laid_out(open_: Callable, sep: str, skip: int) -> tuple[Callable, list[str]
         return None
     empty = next((i for i, r in enumerate(rows) if r and r != [""]), 0)
     rows, skip = rows[empty:], skip + empty
+    if names:
+        rows, skip = [names, *rows], skip - 1
     if not 1 < len(rows) <= most:
         return None
     totals, under, said = layout.not_cases(rows[1:])
@@ -547,20 +675,30 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         raise ReadError("That file is empty.")
     # Many answers under few questions leave a row of questions with little in it, like a title.
     above = 0 if two_rows(rows) else headings_at(rows)
+    if above > 1 and two_rows(rows[above - 1:]):
+        above -= 1                                               # the first of two rows of headings has little in it too
     if above:
         skip += _lines_before(open_, sep, skip, above)
         rows = rows[above:]
     title = skip - (1 if told else 0)
-    found = _laid_out(open_, sep, skip) if laid_out and len(rows[0]) > 1 else None
+    names = [f"Unnamed: {j}" for j in range(len(rows[0]))] if laid_out and not above and no_headings(rows) else None
+    found = _laid_out(open_, sep, skip, names) if laid_out and len(rows[0]) > 1 else None
     if found and found[0] is not open_:
         open_, skip = found[0], 0
         with open_() as f:
             rows = _rows(f, sep, 0)
+        cased, names = bool(names), None                             # they are written in it now
+    else:
+        cased = bool(names)
     with open_() as f:
         for _ in range(skip):
             f.readline()
         header = [str(c) for c in pd.read_csv(f, sep=sep, engine="c", nrows=0).columns]
-    table = Table(open_, sep, header, list(header), skip)
+    if names:
+        header = names
+    table = Table(open_, sep, header, list(header), skip, headed=not names)
+    if cased:
+        table.notes.append(NO_HEADINGS)
     if above:
         table.notes.append(title_note(title))
     if found:
@@ -612,13 +750,15 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 
 # ---------------------------------------------------------------- dates
 
-_TIME = r"(?:(?:\s+|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
-_YEAR_FIRST = rf"^\s*(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
-_YEAR_LAST = rf"^\s*(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
+_TIME = r"(?:(?:,?\s+(?:at\s+)?|T)(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
+# Sun 05 Jul 2026: the day of the week in front adds nothing
+_WEEKDAY = r"^\s*(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
+_YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
+_YEAR_LAST = rf"{_WEEKDAY}(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 _MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
-_IN_WORDS = rf"^\s*(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}[-, ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
-_MONTH_FIRST = rf"^\s*{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}\s*$"
+_IN_WORDS = rf"{_WEEKDAY}(\d{{1,2}})(?:st|nd|rd|th)?[- ]{_MONTH}[-, ]+(\d{{4}}|\d{{2}}){_TIME}\s*$"
+_MONTH_FIRST = rf"{_WEEKDAY}{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}}),?{_TIME}\s*$"
 DATE = re.compile(f"{_YEAR_FIRST.replace(chr(92) + '2', '[-/]')}|{_YEAR_LAST.replace(chr(92) + '2', '[/.-]')}|{_IN_WORDS}|{_MONTH_FIRST}", re.I)
 
 
@@ -718,6 +858,7 @@ def dates(s: pd.Series) -> tuple[pd.Series | None, str, list[str]]:
 
 
 FIRST_DAY = pd.Timestamp(1899, 12, 30)      # what Excel counts its days from
+_A_MOMENT = re.compile(r"(^|[^a-z])(time ?stamps?|date ?time|dates?|time|epoch|unix|created|updated|modified|submitted|started|ended|recorded|ts)($|[^a-z])", re.I)
 _A_DATE = re.compile(r"(^|[^a-z])(dates?|dob)($|[^a-z])", re.I)
 
 
@@ -818,6 +959,9 @@ def numbered_dates(name, s: pd.Series) -> pd.Series | None:
     """Dates held as numbers: 20260513, and Excel's own 46155 where the
     heading says that it is a date."""
     have = s.dropna()
+    if len(have) and have.iloc[0] >= 9.4e8 and _A_MOMENT.search(str(name).replace("_", " ")) and (have % 1 == 0).all():          # what a sensor or a website counts: seconds since 1970, or thousandths of one
+        parts = next((n for n in (1, 1_000, 1_000_000) if 9.4e8 * n <= have.min() and have.max() <= 2.3e9 * n), None)          # 1999 to 2042
+        return pd.to_datetime((have // parts).astype("int64"), unit="s").astype("datetime64[ns]").reindex(s.index) if parts and have.nunique() >= 3 else None
     if not len(have) or have.iloc[0] < 7_306 or not (have % 1 == 0).all():           # most columns, told by one answer
         return None
     low, high = have.min(), have.max()

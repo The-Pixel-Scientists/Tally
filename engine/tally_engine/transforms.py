@@ -21,7 +21,7 @@ from . import amounts, cells, counted, duck, later, opentext, survey, syntax, te
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, best_spelling, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
-from .quality import OF_AGE, as_amounts, empty_cases, none_is_nought, past_limits, text_key, to_numbers
+from .quality import OF_AGE, as_amounts, empty_cases, nil_is_nought, none_is_nought, past_limits, text_key, to_numbers
 from .ratings import in_order
 
 
@@ -1505,8 +1505,11 @@ def spread_names(ids: list[str], names: list[str], levels: list) -> dict[tuple, 
 
 
 def restructure(meta, df, o):
-    """Wide to long (several columns become rows) or long to wide: a new file."""
+    """Wide to long (several columns become rows), long to wide, or the whole table turned round: a new file."""
     info = _vars(meta)
+    if o.get("to") == "flip":
+        from .sideways import flip
+        return flip(meta, df, o)
     if (o.get("to") or "long") == "long":
         ids = _need(meta, o.get("id") or [])
         names = _need(meta, o.get("vars"))
@@ -1656,6 +1659,9 @@ def as_numbers(meta, df, o):
                     past.append(f"{count:,} {what}")
         if none_is_nought(answers, said):
             nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "none" else np.nan))
+        marked = {text_key(str(m)) for m in missing_codes_of(var)}
+        if "nil" not in marked and nil_is_nought([a for a in answers if text_key(a) not in marked]):
+            nums = nums.where(nums.notna(), df[n].map(lambda a: 0.0 if isinstance(a, str) and text_key(a) == "nil" else np.nan))
         # its codes and labels, read the way its answers are, so “99” marked as missing is not 99 of something
         codes = {t: v for t, v in zip(df[n], nums) if isinstance(t, str) and v == v}
         read = lambda t: codes.get(t, _value(t))
