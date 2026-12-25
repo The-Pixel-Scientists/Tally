@@ -94,11 +94,14 @@ def sorted_plain(n: int, labels, top: list[dict], sil: float | None) -> str:
     return f"The {fmt_n(n)} cases were sorted into {len(sizes)} groups, of {in_a_line(sizes, 6)}. They differ most on {in_a_line(r['variable'] for r in top)}.{clear}"
 
 
+KEEP = "Save each case's cluster as a new variable"
+
+
 @procedure(
     "kmeans", "classify", "K-means cluster analysis", "Can the cases be sorted into a number of groups that are alike?",
     slots=[Slot("vars", "Variables to cluster on", measures=NUM, min=1, max=100)],
     options=[Opt("k", "Number of clusters", "number", 3, min=2, max=20), Opt("standardise", "Standardise the variables first (recommended when their units differ)", "check", True),
-             Opt("seed", "Random seed", "number", 1, min=0, max=999999), Opt("save", "Save each case's cluster as a new variable", "check", False), Opt("chart", "Chart of cluster profiles", "check", True)],
+             Opt("seed", "Random seed", "number", 1, min=0, max=999999), Opt("save", KEEP, "check", False), Opt("chart", "Chart of cluster profiles", "check", True)],
     weights="ignored",
     about="Sorts cases into the number of clusters you ask for, so that cases in a cluster are as alike as possible. Try a few numbers and compare the silhouette.",
 )
@@ -134,7 +137,9 @@ def kmeans(ctx, slots, o):
                        f"{fmt_n(len(X))} cases sorted into {k} clusters of " + ", ".join(fmt_n(c) for c in sizes[:-1]) + f" and {fmt_n(sizes[-1])}",
                        f"The standardised mean of each of the {len(names)} variables in each cluster, largest cluster first. A bar above zero means the cluster scores above the overall average.",
                        n=len(X)))
-    if o["save"]:
+    if not o["save"]:
+        res.then(KEEP, options={"save": True})
+    else:
         res.save = [{"name": "Cluster", "label": f"K-means cluster ({k})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(k)}}]
     res.code = ctx.code_intro(names) + f"from sklearn.cluster import KMeans\nd = df[{names!r}].dropna()\nz = {'(d - d.mean()) / d.std()' if o['standardise'] else 'd'}\nkm = KMeans(n_clusters={k}, n_init=10, random_state={int(o['seed'])}).fit(z)\nprint(d.groupby(km.labels_).mean())\n"
     res.unsaid.append("which way of sorting is taken when two are exactly as good")
@@ -146,7 +151,7 @@ def kmeans(ctx, slots, o):
     slots=[Slot("vars", "Variables to cluster on", measures=NUM, min=1, max=100), Slot("label", "Label for each case", measures=("nominal", "ordinal", "scale"), types=("number", "text", "date"), min=0)],
     options=[Opt("method", "How clusters are joined", "select", "ward", (("ward", "Ward's method"), ("average", "Average linkage"), ("complete", "Complete linkage (furthest neighbour)"), ("single", "Single linkage (nearest neighbour)"))),
              Opt("k", "Number of clusters to cut into", "number", 3, min=2, max=20), Opt("standardise", "Standardise the variables first", "check", True),
-             Opt("save", "Save each case's cluster as a new variable", "check", False), Opt("chart", "Dendrogram", "check", True)],
+             Opt("save", KEEP, "check", False), Opt("chart", "Dendrogram", "check", True)],
     weights="ignored",
     about="Joins the two most alike cases, then the next, until all are one tree (the dendrogram). For up to 3,000 cases; use k-means for more.",
 )
@@ -190,7 +195,9 @@ def hierarchical(ctx, slots, o):
                        f"{fmt_n(n)} cases joined up into {kk} clusters",
                        f"A tree of how the cases joined, from single cases at the bottom to one group at the top. The height of each join is the distance between the groups it joined, and a line marks the cut into {kk} clusters.",
                        n=n))
-    if o["save"]:
+    if not o["save"]:
+        res.then(KEEP, options={"save": True})
+    else:
         res.save = [{"name": "Cluster", "label": f"Hierarchical cluster ({kk})", "measure": "nominal", "values": pd.Series(labels + 1.0, index=df.index), "value_labels": {str(c + 1): f"Cluster {c + 1}" for c in range(kk)}}]
     res.code = ctx.code_intro(names) + f"from scipy.cluster.hierarchy import fcluster, linkage\nd = df[{names!r}].dropna()\nz = {'(d - d.mean()) / d.std()' if o['standardise'] else 'd'}\nlink = linkage(z, method={o['method']!r})\nprint(pd.Series(fcluster(link, {k}, 'maxclust')).value_counts())\n"
     return res

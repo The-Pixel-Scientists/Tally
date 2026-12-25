@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+"""How long from one date to another, and whether the second has come
+(transforms.time_between), from the menu and from Basic's guide."""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tally_engine.chooser import cautions, suggest
+from tally_engine.datasets import Problem
+from tally_engine.transforms import apply
+
+OPENED = ["2025-01-01", "2025-01-10", "2025-02-01", "2025-03-01", None, "2025-03-05"]
+CLOSED = ["2025-01-31", None, "2025-01-20", "2025-03-01", "2025-02-02", "2025-04-10"]
+
+
+@pytest.fixture
+def cases(study):
+    return study(pd.DataFrame({"opened": pd.to_datetime(OPENED), "closed": pd.to_datetime(CLOSED), "team": list("NSNSNS")})).meta
+
+
+def made(files, meta, **o):
+    done = apply(files, meta["id"], "time_between", {"start": "opened", "end": "closed", **o})
+    return files.read_frame(done["meta"]), {v["name"]: v for v in done["meta"]["variables"]}, done["say"]
+
+
+def test_a_case_still_open_counts_as_far_as_the_last_date_there_is(files, cases):
+    df, known, say = made(files, cases)
+    np.testing.assert_array_equal(df["days_to_closed"], [30, 90, np.nan, 0, np.nan, 36])
+    np.testing.assert_array_equal(df["closed_yet"], [1, 0, 1, 1, 1, 1])
+    assert known["days_to_closed"]["measure"] == "scale" and known["closed_yet"]["values"] == {"1": "Yes", "0": "Not yet"}
+    assert "0 to 90." in say and "1 case has no closed, so it is counted as far as 10 Apr 2025, the last date there is" in say
+    assert "1 case has no time, because closed comes before opened: check those dates." in say
+
+
+def test_a_day_to_count_to_leaves_what_came_after_it_open(files, cases):
+    df, _, say = made(files, cases, until="2025-03-31", unit="weeks", into="w", into_event="done")
+    np.testing.assert_allclose(df["w"], [4.29, 11.43, np.nan, 0, np.nan, 3.71])
+    np.testing.assert_array_equal(df["done"], [1, 0, 1, 1, 1, 0])
+    assert "2 cases have no closed by 31 Mar 2025" in say
+
+
+def test_a_case_with_no_second_date_can_be_left_out(files, cases):
+    df, known, say = made(files, cases, open="leave")
+    np.testing.assert_array_equal(df["days_to_closed"], [30, np.nan, np.nan, 0, np.nan, 36])
+    assert "closed_yet" not in known and "1 case has no closed, and so no time." in say
+
+
+def test_a_year_typed_wrong_is_not_when_the_file_was_made(files, study):
+    s = study(pd.DataFrame({"opened": pd.to_datetime(["2025-01-01"] * 3), "closed": pd.to_datetime(["2025-01-05", "2205-01-05", None])}))
+    df, *_ = made(files, s.meta)
+    assert df["days_to_closed"].iloc[2] == 4
+
+
+def test_an_evening_to_the_next_morning_is_a_day_or_so_many_hours(files, study):
+    s = study(pd.DataFrame({"opened": pd.to_datetime(["2025-01-06 22:00", "2025-01-06 08:00"]), "closed": pd.to_datetime(["2025-01-07 07:30", "2025-01-06 17:00"])}))
+    assert made(files, s.meta)[0]["days_to_closed"].tolist() == [1, 0]
+    assert made(files, s.meta, unit="hours", into="h", into_event="e")[0]["h"].tolist() == [9.5, 9]
+
+
+@pytest.mark.parametrize("o, why", [({"end": "opened"}, "two different"), ({"end": "team"}, "two dates"), ({"unit": "fortnights"}, "hours, days"), ({"unit": "hours"}, "no time of day"),
+                                    ({"until": "soon"}, "2025-06-30"), ({"into": "x", "into_event": "x"}, "different names"), ({"start": "closed", "end": "opened", "until": "2024-01-01"}, "Swap|before")])
+def test_what_cannot_be_worked_out_says_why(files, cases, o, why):
+    with pytest.raises(Problem, match=why):
+        made(files, cases, **o)
+
+
+def test_basic_offers_it_where_a_length_of_time_is_needed(files, study):
+    """Most people have two dates and not a time, and were left there."""
+    r = np.random.default_rng(1)
+    opened = pd.Timestamp("2024-01-01") + pd.to_timedelta(r.integers(0, 300, 120), "D")
+    closed = pd.Series(opened + pd.to_timedelta(r.integers(1, 90, 120), "D")).where(r.random(120) < 0.8)
+    s = study(pd.DataFrame({"born": pd.Timestamp("1980-01-01") + pd.to_timedelta(r.integers(0, 9000, 120), "D"), "opened": opened, "closed": closed, "state": np.where(closed.isna(), "Open", "Closed"), "team": r.choice(["N", "S"], 120)}))
+    for slots, fills in (({"time": ["opened"], "event": ["closed"]}, {"time": "days_to_closed", "event": "closed_yet"}), ({"time": ["closed"], "event": ["state"]}, {"time": "days_to_closed"}),
+                         ({"time": ["closed"], "event": ["opened"]}, {"time": "days_to_closed", "event": "closed_yet"})):
+        got = cautions(files, s.meta, "survival", slots)
+        assert len(got) == 1, got
+        (c,) = got
+        assert c["kind"] == "dates_to_time" and c["fills"] == fills and (c["fix"]["start"], c["fix"]["end"]) == ("opened", "closed") and "no closed yet, and count as not over" in c["text"]
+    meta = apply(files, s.meta["id"], c["fix"]["op"], json.loads(json.dumps({k: v for k, v in c["fix"].items() if k != "op"})))["meta"]
+    now = {role: [name] for role, name in c["fills"].items()} | {"by": ["team"]}
+    assert not cautions(files, meta, "survival", now) and suggest(meta, "survival", now)[0]["procedure"] == "kaplan_meier"
+    said = study(files.read_frame(meta), known={v["name"]: v for v in meta["variables"]}).run("kaplan_meier", time=now["time"], event=now["event"], by=["team"]).plain()[0]
+    assert said.startswith("After ") and " days, half of “" in said and "had had the event (“closed: has it come?” is “Yes”); for “" in said
+    (c,) = cautions(files, meta, "survival", {"time": ["days_to_closed"], "event": ["closed"]})
+    assert "whether it happened" in c["text"] and "fix" not in c
+
+
+def test_one_date_alone_cannot_make_a_time(files, study):
+    s = study(pd.DataFrame({"opened": pd.to_datetime(["2025-01-01", "2025-01-09"] * 20), "state": ["Open", "Closed"] * 20}))
+    (c,) = cautions(files, s.meta, "survival", {"time": ["opened"], "event": ["state"]})
+    assert "no second date" in c["text"] and "fix" not in c
+
+
+def test_hours_are_counted_to_the_end_of_the_day_named(files, study):
+    s = study(pd.DataFrame({"opened": pd.to_datetime(["2025-06-30 09:00", "2025-06-29 22:00", "2025-06-30 12:00"]), "closed": pd.to_datetime(["2025-06-30 14:00", None, "2025-07-01 01:00"])}))
+    df, _, say = made(files, s.meta, unit="hours", until="2025-06-30", into="h", into_event="e")
+    assert df["h"].tolist() == [5, 26, 12] and df["e"].tolist() == [1, 0, 0] and "by 30 Jun 2025" in say
+    df, *_ = made(files, s.meta, unit="hours", until="2025-06-30 13:00", into="h2", into_event="e2")
+    assert df["h2"].tolist() == [4, 15, 1] and df["e2"].tolist() == [0, 0, 0]

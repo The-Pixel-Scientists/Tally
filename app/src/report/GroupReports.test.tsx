@@ -66,6 +66,19 @@ async function opened() {
 }
 
 describe('One file for each group', () => {
+  it('ticks only the groups large enough to report on, in one press', async () => {
+    GROUPS.push({ at: '4', label: 'West', n: 3 });
+    try {
+      const { user, dialog } = await opened();
+      await user.selectOptions(within(dialog).getByRole('combobox', { name: 'A file for each group of' }), 'region');
+      await user.click(await within(dialog).findByRole('button', { name: 'Those with 10 cases or more' }));
+      expect(within(dialog).getAllByRole('checkbox').map((box) => (box as HTMLInputElement).checked)).toEqual([true, true, true, false]);
+      expect(within(dialog).getByRole('button', { name: 'Make 3 files' })).toBeTruthy();
+    } finally {
+      GROUPS.pop();
+    }
+  });
+
   it('makes a file for each group ticked, zips them in a browser, and says what was left out', async () => {
     const { user, dialog, ran, made, saved } = await opened();
     const make = within(dialog).getByRole('button', { name: 'Make the files' });

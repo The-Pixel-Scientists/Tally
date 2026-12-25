@@ -267,3 +267,49 @@ def test_the_same_question_again_beside_the_first(add):
 def test_cases_that_match_twice_are_said(add):
     got, _, say = add({"id": [1.0, 2]}, {"id": [1.0, 1], "b": [5.0, 6]}, how="add_variables", keys=["id"])
     assert got["b"] == [5, 6, None] and "the file now has 3 cases" in say and add.look["rows"] == 3
+
+
+def test_keys_called_and_written_differently_still_match(add, files):
+    here = {"Student_number": ["001234", "000077", "004321", None], "course": ["a", "b", "c", "d"]}
+    there = {"Student_No": [77.0, 1234, 999], "mark": [61.0, 48, 70]}
+    got, info, say = add(here, there, how="add_variables", keys=["Student_number"], named={"Student_number": "Student_No"})
+    assert got["mark"] == [48, 61, None, None]
+    assert list(got) == ["Student_number", "course", "mark"] and got["Student_number"][0] == "001234"
+    assert "2 of 4 cases found a match. Student_number was matched however it was written, such as 001234 and 1234." in say
+
+
+def test_a_key_is_left_as_written_where_loosening_would_make_one_of_two(add):
+    got, _, say = add({"code": ["007", "7", "a"]}, {"code": ["7", "A"], "b": [1.0, 2]}, how="add_variables", keys=["code"])
+    assert got["b"] == [None, 1, None] and "however" not in say
+    with pytest.raises(Problem, match="some of its values differ only in how they are written"):
+        add({"code": ["007", "7", "a"]}, {"code": [7.0, 8], "b": [1.0, 2]}, how="add_variables", keys=["code"])
+
+
+def looked(files, here: dict, there: dict, **o):
+    a, b = files.create("Here", pd.DataFrame(here), {}), files.create("There", pd.DataFrame(there), {})
+    return waves.look(files, files.read_meta(a["id"]), {"other": b["id"], **o})
+
+
+STUDENTS = {"Student_number": [f"{i * 37:06d}" for i in range(1, 41)], "course": ["law", "history"] * 20}
+
+
+def test_more_about_the_same_people_is_told_from_more_people(files):
+    marks = {"Student_No": [float(i * 37) for i in range(6, 46)], "mark": [float(40 + i % 30) for i in range(40)]}
+    found = looked(files, STUDENTS, marks)
+    assert found["beside"] == {"key": "Student_number", "there": "Student_No"}
+    asked = looked(files, STUDENTS, marks, how="add_variables", keys=["Student_number"])
+    assert asked["unnamed"] == ["Student_number"] and [n["name"] for n in asked["names"]] == ["Student_No", "mark"]
+    done = looked(files, STUDENTS, marks, how="add_variables", keys=["Student_number"], named={"Student_number": "Student_No"})
+    assert done["notes"][0].startswith("1 variable to add from There; 35 of 40 cases found a match.")
+    # a school's own figures, many pupils to each
+    schools = {"School": [f"School {i}" for i in range(8)], "places": [float(100 + i) for i in range(8)]}
+    assert looked(files, {"pupil": [float(i) for i in range(80)], "school": [f"school {i % 8}" for i in range(80)]}, schools)["beside"] == {"key": "school", "there": "School"}
+
+
+@pytest.mark.parametrize("there", [
+    {"Student_number": [f"{i * 37:06d}" for i in range(1, 41)], "course": ["law", "art"] * 20},                      # the same questions: another wave
+    {"Student_No": [f"{i * 41 + 7}" for i in range(1, 41)], "mark": [float(i) for i in range(40)]},                  # nobody in both
+    {"row": [float(i * 37) for i in range(1, 41)], "mark": [float(i) for i in range(40)]},                           # numbers alike by chance
+])
+def test_nothing_is_taken_for_a_key_that_may_not_be_one(files, there):
+    assert "beside" not in looked(files, STUDENTS, there)

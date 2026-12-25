@@ -3,7 +3,7 @@
 // One kept result: the plain sentence first, then its tables and charts, and
 // the script that repeats it.
 
-import { forwardRef, memo, useMemo, useState } from 'react';
+import { Fragment, forwardRef, memo, useMemo, useState } from 'react';
 import type { KeyboardEventHandler, ReactNode } from 'react';
 
 import { cx } from '../fairfold/cx.ts';
@@ -15,6 +15,7 @@ import { Icon } from '../ui/icons.tsx';
 import { useSteady } from '../ui/useSteady.ts';
 import { ResultNote } from './ReportItems.tsx';
 import { MethodCode } from './MethodCode.tsx';
+import { NextSteps } from './NextSteps.tsx';
 import { ResultChart } from './ResultChart.tsx';
 import type { ChartEditing } from './ResultChart.tsx';
 import { useStore } from '../app/store.tsx';
@@ -198,10 +199,13 @@ export const ResultCard = forwardRef<HTMLElement, { result: Result; onDelete: ()
 
       {(mode === 'basic' ? answerFirst(result.blocks) : expertOrder(result.blocks)).map((i) => {
         const block = result.blocks[i]!;
-        return block.type === 'chart' ? (
-          <EditableChart key={i} block={block} at={i} edits={result.chart_edits?.[String(i)]} onEdit={onEdit} />
-        ) : (
-          <BlockView key={i} block={block} lead={i === firstSentence} id={i === firstSentence ? `result-${result.id}-found` : undefined} />
+        if (block.type === 'chart') return <EditableChart key={i} block={block} at={i} edits={result.chart_edits?.[String(i)]} onEdit={onEdit} />;
+        const lead = i === firstSentence;
+        return (
+          <Fragment key={i}>
+            <BlockView block={block} lead={lead} id={lead ? `result-${result.id}-found` : undefined} />
+            {lead && result.next && <NextSteps result={result} steps={result.next} />}
+          </Fragment>
         );
       })}
 

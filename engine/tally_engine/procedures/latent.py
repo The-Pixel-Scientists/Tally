@@ -141,6 +141,8 @@ def latent_class(ctx, slots, o):
     if o["save"] and f.k > 1:
         res.save = [{"name": "Class", "label": f"Latent class ({f.k})", "measure": "nominal", "values": pd.Series(put + 1.0, index=df.index), "value_labels": {str(c + 1): h for c, h in enumerate(heads)}},
                     {"name": "Class_chance", "label": "Chance of belonging to that class", "measure": "scale", "values": pd.Series(sure.max(axis=1), index=df.index)}]
+    elif f.k > 1:
+        res.then("Save each case's class as a new variable", options={"save": True})
     elif o["save"]:
         res.notice("Nothing was saved, because everyone is in the one class.")
     res.code = ctx.code_intro(names) + _sketch(names, f.k, int(o["seed"]), o["gaps"] == "use", ctx.weighted)

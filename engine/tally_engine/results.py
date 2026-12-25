@@ -176,8 +176,8 @@ ONE = re.compile(r"(?<!, )(?<![\d,.\u2013-])\b1 (case|period)s\b")
 
 
 def just_one(text: str) -> str:
-    """"1 cases" as anyone would say it. A list of counts ("60, 1, 1 cases") stands as it is."""
-    return ONE.sub(r"1 \1", text)
+    """"1 cases" and "0 went up" as anyone would say them. A list of counts ("60, 1, 1 cases") stands as it is."""
+    return re.sub(r"(?<![\d,.])0 (went|stayed)\b", r"none \1", ONE.sub(r"1 \1", text))
 
 
 class Result:
@@ -194,6 +194,7 @@ class Result:
         # ({name, frame, known}).
         self.save: list[dict] = []
         self.new_file: dict | None = None
+        self.next: list[dict] = []          # what to do about what was found, each a button under the answer (then)
         self.about = ""             # what the blocks written now are of, when an analysis takes several things in turn (each)
 
     def each(self, things, called):
@@ -234,6 +235,16 @@ class Result:
         self.blocks.insert(at, {"type": "sentence", "plain": True, "text": just_one(text)})
         return self
 
+    def then(self, label: str, **step) -> Result:
+        """A step the answer calls for, offered as a button under it, so that
+        "reverse them first" need not be looked up and typed. One of
+        options and slots: the same analysis run again in its place, with
+        these over the ones it was given. change and values: a change to the
+        data, its dialog filled in. apply: a change to the data that needs
+        nothing more said."""
+        self.next.append({"label": label, **step})
+        return self
+
     def text(self, text: str) -> Result:
         self.blocks.append({"type": "text", "text": text})
         return self
@@ -250,7 +261,7 @@ class Result:
         return self
 
     def to_dict(self) -> dict:
-        return {"title": self.title, "procedure": self.procedure, "blocks": answer_first(self.blocks), "code": self.code, **({"r": self.r} if self.r else {})}
+        return {"title": self.title, "procedure": self.procedure, "blocks": answer_first(self.blocks), "code": self.code, **({"r": self.r} if self.r else {}), **({"next": self.next} if self.next else {})}
 
 
 def context_words(c: dict | None) -> str:

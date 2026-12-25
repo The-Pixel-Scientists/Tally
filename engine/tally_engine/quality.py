@@ -29,6 +29,7 @@ import re
 import numpy as np
 import pandas as pd
 
+from . import counted
 from .datasets import apply_missing, clean_name, code_key, json_value, text_key
 from .expressions import FormulaError, names_used
 from .opentext import made_from
@@ -39,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 8
+RULES = 9
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -713,6 +714,13 @@ def _measured_but_for(words: list[str], numbers: set[float]) -> bool:
     return len({text_key(w) for w in words}) <= 2 and len(numbers) >= 10 and not any(c.isdigit() for w in words for c in w)
 
 
+def _counted(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
+    found = counted.finding(df, variables, meta)
+    if not found:
+        return []
+    return [_finding("counted_up", "look", found["title"], found["detail"], [{"name": n, "note": found["note"]} for n in found["names"]], fix=found["fix"])]
+
+
 def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     """Every finding for a file, the heaviest first. df: the file's table,
     or a Columns that reads it a batch of variables at a time."""
@@ -720,7 +728,9 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
         df = Columns.of(df)
     variables = [v for v in meta["variables"] if v["name"] in df.columns]
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
-    findings = [] if waiting else _opening(meta) + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, variables, meta.get("weight"))
+    added = [] if waiting else _counted(df, meta, variables)
+    apart = {v["name"] for f in added for v in f["vars"]}            # what holds for a measure says nothing of a count
+    findings = [] if waiting else _opening(meta) + added + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

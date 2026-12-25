@@ -28,6 +28,7 @@ import re
 import threading
 from collections import OrderedDict
 
+from . import counted
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
 from .ratings import ends_in_words
@@ -43,7 +44,7 @@ GOALS = [
     {"id": "groups", "label": "Compare groups", "about": "Do men and women, or regions, differ on something?",
      "roles": [role("outcome", "What you measured"), role("groups", "The groups", 1, 3), role("allow", "Allowing for", 0, None, "Measures to hold steady, such as age")]},
     {"id": "repeated", "label": "Compare the same people at different times", "about": "Before and after, or several occasions or conditions.",
-     "roles": [role("measures", "Each time or condition, in order", 2), role("groups", "Groups of people to compare", 0, 1)]},
+     "roles": [role("measures", "Each time or condition, in order", 2, None, "A column for each. If the file has a row for each time, choose what was measured and the column that says when"), role("groups", "Groups of people to compare", 0, 1)]},
     {"id": "value", "label": "Compare with a known value", "about": "Is the average, or a share, different from a figure you name?",
      "roles": [role("vars", "The variable", 1, 1)]},
     {"id": "relate", "label": "See whether things go together", "about": "Do two or more things rise and fall together, or occur together?",
@@ -67,12 +68,15 @@ GOALS = [
 
 
 WAVES = re.compile(r"(^|[^a-z])(waves?|rounds?|years?|quarters?|sweeps?)([^a-z]|$)", re.IGNORECASE)
+WORDED_WAVES = re.compile(r"(^|[^a-z])(waves?|sweeps?|survey rounds?|time ?points?)([^a-z]|$)", re.IGNORECASE)
 
 
 def waves(var: dict) -> bool:
     """A variable that says which wave of a survey a case is from, by its
-    name or its label. Not a number of years, which has more values."""
-    return bool(WAVES.search(f"{var['name'].replace('_', ' ')} {var.get('label') or ''}")) and 2 <= groups_in(var) <= 12 and var["type"] == "number"
+    name or its label. Not a number of years, which has more values, nor
+    words about years, such as "1 to 3 years" in a job."""
+    named = WAVES if var["type"] == "number" else WORDED_WAVES
+    return bool(named.search(f"{var['name'].replace('_', ' ')} {var.get('label') or ''}")) and 2 <= groups_in(var) <= 12 and var["type"] != "date"
 
 
 BAYES = "The same question, answered by how strong the evidence is. Unlike the usual test, it can also find evidence of"
@@ -378,6 +382,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("careless", "Before you rely on the answers: did anyone give the same one all the way down, or leave most of them blank?", {"vars": rated, "time": []})
         if by and waves(variables[by[0]]):
             add("wave_change", f"{label(by[0])} looks like the waves of a survey, so this sets them side by side and tests what changed since the one before.", {"vars": vs, "by": by})
+        if len(vs) > 1 and (by or cat and num) and not one:
+            add("summary_table", ("Everything you picked in one table, with a column for each group of " + label(by[0]) + " and a test of whether they differ." if by else
+                                  "You picked both groups and numbers, so one table holds them all: percentages for the groups, averages for the numbers."), {"vars": vs, "by": by})
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
@@ -651,6 +658,8 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append(words)
             elif said:
                 numbered.append({"kind": "case_number", "variable": n, "text": said})
+    if names and goal not in ("missing", "population", "plan") and (one := counted_up(files, meta)):
+        return [one]                    # what is said of a handful of rows would be wrong of the many they stand for
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
@@ -658,6 +667,10 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
             bands.append({"kind": "needs_bands", "variable": v["name"],
                           "text": f"{v.get('label') or v['name']} is a number with {(v.get('stats') or {}).get('distinct', 0):,} different values, and a population is matched on categories. "
                                   "Cut it into bands first (Data, Change, Cut into bands), such as 18 to 34 and 35 to 54. As it is, it will be left out."})
+    if goal in ("repeated", "groups") and not numbered and (one := row_for_each_time(files, meta, goal, variables, slots)):
+        return [*dates, one]
+    if goal == "survival" and (one := two_dates(files, meta, variables, slots)):
+        return one                      # until there is a time, nothing else about these can be judged
     out = dates + bands + numbered + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
@@ -666,6 +679,70 @@ def cautions(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if refused:
         out.append({"kind": "refused", "text": f"{first['title']} is the usual choice for these, but it will not run on them as they are. {refused}"})
     return out
+
+
+def counted_up(files, meta: dict) -> dict | None:
+    """Rows that each stand for many cases, with the change that lays them
+    out so that a test counts the cases and not the rows."""
+    if meta.get("weight") or not 0 < int(meta.get("rows") or 0) <= counted.MOST_ROWS:
+        return None
+    from . import quality
+
+    try:
+        found = counted.finding(quality.Columns.of(files.read_frame(meta)), meta["variables"], meta)
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if not found:
+        return None
+    out = {"kind": "counted_up", "text": found["detail"]}
+    if found["fix"]:
+        out |= {"fix": {"op": found["fix"]["op"], **found["fix"]["args"]}, "fix_label": found["fix"]["label"]}
+    return out
+
+
+def row_for_each_time(files, meta: dict, goal: str, variables: dict[str, dict], slots: dict) -> dict | None:
+    """The same people in several rows, where the test wants them in one (repeats.py)."""
+    from . import repeats
+
+    try:
+        return repeats.caution(files, meta, goal, variables, {r: [n for n in as_list(given) if n in variables] for r, given in slots.items()})
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+
+
+def two_dates(files, meta: dict, variables: dict[str, dict], slots: dict) -> list[dict]:
+    """A date given as a time, or as whether something happened, where what
+    is needed is how long it took: with the change that works it out from the
+    two dates there are, and puts what it makes in both places."""
+    import pandas as pd
+
+    time, event = (next(iter(as_list(slots.get(r))), None) for r in ("time", "event"))
+    given = [n for n in (time, event) if n in variables and variables[n]["type"] == "date"]
+    if not given:
+        return []
+    said = lambda n: variables[n].get("label") or n
+    others = [n for n, v in variables.items() if v["type"] == "date" and n not in given]
+    if event in given and time in variables and time not in given:         # the length of time is there already
+        return [{"kind": "dates_to_time", "variable": event, "text": f"{said(event)} is a date, and this place wants whether it happened, such as yes and no."}]
+    try:
+        frame = files.read_frame(meta, given + others)
+        near = lambda n: float(((frame[n] - frame[given[0]]).dt.total_seconds() / 86400).abs().median())
+        pair = given if len(given) == 2 else [given[0], min((n for n in others if frame[[given[0], n]].notna().all(axis=1).any()), key=near)]
+        gap = (frame[pair[1]] - frame[pair[0]]).dropna()
+        first, last = pair if (gap >= pd.Timedelta(0)).mean() >= 0.5 else pair[::-1]
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return [{"kind": "dates_to_time", "variable": given[0], "text": f"{said(given[0])} is a date, and this needs a length of time, such as the days from one date to another. This file has no second date to work it out from."}]
+    if not len(gap):
+        return []
+    taken = {n.lower() for n in variables}
+    free = lambda stem: next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+    into, over = free(f"days_to_{last}"[:60]), free(f"{last[:50]}_yet")
+    fills = {"time": into} | ({} if event in variables and event not in given else {"event": over})
+    open_ = int((frame[first].notna() & frame[last].isna()).sum())
+    return [{"kind": "dates_to_time", "variable": given[0], "fills": fills,
+             "text": f"{said(given[0])} is a date, and this needs how long it took. Tally can work out the days from {said(first)} to {said(last)}"
+                     + (f". {open_:,} case{' has' if open_ == 1 else 's have'} no {said(last)} yet, and {'counts' if open_ == 1 else 'count'} as not over." if open_ else ", which every case has." if not frame[last].isna().any() else "."),
+             "fix": {"op": "time_between", "start": first, "end": last, "into": into, "into_event": over}, "fix_label": f"Work out the days from {said(first)} to {said(last)}"}]
 
 
 DATED = ("vars", "groups", "by", "predictors", "cluster")          # places where a date is wanted by its month or its year, and not as so many days
@@ -753,7 +830,7 @@ ONE_AT_A_TIME = {
     "crosstabs": ("rows", "cols"), "bayes_crosstab": ("rows",), "roc": ("tests",),
 }
 IN_PAIRS = {"correlations": "vars", "bayes_correlation": "vars"}                                    # ... these two at a time ...
-KEEP_GAPS = {"careless", "latent_class", "frequencies", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
+KEEP_GAPS = {"careless", "latent_class", "frequencies", "summary_table", "tables", "multiple_response", "missing_analysis", "multiple_imputation", "rake"}      # ... and these keep a case that lacks some
 MOST_SETS = 100
 
 
@@ -829,7 +906,7 @@ def about_together(files, meta: dict, names: list[str], plain: bool = True, sets
                                           "text": f"Among the {together:,} cases that answer {all_of}, {label(n)} is always “{said}”, so no test can show how it goes with the {'others' if len(these) > 2 or len(sets) == 1 else 'other'}. "
                                                   "A variable asked only of some people, such as one country's regions, often does this."})
         if together < FEW_CASES:
-            found["few_cases"].append({"kind": "few_cases", "text": f"Only {together:,} of the {rows:,} cases answer {all_of}, " + ("so any test on them will be very uncertain." if together < VERY_FEW else "so only a large difference or a strong link would show.")})
+            found["few_cases"].append({"kind": "few_cases", "text": (f"Only {together:,} of the {rows:,} cases answer {all_of}, " if together < rows else f"There are only {together:,} cases, ") + ("so any test on them will be very uncertain." if together < VERY_FEW else "so only a large difference or a strong link would show.")})
     for said in found.values():
         out += said[:MOST_SAID]
         if len(said) > MOST_SAID:

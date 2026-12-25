@@ -67,7 +67,7 @@ FAMILIES = [
     ("plan", "Planning and synthesis"),
 ]
 
-MODULES = ["describe", "chart", "grid", "net", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "replies", "confirm", "paths"]
+MODULES = ["describe", "overview", "chart", "grid", "net", "change", "careless", "compare", "equivalence", "relate", "predict", "drivers", "nonparametric", "bayes", "scale", "classify", "latent", "survival", "series", "missing", "plan", "weighting", "replies", "confirm", "paths"]
 
 NUMERIC = ["scale", "ordinal", "nominal"]
 WEIGHT_COL = "__w__"
@@ -1105,6 +1105,10 @@ def run(proc_id: str, spec: dict, files=None, meta: dict | None = None, keep: bo
         result.notice(ctx.design_note())
     if ctx is not None and ctx.matched and proc.weights == "survey" and margins:
         result.notice(ctx.known_note())
+    for step in result.next:                # a variable just saved goes by the name it was given
+        if (effects.get("saved") or [None])[0] and "apply" in step:
+            step["apply"] = {k: v.replace("{saved}", effects["saved"][0]) if isinstance(v, str) else v for k, v in step["apply"].items()}
+    result.next = [step for step in result.next if "{saved}" not in str(step)]
     out = result.to_dict()
     quote_questions(out["blocks"], shared.get("questions"))
     out["spec"] = spec

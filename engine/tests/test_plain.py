@@ -93,7 +93,7 @@ GRUBBY = ("p =", "p <", "χ²", "R²", "df", "nan", "None", "  ", "..")
 
 @pytest.mark.parametrize("proc, options, slots, starts", [
     ("cox", {}, {"time": ["t"], "event": ["left"], "factors": ["who"]}, "The clearest link is with who: “Women” tended to have the event later than “Men”"),
-    ("kaplan_meier", {}, {"time": ["t"], "event": ["left"], "by": ["who"]}, "By 10.40 on t, half of “Men” had had the event; for “Women” it took until"),
+    ("kaplan_meier", {}, {"time": ["t"], "event": ["left"], "by": ["who"]}, "By 10.40 on t, half of “Men” had had the event (left is “1”); for “Women” it took until "),
     ("regression_ordinal", {}, {"dependent": ["sat"], "factors": ["who"]}, "The clearest link is with who: “Women” tended to be lower on sat than “Men”"),
     ("regression_multinomial", {}, {"dependent": ["area"], "covariates": ["age"]}, "Going by these, "),
     ("glm", {}, {"dependent": ["visits"], "factors": ["who"]}, "The clearest link is with who: visits was "),

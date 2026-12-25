@@ -137,3 +137,29 @@ def test_every_analysis_downloads_in_every_format(files, how):
             assert zipfile.ZipFile(io.BytesIO(made)).testzip() is None and ext == {"tex": "zip"}.get(fmt, fmt), (group[0]["id"], fmt)
         assert export.export(group, st.meta, "html")[0].lower().startswith(b"<!doctype html>")
         json.dumps(export.to_blocks(export.edited(group), st.meta, {}))
+
+
+def test_codes_with_noughts_in_front_keep_them():
+    from tally_engine.textfiles import look_at_text
+
+    table = look_at_text("id,postcode,age,amount,year\n001234,02139,07,0450.50,2024\n000077,10001,12,12.5,2025\n004321,NA,08,3,2024\n")
+    got = table.read()
+    assert got["id"].tolist() == ["001234", "000077", "004321"] and got["postcode"].tolist()[:2] == ["02139", "10001"]
+    assert [got[c].tolist() for c in ("age", "amount", "year")] == [[7, 12, 8], [450.5, 12.5, 3], [2024, 2025, 2024]]
+    assert table.notes == ["“id” and “postcode” hold codes that start with 0, such as 001234, so they were kept as text and no 0 was lost."]
+    assert table.read(["id"])["id"].tolist() == got["id"].tolist()
+    # of different lengths, or with a word among them further down, they are read as they were
+    assert look_at_text("id,x\n0012,1\n134,2\n").read()["id"].tolist() == [12, 134]
+    assert look_at_text("id\n" + "\n".join(f"{i:05d}" for i in range(1, 2500)) + "\n123456\n").read()["id"].tolist()[-1] == 123456
+
+
+def test_a_code_whose_first_nought_comes_late_keeps_it():
+    from tally_engine.textfiles import look_at_text
+
+    late = look_at_text("zip,year,pay\n" + "\n".join(f"{z:05d},{2000 + z % 20},{z}" for z in range(99_999, 1_000, -30)) + "\n")
+    got = late.read()
+    assert got["zip"].iloc[-1] == "01029" and got["zip"].iloc[0] == "99999" and "codes that start with 0" in late.notes[0]
+    assert got["year"].iloc[0] == 2019 and got["pay"].iloc[-1] == 1029, "a number whose length changes is a number"
+    # a space after each comma, and a cell of nothing but a space
+    spaced = look_at_text("n, id\n1, 001234\n2, \n3, 000077\n")
+    assert spaced.read().iloc[:, 1].tolist()[::2] == ["001234", "000077"] and spaced.notes

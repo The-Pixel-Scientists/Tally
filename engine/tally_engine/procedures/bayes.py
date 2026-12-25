@@ -530,7 +530,8 @@ def bayes_crosstab(ctx, slots, o):
         i = int(np.flatnonzero(gaps >= gaps.max() - 1e-9)[-1])          # of two answers with the same gap (no and yes), the last
         big, small = int(np.argmax(pct[i])), int(np.argmin(pct[i]))
         claims = f"that {lr} differs between the groups of {lc}", f"that {lr} does not differ between the groups of {lc}"
-        res.plain(f"For {ctx.short(r)}, the share answering “{ra[i]}” differs most: {fmt_num(pct[i, big], 0)}% among “{ca[big]}” against {fmt_num(pct[i, small], 0)}% among “{ca[small]}”. {weighed(v, *claims)}")
+        res.plain(f"For {ctx.short(r)}, every answer has the same share in each group. {weighed(v, *claims)}" if gaps.max() < 1e-9 else
+                  f"For {ctx.short(r)}, the share answering “{ra[i]}” differs most: {fmt_num(pct[i, big], 0)}% among “{ca[big]}” against {fmt_num(pct[i, small], 0)}% among “{ca[small]}”. {weighed(v, *claims)}")
         said = verdict(v, *claims, "the groups differ", "they do not")
         said += f" The largest gap is in “{ra[i]}”: {pct[i, big]:.1f}% of “{ca[big]}” and {pct[i, small]:.1f}% of “{ca[small]}”."
         if len(cl) == 2:

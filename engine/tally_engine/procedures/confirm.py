@@ -324,6 +324,8 @@ def cfa(ctx, slots, o):
             res.notice("The factor scores were not saved, because this model does not settle them: it leaves an item little or no error of its own.", "warn")
         else:
             res.save = [{"name": heads[j], "label": f"{heads[j]} (factor score)", "measure": "scale", "values": pd.Series(s[:, j], index=df.index)} for j in range(m)]
+    else:
+        res.then("Save factor scores as new variables", options={"save": True})
     if stepped:
         res.code = ctx.code_intro(names) + _in_r(names, shape, ', ordered = TRUE' + (', missing = "pairwise"' if with_gaps else "") + _more(shape, ctx.weight if ctx.weighted else None))
         return res

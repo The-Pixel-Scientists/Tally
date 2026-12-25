@@ -81,6 +81,27 @@ it('adds variables only once there is a key', async () => {
   expect(look.mock.calls.every(([, body]) => body['how'] === 'add_cases')).toBe(true);
 });
 
+it('turns to its variables when it has more about the same cases, with the key under its own name there', async () => {
+  const names = [{ name: 'Person_No', label: 'Person No.' }, { name: 'mark', label: '' }];
+  const { user, look, transform, dialog } = await opened({ ...FOUND, asks: [], notes: ['1 variable to add from Survey 2026; 480 of 600 cases found a match.'], beside: { key: 'gender', there: 'Person_No' }, names });
+  await waitFor(() => expect(within(dialog).getByRole('radio', { name: /Its variables, beside these/ })).toHaveProperty('checked', true));
+  const there = within(dialog).getByRole('combobox', { name: /^What .+ is called in Survey 2026$/ });
+  expect(there).toHaveProperty('value', 'Person_No');
+  expect([...there.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Choose', 'Person No.', 'mark']);
+  const body = { other: 'WAVE2', how: 'add_variables', keys: ['gender'], named: { gender: 'Person_No' } };
+  await waitFor(() => expect(look).toHaveBeenLastCalledWith(recording.file.id, body));
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Add' }).getAttribute('aria-disabled')).toBeNull());
+  // Turned once and no more: the other way is the person's to choose.
+  await user.click(within(dialog).getByRole('radio', { name: /Its cases, below these/ }));
+  await waitFor(() => expect(look.mock.lastCall?.[1]).toMatchObject({ how: 'add_cases' }));
+  expect(within(dialog).getByRole('radio', { name: /Its cases, below these/ })).toHaveProperty('checked', true);
+  await user.click(within(dialog).getByRole('radio', { name: /Its variables, beside these/ }));
+  await waitFor(() => expect(look).toHaveBeenLastCalledWith(recording.file.id, body));
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Add' }).getAttribute('aria-disabled')).toBeNull());
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+  expect(transform).toHaveBeenCalledWith(recording.file.id, { op: 'merge', ...body });
+});
+
 it('gives the reason when the files cannot be added', async () => {
   const { dialog } = await opened(new Error('Survey 2026 already has a variable called wave.'));
   await within(dialog).findByText('Survey 2026 already has a variable called wave.');

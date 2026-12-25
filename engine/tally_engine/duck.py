@@ -193,10 +193,13 @@ def merge(files, meta: dict, other_meta: dict, o: dict) -> dict:
 
     from . import waves
     from .transforms import cases_plan, cases_said, merged_columns
+    from .transforms import merge as pandas_merge
 
     here = [v["name"] for v in meta["variables"]]
     stack = (o.get("how") or "add_cases") == "add_cases"
-    plan = cases_plan(meta, other_meta, o, files.read_frame) if stack else waves.beside(meta, other_meta, o)
+    plan = cases_plan(meta, other_meta, o, files.read_frame) if stack else waves.beside(meta, other_meta, o, files.read_frame)
+    if not stack and plan["loose"]:             # keys matched however they are written are matched in Python
+        return pandas_merge(meta, files.read_frame(meta), o, other_meta, files.read_frame(other_meta), files.read_frame)
     mine, theirs = str(files.local_parquet(meta)), str(files.local_parquet(other_meta))
     folder = tempfile.mkdtemp(prefix="tally-merge-")
     out = f"{folder}/merged.parquet"
@@ -223,18 +226,18 @@ def merge(files, meta: dict, other_meta: dict, o: dict) -> dict:
                 say = cases_said(meta, other_meta, int(other_meta.get("rows") or 0), plan)
             else:
                 keys, add = plan["keys"], plan["add"]
-                group = ", ".join(quote(k) for k in keys)
-                given = " AND ".join(f"{quote(k)} IS NOT NULL" for k in keys)
-                twice = f"SELECT 1 FROM read_parquet(?) WHERE {given} GROUP BY {group} HAVING count(*) > 1 LIMIT 1"
+                there = plan["there"]
+                twice = lambda names: (f"SELECT 1 FROM read_parquet(?) WHERE {' AND '.join(f'{quote(k)} IS NOT NULL' for k in names)} "
+                                       f"GROUP BY {', '.join(quote(k) for k in names)} HAVING count(*) > 1 LIMIT 1")
                 # The names are quoted and the files are parameters.
                 # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
-                if con.execute(twice, [theirs]).fetchone() and con.execute(twice, [mine]).fetchone():
+                if con.execute(twice(there), [theirs]).fetchone() and con.execute(twice(keys), [mine]).fetchone():
                     raise Problem("Both files have more than one case with the same key, so cases cannot be matched one to one or one to many.")
-                on = " AND ".join(f"l.{quote(k)} = r.{quote(k)}" for k in keys)
+                on = " AND ".join(f"l.{quote(k)} = r.{quote(r)}" for k, r in zip(keys, there))
                 columns = here + [c.name for c in add]
                 sql = (f"SELECT {', '.join('l.' + quote(c) for c in here)}, {', '.join(f'r.{quote(c.there)} AS {quote(c.name)}' for c in add)} "
                        f"FROM read_parquet(?, file_row_number = true) l LEFT JOIN "
-                       f"(SELECT {', '.join(quote(c) for c in keys + [c.there for c in add])}, file_row_number AS __rrow FROM read_parquet(?, file_row_number = true)) r "
+                       f"(SELECT {', '.join(quote(c) for c in there + [c.there for c in add])}, file_row_number AS __rrow FROM read_parquet(?, file_row_number = true)) r "
                        f"ON {on} ORDER BY l.file_row_number, r.__rrow")
                 # The names are quoted, the files are parameters, and the place is a folder made above.
                 # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query

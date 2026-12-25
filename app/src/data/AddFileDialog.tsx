@@ -16,6 +16,7 @@ import { Button } from '../fairfold/Button.tsx';
 import { nextToAdd } from './changes.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { msg, plural, t, tr } from '../i18n/index.ts';
+import { distinguish } from '../shell/FileItem.tsx';
 import { useRefused } from '../ui/Refused.tsx';
 
 const PAUSE = 300; // after the last change, before the engine is asked
@@ -43,6 +44,9 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const [here, setHere] = useState(file.name);
   const [there, setThere] = useState('');
   const [keys, setKeys] = useState<string[]>([]);
+  const [named, setNamed] = useState<Record<string, string>>({}); // what a key is called in the other file, where that is something else
+  const [names, setNames] = useState<NonNullable<LineUp['names']>>([]);
+  const [turned, setTurned] = useState(false); // to its variables, for more about the same cases
   const [ending, setEnding] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [look, setLook] = useState<{ of: string; found?: LineUp; problem?: string } | null>(null);
@@ -50,19 +54,21 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const [offered, setOffered] = useState(false); // to bring in only what is new
 
   const chosen = others.find((f) => f.id === other);
+  const called = (name: string) => file.variables.find((v) => v.name === name)?.label || name;
   const marked = file.variables.some((v) => v.name.toLowerCase() === mark.trim().toLowerCase());
   const body =
     how === 'add_cases'
       ? { other, how, answers, ...(mark.trim() ? { mark: mark.trim(), here: here.trim(), there: there.trim() } : {}) }
       : how === 'later'
         ? { other, how }
-      : { other, how, keys, ...(ending.trim() ? { ending: ending.trim() } : {}) };
+      : { other, how, keys, ...(keys.some((k) => named[k]) ? { named: Object.fromEntries(keys.flatMap((k) => (named[k] ? [[k, named[k]]] : []))) } : {}), ...(ending.trim() ? { ending: ending.trim() } : {}) };
   const sent = JSON.stringify(body);
   const enough = other !== '' && (how !== 'add_variables' || keys.length > 0);
   const current = look?.of === sent ? look : null;
   const asks = how === 'add_cases' && enough ? (look?.found?.asks ?? []) : [];
   const open = asks.filter((a) => a.must && !a.options.includes(answers[a.var] as never));
-  const ready = enough && current?.found !== undefined && open.length === 0;
+  const unnamed = how === 'add_variables' ? (current?.found?.unnamed ?? []) : [];
+  const ready = enough && current?.found !== undefined && open.length === 0 && unnamed.length === 0;
   const { refuse, refused } = useRefused(
     ready
       ? null
@@ -76,6 +82,8 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
               ? t('Still comparing the files.')
               : open.length > 0
                 ? t('Say what each code with another label is.')
+                : unnamed.length > 0
+                  ? t('Say what {name} is called in the other file.', { name: called(unnamed[0]!) })
                 : t('These two cannot be put together as they are.'),
   );
 
@@ -87,6 +95,14 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
         (found) => {
           if (stale) return;
           setLook({ of: sent, found });
+          if (found.names) setNames(found.names);
+          // Found to be more about these cases, and not more of them.
+          if (found.beside && how === 'add_cases' && !turned) {
+            setTurned(true);
+            setHow('add_variables');
+            setKeys([found.beside.key]);
+            setNamed({ [found.beside.key]: found.beside.there });
+          }
           // Found to be these cases again, with more: that is what it is for, unless the person says otherwise.
           if (found.later && how === 'add_cases' && !offered) {
             setOffered(true);
@@ -100,13 +116,17 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
       stale = true;
       clearTimeout(timer);
     };
-  }, [engine, file.id, sent, enough, how, offered]);
+  }, [engine, file.id, sent, enough, how, offered, turned]);
 
   function choose(next: string, name = others.find((f) => f.id === next)?.name ?? '') {
     setOther(next);
     setAnswers({});
     setOffered(false);
-    if (how === 'later') setHow('add_cases');
+    if (how === 'later' || turned) setHow('add_cases');
+    if (turned) setKeys([]);
+    setTurned(false);
+    setNamed({});
+    setNames([]);
     setLook(null);
     setThere(name);
   }
@@ -170,7 +190,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
                 <option value="">{t('Choose a file')}</option>
                 {others.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.name} ({plural(f.rows, '{n} case', '{n} cases')}, {plural(f.variables, '{n} variable', '{n} variables')})
+                    {f.name} ({[plural(f.rows, '{n} case', '{n} cases'), plural(f.variables, '{n} variable', '{n} variables'), distinguish(f, files)].filter(Boolean).join(', ')})
                   </option>
                 ))}
               </select>
@@ -204,11 +224,25 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
             ) : (
               <>
                 <SlotPicker
-                  slot={{ id: 'keys', label: t('Match cases on'), hint: t('In both files, with the same name.'), min: 1, max: 3, measures: ['nominal', 'ordinal', 'scale'], types: ['number', 'text', 'date'] }}
+                  slot={{ id: 'keys', label: t('Match cases on'), hint: t('What says which case is which in both files, such as a student number.'), min: 1, max: 3, measures: ['nominal', 'ordinal', 'scale'], types: ['number', 'text', 'date'] }}
                   variables={file.variables}
                   chosen={keys}
                   onChange={setKeys}
                 />
+                {keys
+                  .filter((k) => names.length > 0 && (named[k] || unnamed.includes(k)))
+                  .map((k) => (
+                    <Labelled key={k} label={t('What {name} is called in {file}', { name: called(k), file: chosen?.name ?? '' })}>
+                      <select value={named[k] ?? ''} onChange={(e) => setNamed((all) => ({ ...all, [k]: e.target.value }))} className={input}>
+                        <option value="">{t('Choose')}</option>
+                        {names.map((v) => (
+                          <option key={v.name} value={v.name}>
+                            {v.label || v.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Labelled>
+                  ))}
                 <Labelled label={t('Ending for variables both files have')} hint={t('Such as _2, to bring them in beside these. Left empty, they stay as they are here.')}>
                   <input value={ending} onChange={(e) => setEnding(e.target.value)} spellCheck={false} className="min-h-control w-32 rounded-md border border-edge bg-surface px-2.5 text-sm font-normal" />
                 </Labelled>
@@ -226,7 +260,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
             <div aria-live="polite" className="grid gap-2 text-sm">
               {enough && !current && <p className="text-muted">{t('Comparing the files…')}</p>}
               {enough && current?.problem && <p className="rounded-md bg-warning-soft px-3 py-2 text-ink">{current.problem}</p>}
-              {current?.found && chosen && (
+              {current?.found && chosen && unnamed.length === 0 && (
                 <>
                   <h3 className="font-semibold">{t('What will happen')}</h3>
                   <ul className="grid list-disc gap-1 pl-5">

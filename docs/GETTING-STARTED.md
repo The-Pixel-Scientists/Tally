@@ -16,7 +16,7 @@ Tally asks how you would like to choose your analyses:
 
 - **Basic** walks you from your question to the right test, a step at a time,
   and explains its choice.
-- **Expert** lists all 76 analyses, with every setting in view.
+- **Expert** lists all 77 analyses, with every setting in view.
 
 You can change this at any time in Preferences (Ctrl+,).
 
@@ -104,6 +104,36 @@ happened, choose **Change**, **Values**, **Group dates**, and say by year, quart
 month, week, day of the week or hour. The groups keep their order and have their
 names, such as Mar 2025, and a month with nobody in it stays on the list. In Basic,
 choose the date itself, and Tally offers to group it.
+
+### How long something took
+
+Two dates, such as when a case was opened and when it was closed, hold a length of
+time. Choose **Change**, **Variables**, **Time between two dates** to count it in
+hours, days, weeks, months or years. A case with no second date yet is counted as
+far as the last date in the file, and a second variable says that it is not over.
+In Basic, choose the dates themselves under **Time until something happens**, and
+Tally offers to work it out.
+
+### Before and after, with a row for each time
+
+To compare the same people at two times, a test wants one row for each person,
+with a column for each time. Many files have a row for each person at each time
+instead, and a column that says which. Under **Compare the same people at
+different times**, choose what was measured and the column that says when. Tally
+finds the column that says who each row is about, offers to make a column for
+each time in a new file, and carries on there. When nothing in the file says who
+is who, it offers to compare the times as groups of different people. **Compare
+groups** warns when the same people are in more than one of the groups.
+
+### A table that is already counted up
+
+Sometimes there are only totals: 1,000 visitors and 120 buyers for each version of
+a page, or how many gave each answer in each region. Open the table as it is. The
+data check says that each row stands for many cases, and one press lays it out so
+that crosstabs and tests count the cases and not the rows. To do it yourself,
+choose **Change**, **Combine and reshape files**, **Lay out a table of counts**.
+
+### Months, waves and quarters in order
 
 Words that come one after another keep that order in every table, chart and
 series: Jan-25 and February 2025, 2025 Q1, Monday, Wave 10, Before and After.
@@ -282,8 +312,11 @@ file**. The dialog says what will happen before it does.
   case came from. **Change between waves** in the Analyse workspace then shows
   what moved. Add a third wave to the same file and it joins the others.
 
-**Its variables, beside these** is for more about the same people. Choose the
-variable that identifies them in both files, such as an ID. To bring in
+**Its variables, beside these** is for more about the same people. Where
+the other file has hardly a question in common with this one and mostly the same
+people, Tally turns to this by itself and finds what says who is who. Otherwise
+choose it, such as a student number. It may have another name in the other file,
+and be written another way: 001234 there is 1234 here. To bring in
 questions both files have, give them an ending such as `_2`. Cases with no ID are
 matched to nothing.
 
@@ -300,8 +333,10 @@ a long analysis.
 Expert can keep an analysis's options as a **preset**, to use again on any file.
 Mark one as the starting point and the analysis opens with it.
 
-Five that survey work often asks for:
+Six that survey work often asks for:
 
+- [Summary table](guide/describe.md#summary-table) describes everyone in one
+  table, averages and percentages together, with a column for each group.
 - [Question grid](guide/describe.md#question-grid) puts questions that share the
   same answers in one table and one chart.
 - [Net score](guide/describe.md#net-score) gives the high answers less the low
@@ -332,6 +367,10 @@ and charts.
 - **Save chart** saves it as SVG or PNG.
 - Add your own **headings** and **notes**, and move any item up or down, or with
   Alt+Up and Alt+Down.
+- Where an answer calls for something, a button under it does it: **Reverse it
+  and look again** for a question worded the other way round, **Make the score**
+  for questions that hang together, **Save each case's cluster as a new
+  variable**. The analysis runs again in its place, and Undo puts it back.
 - When the file has changed since a result was run (another filter or weight, a
   recoded answer, corrected values), the result says what changed. **Run again**
   works it out again in its place, and **Run all again** does all of them. Undo

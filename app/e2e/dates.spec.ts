@@ -46,3 +46,30 @@ test('a date is put together by month, where it is picked as the groups to compa
   await expect(result.getByText('Confidence interval, cut short where an arrow says how far it goes')).toBeVisible();
   await clean();
 });
+
+/** Sixty cases opened a day apart, each closed between one and four weeks later, but for the last six. */
+const day = (n: number) => new Date(Date.UTC(2025, 0, 1 + n)).toISOString().slice(0, 10);
+const open = ['Date opened,Date closed,Team', ...Array.from({ length: 60 }, (_, i) => `${day(i)},${i < 54 ? day(i + 7 + ((i * 5) % 21)) : ''},${i % 2 ? 'North' : 'South'}`)].join('\n');
+
+test('how long something took is worked out from two dates, where a length of time is needed', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tally.mode', 'basic'));
+  await page.goto('/');
+  await expect(page.getByText('Engine ready')).toBeVisible();
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'e2e open cases.csv', mimeType: 'text/csv', buffer: Buffer.from(open) });
+  await expect(page.getByRole('heading', { name: 'e2e open cases', level: 1 })).toBeVisible();
+  await page.keyboard.press('Control+2');
+  await page.getByText('More questions').click();
+  await page.getByRole('button', { name: /^Time until something happens/ }).click();
+  for (const [place, name] of [['Time', /Date opened/], ['Whether it happened', /Date closed/], ['Compared or predicted by', /Team/]] as const) {
+    await page.getByRole('button', { name: `Add a variable to ${place}` }).click();
+    await page.getByRole('option', { name }).click();
+    await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: 'Look at these variables' }).click();
+  await expect(page.getByText('A date where a length of time is needed')).toBeVisible();
+  await page.getByRole('button', { name: 'Work out the days from Date opened to Date closed' }).click();
+  await expect(page.getByText('A date where a length of time is needed')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Find the right test' }).click();
+  await page.getByRole('button', { name: 'Run Kaplan-Meier survival' }).click();
+  await expect(page.getByRole('article', { name: 'Kaplan-Meier survival' }).getByText(/^After \d+ days, half of “(North|South)” had had the event/)).toBeVisible();
+});

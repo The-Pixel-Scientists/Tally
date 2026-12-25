@@ -559,19 +559,79 @@ def shaped(df: pd.DataFrame, plan: Plan) -> pd.DataFrame:
     return pd.DataFrame(out, index=df.index)
 
 
-def beside(meta: dict, other_meta: dict, o: dict) -> dict:
+DIGITS = re.compile(r"0*(\d+)(?:\.0+)?")
+
+
+def written(value) -> str:
+    """A key as it is however it was written: 1234, "001234" and "1234 " are
+    one student, and so are "Ann Lee" and "ann  lee"."""
+    text = code_key(value) if isinstance(value, float) else " ".join(str(value).split()).casefold()
+    found = DIGITS.fullmatch(text)
+    return found[1] if found else text
+
+
+def key_pairs(meta: dict, other_meta: dict, o: dict) -> tuple[dict[str, str], list[str]]:
+    """The keys, each with what it is called in the other file, and those
+    with no name there yet."""
+    info, theirs = {v["name"] for v in meta["variables"]}, {v["name"] for v in other_meta["variables"]}
+    named, pairs, unnamed = o.get("named") if isinstance(o.get("named"), dict) else {}, {}, []
+    for k in dict.fromkeys(o.get("keys") or []):
+        if not isinstance(k, str) or k not in info:
+            raise Problem(f"There is no variable called {k} in this file.")
+        there = named.get(k) or k
+        if there in theirs:
+            pairs[k] = there
+        else:
+            unnamed.append(k)
+    if len(set(pairs.values())) < len(pairs):
+        raise Problem(f"Two of the keys are matched to the same variable in {other_meta['name']}. Choose another for one of them.")
+    return pairs, unnamed
+
+
+def loosely(meta: dict, other_meta: dict, pairs: dict[str, str], read) -> dict[str, tuple[str, str]]:
+    """The keys to be matched however they are written, each with how one
+    value is written in the two files. Only where that finds cases that would
+    be missed, and never where it would make one of two keys in a file."""
+    info, theirs = {v["name"]: v for v in meta["variables"]}, {v["name"]: v for v in other_meta["variables"]}
+    out = {}
+    for k, there in pairs.items():
+        kinds = {info[k]["type"], theirs[there]["type"]}
+        apart = len(kinds) > 1
+        if "date" in kinds:
+            if apart:
+                raise Problem(f"{k} is a date in one file and not in the other, so nothing in it can match.")
+            continue
+        if kinds == {"number"}:
+            continue
+        mine, others = (_values(read, m, n)() for m, n in ((meta, k), (other_meta, there)))
+        a, b = {written(v): v for v in mine}, {written(v): v for v in others}
+        both = [w for w in a if w in b]
+        if len(a) < len(mine) or len(b) < len(others):
+            if apart:
+                raise Problem(f"{k} is {info[k]['type']} in one file and {theirs[there]['type']} in the other, and some of its values differ only in how they are written, such as 007 and 7. Make them the same kind in both files first.")
+            continue
+        if apart and not both:
+            raise Problem(f"{k} is {info[k]['type']} in one file and {theirs[there]['type']} in the other, and no value is in both.")
+        if apart or len(both) > len(set(mine) & set(others)):
+            at = next((w for w in both if str(a[w]) != str(b[w])), None)
+            out[k] = (code_key(a[at]), code_key(b[at])) if at is not None else ("", "")
+    return out
+
+
+def keyed(df: pd.DataFrame, names: list[str], loose: list[bool]) -> pd.DataFrame:
+    """A file's keys as they are matched, numbered from the first."""
+    return pd.DataFrame({f"__key{i}": df[n].map(written, na_action="ignore").astype(object) if free else df[n] for i, (n, free) in enumerate(zip(names, loose))}, index=df.index)
+
+
+def beside(meta: dict, other_meta: dict, o: dict, read) -> dict:
     """What "add its variables" brings, from the descriptions: the keys, the
     variables added and what each is called here. Those both files have are
     left as they are, or, given an ending, brought in under another name."""
     info, theirs = {v["name"]: v for v in meta["variables"]}, {v["name"]: v for v in other_meta["variables"]}
-    keys = [k for k in dict.fromkeys(o.get("keys") or []) if isinstance(k, str)]
-    for k in keys:
-        if k not in info:
-            raise Problem(f"There is no variable called {k} in this file.")
-        if k not in theirs:
-            raise Problem(f"{other_meta['name']} has no variable called {k}.")
-        if info[k]["type"] != theirs[k]["type"]:        # a number never matches text
-            raise Problem(f"{k} is {info[k]['type']} in one file and {theirs[k]['type']} in the other.")
+    pairs, unnamed = key_pairs(meta, other_meta, o)
+    if unnamed:
+        raise Problem(f"{other_meta['name']} has no variable called {unnamed[0]}.")
+    keys = list(pairs)
     if not keys:
         raise Problem("Choose the key variable that matches cases in the two files.")
     ending = str(o.get("ending") or "").strip()
@@ -581,7 +641,7 @@ def beside(meta: dict, other_meta: dict, o: dict) -> dict:
     taken = {*here, *(n.lower() for n in theirs)}
     add, both = [], []
     for n in theirs:
-        if n in keys:
+        if n in pairs.values():
             continue
         if n.lower() not in here:
             add.append(Column(n, n))
@@ -592,7 +652,62 @@ def beside(meta: dict, other_meta: dict, o: dict) -> dict:
     names = {c.there: c.name for c in add}
     if not add:
         raise Problem("The other file has no variables this one lacks. To bring in the ones both have, give them an ending such as _2." if both else "The other file has no variables this one lacks.")
-    return {"keys": keys, "add": add, "both": both, "ending": ending, "known": {c.name: {**opentext.came_with(theirs[c.there], names, meta), "name": c.name} for c in add}}
+    return {"keys": keys, "there": list(pairs.values()), "loose": loosely(meta, other_meta, pairs, read), "add": add, "both": both, "ending": ending, "known": {c.name: {**opentext.came_with(theirs[c.there], names, meta), "name": c.name} for c in add}}
+
+
+WHO = {"id", "uid", "uuid", "guid", "no", "nr", "num", "number", "code", "key", "ref", "reference", "serial", "the", "your", "what", "is", "of"}
+PERSON = re.compile(r"\b(e ?mail|resp(ondent)?|respid|case|caseid|participant|person|people|student|pupil|patient|customer|client|member|employee|staff|user|subject|record|name|id|uuid)\b", re.I)
+MOST_LOOKED = 300_000   # cases in the two files together, beyond which the dialog does not look for the key itself
+FEWEST_KEYS = 5
+
+
+def _words(var: dict) -> set[str]:
+    """What a variable is about: "Student number", StudentID and student_no are all about a student."""
+    out = set()
+    for text in (var["name"], var.get("label") or ""):
+        out |= {w.casefold() for w in re.findall(r"[^\W\d_]+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text))}
+    return out
+
+
+def _called_alike(a: dict, b: dict) -> bool:
+    if a["name"].casefold() == b["name"].casefold():
+        return True
+    one, two = _words(a), _words(b)
+    if one - WHO and two - WHO:
+        return bool((one - WHO) & (two - WHO)) and (one - WHO <= two - WHO or two - WHO <= one - WHO)
+    return bool(one & WHO and two & WHO)
+
+
+def more_about(files, meta: dict, other: dict, plan: Plan) -> dict | None:
+    """The other file has more about the same cases, and not more of them:
+    {"key": here, "there": what it is called there, "matched": cases}. Said
+    only where hardly any other question is in both files, and a key that is
+    one to a case in at least one of them finds half of the smaller."""
+    rows = int(meta.get("rows") or 0), int(other.get("rows") or 0)
+    if not all(rows) or sum(rows) > MOST_LOOKED:
+        return None
+    fewer = min(len(meta["variables"]), len(other["variables"]))
+    if len(plan.shared) - 1 > 0.3 * (fewer - 1):
+        return None
+
+    def could(v: dict, n: int) -> tuple[bool, bool]:
+        distinct, valid = (v.get("stats") or {}).get("distinct", 0), (v.get("stats") or {}).get("valid", 0) or n
+        return v["type"] in ("number", "text") and distinct >= FEWEST_KEYS, distinct >= 0.98 * valid
+
+    best = None
+    for a in meta["variables"]:
+        fits, single = could(a, rows[0])
+        if not fits:
+            continue
+        for b in other["variables"]:
+            also, one = could(b, rows[1])
+            if not also or not (single or one) or not _called_alike(a, b) or not (PERSON.search(" ".join(_words(a))) or a["type"] == b["type"] == "text"):
+                continue
+            mine, theirs = ({written(v) for v in _values(files.read_frame, m, n)()} for m, n in ((meta, a["name"]), (other, b["name"])))
+            both = mine & theirs
+            if len(both) >= max(FEWEST_KEYS, 0.5 * min(len(mine), len(theirs))) and (best is None or (single and one, len(both)) > best[0]):
+                best = ((single and one, len(both)), {"key": a["name"], "there": b["name"]})
+    return best[1] if best else None
 
 
 def beside_said(plan: dict, other_name: str, cases: int, matched: int, rows: int) -> str:
@@ -600,6 +715,8 @@ def beside_said(plan: dict, other_name: str, cases: int, matched: int, rows: int
     say = f"{n:,} variable{'' if n == 1 else 's'} added from {other_name}; {matched:,} of {cases:,} cases found a match."
     if rows > cases:
         say += f" Some matched more than one case there, so the file now has {rows:,} cases."
+    for k, (mine, theirs) in plan["loose"].items():
+        say += f" {k} was matched however it was written" + (f", such as {mine} and {theirs}." if mine else ".")
     if plan["both"] and not plan["ending"]:
         say += f" In both files, and kept as they are here: {named(plan['both'])}."
     return say
@@ -619,16 +736,22 @@ def look(files, meta: dict, o: dict) -> dict:
         plan = line_up(meta, other, o, files.read_frame)
         rows = int(meta.get("rows") or 0) + int(other.get("rows") or 0)
         same = later.look(files, meta, other)        # it may be these cases again, with more
-        return {"shared": len(plan.shared), "asks": plan.asks, "notes": plan.notes, "rows": rows, **({"later": same} if same else {})}
-    plan = beside(meta, other, o)
-    keys = plan["keys"]
-    mine, theirs = files.read_frame(meta, keys), files.read_frame(other, keys)
+        also = None if same else more_about(files, meta, other, plan)
+        return {"shared": len(plan.shared), "asks": plan.asks, "notes": plan.notes, "rows": rows, **({"later": same} if same else {}), **({"beside": also} if also else {})}
+    names = [{"name": v["name"], "label": v.get("label") or ""} for v in other["variables"]]
+    unnamed = key_pairs(meta, other, o)[1]
+    if unnamed:                         # called something else there, or not in it: the person says which
+        return {"shared": 0, "asks": [], "notes": [], "rows": int(meta.get("rows") or 0), "names": names, "unnamed": unnamed}
+    plan = beside(meta, other, o, files.read_frame)
+    keys, loose = plan["keys"], [k in plan["loose"] for k in plan["keys"]]
+    mine, theirs = keyed(files.read_frame(meta, keys), keys, loose), keyed(files.read_frame(other, plan["there"]), plan["there"], loose)
+    on = list(mine)
     blank = int(mine.isna().any(axis=1).sum())
     mine, theirs = mine.dropna(), theirs.dropna()
     if mine.duplicated().any() and theirs.duplicated().any():
         raise Problem("Both files have more than one case with the same key, so cases cannot be matched one to one or one to many.")
-    counts = theirs.groupby(keys, sort=False).size().rename("n").reset_index()
-    found = mine.merge(counts, on=keys, how="left")["n"]
+    counts = theirs.groupby(on, sort=False).size().rename("n").reset_index()
+    found = mine.merge(counts, on=on, how="left")["n"]
     cases = int(meta.get("rows") or 0)
     rows = cases + int((found.fillna(1) - 1).sum())
     notes = [beside_said(plan, other["name"], cases, int(found.notna().sum()), rows).replace(" added from ", " to add from ", 1).replace("the file now has", "the file will have")]
@@ -636,4 +759,4 @@ def look(files, meta: dict, o: dict) -> dict:
         notes.append(f"{blank:,} case{' has' if blank == 1 else 's have'} no {named(keys)}, so nothing is matched to {'it' if blank == 1 else 'them'}.")
     if not found.notna().any():
         notes.append("No case found a match. Check that the key is written the same way in both files.")
-    return {"shared": len(plan["both"]), "asks": [], "notes": notes, "rows": rows}
+    return {"shared": len(plan["both"]), "asks": [], "notes": notes, "rows": rows, "names": names}

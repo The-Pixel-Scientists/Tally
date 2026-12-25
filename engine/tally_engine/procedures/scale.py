@@ -94,6 +94,9 @@ def alpha_word(a: float) -> str:
     return "excellent" if a >= 0.9 else "good" if a >= 0.8 else "acceptable" if a >= 0.7 else "questionable" if a >= 0.6 else "poor" if a >= 0.5 else "unacceptable"
 
 
+SAVE_SCORES = "Save factor scores as new variables"
+
+
 @procedure(
     "reliability", "scale", "Reliability analysis", "Do a set of questions hang together as one scale?",
     slots=[Slot("items", "Items in the scale", measures=NUM, two=True, min=2, max=200)],
@@ -160,7 +163,13 @@ def reliability(ctx, slots, o):
         them = [ctx.short(names[j], 40) for j in turn]
         text += f" {_and(them)} {'runs' if len(turn) == 1 else 'run'} against the rest: if worded the other way round, reverse {'it' if len(turn) == 1 else 'them'} first and look again."
         res.plain(f"{_and(them)} {'runs' if len(turn) == 1 else 'run'} against the other questions. Reverse {'it' if len(turn) == 1 else 'them'} first if {'it is' if len(turn) == 1 else 'they are'} worded the other way round, and then see how well the {k} items hang together.")
+        res.then(f"Reverse {'it' if len(turn) == 1 else 'them'} and look again", options={"reverse": ", ".join(v for v in names if (v in rev) != (v in {names[j] for j in turn}))})
     else:
+        if worse:
+            weakest = max(worse)[1]
+            res.then(f"Leave out {ctx.short(weakest, 40)} and look again", slots={"items": [v for v in names if v != weakest]}, options={"reverse": ", ".join(v for v in rev if v != weakest)})
+        if alpha >= 0.7:
+            res.then("Make the score", change="scale", values={"vars": names, "reverse": rev})
         res.plain(f"The {k} items " + ("hang together well enough to add up into one score" if alpha >= 0.7 else "do not hang together well enough to add up into one score")
                   + (f"; leaving out {ctx.short(max(worse)[1], 40)} would help." if worse else "."))
     res.sentence(text)
@@ -262,7 +271,7 @@ def tidy_signs(L: np.ndarray, phi):
     options=[Opt("method", "Method", "select", "pca", (("pca", "Principal components"), ("paf", "Principal axis factoring"))),
              Opt("count", "How many factors", "select", "kaiser", (("kaiser", "Eigenvalues above 1"), ("fixed", "A number I choose"))), Opt("n", "Number of factors", "number", 2, min=1, max=50, show_if={"count": "fixed"}),
              Opt("rotation", "Rotation", "select", "varimax", (("varimax", "Varimax (factors kept unrelated)"), ("oblimin", "Direct oblimin (factors may correlate)"), ("promax", "Promax (factors may correlate)"), ("quartimax", "Quartimax"), ("none", "None"))),
-             Opt("hide", "Hide loadings below", "number", 0.3, min=0, max=0.9), Opt("save", "Save factor scores as new variables", "check", False), Opt("chart", "Scree plot", "check", True),
+             Opt("hide", "Hide loadings below", "number", 0.3, min=0, max=0.9), Opt("save", SAVE_SCORES, "check", False), Opt("chart", "Scree plot", "check", True),
              Opt("biplot", "Biplot of the first two", "check", False, hint="The cases placed on the first two components or factors, with an arrow for each variable showing which way and how strongly it loads. Needs two or more kept."),
              Opt("loadings", "Heat map of the loadings", "check", False, hint="Every loading as a shaded cell, variables in the order of the loadings table, so the groups each factor gathers show as blocks.")],
     weights="ignored",
@@ -366,6 +375,8 @@ def factor(ctx, slots, o):
         struct = Lr @ phi if phi is not None else Lr
         scores = Z @ np.linalg.solve(R, struct)                 # regression method
         res.save = [{"name": f"{'PC' if o['method'] == 'pca' else 'FAC'}{j + 1}", "label": f"{word} {j + 1} score", "measure": "scale", "values": pd.Series(scores[:, j], index=df.index)} for j in range(m)]
+    else:
+        res.then(SAVE_SCORES, options={"save": True})
     turn = o["rotation"] if m > 1 else "none"
     if turn == "promax":
         res.unsaid.append("the promax rotation, for which varimax stands in")

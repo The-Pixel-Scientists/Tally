@@ -12,6 +12,7 @@ The rest of this guide is in the [index](README.md).
 - Crosstabs, Tables and Multiple response can give each group a letter and list, under a figure, the letters of the groups it is higher than, as SPSS's custom tables do. Percentages are compared with a two-proportion z-test and means with Welch's t test, two-sided at the 5% level, with or without Bonferroni's adjustment for the pairs of groups on each line. With a weight on, each group counts for its effective sample size. The p values are checked against R's `pairwise.prop.test` and `pairwise.t.test`. SPSS leaves out a group in which nobody, or everybody, gave the answer; Tally compares it like any other.
 - With a weight on, means, percentages and their standard errors are design-based, as R's survey package works them out (`svymean`). The chi-square becomes the Rao-Scott corrected F test (`svychisq`).
 - Question grid needs questions with the same answers, labelled alike. An answer nobody gave keeps its place, so the middle of the scale does not move. Each question's p comes from the test Crosstabs or Means would give it, corrected by Holm's method because several questions are tested at once. The weighted figures are checked against R (`svymean`, `svyciprop`, `svychisq`, `regTermTest`).
+- Summary table gives a number its mean and standard deviation, or its median and quartiles when its skewness is past 1 in either direction, because a few cases far from the rest then pull the mean. An answer in order has a percentage for each point, or an average when it has more than 7. Each percentage is of the cases that answered that question. Each p is the one that One-way ANOVA, Kruskal-Wallis or Crosstabs would give, corrected by Holm's method because several things are compared. With a weight on, the percentages, means and medians are weighted and the counts are not; medians then have no test, because Kruskal-Wallis takes no weight. In a trial where chance decided who went in which group, choose **No test**: any difference there is chance's own.
 - Net score is the mean of a score of 100 for a high answer, -100 for a low one and nought for the rest, so its interval is that of a mean and its test between groups is Welch's, corrected by Holm's method over the questions. For a question from 0 to 10 the high answers are 9 and 10 and the low ones 0 to 6, as in the Net Promoter Score. For any other they are the ones above and below the middle of its answers. A question from 1 to 10 has no agreed net score of its own: choose how to count it. With a weight, both follow the design (`svymean`, `regTermTest`). All of it is checked against R.
 - Change between waves follows a rating by its high answers (those above the middle), a choice by each answer (or one of two) and a number by its mean, and tests the last wave against the one before it, or against the first. Without a weight the interval for a share is Newcombe's and its p comes from the test Crosstabs would give; a mean has Welch's t test. With a weight both come from the linearised standard error of the difference between the two waves, as R's `svycontrast` gives it. The ps are corrected by Holm's method for every figure in the result. A question the wave before did not ask is compared with the last wave that did, and the result says so; it also says when every case in a wave gave the same answer, which is how some files of many waves hold a question that was not asked. Waves held as words need a number in each to say their order, as “Wave 2” has. The waves are taken to be different people: to compare people with themselves, put their answers side by side and use a test for paired answers. To make a file of several waves, see [Adding another file](../GETTING-STARTED.md#adding-another-file-such-as-a-new-wave).
 - Tables with one question in Columns gives the table of the two questions. With several, each stands over its own answers as a banner, after a column for everyone who answered the question in the rows. Each question keeps its own cases: the people who skipped one are left out of its columns and not of the others, and the line **Base** says how many each column rests on. Letters compare the answers of one question, never answers to two different ones, since the same people are in both. A banner takes up to 8 questions and 60 columns, and up to 60 questions down the side. With small counts hidden, a total hidden beside one question is hidden beside them all, and row percentages are left out.
@@ -151,6 +152,28 @@ Its options:
 - **The value that means ticked**: text; “1” to start with.
 - **Letters showing which groups are higher**: “None” (to start with), “Adjusted for the number of pairs (Bonferroni)” or “With no adjustment”. Each group is given a letter. Under each group's percentage are the letters of the groups it is higher than, by more than chance would explain (5% level).
 - **Bar chart**: on to start with.
+
+With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
+
+### Summary table
+
+*Who or what is in the data, all in one table?*
+
+One table with averages for numbers and percentages for groups, the way a report or a paper describes the people in it. With groups, each has a column of its own and a test of whether they differ.
+
+What goes in its boxes:
+
+- **What to describe** (one to 100): any measure. Groups and numbers together.
+- **Side by side for each** (optional): nominal or ordinal measures, numbers or text.
+
+Its options:
+
+- **Numbers as**: “Mean, or median where a few cases are far from the rest” (to start with), “Mean (standard deviation)” or “Median (middle half)”.
+- **Answers in order as**: “Percentages, or an average past 7 points” (to start with), “Percentages” or “An average”.
+- **A column for everyone, beside the groups**: on to start with.
+- **Compare the groups**: “p, corrected for how many things are compared” (to start with), “p for each on its own” or “No test”.
+- **Say how many are missing**: on to start with.
+- **Chart of what differs most between the groups**: on to start with.
 
 With a weight on, it gives weighted figures, with standard errors that follow the file's strata and clusters when it has them.
 

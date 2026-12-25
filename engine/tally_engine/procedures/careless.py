@@ -149,6 +149,11 @@ def careless(ctx, slots, o):
         res.chart(told(chart, words, about, n=n))
     if o["save"]:
         res.save = [{"name": "Careless", "label": "Signs of careless answers", "measure": "ordinal", "values": pd.Series(count.astype("float64"), index=df.index), "value_labels": {str(i): w for i, w in enumerate(["None", "One", "Two", "Three"][: len(signs) + 1])}}]
+        if any_.any() and rest.any():
+            on = (ctx.meta.get("filter") or {}).get("expr")
+            res.then("Leave out everyone who showed a sign", apply={"op": "select", "mode": "filter", "expr": f"({on}) and {{saved}} = 0" if on else "{saved} = 0"})
+    elif any_.any() and rest.any():
+        res.then("Save the signs, to leave these people out", options={"save": True})
     res.code = ctx.code_intro([*names, *([time] if time else [])]) + _sketch(names, time, o, k)
     return res
 

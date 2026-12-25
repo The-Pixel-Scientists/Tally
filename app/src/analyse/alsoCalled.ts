@@ -9,6 +9,7 @@ import { msg, t } from '../i18n/index.ts';
 export const ALSO_CALLED: Record<string, string> = {
   frequencies: msg('topline marginals one-way table percentages counts'),
   descriptives: msg('mean median standard deviation summary statistics'),
+  summary_table: msg('Table 1 baseline characteristics demographics tableone gtsummary'),
   explore: msg('histogram boxplot percentiles outliers'),
   crosstabs: msg('cross-tabulation contingency table pivot chi-square'),
   tables: msg('banner tables banners custom tables cross breaks ctables'),

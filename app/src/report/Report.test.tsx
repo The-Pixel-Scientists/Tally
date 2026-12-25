@@ -77,6 +77,38 @@ describe('The Report', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Part 30' })));
   });
 
+  it('offers what an answer calls for next, under the answer', async () => {
+    let id = '';
+    const { user, engine } = await openReport(async (engine) => {
+      const items = await engine.output(FILE);
+      const first = items.find(isResult)!;
+      id = first.id;
+      const numbers = recording.file.variables.filter((v) => v.type === 'number').slice(0, 2).map((v) => v.name);
+      first.next = [
+        { label: 'Reverse it and look again', options: { reverse: 'q2' } },
+        { label: 'Make the score', change: 'scale', values: { vars: numbers, reverse: [] } },
+        { label: 'Leave them out', apply: { op: 'select', mode: 'filter', expr: 'Careless = 0' } },
+      ];
+      vi.spyOn(engine, 'output').mockResolvedValue(items);
+    });
+    const items = await engine.output(FILE);
+    const again = vi.spyOn(engine, 'runAgain').mockResolvedValue({ results: items, skipped: [], ran: 1 });
+    const change = vi.spyOn(engine, 'transform').mockImplementation(async (of) => ({ file: await engine.file(of), say: 'Done.' }));
+    const card = document.getElementById(`result-${id}`)!;
+    const steps = within(card).getByRole('group', { name: 'What to do next' });
+    await user.click(within(steps).getByRole('button', { name: 'Reverse it and look again' }));
+    expect(again).toHaveBeenLastCalledWith(FILE, [id], 0);
+    await waitFor(() => expect(document.activeElement).toBe(card));
+    await user.click(within(steps).getByRole('button', { name: 'Leave them out' }));
+    expect(change).toHaveBeenLastCalledWith(FILE, { op: 'select', mode: 'filter', expr: 'Careless = 0' });
+
+    await user.click(within(steps).getByRole('button', { name: 'Make the score' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Make a scale' });
+    await user.type(within(dialog).getByRole('textbox', { name: /^New variable/ }), 'mood');
+    await user.click(within(dialog).getByRole('button', { name: 'Make the scale' }));
+    await waitFor(() => expect(change).toHaveBeenLastCalledWith(FILE, expect.objectContaining({ op: 'scale', into: 'mood', score: 'mean' })));
+  });
+
   it('says which results are out of date, and runs them again in their places (#399)', async () => {
     const SINCE = 'The file has changed since this was run: the filter is now age > 30.';
     let old: Record<string, string> = {};

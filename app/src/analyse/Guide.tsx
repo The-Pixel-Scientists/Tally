@@ -375,8 +375,12 @@ const CAUTION_TITLES: Record<string, string> = {
   constant: msg('One of these does not vary here'),
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
+  counted_up: msg('A table that is already counted up'),
   dates_apart: msg('A date, day by day'),
+  dates_to_time: msg('A date where a length of time is needed'),
   numbers_as_text: msg('Numbers stored as text'),
+  rows_for_times: msg('A row for each time, not a column'),
+  same_people: msg('The same people in more than one group'),
   needs_bands: msg('A number where categories are needed'),
   refused: msg('The usual test will not run on these'),
 };
@@ -388,12 +392,15 @@ const CAUTION_TITLES: Record<string, string> = {
  */
 function Cautions({ goal, saidBelow }: { goal: Goal; saidBelow?: string }) {
   const { transform, guide, setGuide } = useStore();
-  const now = useRef(guide);
-  now.current = guide;
-  const mend = async (c: Caution) => {
-    if (!(await transform(c.fix!)) || !c.becomes || now.current.goal !== goal.id) return;
-    const { slots } = now.current;
-    setGuide({ ...now.current, slots: Object.fromEntries(Object.entries(slots).map(([role, names]) => [role, names.map((n) => (n === c.variable ? c.becomes! : n))])) });
+  const mend = (c: Caution) => {
+    const after = (now: GuideState): GuideState => {
+      if (now.goal !== goal.id) return now;
+      const swapped = c.goal ? [] : Object.entries(now.slots).map(([role, names]) => [role, names.map((n) => (c.becomes && n === c.variable ? c.becomes : n))]);
+      const filled = Object.entries(c.fills ?? {}).map(([role, names]) => [role, [names].flat()]);
+      return { ...now, goal: c.goal ?? now.goal, slots: Object.fromEntries([...swapped, ...filled]) };
+    };
+    if (c.fix) void transform(c.fix, { guide: after });
+    else setGuide(after(guide));
   };
   // A test that will not run says so on its own card, and so does a variable held as the wrong thing.
   const cautions = useCautions(goal).filter((c) => c.kind !== saidBelow);
@@ -406,12 +413,12 @@ function Cautions({ goal, saidBelow }: { goal: Goal; saidBelow?: string }) {
           tone="warning"
           title={c.kind in CAUTION_TITLES ? tr(CAUTION_TITLES[c.kind]!) : t('Worth checking')}
           action={
-            c.fix && c.fix_label ? (
-              <Button onClick={() => void mend(c)}><span {...fromEngine(c.fix_label)} /></Button>
+            (c.fix || c.goal) && c.fix_label ? (
+              <Button onClick={() => mend(c)}><span {...fromEngine(c.fix_label)} /></Button>
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {c.kind !== 'rows_for_times' && t('You can still go on.')}
         </Notice>
       ))}
     </div>

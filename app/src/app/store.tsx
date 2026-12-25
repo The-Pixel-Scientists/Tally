@@ -160,9 +160,10 @@ interface Store {
   /** The results the file has moved on from since they ran, by id, each with what has changed. Asked for while the Report is shown (#399). */
   outOfDate: Record<string, string>;
   /** Runs these results again on the file as it is now, each in its place. */
-  runAgain: (ids: string[]) => Promise<void>;
+  /** step: with that one of the steps offered under the one result taken. */
+  runAgain: (ids: string[], step?: number) => Promise<void>;
   /** Changes the open file. Resolves true when the engine took the change. */
-  transform: (body: Record<string, unknown>, how?: { /** Says nothing when it works: a cell filled in shows it well enough. */ quiet?: boolean }) => Promise<boolean>;
+  transform: (body: Record<string, unknown>, how?: { /** Says nothing when it works: a cell filled in shows it well enough. */ quiet?: boolean; /** Where the guide goes on from once it is done, in the file the change made if it made one. */ guide?: (now: Guide) => Guide }) => Promise<boolean>;
   /** The changes made to the open file, oldest first. */
   steps: Step[];
   /** Goes back to just before a step of the open file: the newest by default. */
@@ -1091,7 +1092,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   const outOfDate = useMemo(() => (changedSince && changedSince.of === file?.id ? changedSince.by : {}), [changedSince, file?.id]);
 
   const runAgain = useCallback(
-    async (ids: string[]) => {
+    async (ids: string[], step?: number) => {
       if (!engine || !file) return;
       const of = file.id;
       const settled = (items: OutputItem[]) => {
@@ -1099,7 +1100,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         return engine.changedSince(of).then((by) => setChangedSince({ of, by }), () => undefined);
       };
       try {
-        const { results: items, skipped, ran = 0 } = await engine.runAgain(of, ids);
+        const { results: items, skipped, ran = 0, file: changed } = await engine.runAgain(of, ids, ...(step === undefined ? [] : [step]));
+        if (changed) {
+          showChanged(changed);
+          await showFiles(engine);
+        }
         await settled(items);
         const not = skipped.length > 0 ? t('Not run, and left as it was: {list}.', { list: skipped.map((k) => `${k.title} (${k.reason.replace(/\.$/, '')})`).join('; ') }) : '';
         if (ran === 0) return void say(not || t('Those results have already gone.'), 'danger');
@@ -1109,14 +1114,14 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
           return engine.runAgain(of, 'undo').then((back) => settled(back.results).then(() => true), fail);
         };
         takenOut.current = [...others(), { file: of, id: '', title: null, ranAgain }];
-        say([plural(ran, 'Ran {n} analysis again.', 'Ran {n} analyses again.'), not].filter(Boolean).join(' '), not ? 'neutral' : 'success', {
+        say([changed ? t('The new variables are at the end of the file.') : plural(ran, 'Ran {n} analysis again.', 'Ran {n} analyses again.'), not].filter(Boolean).join(' '), not ? 'neutral' : 'success', {
           action: { label: t('Undo'), run: () => void ranAgain() },
         });
       } catch (error) {
         fail(error);
       }
     },
-    [engine, file, fail, say, showOutput],
+    [engine, file, fail, say, showOutput, showChanged, showFiles],
   );
 
   // The changes made to each file. An engine that keeps its own history (#14)
@@ -1216,15 +1221,18 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   }, [say]);
 
   const transform = useCallback(
-    async (body: Record<string, unknown>, { quiet = false }: { quiet?: boolean } = {}) => {
+    async (body: Record<string, unknown>, { quiet = false, guide: goOn }: { quiet?: boolean; guide?: (now: Guide) => Guide } = {}) => {
       if (!engine || !file) return false;
       try {
         const { file: next, say: words, new_file: made, suggest } = await engine.transform(file.id, body);
         if (suggest === 'duckdb') offerDuckdb();
+        const from = file.id;
+        const carryOn = (of: string) => goOn && setGuided((at) => (at.of === from ? { ...goOn(at), of } : at));
         if (made) {
           // Aggregate and restructure leave this file as it was and make another; it opens.
           await showFiles(engine);
           await openFile(made.id);
+          carryOn(made.id);
           say(`${words} ${t('It is open as {name}.', { name: made.name })}`, 'success');
           return true;
         }
@@ -1232,6 +1240,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
         const id = file.id;
         setKept((all) => ({ ...all, [id]: [...(all[id] ?? []), { id: `session-${change}`, op: String(body['op'] ?? ''), say: words, at: new Date().toISOString() }] }));
         showChanged(next);
+        carryOn(id);
         // A message about the change before this one would offer to take back this one.
         if (quiet) setShown(shown.current.filter((toast) => toast.change !== id));
         else say(words, 'success', {

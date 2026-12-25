@@ -17,7 +17,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import cells, duck, later, opentext, survey, syntax, textfiles, ticks, waves
+from . import cells, counted, duck, later, opentext, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -423,7 +423,7 @@ def autorecode(meta, df, o):
         ends = [(int(t["codes"][k]), t["label"][k]) for k in (steps[0], steps[-1])]
         made = [into[n] for n in t["vars"]]
         listed += made if order.listed else []
-        say.append(f"{_listed(made, 'and')} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
+        say.append(f"{_listed(made, 'and') if len(made) < 4 else f'{len(made)} variables'} {'is' if len(made) == 1 else 'are'} numbered from {ends[0][0]} ({ends[0][1]}) to {ends[1][0]} ({ends[1][1]}).")
         beside += [t["label"][text_key(w)] for w in order.beside]
     for n in names:
         var, t = info[n], ordered.get(n)
@@ -1255,14 +1255,16 @@ def merge(meta, df, o, other_meta=None, other_df=None, read=None):
         mine = df.assign(**{plan.mark["name"]: plan.mark["here"]}) if plan.mark and plan.mark["here"] is not None else df
         out = pd.concat([mine, waves.shaped(other_df, plan)], ignore_index=True, sort=False)
         return {"df": out[merged_columns(meta, plan)], "known": plan.known, "say": cases_said(meta, other_meta, len(other_df), plan)}
-    plan = waves.beside(meta, other_meta, o)
-    keys = plan["keys"]
-    theirs = other_df[keys + [c.there for c in plan["add"]]].dropna(subset=keys)       # no key matches nothing, not another case with none
-    if theirs.duplicated(keys).any() and df.dropna(subset=keys).duplicated(keys).any():
+    plan = waves.beside(meta, other_meta, o, read or (lambda m, names: (other_df if m is other_meta else df)[names]))
+    loose = [k in plan["loose"] for k in plan["keys"]]
+    mine, theirs = waves.keyed(df, plan["keys"], loose), waves.keyed(other_df, plan["there"], loose)
+    on = list(mine)
+    added = other_df[[c.there for c in plan["add"]]].set_axis([c.name for c in plan["add"]], axis=1)
+    theirs = theirs.join(added).dropna(subset=on)       # no key matches nothing, not another case with none
+    if theirs.duplicated(on).any() and mine.dropna().duplicated().any():
         raise Problem("Both files have more than one case with the same key, so cases cannot be matched one to one or one to many.")
-    theirs.columns = keys + [c.name for c in plan["add"]]
-    out = df.merge(theirs, on=keys, how="left", sort=False)
-    matched = int(df[keys].merge(theirs[keys].drop_duplicates(), on=keys, how="inner").shape[0])
+    out = df.join(mine).merge(theirs, on=on, how="left", sort=False).drop(columns=on)
+    matched = int(mine.merge(theirs[on].drop_duplicates(), on=on, how="inner").shape[0])
     return {"df": out, "known": plan["known"], "say": waves.beside_said(plan, other_meta["name"], len(df), matched, len(out))}
 
 
@@ -1450,6 +1452,31 @@ def aggregate(meta, df, o):
             "say": " ".join([made_with(len(out), left, by)] + said)}
 
 
+def times_in_order(values: pd.Series, var: dict) -> list:
+    """The measurements a variable tells apart, in the order they come: Before
+    and then After, and not the alphabet's."""
+    levels = sorted(pd.unique(values.dropna()), key=lambda v: (str(type(v)), v))
+    turn = in_order(levels) if var["type"] == "text" else None
+    if turn is None:
+        return levels
+    place = {w: i for i, w in enumerate([*turn.steps, *turn.beside])}
+    return sorted(levels, key=lambda v: place.get(v, len(place)))
+
+
+def spread_names(ids: list[str], names: list[str], levels: list) -> dict[tuple, str]:
+    """What each variable is called at each measurement, when rows become columns."""
+    taken, called = {i.lower() for i in ids}, {}
+    for n in names:
+        for lv in levels:
+            raw = re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(f"{n}_{code_key(lv)}")).strip("_")[:60]
+            name, k = raw, 2
+            while name.lower() in taken:
+                name, k = f"{raw}_{k}", k + 1
+            taken.add(name.lower())
+            called[n, lv] = name
+    return called
+
+
 def restructure(meta, df, o):
     """Wide to long (several columns become rows) or long to wide: a new file."""
     info = _vars(meta)
@@ -1478,29 +1505,37 @@ def restructure(meta, df, o):
     names = _need(meta, o.get("vars"))
     if not ids or not names or not o.get("index"):
         raise Problem("Choose the variable that identifies each case, the one that says which measurement a row is, and the values to spread out.")
+    use = _in_use(meta, df)
+    kept, df = f" Only {_all_or(use.keep)} went into it." if not use.keep.all() else "", df[use.keep]
     index = _one(meta, o.get("index"))
     _apart([index], ids, "the variable that says which measurement a row is", "one that identifies each case")
     _apart(names, ids, "a value to spread out", "a variable that identifies each case")
     _apart(names, [index], "a value to spread out", "the variable that says which measurement a row is")
+    nameless = apply_missing(df[ids[:1]], meta)[ids[0]].isna()                 # nobody in particular, so no two of them are one person
+    unnamed, df = f" {_plural(int(nameless.sum()), 'row')} with no value for {ids[0]} {'was' if nameless.sum() == 1 else 'were'} left out." if nameless.any() else "", df[~nameless]
     if df.duplicated(ids + [index]).any():
         raise Problem("Some cases have more than one row for the same measurement, so they cannot be spread into columns.")
-    levels = sorted(pd.unique(df[index].dropna()), key=lambda v: (str(type(v)), v))
+    levels = times_in_order(df[index], info[index])
     if len(levels) > 200:
         raise Problem("That would make more than 200 columns per variable.")
     wide = df[ids].drop_duplicates().reset_index(drop=True)
     known = {i: info[i] for i in ids}
-    taken = set(ids)
+    called = spread_names(ids, names, levels)
     for n in names:
         for lv in levels:
-            raw = re.sub(r"[^A-Za-z0-9_]+", "_", plain_letters(f"{n}_{code_key(lv)}")).strip("_")[:60]
-            name, k = raw, 2
-            while name.lower() in {t.lower() for t in taken}:
-                name, k = f"{raw}_{k}", k + 1
-            taken.add(name)
+            name = called[n, lv]
             part = df.loc[df[index] == lv, ids + [n]].rename(columns={n: name})
             wide = wide.merge(part, on=ids, how="left")
             known[name] = {**info[n], "label": f"{info[n].get('label') or n}: {(info[index].get('values') or {}).get(code_key(lv), code_key(lv))}"}
-    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (wide)"), "df": wide, "known": known}, "say": made_with(len(wide), int(df[index].isna().sum()), [index], "row")}
+    # The weight goes with the people when it is theirs, and not when they have another at each time.
+    design = design_of_file(meta)
+    needs = [design[k] for k in ("weight", "strata", "cluster") if design.get(k)]
+    weighing, weighed = {}, ""
+    if use.weight and set(needs) <= set(wide.columns):
+        weighing = {"weight": {"var": use.weight, **{k: design.get(k) for k in ("kind", "strata", "cluster")}}}
+    elif use.weight:
+        weighed = f" {use.weight} is not on in the new file, because it is not one of the variables that identify a case."
+    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (wide)"), "df": wide, "known": known, **weighing}, "say": made_with(len(wide), int(df[index].isna().sum()), [index], "row") + unnamed + kept + weighed}
 
 
 def _stacked(df: pd.DataFrame, info: dict, names: list[str]) -> tuple[dict, dict | None, str]:
@@ -1672,6 +1707,86 @@ def date_groups(meta, df, o):
             "say": f"{name} made: {n} by {word}, in {_plural(made, 'group')}."}
 
 
+SPANS = {"hours": 1 / 24, "days": 1.0, "weeks": 7.0, "months": 365.25 / 12, "years": 365.25}
+
+
+def _day(d: pd.Timestamp) -> str:
+    return f"{d.day} {MONTHS[d.month - 1][:3]} {d.year}"
+
+
+def time_between(meta, df, o):
+    """How long from one date to another for each case, and whether the
+    second has come at all: what a question such as "how long until a case
+    is closed" is answered from. A case still open is counted as far as the
+    last date there is (or the date given), and a second variable says that
+    it is not over yet, so that an analysis of times can allow for it."""
+    info = _vars(meta)
+    start, end = _one(meta, o.get("start")), _one(meta, o.get("end"))
+    if any(info[n]["type"] != "date" for n in (start, end)):
+        raise Problem("Choose two dates, such as the day a case was opened and the day it was closed.")
+    if start == end:
+        raise Problem("Choose two different dates.")
+    unit, so_far = str(o.get("unit") or "days"), str(o.get("open") or "so_far") != "leave"
+    if unit not in SPANS:
+        raise Problem("The time can be in hours, days, weeks, months or years.")
+    a, b = (pd.to_datetime(df[n], errors="coerce") for n in (start, end))
+    timed = any((x.dropna() != x.dropna().dt.normalize()).any() for x in (a, b))
+    if unit == "hours" and not timed:
+        raise Problem(f"{start} and {end} hold days with no time of day, so count in days or longer.")
+    if unit != "hours":                     # days as a calendar counts them: Monday evening to Tuesday morning is one
+        a, b = a.dt.normalize(), b.dt.normalize()
+    if not (a.notna() & b.notna()).any():
+        raise Problem(f"No case has both {start} and {end}.")
+    now, dates = pd.Timestamp.now(), pd.concat([a, b]).dropna()
+    last = dates[dates <= now].max() if (dates <= now).any() else dates.max()          # a year typed as 2205 is not when the file was made
+    if o.get("until"):
+        given = pd.to_datetime(str(o["until"]), errors="coerce", format="ISO8601")
+        if pd.isna(given):
+            raise Problem("Give the date to count to as a day, such as 2025-06-30, or leave it empty.")
+        last = given + pd.Timedelta(hours=24, seconds=-1) if unit == "hours" and given == given.normalize() and ":" not in str(o["until"]) else given        # to the end of the day named
+    taken = {t.lower() for t in [*df.columns, *info]}
+
+    def named(asked, stem):
+        if asked:
+            return _name(asked, set(df.columns) | set(info))
+        return next(x for x in (stem, *(f"{stem}{i}" for i in range(2, 10_000))) if x.lower() not in taken)
+
+    long, over = named(o.get("into"), f"{unit}_to_{end}"[:60]), named(o.get("into_event"), f"{end[:50]}_yet") if so_far else None
+    if long == over:
+        raise Problem("Give the two new variables different names.")
+    came = b.notna() & ~(b > last) if o.get("until") and so_far else b.notna()
+    counted_to = b.where(came, last) if so_far else b
+    spent = (counted_to - a).dt.total_seconds() / 86400 / SPANS[unit]
+    back = spent < 0
+    spent = spent.mask(back)
+    if unit not in ("days", "hours") or timed and unit == "hours":
+        spent = spent.round(2)
+    label = lambda n: info[n].get("label") or n
+    out, known = df.copy(), {}
+    out[long] = spent.astype("float64")
+    known[long] = {"label": clean_name(f"{unit.capitalize()} from {label(start)} to {label(end)}", 400), "measure": "scale", "decimals": 0 if unit == "days" else 2}
+    if over:
+        out[over] = came.astype("float64").where(a.notna() | b.notna())
+        known[over] = {"label": clean_name(f"{label(end)}: has it come?", 400), "values": {"1": "Yes", "0": "Not yet"}, "measure": "nominal"}
+    if not spent.notna().any():
+        raise Problem(f"{end} is before {start} for every case. Swap the two dates round.")
+    waiting = int((~came & a.notna() & ~back).sum())
+    say = [f"{long} made: the {unit} from {start} to {end}, {_figure(spent.min())} to {_figure(spent.max())}."]
+    if waiting and over:
+        say.append(f"{_cases(waiting)} {'has' if waiting == 1 else 'have'} no {end}{f' by {_day(last)}' if o.get('until') else ''}, so {'it is' if waiting == 1 else 'they are'} counted as far as {_day(last)}{'' if o.get('until') else ', the last date there is'}, and {over} says that {'it is' if waiting == 1 else 'they are'} not over yet.")
+    elif waiting:
+        say.append(f"{_cases(waiting)} {'has' if waiting == 1 else 'have'} no {end}, and so no time.")
+    if wrong := int((back & came).sum()):
+        say.append(f"{_cases(wrong)} {'has' if wrong == 1 else 'have'} no time, because {end} comes before {start}: check those dates.")
+    if ahead := int((back & ~came).sum()):
+        say.append(f"{_cases(ahead)} {'has' if ahead == 1 else 'have'} no time, because {start} comes after {_day(last)}.")
+    return {"df": out, "known": known, "say": " ".join(say)}
+
+
+def _figure(x: float) -> str:
+    return f"{x:,.2f}".rstrip("0").rstrip(".")
+
+
 def tidy_text(meta, df, o):
     """Give each answer of a text variable one spelling: the commonest of
     those that differ only in capitals and spaces."""
@@ -1701,14 +1816,15 @@ OPS = {
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates, "date_groups": date_groups,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "swap_dates": swap_dates, "date_groups": date_groups, "time_between": time_between,
+    "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,
 }
 META_ONLY = {"weight", "split", "sets", "missing_codes", "base", "measures", "variables"}
 
 
-COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates", "date_groups"}
+COLUMN_OPS = {"compute", "recode", "autorecode", "bins", "standardise", "rank", "count", "scale", "dummies", "as_numbers", "tidy_text", "swap_dates", "date_groups", "time_between"}
 
 
 def _named(value) -> list[str]:
@@ -1742,7 +1858,7 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
             return None
         wanted.append(str(o.get("target") or "").strip())
     else:
-        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into"))
+        wanted = _named(o.get("vars")) + _named(o.get("var")) + _named(o.get("by")) + _named(o.get("into")) + _named(o.get("start")) + _named(o.get("end")) + _named(o.get("into_event"))
         if op in ("bins", "standardise", "rank"):               # these go by the filter and the weight (_in_use)
             wanted += _safe_names((meta.get("filter") or {}).get("expr") or "") + _named(meta.get("weight"))
     cols = [n for n in dict.fromkeys(wanted) if n in have] or [meta["variables"][0]["name"]]
@@ -1806,6 +1922,9 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     if "new_file" in res:
         nf = res["new_file"]
         made = files.create(nf["name"], nf["df"], nf.get("known"), {"kind": "made", "from": meta["name"]})
+        if nf.get("weight"):            # by its name alone: each row stands for as many cases as this says
+            weight_cases(made, nf["df"], nf["weight"] if isinstance(nf["weight"], dict) else {"var": nf["weight"], "kind": "frequency"})
+            files.write_meta(made)
         out["new_file"] = {"id": made["id"], "name": made["name"]}
         out["meta"] = meta
         return out

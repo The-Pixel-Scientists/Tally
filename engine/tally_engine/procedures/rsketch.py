@@ -224,6 +224,55 @@ def crosstabs(c: Lines):
         c.add(f"t <- table(df${name(r)}, df${name(k)})", "print(addmargins(t)); print(100 * prop.table(t, 2), digits = 6)  # column percentages", "print(chisq.test(t, correct = FALSE))")
 
 
+@maker("summary_table", survey=True)
+def summary_table(c: Lines):
+    from .describe import describe_numbers
+    from .overview import as_number, by_median, runs_on
+    by, p = c.one("by"), c.new("p")
+    df = c.ctx.frame([*c.slots["vars"], *([by] if by else [])], drop=False)
+    df = df.dropna(subset=[by]) if by else df
+    numbers = {}
+    for v in c.slots["vars"]:
+        x = df[v].dropna()
+        if v == by or c.ctx.vars[v]["type"] == "date" or not len(x):
+            continue
+        if as_number(c.ctx.vars[v], x.nunique(), c.o["ratings"]):
+            x = x.to_numpy(dtype="float64")
+            if not runs_on(x):
+                numbers[v] = by_median(c.o["numbers"], describe_numbers(x, c.ctx.w(df[df[v].notna()]) if c.weighted else None))
+        elif c.ctx.vars[v]["type"] == "number" or x.nunique() < 0.9 * len(x):
+            numbers[v] = None
+    c.groups(*([by] if by else []), *(v for v, middle in numbers.items() if middle is None))
+    if c.weighted:
+        c.design()
+    if by and c.o["test"] != "none":
+        c.add(f"{p} <- c()")
+    here = f"~{name(by)}" if by else None
+    for v, middle in numbers.items():
+        x = name(v)
+        if c.weighted:
+            what = "svyquantile, quantiles = c(0.25, 0.5, 0.75)" if middle else "svymean"
+            fn, more = what.split(",")[0], "".join("," + p for p in what.split(",", 1)[1:])
+            c.add(f"print(svyby(~{x}, {here}, design, {fn}{more}, na.rm = TRUE, keep.var = FALSE), digits = 6)" if by else f"print({fn}(~{x}, design{more}, na.rm = TRUE), digits = 6)")
+        elif middle is None:
+            c.add(f"t <- table(df${x}{', df$' + name(by) if by else ''}); print(t); print(100 * prop.table(t{', 2' if by else ''}), digits = 4)")
+        else:
+            f = "quantile(x, c(0.25, 0.5, 0.75), type = 6)" if middle else "c(mean = mean(x), sd = sd(x))"
+            c.add(f"print(aggregate({x} ~ {name(by)}, df, function(x) {f}), digits = 6)" if by else f"x <- na.omit(df${x}); print({f}, digits = 6)")
+        if by and c.o["test"] != "none" and not (c.weighted and middle):
+            if c.weighted:
+                test = f"svychisq(~{x} + {name(by)}, design)$p.value" if middle is None else f"regTermTest(svyglm({x} ~ {name(by)}, design), ~{name(by)})$p"
+            elif middle is None:
+                test = "chisq.test(t, correct = FALSE)$p.value"
+                if df[v].nunique() == 2 and df[by].nunique() == 2:
+                    test = "if (any(chisq.test(t, correct = FALSE)$expected < 5)) fisher.test(t)$p.value else " + test
+            else:
+                test = f"kruskal.test({x} ~ {name(by)}, df)$p.value" if middle else f"summary(aov({x} ~ {name(by)}, df))[[1]][1, 5]"
+            c.add(f"{p}[{value(v)}] <- {test}")
+    if by and c.o["test"] != "none":
+        c.add(f"print(p.adjust({p}, \"holm\"), digits = 7)" if c.o["test"] == "holm" else f"print({p}, digits = 7)")
+
+
 @maker("multiple_response")
 def multiple_response(c: Lines):
     counted, vs = str(c.o["counted"]).strip(), c.slots["vars"]

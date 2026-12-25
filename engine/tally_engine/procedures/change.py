@@ -9,7 +9,7 @@ import re
 import numpy as np
 from scipy import stats
 
-from .. import survey
+from .. import ratings, survey
 from ..datasets import Problem, missing_mask, text_key
 from ..models import holm
 from ..results import Result, col, dot_chart, fmt_num, fmt_p, line_chart, listed, significant, told
@@ -76,11 +76,14 @@ def mean_change(ctx, y: np.ndarray, before: np.ndarray, now: np.ndarray, w) -> t
 
 def in_order(ctx, by: str, found: set) -> list:
     """The waves, earliest first. Codes are taken in order. Words are only
-    where a number in them gives it, as in "Wave 2" and "Wave 10": "Autumn
-    2025" comes before "Spring 2025" in the alphabet and not in the year."""
+    where they say it themselves, as "Wave 2" and "Wave 10", "Before" and
+    "After" or "Autumn 2024" and "Spring 2025" do (ratings.in_order)."""
     words = [v for v in found if isinstance(v, str)]
     if not words:
         return sorted(found)
+    turn = ratings.in_order(words)
+    if turn is not None and not turn.rating and not turn.beside and len(turn.steps) == len(words):
+        return list(turn.steps)
     bare = {re.sub(r"\d+", "#", w.strip().casefold()) for w in words}
     if len(bare) > 1 or not all(len(re.findall(r"\d+", w)) == 1 for w in words):
         raise Problem(f"{ctx.short(by)} holds words, and nothing in them says which wave came first. Give the waves numbers in order (Data, Change, Recode values), with the words as their labels.")

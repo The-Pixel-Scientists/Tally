@@ -1288,6 +1288,23 @@
   "checked_by": "engine/tests/test_other_families.py::test_smoothing"
  },
  {
+  "procedure": "summary_table",
+  "file": "study.csv",
+  "known": true,
+  "weight": null,
+  "slots": {
+   "vars": [
+    "age",
+    "transport"
+   ],
+   "by": [
+    "gender"
+   ]
+  },
+  "options": {},
+  "checked_by": "engine/tests/test_overview.py::test_it_says_which_things_differ"
+ },
+ {
   "procedure": "tables",
   "file": "study.csv",
   "known": true,

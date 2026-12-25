@@ -81,6 +81,7 @@ CHANGES = {
     "recode": ("Old values to new ones, into new variables or the same ones", {"vars": ["region"], "into": ["half"], "rules": [{"from": {"lo": 1, "hi": 2}, "to": 1}, {"from": "else", "to": 2}], "value_labels": {"1": "North or South", "2": "East or West"}}),
     "autorecode": ("Text answers to numbered codes with labels, lowest first where the words say so (Never to Always), the same codes for questions with the same answers", {"vars": ["transport"], "ending": "_code"}),
     "date_groups": ("Group dates by year, quarter, month, week, month_of_year, weekday or hour", {"var": "visited", "into": "visit_month", "by": "month"}),
+    "time_between": ("Time from one date to another in hours, days, weeks, months or years, and whether the second has come; cases without it count to the last date there is (open: so_far) or are left out (leave)", {"start": "visited", "end": "returned", "unit": "days", "open": "so_far", "into": "days_away", "into_event": "came_back"}),
     "bins": ("Cut a number into bands: method quantiles, equal_width or cutpoints", {"var": "income", "into": "income_band", "method": "quantiles", "n": 4}),
     "standardise": ("z-scores of numbers, as new variables", {"vars": ["score1"]}),
     "rank": ("Rank cases on a number, within groups if given", {"var": "score3", "into": "score3_rank", "by": ["region"]}),
