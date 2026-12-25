@@ -936,7 +936,7 @@ def _over_time(df: Columns, variables: list[dict]) -> list[dict]:
     found = published.finding(df, variables)
     if not found:
         return []
-    return [_finding("over_time", "look", found["title"], found["detail"], [{"name": n, "note": f"one {found['kind'].lower()}"} for n in found["names"]], fix=found["fix"])]
+    return [_finding("over_time", "look", found["title"], found["detail"], [{"name": n, "note": note} for n, note in found["each"].items()], fix=found["fix"])]
 
 
 def _on_its_side(df: Columns, variables: list[dict]) -> list[dict]:

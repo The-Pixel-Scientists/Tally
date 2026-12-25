@@ -138,7 +138,7 @@ def test_a_line_for_each_place_over_the_years(tmp_path):
     assert not any(c["kind"] == "needs_bands" for c in chooser.cautions(files, meta, "describe", {"vars": ["Score"], "by": ["Year"]}))
     out = run("chart", {"slots": first["slots"], "options": first["options"]}, files, meta)
     said = " ".join(b["text"] for b in out["blocks"] if b.get("plain"))
-    assert "went up most for “Leeds”, which rose from 50.00 in 2010 to 59.00 in 2019" in said and "went down most for “York”, which fell from 60.00 in 2010 to 55.50 in 2019" in said
+    assert "went up most for “Leeds”, which rose from 50.00 in 2010 to 59.00 in 2019. It went down most for “York”, which fell from 60.00 in 2010 to 55.50 in 2019." in said
     c = next(b["chart"] for b in out["blocks"] if b["type"] == "chart")
     assert c["kind"] == "line" and c["y_label"] == "Score" and [s["name"] for s in c["series"]] == ["Leeds", "York"], "one figure a year is no average"
 

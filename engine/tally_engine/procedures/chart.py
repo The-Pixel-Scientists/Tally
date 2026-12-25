@@ -280,8 +280,8 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     up, down = max(ends, key=lambda e: e[3]), min(ends, key=lambda e: e[3])
     if fig(up[3]) == fig(down[3]):
         return
-    res.plain(f"{what} went up most for “{up[0]}”, which {went(up[3], up[1], up[2])}." if up[3] > 0 else f"{what} went down least for “{up[0]}”, which {went(up[3], up[1], up[2])}.")
-    res.plain(f"It went {'down most' if down[3] < 0 else 'up least'} for “{down[0]}”, which {went(down[3], down[1], down[2])}.")
+    most = (f"{what} went up most for “{up[0]}”, which {went(up[3], up[1], up[2])}." if up[3] > 0 else f"{what} went down least for “{up[0]}”, which {went(up[3], up[1], up[2])}.")
+    res.plain(f"{most} It went {'down most' if down[3] < 0 else 'up least'} for “{down[0]}”, which {went(down[3], down[1], down[2])}.")
 
 
 def _answer(ctx, df: pd.DataFrame, show: str, asked: str) -> tuple:

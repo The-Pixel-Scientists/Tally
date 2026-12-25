@@ -75,6 +75,12 @@ settles that from the whole file and tells you when there is something to know:
 - **A cell merged down the sheet** counts for every row it covers.
 - **Two rows of headings**, as SurveyMonkey writes them, are put together: the
   question, then its answer. The second row is not counted as a person.
+- **Published statistics** open as they are downloaded, among them those of the
+  World Bank, Nomis, Eurostat and the Met Office. A mark beside a figure (9.9 e,
+  110.3*) is left out, and one in place of a figure ([c], :) counts as missing.
+  Tally says so. Columns lined up with spaces are read too.
+- **A column for each year**, quarter or month is right for comparing two of them.
+  For a chart over time, the Data check makes a row for each in one press.
 
 To try Tally before using your own data, choose **Try the sample survey**. It is
 600 made-up respondents to a clinic survey, with labels on every question.

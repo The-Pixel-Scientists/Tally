@@ -225,7 +225,7 @@ def finding(df, variables: list[dict]) -> dict | None:
                     and not pd.DataFrame({m: df.one(m) for m in rest}).duplicated().any()), None)
     label = next((str(df.one(n).dropna().iloc[0]) for n in rest if of[n]["type"] == "text" and MEASURE.search(str(of[n].get("label") or n)) and df.one(n).nunique() == 1 and " " in str(df.one(n).dropna().iloc[0])), "Value")
     a, z = (said(of[n]) for n in (names[0], names[-1]))
-    return {"title": f"A column for each {kind.lower()}", "names": names, "kind": kind,
+    return {"title": f"A column for each {kind.lower()}", "names": names, "each": {n: said(of[n]) for n in names},
             "detail": f"{a} to {z} are {len(names)} columns of {'one measure' if not several else 'the same measures'}, a {kind.lower()} in each. That is right for comparing one {kind.lower()} with another. "
                       f"To chart it over time, or look for a trend, it takes a row for each {kind.lower()}{f", and a column for each of the {df.one(several).nunique()} things under {of[several].get('label') or several}" if several else ""}. Tally can lay it out so in a new file, and leave this one as it is.",
             "fix": {"label": f"Make a row for each {kind.lower()}", "op": "restructure",
