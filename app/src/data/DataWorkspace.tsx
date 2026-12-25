@@ -197,7 +197,7 @@ function EmptyData({ onOpenFile }: { onOpenFile: () => void }) {
   if (opening !== null)
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 p-10 text-center">
-        <h1 className="max-w-sm text-xl font-semibold wrap-anywhere">{t('Opening {name}…', { name: opening })}</h1>
+        <p className="max-w-sm text-xl font-semibold wrap-anywhere">{t('Opening {name}…', { name: opening })}</p>
         <div className="w-48" aria-hidden="true">
           <Working label={t('Opening {name}', { name: opening })} />
         </div>
