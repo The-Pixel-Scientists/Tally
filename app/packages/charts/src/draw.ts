@@ -1508,6 +1508,7 @@ function residuals(c: ResidualsChart, p: ChartTheme, width: number): Built {
     if (pn.line) marks.push(Plot.line(pn.line, { x: '0', y: '1', stroke: p.series[0], strokeWidth: 2, clip: true }));
     const xs = pn.pts.map((d) => d[pn.x]);
     const ys = pn.pts.map((d) => d[pn.y]);
+    const standard = pn.y === 'std';
     const plot = render({
       width: panel,
       height: tall,
@@ -1517,8 +1518,9 @@ function residuals(c: ResidualsChart, p: ChartTheme, width: number): Built {
       marginBottom: 36,
       style: { color: p.muted, background: 'transparent' },
       x: { label: pn.x_label, nice: true, domain: [Math.min(...xs), Math.max(...xs)] },
-      // Cook's lines can run far off; the panel keeps to the cases, with room for the ±3 band.
-      y: { label: pn.y_label, nice: true, domain: [Math.min(...ys, pn.zero ? -0.5 : Infinity), Math.max(...ys, pn.zero ? 0.5 : -Infinity)] },
+      // Cook's lines can run far off; the panel keeps to the cases, with nought always in it. Half a standardised
+      // residual is little, but half a unit of the outcome can be a thousand times what there is to see.
+      y: { label: pn.y_label, nice: true, domain: [Math.min(...ys, ...(pn.zero ? [standard ? -0.5 : 0] : [])), Math.max(...ys, ...(pn.zero ? [standard ? 0.5 : 0] : []))] },
       marks,
     });
     plot.setAttribute('x', String(x0));

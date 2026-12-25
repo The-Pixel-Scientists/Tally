@@ -242,6 +242,14 @@ describe('charts', () => {
     expect(describeChart(m)).toMatch(/above the diagonal each pair is a circle/);
   });
 
+  it('keeps to the size of the residuals, however small the outcome', () => {
+    const r = charts.find((c) => c.kind === 'residuals')!;
+    if (r.kind !== 'residuals') throw new Error('no residual check');
+    const svg = drawChart({ ...r, points: r.points.map(([fitted, resid, ...rest]) => [fitted, resid / 1000, ...rest] as (typeof r.points)[number]) }, { theme: palette, width: 640 }).svg!;
+    const heights = [...svg.querySelector(':scope > svg')!.querySelectorAll('circle')].map((d) => Number(d.getAttribute('cy')));
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(100);
+  });
+
   it('draws the four checks of a model as four panels in one picture', () => {
     const r = charts.find((c) => c.kind === 'residuals')!;
     if (r.kind !== 'residuals') throw new Error('no residual check');

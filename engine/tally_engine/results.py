@@ -403,7 +403,7 @@ def drawn_in_step(chart: dict) -> dict:
     bars of 0.0012 and 0.0024 are not both labelled 0.00, and sales of
     35 million have no pence."""
     kind, places = chart.get("kind"), chart.get("decimals")
-    if places is None or chart.get("suffix"):
+    if places is None or places > 3 or chart.get("suffix"):         # past three, the analysis chose them itself
         return chart
     if kind in ("bar", "line"):
         shown = [v for s in chart["series"] for v in s["values"]]

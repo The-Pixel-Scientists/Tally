@@ -92,14 +92,14 @@ GRUBBY = ("p =", "p <", "χ²", "R²", "df", "nan", "None", "  ", "..")
 
 
 @pytest.mark.parametrize("proc, options, slots, starts", [
-    ("cox", {}, {"time": ["t"], "event": ["left"], "factors": ["who"]}, "The clearest link is with who: “Women” tended to have the event later than “Men”"),
+    ("cox", {}, {"time": ["t"], "event": ["left"], "factors": ["who"]}, "“Women” tended to have the event later than “Men”."),
     ("kaplan_meier", {}, {"time": ["t"], "event": ["left"], "by": ["who"]}, "By 10.40 on t, half of “Men” had had the event (left is “1”); for “Women” it took until "),
-    ("regression_ordinal", {}, {"dependent": ["sat"], "factors": ["who"]}, "The clearest link is with who: “Women” tended to be lower on sat than “Men”"),
+    ("regression_ordinal", {}, {"dependent": ["sat"], "factors": ["who"]}, "“Women” tended to be lower on sat than “Men”."),
     ("regression_multinomial", {}, {"dependent": ["area"], "covariates": ["age"]}, "Going by these, "),
-    ("glm", {}, {"dependent": ["visits"], "factors": ["who"]}, "The clearest link is with who: visits was "),
-    ("mixed", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "The clearest link is with age: each one more of it goes with y 0.1"),
+    ("glm", {}, {"dependent": ["visits"], "factors": ["who"]}, "visits was "),
+    ("mixed", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "Each one more of age goes with y 0.1"),
     ("mixed", {"family": "logit"}, {"dependent": ["left"], "cluster": ["clinic"], "covariates": ["age"]}, ""),
-    ("gee", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "The clearest link is with age"),
+    ("gee", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "Each one more of age goes with y "),
     ("moderation", {}, {"x": ["age"], "y": ["y"], "w": ["m"]}, "Nothing shows that the link between age and y depends on m."),
     ("mediation", {"samples": 1000}, {"x": ["age"], "y": ["y2"], "m": ["m"]}, "The link between age and y2 seems to run through m: "),
     ("anova_factorial", {}, {"dependent": ["y"], "factors": ["who", "area"]}, "On average, y differs by who (highest for “Men”"),
@@ -412,7 +412,7 @@ def test_groups_of_one_case_are_not_averaged_in_words(study):
     assert said == "Each group is a single case, so there is nothing to average or test. sales runs from 2.00 for “C” to 9.00 for “B”."
 
 
-@pytest.mark.parametrize("unit, more", [(1, "each one more of it goes with"), (10_000, "each 100,000 more of it goes with"), (0.001, "each 0.01 more of it goes with")])
+@pytest.mark.parametrize("unit, more", [(1, "Each one more of x goes with"), (10_000, "Each 100,000 more of x goes with"), (0.001, "Each 0.01 more of x goes with")])
 def test_a_link_is_told_for_a_step_that_makes_sense(study, unit, more):
     """A pound more of income changes nothing anyone could read: 1.4e-08."""
     rng = np.random.default_rng(5)
@@ -495,3 +495,17 @@ def test_a_column_of_small_figures_keeps_enough_places_to_tell_them_apart():
     made = results.Result("T").table("Means", [results.col("g", "Group", "text"), results.col("mean", "Mean"), results.col("sd", "SD"), results.col("b", "B"), results.col("t", "t")], [
         {"g": "North", "mean": 0.00194, "sd": 0.000348, "b": 0.002, "t": None}, {"g": "West", "mean": 0.00286, "sd": 0.0003712, "b": 1.5, "t": 0.0}]).to_dict()["blocks"][0]
     assert export.table_cells(made) == [["North", "0.00194", "0.000348", "0.002", ""], ["West", "0.00286", "0.000371", "1.500", "0.000"]]
+
+
+def test_a_single_predictor_is_not_told_as_one_of_several(study):
+    rng = np.random.default_rng(3)
+    df = pd.DataFrame({"hours": rng.normal(20, 5, 200), "age": rng.normal(40, 9, 200), "school": np.repeat(np.arange(10), 20)})
+    df["mark"] = 2 * df["hours"] + rng.normal(0, 8, 200)
+    s = study(df)
+    alone = s.run("regression_linear", dependent=["mark"], covariates=["hours"]).plain()[0]
+    assert alone.startswith("On its own, hours accounts for ") and "Together" not in alone and "held steady" not in alone
+    two = s.run("regression_linear", dependent=["mark"], covariates=["hours", "age"]).plain()[0]
+    assert two.startswith("Together, these account for ") and "each one more of it goes with mark" in two and "held steady" in two
+    within = s.run("regression_linear", dependent=["mark"], covariates=["hours"], fixed=["school"]).plain()[0]
+    assert within.startswith("Among cases with the same school, this accounts for ") and "held steady" in within
+    assert s.run("regression_linear", dependent=["mark"], covariates=["age"]).plain()[0].endswith("The link with age is no clearer than chance would give.")
