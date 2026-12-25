@@ -79,10 +79,15 @@ NO_TIME = {"dns", "dnf", "dnc", "dq", "dsq", "nt", "ns", "scr", "ret"}
 ALL_MY_LIFE = re.compile(r"(all|whole) (of )?my (whole )?life|my (whole|entire) life|always|forever|life|lifetime|life ?long|since (i was )?(birth|born)|born (here|and bred)", re.I)
 
 
+_NO_PRICE = re.compile(r"p\.?o\.?a|(?:price )?on (?:application|request|enquiry)|auction|by negotiation|offers invited", re.I)
+
+
 def without_a_time(answers, unit: str) -> set[str]:
     """Those of the answers that say why there is no time, where the rest are times."""
     if unit in ("months", "years"):
         return {a for a in answers if ALL_MY_LIFE.fullmatch(str(a).strip(" .!"))}
+    if unit in ("", "£"):
+        return {a for a in answers if _NO_PRICE.fullmatch(str(a).strip(" .!"))}
     return {a for a in answers if str(a).strip().casefold() in NO_TIME} if unit in ("seconds", "minutes", "hours") else set()
 
 
@@ -981,6 +986,26 @@ def _so_late(answers: list[str]):
     return found | dict.fromkeys(at_nought, 0.0), "minutes"
 
 
+# How an estate agent or an auctioneer has it: OIEO £250,000, Guide price £180,000
+_ASKED = re.compile(r"^(?:o\.?i\.?[er]\.?o\.?|offers?(?: (?:in|over|around|above|from))?(?: (?:the )?(?:excess|region))?(?: of)?|in (?:the )?(?:excess|region) of|guide(?: price)?|fixed(?: price)?|asking(?: price)?|start(?:ing)? (?:price|bid)|starting (?:at|from)|reduced to|now|from)\s*:?\s*(?=[£$€]\s?\d)", re.I)
+
+
+def _asking(answers: list[str]):
+    """£250,000, once OIEO is off the front of it."""
+    found = {a: m for a in answers if (m := _MONEY.match(a)) and m[2]}
+    return ({a: _number(m[3]) * _TIMES.get((m[4] or "").lower(), 1) for a, m in found.items()}, "") if found and len({m[2] for m in found.values()}) == 1 and not any(m[1] or m[5] for m in found.values()) else None
+
+
+_ON_THE_PHONE = re.compile(r"\b(aht|asa|acw|(handl(e|ing)|talk|hold|wrap|wrap[- ]?up|queue|answer(ing)?|response) times?|call (length|duration|time)s?|time (on hold|to answer|in queue)|speed (of|to) answer)\b", re.I)
+
+
+def _on_the_phone(answers: list[str]):
+    """05:32 under AHT, a call centre's average handling time: minutes and
+    seconds, and no time of day."""
+    found = {a: int(m[1]) + int(m[2]) / 60 for a in answers if (m := _MINUTES.match(a))}
+    return (found, "minutes") if found and max(found.values()) <= 60 else None
+
+
 _SO_MUCH_FOR = re.compile(rf"^([£$€])\s?{_N}\s+([^\d£$€]{{2,24}})$")
 
 
@@ -1099,6 +1124,8 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     inches = [t for t in held.values() if t[-1:] in ('"', "\u201d", "\u2033")]
     if len(inches) > len(held) / 2 and not any("'" in t or "\u2019" in t or "\u2032" in t for t in held.values()):               # a 34" waist
         held = {a: re.sub(r"(?<=\d)\s?[\"\u201d\u2033]$", " inches", t) for a, t in held.items()}
+    asked = {a: _ASKED.sub("", t) for a, t in held.items()} if any(c in t for t in held.values() for c in "£$€") else held
+    offers, held = asked != held, asked
     plain = list(dict.fromkeys(held.values()))
     if not any(c.isdigit() or c in "★⭐🌟✓✔" for a in plain[:50] for c in a):
         return None
@@ -1114,6 +1141,10 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
         ways = (*ways, _money_for)
     if any(re.search(r"\dh", a.replace(" ", ""), re.I) for a in plain):
         ways = (*ways, lambda some: _past_the_hour(some, label))
+    if _ON_THE_PHONE.search(label):
+        ways = (_on_the_phone, *ways)
+    if offers:
+        ways = (_asking, *ways)
     if _MADE.search(label):
         ways = (_when_it_was_made, *ways)
     if any(a.endswith(" ago") for a in plain):
@@ -1183,6 +1214,8 @@ def roughly(answers, label: str) -> dict[str, float]:
             out[a] = _number(said)
         elif said in _WORDS:
             out[a] = _WORDS[said]
+        elif counted and (m := re.match(r"^(\d{1,4}) ?(?:pairs?|prs?)$", said)):              # of birds
+            out[a] = 2.0 * int(m[1])
         elif m := _BETWEEN.match(said):
             low, high = _number(m[1]), _number(m[2])
             if low < high:

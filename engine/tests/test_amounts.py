@@ -732,3 +732,25 @@ def test_an_hour_and_more_beside_minutes_and_a_price_for_what():
     assert amounts.read(["1", "2", "3", "4", "5", "1hr 15"], "Door to door") is None              # hours, as likely as not
     assert amounts.read(["£75.00 B&B", "£95.00 B&B", "£66.00 B&B"], "Rate") == ({"£75.00 B&B": 75.0, "£95.00 B&B": 95.0, "£66.00 B&B": 66.0}, "")
     assert amounts.read(["£75 B&B", "£95 half board", "£66 B&B"], "Rate") is None
+
+
+def test_a_price_as_an_estate_agent_has_it(files):
+    said, unit = amounts.read(["OIEO £250,000", "Guide price £180,000", "£1.25m", "Offers in the region of £300,000", "£95,000"], "Asking price")
+    assert unit == "" and list(said.values()) == [250000.0, 180000.0, 1250000.0, 300000.0, 95000.0]
+    s = pd.Series(["OIEO £250,000", "POA", "£95,000", "Guide £110,000", "POA", "£120,000"])
+    assert quality.as_amounts(s, "Asking price")[0].tolist()[0] == 250000.0 and quality.as_amounts(s, "Asking price")[0].isna().sum() == 2
+    assert amounts.read(["£2.50", "From £3.00", "£4.10 pp"], "Price")[0]["From £3.00"] == 3.0
+
+
+def test_how_long_a_call_took_is_in_minutes_and_seconds():
+    said, unit = amounts.read(["05:32", "06:04", "04:59"], "AHT")
+    assert unit == "minutes" and said["05:32"] == pytest.approx(5 + 32 / 60)
+    assert amounts.read(["05:32", "06:04", "04:59"], "Time to answer")[1] == "minutes"
+
+
+def test_no_downtime_is_none_of_it_and_no_reason_is_no_answer():
+    assert quality.none_is_nought(["none", "20m", "1h 5m", "45 mins"], "Downtime")
+    assert quality.none_is_nought(["none", "20", "5", "45", "0"], "Overtime")
+    assert not quality.none_is_nought(["none", "Jam", "Changeover", "No operator"], "Reason for downtime")
+    assert not quality.none_is_nought(["none", "20m", "1h 5m", "45 mins"], "Journey")
+    assert amounts.roughly(["2 pairs", "c. 200", "14", "9", "3", "11", "60", "200+"], "Count")["2 pairs"] == 4.0

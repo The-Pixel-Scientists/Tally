@@ -1098,8 +1098,8 @@ def look_at_text(text: str, laid_out: bool = True) -> Table:
 # ---------------------------------------------------------------- dates
 
 _TIME = r"(?:(?:,?\s+(?:at\s+)?|T|:)(\d{1,2})[:.](\d{2})(?::(\d{2})(?:\.\d+)?)?\s*([AaPp][Mm])?\s*(?:Z|(?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|[+-]\d{2}:?\d{2})?)?"
-# Sun 05 Jul 2026: the day of the week in front adds nothing
-_WEEKDAY = r"^\s*(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
+# Sun 05 Jul 2026 and w/c 06/01/2025: the day of the week in front adds nothing, and neither does what the date is of
+_WEEKDAY = r"^\s*(?:(?:w/?[cebs]|wk|week)\.?(?: ?(?:commencing|beginning|starting|start|ending|end|com|comm|beg|of))?\.?:?\s+)?(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?\s+)?"
 _YEAR_FIRST = rf"{_WEEKDAY}(\d{{4}})([-/])(\d{{1,2}})\2(\d{{1,2}}){_TIME}\s*$"
 _YEAR_LAST = rf"{_WEEKDAY}(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4}}|\d{{2}}),?{_TIME}\s*$"
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")

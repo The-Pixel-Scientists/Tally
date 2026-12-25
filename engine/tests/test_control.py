@@ -155,3 +155,9 @@ def test_what_climbs_the_whole_way_is_no_change_with_a_date(chart):
     out = chart([round(20 * 1.06 ** i, 1) for i in range(24)])
     assert told(out).startswith("Falls goes up over the whole time, from 20.00 in Jan-23 to 76.40 in Dec-24.")
     assert out.charts()[0]["headline"] == "Falls goes up over the whole time" and not out.notices()
+
+
+def test_a_rare_thing_is_told_for_every_ten_thousand_and_none_of_it_is_not_near_a_limit(chart):
+    out = chart([0, 1, 0, 0, 2, 1, 0, 3, 1, 0, 0, 1, 2, 0, 1, 0, 1, 1, 0, 2], base=("Items_dispensed", [9000 + 50 * i for i in range(20)]))
+    assert out.tables()[0]["title"] == "Shares: Falls per 100,000 Items_dispensed"
+    assert "Nothing stands out" in told(out)

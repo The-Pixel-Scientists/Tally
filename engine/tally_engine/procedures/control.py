@@ -80,7 +80,8 @@ def signals(v: np.ndarray, mid: np.ndarray, lo: np.ndarray, hi: np.ndarray, run:
     steps = [2 if abs(d) <= close else (1 if d > 0 else -1) for d in np.diff(v)]              # two alike break a climb
     climbs = [{"what": "rose" if steps[a] > 0 else "fell", "from": a, "to": b + 1, "n": b - a + 1} for a, b in _runs(steps, RISING - 1) if steps[a] != 2]
     taken = {i for s in (*out, *level, *climbs) for i in range(s["from"], s["to"] + 1)}
-    third = np.where(v > mid, (v - mid) / np.where(hi > mid, hi - mid, np.inf), (v - mid) / np.where(mid > lo, mid - lo, np.inf))
+    wide = np.maximum(hi - mid, mid - lo)                      # a limit cut off at 0 is nearer than three deviations, and no figure is close to it for that
+    third = (v - mid) / np.where(wide > 0, wide, np.inf)
     near = []
     for i in range(len(v) - 2):
         for way in (1, -1):
@@ -171,11 +172,12 @@ def control_chart(ctx, slots, o):
         raise Problem("The first of those figures are all the same, so they give no limits.")
     found = [{**s, "from": s["from"] + a, "to": s["to"] + a} for a, b in parts for s in signals(values[a:b], mid[a:b], lo[a:b], hi[a:b], int(o["run"]))]
 
-    per = 100 if kind == "p" else _per([float(d[0][0]) for d in drawn], False) if kind == "u" else 1
-    pct = "%" if kind == "p" else ""
+    pct = "%" if kind == "p" and max(float(d[0][0]) for d in drawn) >= 0.01 else ""                # 0.02% of items is 2 in 10,000
+    per = 100 if pct else _per([float(d[0][0]) for d in drawn], False) if n is not None else 1
     called, seen = ctx.short(name, 40), [date_in_words(l) if slots["time"] else f"point {l}" for l in labels]
-    what = f"{called} as a share of {ctx.short(base, 40)}" if kind == "p" else f"{called} per {f'{per:,} ' if per > 1 else ''}{ctx.short(base, 40)}" if kind == "u" else called
+    what = f"{called} as a share of {ctx.short(base, 40)}" if pct else f"{called} per {f'{per:,} ' if per > 1 else ''}{ctx.short(base, 40)}" if n is not None else called
     step = in_step([float((hi - mid).mean()) * per / 3], [float(mid.mean()) * per])
+    of_so_many = f" per {f'{per:,} ' if per > 1 else ''}{ctx.short(base, 40)}" if n is not None and not pct else ""
     whole = kind in ("xmr", "c") and bool((y == np.round(y)).all())
     fig = lambda x: f"{fmt_num(per * x, 1) if pct or whole and (hi - mid).mean() > 3 else step(per * x)}{pct}"
     own = (lambda x: fmt_n(int(x))) if whole else fig               # a figure as the file has it, beside a limit that has decimals
@@ -213,7 +215,7 @@ def control_chart(ctx, slots, o):
               [(part.start or 0) + i for (part, _), (m, l, h, _) in zip(sides, judged) for i in np.flatnonzero((values[part] < l) | (values[part] > h) | (np.abs(values[part] - m) > (hi - mid)[part]))]) if once else None
     res.plain(_in_words(called, found, seen, values, mid, lo, hi, fig, own, level, len(y), change, way))
     out = [s for s in found if s["what"] in ("above", "below")]
-    res.sentence(f"The {ctx.short(name, 40)} control chart ({KINDS[kind].split('(')[1].rstrip(')')}, {fmt_n(len(y))} points) had a mean of {', then '.join(fig(float(d[0][0])) for d in drawn)}" + (f" and limits of {fig(lo[0])} to {fig(hi[0])}" if level else "")
+    res.sentence(f"The {ctx.short(name, 40)} control chart ({KINDS[kind].split('(')[1].rstrip(')')}, {fmt_n(len(y))} points) had a mean of {', then '.join(fig(float(d[0][0])) for d in drawn)}{of_so_many}" + (f" and limits of {fig(lo[0])} to {fig(hi[0])}" if level else "")
                  + (f", with {len(out) or 'no'} {'point' if len(out) == 1 else 'points'} outside the limits and {len(found) - len(out) or 'no'} other {'signal' if len(found) - len(out) == 1 else 'signals'} of a change." if found else ", and no sign of a change."))
     if len(y) < 12:
         res.notice(f"With only {len(y)} points the limits are rough. They settle at about 20.", "warn")

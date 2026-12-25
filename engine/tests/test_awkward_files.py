@@ -175,3 +175,9 @@ def test_a_number_that_names_a_school_is_no_amount():
     assert measure("family", each(13, 40)) == "scale"                   # how many are in it
     assert measure("hospital", each(12, 40, 0)) == "scale"              # stays in one, and most had none
     assert measure("Trials", each(14, 20)) == "scale" and measure("Shop", [1250, 980, 1410, 1105, 2210, 1870]) == "scale"
+
+
+def test_cases_a_quarter_are_numbers_however_few_quarters_there_are():
+    few = pd.Series([13, 12, 5, 8, 4, 12, 9, 5, 13, 7, 6, 11, 5, 12, 13, 4, 8, 9.0])
+    assert datasets.guess_measure(few, "number", 0, said="C_diff_cases") == "scale"
+    assert datasets.guess_measure(few.clip(1, 7), "number", 0, said="Worry about falls") == "ordinal"
