@@ -1378,6 +1378,17 @@ def aggregate_measure(meta, info, m, taken) -> tuple[str, str, str]:
     return n, fn, free_name(f"{n}_{fn}", taken)
 
 
+def _as_read(meta, df) -> pd.DataFrame:
+    """The cases as an analysis reads them: codes for no answer set aside, and only what the filter keeps."""
+    clean, expr = apply_missing(df, meta), (meta.get("filter") or {}).get("expr")
+    if expr:
+        try:
+            clean = clean[formula_mask(expr, clean)]
+        except FormulaError as e:
+            raise Problem(f"The filter on this file no longer works ({e}). Change it or turn it off under Data, Select cases.")
+    return clean
+
+
 EVERY = {"week": "W-SUN", "month": "M", "quarter": "Q", "year": "Y"}
 
 
@@ -1398,7 +1409,7 @@ def aggregate(meta, df, o):
         raise Problem("Choose at least one variable to group by.")
     measures = o.get("measures") or []
     info = _vars(meta)
-    clean = apply_missing(df, meta)
+    clean = _as_read(meta, df)
     said = []
     every = o.get("every") or None
     if every and every not in EVERY:
@@ -1406,12 +1417,7 @@ def aggregate(meta, df, o):
     dated = [n for n in by if info[n]["type"] == "date"] if every else []
     if every and not dated:
         raise Problem("Choose a date to group by.")
-    expr = (meta.get("filter") or {}).get("expr")
-    if expr:
-        try:
-            clean = clean[formula_mask(expr, clean)]
-        except FormulaError as e:
-            raise Problem(f"The filter on this file no longer works ({e}). Change it or turn it off under Data, Select cases.")
+    if expr := (meta.get("filter") or {}).get("expr"):
         said.append(f"Only the cases where {expr} were used.")
     design = design_of_file(meta)
     weight = design["weight"] if design["weight"] in clean.columns else None
@@ -1477,6 +1483,56 @@ def aggregate(meta, df, o):
                     + "minimums, maximums and counts of cases are not weighted.")
     return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (aggregated)"), "df": out, "known": known},
             "say": " ".join([made_with(len(out), left, by)] + said)}
+
+
+def fill_periods(meta, df, o):
+    """A row for each day, month or hour a series leaves out: a new file, with
+    the series filled in there, and a variable that says which rows were.
+    how: "between" puts each on a straight line from the figure before to
+    the one after, "nought" makes them 0. The other variables are left empty
+    there. A blank in the series between two figures is filled as well."""
+    from .procedures.series import left_out
+
+    info = _vars(meta)
+    time, names = _one(meta, o.get("time"), "Choose the date."), _need(meta, o.get("vars"))
+    if info[time]["type"] != "date":
+        raise Problem(f"{time} is not a date, so there is no telling which are left out.")
+    if not names or any(info[n]["type"] != "number" for n in names):
+        raise Problem("Choose the numbers to fill in.")
+    how = o.get("how") or "between"
+    if how not in ("between", "nought"):
+        raise Problem("Fill them in from either side, or with 0.")
+    clean = _as_read(meta, df)
+    clean = clean[clean[time].notna()]
+    if clean[time].duplicated().any():
+        raise Problem(f"{time} has the same value for more than one case, and a series has one case for each period. Summarise the file by {time} first.")
+    found = left_out(clean[time])
+    if found is None:
+        raise Problem(f"The dates in {time} keep no even step, such as a day, a week or an hour, so there is no telling which are left out.")
+    unit, absent = found
+    if len(absent) > max(MOST_PERIODS, len(clean)):
+        raise Problem(f"{len(absent):,} are left out and the file has {len(clean):,}, so most of the series would be made up.")
+    down = bool(clean[time].is_monotonic_decreasing)                 # the latest first, as a bank has it
+    out = pd.concat([clean, pd.DataFrame({time: pd.Series(absent, dtype=clean[time].dtype)})], ignore_index=True).sort_values(time, kind="stable", ignore_index=True)
+    made, at = pd.Series(False, index=out.index), out[time].astype("int64").to_numpy(dtype="float64")
+    for n in names:
+        y = out[n].to_numpy(dtype="float64", na_value=np.nan).copy()
+        have = np.flatnonzero(~np.isnan(y))
+        if not len(have):
+            raise Problem(f"{n} has no value to go by.")
+        gap = np.isnan(y) & (np.arange(len(y)) > have[0]) & (np.arange(len(y)) < have[-1])
+        y[gap] = 0.0 if how == "nought" else np.interp(at[gap], at[have], y[have])
+        out[n], made = y, made | gap
+    if not made.any():
+        raise Problem(f"There is nothing to fill in: every {unit} from the first to the last has a figure.")
+    flag = free_name("Filled_in", out.columns)
+    out[flag] = made.astype("float64")
+    if down:
+        out = out[::-1].reset_index(drop=True)
+    known = {**{c: info[c] for c in out.columns if c in info}, flag: {"label": "Was this figure filled in?", "measure": "nominal", "values": {"0": "No, it was in the file", "1": "Yes"}}}
+    many = int(made.sum())
+    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (gaps filled)"), "df": out, "known": known},
+            "say": f"{_plural(many, 'figure')} filled in, {'as 0' if how == 'nought' else 'on a line from the figure before to the one after'}. {flag} says which. This is a new file, and the first is as it was."}
 
 
 def times_in_order(values: pd.Series, var: dict) -> list:
@@ -1955,7 +2011,7 @@ OPS = {
     "compute": compute, "recode": recode, "autorecode": autorecode, "bins": bins, "standardise": standardise, "rank": rank,
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
-    "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
+    "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
     "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,

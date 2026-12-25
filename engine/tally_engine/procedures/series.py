@@ -100,15 +100,21 @@ def season(unit: str, when: pd.Series) -> int:
 def spacing(when: pd.Series) -> tuple[str, int] | None:
     """What the periods of these dates are, by the commonest gap from one to
     the next, and how many of them have no row between the first and the last."""
-    times = pd.Series(pd.to_datetime(when).dropna().unique()).sort_values()
+    found = left_out(when)
+    return found and (found[0], len(found[1]))
+
+
+def left_out(when: pd.Series) -> tuple[str, list[pd.Timestamp]] | None:
+    """What the periods of these dates are (a day, a week, an hour), and the
+    ones between the first and the last that no date falls in, written as
+    the others are: by the 1st, or the month's last day, or on the hour."""
+    times = pd.Series(pd.to_datetime(when).dropna().unique()).sort_values(ignore_index=True)
     if len(times) >= 8 and (apart := times.diff().median().total_seconds()) < 86400:
         unit = next((u for u, (seconds, _) in THROUGH_THE_DAY.items() if abs(apart - seconds) < 0.02 * seconds), None)
-        if unit is None:
+        if unit is None or not ((times.dt.hour < 6) | (times.dt.hour > 20)).any():      # by day alone: the nights are no gaps, and a day is as many as it has
             return None
-        if ((times.dt.hour < 6) | (times.dt.hour > 20)).sum() == 0:            # by day alone: the nights are no gaps, and a day is as many as it has
-            return None
-        return unit, max(0, round((times.iloc[-1] - times.iloc[0]).total_seconds() / THROUGH_THE_DAY[unit][0]) + 1 - len(times))
-    days = pd.Series(pd.to_datetime(when).dt.normalize().dropna().unique()).sort_values()
+        return unit, _between(times, pd.Timedelta(seconds=THROUGH_THE_DAY[unit][0]))
+    days = pd.Series(times.dt.normalize().unique())
     if len(days) < 8:
         return None
     gap = days.diff().dt.days.dropna()
@@ -116,12 +122,20 @@ def spacing(when: pd.Series) -> tuple[str, int] | None:
     if unit is None:
         return None
     if unit == "week":              # one date a week, whichever day it falls on
-        return unit, max(0, round((days.iloc[-1] - days.iloc[0]).days / 7) + 1 - len(days))
-    periods = days.dt.to_period(SPACING[unit][3])
-    whole = pd.period_range(periods.iloc[0], periods.iloc[-1], freq=SPACING[unit][3])
+        return unit, _between(days, pd.Timedelta(days=7))
+    have = days.dt.to_period(SPACING[unit][3])
+    whole = pd.period_range(have.iloc[0], have.iloc[-1], freq=SPACING[unit][3])
     if unit == "day" and (days.dt.weekday < 5).all():           # a working week leaves out its weekends
         whole = whole[whole.weekday < 5]
-    return unit, max(0, len(whole) - periods.nunique())
+    ends = days.dt.is_month_end.all()
+    into = days - have.dt.start_time                             # how far into its period a date falls: nothing for the 1st
+    usual = into.mode().iloc[0]
+    return unit, [p.end_time.normalize() if ends else min(p.start_time + usual, p.end_time.normalize()) for p in whole.difference(pd.PeriodIndex(have))]
+
+
+def _between(times: pd.Series, step: pd.Timedelta) -> list[pd.Timestamp]:
+    """The times a step apart that fall in the gaps between these."""
+    return [a + step * k for a, b in zip(times, times[1:]) for k in range(1, round((b - a) / step))]
 
 
 def gaps_in_time(res, ctx, slots) -> None:
@@ -134,10 +148,10 @@ def gaps_in_time(res, ctx, slots) -> None:
         if found and found[1]:
             unit, n = found
             if unit in THROUGH_THE_DAY:
-                res.notice(f"{n:,} reading{'s' if n != 1 else ''} between the first and the last {'are' if n != 1 else 'is'} missing: there is one for each {unit} otherwise. Those either side of a gap are taken as next to one another, so a season may slip.", "warn")
+                res.notice(f"{n:,} reading{'s' if n != 1 else ''} between the first and the last {'are' if n != 1 else 'is'} missing: there is one for each {unit} otherwise. Those either side of a gap are taken as next to one another, so a season may slip. Fill in the periods a series leaves out, under Data, makes a copy without gaps.", "warn")
                 continue
             res.notice(f"{n:,} {unit}{'s' if n != 1 else ''} between the first and the last {'have' if n != 1 else 'has'} no row in the file. The {unit}s either side of a gap are taken as next to one another, so a season may slip. "
-                       f"If nothing happened in {'them' if n != 1 else 'it'}, add {'rows' if n != 1 else 'a row'} of 0.", "warn")
+                       "Fill in the periods a series leaves out, under Data, makes a copy without gaps.", "warn")
 
 
 PERIODS = ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%b %Y", "%b-%y", "%b-%Y", "%b %y", "%B %Y", "%Y-%m", "%m/%Y", "%d/%m/%Y")

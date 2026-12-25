@@ -404,6 +404,7 @@ const CAUTION_TITLES: Record<string, string> = {
   numbers_as_text: msg('Numbers stored as text'),
   ratings_as_words: msg('Ratings held as words'),
   several_a_period: msg('More than one row for a period'),
+  periods_left_out: msg('Some periods have no figure'),
   time_order: msg('Taken in file order'),
   rows_for_times: msg('A row for each time, not a column'),
   same_people: msg('The same people in more than one group'),

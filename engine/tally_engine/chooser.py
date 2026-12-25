@@ -771,9 +771,13 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
+    if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
+        out_of = [one]
+    else:
+        out_of = []
     if goal == "survival" and (one := two_dates(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
-    out = dates + bands + numbered + about_together(files, meta, names)
+    out = dates + bands + numbered + out_of + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
     first = next(iter(fitting(meta, goal, slots)), None)
@@ -1047,6 +1051,33 @@ def several_a_period(files, meta: dict, variables: dict[str, dict], slots: dict)
                                                                   "Average them where they are not, such as a score or a price. Either makes a new file, and leaves this one as it is."
                                                                   + (f" The first {every} and the last may be cut short by where the dates begin and end." if every else ""),
             **one("sum"), "fix_label": f"Add up {what}{of}", "or": {**one("mean"), "fix_label": f"Average {what}{of}"}}
+
+
+def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict) -> dict | None:
+    """A series that skips days, months or hours: a season slips at every
+    gap, so one press fills them in, in a copy."""
+    from . import repeats
+    from .procedures.series import left_out
+
+    name, time = (next(iter(as_list(slots.get(r))), None) for r in ("series", "time"))
+    if name not in variables or time not in variables or variables[time]["type"] != "date" or variables[name]["type"] != "number":
+        return None
+    try:
+        d = repeats.in_use(files, meta, [name, time]).dropna(subset=[name, time])
+        found = left_out(d[time])
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    if not found or not found[1] or len(found[1]) > len(d) / 4:             # past that, too much of the series would be made up
+        return None
+    unit, n = found[0], len(found[1])
+    what, it, last = variables[name].get("label") or name, "it" if n == 1 else "them", found[1][-1]
+    said = f"{last.day} {last:%B %Y}" + ("" if last == last.normalize() else f"{last:, %H:%M}")
+    one = lambda how: {"fix": {"op": "fill_periods", "time": time, "vars": [name], "how": how}, "fills": {"series": name, "time": time}}
+    return {"kind": "periods_left_out", "variable": time,
+            "text": f"There is a figure for every {unit} but {'one' if n == 1 else f'{n:,}'}, {'' if n == 1 else 'the last of them '}{said}, and each gap moves the season along a place. "
+                    f"Fill {it} in from the figures either side where there was something to measure, such as a price or a temperature, or use 0 where nothing happened, such as no sales. "
+                    "Either makes a copy that says which were filled in.",
+            **one("between"), "fix_label": "Fill in from either side", "or": {**one("nought"), "fix_label": "Use 0"}}
 
 
 FEW_PERIODS = 4                 # fewer, and there is no series to speak of
