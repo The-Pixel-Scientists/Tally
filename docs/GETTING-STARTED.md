@@ -141,7 +141,9 @@ choose the date itself, and Tally offers to group it.
 
 Two dates, such as when a case was opened and when it was closed, hold a length of
 time. Choose **Change**, **Variables**, **Time between two dates or times** to count it in
-hours, days, weeks, months or years. A case with no second date yet is counted as
+minutes, hours, days, weeks, months or years. Two times of day, such as Arrived
+and Seen, give minutes where most are under an hour, and hours otherwise; someone
+seen a little early is below 0. A case with no second date yet is counted as
 far as the last date in the file, and a second variable says that it is not over.
 In Basic, choose the dates themselves under **Time until something happens**, and
 Tally offers to work it out.
@@ -152,6 +154,16 @@ Choose **Change**, **Variables**, **Age from a date of birth**. Ages are in whol
 years, on the day in another date, such as the day of the visit, or on one day for
 everybody. In Basic, choose the date of birth itself, and Tally offers to work the
 ages out, then to cut them into bands where groups are wanted.
+
+### Meters, postcodes and other codes
+
+A meter reading only ever goes up. Choose it to describe or as a series, and Tally
+offers how far it went from each reading to the next, which is what was used.
+
+Nobody shares a postcode, an email address or a reference such as HR0123. Choose one
+as what to compare by, and Tally offers its beginning: the postcode area (or the
+district, where nearly all are in one area), the email provider, or the letters HR.
+**Change**, **Variables**, **Groups from how a code begins** does the same.
 
 ### Before and after, with a row for each time
 

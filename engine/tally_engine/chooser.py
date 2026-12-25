@@ -1064,6 +1064,7 @@ def only_climbs(files, meta: dict, variables: dict, slots: dict) -> dict | None:
         into, label = free_name(f"{v['name'][:50]}_since_last", list(variables)), v.get("label") or v["name"]
         a, b = (x.iloc[0], x.iloc[1]) if up else (x.iloc[-1], x.iloc[-2])
         return {"kind": "only_climbs", "variable": v["name"], "becomes": into,
+                **({"fills": {"time": [told[0]["name"]]}} if as_list(slots.get("series")) and not as_list(slots.get("time")) else {}),
                 "text": f"{label} only ever goes up, as a meter does, so its average says little and it always looks like a trend. How far it went from each reading to the next is what changes: from {_plain(a)} to {_plain(b)} is {_plain(b - a)}.",
                 "fix": {"op": "compute", "target": into, "expr": f"{v['name']} - lag({v['name']}{'' if up else ', -1'})", "label": f"{label} since the one before"},
                 "fix_label": f"Use the change in {label}"}

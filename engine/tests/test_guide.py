@@ -680,8 +680,11 @@ def test_a_date_as_the_outcome_becomes_how_long_it_took(files, hours, unit):
 
 
 def test_a_date_as_the_outcome_with_no_other_date(files):
-    s = Study(files, pd.DataFrame({"born": pd.date_range("1980-01-01", periods=40, freq="90D"), "sex": ["F", "M"] * 20}))
+    s = Study(files, pd.DataFrame({"visited": pd.date_range("1980-01-01", periods=40, freq="90D"), "born": pd.date_range("1980-01-01", periods=40, freq="90D"), "sex": ["F", "M"] * 20}))
     (c,) = chooser.cautions(files, s.meta, "predict", {"outcome": ["born"], "predictors": ["sex"]})
+    assert c["kind"] == "date_of_birth" and c["fix"]["op"] == "age"
+    s = Study(files, s.files.read_frame(s.meta)[["visited", "sex"]])
+    (c,) = chooser.cautions(files, s.meta, "predict", {"outcome": ["visited"], "predictors": ["sex"]})
     assert c["kind"] == "dates_to_time" and "fix" not in c and "an average of dates says little" in c["text"]
 
 
@@ -914,11 +917,12 @@ def test_a_meter_only_goes_up(files):
         s = Study(files, rows)
         gas, when = s.meta["variables"][1]["name"], s.meta["variables"][0]["name"]
         (said,) = chooser.cautions(s.files, s.meta, "series", {"series": [gas], "time": [when]})
-        assert said["kind"] == "only_climbs" and said["fix"]["expr"] == f"{gas} - lag({gas}{back})"
+        assert said["kind"] == "only_climbs" and "fills" not in said and said["fix"]["expr"] == f"{gas} - lag({gas}{back})"
         assert not [c for c in chooser.cautions(s.files, s.meta, "series", {"series": ["Temp"], "time": [when]}) if c["kind"] == "only_climbs"]
         s.meta = transforms.apply(s.files, s.meta["id"], "compute", said["fix"])["meta"]
         assert sorted(s.files.read_frame(s.meta)[said["becomes"]].dropna()) == sorted(used[1:])
         assert "refused" not in chooser.suggest_tried(s.files, s.meta, "series", {"series": [said["becomes"]], "time": [when]})[0]
+    assert chooser.cautions(s.files, s.meta, "series", {"series": [gas]})[-1]["fills"] == {"time": [when]}
     s = Study(files, pd.DataFrame({"mileage": np.arange(20) * 900 + 5000, "price": rng.normal(9, 1, 20)}))              # a list of cars, put in order
     assert not [c for c in chooser.cautions(s.files, s.meta, "describe", {"vars": ["mileage"]}) if c["kind"] == "only_climbs"]
 

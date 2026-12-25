@@ -309,7 +309,7 @@ def ljung_box(resid: np.ndarray, lags: int, fitted_params: int = 0) -> tuple[flo
     return float(q), dfree, float(stats.chi2.sf(q, dfree))
 
 
-def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo80=None, hi80=None):
+def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo80=None, hi80=None, last=""):
     """Observed, fitted and forecast values, which say the last forecast
     as their headline (chart description, version 2). Given 80% limits too,
     the forecast is a fan: the 80% interval shaded darker inside the 95%."""
@@ -321,7 +321,7 @@ def forecast_chart(title, labels, y, fitted, flabels, mean, lo, hi, y_label, lo8
         fc |= {"lo2": join + [float(v) for v in lo80], "hi2": join + [float(v) for v in hi80], "bands": ["95% interval", "80% interval"]}
     series = [{"name": "Observed", "values": [float(v) for v in y] + pad_h}, {"name": "Fitted", "values": [None if v != v else float(v) for v in fitted] + pad_h, "dashed": True}, fc]
     return told(line_chart(title, labels + flabels, series, y_label=y_label),
-                f"The forecast for {date_in_words(flabels[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))})",
+                f"The forecast for {last or date_in_words(flabels[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))})",
                 f"{y_label} over the {fmt_n(n)} observed periods, with the model's fitted values dashed, then a forecast for the next {h} "
                 + ("as a fan: its 80% interval shaded darker inside its 95% interval." if lo80 is not None else "with its 95% interval shaded."),
                 n=n, n_label="periods")
@@ -608,7 +608,7 @@ def smoothing(ctx, slots, o):
     fig = ahead_in_step(mean, lo)
     res.sentence(f"Exponential smoothing ({titles[best]}) fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}" + (f" ({acc['mape']:.1f}%)" if "mape" in acc else "") + f". The forecast for {when(ctx, slots, fl[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
     res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40),
-                             mean - 1.281552 * sigma * grow, mean + 1.281552 * sigma * grow))
+                             mean - 1.281552 * sigma * grow, mean + 1.281552 * sigma * grow, when(ctx, slots, fl[-1])))
     args = ", ".join(f"{k}={v!r}" for k, v in specs[best].items() if v is not None)
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.holtwinters import ExponentialSmoothing\ny = {in_order(slots)}.to_numpy()\nfit = ExponentialSmoothing(y, initialization_method='estimated'{', ' + args if args else ''}).fit()\nprint(fit.params)\nprint(fit.forecast({h}))\n"
     return res
@@ -696,6 +696,6 @@ def arima(ctx, slots, o):
     fig = ahead_in_step(mean, lo)
     res.sentence(f"{title} fitted {ctx.short(name, 40)} with a typical error of {fig(acc['rmse'])}; its errors {'still show a pattern' if pq < 0.05 else 'look random'} (Ljung-Box {fmt_p(pq)}). The forecast for {when(ctx, slots, fl[-1])} is {fig(float(mean[-1]))} (95% interval {fig(float(lo[-1]))} to {fig(float(hi[-1]))}).")
     differences(res, ctx.short(name, 40), r, order, seas, y, pq < 0.05)
-    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40), mean - 1.281552 * off, mean + 1.281552 * off))
+    res.chart(forecast_chart("Observed, fitted and forecast", labels, y, fitted, fl, mean, lo, hi, ctx.short(name, 40), mean - 1.281552 * off, mean + 1.281552 * off, when(ctx, slots, fl[-1])))
     res.code = ctx.code_intro([name] + slots["time"]) + f"from statsmodels.tsa.arima.model import ARIMA\ny = {in_order(slots)}.to_numpy()\nfit = ARIMA(y, order={order!r}{', seasonal_order=' + repr(seas + (period,)) if seasonal else ''}).fit()\nprint(fit.summary())\nprint(fit.forecast({h}))\n"
     return res
