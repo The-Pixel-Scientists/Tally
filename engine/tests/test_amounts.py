@@ -676,3 +676,8 @@ def test_two_readings_made_already_are_used_again(files):
 
 def test_out_of_stock_is_none_in_stock():
     assert quality.words_for_nought(["12", "40", "OOS"], "In stock In_stock") == {"OOS"} and textfiles.a_count("Stock level") and not textfiles.a_count("Out of stock")
+
+
+def test_mileage_in_kilometres_is_not_called_miles():
+    assert amounts.read(["55k", "43210", "12k"], "Mileage (km)")[1] == "km"
+    assert amounts.read(["55k", "43210", "12k"], "Mileage")[1] == "miles"

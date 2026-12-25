@@ -995,7 +995,7 @@ def read(answers, label: str = "") -> tuple[dict[str, float], str] | None:
     if any(_BARE.match(a) for a in plain):
         ways = (*ways, lambda some: _in_the_headings(some, label), _flagged)
     if _MILEAGE.search(label):
-        ways = (_mileage, *ways)
+        ways = (lambda some: (far := _mileage(some)) and (far[0], "km") if re.search(r"\b(km|kms|kilomet\w+)\b", label, re.I) else _mileage(some), *ways)
     if _IN_MILLIONS.search(label):
         ways = (_millions, *(w for w in ways if w is not _money))
     if _DONE.search(label):
