@@ -89,11 +89,21 @@ SPACING = {"day": (1, 1, 7, "D"), "week": (7, 7, 52, "W"), "month": (28, 31, 12,
 THROUGH_THE_DAY = {"hour": (3600, 24), "half hour": (1800, 48), "quarter of an hour": (900, 96), "ten minutes": (600, 144), "five minutes": (300, 288)}
 
 
+def a_day(when: pd.Series) -> int:
+    """How many readings a day has, where nearly every day has as many: nine
+    for an office read on the hour. Nought where a day has one, or they differ."""
+    many = pd.to_datetime(when).dt.normalize().value_counts()
+    usual = many.mode()
+    return int(usual.iloc[0]) if len(many) >= 5 and usual.iloc[0] > 2 and (many == usual.iloc[0]).mean() >= 0.8 else 0
+
+
 def season(unit: str, when: pd.Series) -> int:
     """How many periods make a season. A week of days is five of them where
     no date is a Saturday or a Sunday."""
     if unit in THROUGH_THE_DAY:
         return THROUGH_THE_DAY[unit][1]
+    if unit == "reading":
+        return a_day(when)
     return 5 if unit == "day" and bool((pd.to_datetime(when).dt.weekday < 5).all()) else SPACING[unit][2]
 
 

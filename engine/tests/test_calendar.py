@@ -141,3 +141,11 @@ def test_a_gap_early_on_leaves_the_hour_its_name():
     assert series.in_season(hours, 10, 24) == "at 10:00"
     assert series.in_season(hours[:50] + hours[52:], 10, 24) == "at 12:00"
     assert series.in_season(hours[:240] + hours[245:], 10, 24) == "at the 11th of every 24 periods"
+
+
+def test_office_hours_have_a_season_of_the_working_day():
+    hours = pd.Series(pd.date_range("2025-03-03", periods=24 * 28, freq="h"))
+    office = hours[(hours.dt.hour >= 9) & (hours.dt.hour < 17) & (hours.dt.weekday < 5)]
+    assert series.a_day(office) == 8 == series.season("reading", office)
+    assert series.a_day(pd.Series(pd.date_range("2025-03-03", periods=60))) == 0        # one a day
+    assert series.a_day(pd.Series(np.random.default_rng(1).choice(hours, 90, replace=False))) == 0
