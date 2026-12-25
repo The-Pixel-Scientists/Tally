@@ -5,12 +5,14 @@
 
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 import recording from '../../fixtures/recorded-engine.json';
 import { recordedEngine } from '../engine/recorded.ts';
 import type { Recording } from '../engine/recorded.ts';
 import { StoreProvider, useStore } from './store.tsx';
+
+beforeEach(() => localStorage.clear());
 
 function Probe({ path }: { path: string }) {
   const { file, results, openPath } = useStore();
@@ -53,4 +55,30 @@ it('shows the file opened from the system, not the one the start-up opening fini
   });
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.getByTestId('probe').textContent).toBe('survey: 0 results');
+});
+
+it('opens at start on the file the person was last in, and on the newest where that one is gone', async () => {
+  const engine = recordedEngine(recording as unknown as Recording);
+  const newest = (await engine.files())[0]!;
+  const survey = await engine.upload(new File(['a,b\n1,2\n3,4\n'], 'survey.csv'));
+  const names = (await engine.files()).map((f) => f.name);
+  const other = names[0] === newest.name ? survey : newest;
+  function Shown() {
+    return <p data-testid="shown">{useStore().file?.name ?? 'none'}</p>;
+  }
+  const open = () =>
+    render(
+      <StoreProvider engine={engine}>
+        <Shown />
+      </StoreProvider>,
+    );
+  localStorage.setItem('tally.file', other.id);
+  const first = open();
+  await waitFor(() => expect(screen.getByTestId('shown').textContent).toBe(other.name));
+  first.unmount();
+  localStorage.setItem('tally.file', 'gone');
+  open();
+  await waitFor(() => expect(screen.getByTestId('shown').textContent).toBe(names[0]));
+  const id = (await engine.files())[0]!.id;
+  await waitFor(() => expect(localStorage.getItem('tally.file')).toBe(id));
 });
