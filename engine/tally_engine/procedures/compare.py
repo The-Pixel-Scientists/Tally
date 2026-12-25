@@ -132,17 +132,18 @@ def means(ctx, slots, o):
         whose = lambda r: " and ".join(f"“{r[f'g{i}']}”" for i in range(len(by)))
         if o["total"] and shown:
             most, least = max(shown, key=lambda r: r["sum"]), min(shown, key=lambda r: r["sum"])
-            of = lambda r: f"{fmt_num(r['sum'])}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
-            res.plain(f"Added together, {ctx.short(name)} comes to {fmt_num(whole)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
+            places = 0 if all(float(r["sum"]).is_integer() for r in shown) else 2
+            of = lambda r: f"{fmt_num(r['sum'], places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
+            res.plain(f"Added together, {ctx.short(name)} comes to {fmt_num(whole, places)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
         if len(shown) > 1 and not (o["total"] and all(r["n"] == 1 for r in shown)):            # the average of one is itself
             res.plain(f"On average, {ctx.short(name)} was {fmt_num(top['mean'])} in every group." if top["mean"] == low["mean"] else
                       f"On average, {ctx.short(name)} was highest for {whose(top)} ({fmt_num(top['mean'])}) and lowest for {whose(low)} ({fmt_num(low['mean'])}).{' ' + chance(p) if len(by) == 1 else ''}")
         if o["chart"] and o["total"] and len(by) == 1 and len(rows) <= 61 and shown:
             res.chart(told(bar_chart(f"{ctx.short(name)} by {ctx.short(by[0])}, added together", [r["g0"] for r in rows[:-1]], [{"name": "Adds up to", "values": [r["sum"] for r in rows[:-1]]}],
-                                     y_label=ctx.short(name, 40), decimals=2),
-                           headline=f"{ctx.short(name)} adds up to {fmt_num(whole)}" + (f", with “{most['g0']}” highest" if most["sum"] > least["sum"] else ""),
+                                     y_label=ctx.short(name, 40), decimals=places),
+                           headline=f"{ctx.short(name)} adds up to {fmt_num(whole, places)}" + (f", with “{most['g0']}” highest" if most["sum"] > least["sum"] else ""),
                            description=f"A bar chart of what {ctx.short(name)} adds up to for each group of {ctx.short(by[0])}: "
-                                       + listed(sorted(((r["g0"], r["sum"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=2) + ".",
+                                       + listed(sorted(((r["g0"], r["sum"]) for r in shown), key=lambda x: -x[1]), suffix="", decimals=places) + ".",
                            n=sum(r.get("n") or 0 for r in rows[:-1])))
         elif o["chart"] and not o["total"] and len(by) == 1 and len(rows) <= 31:
             res.chart(told(bar_chart(f"Mean of {ctx.short(name)} by {ctx.short(by[0])}", [r["g0"] for r in rows[:-1]], [{"name": "Mean", "values": [r["mean"] for r in rows[:-1]]}],

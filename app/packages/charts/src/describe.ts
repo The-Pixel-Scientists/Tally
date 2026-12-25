@@ -7,7 +7,7 @@
 // statistic. Where the engine sends its own description (chart description
 // version 2), that is used instead.
 
-import { fixed } from './number.ts';
+import { figure } from './number.ts';
 import type { Chart, SurvivalChart, TreeNode } from './types.ts';
 
 export interface ChartTable {
@@ -22,7 +22,7 @@ export interface ChartTable {
 /** The most rows a table carries; a longer chart says how many it left out. */
 export const TABLE_ROWS = 200;
 
-const num = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? '' : fixed(v, d));
+const num = (v: number | null | undefined, d = 2) => (v === null || v === undefined || !Number.isFinite(v) ? '' : figure(v, d));
 const auto = (v: number) => (Number.isInteger(v) ? String(v) : num(v, Math.abs(v) >= 100 ? 1 : 3));
 /**
  * One column's way of writing its numbers: whole numbers alone stay whole, and
@@ -53,7 +53,7 @@ function cap(rows: string[][], what: string): { rows: string[][]; note?: string 
 export function chartTable(chart: Chart): ChartTable | null {
   switch (chart.kind) {
     case 'bar': {
-      const v = (x: number | null | undefined) => (x === undefined || x === null ? '' : `${fixed(x, chart.decimals)}${chart.suffix}`);
+      const v = (x: number | null | undefined) => (x === undefined || x === null ? '' : `${figure(x, chart.decimals)}${chart.suffix}`);
       const rows = chart.categories.map((cat, ci) => [
         cat,
         ...chart.series.map((s, si) => {
@@ -82,7 +82,7 @@ export function chartTable(chart: Chart): ChartTable | null {
     case 'heat':
       return { caption: chart.title, columns: [chart.y_label && chart.x_label ? `${chart.y_label} by ${chart.x_label.toLowerCase()}` : '', ...chart.cols], rows: chart.rows.map((r, i) => [r, ...chart.cols.map((_, j) => num(chart.values[i]?.[j], chart.decimals))]) };
     case 'line': {
-      const v = (x: number | null | undefined) => (x === null || x === undefined ? '' : `${fixed(x, Math.max(1, chart.decimals))}${chart.suffix}`);
+      const v = (x: number | null | undefined) => (x === null || x === undefined ? '' : `${figure(x, Math.max(1, chart.decimals))}${chart.suffix}`);
       const at = column(chart.x.filter((x): x is number => typeof x === 'number'));
       const all = chart.x.map((x, i) => [
         typeof x === 'number' ? at(x) : x,
@@ -166,8 +166,8 @@ export function chartTable(chart: Chart): ChartTable | null {
         caption: chart.title,
         columns: ['Cases', '%', ...chart.variables],
         rows: [
-          ...chart.patterns.map((pt) => [pt.n.toLocaleString('en-GB'), `${fixed(pt.pct, 1)}%`, ...pt.missing.map((m) => (m ? 'Missing' : ''))]),
-          ['% missing', '', ...chart.pct.map((v) => `${fixed(v, 1)}%`)],
+          ...chart.patterns.map((pt) => [pt.n.toLocaleString('en-GB'), `${figure(pt.pct, 1)}%`, ...pt.missing.map((m) => (m ? 'Missing' : ''))]),
+          ['% missing', '', ...chart.pct.map((v) => `${figure(v, 1)}%`)],
         ],
       };
     case 'panels': {
@@ -178,7 +178,7 @@ export function chartTable(chart: Chart): ChartTable | null {
       return { caption: chart.title, columns: [chart.x_label || 'Period', ...uniq], ...cap(rows, 'periods') };
     }
     case 'survival': {
-      const pct = (v: number) => `${fixed(v, 1)}%`;
+      const pct = (v: number) => `${figure(v, 1)}%`;
       const at = (g: SurvivalChart['groups'][number], t: number) => [...g.steps].reverse().find((st) => st[0] <= t) ?? g.steps[0]!;
       const time = column(chart.times);
       const rows = chart.times.flatMap((t, k) =>
@@ -193,7 +193,7 @@ export function chartTable(chart: Chart): ChartTable | null {
       const rows: string[][] = [];
       const walk = (n: TreeNode, path: string[]) => {
         const here = n.rule ? [...path, n.rule] : path;
-        rows.push([here.length ? here.join(', ') : 'All cases', n.children.length ? '' : 'Yes', n.label, ...(chart.classify ? [n.share === undefined ? '' : `${fixed(n.share, 1)}%`] : []), n.n.toLocaleString('en-GB'), `${fixed(n.pct, 1)}%`]);
+        rows.push([here.length ? here.join(', ') : 'All cases', n.children.length ? '' : 'Yes', n.label, ...(chart.classify ? [n.share === undefined ? '' : `${figure(n.share, 1)}%`] : []), n.n.toLocaleString('en-GB'), `${figure(n.pct, 1)}%`]);
         n.children.forEach((k) => walk(k, here));
       };
       walk(chart.root, []);
@@ -239,13 +239,13 @@ export function chartTable(chart: Chart): ChartTable | null {
       return {
         caption: chart.title,
         columns: [chart.x_label || 'Group', '% of cases', ...chart.rows],
-        rows: chart.cols.map((col, j) => [col, `${fixed(chart.widths[j] ?? 0, chart.decimals)}%`, ...chart.rows.map((_, i) => `${fixed(chart.heights[j]?.[i] ?? 0, chart.decimals)}%`)]),
+        rows: chart.cols.map((col, j) => [col, `${figure(chart.widths[j] ?? 0, chart.decimals)}%`, ...chart.rows.map((_, i) => `${figure(chart.heights[j]?.[i] ?? 0, chart.decimals)}%`)]),
       };
     case 'diverging':
       return {
         caption: chart.title,
         columns: ['Item', ...chart.categories],
-        rows: chart.items.map((item) => [item.name, ...chart.categories.map((_, i) => `${fixed(item.values[i] ?? 0, chart.decimals)}%`)]),
+        rows: chart.items.map((item) => [item.name, ...chart.categories.map((_, i) => `${figure(item.values[i] ?? 0, chart.decimals)}%`)]),
       };
     default:
       return null;
@@ -267,7 +267,7 @@ export function describeChart(chart: Chart): string {
       if (vals.length === 0) return `${shape} of ${what}${by}.${lines}`;
       const hi = vals.reduce((a, b) => (b.v > a.v ? b : a));
       const lo = vals.reduce((a, b) => (b.v < a.v ? b : a));
-      const f = (v: number) => `${fixed(v, chart.decimals)}${chart.suffix}`;
+      const f = (v: number) => `${figure(v, chart.decimals)}${chart.suffix}`;
       const letters = chart.letters?.length === chart.categories.length ? ` Each bar carries letters: ${chart.letters_note ?? 'bars that share a letter were not found to differ.'} Letters by bar: ${list(chart.categories.map((c, i) => `${c} (${chart.letters![i]})`))}.` : '';
       return `${shape} of ${what}${by}, ${plural(vals.length, 'category', 'categories')}. Highest: ${hi.c}, ${f(hi.v)}. Lowest: ${lo.c}, ${f(lo.v)}.${lines}${letters}`;
     }

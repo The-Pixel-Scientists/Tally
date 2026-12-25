@@ -4,16 +4,8 @@
 // format_value in the engine (engine/tally_engine), so the screen, Word and
 // Excel show one number one way.
 
-import { fixed } from '@tally/charts';
+import { commas, fixed } from '@tally/charts';
 import type { Cell, ColumnFormat, ColumnHeading, TableBlock } from '../engine/types.ts';
-
-function commas(text: string): string {
-  const negative = text.startsWith('-');
-  const s = negative ? text.slice(1) : text;
-  const dot = s.indexOf('.');
-  const whole = dot < 0 ? s : s.slice(0, dot);
-  return (negative ? '-' : '') + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (dot < 0 ? '' : s.slice(dot));
-}
 
 export { fixed };
 

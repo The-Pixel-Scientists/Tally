@@ -524,4 +524,10 @@ describe('Table figures', () => {
     };
     expect(tall(3)).toBe(tall(20) + 14); // a figure over each bar, up to twelve of them
   });
+
+  it('writes the thousands of a figure as the table beside it does', () => {
+    const drawn = build({ kind: 'bar', title: '', x_label: '', y_label: 'Paid', categories: ['a', 'b'], series: [{ name: 'Adds up to', values: [12000, 950.5] }], stacked: false, horizontal: false, suffix: '', decimals: 2 }, palette, 680).plot!;
+    expect(drawn.textContent).toContain('12,000.00');
+    expect(drawn.textContent).toContain('950.50');
+  });
 });

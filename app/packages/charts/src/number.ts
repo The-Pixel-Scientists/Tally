@@ -20,3 +20,15 @@ export function fixed(v: number, d: number): string {
   }
   return (v < 0 ? '-' : '') + s;
 }
+
+/** Commas between the thousands of a number already written out: 1234.50 as 1,234.50. */
+export function commas(text: string): string {
+  const negative = text.startsWith('-');
+  const s = negative ? text.slice(1) : text;
+  const dot = s.indexOf('.');
+  const whole = dot < 0 ? s : s.slice(0, dot);
+  return (negative ? '-' : '') + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (dot < 0 ? '' : s.slice(dot));
+}
+
+/** A figure as it is shown on a chart, the same as in the table beside it. */
+export const figure = (v: number, d: number): string => commas(fixed(v, d));
