@@ -394,6 +394,11 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         """The figure the last test added is against is the person's to name, so it is asked for before the test runs."""
         out[-1]["ask"] = {"option": option, "text": text, "needs": needs, **more}
 
+    def held_steady(allow):
+        """What is to be allowed for, as numbers and as groups: a block or a region is held steady as groups are."""
+        numbers = [n for n in allow if variables[n]["type"] == "number" and kind(n) != "nominal"]
+        return numbers, [n for n in allow if n not in numbers and variables[n]["type"] != "date"]
+
     def one_question(names):
         """The question that these are the answers to, where people could choose several and the file knows it."""
         return next((s for s in (meta or {}).get("sets") or [] if len(names) > 1 and set(names) <= set(s.get("vars") or [])), None)
@@ -467,6 +472,12 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         ordi = [n for n in ys if kind(n) == "ordinal" and variables[n]["type"] == "number"]
         g = gs[0]
         k = levels(g)
+        steady, steady_groups = held_steady(allow)
+        if cat and allow:                        # a crosstab cannot hold anything steady, so a model comes first
+            two = levels(cat[0]) == 2
+            add("regression_logistic" if two else "regression_multinomial", f"Compares the groups with {in_a_line([label(n) for n in allow])} held steady, which a crosstab cannot do. "
+                + ("It gives how much likelier one answer is in each group than in the first." if two else "It gives how much likelier each answer is in each group than in the first."),
+                {"dependent": cat[:1], "covariates": steady, "factors": [*gs, *steady_groups]})
         if len(gs) == 1 and not allow:
             by_group(ys, g)
         if len(gs) == 1 and not allow and sum(map(bool, (cat, num, ordi))) > 1 and not one_question(ys):
@@ -475,8 +486,9 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             add("crosstabs", "Shows the share giving each answer in each group, and checks whether the groups differ by more than chance would give.", {"rows": cat, "cols": [g], **({"layer": [gs[1]]} if len(gs) > 1 else {})})
         measures = num + ordi
         if measures and (len(gs) > 1 or allow):
-            what = "two or more grouping factors" if len(gs) > 1 else "something to allow for"
-            add("anova_factorial", f"There {'are' if len(gs) > 1 else 'is'} {what}, so a factorial ANOVA{' with covariates (ANCOVA)' if allow else ''} tests each one and how they combine.", {"dependent": measures[:1], "factors": gs, "covariates": allow})
+            how = ("There are two or more grouping factors, so a factorial ANOVA tests each one and how they combine." if not allow
+                   else f"Compares the average across the groups with {in_a_line([label(n) for n in allow])} held steady (a factorial ANOVA{' with covariates, or ANCOVA' if steady else ''}).")
+            add("anova_factorial", how, {"dependent": measures[:1], "factors": [*gs, *steady_groups], "covariates": steady}, {"interactions": False} if steady_groups else None)
         shares = [n for n in ordi if few(n)]
         if shares and weighted and len(gs) == 1 and not allow:
             add("crosstabs", f"The answers are a few groups in order and the file is weighted, so compare the share giving each answer in each group of {label(g)}. The test allows for the weight.", {"rows": shares, "cols": [g]})
@@ -509,7 +521,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if len(gs) == 1 and not allow and waves(variables[g]):
             add("wave_change", f"{label(g)} looks like the waves of a survey. This has a line for each question, with the change since the wave before and whether it is more than chance would easily give.", {"vars": ys, "by": [g]})
         if len(measures) >= 2:
-            add("manova", "Several numbers taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": gs, "covariates": allow})
+            add("manova", "Several numbers taken together: MANOVA tests the groups on all of them at once.", {"dependents": measures, "factors": [*gs, *steady_groups], "covariates": steady})
     elif goal == "repeated":
         ms, gs = got["measures"], got["groups"]
         binary = all(levels(n) == 2 for n in ms)
@@ -561,18 +573,22 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         vs, allow = got["vars"], got["allow"]
         kinds = [kind(n) for n in vs]
         numeric = all(variables[n]["type"] == "number" for n in vs)
+        steady, steady_groups = held_steady(allow)
         if not allow:                  # a question with several answers, and one other thing
             for g in vs:
                 if len(vs) > 2 and kind(g) != "scale":
                     by_group([n for n in vs if n != g], g)
         if all(k == "nominal" for k in kinds):
-            add("crosstabs", "Shows how often each pair of answers occurs together, and checks whether they go together more than chance would give.", {"rows": vs[:1], "cols": vs[1:]})
+            apart = bool(steady_groups) and few(steady_groups[0])
+            add("crosstabs", f"Shows how often each pair of answers occurs together{f', in a table for each group of {label(steady_groups[0])}' if apart else ''}, and checks whether they go together more than chance would give.", {"rows": vs[:1], "cols": vs[1:], **({"layer": steady_groups[:1]} if apart else {})})
             if len(vs) == 2 and min(levels(vs[0]), levels(vs[1])) >= 3:
                 add("correspondence", "A map of which groups of the two go together.", {"row": vs[:1], "column": vs[1:2]})
             if len(vs) == 2:
                 add("bayes_crosstab", f"{BAYES} no link.", {"rows": vs[:1], "cols": vs[1:2]})
         elif numeric and "nominal" not in kinds:
-            if allow and all(variables[n]["type"] == "number" for n in allow):
+            if steady_groups and len(vs) == 2:
+                add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])} with {in_a_line([label(n) for n in allow])} held steady, fit a regression line.", {"dependent": vs[1:2], "covariates": [vs[0], *steady], "factors": steady_groups})
+            if allow and not steady_groups:
                 add("partial_correlation", "Correlations between the numbers with the others' influence taken out.", {"vars": vs, "controls": allow})
             if "ordinal" in kinds:
                 add("correlations", "Checks whether higher answers on one go with higher answers on the other, from the order of the answers.", {"vars": vs}, {"method": "spearman"})
@@ -580,14 +596,16 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
             else:
                 add("correlations", "Shows how closely the numbers rise and fall together, from -1 to 1, and whether that is more than chance would give.", {"vars": vs}, {"method": "pearson"})
                 add("correlations", "Spearman's rank correlation, for numbers that bunch at one end, or a relationship that is not a straight line.", {"vars": vs}, {"method": "spearman"})
-            if len(vs) == 2:
-                add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": vs[:1], "factors": []})
+            if len(vs) == 2 and not steady_groups:
+                add("regression_linear", f"To say how much {label(vs[1])} changes for each unit of {label(vs[0])}, fit a regression line.", {"dependent": vs[1:2], "covariates": [vs[0], *steady], "factors": []})
             if "ordinal" not in kinds and len(vs) <= 20:
                 add("bayes_correlation", f"{BAYES} no relationship.", {"vars": vs})
         else:
             cats = [n for n in vs if kind(n) == "nominal"]
             nums = [n for n in vs if kind(n) != "nominal" and variables[n]["type"] == "number"]
             if cats and nums:
+                if allow and len(cats) == 1:
+                    add("anova_factorial", f"One is groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the average across the groups of {label(cats[0])} with {in_a_line([label(n) for n in allow])} held steady.", {"dependent": nums[:1], "factors": [*cats, *steady_groups], "covariates": steady}, {"interactions": False} if steady_groups else None)
                 if len(cats) > 1:              # the averages say nothing of how the groups go together
                     add("summary_table", f"Some are groups and some numbers, so one table sets all of them against {label(cats[0])}, each with a test of whether they go together.", {"vars": [n for n in vs if n != cats[0]], "by": cats[:1]})
                 add("means", f"{'One is' if len(cats) == 1 else 'Some are'} groups and the other{'s' if len(nums) > 1 else ''} numbers, so compare the mean across the groups of {label(cats[0])}.", {"vars": nums, "by": cats[:1]}, {"anova": True})

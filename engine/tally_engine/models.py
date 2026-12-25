@@ -122,8 +122,11 @@ def build_design(ctx, df: pd.DataFrame, *, factors=(), covariates=(), interactio
         k = len(levels)
         if f not in many:
             cases = np.bincount(codes, minlength=k)
-            _few(ctx, f, levels, cases)
-            d.thin[f] = {l for l, held in zip(levels, cases) if held < FEW}
+            # Nine plots of each in a trial laid out that way are few, but every group rests on the spread of all of them.
+            planned = cases.min() >= 3 and cases.max() - cases.min() <= 1 and cases.sum() - k >= 20
+            if not planned:
+                _few(ctx, f, levels, cases)
+                d.thin[f] = {l for l, held in zip(levels, cases) if held < FEW}
         if coding == "sum":
             block = np.zeros((n, k - 1))
             for j in range(k - 1):

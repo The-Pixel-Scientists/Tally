@@ -275,7 +275,7 @@ def only_one(rows, d) -> str:
     return names.pop() if len(names) == 1 else ""
 
 
-def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bool = False, leans: tuple[str, str] | None = None, held: bool = False) -> str:
+def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bool = False, leans: tuple[str, str] | None = None, held: bool = False, whole: float | None = None) -> str:
     """Basic's words for a model's clearest single link (#275): the
     predictor with the largest test statistic among those clearer than
     chance, said as a change in the outcome (or in the odds of odds_of),
@@ -287,7 +287,8 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     is never the clearest: the result says beside it that such a group is too
     uncertain to rely on. held: the model holds something
     steady that is not among the rows (fixed effects), so a single
-    predictor is not said to stand alone."""
+    predictor is not said to stand alone. whole: the p of the model taken
+    all together, as one link in twenty looks clear where nothing is linked."""
     alone = "" if held else only_one(rows, d)
     sig = [r for r in rows if r["term"] != "(Intercept)" and significant(r["p"]) and np.isfinite(r.get("stat", np.nan))]
     if not sig:
@@ -323,7 +324,11 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
                 else f"{more} of {it} goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
     if alone:
         return f"{said if group else said[0].upper() + said[1:]}."
-    return f"The clearest link is with {name}: {said}, other things held steady."
+    return f"The clearest link is with {name}: {said}, other things held steady." + may_be_chance(whole)
+
+
+def may_be_chance(whole: float | None) -> str:
+    return "" if whole is None or not whole >= 0.05 else " Taken together, though, the things in this model tell no more than chance would, so that may be chance too."
 
 
 def alike_said(ctx, cluster: str) -> str:
@@ -440,7 +445,7 @@ def regression_linear(ctx, slots, o):
         res.sentence(f"The model explained {fmt_num(f.r2 * 100, 1)}% of the variation in {ctx.short(y_name)}{'' if significant(pF) else ', no more than could be expected by chance'} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)})"
                      + (f", a {size_word(f.r2, R2_CUTS)} effect. " if significant(pF) else ". ") + effects_sentence(d, rows))
         alone = only_one(rows, d)
-        res.plain(f"{f'On its own, {alone} accounts' if alone else 'Together, these account'} for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d))
+        res.plain(f"{f'On its own, {alone} accounts' if alone else 'Together, these account'} for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d, whole=pF))
     if o["coefficients"]:
         if any(r["term"] != "(Intercept)" for r in rows):
             res.chart(coefficient_chart(rows, ctx.short(y_name), int(f.n), beta=beta_ci))
@@ -621,17 +626,20 @@ def regression_logistic(ctx, slots, o):
         res.table("Model fit", [col("chi", "Model chi-square"), col("df", "df", "int"), col("p", "p", "p"), col("ll", "-2 log likelihood"), col("cs", "Cox & Snell R squared", "num3"), col("nag", "Nagelkerke R squared", "num3"), col("mcf", "McFadden R squared", "num3"), col("aic", "AIC")],
                   [{"chi": chi, "df": p, "p": pchi, "ll": f.deviance, "cs": cs, "nag": nag, "mcf": mcf, "aic": f.aic}],
                   [f"Hosmer-Lemeshow test: chi-square({hl[1]}) = {hl[0]:.3f}, {fmt_p(hl[2])}. " + ("The model's predicted chances fit the data poorly (p < .05)." if hl[2] < 0.05 else "No sign of poor fit.")])
+        whole = pchi
         fit_text = f"The model was {'significant' if significant(pchi) else 'not significant'}, χ²({p}) = {fmt_num(chi)}, {fmt_p(pchi)}, Nagelkerke R² = {fmt_num(nag, 3)}"
     elif ctx.weighted:
         F, q, pF = f.wald(tested)
         res.table("Model test", [col("F", "Design-based Wald F"), col("df1", "df1", "int"), col("df2", "df2", "int"), col("p", "p", "p")], [{"F": F, "df1": q, "df2": f.df_resid, "p": pF}],
                   ["With a weight on, likelihood-based fit measures do not apply; the predictors are tested together by a Wald test that allows for the weighting (R: survey::svyglm, quasibinomial)."])
+        whole = pF
         fit_text = f"The model was {'significant' if significant(pF) else 'not significant'}, design-based F({q}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}"
     else:
         chi, q, pchi = f.wald(tested)
         res.table("Model test", [col("chi", "Wald chi-square"), col("df", "df", "int"), col("p", "p", "p")], [{"chi": chi, "df": q, "p": pchi}],
                   ["The listed predictors are tested together by a Wald test" + (" from the clustered standard errors" if codes is not None else "") + ". Likelihood-based fit measures are left out: " +
                    ("they assume the cases are independent." if codes is not None and not fixed else "with fixed effects they would mostly measure the groups.")])
+        whole = pchi
         fit_text = f"The model was {'significant' if significant(pchi) else 'not significant'}, Wald χ²({q}) = {fmt_num(chi)}, {fmt_p(pchi)}"
     rows = coefficient_rows(listed, f, exp=True)
     res.table("Coefficients", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if ctx.weighted else "z"), col("p", "p", "p"), col("exp", "Odds ratio"), col("exp_lo", "95% CI from"), col("exp_hi", "to")], rows,
@@ -647,7 +655,7 @@ def regression_logistic(ctx, slots, o):
         {"obs": "Overall", "right": 100 * (tp + tn) / ww.sum(), "_total": True}], [f"Area under the ROC curve = {area:.3f} (0.5 is chance, 1 is perfect)."])
     alone, right = only_one(rows, d) if not fixed else "", 100 * (tp + tn) / ww.sum()
     usual, most = (yes, 100 * (tp + fn_) / ww.sum()) if tp + fn_ >= tn + fp else (no, 100 * (tn + fp) / ww.sum())
-    res.plain(f"{f'On its own, {alone} puts' if alone else 'Together, these put'} {right:.0f}% of cases on the right side of “{yes}” or not, {'against' if right > most + 0.5 else 'no better than the'} {most:.0f}% {'by' if right > most + 0.5 else 'that come of'} always guessing “{usual}”. " + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d, held=bool(fixed)))
+    res.plain(f"{f'On its own, {alone} puts' if alone else 'Together, these put'} {right:.0f}% of cases on the right side of “{yes}” or not, {'against' if right > most + 0.5 else 'no better than the'} {most:.0f}% {'by' if right > most + 0.5 else 'that come of'} always guessing “{usual}”. " + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d, held=bool(fixed), whole=whole))
     res.sentence(fit_text + f", and it classified {100 * (tp + tn) / ww.sum():.1f}% of cases correctly (AUC = {fmt_num(area, 3)}). " + effects_sentence(d, rows, exp=True).replace("Significant predictors:", f"Significant predictors of “{yes}” (change in the odds):"))
     if o["chart"]:
         res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio (log scale)", ref=1.0, log=True),
@@ -902,7 +910,7 @@ def regression_multinomial(ctx, slots, o):
     common = 100 * max(float(ww[codes == c].sum()) for c in np.unique(codes)) / float(ww.sum())
     linked = list(dict.fromkeys(x["term"].split(": ", 1)[0] for x in sorted(rows, key=lambda x: x["p"]) if "exp" in x and significant(x["p"])))
     res.plain(f"Going by these, {right:.0f}% of cases could be put in the right group of {ctx.short(y_name)}, against {common:.0f}% by always guessing the commonest. "
-              + (f"What is linked with it more clearly than chance would give: {in_a_line(linked)}." if linked else "No single thing in the model has a link clearer than chance would give."))
+              + (f"What is linked with it more clearly than chance would give: {in_a_line(linked)}.{may_be_chance(pm)}" if linked else "No single thing in the model has a link clearer than chance would give."))
     res.sentence(fit_text + f", and put {right:.1f}% of cases in the right category. "
                  + ("Compared with “" + ctx.vlabel(y_name, refl) + "”, significant predictors were: " + "; ".join(sig[:6]) + (f"; and {len(sig) - 6} more." if len(sig) > 6 else ".") if sig else "No single predictor was significant on its own."))
     res.code = ctx.code_intro([y_name] + covs + factors) + f"import statsmodels.formula.api as smf\nd = df.dropna(subset={[y_name] + covs + factors!r})\nd['outcome'] = d[{y_name!r}].map({{{', '.join(f'{literal(l)}: {i}' for i, l in enumerate(order))}}})  # 0 is the category the others are compared with\nprint(smf.mnlogit('outcome ~ {terms(covs, factors)}', data=d).fit().summary())\n"
@@ -986,7 +994,7 @@ def regression_ordinal(ctx, slots, o):
         for c in covs[:3]:
             res.chart(predicted_shares(ctx, d, f, df, w, c, y_name, [ctx.vlabel(y_name, l) for l in levels], chances, n))
     res.table("Thresholds", [col("cut", "Between", "text"), col("b", "Estimate"), col("se", "Std. error")], [{"cut": f"{ctx.vlabel(y_name, levels[k])} | {ctx.vlabel(y_name, levels[k + 1])}", "b": f.beta[p + k], "se": se[p + k]} for k in range(K - 1)])
-    res.plain(plain_link(rows, ctx.short(y_name), d=d, leans=(f"tended to be higher on {ctx.short(y_name)}", f"tended to be lower on {ctx.short(y_name)}")))
+    res.plain(plain_link(rows, ctx.short(y_name), d=d, leans=(f"tended to be higher on {ctx.short(y_name)}", f"tended to be lower on {ctx.short(y_name)}"), whole=pm))
     res.sentence(fit_text + effects_sentence(d, rows, exp=o["link"] == "logit").replace("Significant predictors:", "Significant predictors of a higher category:" if o["link"] != "logit" else "Significant predictors of a higher category (change in the odds):"))
     res.code = ctx.code_intro([y_name] + covs + factors) + (
         f"from statsmodels.miscmodels.ordinal_model import OrderedModel\nd = df.dropna(subset={[y_name] + covs + factors!r})\n{large_units(df, covs)}"
