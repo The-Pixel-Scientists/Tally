@@ -20,7 +20,7 @@ MOST_TIMES = 12
 MOST_ROWS = 2_000_000
 ENOUGH = 5              # people, before the same ones coming back is more than chance
 # Who a row is about, said more strictly than WHO: a customer's orders or an employee's shifts are often meant to be counted one by one.
-_A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|child|animal|rat|mouse)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|ppt|subj|ptid)$", re.I)
+_A_PERSON = re.compile(r"(^|[^a-z])(participant|patient|pupil|student|subject|respondent|person|volunteer|child|animal|rat|mouse|plot|cage|cow|ewe|tree)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)|^(id|pid|ppt|subj|ptid|(pot|tank) ?(id|no|num|number|code))$", re.I)
 _ABOUT_THEM = re.compile(r"(^|[^a-z])(age|sex|gender|type|group|count|number of|score|status|notes?|comments?|feedback)([^a-z]|$)", re.I)
 _A_PLACE = re.compile(r"(^|[^a-z])(school|class|classroom|family|household|litter|pair|centre|center|site|clinic|hospital|ward|team|village|cluster|cage)( ?(id|no|num|number|code|ref|name))?([^a-z]|$)", re.I)
 A_TIME = re.compile(r"(^|[^a-z])(year|quarter|month|week|day|date|season|age)([^a-z]|$)", re.I)          # a year with four quarters is nobody who comes back

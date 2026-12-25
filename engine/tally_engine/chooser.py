@@ -342,6 +342,17 @@ def adds_up(v: dict) -> bool:
     return v["type"] == "number" and v.get("measure") == "scale" and amounts_to_add(f"{v['name']} {v.get('label') or ''}")
 
 
+_SPENT = re.compile(r"\b(duration|time( spent)?|hours|hrs|minutes|mins|logged|tracked)\b", re.I)
+_SPENT_ON = re.compile(r"\b(projects?|clients?|tasks?|activit(y|ies)|matters?|jobs?|work ?(package|type|stream)|cost cent(re|er)|budget code)\b", re.I)
+
+
+def time_spent(v: dict, by: dict) -> bool:
+    """Whether these are lengths of time by what they were spent on, as a
+    timesheet has them: added up they say more than their average does."""
+    said = lambda x: f"{x['name']} {x.get('label') or ''}".replace("_", " ")
+    return v["type"] == "number" and v.get("measure") == "scale" and bool(re.search(r"\b(hours|hrs|minutes|mins)\b", said(v), re.I) and _SPENT.search(said(v)) and _SPENT_ON.search(said(by)))
+
+
 def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
     """The decision table: the analyses that fit a goal and these variables,
     in the order a textbook gives them. count: see crowded."""
@@ -452,7 +463,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if by:
             if cat:
                 add("crosstabs", f"A table of each answer by {label(by[0])}, with percentages and a chi-square test.", {"rows": cat, "cols": by})
-            sums = [] if weighted else [n for n in num if adds_up(variables[n])]
+            sums = [] if weighted else [n for n in num if adds_up(variables[n]) or time_spent(variables[n], variables[by[0]])]
             if sums and alone:
                 out[0]["options"].update(total=True, order="total")
                 out[0]["title"] = "Totals and means"

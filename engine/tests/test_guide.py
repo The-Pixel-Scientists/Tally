@@ -683,3 +683,10 @@ def test_a_date_as_the_outcome_with_no_other_date(files):
     s = Study(files, pd.DataFrame({"born": pd.date_range("1980-01-01", periods=40, freq="90D"), "sex": ["F", "M"] * 20}))
     (c,) = chooser.cautions(files, s.meta, "predict", {"outcome": ["born"], "predictors": ["sex"]})
     assert c["kind"] == "dates_to_time" and "fix" not in c and "an average of dates says little" in c["text"]
+
+
+def test_time_spent_on_projects_is_added_up_and_other_durations_are_not(files):
+    s = Study(files, pd.DataFrame({"Duration (minutes)": np.random.default_rng(3).integers(5, 200, 60) + 0.5, "Project": ["Web", "Ads", "Admin"] * 20, "Ward": ["A", "B"] * 30}))
+    first = chooser.suggest_tried(files, s.meta, "describe", {"vars": ["Duration_minutes"], "by": ["Project"]})[0]
+    assert first["procedure"] == "means" and first["options"]["total"] is True
+    assert not any(x["options"].get("total") for x in chooser.suggest_tried(files, s.meta, "describe", {"vars": ["Duration_minutes"], "by": ["Ward"]}))
