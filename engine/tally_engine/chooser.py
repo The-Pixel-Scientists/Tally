@@ -238,6 +238,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
         if goal == "series":
             in_seasons(found, files, meta, slots)
+        if goal == "relate":
+            share_of_yes(found, files, meta, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
             return ranked(found)
         enough = threading.Event()
@@ -756,6 +758,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
                 numbered.append({"kind": "case_number", "variable": n, "text": said})
     if names and goal not in ("missing", "population", "plan") and (one := counted_up(files, meta)):
         return [one]                    # what is said of a handful of rows would be wrong of the many they stand for
+    if goal not in ("missing", "population", "series", "survival") and (one := several_in_a_cell(files, meta, roles, variables, slots)):
+        return [one]                    # as it is, every mix of answers is an answer of its own
     dates = [c for r in roles if r["id"] in DATED and goal != "missing" for n in dict.fromkeys(as_list(slots.get(r["id"]))) if (c := ungrouped(variables, n, r["id"] == "predictors"))]
     bands = []
     for v in (variables[n] for n in names if goal == "population"):
@@ -988,6 +992,34 @@ def number_as_groups(variables: dict[str, dict], name: str, goal: str, slots: di
     return out
 
 
+def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """Of two things that go together, the one answered yes or no is told for
+    each group of the other: 72% of High priority met the target, and not
+    21% of those that met it were High. Whichever was picked first."""
+    from .ticks import YES_NO
+
+    pair = list(dict.fromkeys(as_list(slots.get("vars"))))
+    if len(pair) != 2 or not found:
+        return
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+
+    def yes_or_no(n: str) -> bool:
+        v = variables.get(n) or {}
+        if (v.get("stats") or {}).get("distinct") != 2:
+            return False
+        said = v.get("values") or {}
+        words = said.values() if said else files.read_frame(meta, [n])[n].dropna().unique() if v["type"] == "text" else ()
+        return {str(w).strip().casefold() for w in words} in [{y, no} for y, no in YES_NO.items() if len(y) > 1]
+    try:
+        if not yes_or_no(pair[1]) or yes_or_no(pair[0]):
+            return
+    except Exception:       # noqa: BLE001 — the other way round is as true
+        return
+    for s in found:
+        if s["procedure"] in ("crosstabs", "bayes_crosstab") and s["slots"].get("rows") == pair[:1] and s["slots"].get("cols") == pair[1:]:
+            s["slots"] = {**s["slots"], "rows": pair[1:], "cols": pair[:1]}
+
+
 def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:
     """A season is 12 periods until someone says otherwise, which is right for
     months and wrong for days: the dates say what the periods are. And a short
@@ -1081,6 +1113,43 @@ def periods_left_out(files, meta: dict, variables: dict[str, dict], slots: dict)
 
 
 FEW_PERIODS = 4                 # fewer, and there is no series to speak of
+
+
+def several_in_a_cell(files, meta: dict, roles: list[dict], variables: dict[str, dict], slots: dict) -> dict | None:
+    """A question where people could tick several, kept as "R, SPSS" in one
+    cell as a form's download has it: one press gives each answer a variable
+    of its own, and the guide goes on with those."""
+    import copy
+
+    from . import ticks
+
+    for r in roles:
+        given = list(dict.fromkeys(as_list(slots.get(r["id"]))))
+        for n in given:
+            v = variables.get(n)
+            if not v or v["type"] != "text" or (v.get("stats") or {}).get("distinct", 0) < 4:
+                continue
+            try:
+                frame = files.read_frame(meta, [n])
+                cells = frame[n].dropna().astype(str).str.strip().value_counts()
+                cells = cells[cells.index != ""]
+                between = ticks.separator_in(list(cells.index), [int(x) for x in cells])
+                if between is None:
+                    continue
+                made = ticks.split_answers(copy.deepcopy(meta), frame, {"vars": [n]})
+                each = list(made["known"])
+                shown = next(c for c in cells.index if len(ticks.parts_of(c, between)) == 2)
+            except Exception:       # noqa: BLE001 — a caution must never stop the guide
+                continue
+            many = r.get("max") is None and r["id"] not in GROUP_ROLES
+            often = max(each, key=lambda x: made["df"][x].sum())
+            return {"kind": "several_in_a_cell", "variable": n,
+                    "text": f"{v.get('label') or n} is a question where people gave several answers, and each cell holds all of one person's, such as “{shown}”. As it is, every mix counts as an answer of its own. "
+                            + ("With a variable for each answer, Tally counts how many gave each." if many else
+                               f"With a variable for each answer you can go by one of them. Tally starts with the commonest, “{made['known'][often]['label']}”, and the others are under Variables."),
+                    "fix": {"op": "split_answers", "vars": [n]}, "fix_label": "Give each answer its own variable",
+                    "fills": {r["id"]: [x for g in given for x in (each if g == n else [g])] if many else [often if g == n else g for g in given]}}
+    return None
 
 
 def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[dict]:

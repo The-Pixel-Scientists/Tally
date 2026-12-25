@@ -403,6 +403,7 @@ const CAUTION_TITLES: Record<string, string> = {
   dates_to_time: msg('A date where a length of time is needed'),
   numbers_as_text: msg('Numbers stored as text'),
   ratings_as_words: msg('Ratings held as words'),
+  several_in_a_cell: msg('Several answers in one cell'),
   several_a_period: msg('More than one row for a period'),
   periods_left_out: msg('Some periods have no figure'),
   time_order: msg('Taken in file order'),
@@ -452,7 +453,7 @@ function Cautions({ goal, saidBelow = [] }: { goal: Goal; saidBelow?: string[] }
             ) : undefined
           }
         >
-          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_a_period', 'time_order'].includes(c.kind) && t('You can still go on.')}
+          <span lang={ENGINE_LANGUAGE}>{c.text}</span> {!['rows_for_times', 'several_in_a_cell', 'several_a_period', 'time_order'].includes(c.kind) && t('You can still go on.')}
         </Notice>
       ))}
       {change && file && (
