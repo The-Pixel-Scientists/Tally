@@ -613,13 +613,13 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real and not coded and (limit := past_limits([spell[i] for i in real_at], about, comma)) and ok + (past := sum(cases[i] for i in real_at if spell[i] in limit)) >= AMOUNTS * real:
                 most = sorted((i for i in real_at if spell[i] in limit), key=lambda i: -cases[i])
                 limited.append({"name": name, "note": ", ".join(f"{_show(spell[i])} read as {_show(limit[spell[i]][0])}" for i in most[:3]) + (" and so on" if len(most) > 3 else "") + f" ({_n(past, 'case')}, {100 * past / real:.0f}%)"})
+            elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at])) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * real and covered > ok:
+                like = next(spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None)
+                measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}"})
             elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None})):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 as_text.append({"name": name, "note": "every value is a number" if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
-            elif real >= 3 and (read := amounts.read([spell[i] for i in real_at])) and sum(cases[i] for i in real_at if spell[i] in read[0]) >= AMOUNTS * real:
-                like = next(spell[i] for i in real_at if spell[i] in read[0])
-                measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}"})
             else:
                 if own_words([spell[i] for i in real_at], [cases[i] for i in real_at]) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})

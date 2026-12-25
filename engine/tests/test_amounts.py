@@ -26,6 +26,7 @@ from tally_engine import amounts, chooser, datasets, quality, textfiles, transfo
     (["5'11\"", "6'", "5’ 4”"], [71, 72, 64], "inches"),
     (["11 st 4 lb", "9 stone", "12st 10lbs"], [158, 126, 178], "pounds"),
     (["12 kg", "9.5kg", "1,200 kg"], [12, 9.5, 1200], "kg"),
+    (["37.5", "40", "20", "16 hrs"], [37.5, 40, 20, 16], "hours"),                      # the ones with no unit are hours too
     (["5 stars", "1 star", "3 stars"], [5, 1, 3], "stars"),
     (["5m", "12m", "7.5m"], [5, 12, 7.5], "m"),
     (["−3 °C", "4 °C", "11.5 °C"], [-3, 4, 11.5], "°C"),
@@ -49,6 +50,8 @@ def test_an_amount_is_read_as_it_is_said(typed, numbers, unit):
     ["Week 1", "Week 2", "Week 3"],
     ["5 stars", "5 star"],                                      # one amount
     ["2 High Street", "7 Station Road", "9 Church Lane"],
+    ["30", "45", "1 hour"],                                     # those are minutes, and nothing says so
+    ["1", "2", "2 weeks", "3 days"],
     ["1 month", "10 days", "2 years"],                          # a month is no fixed number of days
 ])
 def test_what_is_no_amount_is_left_alone(typed):

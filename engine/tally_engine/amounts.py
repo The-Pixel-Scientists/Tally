@@ -16,6 +16,8 @@ import statistics
 LOOK = 200              # answers looked at first
 FEWEST = 3              # different amounts, below which a column is a few answers that begin with a number
 _N = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
+_USUAL = {"seconds", "minutes", "hours", "days", "weeks", "months", "years", "kg", "kgs", "g", "mg", "lb", "lbs", "cm", "mm", "m", "km", "miles", "ml", "l", "litres"}
+_BARE = re.compile(rf"^{_N}$")
 _CLOCK = re.compile(r"^(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)$")
 _MINUTES = re.compile(r"^(\d{1,3}):([0-5]\d(?:\.\d+)?)$")
 _SPAN = re.compile(_N + r"\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w|months?|mths?|years?|yrs?|y)(?![a-z])\.?(?:\s*(?:,|and|&)?\s*)", re.I)
@@ -128,6 +130,19 @@ def _one_unit(answers: list[str]):
     return by[key], said[key]
 
 
+def _with_bare(table: dict[str, float], unit: str, plain: list[str]) -> dict[str, float]:
+    """16 hrs beside 20, 37.5 and 40: the numbers with no unit are hours too
+    where the ones with it are of their size. Beside 30 and 45, 1 hour says
+    that those are minutes, and nothing is made of them."""
+    if not unit or unit.startswith("out of") or unit.lower() not in _USUAL:        # “1068 again” is a slip, and no unit
+        return table
+    bare = {a: _number(a) for a in plain if a not in table and _BARE.match(a)}
+    if len(bare) < 2 or not table or not all(min(bare.values()) / 2 <= v <= 2 * max(bare.values()) for v in table.values()):
+        return table
+    as_typed = lambda a: (m := re.search(_N, a)) is not None and _number(m[0]) == abs(table[a])
+    return {**table, **bare} if all(as_typed(a) for a in table) else table          # 1h 20m is 80 minutes, and no guide to a bare 40
+
+
 def read(answers) -> tuple[dict[str, float], str] | None:
     """The number each answer stands for, and the unit they are all in, or
     None. An answer that is not written as the rest are is left out."""
@@ -139,10 +154,11 @@ def read(answers) -> tuple[dict[str, float], str] | None:
         some = plain[:: len(plain) // LOOK]
         if (first := read(some)) is None or len(first[0]) < len(some) / 2:
             return None
-    found = [f for way in (_clock, _spans, _out_of, _money, _two_units, _one_unit) if (f := way(plain)) and len(set(f[0].values())) >= FEWEST]
+    found = [f for way in (_clock, _spans, _out_of, _money, _two_units, _one_unit) if (f := way(plain)) and len(set(_with_bare(*f, plain).values())) >= FEWEST]
     if not found:
         return None
     table, unit = max(found, key=lambda f: len(f[0]))
+    table = _with_bare(table, unit, plain)
     return {a: table[t] for a, t in held.items() if t in table}, unit
 
 
