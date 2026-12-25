@@ -41,6 +41,7 @@ reaches a route (guard below). The person's files are their own folder
     POST   /files/<id>/transform             Compute, Recode, Select cases ...
     POST   /files/<id>/syntax                what SPSS syntax would do, line by line; the change "syntax" does it
     POST   /files/<id>/answers               the different answers to a text question, to sort by hand; the change "sort_answers" keeps the sorting
+    GET    /files/<id>/later                 the open file this one is the same as, downloaded again later (later.py); the change "later" brings in what is new
     POST   /files/<id>/line-up               how another file's cases or variables would line up with these; the change "merge" adds them
     POST   /files/<id>/undo                  take back the last change, or {"to": a step's id} and all after it
     POST   /files/<id>/suggest               which analysis fits these variables
@@ -82,7 +83,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
+from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves
 from .datasets import (FILE_TYPES, OPENS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
                        read_in_pieces, read_sent, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -261,7 +262,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
             print(json.dumps({"severity": "ERROR", "message": f"[tally-engine] {type(e).__name__} on {request.method} {request.url.path} at {raised_at(e)}"}), flush=True)
             return JSONResponse({"error": "Something went wrong working that out. Try again; if it happens again, report it on the Tally issue tracker, saying what you were doing (never attach your data)."}, status_code=500)
 
-    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|line-up|answers|undo|check|download|codebook|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
+    HEAVY = re.compile(r"^/(uploads/[^/]+/finish|files/open|files/paste|files/[^/]+(/(transform|later|line-up|answers|undo|check|download|codebook|run|save|duplicate|output/replay|output/group|plugin/prepare))?)$")
 
     @app.middleware("http")
     async def tidy(request: Request, call_next):
@@ -576,8 +577,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         return await run_in_threadpool(lambda: {"file": summary(files.create("New file", cells.blank_file(), None, {"kind": "blank"}))})
 
     # ------------------------------------------------------------ one file
+    def told(steps: list | None) -> list[dict]:
+        """The steps as the page shows them: their settings (later.py) stay here."""
+        return [{k: v for k, v in s.items() if k != "o"} for s in steps or []]
+
     def describe(files: Files, meta: dict) -> dict:
-        return {**meta, "base": base_of_file(meta), "steps": meta.get("steps") or [], "earlier": meta.get("earlier") or [], "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
+        return {**meta, "base": base_of_file(meta), "steps": told(meta.get("steps")), "earlier": told(meta.get("earlier")), "can_undo": files.can_undo(meta["id"]), "unsaved": project.unsaved(files, meta)}
 
     @app.post("/files/{file_id}/save")
     async def save_project(file_id: str, request: Request):
@@ -823,6 +828,12 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         data = await body(request)
         return await run_in_threadpool(lambda: opentext.look(files, files.read_meta(file_id), data))
 
+    @app.get("/files/{file_id}/later")
+    async def later_of(file_id: str, request: Request):
+        """The open file this one is a later download of ({later: {id, name, here, new}}), or null."""
+        files = files_for(request)
+        return await run_in_threadpool(lambda: {"later": later.of(files, files.read_meta(file_id))})
+
     @app.post("/files/{file_id}/line-up")
     async def line_up(file_id: str, request: Request):
         """What adding another file would do ({other, how, answers, keys, ...}
@@ -919,7 +930,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if not item.get("procedure") or not isinstance(item.get("spec"), dict):
             raise Problem("This result does not say how it was made, so it cannot be run again.")
         started = time.monotonic()
-        result = stamp(run_procedure(item["procedure"], item["spec"], files, meta, keep=False), meta["name"])
+        result = stamp(run_procedure(item["procedure"], later.with_new_answers(item["spec"], item.get("reading"), meta), files, meta, keep=False), meta["name"])
         if not meta.get("within"):                  # a report for one group is held for its download, and never goes out of date
             fresh.note(files, meta, result)
         result["seconds"] = round(time.monotonic() - started, 2)

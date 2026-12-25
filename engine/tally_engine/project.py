@@ -48,7 +48,7 @@ import zipfile
 
 import pandas as pd
 
-from . import __version__, figures, fresh
+from . import __version__, figures, fresh, later
 from .datasets import BASES, MOST_EARLIER, UPLOAD_LIMIT, Files, Problem, clean_name, iso, new_id, raised_at
 from .readers import UNREADABLE
 from .saving import whole
@@ -203,7 +203,7 @@ def read_steps(given) -> list[dict]:
         if isinstance(s, dict) and isinstance(s.get("say"), str) and s["say"].strip():
             at = s.get("at")
             steps.append({"id": new_id()[:12], "op": str(s.get("op") or "change")[:40], "say": s["say"][:MOST_SAID], "at": at if isinstance(at, str) and len(at) <= 40 else "",
-                          **({"by": "assistant"} if s.get("by") == "assistant" else {})})
+                          **({"by": "assistant"} if s.get("by") == "assistant" else {}), **({"o": s["o"]} if isinstance(s.get("o"), dict) and len(json.dumps(s["o"])) <= later.KEPT else {})})
     return steps[-MOST_EARLIER:]
 
 

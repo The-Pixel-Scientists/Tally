@@ -14,6 +14,7 @@ import { ChangeMenu } from './ChangeMenu.tsx';
 import { CheckView, checkCount, useCheck } from './CheckView.tsx';
 import { DownloadMenu } from './DownloadMenu.tsx';
 import { DataGrid } from './DataGrid.tsx';
+import { LaterNote } from './LaterNote.tsx';
 import { SortAnswers } from './SortAnswers.tsx';
 import { useUnsavedSortings } from './sortDrafts.ts';
 import { StepsView } from './StepsView.tsx';
@@ -135,6 +136,7 @@ function OpenFile({ file }: { file: DataFile }) {
           ))}
         </Primitive.List>
       </WorkspaceHeader>
+      <LaterNote file={file} />
       <Primitive.Content value="cases" className="flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden">
         <DataGrid file={file} labels={labels} />
       </Primitive.Content>

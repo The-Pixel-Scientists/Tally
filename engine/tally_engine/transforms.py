@@ -17,7 +17,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import cells, duck, opentext, survey, syntax, textfiles, ticks, waves
+from . import cells, duck, later, opentext, survey, syntax, textfiles, ticks, waves
 from .datasets import BASES, MEASURES, MOST_MISSING, NAME_RE, Problem, apply_missing, clean_folder, clean_name, code_key, count_answers, missing_codes as missing_codes_of, missing_mask, name_and_label, safe_var_name, plain_letters
 from .expressions import FormulaError, evaluate, functions_used, mask as formula_mask, names_used, renamed
 from .procedures import MOST_COUNTED, design_of_file
@@ -526,7 +526,7 @@ def bins(meta, df, o):
         labels[str(i + 1)] = f"{f(hi)} or less" if np.isinf(lo) else f"More than {f(lo)}" if np.isinf(hi) else f"More than {f(lo)}, up to {f(hi)}"
     out = df.copy()
     out[name] = codes
-    return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal"}}, "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
+    return {"df": out, "known": {name: {"label": f"{var.get('label') or n} (banded)", "values": labels, "measure": "ordinal"}}, "cuts": [float(c) for c in edges[1:-1]], "say": f"{name} made with {_plural(len(edges) - 1, 'band')}.{said}"}
 
 
 def _decimals(cuts: list[float], x: pd.Series, least: int) -> int:
@@ -1694,7 +1694,7 @@ def narrow_change(files, meta: dict, op: str, o: dict, by: str | None = None) ->
     if not changed:
         return None
     say = res.get("say", "Done.")
-    work = files.save_columns(work, out[changed], known=res.get("known"), step={"op": op, "say": say, "by": by})
+    work = files.save_columns(work, out[changed], known=res.get("known"), step={"op": op, "say": say, "by": by, "o": later.told(op, o, df, res)})
     return {"say": say, "meta": work}
 
 
@@ -1702,7 +1702,7 @@ def apply(files, file_id: str, op: str, o: dict, by: str | None = None) -> dict:
     """Run one change on a file and save it. Returns {"meta", "say"} and,
     when the change made another file, {"new_file": its summary}.
     by: who asked, when it was not the person ("assistant"), kept on the step."""
-    if op not in OPS:
+    if op not in OPS and op != "later":
         raise Problem("There is no such change.", 404)
     with files.changing(file_id):       # one change at a time, each on what the last one left
         return _apply(files, file_id, op, o, by)
@@ -1719,6 +1719,9 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
         narrow = narrow_change(files, meta, op, o, by)
         if narrow is not None:
             return narrow
+    if op == "later":
+        res = later.bring(files, meta, files.read_meta(str(o.get("other") or "")))
+        return {"say": res["say"], "meta": files.save(meta, res["df"], known=res["known"], step={"op": op, "say": res["say"], "by": by})}
     other_meta = files.read_meta(str(o.get("other") or "")) if op == "merge" else None
     way = duck.choose(op, meta, o, other_meta)          # a big file may go to the DuckDB add-on (duck.py)
     df = files.read_frame(meta) if needs_data and way != "duckdb" else None
@@ -1739,7 +1742,7 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
         out["new_file"] = {"id": made["id"], "name": made["name"]}
         out["meta"] = meta
         return out
-    step = {"op": op, "say": out["say"], "by": by}
+    step = {"op": op, "say": out["say"], "by": by, "o": later.told(op, o, df, res)}
     if "pieces" in res:
         try:
             meta = files.save_pieces(meta, *res["pieces"], known=res.get("known"), step=step)

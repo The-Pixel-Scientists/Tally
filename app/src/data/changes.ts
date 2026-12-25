@@ -557,4 +557,7 @@ export function needs(field: Field, v: Values): string | null {
 }
 
 /** What has a place in the menu but no entry in changes.ts. */
+/** The file to add from when that dialog next opens for a file, by the file's id. */
+export const nextToAdd = new Map<string, string>();
+
 export const OWN = { sort: msg('Sort open-text answers'), add: msg('Add cases or variables from another file'), syntax: msg('Use SPSS syntax') } as const;

@@ -444,6 +444,16 @@ export interface LineUp {
   notes: string[];
   /** How many cases the file will have. */
   rows: number;
+  /** The other file is this one downloaded again later: the cases both have, those that are new, and those with another answer now. */
+  later?: { here: number; new: number; changed: number };
+}
+
+/** The open file that another is a later download of. */
+export interface LaterOf {
+  id: string;
+  name: string;
+  here: number;
+  new: number;
 }
 
 /** A variable the two files hold differently: other words for the question, another label on the same code, or another spelling of an answer. */

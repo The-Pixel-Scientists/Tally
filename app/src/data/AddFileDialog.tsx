@@ -12,6 +12,7 @@ import { useStore } from '../app/store.tsx';
 import { SlotPicker } from '../analyse/SlotPicker.tsx';
 import type { DataFile, LineUp, LineUpAsk } from '../engine/types.ts';
 import { Button } from '../fairfold/Button.tsx';
+import { nextToAdd } from './changes.ts';
 import { Dialog } from '../fairfold/dialog/Dialog.tsx';
 import { msg, plural, t, tr } from '../i18n/index.ts';
 import { useRefused } from '../ui/Refused.tsx';
@@ -36,7 +37,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const id = useId();
   const others = files.filter((f) => f.id !== file.id);
   const [other, setOther] = useState('');
-  const [how, setHow] = useState<'add_cases' | 'add_variables'>('add_cases');
+  const [how, setHow] = useState<'add_cases' | 'add_variables' | 'later'>('add_cases');
   const [mark, setMark] = useState('wave');
   const [here, setHere] = useState(file.name);
   const [there, setThere] = useState('');
@@ -45,15 +46,18 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [look, setLook] = useState<{ of: string; found?: LineUp; problem?: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [offered, setOffered] = useState(false); // to bring in only what is new
 
   const chosen = others.find((f) => f.id === other);
   const marked = file.variables.some((v) => v.name.toLowerCase() === mark.trim().toLowerCase());
   const body =
     how === 'add_cases'
       ? { other, how, answers, ...(mark.trim() ? { mark: mark.trim(), here: here.trim(), there: there.trim() } : {}) }
+      : how === 'later'
+        ? { other, how }
       : { other, how, keys, ...(ending.trim() ? { ending: ending.trim() } : {}) };
   const sent = JSON.stringify(body);
-  const enough = other !== '' && (how === 'add_cases' || keys.length > 0);
+  const enough = other !== '' && (how !== 'add_variables' || keys.length > 0);
   const current = look?.of === sent ? look : null;
   const asks = how === 'add_cases' && enough ? (look?.found?.asks ?? []) : [];
   const open = asks.filter((a) => a.must && !a.options.includes(answers[a.var] as never));
@@ -79,7 +83,15 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     let stale = false;
     const timer = setTimeout(() => {
       engine.lineUp(file.id, JSON.parse(sent) as Record<string, unknown>).then(
-        (found) => !stale && setLook({ of: sent, found }),
+        (found) => {
+          if (stale) return;
+          setLook({ of: sent, found });
+          // Found to be these cases again, with more: that is what it is for, unless the person says otherwise.
+          if (found.later && how === 'add_cases' && !offered) {
+            setOffered(true);
+            setHow('later');
+          }
+        },
         (error: unknown) => !stale && setLook({ of: sent, problem: error instanceof Error ? error.message : t('The files could not be compared.') }),
       );
     }, PAUSE);
@@ -87,14 +99,24 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
       stale = true;
       clearTimeout(timer);
     };
-  }, [engine, file.id, sent, enough]);
+  }, [engine, file.id, sent, enough, how, offered]);
 
   function choose(next: string, name = others.find((f) => f.id === next)?.name ?? '') {
     setOther(next);
     setAnswers({});
+    setOffered(false);
+    if (how === 'later') setHow('add_cases');
     setLook(null);
     setThere(name);
   }
+
+  // Come from the file to add from, which says it is this one again.
+  useEffect(() => {
+    const next = nextToAdd.get(file.id);
+    nextToAdd.delete(file.id);
+    if (next) choose(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // A file opened while this is up is one to add from: this file stays, and the new one is chosen.
   useEffect(() => {
@@ -114,7 +136,7 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
     if (!ready) return refuse();
     if (saving) return;
     setSaving(true);
-    const ok = await transform({ op: 'merge', ...body });
+    const ok = await transform(how === 'later' ? { op: 'later', other } : { op: 'merge', ...body });
     setSaving(false);
     if (ok) onClose();
   }
@@ -160,10 +182,11 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
             {!other && openAnother}
             <fieldset className="grid gap-2">
               <legend className="mb-1 text-sm font-semibold">{t('Add')}</legend>
+              {offered && <Way name={id} on={how === 'later'} choose={() => setHow('later')} label={t('Only what is new in it')} hint={t('It is this file, downloaded again later. What you have done here is done to the new cases too.')} />}
               <Way name={id} on={how === 'add_cases'} choose={() => setHow('add_cases')} label={t('Its cases, below these')} hint={t('Other people asked the same questions, such as a new wave.')} />
               <Way name={id} on={how === 'add_variables'} choose={() => setHow('add_variables')} label={t('Its variables, beside these')} hint={t('More about the same people. Each case here gets the values of the case there with the same key.')} />
             </fieldset>
-            {how === 'add_cases' ? (
+            {how === 'later' ? null : how === 'add_cases' ? (
               <fieldset className="grid gap-3">
                 <legend className="mb-1 text-sm font-semibold">{t('Telling the two apart')}</legend>
                 <div className="grid gap-3 sm:grid-cols-3">
@@ -211,6 +234,13 @@ export function AddFileDialog({ file, onClose }: { file: DataFile; onClose: () =
                 <>
                   <h3 className="font-semibold">{t('What will happen')}</h3>
                   <ul className="grid list-disc gap-1 pl-5">
+                    {how === 'later' && current.found.later && (
+                      <li>
+                        {current.found.later.new === 0
+                          ? t('It has no new cases.')
+                          : plural(current.found.later.new, '{n} new case is added below the {here} that are here already, and the file will have {total}.', '{n} new cases are added below the {here} that are here already, and the file will have {total}.', { here: current.found.later.here.toLocaleString(), total: current.found.rows.toLocaleString() })}
+                      </li>
+                    )}
                     {how === 'add_cases' && (
                       <li>
                         {plural(chosen.rows, '{n} case is added, and the file will have {total}.', '{n} cases are added, and the file will have {total}.', { total: current.found.rows.toLocaleString() })}{' '}
