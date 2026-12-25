@@ -81,11 +81,29 @@ def shared_out(d: pd.DataFrame, names: list[str]) -> bool:
     return len(names) > 1 and len(x) > 0 and bool(np.isfinite(x).all() and (x >= 0).all()) and any(np.abs(x.sum(axis=1) - whole).max() <= 0.01 * whole * max(1.0, len(names) / 3) for whole in (100, 1))
 
 
+def answers_down(d: pd.DataFrame, names: list[str]) -> bool:
+    """Percentages of each column that share it out, as a published table of
+    a survey has them: 35 of 100 women very concerned, 41 fairly, and so on."""
+    x = d[names].to_numpy(dtype="float64")
+    if len(x) < 3 or not np.isfinite(x).all() or (x < 0).any() or x.max() == 1:
+        return False
+    whole = 100 if x.max() > 1 else 1
+    rounded = 1.5 if whole == 100 and (x == np.round(x)).all() else 0.3
+    return bool(np.abs(x.sum(axis=0) - whole).max() <= rounded * whole / 100 + 1e-9)
+
+
 def _as_filed(ctx, by: str, values: pd.Series) -> list:
     """The names down the side of a table with a row for each, in the order
     somebody put them in, unless they have one of their own, as months do."""
     kinds = list(values.dropna().unique())
     return kinds if ctx.var(by)["type"] == "text" and len(kinds) > 2 and in_order([str(k) for k in kinds]) is None else ctx.levels(by, values)
+
+
+def _decimals(values: list[float], label: str) -> int:
+    """How many places what is added up needs: 372.5 days off sick, and £372.50."""
+    if all(float(v).is_integer() for v in values):
+        return 0
+    return 1 if not re.search(r"[£$€¥]", label) and all(abs(10 * v - round(10 * v)) < 1e-6 for v in values) else 2
 
 
 def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
@@ -131,11 +149,18 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
     places, own = (0 if np.nanmax(np.abs(x - np.round(x))) < 1e-9 else 1 if whole else 2 for x in (figures, figures[:, at]))
     say = lambda v: f"{fmt_num(v, own)}{'%' if unit == '%' else ''}"
     low, high = (df.loc[df[names[at]].idxmin()], df.loc[df[names[at]].idxmax()])
+    down = not whole and answers_down(df, names)
+    if down:
+        apart = df[names].max(axis=1) - df[names].min(axis=1)
+        widest = df.loc[apart.idxmax()]
+        line = widest[names].to_numpy(dtype="float64")
+        percent, answer = lambda v: f"{fmt_num(v * (100 if figures.sum(axis=0).max() < 2 else 1), places if unit == '%' else 0)}%", ctx.vlabel(by, widest[by])
+        gap = f"{percent(line.max())} for {series[int(line.argmax())]} against {percent(line.min())} for {series[int(line.argmin())]}" if line.max() > line.min() else ""
     if rated:
         scale = 1 if float(np.nansum(figures[0])) > 2 else 100
         items = [(ctx.vlabel(by, g), [float(v) * scale for v in line]) for g, line in zip(df[by], df[steps].to_numpy(dtype="float64"))]
         lean = sorted(((sum(v[upper]), n) for n, v in items), reverse=True)
-    res.plain(f"Each {ctx.short(by)} is a single case, so there is nothing to average or test. " + (
+    res.plain((f"The widest gap is at “{answer}”: {gap}." if gap else f"The answers are the same for {in_a_line(series)}.") if down else f"Each {ctx.short(by)} is a single case, so there is nothing to average or test. " + (
         f"“{lean[0][1]}” had the most answers of {' or '.join(f'“{s}”' for s in order.steps[upper])} ({fmt_num(lean[0][0], 0)}%) and “{lean[-1][1]}” the fewest ({fmt_num(lean[-1][0], 0)}%)." if rated and lean[0][0] > lean[-1][0] else
         f"They differ most on “{series[at]}”: {say(low[names[at]])} for “{ctx.vlabel(by, low[by])}” and {say(high[names[at]])} for “{ctx.vlabel(by, high[by])}”." if gaps[at] > 0 else "They are all the same."))
     if o["chart"]:
@@ -147,7 +172,7 @@ def _side_by_side(ctx, res: Result, names: list[str], by: str, o: dict) -> bool:
             along = not whole and len(rows) > 3 and calendar([str(v) for v in labels])          # a month after a month is a line
             res.chart(told(line_chart(title, labels, lines, y_label=unit, decimals=places) if along else
                            bar_chart(title, labels, lines, y_label="%" if whole else unit, stacked=whole, percent_stack=whole, horizontal=max(len(x) for x in labels) > 18 or len(labels) > 8, suffix="%" if unit == "%" else "", decimals=places),
-                           headline=f"{series[at]} ran from {say(low[names[at]])} for “{ctx.vlabel(by, low[by])}” to {say(high[names[at]])} for “{ctx.vlabel(by, high[by])}”" if gaps[at] > 0 else "The figures are the same for all",
+                           headline=(f"“{answer}”: {gap}" if gap else "The answers are the same for all") if down else f"{series[at]} ran from {say(low[names[at]])} for “{ctx.vlabel(by, low[by])}” to {say(high[names[at]])} for “{ctx.vlabel(by, high[by])}”" if gaps[at] > 0 else "The figures are the same for all",
                            description=f"{'Bars split into' if whole else 'A line each for' if along else 'Bars side by side for'} {in_a_line(series)}, over the {len(rows)} cases of {ctx.short(by)}.", n=len(rows)))
     return True
 
@@ -157,7 +182,7 @@ def _added_up(ctx, res: Result, rows: list[dict], names: list[str], by: str, sho
     each comes to, and of two, how far the second is from the first."""
     keys, labels = [f"v{i}" for i in range(len(names))], [r["g0"] for r in rows]
     sums = [math.fsum(r[k] for r in rows if r[k] is not None) for k in keys]
-    places = 0 if all(float(r[k]).is_integer() for r in rows for k in keys if r[k] is not None) else 2
+    places = _decimals([r[k] for r in rows for k in keys if r[k] is not None], short[0])
     total = {"g0": "Total", **dict(zip(keys, sums)), "_total": True}
     cols = [col("g0", ctx.short(by), "text")] + [col(k, s, "auto") for k, s in zip(keys, short)]
     pair = len(names) == 2
@@ -279,7 +304,7 @@ def means(ctx, slots, o):
             fig = lambda x: fmt_num(x, 0)
         if o["total"] and shown:
             most, least = max(shown, key=lambda r: r["sum"]), min(shown, key=lambda r: r["sum"])
-            places = 0 if all(float(r["sum"]).is_integer() for r in shown) else 2
+            places = _decimals([r["sum"] for r in shown], ctx.label(name))
             of = lambda r: f"{fmt_num(r['sum'], places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
             res.plain(f"Added together, {ctx.short(name)} comes to {fmt_num(whole, places)} over {fmt_n(tot['n'])} cases." + (f" The most is from {whose(most)} ({of(most)}) and the least from {whose(least)} ({of(least)})." if most["sum"] > least["sum"] else ""))
         if steps:

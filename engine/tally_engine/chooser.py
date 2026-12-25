@@ -339,7 +339,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         if goal in ("describe", "repeated"):
             put_in_order(found, files, meta, slots, "vars" if goal == "describe" else "measures")
         if goal == "repeated":
-            each_added_up(found, meta, slots)
+            if not as_list(slots.get("groups")) and not answers_in_columns(found, files, meta, list(dict.fromkeys(as_list(slots.get("measures"))))):
+                each_added_up(found, meta, slots)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if goal in ("relate", "groups", "describe"):
@@ -1014,8 +1015,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
     if any(c["kind"] != "few_cases" for c in out):
         return out + empty              # what is wrong has been said, and in plainer words than a refusal
     told: list[dict] = []
-    if goal == "repeated":                  # a budget with a line for each thing, however few, has no test to be uncertain
-        each_added_up(told, meta, slots)
+    if goal == "repeated" and not as_list(slots.get("groups")) and not answers_in_columns(told, files, meta, list(dict.fromkeys(as_list(slots.get("measures"))))):
+        each_added_up(told, meta, slots)                  # a budget with a line for each thing, however few, has no test to be uncertain
     if told:
         return [c for c in out if c["kind"] != "few_cases"]
     first = next(iter(fitting(meta, goal, slots)), None)
@@ -1400,9 +1401,15 @@ def born(variables: dict[str, dict], v: dict) -> dict | None:
     try:
         first, last = day(v, "min"), day(v, "max")
         other = dates[0] if len(dates) == 1 and day(dates[0], "min") >= last and dates[0]["stats"].get("valid", 0) >= 0.95 * v["stats"].get("valid", 0) else None
-        upto = day(other, "max") if other else today
+        upto = day(other, "max") if other else day(dates[0], "max") if len(dates) == 1 and (today.year - first.year) < 5 else today
     except (KeyError, TypeError, ValueError):
         return None
+    if len(dates) == 1 and upto.year - first.year < 5 and day(dates[0], "max") > last and (upto - first).days > 60:         # babies, seen when they were months old
+        into = next(x for x in ("Age_months", *(f"Age_months{i}" for i in range(2, 10_000))) if x.lower() not in {n.lower() for n in variables})
+        at = dates[0].get("label") or dates[0]["name"]
+        return {"kind": "date_of_birth", "variable": v["name"], "becomes": into,
+                "text": f"{v.get('label') or v['name']} is a date of birth. Work out how many months old each one was, and that can be described, compared and set against anything else.",
+                "fix": {"op": "time_between", "start": v["name"], "end": dates[0]["name"], "unit": "months", "open": "leave", "into": into}, "fix_label": f"Work out ages in months at {at}"}
     if not 5 <= upto.year - first.year <= 130 or last > today:          # when a baby was born, or dates that are something else
         return None
     label, taken = v.get("label") or v["name"], {n.lower() for n in variables}
@@ -1903,6 +1910,21 @@ def parts_of_a_whole(found: list[dict], files, meta: dict, slots: dict) -> None:
                      "slots": {**first["slots"], "vars": parts}, "options": {**first["options"], "parts": True}})
 
 
+def answers_in_columns(found: list[dict], files, meta: dict, names: list[str]) -> bool:
+    """A published table of a survey, with a column for men and one for women
+    and the answers down the side: each column is shared out between them, so
+    its average is the same whatever anybody said."""
+    from .procedures.compare import answers_down
+
+    variables, rows = {v["name"]: v for v in meta.get("variables", [])}, int(meta.get("rows") or 0)
+    called = next((v for v in variables.values() if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == rows), None)
+    if not called or not 2 <= len(names) <= 8 or not 3 <= rows <= 20 or design_of_file(meta)["weight"] or any(n not in variables or variables[n]["type"] != "number" for n in names) or not answers_down(files.read_frame(meta, names), names):
+        return False
+    found.insert(0, {"procedure": "means", "title": load_all()["means"].title, "why": "Each column is shared out between the answers down the side, so this sets the columns beside each other, answer by answer.", "best": False,
+                     "slots": {"vars": names, "by": [called["name"]]}, "options": {"order": "coded"}})
+    return True
+
+
 def one_row_each(found: list[dict], files, meta: dict, slots: dict) -> None:
     """A row for each thing: months are set side by side as they come and not
     from the most to the least, and percentages that share each row out
@@ -1921,7 +1943,7 @@ def one_row_each(found: list[dict], files, meta: dict, slots: dict) -> None:
             if beside and variables[by[0]]["type"] != "text" or len(words) > 2 and in_order(tuple(words)):
                 beside.update(why=beside["why"].replace("from the most to the least", "in their order"), options={**beside["options"], "order": "coded"})
             return
-        if len(names) < 3 or design_of_file(meta)["weight"] or any(variables[n]["type"] != "number" for n in names) or any(s["procedure"] == "means" for s in found):
+        if answers_in_columns(found, files, meta, names) or len(names) < 3 or design_of_file(meta)["weight"] or any(variables[n]["type"] != "number" for n in names) or any(s["procedure"] == "means" for s in found):
             return
         called = next((v["name"] for v in variables.values() if v["type"] == "text" and (v.get("stats") or {}).get("distinct") == meta["rows"]), None)
         if not called or not shared_out(files.read_frame(meta, names), names):

@@ -40,7 +40,7 @@ from .ticks import columns_of_ticks, columns_of_yes_and_no, separator_in, so_man
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 30
+RULES = 31
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -183,6 +183,7 @@ def as_amounts(series: pd.Series, label: str = "") -> tuple[pd.Series, str] | No
 
 
 _LIMIT = re.compile(r"^(<=?|>=?|≤|≥|less than|under|below|more than|over|above)\s*(\S.*)$|^(\S.*?)\s*(\+|(?:or|and) (?:more|over|above|older))$", re.I)
+_A_P_VALUE = re.compile(r"(^|[^a-z])(p|q|p[ .-]?adj(usted)?|adj(usted)?[ .-]?p|[pq][ .-]?val(ue)?s?|fdr|sig(nificance)?)($|[^a-z])", re.I)
 _TOO_LITTLE = re.compile(r"n\.?d\.?|not detect(ed|able)|non-?\s?detect(ed|able)?|undetect(ed|able)|[<≤]?\s?(lod|loq|mdl|lloq)|bdl|bql|bloq|blq|trace|below (the )?(limit of )?(detection|quantification)( limit)?|below (the )?(lod|loq|mdl|limit)", re.I)
 _RAIN = re.compile(r"\b(rain|snow|precip|ppt|mm)", re.I)              # tr is a trace of it
 _TOO_MANY = re.compile(r"tntc|too numerous( to count)?|too many( to count)?|confluent( growth)?|[>≥]\s?(uloq|loq)|above (the )?(range|limit|scale)|over ?range|off (the )?scale", re.I)
@@ -209,7 +210,7 @@ def past_limits(answers, label: str, comma: bool | None = None) -> dict[str, tup
             low = bool(m[1]) and m[1].lower() in ("<", "<=", "≤", "less than", "under", "below")
             out[a] = (at / 2 if low and at > 0 and not OF_AGE.search(label) else at, low)
     figures = {x for a in answers if (x := _as_number(a, comma)) is not None}
-    if len(figures) < (3 if not out and any(x != int(x) for x in figures) else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
+    if len(figures) < (3 if not out and any(x != int(x) for x in figures) or _A_P_VALUE.search(label.replace("_", " ")) and max(figures, default=2) <= 1 else MANY):            # trace beside 0.4 and 12.6 is rain; beside 1, 2 and 3 it is a test strip
         return {}
     for words, low in ((_TOO_LITTLE, True), (_TOO_MANY, False)):            # a laboratory's own words for past the limit
         if said := [a for a in answers if a not in out and (words.fullmatch(str(a).strip()) and (len(str(a).strip()) > 2 or out) or low and text_key(a) == "tr" and _RAIN.search(label))]:

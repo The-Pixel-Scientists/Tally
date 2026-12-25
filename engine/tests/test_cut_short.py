@@ -56,3 +56,19 @@ def test_money_out_in_brackets_opens_as_a_number(tmp_path):
     path.write_text('Line,Left\nStaff,"1,600"\nTravel,"(1,650)"\nIT,900\nRent,0\n', encoding="utf-8")
     df = read_upload(str(path), "budget.csv")[0]
     assert df["Left"].tolist() == [1600.0, -1650.0, 900.0, 0.0]
+
+
+def test_centiles_are_in_order():
+    assert in_order(("25th", "0.4th", "91st", "9th", "75th", "50th")).steps == ("0.4th", "9th", "25th", "50th", "75th", "91st")
+
+
+def test_a_row_of_units_over_a_sensor_that_failed_now_and_then(tmp_path):
+    path = tmp_path / "log.csv"
+    path.write_text("Time,Temp,CO2\n,°C,ppm\n" + "".join(f"{i:02}:00,{19 + i / 10},{'ERR' if i == 7 else 400 + i}\n" for i in range(20)), encoding="utf-8")
+    df, known, _ = read_upload(str(path), "log.csv")
+    assert len(df) == 20 and known["Temp"]["label"] == "Temp (°C)" and known["CO2"]["label"] == "CO2 (ppm)"
+
+
+def test_p_values_are_numbers_however_few():
+    given = ["<0.001", "0.03", "0.2", "0.8", "0.04"]
+    assert quality.past_limits(given, "padj")["<0.001"] == (0.0005, True) and quality.past_limits(given, "p-value") and not quality.past_limits(given, "Dose")

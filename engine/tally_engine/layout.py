@@ -225,9 +225,12 @@ def _word(c) -> bool:
     return isinstance(c, str) and not blank(c) and number(c) is None
 
 
-def _measured(cells: list) -> bool:
-    """Figures, some of them with a mark beside them or in their place: 110.3* and ---."""
+def _measured(cells: list, most: bool = False) -> bool:
+    """Figures, some of them with a mark beside them or in their place: 110.3* and ---.
+    most: nearly all will do, as a sensor writes ERR now and then."""
     plain = sum(number(c) is not None for c in cells)
+    if most and plain >= max(5, 0.8 * len(cells)):
+        return True
     return plain == len(cells) or plain >= 2 and 2 * plain >= len(cells) and all(number(c) is not None or isinstance(c, str) and published.A_MARK.fullmatch(c.strip()) for c in cells)
 
 
@@ -244,7 +247,7 @@ def _other_headings(heads: list, rows: list[list], first: int) -> tuple[set[int]
     given = {j: rows[0][j].strip() for j in range(1, width) if _word(rows[0][j])}
     if given and not blank(rows[1][0]) and (blank(rows[0][0]) or str(rows[0][0]).strip().casefold() in ("unit", "units")) and sum(not blank(c) for c in rows[0][1:]) == len(given):
         under = {j: [r[j] for r in rows[1:200] if not blank(r[j])] for j in given}
-        if all(_A_UNIT.fullmatch(u) and len(under[j]) >= 2 and not blank(heads[j]) and _measured(under[j]) for j, u in given.items()):
+        if all(_A_UNIT.fullmatch(u) and len(under[j]) >= 2 and not blank(heads[j]) and _measured(under[j], most=True) for j, u in given.items()):
             gone.add(0)
             units = {j: u.strip("()[] ") for j, u in given.items()}
             notes.append(f"Row {first:,} gives the units, so it is not counted as a case. They are in the labels.")

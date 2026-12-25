@@ -1036,3 +1036,12 @@ def test_no_name_is_given_to_two_patterns():
         named = [t.id for x in ast.parse(f.read_text(encoding="utf-8")).body if isinstance(x, ast.Assign) for y in x.targets for t in (y.elts if isinstance(y, ast.Tuple) else [y]) if isinstance(t, ast.Name)]
         twice = {n for n in named if named.count(n) > 1 and n.isupper()}
         assert not twice, f"{f.name}: {twice}"
+
+
+def test_a_baby_s_age_is_in_months(files):
+    born = pd.date_range("2022-01-01", periods=40, freq="17D").repeat(3)
+    s = Study(files, pd.DataFrame({"DOB": born, "Date measured": born + pd.to_timedelta(np.tile([60, 120, 180], 40), unit="D"), "Weight": np.tile([4.5, 5.9, 7.3], 40)}))
+    (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["DOB", "Weight"]})
+    assert one["kind"] == "date_of_birth" and one["fix"]["unit"] == "months"
+    got = transforms.OPS["time_between"](s.meta, s.files.read_frame(s.meta), one["fix"])["df"][one["becomes"]]
+    assert got.min() == pytest.approx(1.97, abs=0.01) and got.max() == pytest.approx(5.91, abs=0.01)

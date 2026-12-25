@@ -554,6 +554,9 @@ def _in_turn(words: list[str]) -> dict[str, float] | None:
     parts = {w: re.match(r"^([a-z]+\s?)(\d{1,2})([a-e])?$", p) for w, p in plain.items()}
     if all(parts.values()) and len({m[1] for m in parts.values()}) == 1 and len({bool(m[3]) for m in parts.values()}) == 2:
         return {w: float(m[2]) + " abcde".index(m[3] or " ") / 10 for w, m in parts.items()}
+    places = {w: re.fullmatch(r"(\d{1,2}(?:\.\d)?)\s?(?:st|nd|rd|th)?(?: (?:per)?centile)?", p) for w, p in plain.items()}
+    if len(words) > 2 and all(places.values()) and sum(m[0] != m[1] for m in places.values()) > len(words) / 2:
+        return {w: float(m[1]) for w, m in places.items()}               # the 0.4th, 9th and 25th centile
     led = {w: _LED.match(p) for w, p in plain.items()}
     return {w: float(m[1]) for w, m in led.items()} if all(led.values()) else None
 
