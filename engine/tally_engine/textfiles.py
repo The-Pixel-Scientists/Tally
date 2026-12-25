@@ -62,11 +62,15 @@ def short_codes(name: str, answers) -> bool:
     return bool(answers) and fit >= 0.9 * len(answers) and (len(answers) >= 5 or bool(_COUNTRY.search(str(name))))
 
 
-def padded(answers: pd.Series) -> bool:
+_A_CODE = re.compile(r"(^|[^a-z])(codes?|fips|zip|postcodes?|ident(ifier)?)($|[^a-z])", re.I)
+
+
+def padded(answers: pd.Series, heading="") -> bool:
     """Codes written to one length with noughts in front, such as the student
     number 001234 or the American postcode 02139: read as numbers they would
-    lose the noughts. Not for one to three figures, where 07 is as likely an age."""
-    if len(answers) < 2 or not re.fullmatch(r"[0-9]{4,}", str(answers.iloc[0]).strip()):         # most columns, told by one answer
+    lose the noughts. Not for one to three figures, where 07 is as likely an
+    age, unless the heading says that it is a code: 01, 02 and 10 under Site code."""
+    if len(answers) < 2 or not re.fullmatch(r"[0-9]{2,}" if _A_CODE.search(str(heading)) else r"[0-9]{4,}", str(answers.iloc[0]).strip()):         # most columns, told by one answer
         return False
     said = answers.astype(str).str.strip()
     return bool(said.str.startswith("0").any()) and bool(said.str.fullmatch(r"[0-9]+").all()) and said.str.len().nunique() == 1 and said.nunique() > 1
@@ -728,17 +732,18 @@ class Table:
         """Those of these columns of numbers that may be codes with noughts
         in front. The first rows give the length they are all written to, and
         a number too small for it, on any row, has a nought in front."""
-        whole = [c for c in read if read[c].notna().any() and read[c].min() >= 0 and read[c].max() >= 10]
+        whole = [c for c in read if read[c].notna().any() and read[c].min() >= 0 and (read[c].max() >= 10 or _A_CODE.search(str(c)))]
         if not whole:
             return []
         first, out = self._pass(whole, dtype=str, nrows=PEEK), []
         for c in whole:
             one = next((v for v in first[c].dropna() if v.strip() and v not in BLANKS + NONE), "0000")
-            if len(one.strip()) < 4:
+            least = 2 if _A_CODE.search(str(c)) else 4
+            if len(one.strip()) < least:
                 continue
             said = first[c][~first[c].isin(BLANKS + NONE)].dropna().str.strip()
             long = said[said.ne("")].str.len().unique()
-            if len(long) == 0 or len(long) == 1 and long[0] >= 4 and read[c].max() < 10.0 ** long[0] and read[c].min() < 10.0 ** (long[0] - 1):
+            if len(long) == 0 or len(long) == 1 and long[0] >= least and read[c].max() < 10.0 ** long[0] and read[c].min() < 10.0 ** (long[0] - 1):
                 out.append(c)
         return out
 
@@ -767,7 +772,7 @@ class Table:
             elif pd.api.types.is_numeric_dtype(s.dtype) and not pd.api.types.is_bool_dtype(s.dtype) and len(s) and s.abs().max() >= WHOLE:
                 long.append(col)
             else:
-                if s is not df[col] and not pd.api.types.is_numeric_dtype(s.dtype) and padded(s.dropna()):
+                if s is not df[col] and not pd.api.types.is_numeric_dtype(s.dtype) and padded(s.dropna(), col):
                     noughts.append(col)
                     s = s.str.strip()
                 df[col] = s
@@ -776,7 +781,7 @@ class Table:
             text = self._pass(again + long + coded, dtype=str)
             for col in coded:
                 said = text[col].mask(text[col].isin(BLANKS + NONE) | text[col].str.strip().eq(""))
-                if padded(said.dropna()):
+                if padded(said.dropna(), col):
                     df[col] = said.str.strip()
                     noughts.append(col)
             for col in again:

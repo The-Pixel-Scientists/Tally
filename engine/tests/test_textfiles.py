@@ -814,3 +814,9 @@ def test_a_comma_among_the_thousands_with_no_quotation_marks():
 def test_a_row_that_could_be_read_two_ways_is_refused():
     with pytest.raises(textfiles.ReadError, match="Line 14 of that file has 4 values where the others have 3"):
         textfiles.look_at_text("Name,Town,Note\n" + "".join(f"P{i},Town{i},n{i}\n" for i in range(12)) + "P13,a,b,c\n").read()
+
+
+def test_short_codes_keep_their_noughts_where_the_heading_says_so():
+    table = textfiles.look_at_text("Site code,age,FIPS,code\n01,07,001,1\n02,08,013,2\n10,12,055,10\n")
+    df = table.read()
+    assert df["Site code"].tolist() == ["01", "02", "10"] and df["FIPS"].tolist() == ["001", "013", "055"] and df["age"].tolist() == [7, 8, 12] and df["code"].tolist() == [1, 2, 10]
