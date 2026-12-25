@@ -844,7 +844,8 @@ def scatter_chart(title, x, y, *, x_label="", y_label="", groups=None, group_nam
 
 def line_chart(title, x, series, *, x_label="", y_label="", numeric_x=False, suffix="", decimals=2, studio=True, y_min=None, y_max=None, points=None):
     """series: [{"name", "values", "lo"?, "hi"?, "step"?, "dashed"?}].
-    points: [{"series", "x", "y", "label"}], marked on the curves."""
+    points: [{"series", "x", "y", "label", "open"?}], marked on the curves,
+    with an open dot where every point has a dot of its own."""
     chart = {"kind": "line", "title": title, "x_label": x_label, "y_label": y_label, "x": list(x), "x_type": "number" if numeric_x else "category",
              "series": series, "suffix": suffix, "decimals": decimals}
     if y_min is not None:

@@ -50,6 +50,7 @@ type Built = { plot: (Element & { legend?: unknown }) | null; legend: LegendEntr
 
 const MAX_SERIES = 8;
 const BAND_OPACITY = 0.22;
+const LINE_BAND_OPACITY = 0.14;
 
 function axisLabel(text: string) {
   return text || null;
@@ -497,9 +498,11 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
     // each point takes its own interval, nudged sideways so the series'
     // intervals do not hide each other's (an interaction plot).
     const dx = spaced && many ? (solid.indexOf(s) - (solid.length - 1) / 2) * 7 : 0;
-    if (s.lo && s.hi && !spaced) marks.push(Plot.areaY(ranged, { x: 'x', y1: 'lo', y2: 'hi', fill: colour[s.name], fillOpacity: 0.14, curve: s.step ? 'step-after' : 'linear' }));
+    // The limits around a reference hold all along it, however few the points.
+    const shaded = !spaced || s.dashed;
+    if (s.lo && s.hi && shaded) marks.push(Plot.areaY(ranged, { x: 'x', y1: 'lo', y2: 'hi', fill: colour[s.name], fillOpacity: LINE_BAND_OPACITY, curve: s.step ? 'step-after' : 'linear' }));
     if (s.lo2 && s.hi2 && !spaced) marks.push(Plot.areaY(mine.filter((r) => r.lo2 !== null && r.hi2 !== null), { x: 'x', y1: 'lo2', y2: 'hi2', fill: colour[s.name], fillOpacity: 0.22, curve: s.step ? 'step-after' : 'linear' }));
-    if (s.lo && s.hi && spaced) marks.push(Plot.ruleX(ranged, { x: 'x', y1: 'lo', y2: 'hi', stroke: colour[s.name], strokeWidth: 1.5, dx }));
+    if (s.lo && s.hi && !shaded) marks.push(Plot.ruleX(ranged, { x: 'x', y1: 'lo', y2: 'hi', stroke: colour[s.name], strokeWidth: 1.5, dx }));
     marks.push(Plot.line(mine, { x: 'x', y: 'y', dx, stroke: colour[s.name], strokeWidth: s.dashed ? 1.5 : 2, strokeDasharray: s.dashed ? '4 4' : undefined, curve: s.step ? 'step-after' : 'linear' }));
     if (spaced && !s.dashed) marks.push(Plot.dot(mine, { x: 'x', y: 'y', dx, r: 4, fill: colour[s.name], stroke: p.surface, strokeWidth: 2 }));
   }
@@ -517,10 +520,14 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   }
   const marked = (c.points ?? []).filter((m) => colour[m.series] !== undefined);
   if (marked.length) {
-    marks.push(
-      Plot.dot(marked, { x: 'x', y: 'y', r: 5, fill: (m: (typeof marked)[number]) => colour[m.series], stroke: p.surface, strokeWidth: 2 }),
-      Plot.text(marked, { x: 'x', y: 'y', text: 'label', dx: 9, dy: 10, textAnchor: 'start', fill: p.ink, fontSize: 11 }),
-    );
+    // An open dot stands out from the plain ones on the same line.
+    const [open, full] = [marked.filter((m) => m.open), marked.filter((m) => !m.open)];
+    const own = (m: (typeof marked)[number]) => colour[m.series];
+    marks.push(Plot.dot(full, { x: 'x', y: 'y', r: 5, fill: own, stroke: p.surface, strokeWidth: 2 }), Plot.dot(open, { x: 'x', y: 'y', r: 4.5, fill: p.surface, stroke: own, strokeWidth: 2 }));
+    // Near the right edge a name goes to the left of its point, where there is room for it.
+    const late = (m: (typeof marked)[number]) => category && c.x.map(String).indexOf(String(m.x)) > (c.x.length - 1) * 0.75;
+    for (const [some, side] of [[marked.filter((m) => !late(m)), 1], [marked.filter(late), -1]] as const)
+      marks.push(Plot.text(some, { x: 'x', y: 'y', text: 'label', dx: 9 * side, dy: 10, textAnchor: side > 0 ? 'start' : 'end', fill: p.ink, fontSize: 11 }));
   }
   marks.push(
     Plot.ruleX(rows, Plot.pointerX({ x: 'x', stroke: p.muted, strokeOpacity: 0.5 })),
@@ -538,8 +545,10 @@ function line(c: LineChart, p: ChartTheme, width: number): Built {
   });
   const legend: LegendEntry[] = series.length > 1 ? series.map((s) => ({ name: s.name, colour: colour[s.name]!, line: s.dashed ? ('dashed' as const) : ('solid' as const) })) : [];
   // A fan names its two bands: the outer at its own shade, the inner as the two shades laid together.
-  for (const s of series)
-    if (s.bands && s.lo2) legend.push({ name: s.bands[0], colour: colour[s.name]!, opacity: 0.14 }, { name: s.bands[1], colour: colour[s.name]!, opacity: 0.14 + 0.22 * 0.86 });
+  for (const s of series) {
+    if (s.bands && s.lo) legend.push({ name: s.bands[0], colour: colour[s.name]!, opacity: LINE_BAND_OPACITY });
+    if (s.bands?.[1] && s.lo2) legend.push({ name: s.bands[1], colour: colour[s.name]!, opacity: LINE_BAND_OPACITY + 0.22 * 0.86 });
+  }
   return { plot, legend };
 }
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from scipy import stats
 
 from ..datasets import Problem
 from ..results import Result, col, date_in_words, fmt_n, fmt_num, in_a_line, in_step, line_chart, told
@@ -88,6 +89,20 @@ def signals(v: np.ndarray, mid: np.ndarray, lo: np.ndarray, hi: np.ndarray, run:
                 near.append({"what": "near the upper" if way > 0 else "near the lower", "from": two[0], "to": two[-1], "n": len(two)})
                 taken |= set(two)
     return sorted([*out, *level, *climbs, *near], key=lambda s: (s["from"], s["to"]))
+
+
+def like_the_last(v: np.ndarray) -> float:
+    """How far each figure goes along with the one before it."""
+    return float(np.corrcoef(v[:-1], v[1:])[0, 1]) if np.ptp(v[:-1]) and np.ptp(v[1:]) else 0.0
+
+
+def changed_at(v: np.ndarray, mid: np.ndarray, n: np.ndarray | None) -> int:
+    """The point from which it seems to have been different: where the sum of
+    the gaps from the average, so far, is furthest from nought. A run by
+    itself starts late or stops early, by the luck of a figure or two."""
+    gaps = (v - mid) * (1 if n is None else n)
+    far = np.abs(np.cumsum(gaps - gaps.mean()))[FEWEST - 1:-FEWEST]
+    return FEWEST + int(far.argmax()) if len(far) else 0
 
 
 def _starts(said: str, labels: list[str]) -> list[int]:
@@ -185,25 +200,38 @@ def control_chart(ctx, slots, o):
         res.table("What stands out", [col("when", "When", "text"), col("value", "Figure", "text"), col("why", "Why", "text")],
                   [{"when": place(s), "value": own(values[s["from"]]) if s["from"] == s["to"] else f"{own(values[s['from']:s['to'] + 1].min())} to {own(values[s['from']:s['to'] + 1].max())}", "why": told_as(s)} for s in found],
                   ["Even with nothing going on, about 1 chart in 8 of 24 points shows one of these, and 1 in 5 of 36."])
-    res.plain(_in_words(called, found, seen, values, mid, lo, hi, fig, own, level, len(y)))
+    # Where one change is all there was, each side of it holds to its own limits.
+    lasting = [s for s in found if s["what"] in ("high", "low")]
+    at = changed_at(values, mid, n) if lasting and len(parts) == 1 and not first else 0
+    sides = [(slice(0, at), at), (slice(at, None), len(y) - at)] if at else []
+    judged = [limits(kind, y[s], None if n is None else n[s], k) for s, k in sides]
+    left = [s for (part, _), (m, l, h, _) in zip(sides, judged) for s in signals(values[part], m, l, h, int(o["run"]))]
+    once = at and not any(s["what"] in ("high", "low", "rose", "fell") for s in left) and sum(s["what"] in ("above", "below") for s in left) <= len(y) / 10
+    along = float(stats.spearmanr(np.arange(len(y)), values)[0])
+    way = 0 if once or not found or abs(along) < 0.85 else 1 if along > 0 else -1               # it climbs, or falls, the whole way
+    change = (seen[at], fig(judged[0][0][0]), fig(judged[1][0][0]), judged[1][0][0] > judged[0][0][0],
+              [part.start + i for (part, _), (m, l, h, _) in zip(sides, judged) for i in np.flatnonzero((values[part] < l) | (values[part] > h))]) if once else None
+    res.plain(_in_words(called, found, seen, values, mid, lo, hi, fig, own, level, len(y), change, way))
     out = [s for s in found if s["what"] in ("above", "below")]
     res.sentence(f"The {ctx.short(name, 40)} control chart ({KINDS[kind].split('(')[1].rstrip(')')}, {fmt_n(len(y))} points) had a mean of {', then '.join(fig(float(d[0][0])) for d in drawn)}" + (f" and limits of {fig(lo[0])} to {fig(hi[0])}" if level else "")
                  + (f", with {len(out) or 'no'} {'point' if len(out) == 1 else 'points'} outside the limits and {len(found) - len(out) or 'no'} other {'signal' if len(found) - len(out) == 1 else 'signals'} of a change." if found else ", and no sign of a change."))
     if len(y) < 12:
         res.notice(f"With only {len(y)} points the limits are rough. They settle at about 20.", "warn")
-    lasting = [s for s in found if s["what"] in ("high", "low")]
-    if lasting and len(parts) == 1 and not first and (at := lasting[-1]["from"]) >= FEWEST and len(y) - at >= FEWEST:
-        res.notice(f"To judge what came after the change by itself, run this again with new limits from {date_in_words(labels[at])}.")
-    lean = float(np.corrcoef(values[:-1], values[1:])[0, 1]) if len(y) >= 20 and np.ptp(values[:-1]) and np.ptp(values[1:]) else 0.0
-    if lean > 0.6 and kind == "xmr":
+    if once:
+        res.notice(f"To judge the time before the change and the time after by limits of their own, run this again with new limits from {date_in_words(labels[at])}.")
+    lean = like_the_last(values) if len(y) >= 20 else 0.0
+    cuts = sorted({0, len(y), *(i for s in lasting for i in (s["from"], s["to"] + 1))})
+    if lean > 0.6 and not way and kind == "xmr" and like_the_last(np.concatenate([values[a:b] - values[a:b].mean() for a, b in zip(cuts, cuts[1:])])) > 0.3:        # a change of level by itself would do as much
         res.notice(f"Each figure is much like the one before it (r = {fmt_num(lean, 2)}), as with a stock, a running total or a season. Limits taken from the gaps between neighbours are then too narrow, and a run needs no cause of its own.", "warn")
-    marked = {s["from"]: ("Above the limit" if s["what"] == "above" else "Below the limit") for s in out}
+    marked = {i for s in found for i in range(s["from"], s["to"] + 1)}
+    outside = [s["from"] for s in out]
+    named = set(sorted(outside, key=lambda i: -abs(values[i] - mid[i]))[:4])          # more names than that lie over one another
     series = [{"name": what, "values": [per * float(v) for v in values]},
-              {"name": "Average", "values": [per * float(m) for m in mid], "lo": [per * float(l) for l in lo], "hi": [per * float(h) for h in hi], "dashed": True, "bands": ["Between the limits"]}]
-    res.chart(told(line_chart(f"{what} over time, the limits of its usual ups and downs shaded", labels, series, x_label=ctx.short(slots["time"][0], 40) if slots["time"] else "Point", y_label=what, suffix=pct, studio=False,
-                              points=[{"series": what, "x": labels[i], "y": per * float(values[i]), "label": f"{seen[i]}, {own(values[i])}"} for i in marked]),
-                   _headline(called, found, seen, own, values),
-                   f"A line of {what} over {fmt_n(len(y))} points, with the average dashed and the limits shaded" + (f", {fig(lo[0])} to {fig(hi[0])}" if level else "") + ". "
+              {"name": "Average", "values": [per * float(m) for m in mid], "lo": [per * float(l) for l in lo], "hi": [per * float(h) for h in hi], "dashed": True, "step": len(parts) > 1, "bands": ["Between the limits"]}]
+    res.chart(told(line_chart(f"{what} over time{', with an open dot where it stands out' if marked else ''}", labels, series, x_label=ctx.short(slots["time"][0], 40) if slots["time"] else "Point", y_label=what, suffix=pct, studio=False,
+                              points=[{"series": what, "x": labels[i], "y": per * float(values[i]), "label": f"{seen[i]}, {own(values[i])}" if i in named else "", "open": True} for i in sorted(marked)]),
+                   _headline(called, found, seen, own, values, change, way),
+                   f"A line of {what} over {fmt_n(len(y))} points, with the average dashed, the limits shaded and a dot at each point that stands out" + (f", {fig(lo[0])} to {fig(hi[0])}" if level else "") + ". "
                    + ("What stands out: " + "; ".join(f"{place(s)}, {told_as(s)[0].lower()}{told_as(s)[1:]}" for s in found[:6]) + (" and more" if len(found) > 6 else "") + "." if found else "Every point is inside the limits, in no pattern."),
                    n=len(y), n_label="points"))
     res.code = _script(ctx, name, base if n is not None else None, slots["time"], kind, parts, first, wide > 1)
@@ -225,7 +253,7 @@ def _script(ctx, name: str, base: str | None, time: list[str], kind: str, parts:
     return ctx.code_intro(chosen) + "\n".join(lines) + "\n"
 
 
-def _in_words(called, found, seen, values, mid, lo, hi, fig, own, level, n) -> str:
+def _in_words(called, found, seen, values, mid, lo, hi, fig, own, level, n, change, way) -> str:
     """What the chart says, for somebody who has not seen one."""
     if found and all(s["what"].startswith("near") for s in found):
         s = found[0]
@@ -233,6 +261,9 @@ def _in_words(called, found, seen, values, mid, lo, hi, fig, own, level, n) -> s
     if not found:
         inside = f"between {fig(lo[0])} and {fig(hi[0])}, the limits of its usual ups and downs" if level else "inside the limits of its usual ups and downs"
         return f"Nothing stands out. All {fmt_n(n)} figures for {called} are {inside}, and they make no pattern. A single high or low one inside them needs no explaining."
+    if way:
+        return (f"{called[0].upper()}{called[1:]} goes {'up' if way > 0 else 'down'} over the whole time, from {own(values[0])} in {seen[0]} to {own(values[-1])} in {seen[-1]}. ".replace(" in point ", " at point ")
+                + "A control chart is for a figure that should hold steady, so its limits say little here. Chart what it gains from one time to the next, or look at the trend instead.")
     said, runs = [], [s for s in found if s["what"] in ("high", "low")]
     if runs:
         s = runs[-1]
@@ -241,14 +272,22 @@ def _in_words(called, found, seen, values, mid, lo, hi, fig, own, level, n) -> s
     out = [s for s in found if s["what"] in ("above", "below")]
     if out:
         one = [f"{seen[s['from']]} ({own(values[s['from']])}) is {'above' if s['what'] == 'above' else 'below'} {'the' if level else 'its'} {'upper' if s['what'] == 'above' else 'lower'} limit of {fig((hi if s['what'] == 'above' else lo)[s['from']])}" for s in out]
-        said.append(f"{one[0][0].upper()}{one[0][1:]}." if len(out) == 1 else f"{len(out)} figures are outside the limits of its usual ups and downs: {in_a_line([f'{seen[s['from']]} ({own(values[s['from']])})' for s in out])}.")
+        said.append(f"{one[0][0].upper()}{one[0][1:]}." if len(out) == 1 else f"{len(out)} of the {fmt_n(n)} figures are outside the limits of its usual ups and downs." if len(out) > n / 4 else f"{len(out)} figures are outside the limits of its usual ups and downs: {in_a_line([f'{seen[s['from']]} ({own(values[s['from']])})' for s in out])}.")
     for s in [s for s in found if s["what"] in ("rose", "fell")][:1]:
         said.append(f"It {s['what']} {s['n']} times in a row, from {own(values[s['from']])} in {seen[s['from']]} to {own(values[s['to']])} in {seen[s['to']]}.".replace(" in point ", " at point "))
     lasting = any(s["what"] in ("high", "low", "rose", "fell") for s in found)
-    return f"{called[0].upper()}{called[1:]} has done more than go up and down as chance would have it. " + " ".join(said) + (" That looks like a lasting change, so ask what was different then." if lasting else " Ask what was different then.")
+    if change:
+        said.insert(1, "The change seems to have come at about {}: the average was {} until then and {} since.".format(*change))
+        said[2:] = [f"Even so, {in_a_line([f'{seen[i]} ({own(values[i])})' for i in change[4]])} {'stand' if len(change[4]) > 1 else 'stands'} out."] if change[4] else []
+    return f"{called[0].upper()}{called[1:]} has done more than go up and down as chance would have it. " + " ".join(said) + (" Ask what was different." if change else " That looks like a lasting change, so ask what was different." if lasting else " Ask what was different then.")
 
 
-def _headline(called, found, seen, own, values) -> str:
+def _headline(called, found, seen, own, values, change, way) -> str:
+    if change:
+        when, before, after, up, _ = change
+        return f"{called} {'rose' if up else 'fell'} at about {when}, from an average of {before} to {after}"
+    if way:
+        return f"{called} goes {'up' if way > 0 else 'down'} over the whole time"
     if not found:
         return f"{called} goes up and down as chance would have it"
     s = next((s for s in reversed(found) if s["what"] in ("high", "low")), None) or next((s for s in found if s["what"] in ("rose", "fell")), None) or found[0]

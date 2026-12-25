@@ -8,7 +8,7 @@ import pytest
 from conftest import run_shown
 
 from tally_engine import chooser
-from tally_engine.procedures.control import limits, signals
+from tally_engine.procedures.control import changed_at, limits, signals
 
 FLOW = [49.6, 47.6, 49.9, 51.3, 47.8, 51.2, 52.6, 52.4, 53.6, 52.1]
 DEFECTS = [16, 14, 28, 16, 12, 20, 10, 12, 10, 17, 19, 17, 14, 16, 15, 13, 14, 16, 11, 20, 11, 19, 16, 31, 13]
@@ -72,7 +72,8 @@ def test_a_lasting_change_is_said_first_and_new_limits_are_offered(chart):
     y = [50, 53, 49, 51, 52, 48, 50, 51, 49, 52, 50, 48, 60, 62, 59, 61, 60, 63, 61, 59, 62, 60]
     out = chart(y)
     assert told(out).startswith("Falls has done more than go up and down as chance would have it. Every figure from Jan-24 on, 10 in all, is above the average")
-    assert out.charts()[0]["headline"] == "Falls has been above its average since Jan-24"
+    assert out.charts()[0]["headline"] == "Falls rose at about Jan-24, from an average of 50.2 to 60.7"
+    assert "The change seems to have come at about Jan-24: the average was 50.2 until then and 60.7 since." in told(out)
     assert any("new limits from Jan-24" in n for n in out.notices())
     for said in ("Jan-24", "jan-24"):
         again = chart(y, {"since": said})
@@ -118,3 +119,34 @@ def test_the_guide_offers_it_and_first_where_the_file_says_out_of_how_many(study
     assert s.run("control_chart", first["options"], **first["slots"]).tables()[0]["title"] == "Rates: Falls per 1,000 Bed_days"
     assert [x["procedure"] for x in given("Average_wait")][:2] == ["smoothing", "control_chart"]
     assert next(x for x in given("Average_wait") if x["procedure"] == "control_chart")["slots"]["base"] == []
+
+
+def test_a_time_that_came_and_went_is_not_called_one_change(chart):
+    out = chart([50, 53, 49, 51, 52, 48, 50, 51, 49, 60, 62, 59, 61, 60, 63, 61, 59, 62, 60, 50, 48, 51, 52, 49, 50, 53, 48, 51, 50])
+    assert "Every figure from Aug-24 on, 10 in all, is below the average" in told(out)
+    assert "seems to have come" not in told(out) and not out.notices()
+
+
+def test_a_change_is_dated_by_the_whole_series_and_not_by_where_a_run_starts():
+    v = np.array([52, 50, 53, 51, 52, 54, 50, 51, 53, 47, 52, 51, 45, 46, 44, 49, 45, 46, 44, 45, 46.])
+    assert changed_at(v, np.full(len(v), v.mean()), None) == 12
+
+
+def test_a_stock_that_drifts_has_limits_too_narrow_and_a_change_of_level_does_not(chart):
+    drift = 100 + np.cumsum(np.random.default_rng(3).normal(0, 2, 36)).round(1)
+    assert any("much like the one before it" in n for n in chart(drift).notices())
+    assert not any("much like" in n for n in chart([50, 53, 49, 51, 52, 48, 50, 51, 49, 52, 50, 48, 60, 62, 59, 61, 60, 63, 61, 59, 62, 60]).notices())
+
+
+def test_the_nile_fell_when_everybody_says_it_did(study):
+    """Cobb (1978) and others since: a drop of about 250 after 1898."""
+    from statsmodels.datasets import nile
+
+    out = study(nile.load_pandas().data).run("control_chart", series=["volume"], time=["year"])
+    assert "The change seems to have come at about 1899: the average was 1,097.8 until then and 850.0 since. Even so, 1913 (456) stands out." in told(out)
+
+
+def test_what_climbs_the_whole_way_is_no_change_with_a_date(chart):
+    out = chart([round(20 * 1.06 ** i, 1) for i in range(24)])
+    assert told(out).startswith("Falls goes up over the whole time, from 20.00 in Jan-23 to 76.40 in Dec-24.")
+    assert out.charts()[0]["headline"] == "Falls goes up over the whole time" and not out.notices()

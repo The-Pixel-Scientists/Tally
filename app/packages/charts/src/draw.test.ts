@@ -377,6 +377,16 @@ describe('charts', () => {
     expect(chartTable(c)?.rows[1]).toEqual(['2', '2.0 (0.0 to 4.0; 80% interval 1.0 to 3.0)']);
   });
 
+  it('shades the limits around a reference however few the points, and opens the dots that stand out', () => {
+    const c: Chart = { kind: 'line', title: 'C', x_label: '', y_label: '', x: ['a', 'b', 'c'], x_type: 'category', suffix: '', decimals: 0, points: [{ series: 'Falls', x: 'c', y: 9, label: 'c, 9', open: true }],
+      series: [{ name: 'Falls', values: [4, 5, 9] }, { name: 'Average', values: [5, 5, 5], lo: [2, 2, 2], hi: [8, 8, 8], dashed: true, bands: ['Between the limits'] }] };
+    const built = build(c, palette, 500);
+    expect(built.legend.map((l) => l.name)).toEqual(['Falls', 'Average', 'Between the limits']);
+    expect(built.plot!.querySelectorAll('[aria-label="area"] path')).toHaveLength(1);
+    const named = [...built.plot!.querySelectorAll('text')].find((t) => t.textContent === 'c, 9')!;
+    expect(named.closest('[text-anchor="end"]')).toBeTruthy();
+  });
+
   it('lays a tree out with each box over its end groups and lists every rule', () => {
     const t = charts.find((c) => c.kind === 'tree')!;
     const { boxes, leaves, depth } = treeLayout(t.root, 100, 90);
