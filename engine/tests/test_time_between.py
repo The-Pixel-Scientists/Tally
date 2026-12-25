@@ -92,3 +92,11 @@ def test_one_date_alone_cannot_make_a_time(files, study):
     s = study(pd.DataFrame({"opened": pd.to_datetime(["2025-01-01", "2025-01-09"] * 20), "state": ["Open", "Closed"] * 20}))
     (c,) = cautions(files, s.meta, "survival", {"time": ["opened"], "event": ["state"]})
     assert "no second date" in c["text"] and "fix" not in c
+
+
+def test_hours_are_counted_to_the_end_of_the_day_named(files, study):
+    s = study(pd.DataFrame({"opened": pd.to_datetime(["2025-06-30 09:00", "2025-06-29 22:00", "2025-06-30 12:00"]), "closed": pd.to_datetime(["2025-06-30 14:00", None, "2025-07-01 01:00"])}))
+    df, _, say = made(files, s.meta, unit="hours", until="2025-06-30", into="h", into_event="e")
+    assert df["h"].tolist() == [5, 26, 12] and df["e"].tolist() == [1, 0, 0] and "by 30 Jun 2025" in say
+    df, *_ = made(files, s.meta, unit="hours", until="2025-06-30 13:00", into="h2", into_event="e2")
+    assert df["h2"].tolist() == [4, 15, 1] and df["e2"].tolist() == [0, 0, 0]

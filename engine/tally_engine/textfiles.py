@@ -293,12 +293,20 @@ class Table:
             except pd.errors.ParserError as e:
                 raise ReadError(_uneven(str(e), self.skip)) from None
 
-    def _padded(self, names: list[str]) -> list[str]:
-        """Those that look like codes with noughts in front, by their first rows."""
-        if not names:
+    def _padded(self, read: pd.DataFrame) -> list[str]:
+        """Those of these columns of numbers that may be codes with noughts
+        in front. The first rows give the length they are all written to, and
+        a number too small for it, on any row, has a nought in front."""
+        whole = [c for c in read if read[c].notna().any() and read[c].min() >= 0 and read[c].max() >= 10]
+        if not whole:
             return []
-        first = self._pass(names, dtype=str, nrows=PEEK)
-        return [c for c in names if padded(first[c][~first[c].isin(BLANKS + NONE)].dropna())]
+        first, out = self._pass(whole, dtype=str, nrows=PEEK), []
+        for c in whole:
+            said = first[c][~first[c].isin(BLANKS + NONE)].dropna().str.strip()
+            long = said[said.ne("")].str.len().unique()
+            if len(long) == 0 or len(long) == 1 and long[0] >= 4 and read[c].max() < 10.0 ** long[0] and read[c].min() < 10.0 ** (long[0] - 1):
+                out.append(c)
+        return out
 
     def every_row_fits(self) -> None:
         """Refuse a file with a row that has more values than there are
@@ -327,8 +335,9 @@ class Table:
             else:
                 if s is not df[col] and not pd.api.types.is_numeric_dtype(s.dtype) and padded(s.dropna()):
                     noughts.append(col)
+                    s = s.str.strip()
                 df[col] = s
-        coded = self._padded([c for c in names if c not in again + long and pd.api.types.is_numeric_dtype(df[c].dtype)])
+        coded = self._padded(df[[c for c in names if c not in again + long and pd.api.types.is_numeric_dtype(df[c].dtype) and not pd.api.types.is_bool_dtype(df[c].dtype)]])
         if again or long or coded:
             text = self._pass(again + long + coded, dtype=str)
             for col in coded:

@@ -151,3 +151,15 @@ def test_codes_with_noughts_in_front_keep_them():
     # of different lengths, or with a word among them further down, they are read as they were
     assert look_at_text("id,x\n0012,1\n134,2\n").read()["id"].tolist() == [12, 134]
     assert look_at_text("id\n" + "\n".join(f"{i:05d}" for i in range(1, 2500)) + "\n123456\n").read()["id"].tolist()[-1] == 123456
+
+
+def test_a_code_whose_first_nought_comes_late_keeps_it():
+    from tally_engine.textfiles import look_at_text
+
+    late = look_at_text("zip,year,pay\n" + "\n".join(f"{z:05d},{2000 + z % 20},{z}" for z in range(99_999, 1_000, -30)) + "\n")
+    got = late.read()
+    assert got["zip"].iloc[-1] == "01029" and got["zip"].iloc[0] == "99999" and "codes that start with 0" in late.notes[0]
+    assert got["year"].iloc[0] == 2019 and got["pay"].iloc[-1] == 1029, "a number whose length changes is a number"
+    # a space after each comma, and a cell of nothing but a space
+    spaced = look_at_text("n, id\n1, 001234\n2, \n3, 000077\n")
+    assert spaced.read().iloc[:, 1].tolist()[::2] == ["001234", "000077"] and spaced.notes

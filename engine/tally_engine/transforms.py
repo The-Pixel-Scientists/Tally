@@ -1505,10 +1505,14 @@ def restructure(meta, df, o):
     names = _need(meta, o.get("vars"))
     if not ids or not names or not o.get("index"):
         raise Problem("Choose the variable that identifies each case, the one that says which measurement a row is, and the values to spread out.")
+    use = _in_use(meta, df)
+    kept, df = f" Only {_all_or(use.keep)} went into it." if not use.keep.all() else "", df[use.keep]
     index = _one(meta, o.get("index"))
     _apart([index], ids, "the variable that says which measurement a row is", "one that identifies each case")
     _apart(names, ids, "a value to spread out", "a variable that identifies each case")
     _apart(names, [index], "a value to spread out", "the variable that says which measurement a row is")
+    nameless = apply_missing(df[ids[:1]], meta)[ids[0]].isna()                 # nobody in particular, so no two of them are one person
+    unnamed, df = f" {_plural(int(nameless.sum()), 'row')} with no value for {ids[0]} {'was' if nameless.sum() == 1 else 'were'} left out." if nameless.any() else "", df[~nameless]
     if df.duplicated(ids + [index]).any():
         raise Problem("Some cases have more than one row for the same measurement, so they cannot be spread into columns.")
     levels = times_in_order(df[index], info[index])
@@ -1523,7 +1527,15 @@ def restructure(meta, df, o):
             part = df.loc[df[index] == lv, ids + [n]].rename(columns={n: name})
             wide = wide.merge(part, on=ids, how="left")
             known[name] = {**info[n], "label": f"{info[n].get('label') or n}: {(info[index].get('values') or {}).get(code_key(lv), code_key(lv))}"}
-    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (wide)"), "df": wide, "known": known}, "say": made_with(len(wide), int(df[index].isna().sum()), [index], "row")}
+    # The weight goes with the people when it is theirs, and not when they have another at each time.
+    design = design_of_file(meta)
+    needs = [design[k] for k in ("weight", "strata", "cluster") if design.get(k)]
+    weighing, weighed = {}, ""
+    if use.weight and set(needs) <= set(wide.columns):
+        weighing = {"weight": {"var": use.weight, **{k: design.get(k) for k in ("kind", "strata", "cluster")}}}
+    elif use.weight:
+        weighed = f" {use.weight} is not on in the new file, because it is not one of the variables that identify a case."
+    return {"new_file": {"name": clean_name(o.get("name") or f"{meta['name']} (wide)"), "df": wide, "known": known, **weighing}, "say": made_with(len(wide), int(df[index].isna().sum()), [index], "row") + unnamed + kept + weighed}
 
 
 def _stacked(df: pd.DataFrame, info: dict, names: list[str]) -> tuple[dict, dict | None, str]:
@@ -1731,7 +1743,7 @@ def time_between(meta, df, o):
         given = pd.to_datetime(str(o["until"]), errors="coerce", format="ISO8601")
         if pd.isna(given):
             raise Problem("Give the date to count to as a day, such as 2025-06-30, or leave it empty.")
-        last = given
+        last = given + pd.Timedelta(hours=24, seconds=-1) if unit == "hours" and given == given.normalize() and ":" not in str(o["until"]) else given        # to the end of the day named
     taken = {t.lower() for t in [*df.columns, *info]}
 
     def named(asked, stem):
@@ -1910,8 +1922,8 @@ def _apply(files, file_id: str, op: str, o: dict, by: str | None) -> dict:
     if "new_file" in res:
         nf = res["new_file"]
         made = files.create(nf["name"], nf["df"], nf.get("known"), {"kind": "made", "from": meta["name"]})
-        if nf.get("weight"):            # each row stands for as many cases as this says
-            weight_cases(made, nf["df"], {"var": nf["weight"], "kind": "frequency"})
+        if nf.get("weight"):            # by its name alone: each row stands for as many cases as this says
+            weight_cases(made, nf["df"], nf["weight"] if isinstance(nf["weight"], dict) else {"var": nf["weight"], "kind": "frequency"})
             files.write_meta(made)
         out["new_file"] = {"id": made["id"], "name": made["name"]}
         out["meta"] = meta

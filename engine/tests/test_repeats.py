@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tally_engine import chooser
+from tally_engine import chooser, transforms
 
 
 def marks(n=40) -> pd.DataFrame:
@@ -35,9 +35,12 @@ def test_a_row_for_each_time_is_laid_out_as_a_column_for_each(s):
     assert made["Mark_Before_the_course"].tolist() == before["Mark"].tolist() and made["Sex"].tolist() == before["Sex"].tolist()
 
 
+def change(s, fix) -> dict:
+    return transforms.apply(s.files, s.meta["id"], fix["op"], fix)
+
+
 def apply(s, fix) -> dict:
-    from tally_engine.transforms import OPS
-    return OPS[fix["op"]](s.meta, s.files.read_frame(s.meta), fix)["new_file"]
+    return transforms.OPS[fix["op"]](s.meta, s.files.read_frame(s.meta), fix)["new_file"]
 
 
 def test_the_same_people_are_not_two_groups(s):
@@ -66,3 +69,28 @@ def test_times_that_have_their_own_columns_are_left_alone(study):
 def test_a_number_for_whoever_it_is_does_when_nothing_is_called_an_id(study):
     d = marks().rename(columns={"Pupil ID": "ref"})
     assert "ref says who" in said(study(d), "repeated", measures=["Mark", "When"])[0]["text"]
+
+
+def test_the_layout_keeps_to_the_filter_and_takes_the_weight_with_it(study):
+    d = marks()
+    d["w"] = np.repeat(np.linspace(0.5, 2, 40), 2)
+    d["area"] = np.repeat(["North", "South"], 40)
+    s = study(d, weight="w", filter={"expr": "area = \"North\""})
+    one, = said(s, "repeated", measures=["Mark", "When"])
+    out = change(s, one["fix"])
+    made = s.files.read_meta(out["new_file"]["id"])
+    assert made["rows"] == 20 and made["weight"] == "w" and "Only the 40 cases in use went into it." in out["say"]
+    # A weight that changes from one time to the next is nobody's own.
+    s = study(d.assign(w=np.linspace(0.5, 2, 80)), weight="w")
+    out = change(s, said(s, "repeated", measures=["Mark", "When"])[0]["fix"])
+    assert not s.files.read_meta(out["new_file"]["id"]).get("weight") and "w is not on in the new file" in out["say"]
+
+
+def test_rows_with_no_one_named_are_not_one_person(study):
+    d = marks()
+    d["Pupil ID"] = d["Pupil ID"].astype("float64")
+    d.loc[[0, 3, 5], "Pupil ID"] = np.nan
+    s = study(d)
+    out = change(s, said(s, "repeated", measures=["Mark", "When"])[0]["fix"])
+    made = s.files.read_frame(s.files.read_meta(out["new_file"]["id"]))
+    assert made["Pupil_ID"].notna().all() and len(made) == 40 and "3 rows with no value for Pupil_ID were left out." in out["say"]

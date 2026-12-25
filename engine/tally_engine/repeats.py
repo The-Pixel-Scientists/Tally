@@ -40,6 +40,17 @@ def tells_when(files, meta: dict, v: dict) -> bool:
     return order is not None and not order.rating
 
 
+def in_use(files, meta: dict, names: list[str] | None = None):
+    """The rows an analysis would use, as the change lays them out (transforms.restructure)."""
+    from .expressions import names_used
+    from .transforms import _in_use
+
+    expr = (meta.get("filter") or {}).get("expr")
+    also = [n for n in (*(names_used(expr) if expr else []), meta.get("weight")) if n]
+    frame = files.read_frame(meta, None if names is None else list(dict.fromkeys([*names, *also])))
+    return frame[_in_use(meta, frame).keep]
+
+
 def who_comes_back(files, meta: dict, variables: dict[str, dict], when: str, others: list[str], named: bool) -> str | None:
     """The variable that says who each row is about, where most of them have
     a row for more than one time and none has two for the same. named: only one
@@ -59,7 +70,8 @@ def who_comes_back(files, meta: dict, variables: dict[str, dict], when: str, oth
     found = [n for n in found if says_who(variables[n])] + ([] if named else [n for n in found if not says_who(variables[n]) and not A_TIME.search(n.replace("_", " "))])
     if not found:
         return None
-    frame = files.read_frame(meta, [when, *found[:30]])
+    frame = in_use(files, meta, [when, *found[:30]])
+    rows = len(frame)
     for name in found[:30]:
         pair = frame[[name, when]].dropna()
         if len(pair) >= 0.8 * rows and not pair.duplicated().any() and (pair.groupby(name, observed=True).size() > 1).mean() >= 0.5:
@@ -73,7 +85,8 @@ def laid_out(files, meta: dict, variables: dict[str, dict], who: str, when: str,
     such as their gender, stays beside them."""
     from .transforms import spread_names, times_in_order
 
-    frame = files.read_frame(meta)
+    frame = in_use(files, meta)
+    frame = frame[frame[who].notna()]
     groups = frame.groupby(who, observed=True)
     steady = [n for n in variables if n not in (who, when, *others) and int(groups[n].nunique(dropna=False).max()) == 1]
     ids = [who, *steady]
