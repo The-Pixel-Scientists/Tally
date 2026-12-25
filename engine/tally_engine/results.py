@@ -21,7 +21,7 @@ from scipy import stats
 
 from .datasets import json_value
 
-FORMATS = ("text", "int", "n", "num", "num1", "num2", "num3", "num4", "pct", "p", "bf", "auto")
+FORMATS = ("text", "int", "n", "num", *(f"num{k}" for k in range(1, 10)), "pct", "p", "bf", "auto")
 
 
 def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
@@ -32,6 +32,22 @@ def col(key: str, label: str, fmt: str = "num", **extra) -> dict:
     if extra.get("plain") == label:
         del extra["plain"]
     return {"key": key, "label": label, "format": fmt, **extra}
+
+
+def small_figures(column: dict, rows: list[dict]) -> dict:
+    """The column, with the places its figures need where all of them are
+    under a hundredth: 0.00194, 0.00262 and 0.00286, not 0.002, 0.003 and
+    0.003 (nor 3.48e-04, which few people read)."""
+    if column.get("format", "num") != "num":
+        return column
+    here = [abs(v) for r in rows if not r.get("_format") and isinstance(v := r.get(column["key"]), (int, float)) and not isinstance(v, bool)]
+    biggest = max(here, default=0.0)
+    if not 1e-7 <= biggest < 0.01:
+        return column
+    places = 2 - math.floor(math.log10(biggest))
+    if min(v for v in here if v) < 10.0 ** -places:         # a slope of 0.0000003 beside an intercept of 0.002 would be nought
+        return column
+    return column | {"format": f"num{places}"}
 
 
 def column_names(block: dict) -> list[str]:
@@ -65,6 +81,36 @@ def fmt_num(v, d: int = 2) -> str:
         return "not available"
     out = f"{v:,.{d}f}"
     return "0" + out[2:] if out.startswith("-0") and float(out) == 0 else out
+
+
+def in_step(spreads, values=()):
+    """How a mean and its standard deviation are written in a sentence, by
+    how much the measure varies: two places, more where two would leave
+    nothing (0.0012, SD = 0.0021), and none for thousands, where pence
+    say nothing (35,018,491). spreads: the standard deviations. values: the
+    figures themselves, which are gone by where there is no spread to speak of.
+
+    Returns what writes them, so that figures side by side are alike."""
+    def most(given):
+        return max((abs(x) for x in given if x is not None and math.isfinite(x)), default=0.0)
+    size, whole = most(spreads), most(values)
+    if size < 1e-9 * whole or not size:             # no spread, or no more than a computer's last figure
+        size = whole
+    places = 2 if size == 0 or 0.1 <= size < 1000 else 0 if size >= 1000 else min(12, 1 - math.floor(math.log10(size)))
+    return lambda v: fmt_num(v, places)
+
+
+def a_step(x) -> tuple[float, str]:
+    """How much more of a predictor to speak of, and in words. One more, as
+    a year of age, unless one is nothing beside how far the cases differ, as
+    a pound of income (each 10,000 more), or more than all of it, as a share
+    from 0 to 0.2 (each 0.01 more). x: the predictor, case by case."""
+    sd = float(np.asarray(x, dtype="float64").std()) if x is not None else 1.0
+    if not np.isfinite(sd) or sd <= 0 or 0.1 <= sd < 100:
+        return 1.0, "each one more"
+    size = math.floor(math.log10(sd))
+    step = 10.0 ** size
+    return step, f"each {fmt_num(step, max(0, -size))} more"
 
 
 def fmt_effect(v, d: int = 2, about: float = 0.0, small: float | None = None) -> str:
@@ -124,8 +170,8 @@ def format_value(v, fmt: str = "num") -> str:
         # A share of 1, a correlation or an effect size: always three places,
         # so that -0.001 sits beside 0.003, and one that rounds to nought has no sign.
         return fmt_num(v, 3)
-    if fmt in ("num1", "num2", "num4"):
-        return f"{v:,.{int(fmt[3])}f}"
+    if fmt[:3] == "num" and fmt[3:].isdigit():
+        return f"{v:,.{int(fmt[3:])}f}"
     if fmt == "auto" and whole and abs(v) < 1e15:
         return f"{v:,.0f}"
     if v != 0 and abs(v) < 0.001 or fmt == "bf" and v >= 1e6:      # a Bayes factor can run to hundreds of digits
@@ -219,7 +265,8 @@ class Result:
         return self
 
     def table(self, title: str, columns: list[dict], rows: list[dict], footnotes: list[str] | None = None, **extra) -> Result:
-        return self._add({"type": "table", "title": title, "columns": columns, "rows": clean(rows), "footnotes": [f for f in (footnotes or []) if f], **extra})
+        rows = clean(rows)
+        return self._add({"type": "table", "title": title, "columns": [small_figures(c, rows) for c in columns], "rows": rows, "footnotes": [f for f in (footnotes or []) if f], **extra})
 
     def sentence(self, text: str) -> Result:
         """The finding in plain words, written from a template."""
@@ -254,7 +301,7 @@ class Result:
         return self
 
     def chart(self, chart: dict) -> Result:
-        return self._add({"type": "chart", "chart": clean(chart)})
+        return self._add({"type": "chart", "chart": clean(drawn_in_step(chart))})
 
     def extend(self, other: Result) -> Result:
         self.blocks.extend(other.blocks)
@@ -301,9 +348,11 @@ def told(chart: dict | None, headline: str | None = None, description: str | Non
     return chart
 
 
-def listed(pairs: list[tuple[str, float]], suffix: str = "%", most: int = 5, decimals: int = 1) -> str:
-    """“North” 31.0%, “South” 24.0% and 3 more: values for a chart's words."""
-    items = [f"“{k}” {fmt_num(v, decimals)}{suffix}" for k, v in pairs[:most] if v is not None and v == v]
+def listed(pairs: list[tuple[str, float]], suffix: str = "%", most: int = 5, decimals: int = 1, fig=None) -> str:
+    """“North” 31.0%, “South” 24.0% and 3 more: values for a chart's words.
+    fig: what writes a figure (in_step), in place of the decimal places."""
+    fig = fig or (lambda v: fmt_num(v, decimals))
+    items = [f"“{k}” {fig(v)}{suffix}" for k, v in pairs[:most] if v is not None and v == v]
     if len(pairs) > most:
         items.append(f"{len(pairs) - most} more")
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
@@ -353,6 +402,30 @@ def answer_first(blocks: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- charts
+
+def drawn_in_step(chart: dict) -> dict:
+    """A chart whose labels say something, as in_step does for a sentence:
+    bars of 0.0012 and 0.0024 are not both labelled 0.00, and sales of
+    35 million have no pence."""
+    kind, places = chart.get("kind"), chart.get("decimals")
+    if places is None or places > 3 or chart.get("suffix"):         # past three, the analysis chose them itself
+        return chart
+    if kind in ("bar", "line"):
+        shown = [v for s in chart["series"] for v in s["values"]]
+    elif kind == "dots":
+        shown = [r.get("est") for r in chart["rows"]]
+    elif kind in ("estimation", "slope"):
+        shown = [m["mean"] for m in chart["groups" if kind == "estimation" else "means"]]
+    else:
+        return chart
+    shown = [float(v) for v in shown if v is not None and math.isfinite(v)]
+    biggest = max(map(abs, shown), default=0.0)
+    if 0 < biggest < 0.1:
+        return chart | {"decimals": max(places, min(12, 2 - math.floor(math.log10(biggest))))}
+    if biggest >= 10_000 and max(shown) - min(shown) >= 100:
+        return chart | {"decimals": 0}
+    return chart
+
 
 def bar_chart(title, categories, series, *, x_label="", y_label="", stacked=False, horizontal=False, suffix="", decimals=1, errors=None, studio=True, percent_stack=False):
     """series: [{"name": ..., "values": [...]}]; errors: per series [[lo, hi], ...]."""

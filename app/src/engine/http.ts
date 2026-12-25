@@ -28,6 +28,11 @@ const CHUNK = 8 * 1024 * 1024;
 
 /** How long a request waits for an engine that is on its way before it says so. */
 const PATIENCE = 20_000;
+/** And how long the shell may take to notice that the engine has gone. */
+const NOTICE = 700;
+
+// It may have been done, or not: the file is read again once the engine is back (store.tsx), and shows which.
+const stopped = () => new EngineError(t('The engine stopped before it could answer. It starts again by itself, and your file is then shown as it stands. If what you asked for was not done, try once more.'), 0);
 
 /** settled: resolves at the engine's next change of state, where the shell tells of them. */
 export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>): Engine {
@@ -60,7 +65,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     try {
       response = await fetch(baseUrl + path, init);
     } catch {
-      throw new EngineError(t('The engine stopped before it could answer, so that was not done. Your files are as they were. It starts again by itself: then try once more.'), 0);
+      throw stopped();
     }
     const data = (await response.json().catch(() => ({}))) as { error?: string } & Record<string, unknown>;
     // 308 is the engine's "send the rest" during an upload.
@@ -69,11 +74,15 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
   }
 
   /** A question that changes nothing, so when the engine stopped before it could answer it is asked once more. */
-  const ask = <T,>(path: string, body: unknown): Promise<T> =>
-    call<T>('POST', path, body).catch((error: unknown) => {
-      if (error instanceof EngineError && error.status === 0) return call<T>('POST', path, body);
-      throw error;
+  const twice = <T,>(question: () => Promise<T>): Promise<T> =>
+    question().catch(async (error: unknown) => {
+      if (!(error instanceof EngineError) || error.status !== 0) throw error;
+      let timer: ReturnType<typeof setTimeout>;
+      await Promise.race([settled?.(), new Promise<void>((late) => (timer = setTimeout(late, NOTICE)))].filter(Boolean)).finally(() => clearTimeout(timer));
+      return question();
     });
+  const ask = <T,>(path: string, body: unknown): Promise<T> => twice(() => call<T>('POST', path, body));
+  const get = <T,>(path: string): Promise<T> => twice(() => call<T>('GET', path));
   const f = (id: string) => `/files/${encodeURIComponent(id)}`;
 
   /** A route that answers with a file rather than JSON. */
@@ -85,7 +94,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     try {
       response = await fetch(baseUrl + path, { ...request, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
     } catch {
-      throw new EngineError(t('The engine stopped before it could answer, so that was not done. Your files are as they were. It starts again by itself: then try once more.'), 0);
+      throw stopped();
     }
     if (!response.ok) {
       const data = (await response.json().catch(() => ({}))) as { error?: string };
@@ -131,12 +140,12 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     kind: 'engine',
     // A plugin's analyses sit beside Tally's own, in a family that says where they came from.
     catalogue: async () => {
-      const [own, { plugins }] = await Promise.all([call<Catalogue>('GET', '/catalogue'), call<Plugins>('GET', '/plugins')]);
+      const [own, { plugins }] = await Promise.all([get<Catalogue>('/catalogue'), get<Plugins>('/plugins')]);
       if (plugins.length === 0) return own;
       const theirs = plugins.flatMap(({ id, name, version, author, analyses }) => analyses.map((a) => ({ ...a, plugin: { id, name, version, author } })));
       return { ...own, families: [...own.families, { id: 'plugins', label: 'From plugins' }], procedures: [...own.procedures, ...theirs] };
     },
-    plugins: () => call<Plugins>('GET', '/plugins'),
+    plugins: () => get<Plugins>('/plugins'),
     lookAtPlugin: async (from) => call<{ plugin: Plugin; replaces: { version: string; author: string } | null }>('POST', '/plugins/look', await pluginFile(from)),
     installPlugin: async (from, sha256) => call<Plugins>('POST', '/plugins', { ...(await pluginFile(from)), sha256 }),
     removePlugin: (id) => call<Plugins>('DELETE', `/plugins/${encodeURIComponent(id)}`),
@@ -145,24 +154,24 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
       inTheRoom.abort(new Error('Stopped.'));
       return true;
     },
-    files: async () => (await call<{ files: FileSummary[] }>('GET', '/files')).files,
-    file: async (id) => (await call<{ file: DataFile }>('GET', f(id))).file,
+    files: async () => (await get<{ files: FileSummary[] }>('/files')).files,
+    file: async (id) => (await get<{ file: DataFile }>(f(id))).file,
     rows: (id, w) => {
       const q = new URLSearchParams({ offset: String(w.offset), limit: String(w.limit), first: String(w.first ?? 0), count: String(w.count ?? 200) });
       if (w.sort) {
         q.set('sort', String(w.sort.by));
         if (w.sort.desc) q.set('desc', '1');
       }
-      return call<RowWindow>('GET', `${f(id)}/rows?${q}`);
+      return get<RowWindow>(`${f(id)}/rows?${q}`);
     },
     find: (id, ask) => call<Found>('POST', `${f(id)}/find`, ask),
-    check: async (id) => (await call<{ check: Check }>('GET', `${f(id)}/check`)).check,
-    output: async (id) => (await call<{ results: OutputItem[] }>('GET', `${f(id)}/output`)).results,
+    check: async (id) => (await get<{ check: Check }>(`${f(id)}/check`)).check,
+    output: async (id) => (await get<{ results: OutputItem[] }>(`${f(id)}/output`)).results,
     addToOutput: (id, item) => call<{ item: OwnItem; results: OutputItem[] }>('POST', `${f(id)}/output`, item),
     reorderOutput: async (id, order) => (await call<{ results: OutputItem[] }>('PATCH', `${f(id)}/output`, { order })).results,
     editOutputItem: async (id, itemId, change) => (await call<{ item: OutputItem }>('PATCH', `${f(id)}/output/${itemId}`, change)).item,
     replayOutput: (id, from, ids) => call<{ results: OutputItem[]; skipped: Skipped[] }>('POST', `${f(id)}/output/replay`, ids ? { from, ids } : { from }),
-    changedSince: async (id) => (await call<{ changed: Record<string, string> }>('GET', `${f(id)}/output/changed`)).changed,
+    changedSince: async (id) => (await get<{ changed: Record<string, string> }>(`${f(id)}/output/changed`)).changed,
     runAgain: (id, ids, step) => call<{ results: OutputItem[]; skipped: Skipped[]; ran?: number; file?: DataFile }>('POST', `${f(id)}/output/again`, ids === 'undo' ? { undo: true } : { ids, ...(step === undefined ? {} : { step }) }),
     groups: (id, variable) => call<{ title: string; groups: Group[] }>('POST', `${f(id)}/groups`, { var: variable }),
     groupOutput: (id, variable, at) => call<GroupOutput>('POST', `${f(id)}/output/group`, { var: variable, at }),
@@ -177,28 +186,28 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     // The engine's warnings are about its own analyses; what a plugin needs, only its author knows.
     checkSpec: async (id, procedure, slots) => isPlugin(procedure) ? [] : (await call<{ warnings: SpecWarning[] }>('POST', `${f(id)}/check-spec`, { procedure, slots })).warnings,
     renameFile: async (id, name) => (await call<{ file: DataFile }>('PATCH', f(id), { name })).file,
-    assistant: () => call<Assistant>('GET', '/assistant'),
+    assistant: () => get<Assistant>('/assistant'),
     setAssistant: async (change) => {
       await call<unknown>('PUT', '/assistant', change);
-      return call<Assistant>('GET', '/assistant');
+      return get<Assistant>('/assistant');
     },
     assistantActivity: async () => {
       // The engine lists them oldest first; the newest come first here.
-      const { activity } = await call<{ activity: AssistantCall[] }>('GET', '/assistant/activity');
+      const { activity } = await get<{ activity: AssistantCall[] }>('/assistant/activity');
       return [...activity].reverse();
     },
     saveProject: async (id, path, over, drawn) => (await call<{ file: DataFile }>('POST', `${f(id)}/save`, { ...(path ? { path } : {}), ...(over ? { over } : {}), ...drawn })).file,
     setReportTheme: async (id, theme) => (await call<{ file: DataFile }>('PUT', `${f(id)}/report`, { theme })).file,
     duplicateFile: async (id) => (await call<{ file: FileSummary }>('POST', `${f(id)}/duplicate`)).file,
     deleteFile: async (id) => (await call<{ kept?: boolean }>('DELETE', f(id))).kept !== false,
-    removedFiles: () => call<Removed>('GET', '/removed'),
+    removedFiles: () => get<Removed>('/removed'),
     bringBack: async (id) => (await call<{ file: FileSummary }>('POST', `/removed/${encodeURIComponent(id)}`)).file,
     forgetRemoved: (id) => call<Removed>('DELETE', `/removed/${encodeURIComponent(id)}`),
     shares: async (id, request) => (await call<{ margins: Margin[] }>('POST', `${f(id)}/shares`, request)).margins,
     transform: (id, body) => call<{ file: DataFile; say: string; new_file?: { id: string; name: string }; suggest?: 'duckdb' }>('POST', `${f(id)}/transform`, body),
     answers: (id, body) => call<OpenAnswers>('POST', `${f(id)}/answers`, body),
     lineUp: (id, body) => call<LineUp>('POST', `${f(id)}/line-up`, body),
-    laterOf: async (id) => (await call<{ later: LaterOf | null }>('GET', `${f(id)}/later`)).later,
+    laterOf: async (id) => (await get<{ later: LaterOf | null }>(`${f(id)}/later`)).later,
     lookAtSyntax: (id, text) => call<SyntaxLook>('POST', `${f(id)}/syntax`, { text }),
     redo: (id, times) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/redo`, times ? { times } : undefined),
     undo: (id, to) => call<{ file: DataFile; say: string }>('POST', `${f(id)}/undo`, to ? { to } : undefined),
@@ -227,16 +236,16 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
     restoreResult: async (id, resultId) => (await call<{ results: OutputItem[] }>('POST', `${f(id)}/output/${resultId}/restore`)).results,
     openPath: async (path, { anyway, table, history } = {}) => {
       const { file: kept, already_open } = await call<{ file: { id: string }; already_open?: boolean }>('POST', '/files/open', { path, ...(anyway && { anyway }), ...(table && { table, ...(history && { history }) }) });
-      const file = (await call<{ file: DataFile }>('GET', f(kept.id))).file;
+      const file = (await get<{ file: DataFile }>(f(kept.id))).file;
       return already_open ? { ...file, alreadyOpen: true } : file;
     },
     startEmpty: async () => {
       const { file: made } = await call<{ file: { id: string } }>('POST', '/files/new', {});
-      return (await call<{ file: DataFile }>('GET', f(made.id))).file;
+      return (await get<{ file: DataFile }>(f(made.id))).file;
     },
     paste: async (text, name) => {
       const { file: kept } = await call<{ file: { id: string } }>('POST', '/files/paste', name ? { text, name } : { text });
-      return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
+      return (await get<{ file: DataFile }>(f(kept.id))).file;
     },
     // In pieces, as the engine takes a file it cannot read from a path.
     upload: async (file, { anyway, table, history } = {}) => {
@@ -247,7 +256,7 @@ export function httpEngine(info: () => EngineInfo, settled?: () => Promise<void>
         await call('PUT', `/uploads/${id}/chunk`, file.slice(start, end + 1), { 'Content-Range': `bytes ${start}-${end}/${file.size}` });
       }
       const { file: kept } = await call<{ file: { id: string } }>('POST', `/uploads/${id}/finish`, { ...about, ...(table && { table, ...(history && { history }) }) });
-      return (await call<{ file: DataFile }>('GET', f(kept.id))).file;
+      return (await get<{ file: DataFile }>(f(kept.id))).file;
     },
   };
 }

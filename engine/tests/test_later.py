@@ -325,3 +325,19 @@ def test_a_date_that_comes_as_words_or_numbers_later_is_said_and_stops_nothing(s
     numbers = add("a", df.assign(Seen=np.arange(24) + 0.5))
     plan = later.plan(files, files.read_meta(here), files.read_meta(numbers))
     assert plan.new == 4 and plan.df["Seen"].notna().sum() == 20 and any("Seen" in n for n in plan.notes)
+
+
+def test_headings_made_a_variable_are_so_in_a_later_download_after_another_change(shelf):
+    """The count of rows the later download is given looked like an answer beside every heading, so none was found and nothing was said."""
+    files, opened = shelf
+
+    def budget(more):
+        rows = [("Staff", None, None), ("Wages", 5200, "Ann"), ("Training", 300, "Bob"), ("Travel", 150, "Ann"),
+                ("Premises", None, None), ("Rent", 2400, "Bob"), ("Heating", 610, "Cat"), ("Cleaning", 220, "Cat"), ("Repairs", 90, "Bob"), *more]
+        return pd.DataFrame(rows, columns=["Item", "Cost", "Who"])
+
+    first, second = opened("a", budget([])), opened("b", budget([("Insurance", 480, "Ann"), ("Alarm", 75, "Cat")]))
+    change(files, first, ("compute", {"target": "Monthly", "expr": "Cost / 12"}), ("section_names", {"var": "Item"}))
+    apply(files, first, "later", {"other": second})
+    got = frame(files, first)
+    assert "Staff" not in set(got["Item"]) and got.set_index("Item")["Section"].reindex(["Wages", "Rent", "Insurance", "Alarm"]).tolist() == ["Staff", "Premises", "Premises", "Premises"]

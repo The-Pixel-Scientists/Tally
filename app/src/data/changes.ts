@@ -463,7 +463,7 @@ export const CHANGES: Change[] = [
       },
       { kind: 'vars', id: 'id', label: msg('Identifies each case'), hint: msg('Kept on every row.'), min: 0, max: 3, when: (v) => one(v, 'to') === 'long' },
       { kind: 'vars', id: 'id', label: msg('Identifies each case'), min: 1, max: 3, when: (v) => one(v, 'to') === 'wide' },
-      { kind: 'vars', id: 'id', label: msg('Names the new columns'), hint: msg('Optional. The column that says what each row is.'), min: 0, max: 1, when: (v) => one(v, 'to') === 'flip' },
+      { kind: 'vars', id: 'id', label: msg('Names the new columns'), hint: msg('The column that says what each row is.'), min: 0, max: 1, when: (v) => one(v, 'to') === 'flip' },
       { kind: 'vars', id: 'vars', label: msg('Measurements to stack'), hint: msg('At least two, all numbers or all text.'), min: 2, max: null, when: (v) => one(v, 'to') === 'long' },
       { kind: 'text', id: 'index_name', label: msg('Name for which measurement'), placeholder: 'index', name: true, when: (v) => one(v, 'to') === 'long' },
       { kind: 'text', id: 'value_name', label: msg('Name for the value'), placeholder: 'value', name: true, when: (v) => one(v, 'to') === 'long' },

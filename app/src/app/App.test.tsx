@@ -1102,6 +1102,35 @@ describe('Tally', () => {
     expect(screen.getByLabelText<HTMLInputElement>('New heading').value).toBe('Half a thought');
   });
 
+  it('shows what was done just before the engine stopped, once it is back', async () => {
+    const listeners = new Set<(now: { state: EngineState }) => void>();
+    const recorded = recordedEngine(recording as unknown as Recording);
+    let name: string | null = null;
+    const engine: Engine = {
+      ...recorded,
+      file: async (id) => ({ ...(await recorded.file(id)), ...(name ? { name, changed_at: '2026-12-25T11:00:00Z' } : {}) }),
+      life: {
+        current: () => ({ state: 'ready' }),
+        watch: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        restart: async () => undefined,
+      },
+    };
+    render(<App engine={engine} />);
+    await screen.findByRole('grid');
+    act(() => listeners.forEach((l) => l({ state: 'restarting' })));
+    act(() => listeners.forEach((l) => l({ state: 'ready' })));
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByText(/before the engine stopped/)).toBeNull();
+    act(() => listeners.forEach((l) => l({ state: 'restarting' })));
+    name = 'Renamed just in time';
+    act(() => listeners.forEach((l) => l({ state: 'ready' })));
+    expect(await screen.findByText('The last change to Renamed just in time was made before the engine stopped. This is how it stands now.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Renamed just in time', level: 1 })).toBeTruthy();
+  });
+
   it('says when the engine failed, and offers to try again', async () => {
     const restart = vi.fn(async () => undefined);
     const engine: Engine = {

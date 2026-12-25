@@ -59,6 +59,17 @@ it('steps through the values with the arrow keys and says each one', async () =>
   expect(screen.getByText('Yes, Men: 50%. 1 of 3.')).toBeTruthy();
 });
 
+it('says under the chart what the letters over its bars mean', () => {
+  const said = 'Groups that share a letter did not differ in the Tukey HSD comparisons.';
+  const means = { ...bar, series: [{ name: 'Mean', values: [6, 3, 1] }], letters: ['a', 'b', 'b'], letters_note: said } as Chart;
+  render(
+    <StoreProvider engine={recordedEngine(recording as unknown as Recording)}>
+      <ResultChart chart={means} />
+    </StoreProvider>,
+  );
+  expect(screen.getAllByText(said).some((x) => !x.closest('details'))).toBe(true);
+});
+
 it('draws a chart only once it comes near the window', async () => {
   let seen: ((entries: { isIntersecting: boolean }[]) => void) | undefined;
   vi.stubGlobal(

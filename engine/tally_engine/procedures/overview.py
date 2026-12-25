@@ -4,6 +4,8 @@ by side. A report, a paper and a trial all begin with one."""
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from scipy import stats
 
@@ -64,7 +66,7 @@ def day(d) -> str:
 def places(d: dict) -> int:
     """How many decimals say something about figures that spread this far."""
     spread = d.get("sd") or 0
-    return 0 if spread >= 100 else 1 if spread >= 1 else 2
+    return 0 if spread >= 100 else 1 if spread >= 1 else 2 if spread >= 0.1 or spread <= 0 else min(12, 1 - math.floor(math.log10(spread)))
 
 
 def number_words(d: dict, middle: bool, decimals: int) -> str:

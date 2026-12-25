@@ -87,8 +87,38 @@ describe('httpEngine', () => {
   });
 
   it('says what became of a request the engine died on', async () => {
-    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
-    await expect(httpEngine(() => ready).file('x')).rejects.toThrow(/that was not done\. Your files are as they were/);
+    const fetch = vi.fn((_url: string, _init: RequestInit) => Promise.reject(new TypeError('Failed to fetch')));
+    vi.stubGlobal('fetch', fetch);
+    await expect(httpEngine(() => ready).renameFile('x', 'New')).rejects.toThrow(/If what you asked for was not done, try once more/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks a question again when the engine died on it, once the engine is back', async () => {
+    let info: EngineInfo = ready;
+    let change = () => {};
+    let times = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (times++ === 0) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ file: { id: 'x', name: url } }), { status: 200 });
+    });
+    const engine = httpEngine(
+      () => info,
+      () => new Promise((tell) => (change = tell)),
+    );
+    const asked = engine.file('x');
+    await vi.waitFor(() => expect(times).toBe(1));
+    info = { ...ready, state: 'restarting' };
+    await vi.waitFor(() => {
+      change();
+      expect(times).toBe(1);
+    });
+    info = { ...ready, baseUrl: 'http://127.0.0.1:5000' };
+    change();
+    await vi.waitFor(() => {
+      change();
+      expect(times).toBe(2);
+    });
+    await expect(asked).resolves.toMatchObject({ name: 'http://127.0.0.1:5000/files/x' });
   });
 
   it('passes the engine’s own words on a refusal', async () => {

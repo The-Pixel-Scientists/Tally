@@ -12,7 +12,7 @@ from scipy import stats
 
 from ..datasets import Problem
 from ..models import build_design, check_settled
-from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, in_a_line, significant, told
+from ..results import Result, chance, col, fmt_n, fmt_num, fmt_p, forest_chart, in_a_line, in_step, significant, told
 from . import ONE_PREDICTOR, Opt, Slot, procedure
 from .sketch import target, terms
 from .predict import fmt_ratio, large_units, ratios, reference_note
@@ -152,7 +152,8 @@ def kaplan_meier_proc(ctx, slots, o):
         lr = log_rank(time, event, codes, len(levels))
         res.table("Log-rank test", [col("group", ctx.short(by, 30), "text"), col("obs", "Events observed", "int"), col("exp", "Events expected", "num1")],
                   [{"group": labels[i], "obs": lr["observed"][i], "exp": lr["expected"][i]} for i in range(len(levels))], [f"Chi-square({lr['df']}) = {lr['chi']:.3f}, {fmt_p(lr['p'])}."])
-        meds = ", ".join(f"“{labels[i]}” {fmt_num(km['median']) if km['median'] is not None else 'not reached'}" for i, km in enumerate(kms))
+        fig = in_step([float(time.std())])
+        meds = ", ".join(f"“{labels[i]}” {fig(km['median']) if km['median'] is not None else 'not reached'}" for i, km in enumerate(kms))
         half = [(labels[i], km["median"]) for i, km in enumerate(kms) if km["median"] is not None]
         if len(half) > 1:
             soon, late = min(half, key=lambda x: x[1]), max(half, key=lambda x: x[1])
@@ -166,9 +167,9 @@ def kaplan_meier_proc(ctx, slots, o):
         res.plain(f"{said} {chance(lr['p'])}")
         res.sentence(f"Survival {'differed' if significant(lr['p']) else 'did not differ significantly'} between the groups of {ctx.short(by, 40)}, log-rank χ²({lr['df']}) = {fmt_num(lr['chi'])}, {fmt_p(lr['p'])}. Median survival times: {meds}.")
     else:
-        km = kms[0]
+        km, fig = kms[0], in_step([float(time.std())])
         res.plain((f"The only case {'had' if km['events'] else 'did not have'} the event. " if km["n"] == 1 else f"{fmt_n(km['events'])} of the {fmt_n(km['n'])} cases had the event ({what}). ") + (f"Allowing for those not followed to the end, half had had it {After(km['median'])[0].lower()}{After(km['median'])[1:]}." if km["median"] is not None else "Fewer than half had it in the time they were followed."))
-        res.sentence(f"Of {km['n']:,} cases, {km['events']:,} had the event and {km['n'] - km['events']:,} were censored. " + (f"Median survival time was {fmt_num(km['median'])} (95% CI {fmt_num(km['median_lo']) if km['median_lo'] is not None else 'not reached'} to {fmt_num(km['median_hi']) if km['median_hi'] is not None else 'not reached'})." if km["median"] is not None else "Fewer than half had the event, so the median survival time was not reached."))
+        res.sentence(f"Of {km['n']:,} cases, {km['events']:,} had the event and {km['n'] - km['events']:,} were censored. " + (f"Median survival time was {fig(km['median'])} (95% CI {fig(km['median_lo']) if km['median_lo'] is not None else 'not reached'} to {fig(km['median_hi']) if km['median_hi'] is not None else 'not reached'})." if km["median"] is not None else "Fewer than half had the event, so the median survival time was not reached."))
     if o["chart"]:
         ticks = nice_ticks(float(time.max()))
         groups = []

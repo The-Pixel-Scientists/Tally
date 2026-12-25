@@ -555,7 +555,7 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
   useEffect(() => {
     seen.current += 1;
   }, [file, output]);
-  const catchUp = useCallback(async () => {
+  const catchUp = useCallback(async (after: 'away' | 'stopped' = 'away') => {
     const before = fileNow.current;
     if (!engine || !loaded.current) return;
     const mine = choice.current;
@@ -578,7 +578,11 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
       const changed = asKept(next) !== asKept(fileNow.current);
       if (changed || next.project?.path !== fileNow.current.project?.path) showChanged(next);
       if (changed) {
-        say(t('{file} was changed outside this window. This is how it stands now.', { file: next.name }));
+        say(
+          after === 'away'
+            ? t('{file} was changed outside this window. This is how it stands now.', { file: next.name })
+            : t('The last change to {file} was made before the engine stopped. This is how it stands now.', { file: next.name }),
+        );
       }
       if (reportAsKept(items) !== reportAsKept(latestOutput.current)) setResults(items);
     } catch {
@@ -590,6 +594,15 @@ export function StoreProvider({ children, engine: given }: { children: ReactNode
     window.addEventListener('focus', back);
     return () => window.removeEventListener('focus', back);
   }, [catchUp]);
+  // And when the engine is back after it stopped: what it was asked last may have been done, with nobody left to say so.
+  const stopped = useRef(false);
+  useEffect(() => {
+    if (!ready) stopped.current = loaded.current;
+    else if (stopped.current) {
+      stopped.current = false;
+      void catchUp('stopped');
+    }
+  }, [ready, catchUp]);
 
   // Several files dropped at once can each have a question. They are asked one at a time, in turn.
   const [waiting, setWaiting] = useState<TooBig[]>([]);

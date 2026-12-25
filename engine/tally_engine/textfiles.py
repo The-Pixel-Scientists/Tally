@@ -93,10 +93,10 @@ HOW_MANY = re.compile(r"\bhow many\b|(^|[^a-z])(number|no\.?|count|total) of\b|(
 
 # Things that are added up across the rows of a list: what a fund-raiser, a shop or a payroll keeps. A rate or a price is not, and
 # neither is a person's pay or age, which is a fact about each.
-_ADDS_UP = re.compile(r"\b(amounts?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours)\b|^\W*total\b.*[£$€]", re.I)
+_ADDS_UP = re.compile(r"\b(amounts?|budget(ed)?|donat\w+|sales|sold|paid( (in|out))?|raised|spend|spent|spending|costs?|expenses?|expenditure|fees?|revenue|turnover|takings|overtime|quantity|qty|visits|visitors|footfall|attendees|mileage|hours (worked|from|on|volunteered)|volunteer(ing)? hours|(days|hours|shifts|fte) (lost|absent|off)|kwh|units used)\b|^\W*total\b.*[£$€]", re.I)
 _NOT_ADDED = re.compile(r"%|/|\b(rates?|price|per|average|mean|median|each|hourly|scores?|balance|share|percent\w*|salary|pay|wages?|income|age|index|ratio)\b", re.I)
 # Counts of things, by a heading that is no more than their name: Nights, Guests, Visits
-_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|in total|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
+_COUNTED = re.compile(r"\bhow many\b|\b(number|count) of\b|^\W*((total|no|num|number|count)( of)? )?(nights|guests|adults|children|kids|people|visits|sessions|lessons|appointments|goals|bedrooms|beds|bathrooms|rooms|pupils|volunteers|tickets|seats|tables|items|units|cases|calls|qty|quantity|days|hours)( (booked|attended|stayed|made|taken|used|sold|played|scored|needed|lost|absent|off|in total|(this|last|per|a|each) \w+|(under|over|aged) [\w ]+|\([^()]*\)))?\W*$", re.I | re.M)
 
 
 def a_count(said: str) -> bool:
@@ -138,7 +138,7 @@ def settle(name, s: pd.Series, typed: bool = False, noughts: list | None = None)
     text = pd.api.types.infer_dtype(have, skipna=True) == "string"
     if not text and have.map(lambda v: isinstance(v, (bool, np.bool_))).all():
         return s.astype("float64")
-    if text and not any(v in BLANKS or v in NONE or not v.strip() for v in have.unique()):
+    if text and not (have.isin([*BLANKS, *NONE]).any() or have.str.strip().eq("").any()):
         return s
     words = have if text else have[have.map(lambda v: isinstance(v, str))]
     empty = words.str.strip().eq("").to_numpy(dtype=bool)
@@ -177,6 +177,23 @@ _SURE = re.compile(r",\d{3},\d{3}|,\d{3}\.\d")
 _POINT = re.compile(r"[1-9]\d{0,2}\.\d{3}(?!\d)")
 
 
+def _all_alike(s: pd.Series, first: str) -> tuple[pd.Series, str] | None:
+    """A long column of plain amounts in pounds or dollars, or of
+    percentages, read all at once: £1,341.03 and 24.5%, none below nought.
+    None for any other, which is read an answer at a time."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    sign = next((x for x in "£$%" if x in first), None)
+    if sign is None:
+        return None
+    said, whole = pa.array(s, type=pa.large_string(), from_pandas=True), r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]*)(?:\.[0-9]+)?"
+    if not pc.all(pc.match_substring_regex(said, rf"^\s*(?:0|[1-9][0-9]*)(?:\.[0-9]+)?\s*%\s*$" if sign == "%" else rf"^\s*[{sign}]\s*{whole}\s*$")).as_py():
+        return None
+    figures = pc.cast(pc.replace_substring_regex(said, r"[^0-9.]", ""), pa.float64())
+    return pd.Series(figures.to_numpy(zero_copy_only=False), index=s.index, name=s.name), sign
+
+
 def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] | None:
     """A column of words that are all figures typed one way (£1,341.03, 24%
     or 12,500), as numbers, with the sign they had. None for any other, and
@@ -190,6 +207,8 @@ def _figures(s: pd.Series, commas_part: bool = False) -> tuple[pd.Series, str] |
     way = next((w for w in (_MONEY, _SHARE, _THOUSANDS) if w.fullmatch(have.iloc[0].strip())), None)          # most columns, told by one answer
     if way is None:
         return None
+    if len(have) > 5_000 and (quick := _all_alike(s, have.iloc[0].strip())) is not None:
+        return quick
     read, signs, sure = {}, set(), way is not _THOUSANDS
     for a in have.unique():
         m = way.fullmatch(a.strip()) if isinstance(a, str) else None
@@ -303,7 +322,8 @@ def headings_at(rows: list[list]) -> int:
             if full[0] > width / 2:
                 return 0
             heads = [c for c in r if _is_word(c)]
-            under = [[(row[j] if j < len(row) else None) for row in rows[i + 1:i + 4]] for j in range(len(r)) if _is_word(r[j])]
+            at = i + 1 + (_said(rows[i + 1][0] if rows[i + 1] else None).casefold() in ("", "unit", "units"))         # past (kg) and (cm), if they are given
+            under = [[(row[j] if j < len(row) else None) for row in rows[at:at + 3]] for j in range(len(r)) if _is_word(r[j])]
             apart = any(have and not any(_is_word(c) for c in have) for col in under for have in [[c for c in col if not (c is None or c != c or str(c).strip() == "")]])
             alike = len({h.strip().casefold() for h in heads}) < width
             return i if len(heads) == width and apart and (not alike or i > 1 and two_rows(rows[i - 1:])) else 0
@@ -628,10 +648,11 @@ def _lines_before(open_: Callable, sep: str, skip: int, rows: int) -> int:
     return before
 
 
-def _laid_out(open_: Callable, sep: str, skip: int, names: list[str] | None = None) -> tuple[Callable, list[str], set[int]] | None:
+def _laid_out(open_: Callable, sep: str, skip: int, names: list[str] | None = None) -> tuple[Callable, list[str], set[int], dict[int, str]] | None:
     """The same table without what was put in it for people to read, as in a
     spreadsheet saved as CSV (layout.py): how to open it, what to say, and
-    which columns have neither a heading nor anything in them. None when
+    which columns have neither a heading nor anything in them, and the units
+    of those that have a row of them. None when
     there is nothing of the kind, or it is too long to have been laid out
     by hand. names: what to call the columns of a table with no headings."""
     try:
@@ -648,17 +669,17 @@ def _laid_out(open_: Callable, sep: str, skip: int, names: list[str] | None = No
         rows, skip = [names, *rows], skip - 1
     if not 1 < len(rows) <= most:
         return None
-    totals, under, said = layout.not_cases(rows[1:])
+    leave, notes, units = layout.left_out(rows[0], rows[1:], skip + 2)
     width = len(rows[0])
     if any(len(r) > width for r in rows):   # a value too many moves the rest along, and is said by its line in the file as it is
         return None
     bare = {j for j in range(width) if layout.blank(rows[0][j]) and all(j >= len(r) or layout.blank(r[j]) for r in rows[1:])}
-    if not (totals or under or bare):
+    if not (leave or bare):
         return None
-    leave = {i + 1 for i in (*totals, *under)}
+    leave = {i + 1 for i in leave}
     text = io.StringIO(newline="")
     csv.writer(text, delimiter=sep, lineterminator="\n").writerows(r for i, r in enumerate(rows) if i not in leave)
-    return (lambda: io.StringIO(text.getvalue(), newline="")) if leave else open_, layout.said_of(totals, said, skip + 2), bare
+    return (lambda: io.StringIO(text.getvalue(), newline="")) if leave else open_, notes, bare, units
 
 
 def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
@@ -704,6 +725,7 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
     if found:
         table.notes += found[1]
         table.columns = [c for j, c in enumerate(header) if j not in found[2]]
+        table.known = {header[j]: {"label": layout.with_unit(header[j], unit)} for j, unit in found[3].items()}
     if len(rows) > 2 and is_qualtrics(rows[2]):
         table.under = [1, 2]
         table.known = {c: {"label": " ".join(words.split())} for c, words in zip(header, rows[1]) if words.strip() and words.strip() != c}
@@ -722,7 +744,7 @@ def look(open_: Callable, ext: str = "csv", laid_out: bool = True) -> Table:
         # Rows longer than the headings. pandas would take the first columns for row names and move
         # every heading along, which is right only of a table R wrote with its row names.
         body = rows[1:]
-        if over == 1 and all(len(r) == len(header) + 1 and r[-1].strip() for r in body) and len({r[0] for r in body}) == len(body):
+        if over == 1 and header[0] != "Unnamed: 0" and all(len(r) == len(header) + 1 and r[-1].strip() for r in body) and len({r[0] for r in body}) == len(body):
             table.header = ["Unnamed: 0", *header]
             table.columns = list(table.header)
         else:
@@ -931,7 +953,10 @@ def bands_back(s: pd.Series) -> tuple[pd.Series, list[str]] | None:
     one = next((v for v in s if isinstance(v, (str, dt.date))), None)
     if one is None or isinstance(one, str) and not _DAY_MONTH.match(one) and not _BAND.match(one):          # most columns, told by one answer
         return None
-    for v in s.dropna().unique():
+    each = s.dropna().unique()
+    if len(each) > 500:                 # no variable has so many bands: these are numbers to be known by, such as 7382-38
+        return None
+    for v in each:
         if isinstance(v, dt.datetime) and v.time() == dt.time() or type(v) is dt.date:
             ways[v] = _may_be(v.day, v.month, v.year % 100 if v.day == 1 else None)
             years[v] = v.year

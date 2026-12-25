@@ -15,7 +15,7 @@ from scipy.special import expit
 from .. import survey
 from ..datasets import Problem
 from ..models import FAMILIES, NOUGHT, SEPARATED, auc, build_design, check_settled, fit_glm, fit_linear, fit_mixed, fit_multinomial, fit_ordinal, fit_ols, mixed_predicted, left_by, must_leave_some, must_vary, roc_points, vif
-from ..results import Result, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
+from ..results import Result, a_step, bar_chart, chance, col, fmt_effect, fmt_n, fmt_num, fmt_p, forest_chart, format_value, histogram, in_a_line, line_chart, residual_check, scatter_chart, significant, size_word, told
 from . import ONE_PREDICTOR, WEIGHT_COL as W, Opt, Slot, procedure
 from .sketch import clustered, clustered_sketch, literal, target, terms
 from .describe import weights_note
@@ -262,7 +262,20 @@ def effects_sentence(d, rows, key="b", outcome="", exp=False, limit=6) -> str:
     return "Significant predictors: " + "; ".join(said[:limit]) + (f"; and {more} more" if more > 0 else "") + "."
 
 
-def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bool = False, leans: tuple[str, str] | None = None) -> str:
+def taken(d, name: str):
+    """A predictor as the model took it, case by case, or None."""
+    names = list(getattr(d, "names", None) or [])
+    return np.asarray(d.X)[:, names.index(name)] if name in names else None
+
+
+def only_one(rows, d) -> str:
+    """The predictor of a model that has only one, or "" where there are more."""
+    of = {f"{d.short[f]}: {d.labels[f][l]}": d.short[f] for f, levels in (getattr(d, "factors", None) or {}).items() for l in levels}
+    names = {of.get(r["term"], r["term"]) for r in rows if r["term"] != "(Intercept)"}
+    return names.pop() if len(names) == 1 else ""
+
+
+def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bool = False, leans: tuple[str, str] | None = None, held: bool = False) -> str:
     """Basic's words for a model's clearest single link (#275): the
     predictor with the largest test statistic among those clearer than
     chance, said as a change in the outcome (or in the odds of odds_of),
@@ -272,10 +285,13 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     where the predictor raises the outcome and where it lowers it, for a
     model whose figure is no amount of anything. A group of very few cases
     is never the clearest: the result says beside it that such a group is too
-    uncertain to rely on."""
+    uncertain to rely on. held: the model holds something
+    steady that is not among the rows (fixed effects), so a single
+    predictor is not said to stand alone."""
+    alone = "" if held else only_one(rows, d)
     sig = [r for r in rows if r["term"] != "(Intercept)" and significant(r["p"]) and np.isfinite(r.get("stat", np.nan))]
     if not sig:
-        return "No single thing in the model has a link clearer than chance would give."
+        return f"The link with {alone} is no clearer than chance would give." if alone else "No single thing in the model has a link clearer than chance would give."
     factors = getattr(d, "factors", None) or {}
     group_of = {f"{d.short[f]}: {d.labels[f][l]}": (f, l) for f, levels in factors.items() for l in levels}       # a variable's own label may have a colon in it
     thin = lambda f, l: bool({l, d.reference[f]} & getattr(d, "thin", {}).get(f, set()))
@@ -287,20 +303,26 @@ def plain_link(rows, outcome: str, odds_of: str | None = None, d=None, times: bo
     if r["term"] in group_of:
         f, l = group_of[r["term"]]
         name, group, against = d.short[f], d.labels[f][l], f"“{d.labels[f][d.reference[f]]}”"
+    it = alone or "it"
     if leans:
-        said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on it {leans[int(r['b'] < 0)]}"
+        said = f"“{group}” {leans[int(r['b'] < 0)]} than {against}" if group else f"cases higher on {it} {leans[int(r['b'] < 0)]}"
     elif times:
-        change = changed(r["exp"])
-        said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"each one more of it goes with {outcome} {change}"
+        step, more = (1.0, "") if group else a_step(taken(d, name))
+        change = changed(r["exp"] if step == 1 else math.exp(min(700.0, r["b"] * step)))
+        said = f"{outcome} was {change} for “{group}” {'as' if r['exp'] >= 10 else 'than'} for {against}" if group else f"{more} of {it} goes with {outcome} {change}"
     elif odds_of is not None:
-        ratio = r["exp"]
+        step, more = (1.0, "") if group else a_step(taken(d, name))
+        ratio = r["exp"] if step == 1 else math.exp(min(700.0, r["b"] * step))
         change = changed(ratio)
         said = (f"the odds of “{odds_of}” were {change} for “{group}” {'as' if ratio >= 10 else 'than'} for {against}" if group
-                else f"each one more of it goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
+                else f"{more} of {it} goes with {change.removesuffix(' as high') + ' the' if ratio >= 10 else change} odds of “{odds_of}”")
     else:
-        b = r["b"]
+        step, more = (1.0, "") if group else a_step(taken(d, name))
+        b = r["b"] * step
         said = (f"{outcome} was {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'} for “{group}” than for {against}" if group
-                else f"each one more of it goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
+                else f"{more} of {it} goes with {outcome} {fmt_effect(abs(b))} {'higher' if b > 0 else 'lower'}")
+    if alone:
+        return f"{said if group else said[0].upper() + said[1:]}."
     return f"The clearest link is with {name}: {said}, other things held steady."
 
 
@@ -411,12 +433,14 @@ def regression_linear(ctx, slots, o):
     res.table("Coefficients", ccols, rows, [reference_note(d), "B is the change in the outcome for one more unit of the predictor, the others held steady." + (" Beta is the same in standard deviations, so predictors can be compared." if std is not None else ""),
                                             fixed_note(ctx, df, fixed), se_note, "A VIF above about 5 means a predictor overlaps heavily with the others." if vifs is not None else ""])
     if fixed:
-        res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors explained {within * 100:.1f}% of the variation in {ctx.short(y_name)} within groups{'' if significant(pF) else ', no more than could be expected by chance'} "
+        res.sentence(f"With fixed effects for {' and '.join(ctx.short(v, 30) for v in fixed)}, the predictors explained {fmt_num(within * 100, 1)}% of the variation in {ctx.short(y_name)} within groups{'' if significant(pF) else ', no more than could be expected by chance'} "
                      f"(within R² = {fmt_num(within, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)}). " + effects_sentence(d, rows))
+        res.plain(f"Among cases with the same {in_a_line([ctx.short(v, 30) for v in fixed])}, {'this accounts' if only_one(rows, d) else 'these account'} for {'less than 1' if within < 0.005 else f'{within * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d, held=True))
     else:
-        res.sentence(f"The model explained {f.r2 * 100:.1f}% of the variation in {ctx.short(y_name)}{'' if significant(pF) else ', no more than could be expected by chance'} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)})"
+        res.sentence(f"The model explained {fmt_num(f.r2 * 100, 1)}% of the variation in {ctx.short(y_name)}{'' if significant(pF) else ', no more than could be expected by chance'} (R² = {fmt_num(f.r2, 3)}, F({p}, {int(f.df_resid)}) = {fmt_num(F)}, {fmt_p(pF)})"
                      + (f", a {size_word(f.r2, R2_CUTS)} effect. " if significant(pF) else ". ") + effects_sentence(d, rows))
-        res.plain(f"Together, these account for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d))
+        alone = only_one(rows, d)
+        res.plain(f"{f'On its own, {alone} accounts' if alone else 'Together, these account'} for {'less than 1' if f.r2 < 0.005 else f'{f.r2 * 100:.0f}'}% of the differences in {ctx.short(y_name)}. " + plain_link(rows, ctx.short(y_name), d=d))
     if o["coefficients"]:
         if any(r["term"] != "(Intercept)" for r in rows):
             res.chart(coefficient_chart(rows, ctx.short(y_name), int(f.n), beta=beta_ci))
@@ -621,7 +645,8 @@ def regression_logistic(ctx, slots, o):
     res.table("Classification (cut at 0.5)", [col("obs", "Observed", "text"), col("p0", f"Predicted {no}", "n"), col("p1", f"Predicted {yes}", "n"), col("right", "% correct", "pct")], [
         {"obs": no, "p0": tn, "p1": fp, "right": 100 * tn / (tn + fp) if tn + fp else None}, {"obs": yes, "p0": fn_, "p1": tp, "right": 100 * tp / (tp + fn_) if tp + fn_ else None},
         {"obs": "Overall", "right": 100 * (tp + tn) / ww.sum(), "_total": True}], [f"Area under the ROC curve = {area:.3f} (0.5 is chance, 1 is perfect)."])
-    res.plain(f"Together, these put {100 * (tp + tn) / ww.sum():.0f}% of cases on the right side of “{yes}” or not. " + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d))
+    alone = only_one(rows, d) if not fixed else ""
+    res.plain(f"{f'On its own, {alone} puts' if alone else 'Together, these put'} {100 * (tp + tn) / ww.sum():.0f}% of cases on the right side of “{yes}” or not. " + plain_link(rows, ctx.short(y_name), odds_of=str(yes), d=d, held=bool(fixed)))
     res.sentence(fit_text + f", and it classified {100 * (tp + tn) / ww.sum():.1f}% of cases correctly (AUC = {fmt_num(area, 3)}). " + effects_sentence(d, rows, exp=True).replace("Significant predictors:", f"Significant predictors of “{yes}” (change in the odds):"))
     if o["chart"]:
         res.chart(told(forest_chart("Odds ratios with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label="Odds ratio (log scale)", ref=1.0, log=True),
@@ -753,7 +778,7 @@ def glm(ctx, slots, o):
     ccols = [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t" if f.uses_t else "z"), col("p", "p", "p")] + ([col("exp", ratio_name), col("exp_lo", "95% CI from"), col("exp_hi", "to")] if ratio else [col("lo", "95% CI from"), col("hi", "to")])
     res.table("Coefficients", ccols, rows, [reference_note(d, fixed), f"{ratio_name}s multiply: 1.10 means 10% more for one more unit of the predictor." if ratio else "", f"Rates per unit of {ctx.short(exposure)}." if exposure else "",
                                             fixed_note(ctx, df, fixed), left_out, se_note])
-    res.plain(plain_link(rows, ctx.short(y_name), d=listed, **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {"leans": (f"“1” on {ctx.short(y_name, 40)} was likelier", f"“1” on {ctx.short(y_name, 40)} was less likely")} if fam == "probit" else {})))
+    res.plain(plain_link(rows, ctx.short(y_name), d=d, held=bool(fixed), **({"odds_of": "1"} if fam == "logit" else {"times": True} if ratio else {"leans": (f"“1” on {ctx.short(y_name, 40)} was likelier", f"“1” on {ctx.short(y_name, 40)} was less likely")} if fam == "probit" else {})))
     res.sentence(f"The model of {ctx.short(y_name)} was {'significant' if significant(pm) else 'not significant'}, {test_text}. " + effects_sentence(d, rows, exp=ratio))
     if o["chart"] and ratio and p <= 40:
         res.chart(told(forest_chart(f"{ratio_name}s with 95% confidence intervals", [{"label": r["term"], "est": r["exp"], "lo": r["exp_lo"], "hi": r["exp_hi"]} for r in rows if "exp" in r and r["exp_hi"] < 1e6], x_label=f"{ratio_name} (log scale)", ref=1.0, log=True),
@@ -1286,7 +1311,7 @@ def mediation(ctx, slots, o):
     res.plain((f"{'The' if kind == 'full' else 'Part of the'} link between {ctx.short(x, 40)} and {ctx.short(y, 40)} seems to run through {ctx.short(m, 40)}: cases higher on {ctx.short(x, 40)} tended to be {run(a)} on {ctx.short(m, 40)}, "
                f"and cases higher on {ctx.short(m, 40)} tended to be {run(b)} on {ctx.short(y, 40)}. That fits one thing leading to the next, and does not prove it.") if real
               else f"There is no clear sign that a link between {ctx.short(x, 40)} and {ctx.short(y, 40)} runs through {ctx.short(m, 40)}.")
-    res.sentence(f"The indirect effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} through {ctx.short(m, 40)} was {'significant' if real else 'not significant'}, a × b = {fmt_num(ind, 3)}, 95% bootstrap CI [{fmt_num(lo, 3)}, {fmt_num(hi, 3)}]. "
+    res.sentence(f"The indirect effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} through {ctx.short(m, 40)} was {'significant' if real else 'not significant'}, a × b = {fmt_effect(ind, 3)}, 95% bootstrap CI [{fmt_effect(lo, 3)}, {fmt_effect(hi, 3)}]. "
                  + (f"The direct effect {'remained significant' if significant(pc) else 'was no longer significant'} (c′ = {fmt_num(cp, 3)}, {fmt_p(pc)}), a pattern of {kind} mediation." if real else "There is no evidence of mediation."))
     if o["chart"]:
         pa, pb, pcc, pcp = path_rows
@@ -1301,7 +1326,7 @@ def mediation(ctx, slots, o):
                                  else f"No sign that {ctx.short(x, 40)} worked on {ctx.short(y, 40)} through {ctx.short(m, 40)}"),
                        description=(f"A path diagram: {ctx.short(x, 40)} to {ctx.short(m, 40)} (a = {fmt_num(pa['b'], 3)}, {fmt_p(pa['p'])}), {ctx.short(m, 40)} to {ctx.short(y, 40)} allowing for {ctx.short(x, 40)} "
                                     f"(b = {fmt_num(pb['b'], 3)}, {fmt_p(pb['p'])}), and the direct effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} (c′ = {fmt_num(pcp['b'], 3)}, {fmt_p(pcp['p'])}). "
-                                    f"The indirect effect a × b is {fmt_num(ind, 3)}, 95% bootstrap interval {fmt_num(lo, 3)} to {fmt_num(hi, 3)}; the total effect c is {fmt_num(pcc['b'], 3)}."),
+                                    f"The indirect effect a × b is {fmt_effect(ind, 3)}, 95% bootstrap interval {fmt_effect(lo, 3)} to {fmt_effect(hi, 3)}; the total effect c is {fmt_effect(pcc['b'], 3)}."),
                        n=n))
     res.code = ctx.code_intro([x, m, y] + covs) + (f"import statsmodels.formula.api as smf\nd = df[{[x, m, y] + covs!r}].dropna()\na = smf.ols('{m} ~ {' + '.join([x] + covs)}', d).fit().params[{x!r}]\nb = smf.ols('{y} ~ {' + '.join([x, m] + covs)}', d).fit().params[{m!r}]\nprint('indirect effect', a * b)\n")
     return res
@@ -1370,12 +1395,13 @@ def moderation(ctx, slots, o):
     res.table(f"Effect of {ctx.short(x, 30)} at levels of {ctx.short(mod, 30)}", [col("at", ctx.short(mod, 30), "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to")], [{k: v for k, v in s.items() if k != "_at"} for s in slopes])
     ti, pi = f.t_test(3)
     lows, highs = slopes[0], slopes[-1]
-    each = lambda s: f"{ctx.short(y, 40)} {fmt_effect(abs(s['b']))} {'higher' if s['b'] > 0 else 'lower'}"
+    step, more = a_step(xv)
+    each = lambda s: f"{ctx.short(y, 40)} {fmt_effect(abs(s['b'] * step))} {'higher' if s['b'] > 0 else 'lower'}"
     where = lambda s, word: f"for “{s['at']}”" if two else f"where {ctx.short(mod, 40)} is {word}"
-    res.plain(f"The link between {ctx.short(x, 40)} and {ctx.short(y, 40)} is not the same for everybody: {where(lows, 'low')}, each one more of {ctx.short(x, 40)} goes with {each(lows)}, and {where(highs, 'high')} with {each(highs)}. {chance(pi)}" if significant(pi)
+    res.plain(f"The link between {ctx.short(x, 40)} and {ctx.short(y, 40)} is not the same for everybody: {where(lows, 'low')}, {more} of {ctx.short(x, 40)} goes with {each(lows)}, and {where(highs, 'high')} with {each(highs)}. {chance(pi)}" if significant(pi)
               else f"Nothing shows that the link between {ctx.short(x, 40)} and {ctx.short(y, 40)} depends on {ctx.short(mod, 40)}. What difference there is could easily be chance.")
-    res.sentence(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} {'depended' if significant(pi) else 'did not depend significantly'} on {ctx.short(mod, 40)} (interaction B = {fmt_num(f.beta[3], 3)}, t({int(f.df_resid)}) = {fmt_num(ti)}, {fmt_p(pi)}). "
-                 + (f"It was {fmt_num(lows['b'], 3)} at “{lows['at']}” ({fmt_p(lows['p'])}) and {fmt_num(highs['b'], 3)} at “{highs['at']}” ({fmt_p(highs['p'])})." if significant(pi) else ""))
+    res.sentence(f"The effect of {ctx.short(x, 40)} on {ctx.short(y, 40)} {'depended' if significant(pi) else 'did not depend significantly'} on {ctx.short(mod, 40)} (interaction B = {fmt_effect(f.beta[3], 3)}, t({int(f.df_resid)}) = {fmt_num(ti)}, {fmt_p(pi)})."
+                 + (f" It was {fmt_effect(lows['b'], 3)} at “{lows['at']}” ({fmt_p(lows['p'])}) and {fmt_effect(highs['b'], 3)} at “{highs['at']}” ({fmt_p(highs['p'])})." if significant(pi) else ""))
     if o["jn"] and not two:
         # The effect of x at each value of the moderator, with its interval from the model's own covariance (design-based with a weight on).
         grid = np.linspace(float(wv.min()), float(wv.max()), 401)

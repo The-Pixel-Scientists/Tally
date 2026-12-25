@@ -1930,12 +1930,33 @@ def fill_down(meta, df, o):
     return {"df": out, "say": f"{filled:,} blank{'s' if filled != 1 else ''} filled with the value above, in {len(names):,} variable{'s' if len(names) != 1 else ''}."}
 
 
+def section_names(meta, df, o):
+    """Rows that only name the part of the table under them become a
+    variable, Section, in front: each row below has its own, and the rows of
+    names go."""
+    from .later import ROW
+    from .layout import section_rows
+
+    var, info = _one(meta, o.get("var")), _vars(meta)
+    names = [var, *(n for n in info if n not in (var, ROW))]            # the count of rows that a later download is given is no answer beside a heading
+    at = section_rows(lambda n: df[n].mask(missing_mask(df[n], info[n])), names, len(df))
+    if not at:
+        raise Problem(f"No row of {var} is a heading with nothing beside it and rows of its own below.")
+    made = free_name("Section", list(df.columns))
+    heads = pd.Series(np.nan, index=df.index, dtype=object)
+    heads.iloc[at] = df[var].iloc[at].astype(str).str.strip().to_numpy()
+    out = df.copy()
+    out.insert(0, made, heads.ffill())
+    out = out.drop(df.index[at]).reset_index(drop=True)
+    return {"df": out, "known": {made: {"measure": "nominal"}}, "say": f"{_plural(len(at), 'heading')} taken out of the cases and put in {made}, a new variable."}
+
+
 OPS = {
     "compute": compute, "recode": recode, "autorecode": autorecode, "bins": bins, "standardise": standardise, "rank": rank,
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,

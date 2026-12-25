@@ -70,6 +70,27 @@ def test_the_guide_keeps_up_with_the_file(forms):
     assert "only one group" in {s["procedure"]: s.get("refused", "") for s in chooser.suggest_tried(forms.files, changed, "groups", slots)}["anova_oneway"]
 
 
+def test_two_questions_at_the_same_moment_share_one_trial(forms, monkeypatch):
+    """The cautions and the suggestions are often asked for at once. The second could wait for a trial that had not started yet, which is an error."""
+    begin, started = threading.Thread.start, []
+
+    def slowly(self):
+        if self.name == "tally-trial":
+            started.append(self)
+            time.sleep(0.2)
+        begin(self)
+
+    monkeypatch.setattr(threading.Thread, "start", slowly)
+    slots, answers = {"outcome": ["income"], "groups": ["site"]}, []
+    askers = [threading.Thread(target=lambda: answers.append(chooser.suggest_tried(forms.files, forms.meta, "groups", slots))) for _ in range(3)]
+    for a in askers:
+        a.start()
+        time.sleep(0.03)
+    for a in askers:
+        a.join()
+    assert len(started) == 1 and [a[0]["procedure"] for a in answers] == ["anova_oneway"] * 3
+
+
 def test_a_big_file_is_judged_by_its_description(files, monkeypatch):
     """Nothing is run on a big file before it is asked for: the limits are read from the catalogue."""
     n = chooser.TRY_CASES + 1

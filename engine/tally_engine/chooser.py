@@ -243,10 +243,14 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         enough = threading.Event()
         trial = threading.Thread(target=_try_each, args=(key, found, files, meta, enough), name="tally-trial", daemon=True), found, enough
         with _trying:
-            if len(_trials) >= 2:
-                return ranked(found)
-            _trials[key] = trial
-        trial[0].start()
+            under_way = _trials.get(key)        # the guide's two questions can come at the same moment
+            if under_way is None:
+                if len(_trials) >= 2:
+                    return ranked(found)
+                trial[0].start()                # started before another question can find it and wait for it
+                _trials[key] = trial
+            else:
+                trial = under_way
     trial[0].join(TRY_SECONDS)
     trial[2].set()              # said outright, as two threads' clocks need not agree on when the time is up
     with _trying:

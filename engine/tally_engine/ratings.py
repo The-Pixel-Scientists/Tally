@@ -60,7 +60,11 @@ SCALES = [[[text_key(w) for w in step.split("|")] for step in scale.split(";")] 
     "a lot|very much|a great deal|a large amount|to a great extent|to a large extent;extremely|completely|to a very great extent|an extreme amount",
     "definitely not|definitely no|definitely would not|definitely will not|definitely won't;probably not|probably no|probably would not|probably will not|probably won't;might or might not|maybe|possibly|perhaps;probably|probably yes|probably would|probably will;definitely|definitely yes|definitely would|definitely will",
     "no;partly|to some extent|somewhat|sometimes|maybe|in part;yes",
-    "very low;low;medium|moderate|average;high;very high",
+    "none|nil|no risk;very low;low;medium|moderate|average;high;very high;extreme|critical",
+    "none|nil|absent;minimal|very mild;mild|slight|minor;mild to moderate;moderate;moderate to severe;severe|major|serious;very severe|critical|extreme;life threatening|life-threatening;fatal|death",
+    "not met;partly met|partially met|nearly met;met|fully met;exceeded",
+    "none;partial|partly|in part;full|fully|complete",
+    "complete beginner;beginner|novice;elementary;intermediate;upper intermediate;advanced;expert|fluent|native",
 )]
 
 _NUMBERED = re.compile(r"^(\d+)(?:\s*[-–—.:)=(\[]\s*|\s+)(?=[^\W\d])(.+?)[)\]]?$")
@@ -231,6 +235,7 @@ TURNS = [[[text_key(w) for w in step.split("|")] for step in turn.split(";")] fo
     "baseline|before|pre|pre-test|pretest|pre test|start;during|midline|mid|midpoint|interim;after|post|post-test|posttest|post test|endline|end;follow-up|follow up|followup",
     "first|1st;second|2nd;third|3rd;fourth|4th;fifth|5th;sixth|6th;seventh|7th;eighth|8th;ninth|9th;tenth|10th",
     "morning;afternoon;evening;night|overnight",
+    "not started;in progress|started|under way|underway|ongoing;completed|complete|done|finished",
     "xxs|2xs;extra small|xs|x-small;small|s;medium|m;large|l;extra large|xl|x-large;xxl|2xl;xxxl|3xl",
 )]
 

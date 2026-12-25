@@ -4,11 +4,12 @@ was meant, or says what is wrong, and never opens neatly with wrong data."""
 import csv
 import datetime as dt
 
+import numpy as np
 import openpyxl
 import pandas as pd
 import pytest
 
-from tally_engine import datasets, quality, readers, textfiles, transforms
+from tally_engine import datasets, layout, quality, readers, textfiles, transforms
 from tally_engine.datasets import Problem
 
 
@@ -227,10 +228,11 @@ def test_a_pasted_table_is_read_the_same_way():
 
 
 def test_the_check_keeps_what_was_said_and_leaves_none_to_the_person(opened, files):
-    _, meta = opened("d,uses\n03/04/2026,None\n12/25/2026,Phone\n")
+    _, meta = opened("d,town,uses\n03/04/2026,None,None\n12/25/2026,Hull,Phone\n")
     found = {f["title"]: f for f in quality.check(meta, files.read_frame(meta))["findings"]}
     assert "month first" in found["What Tally did when it opened this file"]["detail"]
-    assert "leave it" in found["Placeholders for “no answer” counted as answers"]["detail"]
+    placeholders = found["Placeholders for “no answer” counted as answers"]
+    assert "leave it" in placeholders["detail"] and [v["name"] for v in placeholders["vars"]] == ["town"], "a person can use none, and has a town"
 
 
 def test_a_column_that_only_starts_like_dates_is_left_alone():
@@ -584,3 +586,63 @@ def test_a_count_is_told_from_a_statement(opened, heading, is_count):
 def test_a_total_adds_up_only_when_it_is_money():
     assert textfiles.amounts_to_add("total Total (£)") and textfiles.amounts_to_add("Total cost") and textfiles.amounts_to_add("total_raised")
     assert not textfiles.amounts_to_add("Total cholesterol") and not textfiles.amounts_to_add("total_bilirubin")
+
+
+# ---------------------------------------------------------------- headings that are not at the top
+
+TOWNS = ["Hull", "Leeds", "York", "Goole", "Selby"]
+
+
+def test_units_under_the_headings_go_into_the_labels(tmp_path):
+    rows = [["Site", "Weight", "Length (cm)", "Town"], [None, "(kg)", "cm"], *[[f"S{i}", 60.5 + i, 100 + i, t] for i, t in enumerate(TOWNS)]]
+    for above in ([], [["Table 1: Sizes"], []]):
+        for df, known, details in _both_kinds(tmp_path, [*above, *rows]):
+            assert len(df) == 5 and df["Weight"].tolist() == [60.5, 61.5, 62.5, 63.5, 64.5]
+            assert known["Weight"]["label"] == "Weight (kg)" and known["Length (cm)"]["label"] == "Length (cm)" and "Town" not in known
+            assert details["notes"][-1] == f"Row {len(above) + 2} gives the units, so it is not counted as a case. They are in the labels."
+
+
+def test_headings_on_every_page_are_no_cases(tmp_path):
+    page = [["Name", "Score"], *[[t, i] for i, t in enumerate(TOWNS)]]
+    for df, _, details in _both_kinds(tmp_path, [*page, [], *page, *page]):
+        assert df["Score"].tolist() == [0, 1, 2, 3, 4] * 3
+        assert details["notes"] == ["Rows 8 and 14 say the headings again, so they are not counted as cases."]
+
+
+@pytest.mark.parametrize("title", [[], [["Who worked there"]]])
+def test_a_second_table_lower_down_is_left_out_and_named(tmp_path, title):
+    rows = [["Site", "Visits"], *[[t, 10 + i] for i, t in enumerate(TOWNS)], ["Total", 60], [], *title, ["Staff", "Hours", "Role"], ["Ann", 30, "Nurse"], ["Bob", 20, "Clerk"], ["Cat", 25, "Nurse"]]
+    for df, _, details in _both_kinds(tmp_path, rows):
+        assert df.iloc[:, 0].tolist() == TOWNS and df["Visits"].tolist() == [10, 11, 12, 13, 14]
+        assert any(n.startswith(f"A second table starts in row {9 + len(title)}, under the headings Staff, Hours, Role. Only the first was opened.") for n in details["notes"])
+
+
+@pytest.mark.parametrize("rows", [
+    [["Name", "Score", "Town"], ["Ann", "absent", "Hull"], ["Bob", "3", "York"], ["Cat", "4", "Hull"], ["Dan", "5", "Hull"]],                                   # a first case with a word
+    [["Name", "Score", "Town"], ["", "absent", "Hull"], ["Bob", "3", "York"], ["Cat", "4", "Hull"], ["Dan", "5", "Hull"]],
+    [["Name", "Score"], ["Ann", "3"], ["Bob", "4"], ["Cat", "2"], ["", ""], ["Dan", "absent"], ["Eve", "3"], ["Flo", "4"], ["Guy", "3"]],                        # after a gap
+    [["Name", "First", "Second"], ["Ann", "3", "1"], ["Bob", "4", "2"], ["Cat", "2", "2"], ["", "", ""], ["Dan", "absent", "ill"], ["Eve", "3", "4"], ["Flo", "4", ""], ["Guy", "3", ""]],
+    [["Name", "First", "Second"], ["Ann", "3", "1"], ["Bob", "4", "2"], ["Cat", "2", "2"], ["", "", ""], ["Dan", "absent", "ill"], ["Eve", "absent", "4"], ["Flo", "4", "3"], ["Guy", "3", "2"]],
+    [["Name", "First", "Second"], ["", "absent", "absent"], ["Bob", "4", "2"], ["Cat", "2", "2"], ["Dan", "3", "1"]],                                             # somebody with no name
+    [["Name", "Town"], ["Ann", "Hull"], ["Bob", "York"], ["Cat", "Hull"], ["", ""], ["Dan", "Hull"], ["Eve", "York"], ["Flo", "York"], ["Guy", "Hull"]],
+])
+def test_cases_are_not_taken_for_headings_lower_down(rows):
+    assert layout.left_out(rows[0], rows[1:], 2) == (set(), [], {})
+
+
+def test_a_long_column_of_amounts_is_read_as_a_short_one_is():
+    rng = np.random.default_rng(4)
+    for form in (lambda x: f"£{x:,.2f}", lambda x: f" $ {x:.0f}", lambda x: f"{x / 90:.1f}%", lambda x: f"£{x:.2f}" if x > 20 else f"-£{x:.2f}", lambda x: f"£{x:.2f}" if x > 20 else "none given", lambda x: f"£{x:.2f}" if x > 20 else f"{x:.2f}"):
+        s = pd.Series([form(x) if i % 7 else None for i, x in enumerate(rng.uniform(1, 9_000, 6_000))], index=range(5, 6_005), name="paid", dtype="str")
+        long, parts = textfiles._figures(s), [textfiles._figures(s.iloc[i:i + 3_000]) for i in (0, 3_000)]
+        if long is None:
+            assert None in parts
+            continue
+        assert long[1] == parts[0][1] and long[0].dtype == "float64"
+        pd.testing.assert_series_equal(long[0], pd.concat([p[0] for p in parts]))
+
+
+def test_row_names_and_an_answer_with_a_comma_open_together(opened):
+    rows, meta = opened('"","name","place"\n' + "".join(f'"{i}",{i * 3},c(35.{i}, 31.{i})\n' for i in range(1, 9)))
+    assert rows["name"] == [i * 3 for i in range(1, 9)], "each value stays under its heading"
+    assert "more values than there are headings" in notes(meta)

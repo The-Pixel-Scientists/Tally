@@ -265,3 +265,26 @@ def test_stars_are_counted():
     assert amounts.read(["★★★★★", "★★★", "★★★★", ""], "Rating") == ({"★★★★★": 5, "★★★": 3, "★★★★": 4}, "stars")
     assert amounts.read(["★★★☆☆", "★☆☆☆☆", "★★★★☆"], "Rating") == ({"★★★☆☆": 3, "★☆☆☆☆": 1, "★★★★☆": 4}, "out of 5")
     assert amounts.read(["⭐️⭐️", "⭐️", "⭐️⭐️⭐️"], "Rating")[0]["⭐️⭐️⭐️"] == 3 and amounts.read(["*", "**", "***"], "p") is None
+
+
+def test_a_pace_is_minutes_and_10k_is_a_distance():
+    got, unit = amounts.read(["5:36/km", "6:05/km", "4:59 min/km", "7:30 per km"], "Pace")
+    assert unit == "minutes per km" and got["5:36/km"] == pytest.approx(5.6) and got["7:30 per km"] == 7.5
+    got, unit = amounts.read(["5:36", "6:05", "4:59"], "Average pace")
+    assert unit == "minutes" and got["6:05"] == pytest.approx(6 + 5 / 60)
+    assert amounts.read(["5:36/km", "9:05/mile", "4:59/km", "8:30/mi"], "Pace") is None, "they are not one unit"
+    assert amounts.read(["9:05", "10:30", "11:15"], "Arrived") is None
+    got, unit = amounts.read(["10k", "5k", "21.1 k", "42k"], "Distance run")
+    assert (got["21.1 k"], unit) == (21.1, "km")
+    got, unit = amounts.read(["10k", "25k", "31k"], "Salary")
+    assert got["25k"] == 25_000
+    got, unit = amounts.read(["12 mi", "5 mi", "3 mi"], "Distance")
+    assert (got["5 mi"], unit) == (5, "mi")
+
+
+def test_what_a_run_cost_or_raised_is_money_and_no_distance():
+    for heading in ("Cost to run", "Amount raised, charity run", "Budget for the race"):
+        got, unit = amounts.read(["10k", "15k", "25k"], heading)
+        assert got["25k"] == 25_000 and unit != "km", heading
+    got, _ = amounts.read(["£900", "£1.2k", "£750"], "Charity run")
+    assert got["£1.2k"] == 1200

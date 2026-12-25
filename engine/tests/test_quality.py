@@ -502,3 +502,75 @@ def test_gaps_are_not_counted_as_no_where_some_refused(study, answers, missing):
     frame = pd.DataFrame({"q": answers * 5, "id": range(30)})
     s = study(frame, known={"q": {"missing": missing}})
     assert "ticked_or_blank" not in {f["id"] for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}, "the recode would make No of the refusals too"
+
+
+def test_none_is_the_lowest_step_of_a_scale(study):
+    s = study(pd.DataFrame({"reaction": ["None", "Mild", "Moderate", "Severe"] * 6, "Days lost": ["0", "1", "3", "TBC"] * 6, "town": ["None", "Hull", "York", "Leeds"] * 6}))
+    found = {f["id"]: f for f in quality.check(s.meta, s.files.read_frame(s.meta))["findings"]}
+    assert [v["name"] for v in found["no_answer_text"]["vars"]] == ["town"]
+    assert [v["name"] for v in found["ratings_as_words"]["vars"]] == ["reaction"]
+    assert [(v["name"], v["note"]) for v in found["numbers_as_text"]["vars"]] == [("Days_lost", "every value but “TBC”")]
+
+
+def test_a_code_that_begins_with_figures_is_no_number_and_what_reads_as_one_still_does():
+    for text in ("7382-38", "12A", "3/4", "10:30", "5 -", "12 days"):
+        assert quality._as_number(text) is None, text
+    for text, value in (("1e5", 1e5), ("-3", -3), ("(12)", -12), ("£1,250", 1250), ("12,5", 12.5), (" 35 %", 35), ("- 4", -4), ("1 250", 1250)):
+        assert quality._as_number(text) == value, text
+
+
+def test_names_of_people_and_places_are_not_answers_in_their_own_words():
+    def written(answers, about=""):
+        return quality.own_words(answers, [1] * len(answers), about)
+
+    schools = [f"{a} {b} Elementary School" for a in ("Somis", "Plumas", "Upper Lake") for b in ("Union", "Valley", "Hill")]
+    assert not written(schools) and not written([f"{x} of the Republic" for x in schools])
+    assert not written([f"{x} and others et al." for x in ("Kraus", "Mold", "Levy", "Wagner", "Baker", "Hill", "Stone", "Webb")], "authors")
+    said = [f"The {x} was never on time" for x in ("bus", "train", "tram", "nurse", "doctor", "post", "meal", "bill")]
+    assert written(said) and written(said, "What would you change") and written([x.upper() for x in said]) and not written(said, "Title")
+    assert written([f"Leiter der {x} im Werk" for x in "ABCDEFGH"], "Job title"), "people word their own"
+    assert written([f"我 想 {x} 更多" for x in "一二三四五六七八"]), "a script with no capitals"
+
+
+def test_a_long_tail_is_not_a_slip_and_a_slip_in_one_is_found():
+    waits = np.round(np.random.default_rng(5).lognormal(3, 1, 400), 1)
+    assert not len(quality.standing_apart(waits)) and not len(quality.standing_apart(-waits))
+    ages = np.append(np.random.default_rng(6).integers(18, 90, 300), [250, 260]).astype(float)
+    assert list(quality.standing_apart(ages)) == [250, 260]
+    heights = np.append(np.random.default_rng(7).normal(170, 9, 300), 17.2)
+    assert list(-quality.standing_apart(-heights)) == [17.2] and not len(quality.standing_apart(heights))
+    assert not len(quality.standing_apart(np.array([4.0] * 30 + [90])))
+
+
+
+
+def test_what_somebody_weighs_is_not_the_weight_of_a_survey():
+    rng = np.random.default_rng(8)
+    def flagged(name, w, **more):
+        return "weight_not_set" in run(pd.DataFrame({"q": rng.integers(1, 4, 200).astype(float), name: w, **more}))
+
+    people, cars, babies = rng.normal(72, 12, 200).round(1), rng.normal(2900, 400, 200).round(), rng.normal(3.2, .5, 200).round(2)
+    for name, w in (("weight", people), ("Wt", people), ("wgt", babies), ("curbWeight", cars), ("Weight", cars), ("litter_weight", people), ("weight_europe", people)):
+        assert not flagged(name, w), name
+    assert flagged("weight", rng.lognormal(0, .4, 200)) and flagged("weight", rng.lognormal(8, 1, 200)) and flagged("weight", rng.lognormal(8, 1, 200).round())
+    assert flagged("dweight", people) and flagged("wt_final", people) and flagged("weight_uk", people)
+    assert flagged("weight", people, stratum=np.repeat(np.arange(1.0, 6), 40), psu=np.repeat(np.arange(1.0, 21), 10)), "a file with a sample's strata and clusters in it"
+    slip = np.r_[people[:-1], [720.0]]
+    assert names(run(pd.DataFrame({"weight": slip}))["far_out"]) == ["weight"], "and a slip in it is found"
+
+
+def test_none_is_an_answer_where_a_person_can_have_none():
+    blank = lambda **c: names(run(pd.DataFrame({k: v * 10 for k, v in c.items()})).get("no_answer_text", {"vars": []}))
+    assert blank(airbags=["None", "Driver", "Both"], smoking=["none", "10 a day", "20 a day"], result=["+", "-", "+"]) == []
+    assert blank(town=["None", "Hull", "York"], gender=["Woman", "None", "Man"], score=["None", "4", "5"], rating=["-", "Good", "Poor"]) == ["town", "gender", "rating"], "the score is offered as numbers, and its None goes with that"
+    assert blank(comments=["none", *(f"I would like more of the {x}, please" for x in "abcdefghijklmn")]) == ["comments"]
+
+
+def test_the_low_end_of_a_scale_is_not_marked_as_no_answer():
+    said = lambda *v: run(pd.DataFrame({"q": np.array(v * 12, float)})).get("no_answer_codes")
+    assert not said(-2, -1, 0, 1, 2) and not said(-3, -2, -1, 0, 1, 2, 3)
+    assert said(-2, -1, 0, 1, 2, 3)["fix"] and said(-1, 1, 2, 3)["fix"]
+    assert not run(pd.DataFrame({"skin": np.r_[np.arange(7.0, 61), np.arange(7.0, 61), [90, 99]]})).get("no_answer_codes"), "one 99 at the end of a measure"
+    worse = said(-1, 0, 1)
+    assert "one end of a scale" in worse["vars"][0]["note"] and not worse.get("fix"), "said, and not done for them in one press"
+    assert run(pd.DataFrame({"q": np.array([0, 1] * 60 + [-1], float)}))["no_answer_codes"]["fix"]

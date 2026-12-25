@@ -11,7 +11,7 @@ import pandas as pd
 from scipy import stats
 
 from ..datasets import Problem
-from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
+from ..results import Result, bar_chart, chance, box_chart, col, dot_chart, fmt_n, fmt_num, in_step, fmt_p, histogram, line_chart, listed, significant, size_word, slope_chart, told
 from . import Opt, Slot, plain_code, procedure
 from .compare import two_groups
 from .describe import proportion_ci, shape
@@ -55,10 +55,11 @@ def medians_chart(ctx, name, by, rows, *, p, pairs_note=""):
     if not shown:
         return None
     left = len(rows) - len(shown)
+    fig = in_step([r["median_hi"] - r["median_lo"] for r in shown], [r["median"] for r in shown])
     return told(dot_chart(f"Median of {ctx.short(name)} by {ctx.short(by)}", [{"label": r["group"], "est": r["median"], "lo": r["median_lo"], "hi": r["median_hi"], "n": r["n"]} for r in shown], x_label=f"Median of {ctx.short(name, 40)}"),
                 headline=(f"The median of {ctx.short(name)} differed between the groups of {ctx.short(by)}" if significant(p) else f"No clear difference in {ctx.short(name)} between the groups of {ctx.short(by)}"),
                 description=(f"The median of {ctx.short(name)} for each group of {ctx.short(by)}, each with a distribution-free 95% confidence interval: "
-                             + ", ".join(f"“{r['group']}” {fmt_num(r['median'])} ({fmt_num(r['median_lo'])} to {fmt_num(r['median_hi'])})" for r in shown[:6]) + (" and more" if len(shown) > 6 else "")
+                             + ", ".join(f"“{r['group']}” {fig(r['median'])} ({fig(r['median_lo'])} to {fig(r['median_hi'])})" for r in shown[:6]) + (" and more" if len(shown) > 6 else "")
                              + f" ({fmt_p(p)})." + (f" {left} group{'s' if left != 1 else ''} with fewer than six cases {'have' if left != 1 else 'has'} no interval and {'are' if left != 1 else 'is'} left out." if left else "") + pairs_note),
                 n=sum(r["n"] for r in rows))
 
@@ -333,17 +334,18 @@ def mann_whitney(ctx, slots, o):
         res.table("Test", [col("u", "Mann-Whitney U"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r", "num3"), col("rb", "Rank-biserial correlation", "num3")], [{"u": u, "z": z, "p": float(t.pvalue), "r": r, "rb": rb}],
                   ["p is from the normal approximation with a correction for ties and continuity. Effect size r = z / √N: about 0.1 is small, 0.3 medium, 0.5 large."])
         m1, m2 = float(np.median(x1)), float(np.median(x2))
+        fig = in_step([r["q3"] - r["q1"] for r in group_rows], [m1, m2])
         res.plain(f"Take one case from “{la}” and one from “{lb}” at random: the one from “{la}” has the higher {ctx.short(name)} {fmt_num(100 * u1 / (n1 * n2), 0)}% of the time "
                   f"(a tie counts as half, and 50% would mean no difference). {chance(float(t.pvalue))}")
         if significant(t.pvalue):
-            res.sentence(f"{ctx.short(name)} was significantly {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” (Mdn = {fmt_num(m1)}) than for “{lb}” (Mdn = {fmt_num(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)} (a {size_word(r, R_CUTS)} difference).")
+            res.sentence(f"{ctx.short(name)} was significantly {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” (Mdn = {fig(m1)}) than for “{lb}” (Mdn = {fig(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)} (a {size_word(r, R_CUTS)} difference).")
         else:
-            res.sentence(f"There was no significant difference in {ctx.short(name)} between “{la}” (Mdn = {fmt_num(m1)}) and “{lb}” (Mdn = {fmt_num(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)}.")
+            res.sentence(f"There was no significant difference in {ctx.short(name)} between “{la}” (Mdn = {fig(m1)}) and “{lb}” (Mdn = {fig(m2)}), U = {fmt_num(u, 0)}, z = {fmt_num(z)}, {fmt_p(float(t.pvalue))}, r = {fmt_num(r)}.")
         if o["chart"]:
             res.chart(told(box_chart(f"{ctx.short(name)} by {ctx.short(by)}", [(la, x1), (lb, x2)], y_label=ctx.short(name), x_label=ctx.short(by), words=ctx.words(name)),
                            headline=(f"{ctx.short(name)} was {'higher' if ranks[:n1].mean() > ranks[n1:].mean() else 'lower'} for “{la}” than for “{lb}”" if significant(t.pvalue)
                                      else f"No clear difference in {ctx.short(name)} between “{la}” and “{lb}”"),
-                           description=f"Two box plots of {ctx.short(name)}: the median is {fmt_num(m1)} for “{la}” and {fmt_num(m2)} for “{lb}”; each box spans the middle half of the cases ({fmt_p(float(t.pvalue))}).",
+                           description=f"Two box plots of {ctx.short(name)}: the median is {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”; each box spans the middle half of the cases ({fmt_p(float(t.pvalue))}).",
                            n=n1 + n2))
         if o["medians"] and (c := medians_chart(ctx, name, by, group_rows, p=float(t.pvalue))):
             res.chart(c)
@@ -413,7 +415,8 @@ def kruskal_wallis(ctx, slots, o):
             res.table("Pairwise comparisons: Dunn's test", [col("a", "Group", "text", merge=True), col("b", "compared with", "text"), col("diff", "Difference in mean rank", "num1"), col("z", "z"), col("p_raw", "p", "p"), col("p", "Adjusted p", "p")],
                       [{"a": labels[x["i"]], "b": labels[x["j"]], **{k_: x[k_] for k_ in ("diff", "z", "p_raw", "p")}} for x in pairs], ["Adjusted by Bonferroni's method for the number of comparisons."])
         top, bottom = max(group_rows, key=lambda r: r["mean_rank"]), min(group_rows, key=lambda r: r["mean_rank"])
-        medians = f" (medians {fmt_num(top['median'])} and {fmt_num(bottom['median'])})" if fmt_num(top["median"]) != fmt_num(bottom["median"]) else ""
+        fig = in_step([r["q3"] - r["q1"] for r in group_rows], [r["median"] for r in group_rows])
+        medians = f" (medians {fig(top['median'])} and {fig(bottom['median'])})" if fig(top["median"]) != fig(bottom["median"]) else ""
         res.plain(f"Of the {k} groups of {ctx.short(by)}, “{top['group']}” tended to give the highest {ctx.short(name)} and “{bottom['group']}” the lowest{medians}. {chance(p)}")
         if significant(p):
             sig = [f"“{labels[x['i']]}” and “{labels[x['j']]}”" for x in sorted(pairs, key=lambda x: x["p"]) if significant(x["p"])]
@@ -520,10 +523,11 @@ def wilcoxon(ctx, slots, o):
         {"what": "No change", "n": int((d == 0).sum())}, {"what": "Total", "n": len(d), "_total": True}])
     res.table("Test", [col("w", "W (smaller sum of ranks)", "num1"), col("z", "z"), col("p", "p (two-sided)", "p"), col("r", "Effect size r", "num3")], [{"w": min(pos, neg), "z": z, "p": p, "r": r}], ["Normal approximation, corrected for ties; cases with no change are left out."])
     ma, mb = float(np.median(x)), float(np.median(y))
+    fig = in_step([float(stats.iqr(x)), float(stats.iqr(y))], [ma, mb])
     up, down, same = int((d > 0).sum()), int((d < 0).sum()), int((d == 0).sum())
     first, second = ctx.short_pair(a, b)
     res.plain(f"From “{first}” to “{second}”, {fmt_n(up)} of the {fmt_n(len(d))} cases went up, {fmt_n(down)} went down and {fmt_n(same)} stayed the same. {chance(p)}")
-    res.sentence(f"{ctx.short(b)} (Mdn = {fmt_num(mb)}) was {'significantly ' + ('higher' if pos > neg else 'lower') + ' than' if significant(p) else 'not significantly different from'} {ctx.short(a)} (Mdn = {fmt_num(ma)}), z = {fmt_num(z)}, {fmt_p(p)}, r = {fmt_num(r)}.")
+    res.sentence(f"{ctx.short(b)} (Mdn = {fig(mb)}) was {'significantly ' + ('higher' if pos > neg else 'lower') + ' than' if significant(p) else 'not significantly different from'} {ctx.short(a)} (Mdn = {fig(ma)}), z = {fmt_num(z)}, {fmt_p(p)}, r = {fmt_num(r)}.")
     if o["sign"]:
         k, m = int((nz > 0).sum()), len(nz)
         sp = float(stats.binomtest(k, m, 0.5).pvalue)
@@ -537,7 +541,7 @@ def wilcoxon(ctx, slots, o):
         res.chart(told(c, headline=(f"{ctx.short(b)} tended to be {'higher' if pos > neg else 'lower'} than {ctx.short(a)}" if significant(p)
                                     else f"{ctx.short(a)} to {ctx.short(b)}: {fmt_n(k['up'])} cases went up and {fmt_n(k['down'])} went down"),
                        description=(f"Each case as a line from its {sa} to its {sb}: {fmt_n(k['up'])} went up, {fmt_n(k['down'])} went down and {fmt_n(k['same'])} stayed the same. "
-                                    f"The medians are {fmt_num(ma)} and {fmt_num(mb)}, each with a distribution-free 95% interval ({fmt_p(p)})."),
+                                    f"The medians are {fig(ma)} and {fig(mb)}, each with a distribution-free 95% interval ({fmt_p(p)})."),
                        n=len(d)))
     res.code = ctx.code_intro([a, b]) + f"from scipy import stats\npair = df[[{a!r}, {b!r}]].dropna()\nprint(stats.wilcoxon(pair[{b!r}], pair[{a!r}], correction=False, method='approx'))\n"
     return res
@@ -583,10 +587,11 @@ def friedman(ctx, slots, o):
             rows.append({"a": labels[i], "b": labels[j], "w": float(w.statistic), "p_raw": float(w.pvalue), "p": min(1.0, float(w.pvalue) * m)})
         res.table("Pairwise comparisons: Wilcoxon signed-rank", [col("a", "Measure", "text", merge=True), col("b", "compared with", "text"), col("w", "W", "num1"), col("p_raw", "p", "p"), col("p", "Adjusted p", "p")], rows, ["Adjusted by Bonferroni's method."])
     if o["medians"] and rank_rows[0].get("median_lo") is not None:
+        fig = in_step([r["median_hi"] - r["median_lo"] for r in rank_rows], [r["median"] for r in rank_rows])
         res.chart(told(dot_chart("Median of each measure", [{"label": r["measure"], "est": r["median"], "lo": r["median_lo"], "hi": r["median_hi"], "n": n} for r in rank_rows], x_label="Median"),
                        headline=("Scores differed across the measures" if significant(p) else "No clear change across the measures"),
                        description=("The median of each measure, in order, with a distribution-free 95% confidence interval: "
-                                    + ", ".join(f"{r['measure']} {fmt_num(r['median'])} ({fmt_num(r['median_lo'])} to {fmt_num(r['median_hi'])})" for r in rank_rows[:6]) + (" and more" if k > 6 else "") + f" ({fmt_p(p)})."),
+                                    + ", ".join(f"{r['measure']} {fig(r['median'])} ({fig(r['median_lo'])} to {fig(r['median_hi'])})" for r in rank_rows[:6]) + (" and more" if k > 6 else "") + f" ({fmt_p(p)})."),
                        n=n))
     res.code = ctx.code_intro(names) + f"from scipy import stats\nd = df[{names!r}].dropna()\nprint(stats.friedmanchisquare(*[d[c] for c in d]))\n"
     return res

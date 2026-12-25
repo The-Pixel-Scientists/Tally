@@ -81,7 +81,7 @@ def describe_pair(ctx, a, b, c, method) -> str:
     stat = f"{sym}({c['n'] - 2}) = {fmt_num(c['r'])}" if method == "pearson" else f"{sym} = {fmt_num(c['r'])}, N = {c['n']:,}"
     if significant(c["p"]):
         way = "higher" if c["r"] > 0 else "lower"
-        return f"{ctx.short(a)} and {ctx.short(b)} were {strength(c['r'])}ly {'positively' if c['r'] > 0 else 'negatively'} related, {stat}, {fmt_p(c['p'])}: cases higher on one tended to be {way} on the other."
+        return f"{ctx.short(a)} and {ctx.short(b)} were {strength(c['r']).replace('ible', 'ib')}ly {'positively' if c['r'] > 0 else 'negatively'} related, {stat}, {fmt_p(c['p'])}: cases higher on one tended to be {way} on the other."
     return f"There was no significant relationship between {ctx.short(a)} and {ctx.short(b)}, {stat}, {fmt_p(c['p'])}."
 
 

@@ -35,12 +35,12 @@ from .expressions import FormulaError, names_used
 from .opentext import made_from
 from .ratings import in_order
 from .survey import kish_n
-from .textfiles import HOW_MANY, could_be_swapped, short_codes
+from .textfiles import HOW_MANY, a_count, could_be_swapped, short_codes
 from .ticks import columns_of_ticks, columns_of_yes_and_no, parts_of, separator_in
 
 # Raise this when a rule changes what a file is told, so that answers kept
 # under the old rules are worked out again.
-RULES = 13
+RULES = 15
 LEVELS = ("fix", "look", "note")
 LISTED = 12          # variables named in one finding; the rest are counted
 MOSTLY_MISSING = 0.5
@@ -54,11 +54,16 @@ NO_ANSWER_LABEL = re.compile(r"don'?[’']?t know|\bdk\b|refus|not applicable|\b
 NO_ANSWER_TEXT = {"na", "n/a", "#n/a", "n.a.", "null", "none", "nan", "nil", "-", "--", ".", "..", "?", "missing"}
 # Nobody left these out: they have no allergies, or need no help.
 NONE_IS_AN_ANSWER = re.compile(r"(^|[^a-z])(dietary|diet|allerg(y|ies)|requirements?|(access|support|special|additional|other) needs|needs|adjustments?|conditions?|disabilit(y|ies)|impairments?|medications?|medicines?|illness(es)?|symptoms?|side effects?|restrictions?|injur(y|ies)|complaints?|qualifications?|religion|faith|pets?|benefits?)($|[^a-z])", re.I)
+# What everybody has one of, so that None there is a gap: a town, a gender. Under any other question with a few answers
+# (smoking, exercise, airbags), None is the answer of those who have none, and marking it as no answer drops them.
+EVERYONE_HAS = re.compile(r"(^|[^a-z])(towns?|city|cities|place|location|region|district|county|country|state|nationality|area|ward|postcode|address|gender|sex|age|ethnic\w*|race|language|name|surname|department|dept|team|office|branch|site|centre|status|category|type|group|date|day|month|year)($|[^a-z])", re.I)
 # A variable named like a survey weight, and not like a person's weight in kilograms.
 # Beside the plain names, those of large published surveys: WTMEC2YR (NHANES), WTSSPS (the General Social Survey),
 # pspwght and anweight (the European Social Survey), PERWT (IPUMS), _LLCPWT (BRFSS).
 WEIGHT_NAME = re.compile(r"(^|_)(wt|wgt|wght|weights?|weighting)($|_|\d)|^wt(mec|int|saf|ss|comb|nr|fin|fact)|(wght|wgt|weight)$|^_?(proj|final|per|hh|asec|llcp|samp)wt($|_|\d)", re.I)
 WEIGHT_LABEL = re.compile(r"\b(survey|sampling|design|post-?\s?strat\w*|population|cross-?sectional|longitudinal|grossing|non-?response)\b[^.]*\bweight\b|\b(interview|sample|respondent)\s+weighting\b|\b(interview|sample)\s+weight\b|\bweight(ing)?\s+(factor|variable)\b", re.I)
+_ANY_WEIGHT = re.compile(r"_?([a-z_]*?)_?(?:wt|wgt|wght|weight)s?(?:_?\d*|_([a-z]+)_?\d*)$", re.I)
+_A_SURVEYS = re.compile(r"(an|d|p|ps|psp|pop\w*|proj|final|fin|per|person|ind\w*|hh|house\w*|asec|llcp|samp\w*|survey|svy|design|rim|rak\w*|cal\w*|resp\w*|post\w*|norm\w*|trim\w*|gross\w*|cross\w*|long\w*|non\w*|eq\w*|wave\w*|scal\w*|adj\w*|comb\w*|total|all|main|core|web|phone|uk|gb|us|national|adult\w*)$", re.I)
 NOT_A_SURVEY_WEIGHT = re.compile(r"\bkg\b|kilo|\blbs?\b|pound|stone|gram|body|birth|baby|height|bmi|overweight|underweight|lost|gain|current|ideal|desired|self|['’]s\b", re.I)
 # How the sample was drawn, by the names such surveys give it: SDMVSTRA and SDMVPSU, vstrat and vpsu, stratum and psu.
 STRATA_NAME = re.compile(r"(^|_)(v?strat|strata|stratum|sdmvstra|sampstrat|ststr)($|_|\d)", re.I)
@@ -98,7 +103,8 @@ _EITHER = re.compile(r"^-?[1-9]\d{0,2},\d{3}$")
 _EURO_THOUSANDS = re.compile(r"^\s*[-\u2212(]?\s*€\s*[-\u2212]?\s*[1-9]\d{0,2}(\.\d{3})+\)?\s*$")          # no price has three figures after its point
 
 
-_MAY_BE = re.compile(r"\s*[-+\u2212(£$€.,\d]")          # most words are told from a number by their first letter
+# Most words are told from a number by their first letter, and most codes by what follows their first figures: 7382-38, 12A, 3/4.
+_MAY_BE = re.compile(r"(?!\D{0,3}\d+\s*[-/:A-DF-Za-df-z])\s*[-+\u2212(£$€.,\d]")
 
 
 def _bare(text) -> str:
@@ -241,15 +247,34 @@ def _finding(kind: str, level: str, title: str, detail: str, items: list[dict] |
     return out
 
 
-def own_words(answers: list[str], cases: list[int]) -> bool:
+# What a thing or a person is called. "Job title" is not here: people word their own, and sorting them is worth doing.
+_CALLED = re.compile(r"(?<!job )(?<!role )(?<!post )title\b|(name|author|publisher|address|street|venue|countr(y|ie)|track|journal)s?\b", re.I)
+
+
+def _in_a_sentence(answer: str) -> bool:
+    """Whether an answer reads as writing and not as a name: Somis Union
+    Elementary and Yemen, Republic of have hardly a word in small letters.
+    Capitals throughout, or a script that has none, say nothing."""
+    words = [w for w in answer.replace("et al", "").split()[1:] if w[:1].isalpha()]
+    small = sum(not w[0].isupper() for w in words)
+    return answer.isupper() or small > len(words) / 3
+
+
+def own_words(answers: list[str], cases: list[int], about: str = "") -> bool:
     """Whether a question was answered in writing: sentences more often than
     single words, and most of them given by one person alone. Addresses,
-    references and the like are mostly figures and are not."""
+    references and the like are mostly figures and are not, and nor are the
+    names of people, places and things. about: the heading."""
+    if len(about.split()) <= 4 and _CALLED.search(about) and "?" not in about:
+        return False
     alone = [a for a, n in zip(answers, cases) if n == 1]
     if len(alone) < 8 or len(alone) < len(answers) / 2:
         return False
     length = sorted(len(a.split()) for a in alone)
-    return length[len(length) // 2] >= 3 and sum(any(c.isdigit() for c in a) for a in alone) < len(alone) / 2
+    if length[len(length) // 2] < 3 or sum(any(c.isdigit() for c in a) for a in alone) >= len(alone) / 2:
+        return False
+    longer = [a for a in alone if len(a.split()) >= 3]
+    return sum(map(_in_a_sentence, longer)) >= len(longer) / 2
 
 
 def _is_id(var: dict) -> bool:
@@ -258,6 +283,21 @@ def _is_id(var: dict) -> bool:
 
 BATCH = 12          # variables read at a time from a file too large to hold whole (40 took twice the room for a second saved)
 WHOLE = 20_000_000  # cases times variables up to which a file is checked as one table
+
+
+def standing_apart(x: np.ndarray) -> np.ndarray:
+    """The values above the rest with a gap below them: far out in Tukey's
+    terms, and twice as far from the middle as the last one before the gap.
+    The long tail of incomes or waiting times runs on without one, and is
+    how such things are, not a slip."""
+    q1, middle, q3 = np.percentile(x, [25, 50, 75])
+    if q3 <= q1:
+        return x[:0]
+    x = np.sort(x)
+    first = int(np.searchsorted(x, q3 + FAR_OUT * (q3 - q1), side="right"))
+    out, before = x[first:], x[first - 1:-1]
+    apart = np.flatnonzero((out - before >= q3 - q1) & (out - middle >= 2 * (before - middle)))
+    return out[apart[0]:] if len(apart) else x[:0]
 
 
 class Columns:
@@ -357,9 +397,27 @@ def _cases(df: Columns, variables: list[dict]) -> list[dict]:
     return out
 
 
-def _like_a_weight(var: dict) -> bool:
-    words = f"{var['name']} {var.get('label') or ''}"
-    return bool(WEIGHT_NAME.search(var["name"]) or WEIGHT_LABEL.search(var.get("label") or "")) and not NOT_A_SURVEY_WEIGHT.search(words)
+def _named_a_weight(var: dict) -> bool:
+    label = var.get("label") or ""
+    return bool(WEIGHT_NAME.search(var["name"]) or WEIGHT_LABEL.search(label)) and not NOT_A_SURVEY_WEIGHT.search(f"{var['name']} {label}")
+
+
+def _like_a_weight(var: dict, w: pd.Series, design: bool = False) -> bool:
+    """Whether a variable is a survey's weight, by its name and its label. A
+    column headed weight, or wt, is far more often what somebody or
+    something weighs, so its figures have to be a survey's too: about one on
+    average, or a thousand people and more to a case. design: the file names
+    the strata or clusters of a sample."""
+    label = var.get("label") or ""
+    if not _named_a_weight(var):
+        return False
+    m = _ANY_WEIGHT.match(var["name"])
+    if WEIGHT_LABEL.search(label) or not m or _A_SURVEYS.match(m[1]) or _A_SURVEYS.match(m[2] or "") or design:
+        return True
+    w = w[w.notna()].to_numpy(dtype="float64")
+    if not len(w):
+        return False
+    return 0.7 <= w.mean() <= 1.4 or w.mean() >= 1_000 and bool((w % 1 != 0).any() or w.max() >= 20 * w.min())
 
 
 def _design_named(df: Columns, meta: dict) -> dict[str, str]:
@@ -391,11 +449,10 @@ def _weight(df: Columns, meta: dict) -> list[dict]:
     name = meta.get("weight")
     if not name:
         # no weight is switched on: is there a variable that looks like one?
-        maybe = []
+        maybe, sampled = [], bool(_design_named(df, meta))
         for v in meta["variables"]:
-            if v["type"] != "number" or v["name"] not in df.columns or not _like_a_weight(v):
+            if v["type"] != "number" or v["name"] not in df.columns or not _named_a_weight(v) or not _like_a_weight(v, w := df.one(v["name"]).dropna(), sampled):
                 continue
-            w = df.one(v["name"]).dropna()
             if len(w) >= 20 and (w > 0).mean() >= 0.95 and w.nunique() >= 10:
                 maybe.append(v["name"])
         if not maybe:
@@ -454,12 +511,14 @@ def _no_answer_codes(var: dict, s: pd.Series, distinct: int | None = None) -> li
     # A code the file itself names as an answer ("97 = Other") is an answer, whatever its number.
     named = {x for x in values if str(labels.get(code_key(x), "")).strip()} if labels else set()
     maybe = [x for x in values if x in codes and x not in found and x not in named]
+    if len(values) in (5, 7) and sorted(values) == list(range(-(len(values) // 2), len(values) // 2 + 1)):          # -2 to 2 and -3 to 3 are scales with a middle
+        maybe = []
     rest = [x for x in values if x not in codes and x not in found]
     if maybe and len(rest) >= 2:
         low, high = min(rest), max(rest)
         clear = max(3.0, 0.5 * (high - low))
         # in a measure with many values, one stray case proves nothing: the code has to come up more than once
-        often = 2 if len(values) > 60 else 1
+        often = 2 if len(values) > 20 else 1
         for x in maybe:
             if counts[x] < often:
                 continue
@@ -582,8 +641,11 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             found = _no_answer_codes(v, s, distinct)
             if found:
                 hit = int(_among(s, found).sum())
-                codes.append({"name": name, "note": f"{', '.join(_show(x) for x in found)} ({_n(hit, 'case')})", "_cases": hit})
-                code_fix.append({"name": name, "codes": found})
+                # Beside 0 and 1 alone, -1 is either no answer or worse, the same and better. Which of them, only the person knows.
+                centred = found == [-1] and distinct == 3 and set(s.unique()) == {-1, 0, 1} and hit >= 0.05 * len(s)
+                codes.append({"name": name, "note": f"{', '.join(_show(x) for x in found)} ({_n(hit, 'case')})" + (", unless it is one end of a scale of -1, 0 and 1. Mark it under Variables if it is not" if centred else ""), "_cases": hit})
+                if not centred:
+                    code_fix.append({"name": name, "codes": found})
             labels = v.get("values") or {}
             if labels and distinct <= 60:
                 seen = [float(x) for x in s.unique()]
@@ -595,15 +657,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                     measured.append({"name": name, "note": ", ".join(str(labels[k]) for k in sorted((code_key(x) for x in seen if code_key(x) in labels), key=float)[:3]) + (" and so on" if distinct > 3 else ""),
                                      "_measure": "nominal" if distinct <= 2 else "ordinal"})
             # a survey weight is meant to be uneven, and has its own check (_weight)
-            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v):
+            if v.get("measure") == "scale" and distinct > 10 and not _is_id(v) and name != weight and not _like_a_weight(v, s):
                 x = s[~_among(s, found)].to_numpy(dtype="float64") if found else s.to_numpy(dtype="float64")
-                q1, q3 = np.percentile(x, [25, 75])
-                spread = q3 - q1
-                if spread > 0:
-                    above, below = x[x > q3 + FAR_OUT * spread], x[x < q1 - FAR_OUT * spread]
-                    if len(above) + len(below):
-                        bits = ([f"{len(above):,} far above the rest, up to {_show(float(above.max()))}"] if len(above) else []) + ([f"{len(below):,} far below, down to {_show(float(below.min()))}"] if len(below) else [])
-                        far.append({"name": name, "note": "; ".join(bits), "_cases": len(above) + len(below)})
+                above, below = standing_apart(x), -standing_apart(-x)
+                if len(above) + len(below):
+                    bits = ([f"{len(above):,} far above the rest, up to {_show(float(above.max()))}"] if len(above) else []) + ([f"{len(below):,} far below, down to {_show(float(below.min()))}"] if len(below) else [])
+                    far.append({"name": name, "note": "; ".join(bits), "_cases": len(above) + len(below)})
 
         elif kind == "text":
             # Worked out over the different spellings, each with its number of cases, so a long file costs no more than a short one.
@@ -621,8 +680,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
                 blank_at = [i for i in blank_at if keys[i] != "none"]
             if any(keys[i] == "nil" for i in blank_at) and nil_is_nought(spell):
                 blank_at = [i for i in blank_at if keys[i] != "nil"]                # nil beside 1, 2 and 5 is nought
-            if NONE_IS_AN_ANSWER.search(about):
+            if NONE_IS_AN_ANSWER.search(about) or any(keys[i] == "none" for i in blank_at) and len(spell) <= 12 and (
+                    (turn := in_order(spell)) and any(text_key(x) == "none" for x in turn.steps)          # None, Mild, Moderate, Severe
+                    or not EVERYONE_HAS.search(about) and not all(k in NO_ANSWER_TEXT or _as_number(x) is not None for k, x in zip(keys, spell))):
                 blank_at = [i for i in blank_at if keys[i] != "none"]
+            if {"+", "-"} <= {x.strip() for x in spell}:                              # positive and negative
+                blank_at = [i for i in blank_at if spell[i].strip() != "-"]
             real_at = [i for i in range(len(keys)) if i not in set(blank_at)]
             blank = sorted(spell[i] for i in blank_at)
             real = sum(cases[i] for i in real_at)
@@ -647,12 +710,12 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
             elif real >= 3 and ok < real and (read := amounts.read([spell[i] for i in real_at], about)) and (covered := sum(cases[i] for i in real_at if spell[i] in read[0])) >= AMOUNTS * real and covered > ok:
                 like = next(spell[i] for i in real_at if spell[i] in read[0] and nums[i] is None)
                 measured_in.append({"name": name, "note": f"such as {_show(like)}, read as {_show(round(read[0][like], 2))}{f' {read[1]}' if read[1] else ''}"})
-            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None})):
+            elif real and ok >= 3 and not coded and (ok / real >= 0.9 or ok / real >= 0.4 and all(cases[i] > 2 for i in real_at if nums[i] is None) and _measured_but_for([spell[i] for i in real_at if nums[i] is None], {x for x in nums.values() if x is not None}, 3 if a_count(f"{name}\n{v.get('label') or ''}") else 10)):
                 # one finding for the variable, not two: reading it as numbers also clears its placeholders
                 odd = sorted({spell[i] for i in real_at if nums[i] is None} | set(blank))
                 as_text.append({"name": name, "note": ALL_NUMBERS if not odd else f"every value but {', '.join(_show(x) for x in odd[:4])}{' and more' if len(odd) > 4 else ''}"})
             else:
-                if own_words([spell[i] for i in real_at], [cases[i] for i in real_at]) and not _is_id(v) and not made_from(meta, name):
+                if own_words([spell[i] for i in real_at], [cases[i] for i in real_at], (v.get("label") or name).replace("_", " ")) and not _is_id(v) and not made_from(meta, name):
                     written.append({"name": name, "note": f"{_n(real, 'answer')}, {len(real_at):,} of them different" if len(real_at) < real else f"{_n(real, 'answer')}, all different"})
                 if blank:
                     hit = sum(cases[i] for i in blank_at)
@@ -688,7 +751,7 @@ def _variables(df: Columns, meta: dict, variables: list[dict], weight: str | Non
         out.append(_finding(
             "no_answer_codes", "fix", "Codes for “no answer” counted as real answers",
             f"{_n(len(codes), 'variable')} {'holds' if len(codes) == 1 else 'hold'} a number that looks like a code for “don’t know”, “refused” or “not applicable”, and it is not marked as missing. Left as it is, it goes into every average and percentage as if it were an answer.",
-            codes, fix={"label": "Mark these codes as missing", "op": "missing_codes", "args": {"items": code_fix}}))
+            codes, fix={"label": "Mark these codes as missing", "op": "missing_codes", "args": {"items": code_fix}} if code_fix else None))
     if together:
         one = len(together) == 1
         out.append(_finding(
@@ -830,12 +893,13 @@ def _opening(meta: dict) -> list[dict]:
     return [_finding("opening", "note", "What Tally did when it opened this file", " ".join(said))] if said else []
 
 
-def _measured_but_for(words: list[str], numbers: set[float]) -> bool:
+def _measured_but_for(words: list[str], numbers: set[float], least: int = 10) -> bool:
     """Whether what is not a number among many different ones is one word or
     two, however often they are written: "abs" in a column of marks, "not
     detected" in one of readings. "10+" and "<5" hold a figure of their own,
-    and a few numbers among words are codes."""
-    return len({text_key(w) for w in words}) <= 2 and len(numbers) >= 10 and not any(c.isdigit() for w in words for c in w)
+    and a few numbers among words are codes, except where the heading asks how
+    many (least): 0, 1, 3 and TBC under Days lost."""
+    return len({text_key(w) for w in words}) <= 2 and len(numbers) >= least and not any(c.isdigit() for w in words for c in w)
 
 
 def _counted(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
@@ -879,6 +943,28 @@ def _named_once(df: Columns, variables: list[dict]) -> list[dict]:
         fix={"label": "Fill each blank from above", "op": "fill_down", "args": {"vars": names}})]
 
 
+def _sections(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
+    """Rows that name a part of the table, and a button that makes them a variable."""
+    from .layout import section_rows
+    from .transforms import missing_mask
+
+    info = {v["name"]: v for v in variables}
+    if not variables or variables[0]["type"] != "text" or len(variables) > 200:
+        return []
+    read = lambda n: (col := df.one(n)).mask(missing_mask(col, info[n]))
+    at = section_rows(read, list(info), len(df))
+    if not at:
+        return []
+    first = variables[0]["name"]
+    names = [str(x) for x in read(first).iloc[at[:3]]]
+    return [_finding(
+        "sections", "fix", "Headings among the cases",
+        f"{_n(len(at), 'row')} hold{'s' if len(at) == 1 else ''} a name and nothing else, such as {_show(names[0][:40])} and {_show(names[1][:40])}, and {'names' if len(at) == 1 else 'name'} the rows below. "
+        "They count as cases until they are taken out. Give each row below its heading in a variable of its own, and the parts can be compared.",
+        [{"name": first, "note": f"{', '.join(x[:40] for x in names)}{' and so on' if len(at) > 3 else ''}"}],
+        cases=len(at), fix={"label": "Make the headings a variable", "op": "section_names", "args": {"var": first}})]
+
+
 def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     """Every finding for a file, the heaviest first. df: the file's table,
     or a Columns that reads it a batch of variables at a time."""
@@ -888,8 +974,9 @@ def check(meta: dict, df: pd.DataFrame | Columns) -> dict:
     waiting = (meta.get("source") or {}).get("kind") == "blank" and all((v.get("stats") or {}).get("distinct") == 0 for v in variables)        # started empty, and nothing typed in it yet
     added = [] if waiting else _counted(df, meta, variables)
     named = [] if waiting else _on_its_side(df, variables) or _named_once(df, variables)
+    parts = [] if waiting or named else _sections(df, meta, variables)
     apart = {v["name"] for f in added + named for v in f["vars"]}            # what holds for a measure says nothing of a count, and a blank that means "as above" is no gap
-    findings = [] if waiting else _opening(meta) + added + named + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
+    findings = [] if waiting else _opening(meta) + added + named + parts + _cases(df, variables) + _weight(df, meta) + _variables(df, meta, [v for v in variables if v["name"] not in apart], meta.get("weight"))
     findings.sort(key=lambda f: LEVELS.index(f["level"]))
     counts = {level: sum(1 for f in findings if f["level"] == level) for level in LEVELS}
     return {"signature": signature(meta), "rules": RULES, "cases": int(len(df)), "variables": len(variables), "counts": counts, "findings": findings}

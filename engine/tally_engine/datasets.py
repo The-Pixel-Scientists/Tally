@@ -269,8 +269,8 @@ def tidy_frame(df: pd.DataFrame) -> pd.DataFrame:
             # not as one Python object a value: a column of a million
             # answers takes tens of megabytes rather than hundreds.
             s = s.astype("str")
-            if any(isinstance(v, str) and not v.strip() for v in s.unique()):
-                s = s.where(~s.str.strip().eq("").fillna(False).to_numpy(dtype=bool))
+            if (bare := s.str.strip().eq("").fillna(False).to_numpy(dtype=bool)).any():
+                s = s.where(~bare)
         else:
             if kinds == "boolean" and s.notna().any():          # yes and no with a gap, as one without a gap is read above
                 s = s.astype("float64")
@@ -374,17 +374,30 @@ def column_stats(series: pd.Series, kind: str) -> dict:
     return out
 
 
+MOST_PLACES = 6         # as a map reference has them; past that, figures are cut to what tells them apart
+
+
 def guess_decimals(series: pd.Series) -> int:
+    """How many decimal places a number is shown with: all that it was
+    written with, so 5,000.25 is not shown as 5,000.2. One worked out to
+    sixteen places gets three, or what a small share needs (0.00231)."""
     valid = series.dropna()
     if not len(valid):
         return 0
     sample = valid.iloc[: 2000].to_numpy(dtype="float64")
+    sample = sample[np.isfinite(sample)]
     if np.all(np.mod(sample, 1) == 0):
         return 0
-    for d in (1, 2):
-        if np.allclose(sample, np.round(sample, d)):
+    size = np.abs(sample)
+    # A file that keeps numbers in single precision has 3.3 as 3.29999995.
+    with np.errstate(over="ignore"):
+        single = bool(np.all(sample.astype("float32") == sample))
+    near = size * (1e-7 if single else 1e-12) + 1e-12
+    for d in range(1, MOST_PLACES + 1):
+        if np.all(np.abs(sample - np.round(sample, d)) <= near):
             return d
-    return 3
+    usual = float(np.median(size[size > 0]))
+    return max(3, min(10, 2 - math.floor(math.log10(usual))))
 
 
 def build_variables(df: pd.DataFrame, known: dict[str, dict] | None = None) -> list[dict]:
@@ -766,9 +779,10 @@ def _said_hidden(hidden: list[tuple[int, int]], first: int, rows: int, leave: se
     return [f"{n:,} row{' is' if n == 1 else 's are'} hidden in the workbook, as a filter leaves {'it' if n == 1 else 'them'}, and {'is a case' if n == 1 else 'are cases'} here like the rest. For only the rows that show, copy them to a new sheet and open that."]
 
 
-def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame, known: dict[str, dict] | None = None) -> tuple[pd.DataFrame, list[str]]:
     """A sheet as read, without what was put in it for people to read
-    (layout.py). above: the rows of the sheet left out so far, from 0."""
+    (layout.py). above: the rows of the sheet left out so far, from 0. known:
+    takes the units of its columns, where a row of the sheet gives them."""
     first = next(i for i in range(len(above) + 1) if i not in above) + 1            # where the cases begin: under the headings, and what is left out under those
     if "header" in how:                    # a sheet with none
         first = 0
@@ -787,16 +801,16 @@ def _laid_out(book, how: dict, above: list[int], df: pd.DataFrame) -> tuple[pd.D
             merged, unanswered, hidden = layout.looks_in_sheet(f)
     rows = df.astype(object).where(df.notna(), None).to_numpy(dtype=object).tolist()
     filled = layout.fill_merged(rows, merged, first + 1)
-    totals, under, said = layout.not_cases(rows)
-    leave = {*totals, *under}
     names = list(df.columns)
+    leave, notes, units = layout.left_out([None if NO_HEADING.match(str(c)) else c for c in names], rows, first + 1)
+    if known is not None:
+        known.update({names[j]: {"label": layout.with_unit(str(names[j]), unit)} for j, unit in units.items()})
     if leave:
         df = _cells(book, skiprows=[*above, *(first + i for i in leave)], **how).iloc[:len(rows) - len(leave)].reset_index(drop=True)
         df.columns = names
         rows = [r for i, r in enumerate(rows) if i not in leave]
     for j in filled:
         df.isetitem(j, pd.Series([r[j] for r in rows], dtype=object).infer_objects())
-    notes = layout.said_of(totals, said, first + 1)
     if filled:
         notes.append(f"Cells merged down the sheet, in {_some_names([str(names[j]) for j in filled])}, are given in every row they cover.")
     unanswered = sum(row > first and row - first - 1 not in leave for row in unanswered)
@@ -840,11 +854,11 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
         df = _cells(book, skiprows=above, **how)
         if len(both) == df.shape[1]:
             df.columns = [name for name, _ in both]
-            df, notes = _laid_out(book, how, list(range(above)), df)
-            return df, {name: {"label": label} for name, label in both if label != name}, [textfiles.title_note(above - 1), textfiles.TWO_ROWS, *notes]
+            df, notes = _laid_out(book, how, list(range(above)), df, known := {})
+            return df, {**{name: {"label": label} for name, label in both if label != name}, **known}, [textfiles.title_note(above - 1), textfiles.TWO_ROWS, *notes]
     if above:
-        df, notes = _laid_out(book, how, list(range(above)), _cells(book, skiprows=above, **how))
-        return df, {}, [textfiles.title_note(above), *notes]
+        df, notes = _laid_out(book, how, list(range(above)), _cells(book, skiprows=above, **how), known := {})
+        return df, known, [textfiles.title_note(above), *notes]
     if first and textfiles.no_headings([r for r in first if any(textfiles._said(c) for c in r)]):
         how["header"] = None
         df = _cells(book, **how)
@@ -861,10 +875,10 @@ def _read_sheet(book, sheet: str) -> tuple[pd.DataFrame, dict[str, dict], list[s
         if both:
             df = _cells(book, skiprows=[1], **how)
             df.columns = [name for name, _ in both]
-            df, notes = _laid_out(book, how, [1], df)
-            return df, {name: {"label": label} for name, label in both if label != name}, [textfiles.TWO_ROWS, *notes]
-    df, notes = _laid_out(book, how, [], df)
-    return df, {}, notes
+            df, notes = _laid_out(book, how, [1], df, known := {})
+            return df, {**{name: {"label": label} for name, label in both if label != name}, **known}, [textfiles.TWO_ROWS, *notes]
+    df, notes = _laid_out(book, how, [], df, known := {})
+    return df, known, notes
 
 
 def _read_book(path: str, new: bool, merged, table: str | None, sheet: str | None) -> tuple[pd.DataFrame, dict[str, dict], dict]:

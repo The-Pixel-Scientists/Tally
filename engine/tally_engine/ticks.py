@@ -159,7 +159,8 @@ def separator_in(cells: list[str], times: list[int]) -> str | None:
     None when they do not. cells: the different ones; times: how many cases
     gave each. Several answers are told from a sentence, a list of places or
     a date by this: a few answers come again and again, in different mixes."""
-    if not cells or not any(s in c for c in cells for s in SEPARATORS):
+    all_of_them = "\0".join(cells)
+    if not any(s in all_of_them for s in SEPARATORS):
         return None
     if len(cells) > ENOUGH:
         best = sorted(range(len(cells)), key=lambda i: -times[i])[:ENOUGH]

@@ -13,7 +13,7 @@ from scipy import stats
 from .. import survey
 from ..datasets import Problem, code_key, missing_mask
 from ..ratings import ends_in_words
-from ..results import (Result, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
+from ..results import (Result, in_step, bar_chart, box_chart, chance, col, diverging_chart, dot_chart, mosaic_chart, fmt_n, fmt_num, fmt_p, histogram, listed, rain_chart, scatter_chart, significant, size_word, told)
 from . import WEIGHT_COL as W, Opt, Slot, plain_code, procedure
 from .small import HIDE, STAR, hidden_in, hidden_in_banner, note as small_note, to_hide
 
@@ -450,18 +450,19 @@ def descriptives(ctx, slots, o):
     if rows and rows[0].get("n"):
         r = rows[0]
         others = [x for x in rows[1:] if x.get("n")]
-        res.plain(f"On average, {r['variable']} was {fmt_num(r['mean'])}, over {fmt_n(r['n'])} cases with an answer."
-                  + (f" {others[0]['variable']} was {fmt_num(others[0]['mean'])}." if len(others) == 1 else f" The table and chart have the other {len(others)} too." if others else ""))
-        res.sentence(f"{r['variable']} had a mean of {fmt_num(r['mean'])} (SD = {fmt_num(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
+        fig = lambda r: in_step([r["sd"]], [r["mean"]])
+        res.plain(f"On average, {r['variable']} was {fig(r)(r['mean'])}, over {fmt_n(r['n'])} cases with an answer."
+                  + (f" {others[0]['variable']} was {fig(others[0])(others[0]['mean'])}." if len(others) == 1 else f" The table and chart have the other {len(others)} too." if others else ""))
+        res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
     if o.get("chart") and shown:
         top = max(shown, key=lambda r: r["mean"])
         res.chart(told(dot_chart("Means with 95% confidence intervals", [{"label": r["variable"], "est": r["mean"], "lo": r["ci_lo"], "hi": r["ci_hi"], "n": r["n"]} for r in shown],
                                  x_label="Mean"),
-                       headline=(f"{top['variable']} had the highest mean, {fmt_num(top['mean'])}" if len(shown) > 1 else f"The mean of {top['variable']} was {fmt_num(top['mean'])}"),
+                       headline=(f"{top['variable']} had the highest mean, {fig(top)(top['mean'])}" if len(shown) > 1 else f"The mean of {top['variable']} was {fig(top)(top['mean'])}"),
                        description=f"A dot for the mean of each of {len(shown)} variable{'s' if len(shown) > 1 else ''}, with a line for its 95% confidence interval"
                                    + (", allowing for the weighting" if ctx.weighted else "") + ": "
-                                   + ", ".join(f"{r['variable']} {fmt_num(r['mean'])} ({fmt_num(r['ci_lo'])} to {fmt_num(r['ci_hi'])})" for r in shown[:6])
+                                   + ", ".join(f"{r['variable']} {fig(r)(r['mean'])} ({fig(r)(r['ci_lo'])} to {fig(r)(r['ci_hi'])})" for r in shown[:6])
                                    + (f" and {len(shown) - 6} more" if len(shown) > 6 else "") + ".",
                        n=max(r["n"] for r in shown)))
     names = slots["vars"]
@@ -472,16 +473,25 @@ def descriptives(ctx, slots, o):
 
 # ---------------------------------------------------------------- explore
 
+WIDER = 1.2             # times the smallest standard deviation, before one group is said to be the most spread out
+
+
 def spread_plain(name: str, rows: list[dict]) -> str:
     """What a measure's values look like, in everyday words (#275)."""
     if len(rows) > 1:
         top, low = max(rows, key=lambda r: r["mean"]), min(rows, key=lambda r: r["mean"])
-        wide = max(rows, key=lambda r: r["sd"] if r["sd"] == r["sd"] else -1)
-        return f"On average, {name} was highest for “{top['group']}” ({fmt_num(top['mean'])}) and lowest for “{low['group']}” ({fmt_num(low['mean'])}). The answers of “{wide['group']}” are the most spread out."
+        several = [r for r in rows if r["sd"] == r["sd"]]            # one case has no spread
+        wide, least = (pick(several, key=lambda r: r["sd"], default={"sd": 0.0}) for pick in (max, min))
+        spread = (f" The answers of “{wide['group']}” are the most spread out." if wide["sd"] > WIDER * least["sd"] else " The answers are about as spread out in every group.") if len(several) > 1 and wide["sd"] > 0 else ""
+        fig = in_step([r["sd"] for r in rows], [top["mean"], low["mean"]])
+        if fig(top["mean"]) == fig(low["mean"]):
+            return f"On average, {name} was {fig(top['mean'])} in every group." + spread
+        return f"On average, {name} was highest for “{top['group']}” ({fig(top['mean'])}) and lowest for “{low['group']}” ({fig(low['mean'])}).{spread}"
     r = rows[0] if rows else {"mean": float("nan"), "median": float("nan"), "skew": float("nan")}
     lean = r.get("skew")
     lean = 0.0 if lean is None or lean != lean else lean
-    return (f"On average, {name} was {fmt_num(r['mean'])}, and half the cases were below {fmt_num(r['median'])}. "
+    fig = in_step([r.get("sd")], [r["mean"]])
+    return (f"On average, {name} was {fig(r['mean'])}, and half the cases were below {fig(r['median'])}. "
             + ("A few high values pull the average up, so the middle one is the fairer figure for a typical case." if lean > 1 else "A few low values pull the average down, so the middle one is the fairer figure for a typical case." if lean < -1
                else "The values are spread fairly evenly either side of the middle." if abs(lean) < 0.5 else f"There are somewhat more {'low values than high' if lean > 0 else 'high values than low'} ones."))
 
@@ -541,7 +551,7 @@ def explore(ctx, slots, o):
                             "These tests do not use the weight." if ctx.weighted else ""])
             bad = [r["group"] for r in norm_rows if significant(r.get("sw_p", r.get("ks_p")))]
             if by:
-                res.sentence(f"{ctx.short(name)} departed from a normal distribution in {len(bad)} of {len(norm_rows)} groups." if bad else f"{ctx.short(name)} was consistent with a normal distribution in every group.")
+                res.sentence(f"{ctx.short(name)} departed from a normal distribution in {f'{len(bad)} of {len(norm_rows)} groups' if len(norm_rows) > 1 else f'“{bad[0]}”, the one group it could be tested in'}." if bad else f"{ctx.short(name)} was consistent with a normal distribution in every group.")
             else:
                 r = norm_rows[0]
                 stat = f"W = {fmt_num(r['sw'], 3)}, {fmt_p(r['sw_p'])}" if "sw" in r else f"D = {fmt_num(r['ks'], 3)}, {fmt_p(r['ks_p'])}"

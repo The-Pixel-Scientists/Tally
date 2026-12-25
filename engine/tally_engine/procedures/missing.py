@@ -15,10 +15,12 @@ from ..results import (
     Result,
     bar_chart,
     col,
+    fmt_effect,
     fmt_n,
     fmt_num,
     fmt_p,
     in_a_line,
+    in_step,
     listed,
     rain_chart,
     significant,
@@ -236,8 +238,9 @@ def multiple_imputation(ctx, slots, o):
               ["Pooled by Rubin's rules. A pooled mean that differs from the observed one shows the gaps were not spread evenly."])
     text = f"{int(miss.sum()):,} gaps in {p} variables were filled {m} times over. "
     moved = max((r for j, r in enumerate(mrows) if miss[:, j].any()), key=lambda r: abs(r["mean"] - r["obs_mean"]) / r["se"] if r["se"] else 0.0)
+    fig = in_step([], [moved["obs_mean"], moved["mean"]])
     plain = (f"{fmt_n(int(miss.sum()))} gaps were filled with what each case's other answers suggest, {m} times over, so that the results allow for not knowing the real answers. "
-             + (f"The average that moved most is {moved['variable']}: {fmt_num(moved['obs_mean'])} before and {fmt_num(moved['mean'])} after." if fmt_num(moved["obs_mean"]) != fmt_num(moved["mean"]) else "No average moved enough to matter."))
+             + (f"The average that moved most is {moved['variable']}: {fig(moved['obs_mean'])} before and {fig(moved['mean'])} after." if fig(moved["obs_mean"]) != fig(moved["mean"]) else "No average moved enough to matter."))
     if dep:
         j = names.index(dep)
         others = [k for k in range(p) if k != j]
@@ -256,7 +259,7 @@ def multiple_imputation(ctx, slots, o):
             rrows.append({"term": label, "b": r["est"], "se": r["se"], "stat": tval, "df": r["df"], "p": pv, "lo": r["est"] - h, "hi": r["est"] + h, "fmi": 100 * r["fmi"]})
             if t > 0 and significant(pv):
                 known.append(label)
-                sig.append(f"{label} (B = {fmt_num(r['est'])}, {fmt_p(pv)})")
+                sig.append(f"{label} (B = {fmt_effect(r['est'])}, {fmt_p(pv)})")
         res.table(f"Pooled regression: {ctx.short(dep, 40)}", [col("term", "", "text"), col("b", "B"), col("se", "Std. error"), col("stat", "t"), col("df", "df", "num1"), col("p", "p", "p"), col("lo", "95% CI from"), col("hi", "to"), col("fmi", "Information lost", "pct")], rrows,
                   ["A linear regression run in each imputed data set and pooled by Rubin's rules."])
         plain += f" With the gaps filled, {in_a_line(known)} {'is' if len(known) == 1 else 'are'} linked with {ctx.short(dep, 40)} more clearly than chance would give." if known else f" With the gaps filled, nothing here is linked with {ctx.short(dep, 40)} more clearly than chance would give."

@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 from conftest import data
 
-from tally_engine import chooser, export
+from tally_engine import chooser, export, results
 from tally_engine.datasets import Problem
 from tally_engine.procedures import classify
 from tally_engine.results import just_one
@@ -92,14 +92,14 @@ GRUBBY = ("p =", "p <", "χ²", "R²", "df", "nan", "None", "  ", "..")
 
 
 @pytest.mark.parametrize("proc, options, slots, starts", [
-    ("cox", {}, {"time": ["t"], "event": ["left"], "factors": ["who"]}, "The clearest link is with who: “Women” tended to have the event later than “Men”"),
+    ("cox", {}, {"time": ["t"], "event": ["left"], "factors": ["who"]}, "“Women” tended to have the event later than “Men”."),
     ("kaplan_meier", {}, {"time": ["t"], "event": ["left"], "by": ["who"]}, "By 10.40 on t, half of “Men” had had the event (left is “1”); for “Women” it took until "),
-    ("regression_ordinal", {}, {"dependent": ["sat"], "factors": ["who"]}, "The clearest link is with who: “Women” tended to be lower on sat than “Men”"),
+    ("regression_ordinal", {}, {"dependent": ["sat"], "factors": ["who"]}, "“Women” tended to be lower on sat than “Men”."),
     ("regression_multinomial", {}, {"dependent": ["area"], "covariates": ["age"]}, "Going by these, "),
-    ("glm", {}, {"dependent": ["visits"], "factors": ["who"]}, "The clearest link is with who: visits was "),
-    ("mixed", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "The clearest link is with age: each one more of it goes with y 0.1"),
+    ("glm", {}, {"dependent": ["visits"], "factors": ["who"]}, "visits was "),
+    ("mixed", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "Each one more of age goes with y 0.1"),
     ("mixed", {"family": "logit"}, {"dependent": ["left"], "cluster": ["clinic"], "covariates": ["age"]}, ""),
-    ("gee", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "The clearest link is with age"),
+    ("gee", {}, {"dependent": ["y"], "cluster": ["clinic"], "covariates": ["age"]}, "Each one more of age goes with y "),
     ("moderation", {}, {"x": ["age"], "y": ["y"], "w": ["m"]}, "Nothing shows that the link between age and y depends on m."),
     ("mediation", {"samples": 1000}, {"x": ["age"], "y": ["y2"], "m": ["m"]}, "The link between age and y2 seems to run through m: "),
     ("anova_factorial", {}, {"dependent": ["y"], "factors": ["who", "area"]}, "On average, y differs by who (highest for “Men”"),
@@ -385,3 +385,146 @@ def test_the_clearest_link_is_never_a_handful_of_cases(study):
     assert "The clearest link is with Age: at the last birthday: each one more of it goes with score" in out.plain()[0]
     out = s.run("regression_linear", dependent=["score"], factors=["team"])
     assert "are with groups of very few cases, too few to rely on" in out.plain()[0]
+
+
+def test_figures_are_written_to_the_places_that_tell_them_apart(study):
+    """A mean of 0.0012 is not 0.00, and sales of 35 million have no pence."""
+    rng = np.random.default_rng(3)
+    df = pd.DataFrame({"team": np.repeat(["North", "South", "West"], 40), "share": np.repeat([0.0012, 0.0024, 0.0031], 40) + rng.normal(0, 0.0004, 120)})
+    df["sales"] = (df["share"] * 1e10 + rng.normal(0, 1e5, 120)).round(2)
+    d = study(df)
+    for proc, slots, options in (("descriptives", {"vars": ["share"]}, {}), ("means", {"vars": ["share"], "by": ["team"]}, {}), ("anova_oneway", {"vars": ["share"], "by": ["team"]}, {}),
+                                 ("kruskal_wallis", {"vars": ["share"], "by": ["team"]}, {}), ("bayes_anova", {"vars": ["share"], "by": ["team"]}, {})):
+        said = d.run(proc, options, **slots).plain()[0]
+        assert "0.00)" not in said and "0.00," not in said and "0.00 " not in said and re.search(r"0\.00[1-4]\d", said), (proc, said)
+        said = d.run(proc, options, **{**slots, "vars": ["sales"]}).plain()[0]
+        assert re.search(r"\d\d,\d{3},\d{3}(?!\.)", said), (proc, said)
+
+
+def test_groups_with_the_same_average_are_not_called_highest_and_lowest(study):
+    d = study(pd.DataFrame({"team": np.repeat(["North", "South"], 20), "score": np.tile([4, 5, 6, 5], 10)}))
+    said = d.run("means", vars=["score"], by=["team"]).plain()[0]
+    assert "5.00 in every group" in said and "highest" not in said
+
+
+def test_groups_of_one_case_are_not_averaged_in_words(study):
+    said = study(pd.DataFrame({"shop": list("ABCD"), "sales": [5, 9, 2, 7]})).run("means", vars=["sales"], by=["shop"]).plain()[0]
+    assert said == "Each group is a single case, so there is nothing to average or test. sales runs from 2.00 for “C” to 9.00 for “B”."
+
+
+@pytest.mark.parametrize("unit, more", [(1, "Each one more of x goes with"), (10_000, "Each 100,000 more of x goes with"), (0.001, "Each 0.01 more of x goes with")])
+def test_a_link_is_told_for_a_step_that_makes_sense(study, unit, more):
+    """A pound more of income changes nothing anyone could read: 1.4e-08."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(40, 12, 300)
+    df = pd.DataFrame({"x": x * unit, "y": 0.2 * x + rng.normal(0, 1, 300)})
+    df["yes"] = np.where(0.2 * x - 8 + rng.logistic(size=300) > 0, "Yes", "No")
+    d = study(df)
+    said = d.run("regression_linear", dependent=["y"], covariates=["x"]).plain()[0]
+    assert more in said, said
+    much = float(re.search(r"goes with y ([\d.]+) higher", said)[1])
+    step = {1: 1, 10_000: 10, 0.001: 10}[unit]
+    assert much == pytest.approx(0.2 * step, rel=0.06)
+    assert more in d.run("regression_logistic", dependent=["yes"], covariates=["x"]).plain()[0]
+
+
+def test_a_link_that_depends_on_another_is_told_for_the_same_step(study):
+    rng = np.random.default_rng(8)
+    x, w = rng.normal(40, 12, 400), rng.normal(0, 1, 400)
+    s = study(pd.DataFrame({"income": x * 1000, "w": w, "y": 0.2 * x * (1 + w) + rng.normal(0, 1, 400)}))
+    said = s.run("moderation", x=["income"], y=["y"], w=["w"])
+    assert "each 10,000 more of income goes with y " in said.plain()[0]
+    told = " ".join(said.sentences())
+    assert re.search(r"interaction B = 0\.0002\d", told), told
+
+
+def test_a_link_of_next_to_nothing_is_negligible(study):
+    rng = np.random.default_rng(2)
+    x = rng.normal(size=9000)
+    said = study(pd.DataFrame({"x": x, "y": 0.06 * x + rng.normal(size=9000)})).run("correlations", vars=["x", "y"])
+    assert "negligibly positively related" in " ".join(said.sentences())
+
+
+def test_a_group_is_told_against_its_comparison_group_with_fixed_effects_too(study):
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame({"school": np.repeat(np.arange(20), 30), "sex": np.tile(["Girls", "Boys"], 300)})
+    df["visits"] = rng.poisson(np.exp(1 + 0.6 * (df["sex"] == "Girls") + rng.normal(0, 0.3, 20)[df["school"]]))
+    said = study(df).run("glm", {"family": "poisson"}, dependent=["visits"], factors=["sex"], fixed=["school"]).plain()[0]
+    assert "“Girls”" in said and "“Boys”" in said and "each one more" not in said, said
+
+
+def test_a_forecast_of_millions_has_no_pence(study):
+    rng = np.random.default_rng(6)
+    said = study(pd.DataFrame({"when": pd.date_range("2020-01-01", periods=60, freq="MS"), "sales": (3e7 + rng.normal(0, 2e6, 60)).round(2)})).run("smoothing", {}, series=["sales"], time=["when"])
+    assert re.search(r"comes to about \d\d,\d{3},\d{3} for", said.plain()[0]) and not re.search(r"\d,\d{3}\.\d", said.plain()[0] + said.sentences()[0])
+
+
+def test_medians_and_odds_are_written_in_step_too(study):
+    rng = np.random.default_rng(1)
+    n = 200
+    df = pd.DataFrame({"sex": np.tile(["Woman", "Man"], n // 2), "rate": rng.normal(0.0020, 0.0004, n), "income": rng.normal(35000, 9000, n)})
+    df["later"] = df["rate"] * 1.2
+    df["share"] = df["income"] / 1e7 + rng.normal(0, 0.0004, n)
+    s = study(df)
+    assert re.search(r"Mdn = 0\.00\d\d.*Mdn = 0\.00\d\d", s.run("mann_whitney", vars=["rate"], by=["sex"]).sentences()[0])
+    assert re.search(r"Mdn = 0\.00\d\d.*Mdn = 0\.00\d\d", s.run("wilcoxon", first=["rate"], second=["later"]).sentences()[0])
+    said = s.run("bayes_ttest_independent", vars=["rate"], by=["sex"]).sentences()[0]
+    assert "0.00 " not in said, said
+    said = s.run("bayes_regression", dependent=["share"], covariates=["income"]).sentences()[0]
+    assert re.search(r"For each 1,000 more of income, share is about 0\.000\d+ higher", said), said
+
+
+def test_groups_as_spread_out_as_one_another_are_not_ranked_by_it(study):
+    rng = np.random.default_rng(9)
+    df = pd.DataFrame({"team": np.repeat(["North", "South"], 200), "score": rng.normal(50, 10, 400)})
+    df["wide"] = np.where(df["team"] == "North", df["score"] * 3, df["score"])
+    s = study(df)
+    assert "about as spread out in every group" in s.run("explore", vars=["score"], by=["team"]).plain()[0]
+    assert "The answers of “North” are the most spread out." in s.run("explore", vars=["wide"], by=["team"]).plain()[0]
+
+
+def test_a_chart_labels_its_bars_with_figures_that_differ(study):
+    df = pd.DataFrame({"team": np.repeat(["North", "South"], 20), "share": np.repeat([0.0012, 0.0024], 20) + np.tile([-0.0001, 0.0001], 20)})
+    df["sales"], df["score"] = df["share"] * 1e10, df["share"] * 1000
+    s = study(df)
+    places = {v: next(b["chart"] for b in s.run("means", vars=[v], by=["team"]).result["blocks"] if b["type"] == "chart")["decimals"] for v in ("share", "sales", "score")}
+    assert places == {"share": 5, "sales": 0, "score": 2}
+
+
+def test_a_column_of_small_figures_keeps_enough_places_to_tell_them_apart():
+    made = results.Result("T").table("Means", [results.col("g", "Group", "text"), results.col("mean", "Mean"), results.col("sd", "SD"), results.col("b", "B"), results.col("t", "t")], [
+        {"g": "North", "mean": 0.00194, "sd": 0.000348, "b": 0.002, "t": None}, {"g": "West", "mean": 0.00286, "sd": 0.0003712, "b": 1.5, "t": 0.0}]).to_dict()["blocks"][0]
+    assert export.table_cells(made) == [["North", "0.00194", "0.000348", "0.002", ""], ["West", "0.00286", "0.000371", "1.500", "0.000"]]
+
+
+def test_a_single_predictor_is_not_told_as_one_of_several(study):
+    rng = np.random.default_rng(3)
+    df = pd.DataFrame({"hours": rng.normal(20, 5, 200), "age": rng.normal(40, 9, 200), "school": np.repeat(np.arange(10), 20)})
+    df["mark"] = 2 * df["hours"] + rng.normal(0, 8, 200)
+    s = study(df)
+    alone = s.run("regression_linear", dependent=["mark"], covariates=["hours"]).plain()[0]
+    assert alone.startswith("On its own, hours accounts for ") and "Together" not in alone and "held steady" not in alone
+    two = s.run("regression_linear", dependent=["mark"], covariates=["hours", "age"]).plain()[0]
+    assert two.startswith("Together, these account for ") and "each one more of it goes with mark" in two and "held steady" in two
+    within = s.run("regression_linear", dependent=["mark"], covariates=["hours"], fixed=["school"]).plain()[0]
+    assert within.startswith("Among cases with the same school, this accounts for ") and "held steady" in within
+    assert s.run("regression_linear", dependent=["mark"], covariates=["age"]).plain()[0].endswith("The link with age is no clearer than chance would give.")
+
+
+def test_a_steep_slope_on_a_small_unit_is_told(study):
+    """Its odds ratio for one more unit is e to the -1,500, which a computer has as nought, and that has no logarithm."""
+    rng = np.random.default_rng(12)
+    x = rng.normal(0.005, 0.001, 400)
+    s = study(pd.DataFrame({"dose": x, "ill": np.where(-1500 * (x - 0.005) + rng.logistic(size=400) > 0, "Yes", "No"), "n": rng.poisson(np.exp(1 - 900 * (x - 0.005)))}))
+    assert re.search(r"Each 0\.0001 more of dose goes with \d+% lower odds of “Yes”", s.run("regression_logistic", dependent=["ill"], covariates=["dose"]).plain()[0])
+    assert "Each 0.0001 more of dose goes with n " in s.run("glm", {"family": "poisson"}, dependent=["n"], covariates=["dose"]).plain()[0]
+
+
+def test_a_very_small_figure_beside_a_small_one_is_not_nought():
+    made = results.Result("T").table("Coefficients", [results.col("t", "", "text"), results.col("b", "B")], [{"t": "(Intercept)", "b": 0.002}, {"t": "income", "b": 3e-7}]).to_dict()["blocks"][0]
+    assert export.table_cells(made) == [["(Intercept)", "0.002"], ["income", "3.00e-07"]]
+
+
+def test_a_series_that_never_strays_is_not_forecast_to_twelve_places():
+    assert results.in_step([1e-13], [1995.0, 1996.0])(1995.0) in ("1,995", "1,995.00")
+    assert results.in_step([0.0004], [0.002])(0.00194) == "0.00194"
