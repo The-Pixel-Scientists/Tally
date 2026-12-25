@@ -73,6 +73,34 @@ Less than once a month;Once a month;Every two weeks;Once a week;More than once a
 Less than once a day;Once a day;Twice a day;3 times a day;4 or more times a day
 Never;Not very often;Fairly often;Very often
 None;1-2 days a week;3-4 days a week;5+ days a week
+<25;25-29;30-35;>35
+≤18.5;18.5-25;25-30;≥30
+<1l;1-1.5l;1.5-2l;>2l
+ESR < 20;ESR > 20
+< £20k;£20k - £30k;> £30k
+18-24;25-64;65 & over
+(0,10];(10,20];(100,200]
+(-inf, 5.0];(5.0, 9.0];(9.0, inf]
+1 to 4 GCSEs;5 or more GCSEs
+1 child;2 children;3+ children
+Q1 (lowest);Q2;Q3;Q4 (highest)
+Low (0-3);Medium (4-6);High (7-10)
+-5 to 0;0 to 5;5 to 10
+Working below;Working towards;Working at;Greater depth
+Emerging;Developing;Secure;Mastery
+Routine;Soon;Urgent;Emergency
+Lower class;Working class;Middle class;Upper class
+R;O;F;A;D
+Rare;Occasional;Frequent;Abundant;Dominant
+Won't have;Could have;Should have;Must have
+Trivial;Minor;Major;Critical;Blocker
+Beginner;Elementary;Pre-intermediate;Intermediate;Upper-intermediate;Advanced
+Junior;Mid-level;Senior;Lead;Principal
+Getting worse;Staying the same;Getting better
+Lowest quintile;Second quintile;Middle quintile;Fourth quintile;Highest quintile
+Most deprived;2;3;4;Least deprived
+Lost;Drew;Won
+L;D;W
 """.strip().splitlines()])
 def test_the_words_say_their_order(scale):
     words = scale.split(";")

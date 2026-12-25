@@ -98,6 +98,11 @@ def alpha_word(a: float) -> str:
 SAVE_SCORES = "Save factor scores as new variables"
 
 
+def _opened(words: str) -> str:
+    """With a capital to start a sentence, and the names in it as they are."""
+    return words[:1].upper() + words[1:]
+
+
 @procedure(
     "reliability", "scale", "Reliability analysis", "Do a set of questions hang together as one scale?",
     slots=[Slot("items", "Items in the scale", measures=NUM, two=True, min=2, max=200)],
@@ -368,7 +373,7 @@ def factor(ctx, slots, o):
                    f"{in_a_line(together[0], 5)} go together as one set." if together else f"None of the {p} variables go together with another.")
                   + (f" {in_a_line(on_its_own + neither)} {'stands' if len(on_its_own + neither) == 1 else 'stand'} apart." if together and on_its_own + neither else ""))
     res.sentence(f"{m} {word.lower()}{'s' if m != 1 else ''} explained {vals[:m].sum() / p * 100:.1f}% of the variance in the {p} variables (KMO = {fmt_num(kb['kmo'])}; Bartlett's χ²({kb['df']}) = {fmt_num(kb['chi'])}, {fmt_p(kb['p'])}). "
-                 + ("; ".join(groups).capitalize() + "." if groups else ""))
+                 + (_opened("; ".join(groups)) + "." if groups else ""))
     if o["chart"]:
         res.chart(told(line_chart("Scree plot", [str(j + 1) for j in range(p)], [{"name": "Eigenvalue", "values": [float(v) for v in vals]}, {"name": "1", "values": [1.0] * p, "dashed": True}], x_label=word, y_label="Eigenvalue"),
                        f"{m} {word.lower()}{'s' if m != 1 else ''} explained {vals[:m].sum() / p * 100:.1f}% of the variance",
@@ -377,7 +382,7 @@ def factor(ctx, slots, o):
         heads = [f"{word[:4] + '.' if m > 4 else word} {j + 1}" for j in range(m)]
         res.chart(told(heat_chart(f"{'Pattern' if phi is not None else 'Rotated' if rot_name != 'no' else ''} loadings".strip().capitalize(), [ctx.short(names[i], 24) for i in sort_rows], heads,
                                   [[float(Lr[i, j]) for j in range(m)] for i in sort_rows]),
-                       "; ".join(groups).capitalize() if groups else f"No variable loaded strongly on any {word.lower()}",
+                       _opened("; ".join(groups)) if groups else f"No variable loaded strongly on any {word.lower()}",
                        f"A grid of the {p} variables against the {m} {word.lower()}{'s' if m != 1 else ''}, each cell the loading from −1 to 1, strong positive loadings in one colour and strong negative ones in the other, near zero pale. "
                        f"Variables are sorted by the {word.lower()} they load on most, so each {word.lower()}'s variables form a block.", n=n))
     if o["biplot"] and m >= 2:

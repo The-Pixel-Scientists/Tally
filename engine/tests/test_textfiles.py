@@ -612,11 +612,20 @@ def test_headings_on_every_page_are_no_cases(tmp_path):
 
 
 @pytest.mark.parametrize("title", [[], [["Who worked there"]]])
-def test_a_second_table_lower_down_is_left_out_and_named(tmp_path, title):
+def test_a_second_table_lower_down_is_offered_too(tmp_path, title):
     rows = [["Site", "Visits"], *[[t, 10 + i] for i, t in enumerate(TOWNS)], ["Total", 60], [], *title, ["Staff", "Hours", "Role"], ["Ann", 30, "Nurse"], ["Bob", 20, "Clerk"], ["Cat", 25, "Nurse"]]
-    for df, _, details in _both_kinds(tmp_path, rows):
+    pd.DataFrame(rows).to_csv(tmp_path / "t.csv", index=False, header=False)
+    pd.DataFrame(rows).to_excel(tmp_path / "t.xlsx", index=False, header=False)
+    for name in ("t.csv", "t.xlsx"):
+        with pytest.raises(datasets.Problem) as asked:
+            datasets.read_upload(str(tmp_path / name), name)
+        towns, staff = asked.value.extra["choose_table"]["tables"]
+        assert staff["name"].endswith("Who worked there" if title else "Table 2") and staff["rows"] == 3
+        df, _, details = datasets.read_upload(str(tmp_path / name), name, table=towns["name"])
         assert df.iloc[:, 0].tolist() == TOWNS and df["Visits"].tolist() == [10, 11, 12, 13, 14]
-        assert any(n.startswith(f"A second table starts in row {9 + len(title)}, under the headings Staff, Hours, Role. Only the first was opened.") for n in details["notes"])
+        assert any("Staff, Hours, Role" in n for n in details["notes"])
+        df, _, _ = datasets.read_upload(str(tmp_path / name), name, table=staff["name"])
+        assert df["Staff"].tolist() == ["Ann", "Bob", "Cat"] and df["Hours"].tolist() == [30, 20, 25]
 
 
 @pytest.mark.parametrize("rows", [
@@ -719,3 +728,16 @@ def test_what_a_program_wrapped_for_excel(tmp_path):
     path.write_text("Order,Post,Said\n" + "".join(f'"=""0{i}5-17""",\'{i}\',\'so be it\'\n' for i in range(5)))
     df, _, details = datasets.read_upload(str(path), "orders.csv")
     assert df["Order"].iloc[2] == "025-17" and df["Post"].astype(str).tolist() == list("01234") and df["Said"].iloc[0] == "'so be it'" and any("Excel" in n for n in details["notes"])
+
+
+def test_a_heading_that_is_there_twice(tmp_path):
+    """As Strava writes its files: Distance in kilometres, and again in metres."""
+    text = "Name,Distance,Time,Q1,Q1.1,Distance,Time\n" + "".join(f"Run {i},{i}.5,{i * 7},{i % 3},{i % 2},{i}500,{i * 7}\n" for i in range(1, 9))
+    (tmp_path / "runs.csv").write_text(text)
+    df, known, details = datasets.read_upload(str(tmp_path / "runs.csv"), "runs.csv")
+    assert [(known.get(c) or {}).get("label") for c in df.columns] == [None, None, None, None, None, "Distance (2)", "Time (2)"], "Q1.1 is a question of its own"
+    said = " ".join(details["notes"])
+    assert "“Distance (2)” is the same in another unit, 1,000 times as large" in said and "“Time (2)” holds the same, so use either" in said
+    pd.DataFrame([r.split(",") for r in text.splitlines()]).to_excel(tmp_path / "runs.xlsx", index=False, header=False)
+    df, known, _ = datasets.read_upload(str(tmp_path / "runs.xlsx"), "runs.xlsx")
+    assert known["Distance.1"]["label"] == "Distance (2)" and "Q1.1" not in known

@@ -204,6 +204,13 @@ def test_the_words_about_chance_do_not_judge_size():
     assert chance(0.07) == "This difference could easily be chance." and chance(0.001, "link") == "This link is unlikely to be chance alone."
 
 
+def test_a_difference_that_is_real_and_tiny_says_so(files):
+    rng = np.random.default_rng(5)
+    s = Study(files, pd.DataFrame({"sex": ["Men", "Women"] * 10_000, "score": rng.normal(50, 10, 20_000) + np.tile([0, 0.9], 10_000), "pay": rng.normal(50, 10, 20_000) + np.tile([0, 9], 10_000)}))
+    small, large = (s.run("ttest_independent", vars=[v], by=["sex"]).plain()[0] for v in ("score", "pay"))
+    assert "unlikely to be chance alone, but it is very small beside" in small and large.endswith("unlikely to be chance alone.")
+
+
 def test_an_assistant_gets_the_finding_once(study):
     from tally_engine.assistant import summary_of
 

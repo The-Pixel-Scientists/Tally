@@ -405,6 +405,7 @@ const CAUTION_TITLES: Record<string, string> = {
   constant: msg('One of these does not vary here'),
   few_cases: msg('Not many cases answer all of these'),
   case_number: msg('Nearly every case has its own value'),
+  unlike: msg('Two different things'),
   counted_up: msg('A table that is already counted up'),
   date_in_parts: msg('A date in parts'),
   over_time: msg('A column for each time'),

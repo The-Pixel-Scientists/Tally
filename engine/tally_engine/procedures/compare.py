@@ -208,7 +208,7 @@ def ttest_one(ctx, slots, o):
         fig = in_step([d["sd"]])
         res.sentence(f"The mean of {ctx.short(name)} (M = {fig(d['mean'])}, SD = {fig(d['sd'])}) was " + (f"significantly {direction(d['mean'], mu)}" if significant(p) else "not significantly different from")
                      + f" {mu:g}, t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)}.")
-        res.plain(f"On average, {ctx.short(name)} was {fig(d['mean'])}, against the {mu:g} you named. {chance(p)}")
+        res.plain(f"On average, {ctx.short(name)} was {fig(d['mean'])}, against the {mu:g} you named. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     res.blocks[0:0] = Result("").table("Statistics", [col("variable", "", "text"), col("n", "N", "int"), col("mean", "Mean"), col("sd", "Std. deviation"), col("se", "Std. error")], rows, [weights_note(ctx, 0) if ctx.weighted else ""]).table(
         f"Test against {mu:g}", [col("variable", "", "text"), col("t", "t"), col("df", "df", "int"), col("p", "p (two-sided)", "p"), col("diff", "Mean difference"), col("lo", "95% CI from"), col("hi", "to"), col("d", "Cohen's d", "num3")], tests,
         ["With a weight on, the mean and its standard error are the survey estimates." if ctx.weighted else ""]).blocks
@@ -286,7 +286,7 @@ def ttest_independent(ctx, slots, o):
         res.table("Effect size", [col("measure", "", "text"), col("value", "Value", "num3")], [{"measure": "Cohen's d", "value": d}, {"measure": "Hedges' g", "value": g}], ["About 0.2 is small, 0.5 medium, 0.8 large." + (" Unweighted group sizes are used." if ctx.weighted else "")])
         size = size_word(d, D_CUTS)
         fig = in_step([s1, s2], [m1, m2])
-        res.plain(f"On average, {ctx.short(name)} was {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”. {chance(main_p)}")
+        res.plain(f"On average, {ctx.short(name)} was {fig(m1)} for “{la}” and {fig(m2)} for “{lb}”. {chance(main_p, slight=abs(d) < D_CUTS[0])}")
         if significant(main_p):
             res.sentence(f"{ctx.short(name)} was significantly {direction(m1, m2).replace(' than', '')} for “{la}” (M = {fig(m1)}, SD = {fig(s1)}) than for “{lb}” (M = {fig(m2)}, SD = {fig(s2)}), "
                          f"{kind}({fmt_num(dfree, 1) if dfree % 1 else int(dfree)}) = {fmt_num(main_t)}, {fmt_p(main_p)}, d = {fmt_num(d)} (a {size} difference).")
@@ -350,7 +350,7 @@ def ttest_paired(ctx, slots, o):
     first, second = ctx.short_pair(a, b)
     fig = in_step([da["sd"], db["sd"]], [da["mean"], db["mean"]])
     res.plain(f"For the same {fmt_n(len(diff))} cases, the average went from {fig(da['mean'])} ({first}) to {fig(db['mean'])} ({second}): "
-              f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p)}")
+              f"{fmt_n(up)} went up, {fmt_n(down)} went down and {fmt_n(len(diff) - up - down)} stayed the same. {chance(p, slight=abs(dz) < D_CUTS[0])}")
     if significant(p):
         res.sentence(f"{ctx.short(a)} (M = {fig(da['mean'])}, SD = {fig(da['sd'])}) was significantly {direction(da['mean'], db['mean'])} {ctx.short(b)} (M = {fig(db['mean'])}, SD = {fig(db['sd'])}), "
                      f"t({dfree}) = {fmt_num(t)}, {fmt_p(p)}, d = {fmt_num(dz)} (a {size_word(dz, D_CUTS)} difference).")
@@ -587,7 +587,7 @@ def anova_oneway(ctx, slots, o):
         if pd.notna(p):
             res.plain((f"On average, {ctx.short(name)} was {fig(hi['mean'])} in every group, " if fig(hi["mean"]) == fig(lo["mean"]) else
                        f"On average, {ctx.short(name)} was highest for “{hi['group']}” ({fig(hi['mean'])}) and lowest for “{lo['group']}” ({fig(lo['mean'])}), ")
-                      + f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p)}")
+                      + f"across the {len(levels)} groups of {ctx.short(by)}. {chance(p, slight=eta < ETA_CUTS[0])}")
         if significant(p):
             res.sentence(f"{ctx.short(name)} differed between the groups of {ctx.short(by)}, {stat}, {fmt_p(p)}, {'R²' if ctx.weighted else 'η²'} = {fmt_num(eta)} (a {size_word(eta, ETA_CUTS)} effect). "
                          f"It was highest for “{hi['group']}” (M = {fig(hi['mean'])}) and lowest for “{lo['group']}” (M = {fig(lo['mean'])}). " + (differing_pairs(labels, pairs) if pairs else ""))

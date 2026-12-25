@@ -8,12 +8,19 @@ import csv
 import io
 import itertools
 import os
+import re
 
 from .layout import MOST, NOTE, blank, number
 
 MOST_BYTES = 8_000_000          # a longer file is a table, and not a report
 MOST_TABLES = 40
 ON = " \u203a "                 # Sheet1 › Sales by region
+
+
+# What stands in place of a figure for somebody who has none: Dan, absent
+_NONE = re.compile(r"(was |is |not |did not |no |non|off |on )?(absent|away|sick|ill|sick leave|leave|left|withdr[ea]wn?|dropped( out)?|missing|missed|refused|excused|exempt|void|voided|cancell?ed|closed|pending|awaited|awaiting|late|"
+                   r"tb[acd]|unknown|none|nil|null|na|n/?a|nd|applicable|available|known|recorded|given|measured|attended|answer(ed)?|show|response|data|result|score|test(ed)?|taken|sat|start(ed)?|finish(ed)?|complete[d]?|"
+                   r"fail(ed)?|pass(ed)?|error|dn[sfc]|ds?q|disqualified|scr|ret(ired)?|trace|low|high|yes|no|y|n|x)[ .!?*]*", re.I)
 
 
 def _is_date(c) -> bool:
@@ -32,12 +39,24 @@ def _kinds(rows: list[list], width: int) -> list[bool | None]:
     return [all(_word(c) for c in col) if col else None for col in held]
 
 
+_FOR_ALL = re.compile(r"((grand |sub-?)?totals?|sum|count|n|averages?|mean|median|mode|min(imum)?|max(imum)?|lowest|highest|range|(std|standard|st\.?) ?dev(iation)?\.?|sd|variance)\W*", re.I)
+
+
+def _pairs(rows: list[list]) -> list[list] | None:
+    """The names and the answers of a list, Meeting, Team catch up over People, 14: one case on its side."""
+    held = [[c for c in r if not blank(c)] for r in rows]
+    if not 2 <= len(rows) <= 40 or any(not r or len(r) < 2 and i == 0 or blank(rows[i][0]) or not _word(r[0]) for i, r in enumerate(held)) or len({r[0].strip().casefold() for r in held}) < len(held):
+        return None
+    return [[r[0] for r in held], [r[1] if len(r) > 1 else None for r in held]]
+
+
 def tables(rows: list[list]) -> list[tuple[str, int, int]]:
     """Each table in these rows: (its title or "", the row of its headings,
     the row after its last). None at all where it is one table with gaps in
-    it: every part has to have headings of its own over other things."""
+    it: every part has to have headings of its own over other things. A list
+    of names and answers over a table, or of totals under it, is one too."""
     full = [sum(not blank(c) for c in r) for r in rows]
-    parts, title, found = [], "", []
+    parts, title, found, lists = [], "", [], []
     for some, at in itertools.groupby(range(len(rows)), lambda i: full[i] > 0):
         if some:
             at = list(at)
@@ -49,7 +68,10 @@ def tables(rows: list[list]) -> list[tuple[str, int, int]]:
         while first < end and full[first] == 1:
             said.append(next(str(c).strip() for c in rows[first] if not blank(c)))
             first += 1
-        if first == end or max(full[first:end]) <= 2:              # a title by itself, a note, or a list such as Meeting, Team catch up
+        two = first < end and max(full[first:end]) == 2
+        if first == end or max(full[first:end]) < 2 or two and not _counts(rows[first:end]):              # a title by itself, a note, or a list such as Meeting, Team catch up
+            if two and _pairs(rows[first:end]):
+                lists.append((said[-1] if said else title, first, end))
             title = said[-1] if said and not NOTE.match(said[-1]) else rows[first][0].strip() if first < end and end - first == 1 and full[first] == 1 else title if first < end else ""
             continue
         heads = [c for c in rows[first] if not blank(c)]
@@ -62,13 +84,26 @@ def tables(rows: list[list]) -> list[tuple[str, int, int]]:
             return []                                              # nothing tells its headings from answers, or they are answers too
         found.append((said[-1] if said else title, first, end, tuple(h.strip().casefold() for h in heads), kinds))
         title = ""
+    if len(found) == 1 and lists:
+        _, first, end, heads, _ = found[0]
+        wide, by = len(rows[first]), [r[0] for r in rows[first + 1:end]]
+        over = [x for x in lists if x[2] <= first and max(map(len, rows[x[1]:x[2]])) < wide]              # lined up with the table it is above, it is read as its title
+        under = [x for x in lists if x[1] >= end and len(heads) > 2 and all(_FOR_ALL.fullmatch(r[0].strip()) for r in rows[x[1]:x[2]]) and not any(isinstance(b, str) and _FOR_ALL.fullmatch(b.strip()) for b in by)]
+        return sorted([found[0][:3], *over, *under], key=lambda x: x[1]) if len(over) + len(under) == len(lists) else []
     if not 2 <= len(found) <= MOST_TABLES or len({f[3] for f in found}) < len(found):
         return []
     # Dan, absent after a gap is a case, where the columns go on holding what they did. With a
-    # title over it, or words over two columns of figures, it is headings.
-    if any(not b[0] and b[4].count(False) < 2 and len(a[3]) == len(b[3]) and all(x is None or y is None or x == y for x, y in zip(a[4], b[4])) for a, b in itertools.pairwise(found)):
+    # title over it, words over two columns of figures, or one that is not said of somebody with none, it is headings.
+    named = lambda t: t[4].count(False) > 1 or any(k is False and j < len(rows[t[1]]) and _word(c := rows[t[1]][j]) and c.strip()[:1].isupper() and not _NONE.fullmatch(c.strip()) for j, k in enumerate(t[4]))
+    if any(not b[0] and not named(b) and len(a[3]) == len(b[3]) and all(x is None or y is None or x == y for x, y in zip(a[4], b[4])) for a, b in itertools.pairwise(found)):
         return []
     return [f[:3] for f in found]
+
+
+def _counts(rows: list[list]) -> bool:
+    """Whether two columns are a table and no list: Site, Count over Leeds, 4 and York, 5."""
+    body = [r for r in rows[1:] if len(r) > 1]
+    return len(rows) > 2 and len(body) == len(rows) - 1 and len(rows[0]) > 1 and _word(rows[0][0]) and _word(rows[0][1]) and all(_word(r[0]) and number(r[1]) is not None for r in body) and not _FOR_ALL.fullmatch(rows[0][0].strip())
 
 
 def beside(rows: list[list]) -> list[tuple[str, list[list]]]:
@@ -106,7 +141,14 @@ def beside(rows: list[list]) -> list[tuple[str, list[list]]]:
 
 def apart(rows: list[list]) -> list[tuple[str, list[list]]]:
     """The tables in these rows, whichever way they lie: (title, rows from the headings on)."""
-    return [(title, rows[first:end]) for title, first, end in tables(rows)] or beside(rows)
+    found = tables(rows)
+    return [(title, rows[first:end] if not on_its_side(rows, found, first, end) else _pairs(rows[first:end])) for title, first, end in found] or beside(rows)
+
+
+def on_its_side(rows: list[list], found: list[tuple[str, int, int]], first: int, end: int) -> bool:
+    """Whether one of the tables found is a list of names and answers."""
+    full = lambda a, z: max(sum(not blank(c) for c in r) for r in rows[a:z])
+    return full(first, end) == 2 and not _counts(rows[first:end]) and _pairs(rows[first:end]) is not None and any(full(a, z) > 2 or _counts(rows[a:z]) for _, a, z in found)
 
 
 def _short(said: str) -> str:
@@ -158,6 +200,10 @@ def in_text(path: str, encoding) -> dict[str, tuple[str, list[str], int]] | None
             return {name: (_written(held), [c for c in held[0] if not blank(c)], len(held) - 1) for name, (_, held) in zip(names([t for t, _ in found]), found)}
         out: dict[str, tuple[str, list[str], int]] = {}
         for name, (_, first, end) in zip(names([t for t, _, _ in found]), found):
+            if on_its_side(rows, found, first, end):
+                held = _pairs(rows[first:end])
+                out[name] = (_written(held), held[0], 1)
+                continue
             begin = ends[first - 1] if first else 0
             out[name] = ("".join(io.StringIO(text, newline="").readlines()[begin:ends[end - 1]]), [c for c in rows[first] if not blank(c)], end - first - 1)
         return out

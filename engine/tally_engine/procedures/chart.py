@@ -14,7 +14,7 @@ import pandas as pd
 from .. import survey
 from ..datasets import Problem
 from ..published import across_two, through_a_day
-from ..results import Result, bar_chart, box_chart, col, fmt_n, histogram, in_step, line_chart, listed, rain_chart, scatter_chart, told
+from ..results import Result, bar_chart, box_chart, col, date_in_words, fmt_n, histogram, in_step, line_chart, listed, rain_chart, scatter_chart, told
 from . import WEIGHT_COL as W, Opt, Slot, of_years, procedure
 from .describe import CAT, describe_numbers, logit_ci, proportion_ci, small_base_notice, weights_note
 
@@ -279,7 +279,7 @@ def _from_first_to_last(ctx, res, show, along, places, colours, cells, alone: bo
     at_ = "on" if dated and len(str(places[0][0])) > 7 else "in"
     ends = []
     for (_, name), row in zip(colours, cells):
-        held = [(pd.Timestamp(f"{at}-01").strftime("%B %Y") if dated and len(str(at)) == 7 else str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
+        held = [(pd.Timestamp(f"{at}-01").strftime("%B %Y") if dated and len(str(at)) == 7 else date_in_words(at) if dated else str(at), r["v"]) for (_, at), r in zip(places, row) if r["v"] is not None and r["v"] == r["v"]]
         if len(held) > 1:
             ends.append((str(name), held[0], held[-1], held[-1][1] - held[0][1]))
     if not ends:

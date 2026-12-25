@@ -303,3 +303,13 @@ def test_weights_and_heights_in_the_units_people_think_in_come_to_one():
     assert amounts.read(["19 miles", "2 mi", "4 miles", "7 mi."], "Travel") == ({"19 miles": 19.0, "2 mi": 2.0, "4 miles": 4.0, "7 mi.": 7.0}, "miles")
     assert amounts.read(["3 km", "4 km", "7 km", "5m"], "How far")[0] == {"3 km": 3.0, "4 km": 4.0, "7 km": 7.0}             # 5 metres, or 5 miles
     assert amounts.read(["1st", "2nd", "3rd", "4th"], "Place") is None
+
+
+def test_a_laboratorys_words_for_past_the_limit():
+    from tally_engine.quality import past_limits
+
+    figures = [str(i) for i in range(3, 20)]
+    assert past_limits([*figures, "<1", ">2420", "TNTC", "ND"], "E. coli") == {"<1": (0.5, True), ">2420": (2420.0, False), "ND": (0.5, True), "TNTC": (2420.0, False)}
+    assert past_limits([*figures, "Not detected"], "Lead") == {"Not detected": (1.5, True)}, "half the lowest reading, where no limit is given"
+    assert past_limits([*figures, "ND"], "Lead") == {}, "it may be short for no data"
+    assert past_limits(["1", "2", "3", "trace"], "Protein") == {}

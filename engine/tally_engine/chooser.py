@@ -819,6 +819,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
+    if goal == "repeated" and not numbered:
+        numbered += unlike([variables[n] for n in dict.fromkeys(as_list(slots.get("measures"))) if n in variables])
     if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
             and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
         return [one]
@@ -1152,6 +1154,33 @@ def to_be_cut(v: dict, role_id: str, goal: str) -> bool:
 
     in_a_row = distinct == st.get("valid") and not v.get("decimals") and isinstance(low, (int, float)) and isinstance(high, (int, float)) and high - low + 1 <= 1.5 * distinct
     return distinct > FEW_GROUPS and not in_a_row and not ID_NAME.search(v["name"])
+
+
+def unlike(variables: list[dict]) -> list[dict]:
+    """Two measures given as one thing at two times, where one is
+    far above the other and their names have nothing in common: age and
+    income. The test would find a difference that says nothing."""
+    from . import ratings
+
+    said = [str(v.get("label") or v["name"]).replace("_", " ") for v in variables]
+    if len(variables) < 2 or any(v["type"] != "number" or v.get("values") for v in variables):
+        return []
+    words = [{w[:4] for w in re.findall(r"[^\W\d]+", s.casefold())} for s in said]
+    stats = [(v.get("stats") or {}) for v in variables]
+    middle = lambda a: (a["min"] + a["max"]) / 2
+    over = lambda a, b: a["max"] < middle(b) and middle(a) < b["min"]               # b is far above a, whoever it is
+    for (i, a), (j, b) in itertools.combinations(enumerate(stats), 2):
+        if any(not isinstance(s.get(k), (int, float)) for s in (a, b) for k in ("min", "max")) or not (over(a, b) or over(b, a)):
+            continue
+        if not words[i] or not words[j] or words[i] & words[j] or ratings.in_order((said[i], said[j])) or any(_OCCASION.search(s) for s in (said[i], said[j])):
+            continue
+        high, low = (said[j], said[i]) if over(a, b) else (said[i], said[j])
+        return [{"kind": "unlike", "text": f"Cases are far higher on {high} than on {low}, and their names have nothing in common, so they look like two different things. This question is for the same thing measured more than once, "
+                 "such as a score before and after. To see whether two different things rise and fall together, ask that instead.", "goal": "relate", "fills": {"vars": [v["name"] for v in variables]}, "fix_label": "See whether they go together"}]
+    return []
+
+
+_OCCASION = re.compile(r"\b(pre|post|before|after|baseline|follow ?up|start|end|first|second|last|initial|final|now|then|previous|current|control|treat(ed|ment)?|t\d|w\d)\b", re.I)
 
 
 FEW_GROUPS = 12                 # what a table of averages, a group to a row, is still read as
@@ -1519,6 +1548,10 @@ MOST_LIKE_NUMBERS = 20          # with fewer cases than this, all different says
 _KNOWN_BY = re.compile(r"(^|[^a-z])(id|no|num|number|ref|reference|code|sku|barcode|isbn|upn|uprn|urn)$", re.I)          # Staff no, Order number, Account ref
 
 
+_AN_ID = re.compile(r"(^|[^a-zA-Z])([Ii][Dd]|uuid|guid|UUID|GUID)$|[a-z]ID$")              # PatientID, and not Covid
+MOST_IDS = 12           # up to so many, an ID in numbers may be groups
+
+
 def _as_large(v: dict, high: float) -> bool:
     """Whether a number runs to about as much as another that runs to high."""
     top = (v.get("stats") or {}).get("max")
@@ -1533,6 +1566,8 @@ def case_number(v: dict, role_id: str, goal: str = "", beside: list[dict] = ()) 
     stats, name = v.get("stats") or {}, v.get("label") or v["name"]
     stats = stats.get("said") or stats
     valid, distinct = stats.get("valid", 0), stats.get("distinct", 0)
+    if v["type"] == "number" and _AN_ID.search(name.replace("_", " ").rstrip("?:. ")) and not v.get("decimals") and role_id not in (*GROUP_ROLES, "allow") and distinct > MOST_IDS:
+        return f"{name} says which one each case is of, and its numbers are only names. An average of it, or a link with it, would mean nothing."
     if valid < MOST_LIKE_NUMBERS or distinct < 0.9 * valid:
         return ""
     every = f"a different value for {'' if distinct == valid else 'nearly '}every case"
