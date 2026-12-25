@@ -2059,12 +2059,43 @@ def section_names(meta, df, o):
     return {"df": out, "known": {made: {"measure": "nominal"}}, "say": f"{_plural(len(at), 'heading')} taken out of the cases and put in {made}, a new variable."}
 
 
+def mark_answers(meta, df, o):
+    """Mark a quiz by the key in one of its rows: 1 or 0 for each question,
+    and how many were right. The key is no case, so it goes."""
+    from . import quiz
+
+    info = _vars(meta)
+    read = lambda n: df[n].mask(missing_mask(df[n], info[n]))
+    found = quiz.key_row(read, list(info.values()), len(df))
+    asked = quiz.questions(read, list(info.values()), *found) if found else []
+    if not asked:
+        raise Problem("No row holds the right answers. Give the key a row of its own at the top, with KEY where a name would be.")
+    out, known, taken = df.copy(), {}, list(df.columns)
+    marks = {}
+    for n in asked:
+        made = free_name(f"{n[:55]}_right", taken)
+        taken.append(made)
+        marks[made] = quiz.mark(read(n), found[0])
+        known[made] = {"label": clean_name(f"{info[n].get('label') or n} right", 400), "measure": "nominal", "values": {"0": "Wrong", "1": "Right"}}
+    total = free_name("Number_right", taken)
+    marks[total] = sum(marks.values())
+    known[total] = {"label": "Number right", "measure": "scale", "decimals": 0}
+    sets = [dict(s) for s in meta.get("sets") or []]
+    meta["sets"] = [*sets, {"name": free_name("Answered_right", [*taken, *(s["name"] for s in sets)]), "label": "Questions answered right", "kind": "dichotomy", "vars": list(marks)[:-1], "counted": 1}]
+    blank = sum(int(read(n).isna().sum()) for n in asked)
+    out = pd.concat([out, pd.DataFrame(marks, index=df.index)], axis=1).drop(df.index[found[0]]).reset_index(drop=True)
+    say = f"{_plural(len(asked), 'question')} marked by the key, and {total} made: how many each case got right, out of {len(asked):,}. The key was taken out of the cases."
+    if blank:
+        say += f" {_plural(blank, 'answer')} left blank {'is' if blank == 1 else 'are'} marked wrong."
+    return {"df": out, "known": known, "say": say}
+
+
 OPS = {
     "compute": compute, "recode": recode, "autorecode": autorecode, "bins": bins, "standardise": standardise, "rank": rank,
     "count": count_values, "scale": scale, "dummies": dummies, "sort": sort_cases, "select": select_cases, "weight": weight_cases, "split": split_file,
     "variable": edit_variable, "variables": edit_variables, "delete_variables": delete_variables, "reorder": reorder_variables, "cells": set_cells,
     "delete_cases": delete_cases, "add_case": add_case, "sets": response_sets, "merge": merge, "aggregate": aggregate, "restructure": restructure, "fill_periods": fill_periods,
-    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between, "age": age,
+    "missing_codes": missing_codes, "clean_cases": clean_cases, "as_numbers": as_numbers, "tidy_text": tidy_text, "fill_down": fill_down, "section_names": section_names, "mark_answers": mark_answers, "swap_dates": swap_dates, "split_pair": split_pair, "date_groups": date_groups, "time_between": time_between, "age": age,
     "count_table": counted.count_table,
     "split_answers": ticks.split_answers,
     "sort_answers": opentext.sort_answers, "base": base_for_percentages, "measures": measures, "syntax": syntax.use,

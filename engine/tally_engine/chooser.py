@@ -238,6 +238,8 @@ def suggest_tried(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         found = fitting(meta, goal, slots, counter(files, meta) if meta else None)
         if goal == "series":
             in_seasons(found, files, meta, slots)
+        if goal == "describe":
+            parts_of_a_whole(found, files, meta, slots)
         if goal == "relate":
             share_of_yes(found, files, meta, slots)
         if not found or cases_worked_on(files, meta) > TRY_CASES:
@@ -658,7 +660,7 @@ def fitting(meta: dict, goal: str, slots: dict, count=None) -> list[dict]:
         if len(items) >= 2:
             add("reliability", "Cronbach's alpha says how well the items hang together, and what each one adds.", {"items": items})
             add("question_grid", "To see how people answered them: one table with a line for each question, and one chart.", {"vars": items})
-        if len(items) >= 6:
+        if len(items) >= 6 and max(levels(n) for n in items) > 2:           # the same mark all the way down is a good candidate, or a poor one
             add("careless", "Did anyone give the same answer all the way down, or leave most of them blank? Look before you rely on the scale.", {"vars": items, "time": []})
         if len(items) >= 3:
             add("factor", "Factor analysis asks whether the items measure one thing or several.", {"vars": items}, {"method": "paf", "rotation": "oblimin"})
@@ -1076,6 +1078,51 @@ def share_of_yes(found: list[dict], files, meta: dict, slots: dict) -> None:
     for s in found:
         if s["procedure"] in ("crosstabs", "bayes_crosstab") and s["slots"].get("rows") == pair[:1] and s["slots"].get("cols") == pair[1:]:
             s["slots"] = {**s["slots"], "rows": pair[1:], "cols": pair[:1]}
+
+
+MOST_TOTALS = 60            # other numbers looked at for a total
+_NO_PARTS = re.compile(r"%|\b(scores?|marks?|points?|grades?|ratings?|averages?|means?|percent\w*|rates?|index)\b", re.I)
+
+
+def parts_of_a_whole(found: list[dict], files, meta: dict, slots: dict) -> None:
+    """Columns that add up to another in every row, such as votes for each
+    party beside Total votes: what people ask of those is how much there is
+    of each, and what share of it all. The total itself, picked with them,
+    is what they are shares of."""
+    names = list(dict.fromkeys(as_list(slots.get("vars"))))
+    variables = {v["name"]: v for v in meta.get("variables", [])}
+    first = next((s for s in found if s["procedure"] == "descriptives"), None)
+    if first is None or len(names) < 2 or as_list(slots.get("by")) or design_of_file(meta)["weight"]:
+        return
+    amount = lambda v: v["type"] == "number" and v.get("measure") == "scale" and not _NO_PARTS.search(f"{v['name']} {v.get('label') or ''}".replace("_", " "))
+    if not all(n in variables and amount(variables[n]) for n in names):
+        return
+    others = [n for n, v in variables.items() if n not in names and amount(v)]
+    if len(names) + len(others) > MOST_TOTALS:
+        others = [n for n in others if re.search(r"total|all\b", f"{n} {variables[n].get('label') or ''}".replace("_", " "), re.I)][:MOST_TOTALS]
+    try:
+        df = files.read_frame(meta, [*names, *others]).astype("float64")
+    except Exception:       # noqa: BLE001 — the averages stand without it
+        return
+    if (df[names].min() < 0).any():
+        return
+
+    def makes(parts: list[str], whole: str) -> bool:
+        rows = df[[*parts, whole]].dropna(subset=[whole])
+        if len(rows) < 3 or rows[whole].nunique() < 2 or (rows[parts].fillna(0).max() >= rows[whole].max()).any():
+            return False
+        gap = (rows[parts].sum(axis=1) - rows[whole]).abs()
+        return bool((gap <= 0.02 * len(parts) + 1e-9 * rows[whole].abs()).mean() >= 0.95)
+    whole = next((n for n in others if makes(names, n)), None)
+    if whole is None and len(names) > 2:
+        whole = next((n for n in names if makes([p for p in names if p != n], n)), None)
+    if whole is None:
+        return
+    parts = [n for n in names if n != whole]
+    said = variables[whole].get("label") or whole
+    found.remove(first)
+    found.insert(0, {**first, "why": f"These add up to {said} in each case, so this gives what each comes to, its share of them all, and its average.",
+                     "slots": {**first["slots"], "vars": parts}, "options": {**first["options"], "parts": True}})
 
 
 def in_seasons(found: list[dict], files, meta: dict, slots: dict) -> None:

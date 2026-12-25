@@ -93,6 +93,7 @@ CHANGES = {
     "as_numbers": ("Text that holds numbers, read as numbers", {"vars": ["word"]}),
     "tidy_text": ("Trim spaces and tidy the case of text answers", {"vars": ["transport"]}),
     "fill_down": ("Blanks take the last value above them, where a group is named on its first row only", {"vars": ["region"]}),
+    "mark_answers": ("Marks a quiz whose right answers are a row of the file (KEY): 1 or 0 for each question, and the number right", {}),
     "section_names": ("Rows that only name the part of the table under them (Staff, then its items), taken out of the cases and made a variable, Section", {"var": "item"}),
     "split_pair": ("Two numbers in one answer (blood pressure as 120/80), each in a variable of its own", {"vars": ["pressure"]}),
     "swap_dates": ("Swap day and month in dates read the wrong way round", {"vars": ["seen"]}),

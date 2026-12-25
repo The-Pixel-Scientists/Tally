@@ -341,3 +341,17 @@ def test_headings_made_a_variable_are_so_in_a_later_download_after_another_chang
     apply(files, first, "later", {"other": second})
     got = frame(files, first)
     assert "Staff" not in set(got["Item"]) and got.set_index("Item")["Section"].reindex(["Wages", "Rent", "Insurance", "Alarm"]).tolist() == ["Staff", "Premises", "Premises", "Premises"]
+
+
+def test_a_quiz_is_marked_again_when_late_papers_come_in(shelf):
+    files, opened = shelf
+    people = [(f"S{i}", "ABC"[i % 3], "BAC"[i % 3], "CCA"[i % 3]) for i in range(12)]
+
+    def quiz(more):
+        return pd.DataFrame([("KEY", "A", "B", "C"), *people, *more], columns=["Student", "Q1", "Q2", "Q3"])
+
+    first, second = opened("a", quiz([])), opened("b", quiz([("Late", "A", "B", "A")]))
+    change(files, first, ("mark_answers", {}))
+    apply(files, first, "later", {"other": second})
+    got = frame(files, first).set_index("Student")
+    assert len(got) == 13 and "KEY" not in got.index and got.loc["Late", ["Q1_right", "Q3_right", "Number_right"]].tolist() == [1, 0, 2]

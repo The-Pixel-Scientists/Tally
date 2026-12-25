@@ -669,3 +669,18 @@ def test_a_decade_keeps_its_apostrophe(tmp_path):
         (tmp_path / "y.csv").write_text("when,n\n" + "\n".join(f"{y},{i}" for i, y in enumerate(years)))
         df, _, details = datasets.read_upload(str(tmp_path / "y.csv"), "y.csv")
         assert df["when"].tolist() == list(years) and not details["notes"]
+
+
+@pytest.mark.parametrize("write,way", [(lambda d: f"{d.month:02d}/{d.day:02d}/{d.year} {d.hour}:{d.minute:02d}", "month"), (lambda d: f"{d.day:02d}/{d.month:02d}/{d.year} {d.hour:02d}:{d.minute:02d}", "day")])
+def test_readings_through_the_day_say_which_way_round_their_dates_are(write, way):
+    """The 3rd to the 8th of November, or the 11th of six months in turn: only one of them is what a sensor writes."""
+    when = pd.Series(pd.date_range("2025-11-03", periods=120, freq="h"))
+    read, said, lost = textfiles.dates(when.map(write))
+    assert said == way and list(read) == list(when) and not lost
+    assert textfiles.dates(pd.Series([write(d).split()[0] for d in when]))[1] == "either", "days with no time may be the 11th of each month"
+
+
+def test_a_count_with_few_answers_and_not_known_is_numbers():
+    for said in ("Qty on hand", "Stock", "Units ordered"):
+        assert textfiles.a_count(said), said
+    assert not textfiles.a_count("Stock code") and not textfiles.amounts_to_add("Unit cost") and textfiles.amounts_to_add("Votes")

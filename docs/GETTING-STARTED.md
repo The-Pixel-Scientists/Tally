@@ -227,6 +227,12 @@ thing in different words, such as eight on how satisfied people are.
 Then run [Reliability analysis](guide/scales-and-structure.md#reliability-analysis)
 on the same questions, to see whether they belong together.
 
+### Marking a quiz
+
+A quiz or a test often comes with its answer key as the first row, with KEY or Answers where a name would be. The data check finds it, as it would otherwise count as somebody's paper. Press **Mark the answers** and Tally adds whether each question was right and how many each person got right, keeps what they answered, and takes the key out. An answer left blank is marked wrong.
+
+To see which questions were hardest, choose **Describe my data** and pick the new variables: one table and one chart give the share who got each right. **Check a set of questions** points out any question that those who did well on the rest got wrong, which is often a slip in the key.
+
 ### Questions where people choose all that apply
 
 Microsoft Forms and Google Forms put everything one person chose in one cell,

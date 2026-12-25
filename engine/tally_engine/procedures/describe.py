@@ -431,6 +431,8 @@ STAT_COLS = [("n", "N", "int"), ("mean", "Mean", "num"), ("se", "Std. error", "n
         Opt("ci", "95% confidence interval for the mean", "check", False),
         Opt("chart", "Dot plot of the means with their 95% intervals", "check", False,
             hint="One axis for all of them, so it suits measures on the same scale, such as the items of a questionnaire"),
+        Opt("parts", "What each adds up to, and its share of them all", "check", False,
+            hint="For variables that are parts of one whole, such as votes for each party or what was spent each quarter. The chart then shows the totals"),
     ],
     about="Mean, standard deviation, minimum and maximum for each variable, on one line each.",
 )
@@ -442,22 +444,39 @@ def descriptives(ctx, slots, o):
         d = describe_numbers(df[name].to_numpy(), ctx.w(df) if ctx.weighted else None)
         rows.append({"variable": ctx.short(name), **d})
     chosen = o["stats"] or ["n", "mean", "sd"]
-    cols = [col("variable", "Variable", "text")] + [col(k, l, f) for k, l, f in STAT_COLS if k in chosen]
+    parts = o.get("parts") and len(rows) > 1
+    whole = sum(r.get("sum") or 0.0 for r in rows)
+    shares = parts and whole > 0 and all((r.get("sum") or 0.0) >= 0 for r in rows)          # with money going both ways there is no whole to take a share of
+    if shares:
+        for r in rows:
+            r["share"] = 100 * (r.get("sum") or 0.0) / whole
+    cols = ([col("variable", "Variable", "text")] + ([col("sum", "Adds up to", "auto")] if parts else []) + ([col("share", "Share of them all", "pct")] if shares else [])
+            + [col(k, l, f) for k, l, f in STAT_COLS if k in chosen and not (parts and k == "sum")])
     if o["ci"]:
         cols += [col("ci_lo", "95% CI from"), col("ci_hi", "to")]
     notes = [weights_note(ctx, 0).split(";")[0] + "; N is the number of cases, and standard errors allow for the weighting." if ctx.weighted else ""]
     if ctx.weighted and ("skew" in chosen or "kurtosis" in chosen):
         notes.append("Skewness and kurtosis are from weighted moments, without a small-sample correction.")
-    res.table("Descriptive statistics", cols, rows, notes)
+    res.table("Descriptive statistics", cols, rows + ([{"variable": "All together", "sum": whole, **({"share": 100.0} if shares else {}), "_total": True}] if parts else []), notes)
+    if parts:
+        places = 0 if all(float(r.get("sum") or 0).is_integer() for r in rows) else 2
+        of = lambda r: f"{fmt_num(r.get('sum') or 0, places)}{', ' + fmt_num(r['share'], 0) + '%' if shares else ''}"
+        most, least = max(rows, key=lambda r: r.get("sum") or 0), min(rows, key=lambda r: r.get("sum") or 0)
+        res.plain(f"Added together, the {len(rows)} come to {fmt_num(whole, places)}." + (f" The most is {most['variable']} ({of(most)}) and the least {least['variable']} ({of(least)})." if of(most) != of(least) else ""))
     if rows and rows[0].get("n"):
         r = rows[0]
         others = [x for x in rows[1:] if x.get("n")]
         fig = lambda r: in_step([r["sd"]], [r["mean"]])
         res.plain(f"On average, {r['variable']} was {fig(r)(r['mean'])}, over {fmt_n(r['n'])} cases with an answer."
-                  + (f" {others[0]['variable']} was {fig(others[0])(others[0]['mean'])}." if len(others) == 1 else f" The table and chart have the other {len(others)} too." if others else ""))
+                  + (f" {others[0]['variable']} was {fig(others[0])(others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
-    if o.get("chart") and shown:
+    if o.get("chart") and parts:
+        res.chart(told(bar_chart("What each adds up to", [r["variable"] for r in rows], [{"name": "Adds up to", "values": [r.get("sum") or 0.0 for r in rows]}], y_label="Adds up to", decimals=places),
+                       headline=f"{most['variable']} comes to the most, {fmt_num(most.get('sum') or 0, places)}" + (f" ({fmt_num(most['share'], 0)}% of them all)" if shares else ""),
+                       description="A bar chart of what each variable adds up to: " + listed(sorted(((r["variable"], r.get("sum") or 0.0) for r in rows), key=lambda x: -x[1]), suffix="", decimals=places) + ".",
+                       n=max(r["n"] for r in rows)))
+    elif o.get("chart") and shown:
         top = max(shown, key=lambda r: r["mean"])
         res.chart(told(dot_chart("Means with 95% confidence intervals", [{"label": r["variable"], "est": r["mean"], "lo": r["ci_lo"], "hi": r["ci_hi"], "n": r["n"]} for r in shown],
                                  x_label="Mean"),
