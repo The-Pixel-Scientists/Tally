@@ -1833,8 +1833,20 @@ def split_pair(meta, df, o):
 
 def one_date(meta, df, o):
     """The year in one column and the month in another, with the day if there
-    is one, as a single date: {"year", "month", "day": variables}."""
+    is one, as a single date: {"year", "month", "day": variables}. Or a date
+    and the time of day beside it, as one moment: {"date", "time"}."""
     info = _vars(meta)
+    if o.get("date") or o.get("time"):
+        day, time = _one(meta, o.get("date")), _one(meta, o.get("time"))
+        if info[day]["type"] != "date":
+            raise Problem(f"{day} does not hold dates. Choose the date, and the time of day beside it.")
+        made = dated.with_time(df[day], df[time], f"{info[time].get('label') or time} hour" if info[time]["type"] == "number" else time)
+        if not made.notna().any():
+            raise Problem(f"{time} does not hold times of day such as 09:30, or hours from 0 to 24.")
+        name = _name(o["into"], {*df.columns, *info}) if o.get("into") else free_name("When", [*df.columns, *info])
+        out = df.copy()
+        out.insert(max(list(out.columns).index(n) for n in (day, time)) + 1, name, made)
+        return {"df": out, "known": {name: {"label": name.replace("_", " "), "measure": "scale"}}, "say": f"{name} made from {day} and {time}."}
     held = {k: _one(meta, o[k]) for k in ("year", "month", "day") if o.get(k)}
     if "year" not in held or "month" not in held:
         raise Problem("Choose the variable that holds the year, and the one that holds the month.")

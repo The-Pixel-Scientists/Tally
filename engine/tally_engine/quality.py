@@ -933,10 +933,14 @@ def _counted(df: Columns, meta: dict, variables: list[dict]) -> list[dict]:
 
 
 def _date_in_parts(df: Columns, variables: list[dict]) -> list[dict]:
+    of = {v["name"]: str(v.get("label") or v["name"]) for v in variables}
+    if both := dated.moment(variables, df.one):
+        return [_finding("date_in_parts", "note", "A date and its time apart",
+                         f"{of[both['date']]} says the day and {of[both['time']]} the time of day. Together they say when each case was, in order, which a trend or a length of time in hours is worked out from.",
+                         [{"name": n, "note": f"the {part}"} for part, n in both.items()], fix={"label": "Put them together", "op": "one_date", "args": both})]
     found = dated.parts(variables, df.one)
     if not found:
         return []
-    of = {v["name"]: str(v.get("label") or v["name"]) for v in variables}
     names = [of[n] for n in found.values()]
     return [_finding("date_in_parts", "note", "A date in parts",
                      f"{' and '.join([', '.join(names[:-1]), names[-1]])} each hold a part of the date, so no variable says when each case was. Put together, they give the cases an order in time, for a trend or a chart.",

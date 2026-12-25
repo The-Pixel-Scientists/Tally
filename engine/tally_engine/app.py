@@ -84,7 +84,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves, zipped
+from . import addons, assistant, bygroup, cells, chooser, codebook, export as exporting, figures, find, fresh, later, memory, notes, opentext, parted, plugins, project, quality, readers, replay, room, saving, syntax, transforms, waves, zipped
 from .datasets import (FILE_TYPES, KEPT_DAYS, OPENS, UNDO_LEVELS, UPLOAD_LIMIT, Files, Problem, adopt_frame, base_of_file, clean_name, iso, json_value, raised_at,
                        read_in_pieces, read_sent, read_upload, summary)
 from .expressions import FUNCTION_HELP
@@ -523,7 +523,7 @@ def create_app(store=None, *, token: str | None = None, port: int | None = None)
         if details.get("table") == TOGETHER:                                   # every month of a workbook is the workbook
             pass
         elif details.get("table") and not data.get("name") and not details.get("table_label"):       # one sheet of many: Survey 2026 (Leeds)
-            title = clean_name(f"{title} ({details['table']})")
+            title = clean_name(f"{title} ({str(details['table']).rpartition(parted.ON)[2]})")
         elif details.get("table") and not data.get("name"):    # one table of many: Awards (northfield)
             funder = re.sub(r"[-_ ]*warehouse[-_ ]*snapshot", "", title) or title
             title = clean_name(f"{details['table_label']}{', every version' if details['history'] else ''} ({funder})")

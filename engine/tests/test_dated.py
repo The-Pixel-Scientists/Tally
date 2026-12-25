@@ -69,3 +69,26 @@ def test_what_cannot_be_put_together(kept):
     for o, said in (({"year": "yyyy"}, "the one that holds the month"), ({"year": "yyyy", "month": "yyyy"}, "in two places"), ({"year": "mm", "month": "tmax"}, "do not make a date")):
         with pytest.raises(Problem, match=said):
             transforms.apply(files, meta["id"], "one_date", o)
+
+
+@pytest.mark.parametrize("hours", [[f"{h:02d}:00:00" for h in range(1, 25)], [f"{(h - 1) % 12 + 1}.15 {'am' if h < 12 else 'pm'}" for h in range(24)], list(range(24))])
+def test_a_date_and_the_time_beside_it(kept, hours):
+    files, meta = kept(pd.DataFrame([(pd.Timestamp(2025, 2, d), h, d + i % 7 + 0.5) for d in range(1, 11) for i, h in enumerate(hours)], columns=["Date", "Hour" if isinstance(hours[0], int) else "Time", "NO2"]))
+    found = next(f for f in quality.check(meta, files.read_frame(meta))["findings"] if f["title"] == "A date and its time apart")
+    for slots in ({"series": ["NO2"]}, {"series": ["NO2"], "time": ["Date"]}):
+        (c,) = [c for c in chooser.cautions(files, meta, "series", slots) if c["kind"] == "date_in_parts"]
+        assert c["fills"] == {"time": "When"}
+    transforms.apply(files, meta["id"], found["fix"]["op"], found["fix"]["args"])
+    meta = files.read_meta(meta["id"])
+    when = files.read_frame(meta)["When"]
+    assert when.is_monotonic_increasing and when.is_unique and when.iloc[23] == (pd.Timestamp("2025-02-02") if hours[0] == "01:00:00" else when.iloc[23])
+    assert not any(f["title"] == "A date and its time apart" for f in quality.check(meta, files.read_frame(meta))["findings"])
+    assert chooser.suggest_tried(files, meta, "series", {"series": ["NO2"], "time": ["When"]})[0]["options"].get("period") == 24
+
+
+def test_a_start_and_an_end_are_left_apart(kept):
+    files, meta = kept(pd.DataFrame({"Date": pd.date_range("2025-01-01", periods=12).repeat(2), "Start time": ["09:00", "10:30", "13:15"] * 8, "End time": ["10:00", "12:30", "15:15"] * 8}))
+    df = files.read_frame(meta)
+    assert dated.moment(meta["variables"], lambda n: df[n]) is None
+    with pytest.raises(Problem, match="does not hold dates"):
+        transforms.apply(files, meta["id"], "one_date", {"date": "Start_time", "time": "End_time"})

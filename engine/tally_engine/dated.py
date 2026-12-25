@@ -9,6 +9,8 @@ import re
 
 import pandas as pd
 
+from .amounts import time_of_day
+
 _A_YEAR = re.compile(r"\W*(calendar )?(year|yyyy|yr)s?\W*(of (birth|death|survey|visit|interview|sale))?\W*", re.I)
 _A_MONTH = re.compile(r"\W*(month|mm|mon|mnth)s?( ?(no|num|number|name))?\W*(of (birth|death|survey|visit|interview|sale))?\W*", re.I)
 _A_DAY = re.compile(r"\W*(day|dd|dom|day ?of ?(the ?)?month|date)\W*(of (birth|death|survey|visit|interview|sale))?\W*", re.I)
@@ -44,6 +46,46 @@ def parts(variables: list[dict], column) -> dict[str, str] | None:
     days = [v["name"] for v in variables if v["type"] == "number" and _A_DAY.fullmatch(heading(v)) and _whole(column(v["name"]), 1, 31) and column(v["name"]).max() > 7]          # up to 7 it may be the day of the week
     found = {"year": years[0], "month": months[0], **({"day": days[0]} if len(days) == 1 else {})}
     return found if joined({k: column(n) for k, n in found.items()}).notna().sum() >= 0.95 * column(years[0]).notna().sum() else {k: found[k] for k in ("year", "month")}
+
+
+_A_TIME = re.compile(r"(^|[^a-z])(time|hours?|hrs?|clock|hh ?:? ?mm|started|start|taken)($|[^a-z])", re.I)
+
+
+def _hours(name: str, s: pd.Series) -> pd.Series | None:
+    """The hours after midnight of 09:05 and 5.30 pm, or of 0 to 24 under
+    Hour. 24:00 is the end of the day it is given with. None where some are neither."""
+    have = s.dropna()
+    if pd.api.types.is_numeric_dtype(s):
+        return s.astype("float64") if re.search(r"(^|[^a-z])(hour|hr)($|[^a-z])", name, re.I) and _whole(s, 0, 24) and have.nunique() > 3 else None
+    table = {a: 24.0 if str(a).strip().startswith("24") else time_of_day(a) for a in have.unique()}
+    return s.map(table).astype("float64") if len(table) > 2 and not any(v is None for v in table.values()) else None
+
+
+def moment(variables: list[dict], column) -> dict[str, str] | None:
+    """The one date with no time of day in it and the one time of day beside
+    it: {"date": name, "time": name}. None where either is missing or there
+    are two of it, or they tell no more together than the date does."""
+    dates = [v["name"] for v in variables if v["type"] == "date"]
+    if len(dates) != 1 or len(variables) < 3:
+        return None
+    heading = lambda v: re.sub(r"[_.]+", " ", str(v.get("label") or v["name"]))
+    times = [v["name"] for v in variables if v["type"] in ("text", "number") and _A_TIME.search(heading(v))]
+    times = [n for n in times if _hours(n.replace("_", " "), column(n)) is not None] if 0 < len(times) <= 20 else []
+    if len(times) != 1:
+        return None
+    day = pd.to_datetime(column(dates[0]))
+    if not day.notna().any() or (day.dropna() != day.dropna().dt.normalize()).any():
+        return None
+    found = {"date": dates[0], "time": times[0]}
+    return found if with_time(day, column(times[0]), times[0]).nunique() > day.nunique() else None
+
+
+def with_time(day: pd.Series, time: pd.Series, name: str = "hour") -> pd.Series:
+    """The moment each day and time of day make."""
+    hours = _hours(name.replace("_", " "), time)
+    if hours is None:
+        return pd.Series(pd.NaT, index=day.index, dtype="datetime64[ns]")
+    return pd.to_datetime(day).dt.normalize() + pd.to_timedelta((hours * 3600).round(), unit="s")
 
 
 def joined(held: dict[str, pd.Series]) -> pd.Series:

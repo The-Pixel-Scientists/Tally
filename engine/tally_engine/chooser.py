@@ -808,6 +808,9 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [*dates, one]
     if goal in ("scale", "repeated"):
         numbered += ratings_in_words(files, meta, [variables[n] for r in ("items", "measures") for n in dict.fromkeys(as_list(slots.get(r))) if n in variables], goal == "scale")
+    if goal == "series" and not numbered and (at := as_list(slots.get("time"))) and variables.get(at[0], {}).get("type") == "date" and (variables[at[0]].get("stats") or {}).get("distinct", 0) < int(meta.get("rows") or 0) \
+            and (one := _date_in_parts(files, meta)) and "date" in one["fix"]:
+        return [one]
     if goal == "series" and not numbered and (one := several_a_period(files, meta, variables, slots)):
         return [one]
     if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
@@ -838,12 +841,17 @@ def _date_in_parts(files, meta: dict) -> dict | None:
 
     try:
         df = files.read_frame(meta)
-        parts = dated.parts(meta["variables"], lambda n: df[n])
+        both = dated.moment(meta["variables"], lambda n: df[n])
+        parts = None if both else dated.parts(meta["variables"], lambda n: df[n])
     except Exception:       # noqa: BLE001 — a caution must never stop the guide
         return None
+    variables = {v["name"]: v for v in meta["variables"]}
+    if both:
+        day, time = (variables[n].get("label") or n for n in both.values())
+        return {"kind": "date_in_parts", "variable": both["date"], "fills": {"time": free_name("When", variables)}, "fix": {"op": "one_date", **both}, "fix_label": "Put them together",
+                "text": f"{day} says the day and {time} the time of day. Together they put each case in its place, where {day} alone leaves several in one."}
     if not parts:
         return None
-    variables = {v["name"]: v for v in meta["variables"]}
     said = [variables[n].get("label") or n for n in parts.values()]
     return {"kind": "date_in_parts", "variable": parts["year"], "fills": {"time": free_name(dated.label(parts), variables)}, "fix": {"op": "one_date", **parts}, "fix_label": "Make one date of them",
             "text": f"{' and '.join([', '.join(said[:-1]), said[-1]])} each hold a part of the date. As one date they give the series its order, and date its forecasts."}
@@ -876,7 +884,7 @@ def time_order(files, meta: dict, slots: dict) -> dict | None:
             found.append(v)
     if len(found) > 1 and all(v["type"] == "date" for v in found) and len(sole := [v for v in found if v["type"] == "date" and v["stats"]["distinct"] == rows]) == 1:          # the moment of each reading, and not only its day
         found = sole
-    if not found and (made := _date_in_parts(files, meta)):
+    if (not found or len(found) == 1 and found[0]["type"] == "date" and found[0]["stats"]["distinct"] < rows) and (made := _date_in_parts(files, meta)):
         return made
     if len(found) != 1:
         return None

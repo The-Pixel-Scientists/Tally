@@ -671,6 +671,19 @@ export const CHANGES: Change[] = [
     verb: msg('Make the date'),
   },
   {
+    op: 'one_date',
+    title: msg('Date and time together'),
+    group: 'Variables',
+    about: msg('Puts a date and the time of day beside it together, as the moment of each case.'),
+    fields: [
+      { kind: 'vars', id: 'date', label: msg('Date'), min: 1, max: 1, types: ['date'] },
+      { kind: 'vars', id: 'time', label: msg('Time of day'), hint: msg('Such as 09:30 or 5.30 pm, or hours from 0 to 24.'), min: 1, max: 1, types: ['text', 'number'] },
+      { kind: 'text', id: 'into', label: msg('New variable'), placeholder: msg('Optional'), name: true },
+    ],
+    body: (v) => ({ date: one(v, 'date'), time: one(v, 'time'), ...(text(v, 'into') ? { into: text(v, 'into') } : {}) }),
+    verb: msg('Put them together'),
+  },
+  {
     op: 'split_pair',
     title: msg('Two readings in one answer'),
     group: 'Values',
