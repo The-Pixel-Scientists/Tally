@@ -469,7 +469,8 @@ def descriptives(ctx, slots, o):
         others = [x for x in rows[1:] if x.get("n")]
         fig = lambda r: in_step([r["sd"]], [r["mean"]])
         res.plain(f"On average, {r['variable']} was {fig(r)(r['mean'])}, over {fmt_n(r['n'])} cases with an answer."
-                  + (f" {others[0]['variable']} was {fig(others[0])(others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else ""))
+                  + (f" {others[0]['variable']} was {fig(others[0])(others[0]['mean'])}." if len(others) == 1 else f" The table {'has' if parts else 'and chart have'} the other {len(others)} too." if others else "")
+                  + (f" Added together, that is {fmt_num(r['sum'], 0 if float(r['sum']).is_integer() else 2)}." if "sum" in chosen and not others and r.get("sum") is not None else ""))
         res.sentence(f"{r['variable']} had a mean of {fig(r)(r['mean'])} (SD = {fig(r)(r['sd'])}, N = {fmt_n(r['n'])})" + (f". The table also covers {len(rows) - 1} other variable{'s' if len(rows) > 2 else ''}." if len(rows) > 1 else "."))
     shown = [r for r in rows if r.get("ci_lo") is not None and math.isfinite(r["ci_lo"])]
     if o.get("chart") and parts:

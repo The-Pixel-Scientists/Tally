@@ -995,6 +995,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal in ("series", "describe", "groups", "relate", "predict") and not numbered and (one := only_climbs(files, meta, variables, slots)):
         return [*dates, one]
+    if goal in ("relate", "predict") and not numbered and (one := goes_up_in_multiples(files, meta, variables, slots)):
+        numbered.append(one)
     if goal == "series" and not numbered and (one := periods_left_out(files, meta, variables, slots)):
         out_of = [one]
     else:
@@ -1096,6 +1098,32 @@ def _plain(x: float) -> str:
 
 
 _A_METER = re.compile(r"(?<![a-z])(readings?|meter|odometer|mileage|mileometer|cumulative|cum|running total|total (so far|to date)|to date|so far|m3|kwh|counter|clocked)(?![a-z])", re.I)
+
+
+_AN_AMOUNT_GIVEN = re.compile(r"\b(dose|dosage|conc|concentration|dilution|titre|titer|[mnuµμ]?[mg]/(kg|m?l|l)|[nuµμm]m|mg|ug|µg|ng|moi|cfu|ppm|ppb|strength)\b", re.I)
+
+
+def goes_up_in_multiples(files, meta: dict, variables: dict, slots: dict) -> dict | None:
+    """Doses of 0.1, 0.3, 1, 3, 10 and 30: each is so many times the one
+    before, so a straight line through them follows the highest alone. On a
+    log scale they are the same step apart."""
+    import numpy as np
+
+    from .transforms import free_name
+
+    for n in dict.fromkeys(n for r in ("vars", "predictors") for n in as_list(slots.get(r))):
+        v = variables.get(n)
+        if not v or v["type"] != "number" or not _AN_AMOUNT_GIVEN.search(f"{v['name']} {v.get('label') or ''}".replace("_", " ")) or not 4 <= (v.get("stats") or {}).get("distinct", 0) <= 15:
+            continue
+        given = np.sort(files.read_frame(meta, [n])[n].dropna().unique())
+        steps = np.diff(np.log10(given)) if given[0] > 0 else np.array([0.0])
+        if steps.min() < 0.17 or steps.max() > 2 * steps.min() or steps.sum() < 1.5 or np.diff(given).max() < 3 * np.diff(given).min():
+            continue
+        label, into = v.get("label") or n, free_name(f"log_{n[:55]}", list(variables))
+        return {"kind": "in_multiples", "variable": n, "becomes": into,
+                "text": f"{label} goes up in multiples, from {given[0]:g} and {given[1]:g} to {given[-1]:g}, so most are bunched at the low end and the highest decides any straight line. As a logarithm, each step counts the same.",
+                "fix": {"op": "compute", "target": into, "expr": f"log10({n})", "label": f"{label}, log to base 10"}, "fix_label": f"Use the logarithm of {label}"}
+    return None
 
 
 def only_climbs(files, meta: dict, variables: dict, slots: dict) -> dict | None:

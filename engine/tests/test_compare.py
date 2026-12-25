@@ -407,3 +407,16 @@ def test_half_days_added_up_need_one_place(files):
     s = Study(files, pd.DataFrame({"Reason": ["Cold", "Back", "Cold", "Back"], "Days lost": [1.5, 2, 3, 4], "Cost (£)": [10.5, 20, 30, 40]}))
     said = " ".join(s.run("means", {"total": True}, vars=[v["name"] for v in s.meta["variables"][1:]], by=["Reason"]).plain())
     assert "comes to 10.5 over" in said and "comes to 100.50 over" in said
+
+
+def test_a_field_trial_in_blocks_is_not_called_too_small(files):
+    rng = np.random.default_rng(4)
+    df = pd.DataFrame([{"Nitrogen": f"N{n}", "Block": f"Block {b}", "Yield": 6 + n / 60 + rng.normal(0, .4)} for b in range(1, 5) for n in (0, 60, 120, 180, 240)])
+    said = lambda d: [b["text"] for b in Study(files, d).run("anova_factorial", {"interactions": False}, dependent=["Yield"], factors=["Nitrogen", "Block"]).result["blocks"] if b["type"] == "notice"]
+    assert not [t for t in said(df) if "fewer than 10" in t]
+    assert [t for t in said(df.drop(index=[0, 7])) if "fewer than 10" in t]
+
+
+def test_gifts_are_added_up_in_words(files):
+    s = Study(files, pd.DataFrame({"Amount": [5.0, 10, 20.5] * 10}))
+    assert s.run("descriptives", {"stats": ["n", "sum", "mean", "sd"]}, vars=["Amount"]).plain()[0].endswith("Added together, that is 355.")

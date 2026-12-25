@@ -1105,3 +1105,14 @@ def test_boxes_ticked_with_y(files):
     found = {x["procedure"]: x for x in chooser.suggest_tried(s.files, s.meta, "describe", {"vars": ["Vomiting", "Fever"]})}
     assert found["multiple_response"]["options"] == {"kind": "dichotomy", "counted": "Y"}
     s.run("multiple_response", found["multiple_response"]["options"], vars=["Vomiting", "Fever"])
+
+
+def test_doses_that_go_up_in_multiples_are_put_on_a_log_scale(files):
+    doses = np.repeat([0.1, 0.3, 1, 3, 10, 30, 100], 6)
+    s = Study(files, pd.DataFrame({"Dose (mg/kg)": doses, "Alive": 100 / (1 + (doses / 5) ** 1.2), "Year level": np.repeat([1, 2, 3, 4, 5, 6, 7], 6)}))
+    dose, alive, level = (v["name"] for v in s.meta["variables"])
+    (one,) = chooser.cautions(s.files, s.meta, "relate", {"vars": [dose, alive]})
+    assert one["kind"] == "in_multiples"
+    made = transforms.OPS["compute"](s.meta, s.files.read_frame(s.meta), one["fix"])["df"][one["becomes"]]
+    assert made.min() == pytest.approx(-1) and made.max() == pytest.approx(2)
+    assert not chooser.cautions(s.files, s.meta, "relate", {"vars": [level, alive]})

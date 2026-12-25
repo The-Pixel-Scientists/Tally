@@ -812,6 +812,9 @@ def anova_factorial(ctx, slots, o):
     f = fit_ols(y, d.X, w)
     must_leave_some(ctx, y_name, y, f.resid)
     cells = ctx.parts(df, factors)
+    sizes = {len(part) for _, part in cells}
+    if not ctx.weighted and not covs and len(factors) > 1 and len(sizes) == 1 and len(cells) == math.prod(df[fn].nunique() for fn in factors) and f.df_resid >= 8:
+        ctx.shared.pop("few", None)             # an experiment laid out so, as four blocks of five plots are: the spread is judged from them all
     desc = []
     for key, part in cells:
         key = key if isinstance(key, tuple) else (key,)
