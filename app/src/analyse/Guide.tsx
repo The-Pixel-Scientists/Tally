@@ -397,7 +397,7 @@ function useCautions(goal: Goal): Caution[] {
 }
 
 // The finding of the data check that says the same as a caution of the guide's own.
-const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', for_everybody: 'for_everybody', period_dates: 'period_dates' };
+const SAID_BY_CHECK: Record<string, string> = { several_in_a_cell: 'several_answers', counted_in_words: 'counted_in_words', two_readings: 'two_readings', for_everybody: 'for_everybody', period_dates: 'period_dates', years_typed: 'years_typed', no_answer_codes: 'no_answer_codes' };
 
 const CAUTION_TITLES: Record<string, string> = {
   long_ordered: msg('A long list marked as ordered'),
@@ -414,6 +414,7 @@ const CAUTION_TITLES: Record<string, string> = {
   date_of_birth: msg('A date of birth, not an age'),
   dates_apart: msg('A date, day by day'),
   dates_to_time: msg('A date where a length of time is needed'),
+  no_answer_codes: msg('A code for no answer, counted as a number'),
   numbers_as_text: msg('Numbers stored as text'),
   dates_as_text: msg('Dates stored as text'),
   gaps_or_none: msg('One answer, and gaps'),
@@ -421,6 +422,7 @@ const CAUTION_TITLES: Record<string, string> = {
   two_readings: msg('Two numbers in one answer'),
   clock_hours: msg('A time of day'),
   period_dates: msg('Two dates in one answer'),
+  years_typed: msg('Dates typed in different ways'),
   several_in_a_cell: msg('Several answers in one cell'),
   counted_in_words: msg('How many of each, in one cell'),
   several_a_period: msg('More than one row for a period'),

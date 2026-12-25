@@ -30,10 +30,10 @@ from collections import OrderedDict
 
 from . import amounts, counted
 from .textfiles import a_count, amounts_to_add
-from .textfiles import two_dates as periods_from_to
+from .textfiles import two_dates as periods_from_to, years_typed
 from .datasets import Problem
 from .procedures import NUMBER_THEM, design_of_file, load_all, run
-from .ratings import ends_in_words
+from .ratings import ends_in_words, in_order
 from .results import in_a_line
 
 
@@ -880,6 +880,8 @@ def judged(files, meta: dict, goal: str, slots: dict) -> list[dict]:
         return [one]
     if goal == "survival" and (one := two_dates(files, meta, variables, slots)) or goal in ("groups", "predict") and (one := how_long(files, meta, variables, slots)):
         return one                      # until there is a time, nothing else about these can be judged
+    if goal not in ("population", "plan") and (one := codes_for_none(files, meta, [variables[n] for r in roles if r["id"] not in (*GROUP_ROLES, "event") for n in dict.fromkeys(as_list(slots.get(r["id"]))) if n in variables and (goal != "describe" or variables[n].get("measure") == "scale")])):
+        numbered.insert(0, one)
     out = dates + bands + numbered + out_of + about_together(files, meta, names)
     if any(c["kind"] != "few_cases" for c in out):
         return out                      # what is wrong has been said, and in plainer words than a refusal
@@ -1207,6 +1209,11 @@ def said_in_words(files, meta: dict, v: dict, measured: bool = True) -> dict | N
         return {"kind": "two_readings", "variable": v["name"], "becomes": into,
                 "text": f"{label} holds two numbers in each answer, such as {next(iter(pairs))}. Give each a variable of its own, and they can be averaged and compared. {into} is used here, and the {second} is beside it in the file.",
                 "fix": {"op": "split_pair", "vars": [v["name"]]}, "fix_label": f"Give each number in {label} its own variable"}
+    if not found and (years := years_typed(answers.dropna().unique())) and in_order(tuple(answers.dropna().unique())) is None:
+        into = free_name(f"{v['name'][:50]}_year", [x["name"] for x in meta["variables"]])
+        return {"kind": "years_typed", "variable": v["name"], "becomes": into,
+                "text": f"{label} says when something was in different ways, such as {' and '.join(f'“{a}”' for a in list(years)[:2])}, so as words it is in no order. The year is what all of them say. {into} is used here, and the answers as typed are kept.",
+                "fix": {"op": "date_groups", "vars": [v["name"]], "by": "year"}, "fix_label": f"Use the year in {label}"}
     if not found and (dated := quality.beside_words(v["name"], answers)):
         return {"kind": "dates_as_text", "variable": v["name"],
                 "text": f"{label} holds dates, with {' or '.join(f'“{w}”' for w in dated[2][:3])} where some would be, so it is stored as text and each date is a group of its own. Read as dates, they can be grouped by month or counted between.",
@@ -1678,6 +1685,28 @@ def ratings_in_words(files, meta: dict, these: list[dict], scale: bool) -> list[
         return [{"kind": "ratings_as_words", "text": "These hold words, and a scale adds up numbers. Numbering the two answers keeps the words as their labels.",
                  "fix": {"op": "autorecode", "vars": pairs, "replace": True}, "fix_label": "Number their answers"}] if scale else []
     return [] if one is None else [{"kind": "ratings_as_words", "text": one["detail"], "fix": {"op": one["fix"]["op"], **one["fix"]["args"]}, "fix_label": one["fix"]["label"]}]
+
+
+def codes_for_none(files, meta: dict, these: list[dict]) -> dict | None:
+    """99 for refused, or -9 for not applicable, among numbers that are to be
+    averaged. The data check says so of the whole file; whoever went by it
+    had an average pain, out of ten, of 30."""
+    from . import quality
+
+    these = [v for v in these if v["type"] == "number" and v.get("measure") != "nominal"]
+    try:
+        found = quality._variables(quality.Columns.of(files.read_frame(meta, [v["name"] for v in these])), meta, these) if these else []
+    except Exception:       # noqa: BLE001 — a caution must never stop the guide
+        return None
+    one = next((f for f in found if f["id"] == "no_answer_codes" and f.get("fix")), None)
+    if one is None:
+        return None
+    held, items = {v["name"]: v for v in these}, one["fix"]["args"]["items"]
+    first, codes = held[items[0]["name"]], items[0]["codes"]
+    said = [f"{c:g} (“{word}”)" if (word := (first.get("values") or {}).get(f"{c:g}")) else f"{c:g}" for c in codes[:3]]
+    more = f", and so {'does' if len(items) == 2 else 'do'} {' and '.join(held[i['name']].get('label') or i['name'] for i in items[1:3])}{f' and {len(items) - 3} more' if len(items) > 3 else ''}" if len(items) > 1 else ""
+    return {"kind": "no_answer_codes", "variable": first["name"], "text": f"{first.get('label') or first['name']} has {' and '.join(said)} where there was no answer{more}. As it is, that counts as an amount like any other, and pulls the average and every test with it.",
+            "fix": {"op": "missing_codes", "items": items}, "fix_label": "Mark it as missing" if len(items) == 1 and len(codes) == 1 else "Mark them as missing"}
 
 
 GROUP_ROLES = ("groups", "by", "cluster")

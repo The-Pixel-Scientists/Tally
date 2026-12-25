@@ -85,9 +85,9 @@ def _fits(s: pd.Series, codes: dict[str, str], ends: tuple[int, int] | None) -> 
         return not any(c.lstrip("-").isdigit() for c in codes) and said.astype(str).str.strip().isin(list(codes)).mean() >= ENOUGH, None
     if not all(c.lstrip("-").isdigit() for c in codes):
         return False, None
-    from .ratings import NO_ANSWER
+    from .ratings import no_answer
 
-    apart = {int(c) for c, w in codes.items() if NO_ANSWER.search(w)}
+    apart = {int(c) for c, w in codes.items() if no_answer(w)}
     named = sorted(int(c) for c in codes if int(c) not in apart)
     if not named:
         return False, None
@@ -100,7 +100,7 @@ def _fits(s: pd.Series, codes: dict[str, str], ends: tuple[int, int] | None) -> 
 def read(df: pd.DataFrame, known: dict[str, dict]) -> tuple[pd.DataFrame, list[str]]:
     """The file with such headings cut to what they ask, their legends kept
     as labels of the answers. What to tell the person."""
-    from .ratings import NO_ANSWER, in_order
+    from .ratings import in_order, no_answer
 
     names, told = {}, []
     held = {str(c).strip().lower() for c in df.columns}
@@ -117,7 +117,7 @@ def read(df: pd.DataFrame, known: dict[str, dict]) -> tuple[pd.DataFrame, list[s
         about = known.setdefault(col, {}) | {"label": label, "values": codes}
         if scale and scale[1] - scale[0] >= 10:             # as a column of 0 to 10 with no words is taken
             about.setdefault("measure", "scale")
-        elif not scale and len(codes) > 2 and in_order(tuple(w for w in codes.values() if not NO_ANSWER.search(w))) is None:
+        elif not scale and len(codes) > 2 and in_order(tuple(w for w in codes.values() if not no_answer(w))) is None:
             about.setdefault("measure", "nominal")          # North, South and East
         known[col] = about
         if str(col) == heading and asked.lower() not in held:

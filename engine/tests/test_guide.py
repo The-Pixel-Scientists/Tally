@@ -767,3 +767,36 @@ def test_the_test_fits_the_cases_in_use(files):
     first = lambda meta: chooser.suggest_tried(s.files, meta, "groups", {"outcome": ["score"], "groups": ["arm"]})[0]["procedure"]
     assert first(s.meta) == "anova_oneway"
     assert first(transforms.apply(s.files, s.meta["id"], "select", {"expr": 'arm <> "C"'})["meta"]) == "ttest_independent"
+
+
+def test_a_code_for_no_answer_is_said_before_it_is_averaged(files):
+    pain = [0, 3, 5, 7, 10, 99] * 15
+    s = Study(files, pd.DataFrame({"Pain": [float(x) for x in pain], "Arm": ["A", "B", "B", "A"] * 22 + ["A", "B"], "Agree": [1.0, 2, 3, 4, 5, 9] * 15}),
+              known={"Pain": {"values": {"0": "none", "10": "worst", "99": "refused"}, "measure": "scale"}, "Agree": {"values": {"9": "Don't know"}, "measure": "ordinal"}})
+    (said,) = chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Pain", "Agree"], "groups": ["Arm"]})
+    assert said["kind"] == "no_answer_codes" and "99 (“refused”)" in said["text"] and "so does Agree" in said["text"]
+    meta = transforms.apply(s.files, s.meta["id"], said["fix"]["op"], {k: v for k, v in said["fix"].items() if k != "op"})["meta"]
+    assert not any(c["kind"] == "no_answer_codes" for c in chooser.cautions(s.files, meta, "groups", {"outcome": ["Pain", "Agree"], "groups": ["Arm"]}))
+    assert not chooser.cautions(s.files, s.meta, "describe", {"vars": ["Agree"]})           # counted, and not averaged
+    assert not any(c["kind"] == "no_answer_codes" for c in chooser.cautions(s.files, s.meta, "groups", {"outcome": ["Arm"], "groups": ["Agree"]}))
+
+
+def test_the_guide_takes_the_year_from_dates_typed_any_way(files):
+    s = Study(files, pd.DataFrame({"Joined": ["Sept 2019", "01/09/2020", "2022", "Spring 2021", "2018"] * 12, "Score": range(60)}))
+    (said,) = chooser.cautions(s.files, s.meta, "relate", {"vars": ["Joined", "Score"]})
+    assert said["kind"] == "years_typed" and said["becomes"] == "Joined_year"
+    meta = transforms.apply(s.files, s.meta["id"], said["fix"]["op"], {k: v for k, v in said["fix"].items() if k != "op"})["meta"]
+    assert meta["variables"][1]["name"] == "Joined_year"
+
+
+@pytest.mark.parametrize("words, told", [
+    ({"1": "Strongly agree", "2": "Agree", "3": "Neither", "4": "Disagree", "5": "Strongly disagree", "9": "Don't know"}, "On I like it, 5 is “Strongly disagree” and 1 is “Strongly agree”, so a higher figure is nearer “Strongly disagree”."),
+    ({"1": "Very poor", "5": "Very good"}, None),
+    ({"1": "Tea", "2": "Milk", "3": "Beer"}, None),
+])
+def test_a_scale_that_runs_back_to_front(files, words, told):
+    rng = np.random.default_rng(3)
+    s = Study(files, pd.DataFrame({"like": rng.integers(1, 6, 90).astype(float), "dept": ["A", "B", "C"] * 30}), known={"like": {"label": "I like it", "values": words, "measure": "ordinal"}})
+    plain = [b["text"] for b in s.run("kruskal_wallis", vars=["like"], by=["dept"]).result["blocks"] if b.get("plain")]
+    assert plain[1:] == ([told] if told else [])
+    assert not any("nearer" in b["text"] for b in s.run("frequencies", vars=["like"]).result["blocks"] if b.get("plain"))
